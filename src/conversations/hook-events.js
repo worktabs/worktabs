@@ -25,15 +25,30 @@ const live = (tab) => Boolean(tab) && ['starting', 'running'].includes(tab.serve
 const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
 
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
-// chat in view may show another one (SeenConversations reads it again).
+// chat in view may show another one (SeenConversations reads it again). `harness`: the
+// HarnessRecord that counts what the sessions use, or null when it is turned off.
 function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
-  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists }) {
+  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness = null }) {
+  // The tab of each session the record counts for, kept past the tab's closing: a closing tab
+  // leaves the list before its sessions' last transcript lines are read (release-claude).
+  const tabOfSession = new WeakMap();
   hooks.on('hook', (tabId, input, procId) => {
     sessions.handle(tabId, localHookInput(tabs.get(tabId)?.folder, input), procId);
     onToolUsed(tabId, input);
     const tab = tabs.get(tabId);
+    if (tab && harness) {
+      harness.takeHook(tab, input);
+      const session = sessions.sessions?.get(input.session_id);
+      if (session) tabOfSession.set(session, tab);
+    }
     if (tab && STARTING_HOOKS.has(input.hook_event_name)) conversationStarted(tab);
   });
+  if (harness) {
+    sessions.on('transcript-attachments', (session, records) => {
+      const tab = tabs.get(session.tabId) || tabOfSession.get(session);
+      if (tab) harness.takeTranscript(tab, records);
+    });
+  }
   hooks.on('codex', (tabId, input, procId) => {
     const tab = tabs.get(tabId);
     if (!live(tab)) return;

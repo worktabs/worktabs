@@ -181,6 +181,7 @@ class ConversationStore extends EventEmitter {
       this.rest(session);
       return true;
     }
+    this.release(session);
     this.sessions.delete(sessionId);
     return true;
   }
@@ -195,10 +196,17 @@ class ConversationStore extends EventEmitter {
   // next process. Its transcript is not read until a hook names it again: nothing writes to it,
   // and reading one in WSL would wake the distribution.
   rest(session) {
+    this.release(session);
     session.state = 'idle';
     session.since = this.now();
     session.unread = false;
     session.transcript = null;
+  }
+
+  // The session's transcript is let go. What was written since the last read (the attachments
+  // of the last turn, say) is read once more first (release-claude, claude-observer.js).
+  release(session) {
+    if (session.transcript && session.provider !== 'codex') this.emit('release-claude', session, session.transcript);
   }
 
   // A wrapper process ended. Returns the tab whose conversations ended with it, if any.
@@ -243,7 +251,10 @@ class ConversationStore extends EventEmitter {
     for (const [id, session] of this.sessions) {
       if (session.tabId !== tabId) continue;
       const keep = keepRows && this.resumable(session);
-      if (!keep) this.sessions.delete(id);
+      if (!keep) {
+        this.release(session);
+        this.sessions.delete(id);
+      }
       for (const procId of session.procs) this.procs.delete(procId);
       for (const procId of session.procs) {
         const ids = this.codexProcs.get(procId);

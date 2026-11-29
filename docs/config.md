@@ -28,6 +28,7 @@
 | `codeServerVersion` | The code-server version to download (default `4.139.1`, the version tested). When you update from the sidebar, the app writes the new version here. The Linux build of the same version is installed in WSL |
 | `wslCodeServerDir` | For WSL tabs, to use an existing code-server (Linux build), the folder inside WSL it was extracted to, as a Linux path (where `lib/node` is). If empty, the app downloads it to `~/.worktabs/code-server` inside WSL |
 | `updateCheck` | At startup, checks GitHub and Open VSX for new versions of Worktabs, code-server, and the extensions (default `true`). With `false`, you can still check by hand from "…" at the top of the sidebar |
+| `harnessRecord` | Count what each repository's Claude Code sessions use, in `harness.json` under `repos` in the data folder (default `true`). Counts and names only; it stays on this machine. With `false`, nothing is recorded ([architecture.md](architecture.md#harness-record)) |
 | `extensionsDir` | The extensions folder shared by all instances. If empty, `extensions` in the data folder |
 | `extensions` | Extra IDs to install from Open VSX when missing, unless locked to an import. The language pack is added automatically ([extensions.md](extensions.md)) |
 | `restrictExtensionGallery` | Disable the embedded gallery (default `true`). Worktabs manages installs and updates; this is not a security sandbox |
@@ -82,7 +83,7 @@ The data folder is `%APPDATA%\Worktabs` on Windows and `~/Library/Application Su
 | `extensions\` | Extensions shared by all tabs |
 | `extension-imports\` | Imported snapshots, SHA-256 hashes, per-platform source records, and the previous snapshot for restoration |
 | `instances\<tab ID>\` | The code-server `user-data-dir` of each tab. For tabs of git repositories, the settings in `User\` are kept the same as in `repos\` below |
-| `repos\<repository ID>\` | For each repository, the VS Code settings shared by the tabs of its worktrees (`settings.json`, `keybindings.json`, `tasks.json`, `mcp.json`, `snippets\`, `prompts\`). `repo.json` holds the repository path and the tabs that joined the sharing. It stays after a worktree is removed ([architecture.md](architecture.md#sharing-vs-code-settings)) |
+| `repos\<repository ID>\` | For each repository, the VS Code settings shared by the tabs of its worktrees (`settings.json`, `keybindings.json`, `tasks.json`, `mcp.json`, `snippets\`, `prompts\`). `repo.json` holds the repository path and the tabs that joined the sharing. It stays after a worktree is removed ([architecture.md](architecture.md#sharing-vs-code-settings)). `harness.json` holds what the repository's Claude Code sessions used, day by day, for the last 30 days (`harnessRecord`; [architecture.md](architecture.md#harness-record)) |
 | `bin\` | macOS only. The claude wrapper (`claude-wrap` and `mac-claude-wrap.js`). Rewritten at every start ([architecture.md](architecture.md#the-claude-wrapper)) |
 | `logs\` | Logs (below) |
 

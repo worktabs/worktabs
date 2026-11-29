@@ -1,0 +1,296 @@
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('events');
+const fs = require('fs');
+const path = require('path');
+const test = require('node:test');
+const { ConversationStore } = require('../src/conversations/conversation-store');
+const { ClaudeObserver } = require('../src/conversations/claude-observer');
+const { wireHooks } = require('../src/conversations/hook-events');
+const { HarnessRecord, KEEP_DAYS, dayOf, shownPath } = require('../src/harness/harness-record');
+const { repoIdFor } = require('../src/code-server/settings-sync');
+const { tempDir } = require('./support');
+
+const DAY = 24 * 60 * 60 * 1000;
+const START = new Date(2026, 10, 29, 9, 0).getTime();
+const HOME = path.join(path.sep, 'home', 'me');
+const REPO = path.join(HOME, 'src', 'app');
+const TAB = { id: 't1', repo: REPO, folder: path.join(HOME, 'src', 'app-feature') };
+
+// A record whose clock the test moves, and whose writes wait for flush().
+function makeRecord(t, { now = START } = {}) {
+  const dataDir = tempDir(t);
+  const clock = { now };
+  const record = new HarnessRecord({ dataDir, home: HOME, now: () => clock.now, schedule: () => null, cancel: () => {} });
+  const read = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'repos', repoIdFor(REPO), 'harness.json'), 'utf8'));
+  return { record, clock, dataDir, read };
+}
+
+const hook = (event, fields = {}) => ({ session_id: 's1', hook_event_name: event, ...fields });
+const attachment = (value, time = START + 1000) => ({ type: 'attachment', timestamp: new Date(time).toISOString(), attachment: value });
+
+test('hooks count sessions, turns, tools, skills, subagents, MCP servers, commands and permissions', (t) => {
+  const { record, read } = makeRecord(t);
+  for (const input of [
+    hook('SessionStart', { source: 'startup' }),
+    hook('SessionStart', { source: 'resume' }),
+    hook('SessionStart', { source: 'compact' }),
+    hook('UserPromptSubmit', { prompt: '/loop 5m check the build' }),
+    hook('UserPromptSubmit', { prompt: 'fix the bug in /src please' }),
+    hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test' } }),
+    hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'git status' } }),
+    hook('PreToolUse', { tool_name: 'Skill', tool_input: { skill: 'sync-ja' } }),
+    hook('PreToolUse', { tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://example.com' } }),
+    hook('SubagentStart', { agent_type: 'Explore' }),
+    hook('SubagentStart', {}),
+    hook('PermissionRequest', { tool_name: 'Bash' }),
+    hook('PermissionDenied', { tool_name: 'Edit' }),
+    hook('PostToolUse', { tool_name: 'Bash' }),
+    hook('Stop'),
+  ]) record.takeHook(TAB, input);
+  record.flush();
+  const saved = read();
+  assert.equal(saved.repo, REPO);
+  assert.deepEqual(saved.days[dayOf(START)], {
+    sessions: 2,
+    commands: { loop: 1 },
+    tools: { Bash: 2, Skill: 1, 'mcp__claude-in-chrome__navigate': 1 },
+    skills: { 'sync-ja': 1 },
+    mcp: { 'claude-in-chrome': 1 },
+    agents: { Explore: 1, 'general-purpose': 1 },
+    permissions: { Bash: 1 },
+    denials: { Edit: 1 },
+    turns: 1,
+  });
+  // Nothing of the inputs but the names: no command, prompt text, or URL.
+  assert.doesNotMatch(JSON.stringify(saved), /npm test|check the build|example\.com/);
+});
+
+test('transcript attachments count the instruction files loaded and every hook run', (t) => {
+  const { record, read } = makeRecord(t);
+  const files = [
+    { path: path.join(TAB.folder, 'CLAUDE.md'), type: 'Project', content: 'secret text' },
+    { path: path.join(HOME, '.claude', 'projects', 'p', 'memory', 'MEMORY.md'), type: 'AutoMem', content: '' },
+  ];
+  record.takeTranscript(TAB, [
+    attachment({ type: 'instructions', files }),
+    attachment({ type: 'hook_success', hookEvent: 'PreToolUse', command: 'tool-hook.cmd', durationMs: 60, stdout: 'out' }),
+    attachment({ type: 'hook_success', hookEvent: 'PreToolUse', command: 'tool-hook.cmd', durationMs: 40 }),
+    attachment({ type: 'hook_blocking_error', hookEvent: 'PreToolUse', command: 'tool-hook.cmd', durationMs: 5 }),
+    attachment({ type: 'skill_listing', content: 'ignored' }),
+    { type: 'user', timestamp: new Date(START + 1000).toISOString() },
+  ]);
+  record.takeTranscript(TAB, [attachment({ type: 'instructions', files: files.slice(0, 1) })]);
+  record.flush();
+  const day = read().days[dayOf(START)];
+  assert.deepEqual(day.instructions, {
+    'CLAUDE.md': { type: 'Project', sessions: 2 },
+    '~/.claude/projects/p/memory/MEMORY.md': { type: 'AutoMem', sessions: 1 },
+  });
+  assert.deepEqual(day.hooks, { 'PreToolUse\ttool-hook.cmd': { runs: 3, ms: 105, results: { hook_success: 2, hook_blocking_error: 1 } } });
+  assert.doesNotMatch(JSON.stringify(day), /secret text|"out"/);
+});
+
+test('transcript records from before the app started are not counted again', (t) => {
+  const { record, dataDir } = makeRecord(t);
+  record.takeTranscript(TAB, [attachment({ type: 'instructions', files: [{ path: '/x/CLAUDE.md', type: 'Project' }] }, START - 1000)]);
+  record.flush();
+  assert.equal(fs.existsSync(path.join(dataDir, 'repos')), false);
+});
+
+test('the worktrees of a repository share one record, and a later run adds to it', (t) => {
+  const { record, dataDir, read, clock } = makeRecord(t);
+  record.takeHook(TAB, hook('Stop'));
+  record.takeHook({ id: 't2', repo: REPO, folder: REPO }, hook('Stop'));
+  record.flush();
+  assert.equal(read().days[dayOf(START)].turns, 2);
+
+  clock.now = START + DAY;
+  const next = new HarnessRecord({ dataDir, home: HOME, now: () => clock.now, schedule: () => null, cancel: () => {} });
+  next.takeHook(TAB, hook('Stop'));
+  next.flush();
+  assert.deepEqual(Object.keys(read().days), [dayOf(START), dayOf(START + DAY)]);
+});
+
+test('days older than the kept period are dropped when written', (t) => {
+  const { record, clock, read } = makeRecord(t);
+  record.takeHook(TAB, hook('Stop'));
+  clock.now = START + (KEEP_DAYS - 1) * DAY;
+  record.takeHook(TAB, hook('Stop'));
+  record.flush();
+  assert.equal(Object.keys(read().days).length, 2);
+  clock.now = START + KEEP_DAYS * DAY;
+  record.takeHook(TAB, hook('Stop'));
+  record.flush();
+  assert.deepEqual(Object.keys(read().days), [dayOf(START + (KEEP_DAYS - 1) * DAY), dayOf(START + KEEP_DAYS * DAY)]);
+});
+
+test('a broken or older file starts a new record, and writes are coalesced', (t) => {
+  const dataDir = tempDir(t);
+  const file = path.join(dataDir, 'repos', repoIdFor(REPO), 'harness.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{ not json');
+  const timers = [];
+  const record = new HarnessRecord({ dataDir, home: HOME, now: () => START, schedule: (fn) => { timers.push(fn); return fn; }, cancel: () => {} });
+  record.takeHook(TAB, hook('Stop'));
+  record.takeHook(TAB, hook('Stop'));
+  assert.equal(timers.length, 1);
+  timers[0]();
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).days[dayOf(START)].turns, 2);
+  // A tab without a folder, or an input that is not counted, writes nothing.
+  record.takeHook({}, hook('Stop'));
+  record.takeHook(TAB, hook('PostToolUse', { tool_name: 'Bash' }));
+  assert.equal(timers.length, 1);
+});
+
+test('paths are kept relative to the worktree, from ~, or as they are', () => {
+  assert.equal(shownPath(path.join(TAB.folder, 'docs', 'AGENTS.md'), TAB.folder, HOME), 'docs/AGENTS.md');
+  assert.equal(shownPath(path.join(HOME, '.claude', 'CLAUDE.md'), TAB.folder, HOME), '~/.claude/CLAUDE.md');
+  assert.equal(shownPath('/etc/claude/CLAUDE.md', TAB.folder, HOME), '/etc/claude/CLAUDE.md');
+});
+
+test('a WSL tab compares the Linux paths of its transcript with its folder in the distribution', () => {
+  const folder = '\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app-feature';
+  assert.equal(shownPath('/home/me/src/app-feature/CLAUDE.md', folder, HOME), 'CLAUDE.md');
+  assert.equal(shownPath('/home/me/src/app-feature/docs/AGENTS.md', folder, HOME), 'docs/AGENTS.md');
+  // The home is the distribution user's, not the Windows one.
+  assert.equal(shownPath('/home/me/.claude/projects/p/memory/MEMORY.md', folder, HOME), '~/.claude/projects/p/memory/MEMORY.md');
+  assert.equal(shownPath('/root/.claude/CLAUDE.md', folder, HOME), '~/.claude/CLAUDE.md');
+  assert.equal(shownPath('/etc/claude/CLAUDE.md', folder, HOME), '/etc/claude/CLAUDE.md');
+});
+
+test('the worktrees of a WSL repository count the same instruction file together', (t) => {
+  const { record } = makeRecord(t);
+  const repo = '\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app';
+  const files = (dir) => [{ path: `/home/me/src/${dir}/CLAUDE.md`, type: 'Project' }];
+  record.takeTranscript({ repo, folder: repo }, [attachment({ type: 'instructions', files: files('app') })]);
+  record.takeTranscript({ repo, folder: `${repo}-feature` }, [attachment({ type: 'instructions', files: files('app-feature') })]);
+  const day = [...record.repos.values()][0].record.days[dayOf(START)];
+  assert.deepEqual(day.instructions, { 'CLAUDE.md': { type: 'Project', sessions: 2 } });
+});
+
+test('the observer hands transcript attachments to the record through the hooks wiring', async (t) => {
+  const store = new ConversationStore({ now: () => START });
+  let transcript = Buffer.alloc(0);
+  const observer = new ClaudeObserver(store, {
+    size: () => transcript.length, range: (_file, start, end) => transcript.subarray(start, end),
+    alive: () => true, schedule: () => null, cancel: () => {},
+  }).start();
+  t.after(() => observer.stop());
+  const { record, read } = makeRecord(t);
+  const tabs = new Map([['t1', TAB]]);
+  const hooks = new EventEmitter();
+  wireHooks({
+    hooks, tabs, sessions: Object.assign(store, { handle: store.handle.bind(store) }), usage: {}, codexUsage: {}, usagePolling: {},
+    pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {}, readTheme: () => {}, reveal: () => {}, exists: () => false,
+    harness: record,
+  });
+  hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  const lines = [
+    attachment({ type: 'instructions', files: [{ path: path.join(TAB.folder, 'CLAUDE.md'), type: 'Project' }] }),
+    { type: 'ai-title', aiTitle: 'Title' },
+  ];
+  transcript = Buffer.from(lines.map((value) => `${JSON.stringify(value)}\n`).join(''));
+  await observer.poll();
+  record.flush();
+  assert.deepEqual(read().days[dayOf(START)].instructions, { 'CLAUDE.md': { type: 'Project', sessions: 1 } });
+  assert.equal(store.conversations('t1')[0].title, 'Title');
+});
+
+// A store and observer over one in-memory transcript, wired to a record as main.js does.
+function wiredRecord(t) {
+  const store = new ConversationStore({ now: () => START });
+  const file = { data: Buffer.alloc(0) };
+  const observer = new ClaudeObserver(store, {
+    size: () => file.data.length, range: (_file, start, stop) => file.data.subarray(start, stop),
+    alive: () => true, schedule: () => null, cancel: () => {},
+  }).start();
+  t.after(() => observer.stop());
+  const { record, read } = makeRecord(t);
+  const tabs = new Map([['t1', TAB]]);
+  const hooks = new EventEmitter();
+  wireHooks({
+    hooks, tabs, sessions: store, usage: {}, codexUsage: {}, usagePolling: {},
+    pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {}, readTheme: () => {}, reveal: () => {}, exists: () => false,
+    harness: record,
+  });
+  const append = (...values) => { file.data = Buffer.concat([file.data, Buffer.from(values.map((value) => `${JSON.stringify(value)}\n`).join(''))]); };
+  return { store, observer, record, read, tabs, hooks, append };
+}
+
+test('a closing tab keeps its repository for the last lines of its transcripts', async (t) => {
+  const w = wiredRecord(t);
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  // TabLifecycle takes the tab off its list before the store lets go of its sessions.
+  w.tabs.delete('t1');
+  w.store.clearTab('t1');
+  await new Promise((resolve) => setImmediate(resolve));
+  w.record.flush();
+  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+});
+
+test('quitting drains what the transcripts gained since the last poll', async (t) => {
+  const w = wiredRecord(t);
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  await w.observer.drain();
+  w.record.flush();
+  assert.equal(w.read().days[dayOf(START)].hooks['Stop\tcheck.js stop'].runs, 1);
+});
+
+test('a transcript read that does not answer cannot hold the quit', async (t) => {
+  const store = new ConversationStore({ now: () => START });
+  const observer = new ClaudeObserver(store, {
+    size: () => new Promise(() => {}), range: () => Buffer.alloc(0), alive: () => true, schedule: () => null, cancel: () => {},
+  });
+  store.handle('t1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  t.after(() => observer.stop());
+  const started = Date.now();
+  await observer.drain(50);
+  assert.ok(Date.now() - started < 1000);
+});
+
+test('instruction files longer than the first tail are still read', async (t) => {
+  const w = wiredRecord(t);
+  const big = 'x'.repeat(300 * 1024);
+  w.append(
+    { type: 'user', message: 'old' },
+    attachment({ type: 'instructions', files: [{ path: path.join(TAB.folder, 'CLAUDE.md'), type: 'Project', content: big }] }),
+    { type: 'ai-title', aiTitle: 'Title' },
+  );
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.record.flush();
+  assert.deepEqual(w.read().days[dayOf(START)].instructions, { 'CLAUDE.md': { type: 'Project', sessions: 1 } });
+  assert.equal(w.store.conversations('t1')[0].title, 'Title');
+});
+
+// The last lines of a transcript, written after the last poll, are read when its session ends:
+// by SessionEnd, by its process ending, or by its tab closing.
+for (const [name, end] of [
+  ['SessionEnd', ({ store }) => store.handle('t1', hook('SessionEnd'), '100')],
+  ['its process ending', ({ store }) => store.procEnded('100')],
+  ['its tab closing', ({ store }) => store.clearTab('t1')],
+]) {
+  test(`a session ended by ${name} still has its last attachments recorded`, async (t) => {
+    const store = new ConversationStore({ now: () => START });
+    let transcript = Buffer.alloc(0);
+    const observer = new ClaudeObserver(store, {
+      size: () => transcript.length, range: (_file, start, stop) => transcript.subarray(start, stop),
+      alive: () => true, schedule: () => null, cancel: () => {},
+    }).start();
+    t.after(() => observer.stop());
+    const { record, read } = makeRecord(t);
+    store.on('transcript-attachments', (session, records) => record.takeTranscript(TAB, records));
+    store.handle('t1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+    await observer.poll();
+    const stop = attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 });
+    transcript = Buffer.concat([transcript, Buffer.from(`${JSON.stringify(stop)}\n`)]);
+    end({ store });
+    await new Promise((resolve) => setImmediate(resolve));
+    record.flush();
+    assert.deepEqual(read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+  });
+}

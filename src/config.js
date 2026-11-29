@@ -64,6 +64,10 @@ const DEFAULTS = {
   // The folder a repository was last cloned into without ghq (its ghq root, or its parent), which
   // the dialog that asks where to starts from.
   cloneRoot: '',
+  // Count what each repository's Claude Code sessions use (skills, subagents, hooks, the
+  // instruction files loaded, and so on) in <userData>/repos/<id>/harness.json (harness-record.js).
+  // Counts and names only, on this machine. false: nothing is recorded.
+  harnessRecord: true,
   // Development only: loopback port for scripted checks (0 = off).
   controlPort: 0,
 };

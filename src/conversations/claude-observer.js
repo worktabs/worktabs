@@ -4,6 +4,10 @@ const fs = require('fs');
 const { titleOf } = require('./conversation-store');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
+// Transcript lines with the instruction files a session loaded, or a hook run.
+const ATTACHMENT = /"attachment":\{"type":"(instructions|hook_[a-z_]+)"/;
+// The longest line read back for when the first tail starts inside it (wholeLine).
+const LINE_LIMIT = 8 * 1024 * 1024;
 
 class ClaudeObserver {
   constructor(store, { alive = isAlive, size = fileSize, range = readRange,
@@ -20,12 +24,15 @@ class ClaudeObserver {
     this.polling = false;
     this.timer = null;
     this.observe = (session) => this.readTranscript(session);
+    // A session that ends between two polls still has its last lines read, from the path it had.
+    this.release = (session, transcript) => this.readTranscript(session, { transcript });
   }
 
   start() {
     if (this.running) return this;
     this.running = true;
     this.store.on('observe-claude', this.observe);
+    this.store.on('release-claude', this.release);
     this.timer = this.schedule(() => this.poll(), this.interval);
     this.timer?.unref?.();
     return this;
@@ -37,6 +44,7 @@ class ClaudeObserver {
     this.cancel(this.timer);
     this.timer = null;
     this.store.removeListener('observe-claude', this.observe);
+    this.store.removeListener('release-claude', this.release);
   }
 
   // The reads are asynchronous: a WSL transcript is read through \\wsl.localhost, and a stat
@@ -67,10 +75,24 @@ class ClaudeObserver {
     for (const tabId of changed) this.store.emit('change', tabId);
   }
 
+  // Reads what every Claude transcript gained since its last read, and waits for the reads still
+  // going, for at most `timeout` ms: quitting calls it, so the last lines before the window
+  // closed are counted (harness-record.js), and a WSL distribution that does not answer cannot
+  // hold the quit.
+  drain(timeout = 2000) {
+    const reads = [...this.store.sessions.values()]
+      .filter((session) => session.transcript && session.provider !== 'codex')
+      .map((session) => this.readTranscript(session));
+    let timer;
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
+    return Promise.race([Promise.all(reads), limit]).finally(() => clearTimeout(timer));
+  }
+
   // Reads what the transcript has gained, after any read of it still going. Resolves to whether
   // that has an interruption (with `markers`) while the session is working or waiting.
+  // `transcript`: the path to read when the session has already let go of it (release).
   readTranscript(session, options = {}) {
-    if (!session.transcript || session.provider === 'codex') return Promise.resolve(false);
+    if (!(options.transcript || session.transcript) || session.provider === 'codex') return Promise.resolve(false);
     let read = this.reads.get(session);
     if (!read) { read = { offset: null, pending: null, queue: Promise.resolve(false) }; this.reads.set(session, read); }
     read.queue = read.queue.then(() => this.readMore(session, read, options), () => false);
@@ -79,29 +101,64 @@ class ClaudeObserver {
 
   // Offsets count bytes; incomplete lines retain their bytes until the next read, including
   // a UTF-8 character split across writes. The first tail is only a title baseline.
-  async readMore(session, read, { markers = false }) {
-    const size = await this.size(session.transcript);
+  async readMore(session, read, { markers = false, transcript = session.transcript }) {
+    if (!transcript) return false;
+    const size = await this.size(transcript);
     if (read.offset === null && size === 0) read.offset = 0;
     const first = read.offset === null;
     const start = first ? Math.max(0, size - TITLE_TAIL_BYTES) : read.offset;
     if (size <= start) return false;
     let chunk;
-    try { chunk = await this.range(session.transcript, start, size); }
+    try { chunk = await this.range(transcript, start, size); }
     catch { return false; } // A disappearing or temporarily unreadable file is retried.
     read.offset = size;
     if (read.pending) chunk = Buffer.concat([read.pending, chunk]);
     const end = chunk.lastIndexOf(0x0a) + 1;
     read.pending = chunk.subarray(end);
     let text = chunk.subarray(0, end).toString('utf8');
-    if (first && start > 0) text = text.slice(text.indexOf('\n') + 1);
     const records = [];
+    const attachments = [];
+    if (first && start > 0) {
+      // The tail starts inside a line. An attachment that lists the instruction files holds their
+      // contents, so it can be longer than the tail: the cut line is read whole, once.
+      const cut = chunk.indexOf(0x0a);
+      text = text.slice(text.indexOf('\n') + 1);
+      if (cut >= 0) {
+        const line = await this.wholeLine(transcript, start, start + cut);
+        if (line && ATTACHMENT.test(line)) {
+          try { attachments.push(JSON.parse(line)); } catch { /* A malformed record is ignored. */ }
+        }
+      }
+    }
     for (const line of text.split('\n')) {
-      if (!/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
-      try { records.push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
+      // The instruction files loaded and the hooks run go to the harness record (harness-record.js).
+      const attachment = ATTACHMENT.test(line);
+      if (!attachment && !/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
+      try { (attachment ? attachments : records).push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
     }
     this.store.updateTranscript(session, records);
+    if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
     const busy = session.state === 'working' || session.state === 'waiting';
     return !first && markers && busy && INTERRUPT_MARKERS.some((marker) => text.includes(marker));
+  }
+
+  // The line of the transcript that ends at `end` and has `inside` in it, found by reading back
+  // from `inside` for its start, up to LINE_LIMIT bytes. Null when it is longer or unreadable.
+  async wholeLine(transcript, inside, end) {
+    let start = inside;
+    try {
+      while (start > 0 && end - start < LINE_LIMIT) {
+        const from = Math.max(0, start - 64 * 1024);
+        const block = await this.range(transcript, from, start);
+        const newline = block.lastIndexOf(0x0a);
+        if (newline >= 0) { start = from + newline + 1; break; }
+        start = from;
+      }
+      if (end - start >= LINE_LIMIT) return null;
+      return (await this.range(transcript, start, end)).toString('utf8');
+    } catch {
+      return null;
+    }
   }
 }
 
