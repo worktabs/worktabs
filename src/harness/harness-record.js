@@ -54,6 +54,12 @@ function shownPath(file, folder, home = os.homedir()) {
   return inHome ? `~/${inHome}` : file;
 }
 
+// A hook's command as the record keeps it. The app's own HTTP hook listens on a new loopback
+// port at every start, so the port is left out to count it as one hook.
+function shownCommand(command) {
+  return command.replace(/^(https?:\/\/(?:127\.0\.0\.1|localhost)):\d+\//, '$1:<port>/');
+}
+
 /** A record as harness.json holds it. */
 function emptyRecord(repo) {
   return { version: VERSION, repo, days: {} };
@@ -134,16 +140,39 @@ class HarnessRecord {
   }
 
   /**
-   * Attachment records from one of the tab's transcripts (claude-observer.js picks them out).
+   * Records from one of the tab's transcripts that claude-observer.js picks out: attachments,
+   * and the summary of each turn's Stop hooks.
+   *
+   * Claude Code writes a `hook_*` attachment only for a hook that printed something or blocked:
+   * a hook that succeeds silently leaves none. A blocking one keeps its command in
+   * `blockingError`. Stop hooks are the exception: every turn's `stop_hook_summary` lists each
+   * one that ran, with its time, and the errors of the ones that blocked.
    * @param {any} tab @param {any[]} records
    */
   takeTranscript(tab, records) {
-    const fresh = records.filter((record) => record?.type === 'attachment' && record.attachment
-      && Date.parse(record.timestamp) >= this.since);
+    const fresh = records.filter((record) => Date.parse(record?.timestamp) >= this.since
+      && ((record.type === 'attachment' && record.attachment) || (record.type === 'system' && record.subtype === 'stop_hook_summary')));
     if (!fresh.length) return;
     const day = this.dayFor(tab);
     if (!day) return;
-    for (const { attachment } of fresh) {
+    const hookRun = (event, command, ms, result) => {
+      if (!event || typeof command !== 'string' || !command) return;
+      const hooks = (day.hooks ||= {});
+      const entry = (hooks[`${event}\t${shownCommand(command)}`] ||= { runs: 0, ms: 0, results: {} });
+      entry.runs += 1;
+      entry.ms += Number.isFinite(ms) ? ms : 0;
+      bump(entry.results, result);
+    };
+    for (const record of fresh) {
+      if (record.type === 'system') {
+        const errors = Array.isArray(record.hookErrors) ? record.hookErrors.filter((error) => typeof error === 'string') : [];
+        for (const info of record.hookInfos || []) {
+          const blocked = errors.some((error) => error.startsWith(`[${info?.command}]`));
+          hookRun('Stop', info?.command, info?.durationMs, blocked ? 'hook_blocking_error' : 'hook_success');
+        }
+        continue;
+      }
+      const { attachment } = record;
       if (attachment.type === 'instructions') {
         const instructions = (day.instructions ||= {});
         for (const file of attachment.files || []) {
@@ -152,12 +181,9 @@ class HarnessRecord {
           const entry = (instructions[key] ||= { type: file.type || '', sessions: 0 });
           entry.sessions += 1;
         }
-      } else if (/^hook_/.test(attachment.type) && attachment.hookEvent && typeof attachment.command === 'string') {
-        const hooks = (day.hooks ||= {});
-        const entry = (hooks[`${attachment.hookEvent}\t${attachment.command}`] ||= { runs: 0, ms: 0, results: {} });
-        entry.runs += 1;
-        entry.ms += Number.isFinite(attachment.durationMs) ? attachment.durationMs : 0;
-        bump(entry.results, attachment.type);
+      } else if (/^hook_/.test(attachment.type)) {
+        const command = typeof attachment.command === 'string' ? attachment.command : attachment.blockingError?.command;
+        hookRun(attachment.hookEvent, command, attachment.durationMs, attachment.type);
       }
     }
   }

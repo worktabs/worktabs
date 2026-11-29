@@ -4,8 +4,8 @@ const fs = require('fs');
 const { titleOf } = require('./conversation-store');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
-// Transcript lines with the instruction files a session loaded, or a hook run.
-const ATTACHMENT = /"attachment":\{"type":"(instructions|hook_[a-z_]+)"/;
+// Transcript lines with the instruction files a session loaded, a hook run, or a turn's Stop hooks.
+const ATTACHMENT = /"attachment":\{"type":"(instructions|hook_[a-z_]+)"|"subtype":"stop_hook_summary"/;
 // The longest line read back for when the first tail starts inside it (wholeLine).
 const LINE_LIMIT = 8 * 1024 * 1024;
 
