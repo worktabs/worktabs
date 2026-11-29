@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const FOLDERS = ['src', 'helper-extension', 'scripts', 'test'];
+const FOLDERS = ['src', 'helper-extension', 'scripts', 'test', '.claude/hooks'];
 
 function jsFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
