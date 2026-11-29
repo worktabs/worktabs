@@ -52,8 +52,9 @@ test('the helper version must change with the helper', () => {
   const state = (changedFiles, version) => ({ changedFiles, baseVersion: '1.0.0', version });
   assert.match(helperVersionProblem(state(['helper-extension/extension.js'], '1.0.0')), /extension\.js.*still 1\.0\.0/);
   assert.equal(helperVersionProblem(state(['helper-extension/extension.js'], '1.0.1')), null);
-  // The manifest alone, or files elsewhere, are not the helper's code.
-  assert.equal(helperVersionProblem(state(['helper-extension/package.json'], '1.0.0')), null);
+  // The manifest declares commands and menus, so changing it needs a bump too; the bump alone passes.
+  assert.match(helperVersionProblem(state(['helper-extension/package.json'], '1.0.0')), /package\.json.*still 1\.0\.0/);
+  assert.equal(helperVersionProblem(state(['helper-extension/package.json'], '1.0.1')), null);
   assert.equal(helperVersionProblem(state(['src/main.js'], '1.0.0')), null);
   // Without a version at the merge base (a new helper), there is nothing to compare.
   assert.equal(helperVersionProblem({ changedFiles: ['helper-extension/a.js'], baseVersion: null, version: '1.0.0' }), null);
@@ -78,6 +79,13 @@ test('the Stop hook blocks a helper change without a bump, then lets the agent s
 
   writeManifest(repo, '1.0.1');
   assert.equal(run('stop', { cwd: repo }).status, 0);
+});
+
+test('the Stop hook blocks a manifest change without a bump', (t) => {
+  const repo = helperRepo(t);
+  const manifest = path.join(repo, 'helper-extension', 'package.json');
+  fs.writeFileSync(manifest, `${JSON.stringify({ name: 'helper', version: '1.0.0', activationEvents: ['*'] }, null, 2)}\n`);
+  assert.match(run('stop', { cwd: repo }).stderr, /helper-extension\/package\.json.*still 1\.0\.0/);
 });
 
 test('the PostToolUse hook reports a commit title without a prefix', (t) => {

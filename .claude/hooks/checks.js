@@ -39,13 +39,13 @@ function runsGitCommit(command) {
 }
 
 /**
- * The problem with the helper's version, or null. Changing only the manifest (the bump itself, or
- * a new version) is fine.
+ * The problem with the helper's version, or null. The manifest counts as a change too: it declares
+ * the activation events, commands, and menus. A bump changes the version, so it passes by itself.
  * @param {{ changedFiles: string[], baseVersion: string | null, version: string | null }} state
  * @returns {string | null}
  */
 function helperVersionProblem({ changedFiles, baseVersion, version }) {
-  const changed = changedFiles.filter((file) => file.startsWith(HELPER) && file !== HELPER_MANIFEST);
+  const changed = changedFiles.filter((file) => file.startsWith(HELPER));
   if (!changed.length || !baseVersion || !version || version !== baseVersion) return null;
   const listed = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '');
   return `This branch changes ${listed}, but "version" in ${HELPER_MANIFEST} is still ${version}. `
