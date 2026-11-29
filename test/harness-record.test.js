@@ -104,6 +104,8 @@ test('blocked hooks and every Stop hook run are counted', (t) => {
     attachment({ type: 'hook_blocking_error', hookName: 'PostToolUse:Bash', hookEvent: 'PostToolUse',
       blockingError: { blockingError: `[${commit}]: The commit title "add note" has no prefix.`, command: commit } }),
     summary([{ command: stop }, { command: 'http://127.0.0.1:50565/hook' }], [`[${stop}]: Bump it.`], START + 2000),
+    // A Stop hook that prints has an attachment as well as its line in the summary: one run.
+    attachment({ type: 'hook_success', hookName: 'Stop', hookEvent: 'Stop', command: stop, durationMs: 143, stdout: '{}' }, START + 2900),
     summary([{ command: stop, durationMs: 143 }, { command: 'http://127.0.0.1:61234/hook', durationMs: 9 }], [], START + 3000),
   ]);
   record.flush();

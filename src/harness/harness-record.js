@@ -181,7 +181,8 @@ class HarnessRecord {
           const entry = (instructions[key] ||= { type: file.type || '', sessions: 0 });
           entry.sessions += 1;
         }
-      } else if (/^hook_/.test(attachment.type)) {
+      } else if (/^hook_/.test(attachment.type) && attachment.hookEvent !== 'Stop') {
+        // A Stop hook that printed or blocked has an attachment too; the summary counts it.
         const command = typeof attachment.command === 'string' ? attachment.command : attachment.blockingError?.command;
         hookRun(attachment.hookEvent, command, attachment.durationMs, attachment.type);
       }
