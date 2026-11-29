@@ -249,13 +249,13 @@ test('a closing tab keeps its repository for the last lines of its transcripts',
   const w = wiredRecord(t);
   w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
   await w.observer.poll();
-  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  w.append(attachment({ type: 'hook_success', hookEvent: 'PostToolUse', command: 'check.js post-commit', durationMs: 30 }));
   // TabLifecycle takes the tab off its list before the store lets go of its sessions.
   w.tabs.delete('t1');
   w.store.clearTab('t1');
   await new Promise((resolve) => setImmediate(resolve));
   w.record.flush();
-  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'PostToolUse\tcheck.js post-commit': { runs: 1, ms: 30, results: { hook_success: 1 } } });
 });
 
 test('the observer passes each turn\'s Stop hook summary on', async (t) => {
@@ -273,10 +273,10 @@ test('quitting drains what the transcripts gained since the last poll', async (t
   const w = wiredRecord(t);
   w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
   await w.observer.poll();
-  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  w.append(attachment({ type: 'hook_success', hookEvent: 'PostToolUse', command: 'check.js post-commit', durationMs: 30 }));
   await w.observer.drain();
   w.record.flush();
-  assert.equal(w.read().days[dayOf(START)].hooks['Stop\tcheck.js stop'].runs, 1);
+  assert.equal(w.read().days[dayOf(START)].hooks['PostToolUse\tcheck.js post-commit'].runs, 1);
 });
 
 test('a transcript read that does not answer cannot hold the quit', async (t) => {
@@ -325,11 +325,11 @@ for (const [name, end] of [
     store.on('transcript-attachments', (session, records) => record.takeTranscript(TAB, records));
     store.handle('t1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
     await observer.poll();
-    const stop = attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 });
+    const stop = attachment({ type: 'hook_success', hookEvent: 'PostToolUse', command: 'check.js post-commit', durationMs: 30 });
     transcript = Buffer.concat([transcript, Buffer.from(`${JSON.stringify(stop)}\n`)]);
     end({ store });
     await new Promise((resolve) => setImmediate(resolve));
     record.flush();
-    assert.deepEqual(read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+    assert.deepEqual(read().days[dayOf(START)].hooks, { 'PostToolUse\tcheck.js post-commit': { runs: 1, ms: 30, results: { hook_success: 1 } } });
   });
 }
