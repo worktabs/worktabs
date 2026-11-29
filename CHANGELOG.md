@@ -2,6 +2,18 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-11-29
+
+### Features
+- record what each repository's Claude Code sessions use ([#109](https://github.com/worktabs/worktabs/pull/109))
+
+### Build
+- bump the npm-minor group with 3 updates ([#99](https://github.com/worktabs/worktabs/pull/99))
+
+### Chores
+- load AGENTS.md in every Claude Code session ([#106](https://github.com/worktabs/worktabs/pull/106))
+- check the helper version and commit prefixes with Claude Code hooks ([#104](https://github.com/worktabs/worktabs/pull/104))
+
 ## [0.13.0] - 2026-11-28
 
 ### Features
