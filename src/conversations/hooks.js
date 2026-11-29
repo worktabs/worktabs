@@ -9,8 +9,11 @@ const { ClaudeObserver } = require('./claude-observer');
 const HOOK_EVENTS = [
   'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
   'PermissionDenied', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'SubagentStart',
-  'SubagentStop', 'Stop', 'StopFailure', 'PreCompact', 'PostCompact',
+  'SubagentStop', 'Stop', 'StopFailure', 'PreCompact', 'PostCompact', 'InstructionsLoaded',
 ];
+// Events only the harness record takes: they say nothing about a conversation's state, and
+// InstructionsLoaded comes before SessionStart, when a new panel has no conversation yet.
+const RECORD_ONLY_EVENTS = new Set(['InstructionsLoaded']);
 
 // Loopback HTTP endpoint for the hooks (/hook), for the rate_limit_event lines that
 // claude-wrap.exe picks out of claude's output (/usage), and for the helper extension in each
@@ -171,4 +174,4 @@ class SessionTracker extends ConversationStore {
   close() { this.observer.stop(); }
 }
 
-module.exports = { HookServer, SessionTracker, hookSettings, nextConversation, nextState };
+module.exports = { HookServer, SessionTracker, RECORD_ONLY_EVENTS, hookSettings, nextConversation, nextState };
