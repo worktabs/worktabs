@@ -195,3 +195,31 @@ test('the observer hands transcript attachments to the record through the hooks 
   assert.deepEqual(read().days[dayOf(START)].instructions, { 'CLAUDE.md': { type: 'Project', sessions: 1 } });
   assert.equal(store.conversations('t1')[0].title, 'Title');
 });
+
+// The last lines of a transcript, written after the last poll, are read when its session ends:
+// by SessionEnd, by its process ending, or by its tab closing.
+for (const [name, end] of [
+  ['SessionEnd', ({ store }) => store.handle('t1', hook('SessionEnd'), '100')],
+  ['its process ending', ({ store }) => store.procEnded('100')],
+  ['its tab closing', ({ store }) => store.clearTab('t1')],
+]) {
+  test(`a session ended by ${name} still has its last attachments recorded`, async (t) => {
+    const store = new ConversationStore({ now: () => START });
+    let transcript = Buffer.alloc(0);
+    const observer = new ClaudeObserver(store, {
+      size: () => transcript.length, range: (_file, start, stop) => transcript.subarray(start, stop),
+      alive: () => true, schedule: () => null, cancel: () => {},
+    }).start();
+    t.after(() => observer.stop());
+    const { record, read } = makeRecord(t);
+    store.on('transcript-attachments', (session, records) => record.takeTranscript(TAB, records));
+    store.handle('t1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+    await observer.poll();
+    const stop = attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 });
+    transcript = Buffer.concat([transcript, Buffer.from(`${JSON.stringify(stop)}\n`)]);
+    end({ store });
+    await new Promise((resolve) => setImmediate(resolve));
+    record.flush();
+    assert.deepEqual(read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+  });
+}

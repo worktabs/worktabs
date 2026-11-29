@@ -22,12 +22,15 @@ class ClaudeObserver {
     this.polling = false;
     this.timer = null;
     this.observe = (session) => this.readTranscript(session);
+    // A session that ends between two polls still has its last lines read, from the path it had.
+    this.release = (session, transcript) => this.readTranscript(session, { transcript });
   }
 
   start() {
     if (this.running) return this;
     this.running = true;
     this.store.on('observe-claude', this.observe);
+    this.store.on('release-claude', this.release);
     this.timer = this.schedule(() => this.poll(), this.interval);
     this.timer?.unref?.();
     return this;
@@ -39,6 +42,7 @@ class ClaudeObserver {
     this.cancel(this.timer);
     this.timer = null;
     this.store.removeListener('observe-claude', this.observe);
+    this.store.removeListener('release-claude', this.release);
   }
 
   // The reads are asynchronous: a WSL transcript is read through \\wsl.localhost, and a stat
@@ -71,8 +75,9 @@ class ClaudeObserver {
 
   // Reads what the transcript has gained, after any read of it still going. Resolves to whether
   // that has an interruption (with `markers`) while the session is working or waiting.
+  // `transcript`: the path to read when the session has already let go of it (release).
   readTranscript(session, options = {}) {
-    if (!session.transcript || session.provider === 'codex') return Promise.resolve(false);
+    if (!(options.transcript || session.transcript) || session.provider === 'codex') return Promise.resolve(false);
     let read = this.reads.get(session);
     if (!read) { read = { offset: null, pending: null, queue: Promise.resolve(false) }; this.reads.set(session, read); }
     read.queue = read.queue.then(() => this.readMore(session, read, options), () => false);
@@ -81,14 +86,15 @@ class ClaudeObserver {
 
   // Offsets count bytes; incomplete lines retain their bytes until the next read, including
   // a UTF-8 character split across writes. The first tail is only a title baseline.
-  async readMore(session, read, { markers = false }) {
-    const size = await this.size(session.transcript);
+  async readMore(session, read, { markers = false, transcript = session.transcript }) {
+    if (!transcript) return false;
+    const size = await this.size(transcript);
     if (read.offset === null && size === 0) read.offset = 0;
     const first = read.offset === null;
     const start = first ? Math.max(0, size - TITLE_TAIL_BYTES) : read.offset;
     if (size <= start) return false;
     let chunk;
-    try { chunk = await this.range(session.transcript, start, size); }
+    try { chunk = await this.range(transcript, start, size); }
     catch { return false; } // A disappearing or temporarily unreadable file is retried.
     read.offset = size;
     if (read.pending) chunk = Buffer.concat([read.pending, chunk]);
