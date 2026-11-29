@@ -196,6 +196,55 @@ test('the observer hands transcript attachments to the record through the hooks 
   assert.equal(store.conversations('t1')[0].title, 'Title');
 });
 
+// A store and observer over one in-memory transcript, wired to a record as main.js does.
+function wiredRecord(t) {
+  const store = new ConversationStore({ now: () => START });
+  const file = { data: Buffer.alloc(0) };
+  const observer = new ClaudeObserver(store, {
+    size: () => file.data.length, range: (_file, start, stop) => file.data.subarray(start, stop),
+    alive: () => true, schedule: () => null, cancel: () => {},
+  }).start();
+  t.after(() => observer.stop());
+  const { record, read } = makeRecord(t);
+  const tabs = new Map([['t1', TAB]]);
+  const hooks = new EventEmitter();
+  wireHooks({
+    hooks, tabs, sessions: store, usage: {}, codexUsage: {}, usagePolling: {},
+    pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {}, readTheme: () => {}, reveal: () => {}, exists: () => false,
+    harness: record,
+  });
+  const append = (...values) => { file.data = Buffer.concat([file.data, Buffer.from(values.map((value) => `${JSON.stringify(value)}\n`).join(''))]); };
+  return { store, observer, record, read, tabs, hooks, append };
+}
+
+test('a closing tab keeps its repository for the last lines of its transcripts', async (t) => {
+  const w = wiredRecord(t);
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  // TabLifecycle takes the tab off its list before the store lets go of its sessions.
+  w.tabs.delete('t1');
+  w.store.clearTab('t1');
+  await new Promise((resolve) => setImmediate(resolve));
+  w.record.flush();
+  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+});
+
+test('instruction files longer than the first tail are still read', async (t) => {
+  const w = wiredRecord(t);
+  const big = 'x'.repeat(300 * 1024);
+  w.append(
+    { type: 'user', message: 'old' },
+    attachment({ type: 'instructions', files: [{ path: path.join(TAB.folder, 'CLAUDE.md'), type: 'Project', content: big }] }),
+    { type: 'ai-title', aiTitle: 'Title' },
+  );
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.record.flush();
+  assert.deepEqual(w.read().days[dayOf(START)].instructions, { 'CLAUDE.md': { type: 'Project', sessions: 1 } });
+  assert.equal(w.store.conversations('t1')[0].title, 'Title');
+});
+
 // The last lines of a transcript, written after the last poll, are read when its session ends:
 // by SessionEnd, by its process ending, or by its tab closing.
 for (const [name, end] of [

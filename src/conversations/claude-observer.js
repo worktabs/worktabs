@@ -6,6 +6,8 @@ const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission requ
 const TITLE_TAIL_BYTES = 256 * 1024;
 // Transcript lines with the instruction files a session loaded, or a hook run.
 const ATTACHMENT = /"attachment":\{"type":"(instructions|hook_[a-z_]+)"/;
+// The longest line read back for when the first tail starts inside it (wholeLine).
+const LINE_LIMIT = 8 * 1024 * 1024;
 
 class ClaudeObserver {
   constructor(store, { alive = isAlive, size = fileSize, range = readRange,
@@ -101,9 +103,20 @@ class ClaudeObserver {
     const end = chunk.lastIndexOf(0x0a) + 1;
     read.pending = chunk.subarray(end);
     let text = chunk.subarray(0, end).toString('utf8');
-    if (first && start > 0) text = text.slice(text.indexOf('\n') + 1);
     const records = [];
     const attachments = [];
+    if (first && start > 0) {
+      // The tail starts inside a line. An attachment that lists the instruction files holds their
+      // contents, so it can be longer than the tail: the cut line is read whole, once.
+      const cut = chunk.indexOf(0x0a);
+      text = text.slice(text.indexOf('\n') + 1);
+      if (cut >= 0) {
+        const line = await this.wholeLine(transcript, start, start + cut);
+        if (line && ATTACHMENT.test(line)) {
+          try { attachments.push(JSON.parse(line)); } catch { /* A malformed record is ignored. */ }
+        }
+      }
+    }
     for (const line of text.split('\n')) {
       // The instruction files loaded and the hooks run go to the harness record (harness-record.js).
       const attachment = ATTACHMENT.test(line);
@@ -114,6 +127,25 @@ class ClaudeObserver {
     if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
     const busy = session.state === 'working' || session.state === 'waiting';
     return !first && markers && busy && INTERRUPT_MARKERS.some((marker) => text.includes(marker));
+  }
+
+  // The line of the transcript that ends at `end` and has `inside` in it, found by reading back
+  // from `inside` for its start, up to LINE_LIMIT bytes. Null when it is longer or unreadable.
+  async wholeLine(transcript, inside, end) {
+    let start = inside;
+    try {
+      while (start > 0 && end - start < LINE_LIMIT) {
+        const from = Math.max(0, start - 64 * 1024);
+        const block = await this.range(transcript, from, start);
+        const newline = block.lastIndexOf(0x0a);
+        if (newline >= 0) { start = from + newline + 1; break; }
+        start = from;
+      }
+      if (end - start >= LINE_LIMIT) return null;
+      return (await this.range(transcript, start, end)).toString('utf8');
+    } catch {
+      return null;
+    }
   }
 }
 
