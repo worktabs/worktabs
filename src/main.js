@@ -61,6 +61,7 @@ const {
 const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
+const { HarnessRecord } = require('./harness/harness-record');
 const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
@@ -243,6 +244,7 @@ fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions).start();
+const harnessRecord = config.harnessRecord ? new HarnessRecord({ dataDir }) : null;
 const usage = new UsageTracker(path.join(dataDir, 'usage.json'));
 const codexUsage = new CodexUsageTracker();
 const usagePolling = new UsagePolling({
@@ -1028,6 +1030,7 @@ app.on('second-instance', () => {
 // After the window is gone (its close handler may still cancel), stop every code-server.
 app.on('will-quit', () => {
   claudeObserver.stop();
+  harnessRecord?.flush();
   clearTimeout(conversationSaveTimer);
   if (tabsRestored) saveTabs();
   clearInterval(usageRefreshTimer);
@@ -1160,7 +1163,7 @@ app.whenReady().then(async () => {
   wireHooks({
     hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
-    reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync,
+    reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
   });
   // Time labels, reset expiry and stale Codex snapshots must update even without a response.
   setInterval(() => {

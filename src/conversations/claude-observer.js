@@ -4,6 +4,8 @@ const fs = require('fs');
 const { titleOf } = require('./conversation-store');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
+// Transcript lines with the instruction files a session loaded, or a hook run.
+const ATTACHMENT = /"attachment":\{"type":"(instructions|hook_[a-z_]+)"/;
 
 class ClaudeObserver {
   constructor(store, { alive = isAlive, size = fileSize, range = readRange,
@@ -95,11 +97,15 @@ class ClaudeObserver {
     let text = chunk.subarray(0, end).toString('utf8');
     if (first && start > 0) text = text.slice(text.indexOf('\n') + 1);
     const records = [];
+    const attachments = [];
     for (const line of text.split('\n')) {
-      if (!/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
-      try { records.push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
+      // The instruction files loaded and the hooks run go to the harness record (harness-record.js).
+      const attachment = ATTACHMENT.test(line);
+      if (!attachment && !/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
+      try { (attachment ? attachments : records).push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
     }
     this.store.updateTranscript(session, records);
+    if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
     const busy = session.state === 'working' || session.state === 'waiting';
     return !first && markers && busy && INTERRUPT_MARKERS.some((marker) => text.includes(marker));
   }
