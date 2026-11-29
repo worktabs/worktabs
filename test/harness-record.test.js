@@ -148,6 +148,26 @@ test('paths are kept relative to the worktree, from ~, or as they are', () => {
   assert.equal(shownPath('/etc/claude/CLAUDE.md', TAB.folder, HOME), '/etc/claude/CLAUDE.md');
 });
 
+test('a WSL tab compares the Linux paths of its transcript with its folder in the distribution', () => {
+  const folder = '\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app-feature';
+  assert.equal(shownPath('/home/me/src/app-feature/CLAUDE.md', folder, HOME), 'CLAUDE.md');
+  assert.equal(shownPath('/home/me/src/app-feature/docs/AGENTS.md', folder, HOME), 'docs/AGENTS.md');
+  // The home is the distribution user's, not the Windows one.
+  assert.equal(shownPath('/home/me/.claude/projects/p/memory/MEMORY.md', folder, HOME), '~/.claude/projects/p/memory/MEMORY.md');
+  assert.equal(shownPath('/root/.claude/CLAUDE.md', folder, HOME), '~/.claude/CLAUDE.md');
+  assert.equal(shownPath('/etc/claude/CLAUDE.md', folder, HOME), '/etc/claude/CLAUDE.md');
+});
+
+test('the worktrees of a WSL repository count the same instruction file together', (t) => {
+  const { record } = makeRecord(t);
+  const repo = '\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app';
+  const files = (dir) => [{ path: `/home/me/src/${dir}/CLAUDE.md`, type: 'Project' }];
+  record.takeTranscript({ repo, folder: repo }, [attachment({ type: 'instructions', files: files('app') })]);
+  record.takeTranscript({ repo, folder: `${repo}-feature` }, [attachment({ type: 'instructions', files: files('app-feature') })]);
+  const day = [...record.repos.values()][0].record.days[dayOf(START)];
+  assert.deepEqual(day.instructions, { 'CLAUDE.md': { type: 'Project', sessions: 2 } });
+});
+
 test('the observer hands transcript attachments to the record through the hooks wiring', async (t) => {
   const store = new ConversationStore({ now: () => START });
   let transcript = Buffer.alloc(0);

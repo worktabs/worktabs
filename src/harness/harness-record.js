@@ -13,6 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { repoIdFor } = require('../code-server/settings-sync');
+const { parseWslPath } = require('../wsl/wsl');
 
 const FILE = 'harness.json';
 const KEEP_DAYS = 30;
@@ -31,8 +32,17 @@ function bump(map, key, by = 1) {
 }
 
 // A path as the record keeps it: relative to the worktree when inside it (so the worktrees of a
-// repository count together), from ~ when in the home folder, else as it is.
+// repository count together), from ~ when in the home folder, else as it is. A tab in WSL has a
+// \\wsl.localhost folder, while its transcript names Linux paths: those are compared with the
+// folder's Linux path, and the home is the distribution user's (/home/<user> or /root).
 function shownPath(file, folder, home = os.homedir()) {
+  const wsl = parseWslPath(folder);
+  if (wsl && file.startsWith('/')) {
+    const rel = path.posix.relative(wsl.path, file);
+    if (rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel)) return rel;
+    const inHome = /^\/(?:home\/[^/]+|root)\/(.+)$/.exec(path.posix.normalize(file));
+    return inHome ? `~/${inHome[1]}` : file;
+  }
   const inside = (base) => {
     if (!base) return null;
     const rel = path.relative(base, file);
