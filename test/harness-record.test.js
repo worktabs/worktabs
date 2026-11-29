@@ -90,6 +90,34 @@ test('transcript attachments count the instruction files loaded and every hook r
   assert.doesNotMatch(JSON.stringify(day), /secret text|"out"/);
 });
 
+// Shaped as Claude Code writes them (seen in real transcripts): a blocking hook keeps its command
+// in blockingError, and each turn's Stop hooks come in one summary, silent ones included.
+test('blocked hooks and every Stop hook run are counted', (t) => {
+  const { record, read } = makeRecord(t);
+  const commit = 'node .claude/hooks/checks.js post-commit';
+  const stop = 'node .claude/hooks/checks.js stop';
+  const summary = (infos, errors, time) => ({
+    type: 'system', subtype: 'stop_hook_summary', timestamp: new Date(time).toISOString(),
+    hookCount: infos.length, hookInfos: infos, hookErrors: errors, preventedContinuation: false,
+  });
+  record.takeTranscript(TAB, [
+    attachment({ type: 'hook_blocking_error', hookName: 'PostToolUse:Bash', hookEvent: 'PostToolUse',
+      blockingError: { blockingError: `[${commit}]: The commit title "add note" has no prefix.`, command: commit } }),
+    summary([{ command: stop }, { command: 'http://127.0.0.1:50565/hook' }], [`[${stop}]: Bump it.`], START + 2000),
+    // A Stop hook that prints has an attachment as well as its line in the summary: one run.
+    attachment({ type: 'hook_success', hookName: 'Stop', hookEvent: 'Stop', command: stop, durationMs: 143, stdout: '{}' }, START + 2900),
+    summary([{ command: stop, durationMs: 143 }, { command: 'http://127.0.0.1:61234/hook', durationMs: 9 }], [], START + 3000),
+  ]);
+  record.flush();
+  assert.deepEqual(read().days[dayOf(START)].hooks, {
+    [`PostToolUse\t${commit}`]: { runs: 1, ms: 0, results: { hook_blocking_error: 1 } },
+    [`Stop\t${stop}`]: { runs: 2, ms: 143, results: { hook_blocking_error: 1, hook_success: 1 } },
+    // The app's own hook counts as one, whatever port it listened on.
+    'Stop\thttp://127.0.0.1:<port>/hook': { runs: 2, ms: 9, results: { hook_success: 2 } },
+  });
+  assert.doesNotMatch(JSON.stringify(read()), /add note|Bump it/);
+});
+
 test('transcript records from before the app started are not counted again', (t) => {
   const { record, dataDir } = makeRecord(t);
   record.takeTranscript(TAB, [attachment({ type: 'instructions', files: [{ path: '/x/CLAUDE.md', type: 'Project' }] }, START - 1000)]);
@@ -221,23 +249,34 @@ test('a closing tab keeps its repository for the last lines of its transcripts',
   const w = wiredRecord(t);
   w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
   await w.observer.poll();
-  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  w.append(attachment({ type: 'hook_success', hookEvent: 'PostToolUse', command: 'check.js post-commit', durationMs: 30 }));
   // TabLifecycle takes the tab off its list before the store lets go of its sessions.
   w.tabs.delete('t1');
   w.store.clearTab('t1');
   await new Promise((resolve) => setImmediate(resolve));
   w.record.flush();
-  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'PostToolUse\tcheck.js post-commit': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+});
+
+test('the observer passes each turn\'s Stop hook summary on', async (t) => {
+  const w = wiredRecord(t);
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.append({ parentUuid: 'p', isSidechain: false, type: 'system', subtype: 'stop_hook_summary', hookCount: 1,
+    hookInfos: [{ command: 'check.js stop', durationMs: 20 }], hookErrors: [], timestamp: new Date(START + 1000).toISOString() });
+  await w.observer.poll();
+  w.record.flush();
+  assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 20, results: { hook_success: 1 } } });
 });
 
 test('quitting drains what the transcripts gained since the last poll', async (t) => {
   const w = wiredRecord(t);
   w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
   await w.observer.poll();
-  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  w.append(attachment({ type: 'hook_success', hookEvent: 'PostToolUse', command: 'check.js post-commit', durationMs: 30 }));
   await w.observer.drain();
   w.record.flush();
-  assert.equal(w.read().days[dayOf(START)].hooks['Stop\tcheck.js stop'].runs, 1);
+  assert.equal(w.read().days[dayOf(START)].hooks['PostToolUse\tcheck.js post-commit'].runs, 1);
 });
 
 test('a transcript read that does not answer cannot hold the quit', async (t) => {
@@ -286,11 +325,11 @@ for (const [name, end] of [
     store.on('transcript-attachments', (session, records) => record.takeTranscript(TAB, records));
     store.handle('t1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
     await observer.poll();
-    const stop = attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 });
+    const stop = attachment({ type: 'hook_success', hookEvent: 'PostToolUse', command: 'check.js post-commit', durationMs: 30 });
     transcript = Buffer.concat([transcript, Buffer.from(`${JSON.stringify(stop)}\n`)]);
     end({ store });
     await new Promise((resolve) => setImmediate(resolve));
     record.flush();
-    assert.deepEqual(read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
+    assert.deepEqual(read().days[dayOf(START)].hooks, { 'PostToolUse\tcheck.js post-commit': { runs: 1, ms: 30, results: { hook_success: 1 } } });
   });
 }
