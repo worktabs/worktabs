@@ -14,6 +14,13 @@ npm ci --no-audit --no-fund
 
 This is the shared setup path for Codex, Claude Code, and other agents. It is enough for `npm run check` and `npm test`. Claude Code remote sessions also run `.claude/hooks/session-start.sh`, which does this install automatically as a convenience, but the documented setup lives here and in [AGENTS.md](../AGENTS.md).
 
+Claude Code sessions in this repository also run two checks from `.claude/hooks/checks.js`. Neither makes changes; each tells the agent what to fix:
+
+- When the agent is about to stop: if the branch changes `helper-extension/` (committed or not) but `version` in `helper-extension/package.json` is the same as on main, it asks the agent to bump it once. The app reinstalls the helper in each tab only when the version changes.
+- After a shell command that runs `git commit`: if the commit title has no Conventional Commits prefix ([CONTRIBUTING.md](../.github/CONTRIBUTING.md)), it asks the agent to amend it.
+
+They need `node` and `git` in PATH, and stay silent when either fails. Codex does not run Claude Code hooks; the same rules are in AGENTS.md for every agent.
+
 ## Run from source
 
 ```sh

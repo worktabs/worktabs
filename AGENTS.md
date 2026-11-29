@@ -62,6 +62,7 @@ The main process's modules are grouped by what they deal with, one folder each u
 - `scripts/translations.js`: Lists the Japanese documents that are behind their English originals, and the UI strings with no Japanese (`npm run translations`)
 - `docs/translations.md`: The shared workflow for bringing the Japanese documents and UI strings up to date
 - `.claude/skills/sync-ja/`: The Claude Code skill that points to the shared translation workflow
+- `.claude/hooks/checks.js`: Claude Code hooks (`.claude/settings.json`) that check two of the rules below with a program: the helper's `version` when `helper-extension/` changed (Stop), and the prefix of a commit title (after `git commit`). Codex does not run them, so the rules still apply to every agent
 - `test/`: Unit tests (node:test)
 - `docs/`, `docs/ja/`: Documents for users and developers (usage, worktrees, WSL, settings, limitations, how it works, development, design background). The list is under "Documentation" in README.md
 
