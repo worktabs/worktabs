@@ -230,6 +230,28 @@ test('a closing tab keeps its repository for the last lines of its transcripts',
   assert.deepEqual(w.read().days[dayOf(START)].hooks, { 'Stop\tcheck.js stop': { runs: 1, ms: 30, results: { hook_success: 1 } } });
 });
 
+test('quitting drains what the transcripts gained since the last poll', async (t) => {
+  const w = wiredRecord(t);
+  w.hooks.emit('hook', 't1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  await w.observer.poll();
+  w.append(attachment({ type: 'hook_success', hookEvent: 'Stop', command: 'check.js stop', durationMs: 30 }));
+  await w.observer.drain();
+  w.record.flush();
+  assert.equal(w.read().days[dayOf(START)].hooks['Stop\tcheck.js stop'].runs, 1);
+});
+
+test('a transcript read that does not answer cannot hold the quit', async (t) => {
+  const store = new ConversationStore({ now: () => START });
+  const observer = new ClaudeObserver(store, {
+    size: () => new Promise(() => {}), range: () => Buffer.alloc(0), alive: () => true, schedule: () => null, cancel: () => {},
+  });
+  store.handle('t1', hook('UserPromptSubmit', { transcript_path: 'transcript', prompt: 'hi' }), '100');
+  t.after(() => observer.stop());
+  const started = Date.now();
+  await observer.drain(50);
+  assert.ok(Date.now() - started < 1000);
+});
+
 test('instruction files longer than the first tail are still read', async (t) => {
   const w = wiredRecord(t);
   const big = 'x'.repeat(300 * 1024);

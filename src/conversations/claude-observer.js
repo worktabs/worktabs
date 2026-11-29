@@ -75,6 +75,19 @@ class ClaudeObserver {
     for (const tabId of changed) this.store.emit('change', tabId);
   }
 
+  // Reads what every Claude transcript gained since its last read, and waits for the reads still
+  // going, for at most `timeout` ms: quitting calls it, so the last lines before the window
+  // closed are counted (harness-record.js), and a WSL distribution that does not answer cannot
+  // hold the quit.
+  drain(timeout = 2000) {
+    const reads = [...this.store.sessions.values()]
+      .filter((session) => session.transcript && session.provider !== 'codex')
+      .map((session) => this.readTranscript(session));
+    let timer;
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
+    return Promise.race([Promise.all(reads), limit]).finally(() => clearTimeout(timer));
+  }
+
   // Reads what the transcript has gained, after any read of it still going. Resolves to whether
   // that has an interruption (with `markers`) while the session is working or waiting.
   // `transcript`: the path to read when the session has already let go of it (release).

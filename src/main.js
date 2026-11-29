@@ -1129,8 +1129,12 @@ app.whenReady().then(async () => {
   // Closing the window stops every code-server, so check all tabs first.
   const closeGuard = createCloseGuard({
     cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
-    // The primaries' chat widths, for the worktrees opened after the next start.
-    beforeClose: () => Promise.all([...tabs.values()].map((tab) => rememberChatWidth(tab))),
+    // The primaries' chat widths, for the worktrees opened after the next start, and the last
+    // transcript lines for the harness record, which will-quit writes.
+    beforeClose: () => Promise.all([
+      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
+      harnessRecord ? claudeObserver.drain() : null,
+    ]),
     close: () => win.close(),
     canceled: () => selfUpdate.quitCanceled(),
   });
