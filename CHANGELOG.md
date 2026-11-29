@@ -2,6 +2,11 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.14.1] - 2026-11-29
+
+### Bug fixes
+- count blocked hooks and every Stop hook run in the harness record ([#112](https://github.com/worktabs/worktabs/pull/112))
+
 ## [0.14.0] - 2026-11-29
 
 ### Features
