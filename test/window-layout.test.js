@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { DEFAULT_WINDOW_SIZE, createWindowLayout, restoredWindowState } = require('../src/window/window-layout');
+const { DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState } = require('../src/window/window-layout');
 
 const display = (x, y, width, height) => ({ workArea: { x, y, width, height } });
 const screenOf = (displays) => ({
@@ -74,6 +74,58 @@ test('a drag back to the configured width follows the setting again, and a click
   assert.equal(layout.snapshot().sidebarWidth, null);
   layout.startResize();
   assert.equal(layout.endResize(null), 260);
+});
+
+test('the views follow the window when it resizes, its content is laid out, or a display changes', () => {
+  const { EventEmitter } = require('node:events');
+  let width = 1200;
+  let destroyed = false;
+  const bounds = {};
+  const view = (name) => ({ setBounds: (b) => { bounds[name] = b; }, getVisible: () => true });
+  const win = Object.assign(new EventEmitter(), {
+    contentView: new EventEmitter(),
+    isDestroyed: () => destroyed,
+    getContentBounds: () => ({ width, height: 800 }),
+  });
+  const screen = new EventEmitter();
+  const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog') };
+  const layout = createWindowLayout({ file: path.join(os.tmpdir(), 'unused.json'), screen, views: () => views, tabs: new Map(), configured: () => 260 });
+  // Fake timers: the passes after a display change run when the test says.
+  let timers = [];
+  const unfollow = layout.follow({
+    setTimeout: (fn, delay) => { const timer = { fn, delay }; timers.push(timer); return timer; },
+    clearTimeout: (timer) => { timers = timers.filter((other) => other !== timer); },
+  });
+  const shownWidth = () => bounds.empty.width;
+
+  width = 1000;
+  win.emit('resize');
+  assert.equal(shownWidth(), 740);
+  // No resize event, as Electron sometimes skips it: the content view's layout still follows.
+  width = 1100;
+  win.contentView.emit('bounds-changed');
+  assert.equal(shownWidth(), 840);
+
+  // A display goes: laid out at once, and again as the window settles on its new display.
+  width = 900;
+  screen.emit('display-removed');
+  assert.equal(shownWidth(), 640);
+  assert.deepEqual(timers.map((timer) => timer.delay), DISPLAY_SETTLE_DELAYS);
+  // Another change before they ran replaces them rather than adding more.
+  screen.emit('display-metrics-changed');
+  assert.equal(timers.length, DISPLAY_SETTLE_DELAYS.length);
+  width = 1400;
+  timers.forEach((timer) => timer.fn());
+  assert.equal(shownWidth(), 1140);
+
+  // Once the window is gone, nothing is laid out, and the displays are no longer followed.
+  destroyed = true;
+  width = 500;
+  win.emit('resize');
+  assert.equal(shownWidth(), 1140);
+  unfollow();
+  assert.equal(timers.length, 0);
+  assert.equal(screen.listenerCount('display-added'), 0);
 });
 
 test('the width and maximized state saved come back at the next start', (t) => {

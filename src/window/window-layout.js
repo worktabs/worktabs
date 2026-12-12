@@ -6,6 +6,12 @@ const { fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar
 
 const DEFAULT_WINDOW_SIZE = { width: 1500, height: 950 };
 
+// When a display is added, removed or rescaled, the window lays out again at once, and again
+// after these many milliseconds: Windows moves and rescales the window a moment after the display
+// changes.
+const DISPLAY_SETTLE_DELAYS = [250, 1500];
+const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
+
 // The window's bounds in its normal (not maximized) state, and whether it was maximized, as of
 // the last close or move (Electron works in DIPs, so this holds across displays of different
 // scaling). The position is dropped when no display shows enough of the window any more (a
@@ -72,6 +78,7 @@ function createWindowLayout({ file, screen, views, tabs, configured }) {
 
   function layout() {
     const { win, sidebar, emptyView, dialogView } = views();
+    if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
     const content = { x: side, y: 0, width: Math.max(0, width - side), height };
@@ -127,13 +134,39 @@ function createWindowLayout({ file, screen, views, tabs, configured }) {
     return shownWidth(views().win.getContentBounds().width);
   }
 
+  // Lays the views out again whenever the window's content may have changed size. The window's
+  // `resize` alone is not enough on Windows: it is not always emitted (electron/electron#44521).
+  // When a display is plugged in or out, or its scale changes, the views would keep the size they
+  // had at the old scale (a wide margin beside the tab) until the window was resized by hand. The
+  // content view's `bounds-changed` comes once its new size is laid out, and the display events,
+  // with passes a moment later, catch the window that moves and rescales after them. `timers`:
+  // setTimeout and clearTimeout, for the tests. Returns a function that stops the display events.
+  function follow({ setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout } = {}) {
+    const { win } = views();
+    /** @type {ReturnType<typeof setTimeout>[]} */
+    let pending = [];
+    const settle = () => {
+      pending.forEach((timer) => cancel(timer));
+      layout();
+      pending = DISPLAY_SETTLE_DELAYS.map((delay) => later(layout, delay));
+    };
+    win.on('resize', layout);
+    win.contentView.on('bounds-changed', layout);
+    for (const event of DISPLAY_EVENTS) screen.on(event, settle);
+    return () => {
+      pending.forEach((timer) => cancel(timer));
+      pending = [];
+      for (const event of DISPLAY_EVENTS) screen.removeListener(event, settle);
+    };
+  }
+
   // For the development control port.
   function snapshot() {
     const { win } = views();
     return { sidebarWidth, configured: fitSidebarWidth(configured(), win.getContentBounds().width), dragging: drag !== null };
   }
 
-  return { restore, save, layout, startResize, resize, endResize, resetWidth, snapshot };
+  return { restore, save, layout, follow, startResize, resize, endResize, resetWidth, snapshot };
 }
 
-module.exports = { DEFAULT_WINDOW_SIZE, createWindowLayout, restoredWindowState };
+module.exports = { DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState };
