@@ -15,6 +15,7 @@ const DIALOG_SHARED = [
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
 ];
+const HARNESS_SHARED = ['harnessModel', 'createPageTheme', 'pageLanguage'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
 module.exports = [
@@ -32,7 +33,7 @@ module.exports = [
     },
   },
   {
-    files: ['src/sidebar/**/*.js', 'src/dialog/**/*.js', 'src/i18n/**/*.js'],
+    files: ['src/sidebar/**/*.js', 'src/dialog/**/*.js', 'src/harness-view/**/*.js', 'src/i18n/**/*.js'],
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node, ...readonly(PAGE_SHARED) } },
     // A file that declares one of the shared names is where it comes from, not a redeclaration.
     rules: {
@@ -44,4 +45,5 @@ module.exports = [
   { files: ['src/sidebar/**/*.js'], languageOptions: { globals: readonly(SIDEBAR_SHARED) } },
   // settings.js opens and closes the settings dialog that dialog.js keeps.
   { files: ['src/dialog/**/*.js'], languageOptions: { globals: { ...readonly(DIALOG_SHARED), settingsDialog: 'writable' } } },
+  { files: ['src/harness-view/**/*.js'], languageOptions: { globals: readonly(HARNESS_SHARED) } },
 ];

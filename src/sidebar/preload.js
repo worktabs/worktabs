@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('host', {
   // ids: the open tabs the row shows under it; repo is null for the folders outside git.
   showRepoMenu: (repo, ids) => ipcRenderer.invoke('repos:menu', repo, ids),
   closeTabs: (repo, ids) => ipcRenderer.invoke('tabs:close-together', repo, ids),
+  // Shows the repository's harness in the tab area (src/harness-view/).
+  openHarness: (repo) => ipcRenderer.invoke('harness:open', repo),
   showWorktreeMenu: (folder, repo) => ipcRenderer.invoke('worktrees:menu', folder, repo),
   removeWorktree: (folder, repo) => ipcRenderer.invoke('worktrees:remove', folder, repo),
   open: (folder) => ipcRenderer.invoke('tabs:open', folder),

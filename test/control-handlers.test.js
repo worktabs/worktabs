@@ -52,6 +52,7 @@ function setup(overrides = {}) {
     messageBox: record('dialog'), callHelper: record('helper'), quit: record('quit'), closeWindow: record('closeWindow'),
     screenshotDir: () => 'logs', writeFile: record('write'),
     webviewFrame: '/contrib/webview/browser/pre/',
+    openHarness: record('harness'), closeHarness: record('closeHarness'),
     ...overrides,
   });
   return { handlers, calls, tab, sidebar, setFocused: (contents) => { focused = contents; } };
@@ -65,12 +66,16 @@ test('the tab handlers pass their arguments on with the defaults the checks rely
   handlers.suspend({ id: 't1' });
   handlers.closeTogether({ ids: ['t1', 3, null], repo: 7 });
   handlers.codex({ id: 't1', input: {} });
+  handlers.harness({ repo: 'C:\\repo' });
+  handlers.closeHarness();
   assert.deepEqual(calls, [
     ['open', 'f', { activate: true }],
     ['close', 't1', { force: true }],
     ['suspend', tab, { force: true }],
     ['closeTogether', ['t1'], null],
     ['codex', 't1', {}, 'wsl:check:100'],
+    ['harness', 'C:\\repo'],
+    ['closeHarness'],
   ]);
 });
 

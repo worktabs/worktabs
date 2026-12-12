@@ -1,0 +1,276 @@
+// The Harness view's page: one repository's harness as designed (its files) laid over what its
+// Claude Code sessions used (the record), in four lanes, with an inspector for the card selected
+// and the findings under the lanes. What it shows is built by model.js; this puts it into words.
+
+const applyTheme = createPageTheme({ document, window });
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const NUMBER = new Intl.NumberFormat(pageLanguage);
+const num = (n) => NUMBER.format(n);
+const DATE = new Intl.DateTimeFormat(pageLanguage, { month: 'numeric', day: 'numeric' });
+const date = (day) => DATE.format(new Date(harnessModel.startOfDay(day)));
+// Token counts, short: 5.5k.
+const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const seconds = (ms) => (ms / 1000).toFixed(1);
+
+const SCOPES = {
+  repo: t('Repository'), local: t('Local'), user: t('User'), memory: t('Memory'),
+  worktabs: 'Worktabs', builtin: t('Built in'), unknown: t('Unknown'),
+};
+const HOW = {
+  root: t('Root file'), import: t('Imported'), rule: t('Rule'), 'path-rule': t('Path rule'), nested: t('Nested'),
+  codex: t('Read by Codex'), memory: t('Auto memory'), loaded: t('Loaded'),
+};
+const REASONS = {
+  session_start: t('start'), include: t('import'), path_glob_match: t('path rule'), nested_traversal: t('nested'), compact: t('compaction'),
+};
+
+const chip = (scope) => `<span class="chip s-${esc(scope)}">${esc(SCOPES[scope] || scope)}</span>`;
+const estimatedChip = (card) => (card.estimated ? `<span class="chip s-estimated">${esc(t('Estimated'))}</span>` : '');
+// A file's label: with its folders inside the repository, without them for the user's files.
+const fileLabel = (key) => (key.startsWith('~/') ? key.split('/').pop() : key);
+// The page's CSP takes no style attributes: the widths are set once the bars are in the page.
+const bar = (part, whole) => (whole ? `<div class="bar"><i data-width="${Math.min(100, (part / whole) * 100)}"></i></div>` : '');
+
+let data = null;
+let view = null;
+let selected = null;
+
+// ---- Cards
+
+function contextCard(c) {
+  const how = HOW[c.how] || c.how;
+  const lines = [t('Loaded {count}', { count: `<b>${num(c.loaded)}</b>` })];
+  if (c.reads) lines.push(t('read by agents {count}', { count: `<b>${num(c.reads)}</b>` }));
+  if (c.subagents) lines.push(t('subagents {count}', { count: `<b>${num(c.subagents)}</b>` }));
+  const from = c.importedFrom ? t('{how} from {file}', { how: esc(how), file: esc(c.importedFrom) }) : esc(how);
+  return `<div class="t"><span class="mono">${esc(fileLabel(c.key))}</span>${chip(c.scope)}${estimatedChip(c)}</div>`
+    + `<div class="m">${c.node ? `${tok(c.node.tokens)} tok · ` : ''}${from}<br>${lines.join(' · ')}</div>${bar(c.loaded, c.sessions)}`;
+}
+
+function commandCard(c) {
+  const name = c.kind === 'command' ? `/${c.name}` : c.name;
+  const kind = c.kind === 'agent' ? t('Subagent') : t('Command');
+  return `<div class="t"><span class="mono">${esc(name)}</span>${chip(c.scope)}${estimatedChip(c)}</div><div class="m">${esc(kind)} · <b>${num(c.used)}</b></div>`;
+}
+
+function skillCard(c) {
+  const used = c.kind === 'mcp'
+    ? t('MCP server · calls {count}', { count: `<b>${num(c.used)}</b>` })
+    : t('Used {count}', { count: `<b>${num(c.used)}</b>` });
+  const named = c.mentions.length ? `<br>${t('Named in {files}', { files: esc(c.mentions.map((m) => `${m.file}:${m.line}`).join(', ')) })}` : '';
+  return `<div class="t"><span class="mono">${esc(c.name)}</span>${chip(c.scope)}${estimatedChip(c)}</div><div class="m">${used}${named}</div>`;
+}
+
+function hookLine(c) {
+  const runs = `<b>${num(c.runs)}</b>`;
+  const e = c.expected;
+  if (e?.complete) return `${t('Ran {runs} / {turns} turns', { runs, turns: num(e.n) })} · ${t('{seconds} s', { seconds: seconds(c.ms) })}`;
+  if (e) {
+    const line = t('Should run ≤ {count} · spoke {runs}', { count: `<b>${num(e.n)}</b>`, runs });
+    return c.blocked ? `${line} · ${t('blocked {count}', { count: `<b>${num(c.blocked)}</b>` })}` : line;
+  }
+  return t('Spoke {runs}', { runs });
+}
+
+function hookCard(c) {
+  if (c.gone) {
+    return `<div class="t">${esc(t('{count} hooks not in the settings now', { count: c.gone.length }))}${chip(c.scope)}${estimatedChip(c)}</div>`
+      + `<div class="m">${t('Runs: {runs}, until {day}', { runs: `<b>${num(c.runs)}</b>`, day: esc(date(c.last)) })}</div>`;
+  }
+  if (c.app) return `<div class="t">${esc(t('App hook'))}${chip(c.scope)}${estimatedChip(c)}</div><div class="m">${esc(c.event)} <b>${num(c.runs)}</b></div>`;
+  if (c.unnamed) {
+    return `<div class="t">${esc(t('Unnamed hook'))}${chip(c.scope)}${estimatedChip(c)}</div>`
+      + `<div class="m"><span class="mono">${esc(c.command)}</span><br>${esc(c.event)} <b>${num(c.runs)}</b></div>`;
+  }
+  const what = c.node ? `<span class="mono">${esc(c.name)}</span>${c.matcher ? ` · <span class="mono">${esc(c.matcher)}</span>` : ''}` : `<span class="mono">${esc(c.command.slice(0, 60))}</span>`;
+  return `<div class="t">${esc(c.event)}${chip(c.scope)}${estimatedChip(c)}</div><div class="m">${what}<br>${hookLine(c)}</div>${c.expected ? bar(c.runs, c.expected.n) : ''}`;
+}
+
+const LANES = [
+  ['context', t('Instruction files'), contextCard],
+  ['commands', t('Commands and subagents'), commandCard],
+  ['skills', t('Skills and MCP servers'), skillCard],
+  ['hooks', t('Hooks'), hookCard],
+];
+
+// ---- Findings
+
+function findingText(f) {
+  switch (f.type) {
+    case 'link-not-import':
+      return [t('{file} is not loaded', { file: f.key }), t('{from} links to it, but a link is not an @import.', { from: f.from })];
+    case 'read-not-loaded':
+      return [t('Agents read {file} on their own', { file: f.key }), t('Read by agents: {reads}. Never loaded. Importing it would load it every time ({tokens} tokens).', { reads: num(f.reads), tokens: tok(f.tokens) })];
+    case 'loaded-and-read':
+      return [t('{file} is loaded and still read', { file: f.key }), t('Loaded: {loaded}. Read again by agents: {reads}.', { loaded: num(f.loaded), reads: num(f.reads) })];
+    case 'subagents-reload':
+      return [t('Subagents load the instructions again'), t('Subagents: {agents}. Instruction files loaded by them: {loads}, about {tokens} tokens in all.', { agents: num(f.agents), loads: num(f.loads), tokens: tok(f.tokens) })];
+    case 'skill-unused':
+      return [t('{name} was not used in this period', { name: f.name }), t('Check it against requests that match its description before calling it unused.')];
+    case 'hook-silent':
+      return [t('{name} never spoke', { name: f.name }), t('A hook that succeeds silently leaves no trace, so this counts what it said, not how often it ran.')];
+    case 'hook-spoke':
+      return [t('{name} spoke {runs} of at most {expected}', { name: f.name, runs: num(f.runs), expected: num(f.expected) }), t('A hook that succeeds silently leaves no trace, so this counts what it said, not how often it ran.')];
+    case 'hooks-gone':
+      return [t('Hooks no settings file declares ran until {day}', { day: date(f.last) }), t('Hooks: {count}. Runs: {runs}. No settings file declares them now.', { count: f.count, runs: num(f.runs) })];
+    default:
+      return [f.type, ''];
+  }
+}
+
+// ---- Inspector
+
+function table(rows) {
+  return `<table><tr><th></th><th>${esc(t('Designed'))}</th><th>${esc(t('Observed'))}</th></tr>`
+    + rows.map(([label, designed, observed]) => `<tr><td>${esc(label)}</td><td>${designed}</td><td>${observed}</td></tr>`).join('')
+    + '</table>';
+}
+
+function inspector(c) {
+  if (c.lane === 'context') {
+    const reasons = Object.entries(c.reasons).map(([r, n]) => `${esc(REASONS[r] || r)} ${num(n)}`).join(', ');
+    const from = Object.entries(c.from).map(([f, n]) => `${esc(f)} ${num(n)}`).join(', ');
+    const how = esc(HOW[c.how] || c.how) + (c.importedFrom ? ` · ${esc(t('from {file}', { file: c.importedFrom }))}` : '')
+      + (c.linkedFrom ? `<br>${esc(t('Linked, not imported, from {file}', { file: c.linkedFrom }))}` : '');
+    return `<h3><span class="mono">${esc(c.key)}</span>${chip(c.scope)}</h3>`
+      + `<div class="sub">${c.node ? esc(t('{bytes} bytes ≈ {tokens} tokens', { bytes: num(c.node.bytes), tokens: tok(c.node.tokens) })) + (c.node.paths ? ` · ${esc(c.node.paths.join(', '))}` : '') : esc(t('Not declared in this repository'))}</div>`
+      + table([
+        [t('Loaded'), how, `<b>${num(c.loaded)}</b>${reasons ? `<br>${reasons}` : ''}${from ? `<br>${t('From {files}', { files: from })}` : ''}`],
+        [t('Read'), esc(t('Loaded, so no need')), c.reads ? t('By agents {count}', { count: `<b>${num(c.reads)}</b>` }) : '0'],
+        [t('Subagents'), esc(t('Each subagent loads it again')), c.subagents ? `<b>${num(c.subagents)}</b>${c.node ? ` ≈ ${tok(c.subagents * c.node.tokens)} tok` : ''}` : '0'],
+      ])
+      + `<div class="help">${esc(t('"Loaded" counts Claude Code\'s InstructionsLoaded hook, which says why, or the files the transcript lists, which every session has: each day the larger. "Read" counts Read calls on the file.'))}</div>`;
+  }
+  if (c.lane === 'hooks') {
+    if (c.gone) {
+      return `<h3>${esc(t('{count} hooks not in the settings now', { count: c.gone.length }))}${chip(c.scope)}${estimatedChip(c)}</h3>`
+        + `<ul>${c.gone.map((h) => `<li><b>${esc(h.event)}</b> <span class="mono">${esc(h.command.slice(0, 80))}</span><br>${esc(t('Runs: {runs}, until {day}', { runs: num(h.runs), day: date(h.last) }))}</li>`).join('')}</ul>`
+        + `<div class="help">${esc(t('These hooks ran only on the days rebuilt from transcripts, and no settings file declares them now: they were likely taken out of the settings since.'))}</div>`;
+    }
+    if (!c.node) {
+      const why = c.app ? t('Worktabs adds this hook to every conversation it starts, for the state badges. Only its Stop runs are in the transcript, and without times.')
+        : c.unnamed ? t('In some sessions Claude Code writes this in place of the command, so these runs cannot be matched to a hook. They are likely the hooks above.')
+          : t('Not in the settings files this view reads: it likely comes from a plugin.');
+      return `<h3>${esc(c.app ? t('App hook') : c.unnamed ? t('Unnamed hook') : c.event)}${chip(c.scope)}${estimatedChip(c)}</h3>`
+        + `<div class="sub mono">${esc(c.command)}</div><div class="help">${esc(why)}<br>${t('Runs counted: {count}', { count: `<b>${num(c.runs)}</b>` })}</div>`;
+    }
+    const e = c.expected;
+    const parts = e ? e.parts.map(([what, n]) => `${esc(what === 'turns' ? t('turns') : what === 'sessions' ? t('starts') : what)} ${num(n)}`).join(' + ') || esc(t('no matching calls')) : '—';
+    return `<h3>${esc(c.event)}${chip(c.scope)}${estimatedChip(c)}</h3><div class="sub mono">${esc(c.command)}</div>`
+      + table([
+        [t('When'), esc(c.event) + (c.matcher ? `<br><span class="mono">${esc(c.matcher)}</span>` : ''), parts],
+        [t('Ran'), esc(t('Every matching event')) + (e?.since ? `<br>${esc(t('since {day}', { day: date(e.since) }))}` : ''), e ? (e.complete ? `<b>${num(c.runs)}</b>` : `≤ <b>${num(e.n)}</b>`) : '—'],
+        [t('Spoke'), '—', `<b>${num(c.runs)}</b>${c.ms ? ` · ${esc(t('{seconds} s', { seconds: seconds(c.ms) }))}` : ''}`],
+        [t('Blocked'), esc(t('Exit code 2 blocks')), `<b>${num(c.blocked)}</b>`],
+      ])
+      + (e && !e.complete ? `<div class="help">${esc(t('The transcript keeps a hook run only when the hook printed something or blocked. "Should run" counts the events its matcher covers, so it is an upper bound.'))}</div>` : '');
+  }
+  if (c.lane === 'skills') {
+    const how = c.kind === 'mcp' ? t('(tool calls)') : c.node ? t('(Skill tool {tool}, typed {typed})', { tool: num(c.viaTool), typed: num(c.typed) }) : '';
+    return `<h3><span class="mono">${esc(c.name)}</span>${chip(c.scope)}${estimatedChip(c)}</h3>`
+      + `<div class="sub">${esc(c.node?.description || (c.node ? '' : t('Not declared in this repository')))}</div>`
+      + table([[t('Used'), c.mentions.length ? esc(t('Named in {files}', { files: c.mentions.map((m) => `${m.file}:${m.line}`).join(', ') })) : '—', `<b>${num(c.used)}</b> ${esc(how)}`]]);
+  }
+  return `<h3><span class="mono">${esc(c.name)}</span>${chip(c.scope)}${estimatedChip(c)}</h3><div class="sub">${esc(c.node?.description || '')}</div>`
+    + table([[t('Used'), esc(c.node ? (c.kind === 'agent' ? '.claude/agents' : '.claude/commands') : t('Built in')), `<b>${num(c.used)}</b>`]]);
+}
+
+// ---- Drawing
+
+function cards() {
+  return Object.values(view.lanes).flat();
+}
+
+function select(id) {
+  selected = id;
+  for (const element of document.querySelectorAll('.card.selected')) element.classList.remove('selected');
+  const card = cards().find((c) => c.id === id);
+  const element = [...document.querySelectorAll('.card[data-id]')].find((e) => /** @type {HTMLElement} */ (e).dataset.id === id);
+  element?.classList.add('selected');
+  $('inspector').innerHTML = card ? inspector(card) : '';
+}
+
+function render() {
+  if (!data) return;
+  view = harnessModel.buildHarness(data, Number(/** @type {HTMLSelectElement} */ ($('period')).value), data.now);
+  const { totals, period, estimated, lanes, counts, findings } = view;
+  $('totals').innerHTML = `${esc(date(period.from))} – ${esc(date(period.to))} · `
+    + [t('starts {count}', { count: `<b>${num(totals.sessions)}</b>` }), t('turns {count}', { count: `<b>${num(totals.turns)}</b>` }), t('tool calls {count}', { count: `<b>${num(totals.tools)}</b>` })].join(' · ');
+
+  const notice = $('notice');
+  notice.hidden = !estimated;
+  if (estimated) {
+    notice.innerHTML = `<b>${esc(t('{from} – {to} are estimated.', { from: date(estimated.from), to: date(estimated.to) }))}</b> `
+      + esc(t('These days are from before the record began, so they were rebuilt from Claude Code\'s transcripts. Load reasons are inferred, and permission requests are not included.'));
+  }
+
+  const lanesElement = $('lanes');
+  if (!period.recorded.length) {
+    lanesElement.innerHTML = `<div class="empty">${esc(t('No Claude Code sessions were recorded in this repository in this period.'))}</div>`;
+  } else {
+    lanesElement.innerHTML = LANES.map(([lane, title, draw]) => {
+      const list = lanes[lane];
+      const items = list.length
+        ? list.map((c) => `<button type="button" class="card ${c.style}" data-id="${esc(c.id)}">${c.warn ? '<span class="warn" aria-hidden="true">⚠</span>' : ''}${draw(c)}</button>`).join('')
+        : `<div class="card none">${esc(t('None'))}</div>`;
+      return `<section class="lane"><h2>${esc(title)}<span>${counts[lane].designed} + ${counts[lane].undeclared}</span></h2>${items}</section>`;
+    }).join('');
+  }
+  for (const element of document.querySelectorAll('.bar i[data-width]')) {
+    /** @type {HTMLElement} */ (element).style.width = `${/** @type {HTMLElement} */ (element).dataset.width}%`;
+  }
+  for (const element of document.querySelectorAll('.card[data-id]')) {
+    element.addEventListener('click', () => select(/** @type {HTMLElement} */ (element).dataset.id));
+  }
+
+  $('findings').innerHTML = findings.slice(0, 9).map((f, i) => {
+    const [title, body] = findingText(f);
+    return `<button type="button" class="finding ${f.kind}" data-i="${i}"><b>${esc(title)}</b><span>${esc(body)}</span></button>`;
+  }).join('');
+  for (const element of document.querySelectorAll('.finding')) {
+    element.addEventListener('click', () => {
+      const f = findings[Number(/** @type {HTMLElement} */ (element).dataset.i)];
+      if (f.id) select(f.id);
+    });
+  }
+
+  const since = view.counting.loads ? date(harnessModel.dayOf(Date.parse(view.counting.loads))) : null;
+  $('foot').textContent = [
+    t('Designed: the files of the repository and ~/.claude, read when the view opened. Observed: what Worktabs recorded. Tokens are estimated from the length of the text.'),
+    since ? t('Load reasons, reads, and subagent loads are counted since {day}.', { day: since }) : '',
+  ].filter(Boolean).join(' ');
+
+  const keep = selected && cards().some((c) => c.id === selected) ? selected : null;
+  const first = keep || findings.find((f) => f.id && cards().some((c) => c.id === f.id))?.id || lanes.context[0]?.id || null;
+  if (first) select(first);
+  else $('inspector').innerHTML = '';
+}
+
+function fillRepos() {
+  const picker = /** @type {HTMLSelectElement} */ ($('repo'));
+  const repos = data.repos.some((r) => r.repo === data.repo) ? data.repos : [{ repo: data.repo, label: data.label }, ...data.repos];
+  picker.innerHTML = repos.map((r) => `<option value="${esc(r.repo)}">${esc(r.label)}</option>`).join('');
+  picker.value = data.repo;
+}
+
+async function load() {
+  const next = await window.host.get();
+  if (!next) return;
+  if (data?.repo !== next.repo) selected = null;
+  data = next;
+  applyTheme(data.theme);
+  fillRepos();
+  render();
+}
+
+$('period').addEventListener('change', render);
+$('repo').addEventListener('change', () => window.host.open(/** @type {HTMLSelectElement} */ ($('repo')).value));
+$('refresh').addEventListener('click', load);
+$('close').addEventListener('click', () => window.host.close());
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
+});
+window.host.onShow(() => load());
+window.host.onTheme((theme) => applyTheme(theme));
+load();

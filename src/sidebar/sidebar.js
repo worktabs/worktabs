@@ -62,6 +62,8 @@ const PROVIDERS = {
 const state = {
   tabs: [],
   tabsKnown: false,
+  // Whether the Harness view can open, and the repository it shows (null while closed).
+  harness: { enabled: false, open: null },
   repos: [],
   // Whether the main process has sent the repository list once: until then it is empty because
   // it is being read, not because there are none.
@@ -687,6 +689,7 @@ function takeTabState(tabState) {
   state.removing = new Set(tabState.removing);
   state.cloning = new Set(tabState.cloning || []);
   state.repoUsed = tabState.repoUsed;
+  state.harness = tabState.harness || { enabled: false, open: null };
   state.usage = tabState.usage || [];
   state.codexUsage = tabState.codexUsage || null;
   state.claudeUsage = tabState.claudeUsage || null;

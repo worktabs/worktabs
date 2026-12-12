@@ -76,6 +76,13 @@ const ICONS = {
   checkPassed: [['path', { d: 'M3.5 8.5l3 3 6-7' }]],
   checkFailed: [['path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }]],
   checkPending: [['circle', { cx: 8, cy: 8, r: 3.5, class: 'fill' }]],
+  // The harness: the files and hooks around the agent, joined to it.
+  harness: [
+    ['circle', { cx: 3.5, cy: 8, r: 1.75 }],
+    ['circle', { cx: 12.5, cy: 3.5, r: 1.75 }],
+    ['circle', { cx: 12.5, cy: 12.5, r: 1.75 }],
+    ['path', { d: 'M5.1 7.2 10.9 4.3M5.1 8.8l5.8 2.9' }],
+  ],
   archive: [['path', { d: 'M2.5 3.5h11V6h-11zM3.5 6v6.5h9V6M6.5 8.5h3' }]],
   trash: [['path', { d: 'M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.75 8.5h6.5L12 4.5M6.75 7v3.5M9.25 7v3.5' }]],
   // VS Code's "Close All" (the close-all codicon): a box with a cross, before another.

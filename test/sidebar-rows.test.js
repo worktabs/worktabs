@@ -23,7 +23,7 @@ function setup({ select = {}, state = {} } = {}) {
   const action = (name) => (...args) => calls.push([name, ...args]);
   const rows = createSidebarRows({
     state: { visibility: {}, approved: {}, removing: new Set(), ...state },
-    host: Object.fromEntries(['addWorktree', 'showRepoMenu', 'open', 'activate', 'close',
+    host: Object.fromEntries(['addWorktree', 'openHarness', 'showRepoMenu', 'open', 'activate', 'close',
       'showWorktreeMenu', 'showTabMenu', 'openIssue', 'openPull', 'openChecks', 'openGithub',
       'removeWorktree', 'archiveSession', 'revealSession'].map((name) => [name, action(name)])),
     dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent || 'claude'), rowButton },
@@ -177,6 +177,27 @@ test('an owner row says whose the repositories under it are, and folded, the mos
   assert.equal(menu.defaultPrevented, undefined);
   none.click();
   assert.deepEqual(calls, [['toggle owner']]);
+});
+
+test("a repository row opens its harness, and is the row marked while the view shows it", () => {
+  const group = { key: 'c:\\repo', path: 'C:\\repo', name: 'repo', git: true, sources: ['config'], tabs: [] };
+  const off = setup();
+  assert.equal(off.rows.renderGroup(group, true, true).querySelector('button.harness'), null, 'not while the record is off');
+  const { rows, calls } = setup({ state: { harness: { enabled: true, open: null } } });
+  const row = rows.renderGroup(group, true, true);
+  assert.equal(row.classList.contains('active'), false);
+  row.querySelector('button.harness').click();
+  assert.deepEqual(calls, [['openHarness', 'C:\\repo']]);
+  const open = setup({ state: { harness: { enabled: true, open: 'c:\\REPO' } } });
+  const shown = open.rows.renderGroup(group, true, true);
+  assert.equal(shown.classList.contains('active'), true);
+  assert.equal(shown.querySelector('button.harness').classList.contains('ready'), true);
+  // The worktree of the tab under the view is not marked meanwhile.
+  const tab = { id: 'tab', active: true, agent: 'idle', conversations: [] };
+  const folder = open.rows.renderFolder({ path: 'C:\\repo', repo: 'C:\\repo', name: 'repo', branch: 'main', tab });
+  assert.equal(folder.classList.contains('active'), false);
+  // The folders outside git have no harness of their own.
+  assert.equal(rows.renderGroup({ ...group, other: true, git: false }, true, true).querySelector('button.harness'), null);
 });
 
 test('a repository row leaves its owner to the owner row above it', () => {

@@ -29,7 +29,8 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
   appVersion = '', openSettingsDialog, openConfigFile,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
-  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner }) {
+  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner,
+  canViewHarness = () => false, openHarness = (_repo) => {} }) {
   // The "+" at the top of the side bar: only ways to add something to it.
   function showAddMenu() {
     popup([
@@ -114,14 +115,16 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
       return;
     }
     const git = isGitFolder(repo);
-    const worktreeItems = git ? [{ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) }, { type: 'separator' }] : [];
+    const harnessItems = canViewHarness() ? [{ label: t('View harness'), click: () => openHarness(repo) }] : [];
+    const worktreeItems = git ? [{ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) }] : [];
+    const firstItems = [...worktreeItems, ...harnessItems];
     const known = remotes().get(repo.toLowerCase());
     const githubItems =
       git && (known ? known.url : true)
         ? [{ label: 'GitHub', submenu: githubPages().map(({ page, label }) => ({ label, click: () => openGithub(repo, page) })) }, { type: 'separator' }]
         : [];
     popup([
-      ...worktreeItems,
+      ...(firstItems.length ? [...firstItems, { type: 'separator' }] : []),
       ...githubItems,
       openInFileManagerItem(repo),
       ...copyPathItems(repo),

@@ -437,3 +437,13 @@ test('on Windows, the two spellings of a project folder under ~/.claude/projects
   assert.equal(shownPath(memory('c--repos-app'), TAB.folder, HOME, 'win32'), '~/.claude/projects/c--repos-app/memory/MEMORY.md');
   assert.equal(shownPath(memory('-home-me-App'), TAB.folder, HOME, 'linux'), '~/.claude/projects/-home-me-App/memory/MEMORY.md');
 });
+
+test("the Harness view reads a repository's record as it stands, however the folder is written", (t) => {
+  const { record } = makeRecord(t);
+  record.takeHook(TAB, hook('SessionStart', { source: 'startup' }));
+  const upper = REPO.toUpperCase();
+  assert.equal(record.recordOf(upper), record.recordOf(REPO), 'the same record, not a second one for the same file');
+  assert.equal(record.recordOf(REPO).days[dayOf(START)].sessions, 1);
+  // One not used yet is loaded from its file.
+  assert.deepEqual(record.recordOf(path.join(HOME, 'src', 'other')).days, {});
+});

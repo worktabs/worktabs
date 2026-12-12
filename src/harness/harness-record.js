@@ -169,6 +169,14 @@ class HarnessRecord {
     return entry;
   }
 
+  // A repository's record as it stands, with the counts not written yet, for the Harness view.
+  // The side bar may name the repository's folder otherwise than its tabs do (case, slashes).
+  recordOf(repo) {
+    const id = repoIdFor(repo);
+    for (const [key, entry] of this.repos) if (repoIdFor(key) === id) return entry.record;
+    return this.entryFor(repo).record;
+  }
+
   // The tab's repository, and today's counts in its record.
   dayFor(tab) {
     const repo = tab?.repo || tab?.folder;

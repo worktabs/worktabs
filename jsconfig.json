@@ -13,5 +13,5 @@
     "strict": false
   },
   "include": ["src/**/*.js"],
-  "exclude": ["src/sidebar/**", "src/dialog/**", "src/i18n/page.js"]
+  "exclude": ["src/sidebar/**", "src/dialog/**", "src/harness-view/**", "src/i18n/page.js"]
 }

@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const test = require('node:test');
+const { harnessViewData, hookSince, recordedRepos, repoLabel } = require('../src/harness/harness-view-data');
+const { createCommandRunner } = require('../src/commands');
+const { git, makeRepo, tempDir } = require('./support');
+
+function write(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+test('a repository is named by its last two folders', () => {
+  assert.equal(repoLabel(path.join('C:', 'ghq', 'github.com', 'acme', 'app')), 'acme/app');
+  assert.equal(repoLabel('\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\acme\\app'), 'acme/app');
+  assert.equal(repoLabel('/app'), 'app');
+});
+
+test('a hook dates from the commit that added it, else from when its file changed', async () => {
+  const design = { nodes: [
+    { id: 'hook:Stop\tnode a.js', lane: 'hooks', scope: 'repo', command: 'node a.js' },
+    { id: 'hook:Stop\tnode b.js', lane: 'hooks', scope: 'local', command: 'node b.js' },
+    { id: 'hook:Stop\tnode c.js', lane: 'hooks', scope: 'user', command: 'node c.js' },
+    { id: 'skill:x', lane: 'skills', scope: 'repo', name: 'x' },
+  ] };
+  const asked = [];
+  const runGit = async (folder, args) => {
+    asked.push(args);
+    return args.includes('-Snode a.js') ? '2026-11-20\n2026-12-01\n' : '';
+  };
+  const stat = async (file) => {
+    if (file.endsWith('settings.local.json')) return { mtime: new Date(2026, 11, 5, 23, 30) };
+    throw new Error('ENOENT');
+  };
+  const since = await hookSince('/repo', design, { runGit, stat });
+  assert.deepEqual(since, { 'hook:Stop\tnode a.js': '2026-11-20', 'hook:Stop\tnode b.js': '2026-12-05' });
+  assert.deepEqual(asked.map((args) => args.at(-1)), ['.claude/settings.json', '.claude/settings.local.json'], 'the user\'s hooks are not in the repository');
+  // git that fails and a file that cannot be read leave the hook without a day.
+  assert.deepEqual(await hookSince('/repo', design, { runGit: async () => { throw new Error('no git'); }, stat: async () => { throw new Error('gone'); } }), {});
+});
+
+test('the repositories with a record come newest first, and broken records are left out', (t) => {
+  const dir = tempDir(t);
+  assert.deepEqual(recordedRepos(path.join(dir, 'missing')), []);
+  const record = (id, repo, days) => write(path.join(dir, 'repos', id, 'harness.json'), JSON.stringify({ version: 1, repo, days }));
+  record('r1', path.join(dir, 'acme', 'old'), { '2026-11-01': {} });
+  record('r2', path.join(dir, 'acme', 'new'), { '2026-11-01': {}, '2026-12-10': {} });
+  record('r3', path.join(dir, 'acme', 'empty'), {});
+  write(path.join(dir, 'repos', 'r4', 'harness.json'), '{ broken');
+  fs.mkdirSync(path.join(dir, 'repos', 'r5'));
+  assert.deepEqual(recordedRepos(dir), [
+    { repo: path.join(dir, 'acme', 'new'), label: 'acme/new', last: '2026-12-10' },
+    { repo: path.join(dir, 'acme', 'old'), label: 'acme/old', last: '2026-11-01' },
+  ]);
+});
+
+test('the view gets the record, the design read now, and the days the hooks were added', async (t) => {
+  const dir = tempDir(t);
+  const repo = makeRepo(dir);
+  const home = path.join(dir, 'home');
+  write(path.join(repo, 'CLAUDE.md'), 'Notes.\n');
+  write(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node check.js' }] }] } }));
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'hooks');
+  const record = { version: 1, repo, days: {} };
+  const { runGit } = createCommandRunner();
+  const data = await harnessViewData({ repo, record, home, runGit });
+  assert.equal(data.repo, repo);
+  assert.equal(data.record, record);
+  assert.ok(data.design.nodes.some((n) => n.id === 'ctx:CLAUDE.md'));
+  const hook = data.design.nodes.find((n) => n.lane === 'hooks');
+  assert.match(data.hookSince[hook.id], /^\d{4}-\d{2}-\d{2}$/);
+});

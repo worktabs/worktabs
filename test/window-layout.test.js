@@ -34,7 +34,7 @@ function setup(t, { width = 1200 } = {}) {
     isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false,
     getContentBounds: () => ({ width, height: 800 }), getNormalBounds: () => ({ x: 1, y: 2, width, height: 800 }),
   };
-  const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog') };
+  const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog'), harnessView: view('harness') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260 });
   return { layout, bounds, file };
@@ -45,6 +45,7 @@ test('the side bar takes the configured width, and the tabs the rest', (t) => {
   layout.layout();
   assert.deepEqual(bounds.sidebar, { x: 0, y: 0, width: 260, height: 800 });
   assert.deepEqual(bounds.shown, { x: 260, y: 0, width: 940, height: 800 });
+  assert.deepEqual(bounds.harness, bounds.shown, 'the Harness view takes the place of the tabs');
   assert.deepEqual(bounds.dialog, { x: 0, y: 0, width: 1200, height: 800 });
 });
 

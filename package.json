@@ -24,7 +24,7 @@
     "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-include=\"helper-extension/**\" --test-coverage-lines=91 --test-coverage-branches=90 --test-coverage-functions=81 \"test/**/*.test.js\"",
     "check": "node scripts/check-syntax.js",
     "lint": "eslint .",
-    "typecheck": "tsc -p jsconfig.json && tsc -p src/sidebar/jsconfig.json && tsc -p src/dialog/jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json && tsc -p src/sidebar/jsconfig.json && tsc -p src/dialog/jsconfig.json && tsc -p src/harness-view/jsconfig.json",
     "smoke": "node scripts/smoke-check.js",
     "build:native": "node scripts/build-native.js",
     "build:icons": "node scripts/build-icons.js",

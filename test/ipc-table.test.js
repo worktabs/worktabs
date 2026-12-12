@@ -33,6 +33,15 @@ test('what a page sends is taken only with the expected types', () => {
   assert.deepEqual(calls, [['showRepoMenu', null, ['t1', 't2']], ['closeTabsTogether', [], 'Other folders'], ['revealNext', 'waiting']]);
 });
 
+test('the Harness view opens for a repository named by a string, closes, and gives its data', () => {
+  const { call, calls } = setup();
+  call('harness:open', 'C:\\repo');
+  call('harness:open', { not: 'a path' });
+  call('harness:close');
+  call('harness:get');
+  assert.deepEqual(calls, [['openHarness', 'C:\\repo'], ['openHarness', null], ['closeHarness'], ['harnessData']]);
+});
+
 test('the pull requests of the worktree rows need lists of strings', () => {
   const { call, calls } = setup();
   assert.equal(call('github:pulls', '/src/app', 'main'), null);
