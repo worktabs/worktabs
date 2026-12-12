@@ -2,6 +2,19 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-12
+
+### Features
+- rebuild the harness record from past transcripts ([#121](https://github.com/worktabs/worktabs/pull/121))
+- read the harness design and count why instructions load ([#120](https://github.com/worktabs/worktabs/pull/120))
+
+### Bug fixes
+- keep the tab filling the window after a monitor or scale change ([#123](https://github.com/worktabs/worktabs/pull/123))
+
+### Build
+- clear every Dependabot alert by moving to electron-builder 27 ([#124](https://github.com/worktabs/worktabs/pull/124))
+- update Electron to 45.7.0 with the other minor dev updates ([#122](https://github.com/worktabs/worktabs/pull/122))
+
 ## [0.14.2] - 2026-12-12
 
 ### Bug fixes
