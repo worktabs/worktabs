@@ -202,6 +202,7 @@ The sidebar and each tab are separate `WebContentsView`s. When you drag the righ
 - While dragging, only the front tab is resized. Chromium sends mouse movement to the page at most once per frame, so resizing happens at most that often. VS Code redraws the same way as when the window is resized. Hidden tabs are resized all at once on release.
 - If the view stayed stretched, the transparent page would take every click meant for the tabs. So the drag ends even if the page misses the release: on mouse movement with no button held, on loss of focus (a dialog appeared, you switched to another window, and so on), and when the sidebar page reloads or crashes.
 - The dragged width is kept in `window.json`. The settings file is written by people, so it is not rewritten on every drag. The `sidebarWidth` setting is the default width; double-clicking returns to it.
+- The views are laid out again when the window's content changes size (`follow` in `src/window/window-layout.js`). The window's `resize` event alone is not enough: on Windows, Electron does not always emit it ([electron/electron#44521](https://github.com/electron/electron/issues/44521)). When a monitor is plugged in or out, or its scale changes, the tab would keep its old size and leave a wide margin. So the app also follows the content view's `bounds-changed` event and the display events. After a display event, it lays out again 250 ms and 1.5 s later, because the window moves and rescales a moment after the display changes.
 
 ## File Explorer tabs (Windows)
 

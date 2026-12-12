@@ -1108,7 +1108,7 @@ app.whenReady().then(async () => {
   // Load the saved session before any sidebar action can save a new tab over it.
   tabStore.restore();
   tabsRestored = true;
-  win.on('resize', layout);
+  const unfollow = windowLayout.follow();
   // Saved a moment after moving or resizing stops, and again on close.
   let saveTimer = null;
   const saveSoon = () => {
@@ -1145,6 +1145,7 @@ app.whenReady().then(async () => {
     closeGuard.onClose(event);
   });
   win.on('closed', () => {
+    unfollow();
     for (const tab of tabs.values()) tab.view.webContents.close();
     sidebar.webContents.close();
     emptyView.webContents.close();
