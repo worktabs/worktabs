@@ -60,9 +60,14 @@ test('the view gets the record, the design read now, and the days the hooks were
   const repo = makeRepo(dir);
   const home = path.join(dir, 'home');
   write(path.join(repo, 'CLAUDE.md'), 'Notes.\n');
-  write(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node check.js' }] }] } }));
+  // Quotes and backslashes are escaped in the file: the commit is found all the same.
+  const command = 'node "$CLAUDE_PROJECT_DIR"/hooks/check.js C:\\tmp';
+  write(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } }));
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'hooks');
+  // A day of its own for the file, which a command not found would fall back to.
+  const old = new Date(2020, 0, 2, 12);
+  fs.utimesSync(path.join(repo, '.claude', 'settings.json'), old, old);
   const record = { version: 1, repo, days: {} };
   const { runGit } = createCommandRunner();
   const data = await harnessViewData({ repo, record, home, runGit });
@@ -70,5 +75,7 @@ test('the view gets the record, the design read now, and the days the hooks were
   assert.equal(data.record, record);
   assert.ok(data.design.nodes.some((n) => n.id === 'ctx:CLAUDE.md'));
   const hook = data.design.nodes.find((n) => n.lane === 'hooks');
-  assert.match(data.hookSince[hook.id], /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(hook.command, command);
+  const committed = git(repo, 'log', '-1', '--format=%cs').trim();
+  assert.equal(data.hookSince[hook.id], committed);
 });

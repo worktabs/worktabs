@@ -27,7 +27,10 @@ async function hookSince(folder, design, { runGit, stat = (file) => fs.promises.
     const file = ['.claude', node.scope === 'local' ? 'settings.local.json' : 'settings.json'];
     let day = '';
     try {
-      const out = await runGit(folder, ['log', '--format=%cs', '--reverse', `-S${node.command}`, '--', file.join('/')], 15000);
+      // The file holds the command as JSON writes it (quotes and backslashes escaped), and -S
+      // searches the text as it is.
+      const written = JSON.stringify(node.command).slice(1, -1);
+      const out = await runGit(folder, ['log', '--format=%cs', '--reverse', `-S${written}`, '--', file.join('/')], 15000);
       day = out.split('\n')[0].trim();
     } catch {}
     if (!day) {

@@ -390,6 +390,7 @@ const appDialogs = createDialogView({
   views: () => ({ win, sidebar, dialogView }), focused: () => webContents.getFocusedWebContents(),
   activeTab: () => tabs.get(lifecycle.activeId), theme: () => theme.current(),
   refreshSeen: () => seenConversations.refresh(),
+  covering: () => (harness.isOpen() ? harnessView.webContents : null),
 });
 const dialogs = appDialogs.dialogs;
 
