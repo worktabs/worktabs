@@ -46,12 +46,15 @@ function projectSlug(folder) {
 }
 
 // Whether a session's working folder is the folder or inside it. A WSL folder is compared by
-// its Linux path, which is what the session saw; a Windows one without case.
-function within(folder, cwd) {
+// its Linux path, which is what the session saw; a Windows one without case. A mac volume can be
+// case-sensitive, so elsewhere case counts. (Project folders are matched without case only to
+// find the candidates.)
+function within(folder, cwd, platform = process.platform) {
   const wsl = parseWslPath(folder);
   if (wsl) return cwd === wsl.path || cwd.startsWith(`${wsl.path.replace(/\/$/, '')}/`);
   if (parseWslPath(cwd) || cwd.startsWith('/') !== folder.startsWith('/')) return false;
-  const rel = path.relative(folder.toLowerCase(), cwd.toLowerCase());
+  const fold = (value) => (platform === 'win32' ? value.toLowerCase() : value);
+  const rel = path.relative(fold(folder), fold(cwd));
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
@@ -97,13 +100,16 @@ async function subagentsOf(file) {
     .map((entry) => path.join(dir, entry.name)).sort();
 }
 
-/** @param {string} file */
-async function* records(file) {
+/**
+ * The records of a transcript that WANTED picks out, and every record while `all()` is true.
+ * @param {string} file @param {() => boolean} [all]
+ */
+async function* records(file, all = () => false) {
   const input = fs.createReadStream(file);
   const lines = readline.createInterface({ input, crlfDelay: Infinity });
   try {
     for await (const line of lines) {
-      if (!WANTED.test(line)) continue;
+      if (!WANTED.test(line) && !all()) continue;
       try { yield JSON.parse(line); } catch {}
     }
   } finally {
@@ -137,7 +143,9 @@ async function feed(record, file, { repo, folders, until, clock, tab = null }) {
   // The time of the record being fed, which the day it counts on comes from: none until the
   // first record that has one.
   clock.now = Number.NaN;
-  for await (const entry of records(file)) {
+  // Until the session's working folder is known, every record is read: a session of plain
+  // messages has none of the records picked out, and starts on the day of its first record.
+  for await (const entry of records(file, () => !tab)) {
     const time = Date.parse(entry.timestamp);
     if (Number.isFinite(time)) {
       // Transcripts are in time order: the rest was recorded live.

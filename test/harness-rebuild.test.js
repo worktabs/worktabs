@@ -44,6 +44,10 @@ test('a project folder is named after its working folder, and sessions belong to
   assert.ok(within('\\\\wsl.localhost\\Ubuntu\\home\\me\\app', '/home/me/app/web'));
   assert.ok(!within('\\\\wsl.localhost\\Ubuntu\\home\\me\\app', '/home/me/app-site'));
   assert.ok(!within(folder, '\\\\wsl.localhost\\Ubuntu\\src\\app'));
+  // Case counts outside Windows, where a volume can be case-sensitive.
+  assert.ok(within(folder, folder.toUpperCase(), 'win32'));
+  // (Windows' path.relative ignores case by itself.)
+  if (process.platform !== 'win32') assert.ok(!within('/src/app', '/src/APP', 'darwin'));
 });
 
 test('the transcripts of a folder include its subfolders, and not folders whose name only begins the same', async (t) => {
@@ -142,6 +146,15 @@ test('a rebuild closes each transcript, also one it stops reading at the cutoff'
   assert.equal(days[dayOf(NOW - 2 * HOUR)].turns, 1);
   assert.equal(streams.length, 2);
   assert.ok(streams.every((stream) => stream.destroyed));
+});
+
+test('a session of plain messages is counted, on the day it started', async (t) => {
+  const { home, repo, write } = makeHome(t);
+  const evening = new Date(2026, 11, 10, 23, 50).getTime();
+  write(repo, 'a', [user(evening, 'what does this repository do?'), { type: 'assistant', timestamp: at(evening + 20 * 60 * 1000), message: { content: [{ type: 'text', text: 'It…' }] } }]);
+  const days = await rebuildDays({ repo, folders: [repo], until: NOW, home, now: () => NOW });
+  assert.deepEqual(Object.keys(days), [dayOf(evening)]);
+  assert.equal(days[dayOf(evening)].sessions, 1);
 });
 
 // A record whose rebuilds run as soon as they are queued, and whose writes wait for flush().
