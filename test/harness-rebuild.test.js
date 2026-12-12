@@ -70,8 +70,9 @@ test('a rebuild counts what the hooks would have sent, from the transcripts, up 
   const claude = path.join(worktree, 'CLAUDE.md');
   const agents = path.join(worktree, 'AGENTS.md');
   const until = NOW - DAY;
+  const memory = path.join(home, '.claude', 'projects', projectSlug(worktree), 'memory', 'MEMORY.md');
   const session = write(worktree, 's1', [
-    attachment(start, { type: 'instructions', files: [{ path: claude, type: 'Project' }, { path: agents, type: 'Project' },
+    attachment(start, { type: 'instructions', files: [{ path: claude, type: 'Project' }, { path: agents, type: 'Project' }, { path: memory, type: 'AutoMem' },
       { path: path.join(worktree, '.claude', 'rules', 'web.md'), type: 'Project' }] }),
     user(start + 1000, '<command-message>greet</command-message>\n<command-name>/greet</command-name>'),
     user(start + 1001, [{ type: 'text', text: 'Say hi.' }], { isMeta: true }),
@@ -118,6 +119,9 @@ test('a rebuild counts what the hooks would have sent, from the transcripts, up 
   assert.deepEqual(day.loads['.claude/rules/web.md'].reasons, { session_start: 1 });
   assert.deepEqual(day.loads['web/CLAUDE.md'].reasons, { nested_traversal: 1 });
   assert.equal(day.instructions['CLAUDE.md'].sessions, 2);
+  // Auto memory is in the transcript's files, but Claude Code sends no InstructionsLoaded for it.
+  assert.ok(Object.keys(day.instructions).some((key) => key.endsWith('/memory/MEMORY.md')));
+  assert.ok(!Object.keys(day.loads).some((key) => key.endsWith('/memory/MEMORY.md')));
   assert.deepEqual(day.subagentLoads, { 'CLAUDE.md': { type: 'Project', loads: 1 }, 'AGENTS.md': { type: 'Project', loads: 1 } });
   assert.equal(day.hooks['Stop\tnode .claude/hooks/checks.js stop'].runs, 2);
   assert.equal(day.hooks['PostToolUse\tnode fmt.js'].runs, 1);
