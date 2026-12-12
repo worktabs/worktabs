@@ -4,6 +4,7 @@
 const { execFile, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   app,
@@ -62,6 +63,7 @@ const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
+const { rebuildDays } = require('./harness/harness-rebuild');
 const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
@@ -244,7 +246,18 @@ fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions).start();
-const harnessRecord = config.harnessRecord ? new HarnessRecord({ dataDir }) : null;
+// The days before a repository's record began are rebuilt from the transcripts of its worktrees.
+const harnessRecord = config.harnessRecord ? new HarnessRecord({
+  dataDir,
+  rebuild: async (repo, until) => {
+    // A failure fails the rebuild, which runs again at the next start, rather than rebuild without
+    // the worktrees outside the repository's folder and mark it done.
+    const worktrees = await listWorktrees(repo);
+    const folders = [...new Set([repo, ...worktrees.map((worktree) => worktree.path)])];
+    return rebuildDays({ repo, folders, until, home: os.homedir() });
+  },
+  log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'harness.log'), `${new Date().toISOString()} ${line}\n`),
+}) : null;
 const usage = new UsageTracker(path.join(dataDir, 'usage.json'));
 const codexUsage = new CodexUsageTracker();
 const usagePolling = new UsagePolling({
