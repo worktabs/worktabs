@@ -131,6 +131,19 @@ test('a rebuild fails, to run again, when a projects folder cannot be read, and 
   await assert.rejects(rebuildDays({ repo, folders: [repo], until: NOW, home, now: () => NOW }), /did not answer/);
 });
 
+test('a rebuild closes each transcript, also one it stops reading at the cutoff', async (t) => {
+  const { home, repo, write } = makeHome(t);
+  write(repo, 'a', [stop(NOW - 2 * HOUR), stop(NOW - HOUR), stop(NOW)]);
+  write(`${repo}-site`, 'b', [stop(NOW - 2 * HOUR)]);
+  const open = fs.createReadStream;
+  const streams = [];
+  t.mock.method(fs, 'createReadStream', (...args) => { const stream = open(...args); streams.push(stream); return stream; });
+  const days = await rebuildDays({ repo, folders: [repo], until: NOW - HOUR, home, now: () => NOW });
+  assert.equal(days[dayOf(NOW - 2 * HOUR)].turns, 1);
+  assert.equal(streams.length, 2);
+  assert.ok(streams.every((stream) => stream.destroyed));
+});
+
 // A record whose rebuilds run as soon as they are queued, and whose writes wait for flush().
 function makeRecord(t, rebuild, { now = NOW } = {}) {
   const dataDir = tempDir(t);

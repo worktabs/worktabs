@@ -250,7 +250,9 @@ const claudeObserver = new ClaudeObserver(sessions).start();
 const harnessRecord = config.harnessRecord ? new HarnessRecord({
   dataDir,
   rebuild: async (repo, until) => {
-    const worktrees = await listWorktrees(repo).catch(() => []);
+    // A failure fails the rebuild, which runs again at the next start, rather than rebuild without
+    // the worktrees outside the repository's folder and mark it done.
+    const worktrees = await listWorktrees(repo);
     const folders = [...new Set([repo, ...worktrees.map((worktree) => worktree.path)])];
     return rebuildDays({ repo, folders, until, home: os.homedir() });
   },

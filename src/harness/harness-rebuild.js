@@ -99,14 +99,17 @@ async function subagentsOf(file) {
 
 /** @param {string} file */
 async function* records(file) {
-  const lines = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
+  const input = fs.createReadStream(file);
+  const lines = readline.createInterface({ input, crlfDelay: Infinity });
   try {
     for await (const line of lines) {
       if (!WANTED.test(line)) continue;
       try { yield JSON.parse(line); } catch {}
     }
   } finally {
+    // Closing readline leaves the file open when the reading stopped early (at `until`).
     lines.close();
+    input.destroy();
   }
 }
 
