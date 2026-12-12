@@ -26,6 +26,18 @@ const { parseWslPath } = require('../wsl/wsl');
 const WANTED = /"attachment":\{"type":"(?:instructions|nested_memory|hook_)|"subtype":"(?:stop_hook_summary|compact_boundary)"|"type":"tool_use"|<command-name>|"isMeta":true/;
 const RULE = /[\\/]\.claude[\\/]rules[\\/]/;
 
+// A folder's entries, or none when it is not there. Any other failure (a WSL distribution that
+// does not answer, a folder that cannot be read) is thrown, so the rebuild fails and runs again
+// at the next start rather than mark the record rebuilt without those transcripts.
+async function entriesOf(dir) {
+  try {
+    return await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return [];
+    throw error;
+  }
+}
+
 // The name Claude Code gives a project's folder: its working folder (a Linux path in WSL) with
 // every character other than a letter or a digit made '-'.
 function projectSlug(folder) {
@@ -61,15 +73,17 @@ async function transcriptsOf(folders, { home, since }) {
   }
   const files = [];
   for (const [dir, names] of slugs) {
-    const entries = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await entriesOf(dir);
     for (const entry of entries) {
       const name = entry.name.toLowerCase();
       if (!entry.isDirectory() || ![...names].some((slug) => name === slug || name.startsWith(`${slug}-`))) continue;
-      const inside = await fs.promises.readdir(path.join(dir, entry.name), { withFileTypes: true }).catch(() => []);
+      const inside = await entriesOf(path.join(dir, entry.name));
       for (const file of inside) {
         if (!file.isFile() || !file.name.endsWith('.jsonl')) continue;
         const full = path.join(dir, entry.name, file.name);
-        try { if ((await fs.promises.stat(full)).mtimeMs >= since) files.push(full); } catch {}
+        // A session removed since the folder was listed is skipped.
+        const stat = await fs.promises.stat(full).catch((error) => { if (error?.code === 'ENOENT') return null; throw error; });
+        if (stat && stat.mtimeMs >= since) files.push(full);
       }
     }
   }
@@ -79,11 +93,8 @@ async function transcriptsOf(folders, { home, since }) {
 // The subagent transcripts of a session: <session>/subagents/agent-*.jsonl beside <session>.jsonl.
 async function subagentsOf(file) {
   const dir = path.join(file.slice(0, -'.jsonl'.length), 'subagents');
-  try {
-    return (await fs.promises.readdir(dir)).filter((name) => name.endsWith('.jsonl')).sort().map((name) => path.join(dir, name));
-  } catch {
-    return [];
-  }
+  return (await entriesOf(dir)).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
+    .map((entry) => path.join(dir, entry.name)).sort();
 }
 
 /** @param {string} file */
@@ -116,6 +127,8 @@ function messageText(record) {
  */
 async function feed(record, file, { repo, folders, until, clock, tab = null }) {
   const subagent = Boolean(tab);
+  // The instruction files a subagent loaded before `until`, counted as SubagentStop would have.
+  const subagentFiles = [];
   let compacted = false;
   let command = null;
   // The time of the record being fed, which the day it counts on comes from: none until the
@@ -138,7 +151,12 @@ async function feed(record, file, { repo, folders, until, clock, tab = null }) {
     }
     const hook = (input) => record.takeHook(tab, input);
     if (entry.type === 'attachment' && entry.attachment) {
-      if (subagent) continue;
+      if (subagent) {
+        const { attachment } = entry;
+        if (attachment.type === 'instructions') subagentFiles.push(...(attachment.files || []));
+        else if (attachment.type === 'nested_memory') subagentFiles.push({ path: attachment.path, type: 'Nested' });
+        continue;
+      }
       record.takeTranscript(tab, [entry]);
       const { attachment } = entry;
       if (attachment.type === 'instructions') {
@@ -177,6 +195,8 @@ async function feed(record, file, { repo, folders, until, clock, tab = null }) {
       }
     }
   }
+  // On the day of its last record before `until`.
+  if (subagent && Number.isFinite(clock.now)) record.takeSubagentLoads(tab, subagentFiles);
   return tab;
 }
 
@@ -195,12 +215,7 @@ async function rebuildDays({ repo, folders, until, home, now = Date.now }) {
   for (const file of await transcriptsOf(folders, { home, since })) {
     const tab = await feed(record, file, { repo, folders, until, clock });
     if (!tab) continue;
-    for (const subagent of await subagentsOf(file)) {
-      await feed(record, subagent, { repo, folders, until, clock, tab });
-      // A subagent that ran before `until`: its loads are read as SubagentStop would have, on
-      // the day of its last record.
-      if (Number.isFinite(clock.now)) await record.takeSubagentTranscript(tab, subagent);
-    }
+    for (const subagent of await subagentsOf(file)) await feed(record, subagent, { repo, folders, until, clock, tab });
   }
   return record.repos.get(repo)?.record.days || {};
 }

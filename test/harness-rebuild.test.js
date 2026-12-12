@@ -91,6 +91,8 @@ test('a rebuild counts what the hooks would have sent, from the transcripts, up 
   fs.writeFileSync(path.join(subagents, 'agent-1.jsonl'), [
     attachment(start + 4100, { type: 'instructions', files: [{ path: claude, type: 'Project' }, { path: agents, type: 'Project' }] }),
     tools(start + 4200, ['Grep']),
+    // Loaded after the record began: counted live.
+    attachment(until + 100, { type: 'nested_memory', path: path.join(worktree, 'web', 'CLAUDE.md') }),
   ].map((record) => JSON.stringify({ cwd: worktree, ...record })).join('\n') + '\n');
   // A subagent that started after the record began was counted live.
   fs.writeFileSync(path.join(subagents, 'agent-2.jsonl'), JSON.stringify(attachment(until + 500, { type: 'instructions', files: [{ path: claude, type: 'Project' }] })) + '\n');
@@ -115,6 +117,18 @@ test('a rebuild counts what the hooks would have sent, from the transcripts, up 
   assert.deepEqual(day.subagentLoads, { 'CLAUDE.md': { type: 'Project', loads: 1 }, 'AGENTS.md': { type: 'Project', loads: 1 } });
   assert.equal(day.hooks['Stop\tnode .claude/hooks/checks.js stop'].runs, 2);
   assert.equal(day.hooks['PostToolUse\tnode fmt.js'].runs, 1);
+});
+
+test('a rebuild fails, to run again, when a projects folder cannot be read, and not when it is missing', async (t) => {
+  const { home, repo, write } = makeHome(t);
+  write(repo, 'a', [user(NOW - HOUR, 'hi')]);
+  assert.deepEqual(await rebuildDays({ repo, folders: [path.join(home, 'gone')], until: NOW, home: path.join(home, 'none'), now: () => NOW }), {});
+  const readdir = fs.promises.readdir;
+  t.mock.method(fs.promises, 'readdir', async (dir, options) => {
+    if (String(dir).endsWith('projects')) throw Object.assign(new Error('the distribution did not answer'), { code: 'EIO' });
+    return readdir(dir, options);
+  });
+  await assert.rejects(rebuildDays({ repo, folders: [repo], until: NOW, home, now: () => NOW }), /did not answer/);
 });
 
 // A record whose rebuilds run as soon as they are queued, and whose writes wait for flush().

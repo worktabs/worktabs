@@ -294,18 +294,26 @@ class HarnessRecord {
         if (attachment.type === 'instructions') files.push(...(attachment.files || []));
         else files.push({ path: attachment.path, type: 'Nested' });
       }
-      if (!files.length) return;
-      const day = this.dayFor(tab);
-      if (!day) return;
-      const loads = (day.subagentLoads ||= {});
-      for (const loaded of files) {
-        if (typeof loaded?.path !== 'string') continue;
-        const entry = (loads[shownPath(loaded.path, tab.folder, this.home)] ||= { type: loaded.type || '', loads: 0 });
-        entry.loads += 1;
-      }
+      this.takeSubagentLoads(tab, files);
     }, () => {}).finally(() => this.reading.delete(reading));
     this.reading.add(reading);
     return reading;
+  }
+
+  /**
+   * The instruction files a subagent loaded, as its transcript lists them.
+   * @param {any} tab @param {{ path?: string, type?: string }[]} files
+   */
+  takeSubagentLoads(tab, files) {
+    if (!files.length) return;
+    const day = this.dayFor(tab);
+    if (!day) return;
+    const loads = (day.subagentLoads ||= {});
+    for (const loaded of files) {
+      if (typeof loaded?.path !== 'string') continue;
+      const entry = (loads[shownPath(loaded.path, tab.folder, this.home)] ||= { type: loaded.type || '', loads: 0 });
+      entry.loads += 1;
+    }
   }
 
   // Waits for the subagent transcripts still being read, for at most `timeout` ms: quitting calls
