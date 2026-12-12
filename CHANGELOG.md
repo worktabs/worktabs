@@ -2,6 +2,15 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-12
+
+### Features
+- show a repository's harness in the app ([#130](https://github.com/worktabs/worktabs/pull/130))
+
+### Bug fixes
+- leave auto memory out of the loads a rebuild infers ([#127](https://github.com/worktabs/worktabs/pull/127))
+- keep the mouse's back button from leaving a tab on its starting page ([#129](https://github.com/worktabs/worktabs/pull/129))
+
 ## [0.15.0] - 2026-12-12
 
 ### Features
@@ -12,6 +21,7 @@ Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits (
 - keep the tab filling the window after a monitor or scale change ([#123](https://github.com/worktabs/worktabs/pull/123))
 
 ### Build
+- pass --publish never to the pack builds, so a release build on a tag works ([#126](https://github.com/worktabs/worktabs/pull/126))
 - clear every Dependabot alert by moving to electron-builder 27 ([#124](https://github.com/worktabs/worktabs/pull/124))
 - update Electron to 45.7.0 with the other minor dev updates ([#122](https://github.com/worktabs/worktabs/pull/122))
 
