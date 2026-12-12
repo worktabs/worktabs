@@ -6,8 +6,9 @@ const { DialogQueue, canceled, dialogOptions } = require('./message-box');
 // `views()`: { win, sidebar, dialogView }, once the window is made (win is null once it has
 // gone). `focused()`: the web contents with the keyboard focus. `activeTab()`: the tab in front.
 // `theme()`: the colors the dialogs take. `refreshSeen()`: a dialog covers the conversations in
-// view (seen-conversations.js).
-function createDialogView({ views, focused, activeTab, theme, refreshSeen }) {
+// view (seen-conversations.js). `covering()`: the contents of the page shown over the tab in front
+// (the Harness view), or null: it takes the focus back in the tab's place.
+function createDialogView({ views, focused, activeTab, theme, refreshSeen, covering = () => null }) {
   // Where the focus was when the dialogs came up, to go back to.
   let focusBefore = null;
   const dialogs = new DialogQueue({ show, hide });
@@ -33,13 +34,15 @@ function createDialogView({ views, focused, activeTab, theme, refreshSeen }) {
   }
 
   // The focus goes back to the side bar if it had it, else to the tab in front: the one that had
-  // it, or another that came to the front meanwhile (a hidden one must not take the focus).
+  // it, or another that came to the front meanwhile (a hidden one must not take the focus). A page
+  // over the tab takes it in the tab's place.
   function hide() {
     const { win, sidebar, dialogView } = views();
     if (!win) return;
     dialogView.setVisible(false);
     const tab = activeTab();
-    const back = focusBefore === sidebar.webContents || !tab ? sidebar.webContents : tab.view.webContents;
+    const over = covering();
+    const back = focusBefore === sidebar.webContents || (!tab && !over) ? sidebar.webContents : over || tab.view.webContents;
     focusBefore = null;
     back.focus();
     refreshSeen();

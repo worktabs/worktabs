@@ -226,6 +226,15 @@ async function checks({ repo, ghqRepo, configFile }) {
   await waitFor('removed', () => !fs.existsSync(wt.folder));
   check('removing the worktree and its branch', !fs.existsSync(wt.folder) && !git(repo, 'branch', '--list', 'smoke-wt').trim());
 
+  // ---- The Harness view, over the tab in front until it closes
+  await call('harness', { repo });
+  check('the Harness view opens for a repository', (await call('state')).harness.open === repo);
+  // The smoke repository has no sessions recorded: the view says so in place of the lanes.
+  check('it draws the repository', await waitFor('the page', () => call('eval', { id: 'harness', js: `document.getElementById('repo').value === ${JSON.stringify(repo)} && document.getElementById('lanes').children.length > 0` }), 10000));
+  check('it takes the place of the tabs', JSON.stringify((await call('layout')).harness) === JSON.stringify((await call('layout')).tabs[id]));
+  await call('key', { id: 'harness', keyCode: 'Escape' });
+  check('Escape closes it and the tab comes back', await waitFor('closed', async () => (await call('state')).harness.open === null, 5000));
+
   // ---- Repositories of the account, and cloning
   const helloUrl = 'https://github.com/octocat/Hello-World';
   const uncloned = await waitFor('the account repository', async () => {

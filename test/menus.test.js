@@ -65,6 +65,19 @@ test("a repository's menu closes only its tabs that are open", () => {
   assert.equal(shown.length, 2);
 });
 
+test("a repository's menu opens its harness when the record is on", () => {
+  const repo = path.resolve('repo');
+  const { menus, shown, calls } = setup({ canViewHarness: () => true, openHarness: (r) => calls.push(['harness', r]) });
+  menus.showRepoMenu(repo, []);
+  assert.deepEqual(labels(shown[0]).slice(0, 3), ['Add worktree…', 'View harness', 'separator']);
+  shown[0][1].click();
+  assert.deepEqual(calls, [['harness', repo]]);
+  // A folder outside git has a record too, from its tabs.
+  const plain = setup({ canViewHarness: () => true, isGitFolder: () => false });
+  plain.menus.showRepoMenu(repo, []);
+  assert.deepEqual(labels(plain.shown[0]).slice(0, 2), ['View harness', 'separator']);
+});
+
 test('a repository whose remote is not on GitHub has no GitHub pages', () => {
   const repo = path.resolve('repo');
   const { menus, shown } = setup({ remotes: () => new Map([[repo.toLowerCase(), { url: null }]]) });

@@ -1,0 +1,467 @@
+/* The Harness view, in the colors of the VS Code theme in the tab in front (theme.js), which the
+   page sets on its root in place of these; until then, VS Code's default ones. */
+:root {
+  --bg: #f3f3f3;
+  --text: #333333;
+  --text-muted: #6f6f6f;
+  --border: #d4d4d4;
+  --row-hover: rgba(0, 0, 0, 0.06);
+  --accent: #0066b8;
+  --outline: transparent;
+  --icon: var(--text-muted);
+  --icon-hover: var(--row-hover);
+  --input-bg: #ffffff;
+  --input-text: var(--text);
+  --input-border: var(--border);
+  --scrollbar: rgba(100, 100, 100, 0.4);
+  --warning-icon: #bf8803;
+  --color-scheme: light;
+  /* The view's own colors: what was used, and the scopes, light and dark (as the side bar's
+     states are, sidebar.css). */
+  --ok: #13793a;
+  --user: #8250df;
+  --app: #13793a;
+  --builtin: #6e6e6e;
+  --estimated: #9a6700;
+}
+
+:root[data-scheme='dark'] {
+  --bg: #1f1f1f;
+  --text: #e6e6e6;
+  --text-muted: #9d9d9d;
+  --border: #2b2b2b;
+  --row-hover: rgba(255, 255, 255, 0.06);
+  --accent: #3794ff;
+  --input-bg: #2a2a2a;
+  --scrollbar: rgba(121, 121, 121, 0.4);
+  --warning-icon: #cca700;
+  --color-scheme: dark;
+  --ok: #3ccf7a;
+  --user: #b392f0;
+  --app: #3ccf7a;
+  --builtin: #9d9d9d;
+  --estimated: #d29922;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  color-scheme: var(--color-scheme);
+  font: 13px/1.45 "Segoe UI", "Yu Gothic UI", system-ui, -apple-system, sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
+}
+
+header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 10px 6px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+select {
+  font: inherit;
+  color: var(--input-text);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.totals {
+  color: var(--text-muted);
+}
+
+.totals b,
+.m b,
+.inspector b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.icon-button {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--icon);
+}
+
+.icon-button:hover {
+  background: var(--icon-hover);
+  color: var(--text);
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.notice {
+  flex: none;
+  margin: 10px 14px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--estimated);
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+
+.notice b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 14px;
+}
+
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.lane h2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.lane h2 span {
+  font-weight: 400;
+}
+
+.card {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card:hover {
+  border-color: var(--accent);
+}
+
+.card.unused {
+  opacity: 0.55;
+}
+
+.card.undeclared {
+  border-style: dashed;
+  background: transparent;
+}
+
+.card.selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.card:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.card.none {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: center;
+  cursor: default;
+}
+
+.card .warn {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: var(--warning-icon);
+}
+
+.t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-right: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+  font-size: 12px;
+}
+
+.m {
+  margin-top: 3px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.chip {
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.s-repo,
+.s-local {
+  color: var(--accent);
+}
+
+.s-user,
+.s-memory {
+  color: var(--user);
+}
+
+.s-worktabs {
+  color: var(--app);
+}
+
+.s-builtin,
+.s-unknown {
+  color: var(--builtin);
+}
+
+.s-estimated {
+  color: var(--estimated);
+}
+
+.bar {
+  height: 3px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-muted) 25%, transparent);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+.empty {
+  grid-column: 1 / -1;
+  padding: 40px 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 4px 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  margin-right: 5px;
+  border: 1px solid var(--text-muted);
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.legend i.faint {
+  opacity: 0.5;
+}
+
+.legend i.dashed {
+  border-style: dashed;
+}
+
+.findings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.finding {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.finding.warn {
+  border-left-color: var(--warning-icon);
+}
+
+.finding b {
+  display: block;
+  font-weight: 600;
+}
+
+.finding span {
+  color: var(--text-muted);
+}
+
+.foot {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.inspector {
+  flex: none;
+  width: 320px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-left: 1px solid var(--border);
+}
+
+.inspector h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.inspector .sub {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.inspector table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+}
+
+.inspector th {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.inspector td {
+  padding: 6px 6px 6px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.inspector td:first-child {
+  width: 92px;
+  color: var(--text-muted);
+}
+
+.help {
+  margin-top: 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.inspector ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 900px) {
+  .body {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  main {
+    overflow: visible;
+  }
+
+  .inspector {
+    width: auto;
+    overflow: visible;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+
+  .lanes {
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  }
+}

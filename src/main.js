@@ -25,7 +25,7 @@ const {
 } = require('electron');
 
 const { attachAppIcons } = require('./window/app-icons');
-const { gitMessage, runAt } = require('./commands');
+const { gitMessage, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
 const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-server');
 const { createServerRegistry } = require('./code-server/server-registry');
@@ -64,6 +64,7 @@ const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
 const { rebuildDays } = require('./harness/harness-rebuild');
+const { harnessViewData, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
@@ -71,6 +72,7 @@ const { installWrapper } = require('./agents/mac-claude-wrap');
 const { AGENTS, agentExtensions, effectiveBranchAgent, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
+const { createHarnessView } = require('./window/harness-view');
 const { createCloseGuard } = require('./window/window-close');
 const { placeholderUrl: placeholderPage, tabPlaceholder } = require('./window/placeholder');
 const { createThemeState } = require('./window/theme-state');
@@ -298,12 +300,15 @@ let sidebar;
 let emptyView;
 // Over everything else, where the app's dialogs show (see "Dialogs").
 let dialogView;
+// In the tab area, over the tab in front, while a repository's harness is shown (see "Harness").
+let harnessView;
 
 // The colors of the VS Code theme in the tab in front, which the side bar and the placeholder
 // pages take (see theme.js).
 const theme = createThemeState({
   file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView }), tabs,
   activeId: () => lifecycle.activeId, changed: () => pushState(),
+  sent: (colors) => harness.sendTheme(colors),
 });
 const readTheme = (tab) => theme.read(tab);
 
@@ -322,6 +327,7 @@ function placeholderUrl(title, detail = '', progress = null) {
 const stateView = createViewState({
   lifecycle, sessions, tabAgent, update: () => updateCoordinator.state, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
+  harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, emptyView }),
 });
 const viewState = stateView.viewState;
@@ -365,7 +371,7 @@ function clearPortStorage(ports) {
 
 const windowLayout = createWindowLayout({
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
-  views: () => ({ win, sidebar, emptyView, dialogView }),
+  views: () => ({ win, sidebar, emptyView, dialogView, harnessView }),
 });
 const layout = () => windowLayout.layout();
 
@@ -384,6 +390,7 @@ const appDialogs = createDialogView({
   views: () => ({ win, sidebar, dialogView }), focused: () => webContents.getFocusedWebContents(),
   activeTab: () => tabs.get(lifecycle.activeId), theme: () => theme.current(),
   refreshSeen: () => seenConversations.refresh(),
+  covering: () => (harness.isOpen() ? harnessView.webContents : null),
 });
 const dialogs = appDialogs.dialogs;
 
@@ -464,6 +471,7 @@ function tabDependencies() {
     cleanup: clearTabRuntime,
     cancelReveal: (tab) => conversationOpening.cancelPending(tab),
     activate: (tab) => {
+      harness.tabActivated();
       for (const other of tabs.values()) other.view.setVisible(other === tab);
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
@@ -874,6 +882,7 @@ const { showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, 
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
   ownedRepo, isCloning, clonePlaces, startClone, hideOwner,
+  canViewHarness: () => Boolean(harnessRecord), openHarness: (repo) => harness.open(repo),
 });
 
 // ---- Keys and notifications ----------------------------------------------------------------
@@ -893,7 +902,7 @@ const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, no
 
 const seenConversations = new SeenConversations({
   activeTab: () => tabs.get(lifecycle.activeId),
-  focused: () => Boolean(win?.isFocused()) && !dialogs.current,
+  focused: () => Boolean(win?.isFocused()) && !dialogs.current && !harness.isOpen(),
   hasUnread: (tab) => sessions.hasUnread(tab.id),
   conversations: (tab) => sessions.conversations(tab.id),
   markSeen: (tab, id) => sessions.markSeen(tab.id, id),
@@ -959,12 +968,30 @@ function archiveSession(tabId, sessionId) {
   }
 }
 
+// ---- Harness -------------------------------------------------------------------------------
+
+// A repository's harness as designed (its files) over what its sessions used (harness-record.js),
+// in the tab area, opened from the repository's row (src/harness-view/).
+const harness = createHarnessView({
+  views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId), raise: addView,
+  load: async (repo) => {
+    const record = harnessRecord ? harnessRecord.recordOf(repo) : { repo, days: {} };
+    const data = await harnessViewData({ repo, record, home: os.homedir(), runGit });
+    return { ...data, repos: recordedRepos(dataDir) };
+  },
+  theme: () => theme.current(),
+  changed: () => {
+    seenConversations.refresh();
+    pushState();
+  },
+});
+
 // ---- Development control port --------------------------------------------------------------
 
 function controlHandlers() {
   return createControlHandlers({
     tabs,
-    views: () => ({ sidebar: sidebar.webContents, dialog: dialogView.webContents }),
+    views: () => ({ sidebar: sidebar.webContents, dialog: dialogView.webContents, harness: harnessView.webContents }),
     focusedContents: () => webContents.getFocusedWebContents(),
     viewState, sessionsSnapshot: () => sessions.snapshot(), sessions, language,
     openTab, activateTab, closeTab,
@@ -976,6 +1003,7 @@ function controlHandlers() {
       window: win.getContentBounds(),
       sidebar: sidebar.getBounds(),
       empty: emptyView.getBounds(),
+      harness: harnessView.getBounds(),
       tabs: Object.fromEntries([...tabs.values()].map((tab) => [tab.id, tab.view.getBounds()])),
       ...windowLayout.snapshot(),
     }),
@@ -991,6 +1019,7 @@ function controlHandlers() {
     screenshotDir: () => path.join(dataDir, 'logs'),
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
+    openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
   });
 }
 
@@ -1001,6 +1030,7 @@ registerIpc(ipcMain, appIpcRoutes({
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
   openSettingsDialog,
+  openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
@@ -1093,7 +1123,10 @@ app.whenReady().then(async () => {
   dialogView = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'dialog', 'preload.js') }) });
   dialogView.setBackgroundColor('#00000000');
   dialogView.setVisible(false);
+  harnessView = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'harness-view', 'preload.js') }) });
+  harnessView.setVisible(false);
   win.contentView.addChildView(emptyView);
+  win.contentView.addChildView(harnessView);
   win.contentView.addChildView(sidebar);
   win.contentView.addChildView(dialogView);
   sidebar.webContents.loadFile(path.join(__dirname, 'sidebar', 'index.html'));
@@ -1115,6 +1148,13 @@ app.whenReady().then(async () => {
     if (!win) return;
     dialogs.cancelAll();
     dialogView.webContents.loadFile(dialogPage);
+  });
+  const harnessPage = path.join(__dirname, 'harness-view', 'index.html');
+  harnessView.webContents.loadFile(harnessPage);
+  keepPage(harnessView.webContents);
+  harnessView.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, harnessView.webContents));
+  harnessView.webContents.on('render-process-gone', () => {
+    if (win) harnessView.webContents.loadFile(harnessPage);
   });
   emptyView.webContents.loadURL(placeholderUrl('Worktabs', t('Getting ready…')));
   layout();
@@ -1164,6 +1204,7 @@ app.whenReady().then(async () => {
     sidebar.webContents.close();
     emptyView.webContents.close();
     dialogView.webContents.close();
+    harnessView.webContents.close();
     win = null;
     app.quit();
   });

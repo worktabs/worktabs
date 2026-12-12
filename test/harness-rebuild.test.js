@@ -227,6 +227,6 @@ test('a record kept only in memory has no file to write', () => {
   const record = new HarnessRecord({ dataDir: null, schedule: () => null, cancel: () => {} });
   record.takeHook({ repo: 'app', folder: 'app' }, { hook_event_name: 'Stop' });
   record.flush();
-  assert.equal(record.repos.get('app')?.file, null);
-  assert.equal(record.repos.get('app')?.record.days[dayOf(Date.now())].turns, 1);
+  assert.equal(record.find('app')?.file, null);
+  assert.equal(record.find('app')?.record.days[dayOf(Date.now())].turns, 1);
 });

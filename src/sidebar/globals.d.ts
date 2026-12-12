@@ -36,6 +36,7 @@ interface SidebarHost {
   getState(): Promise<any>;
   getRepos(): Promise<any>;
   getWorktrees(repo: string): Promise<any>;
+  openHarness(repo: string): Promise<any>;
   onUpdate(callback: (state: any) => void): void;
   onRepos(callback: (repos: any) => void): void;
   onReloadWorktrees(callback: (repos: any) => void): void;

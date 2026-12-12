@@ -151,6 +151,8 @@ class HarnessRecord {
     // Transcript records from before the app started were counted by an earlier run, or never
     // seen live: the first read of a transcript is its tail, which can hold old ones.
     this.since = now();
+    // By repository ID (repoIdFor), not by path: the side bar and the tabs may spell a folder
+    // differently (case, slashes), and two entries for one file would write over each other.
     /** @type {Map<string, { file: string|null, record: any, dirty: boolean, until: number }>} */
     this.repos = new Map();
     this.timer = null;
@@ -159,14 +161,25 @@ class HarnessRecord {
   // A repository's record, loaded on first use. Its first use also queues the rebuild of the days
   // before the record began, unless that was done before.
   entryFor(repo) {
-    let entry = this.repos.get(repo);
+    const id = repoIdFor(repo);
+    let entry = this.repos.get(id);
     if (!entry) {
-      const file = this.dataDir ? path.join(this.dataDir, 'repos', repoIdFor(repo), FILE) : null;
+      const file = this.dataDir ? path.join(this.dataDir, 'repos', id, FILE) : null;
       entry = { file, ...this.load(file, repo), dirty: false };
-      this.repos.set(repo, entry);
+      this.repos.set(id, entry);
       if (this.rebuild && !entry.record.rebuilt) this.queueRebuild(repo, entry);
     }
     return entry;
+  }
+
+  // A repository's record as it stands, with the counts not written yet, for the Harness view.
+  recordOf(repo) {
+    return this.entryFor(repo).record;
+  }
+
+  // A repository's entry if it has been used, without loading it.
+  find(repo) {
+    return this.repos.get(repoIdFor(repo));
   }
 
   // The tab's repository, and today's counts in its record.

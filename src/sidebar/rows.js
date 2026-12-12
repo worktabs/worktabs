@@ -81,6 +81,16 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       if (badge === 'waiting') row.classList.add('attention');
       title.push(LABELS[badge]);
     }
+    // The repository whose harness the tab area shows is marked as the tab in front would be,
+    // and keeps its button in view.
+    const harness = state.harness || { enabled: false, open: null };
+    const harnessOpen = !group.other && Boolean(harness.open) && keyOf(harness.open) === keyOf(group.path);
+    if (harnessOpen) row.classList.add('active');
+    if (harness.enabled && !group.other) {
+      const button = rowButton('harness', t('View harness'), () => host.openHarness(group.path));
+      if (harnessOpen) button.classList.add('ready');
+      row.append(button);
+    }
     // Before "+" and set apart from it, rather than at the right end where "+" is on an expanded
     // row: the buttons that were there stay where they were.
     if (group.tabs.length) row.append(closeAllButton(group));
@@ -151,7 +161,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const branch = branchOf(folder);
     // While a chat in view shows one of its conversations, that row is the one marked, and the
     // worktree's row keeps only the line at its left.
-    const active = tab && tab.active ? ((tab.conversations || []).some((c) => c.shown) ? ' active holds-shown' : ' active') : '';
+    // While the Harness view covers the tab, its repository's row is the one marked.
+    const active = tab && tab.active && !state.harness?.open ? ((tab.conversations || []).some((c) => c.shown) ? ' active holds-shown' : ' active') : '';
     const row = el('div', `row worktree${tab ? ' open' : ''}${active}${badge === 'waiting' ? ' attention' : ''}`);
     row.setAttribute('role', 'treeitem');
     row.dataset.folder = folder.path;

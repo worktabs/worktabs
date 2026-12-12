@@ -231,7 +231,7 @@ async function rebuildDays({ repo, folders, until, home, now = Date.now }) {
     if (!tab) continue;
     for (const subagent of await subagentsOf(file)) await feed(record, subagent, { repo, folders, until, clock, tab });
   }
-  return record.repos.get(repo)?.record.days || {};
+  return record.find(repo)?.record.days || {};
 }
 
 module.exports = { rebuildDays, transcriptsOf, projectSlug, within };

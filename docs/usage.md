@@ -82,6 +82,7 @@ The list shows repositories from ghq (including inside WSL), repositories you ad
   - There is no expand/collapse marker (▸). A row is expanded when indented rows appear right below it. The width of a marker column goes to the name instead.
 - Folders opened outside a git repository are grouped under "Other folders".
 - A folder in the ghq list that is not git (such as an SVN checkout) has no worktrees. Expanding it shows just that folder as one row, and clicking opens it as a tab. The "＋" and GitHub buttons do not appear (the "Close all tabs" button below appears if a tab is open). Tabs opened inside that folder appear under that row, not under "Other folders".
+- The harness button that appears on hover (three dots joined by lines), or "View harness" in the right-click menu, shows the repository's harness in place of the tab ([Harness](#harness)). The "Other folders" row has none.
 - The "＋" that appears on hover, or "Add worktree…" in the right-click menu, opens the dialog for adding a worktree. Claude can also pick the branch name from a GitHub issue or a task ([worktrees.md](worktrees.md)).
 - A row with open tabs (including "Other folders" and rows of folders that are not git) shows a "Close all tabs" button on hover, with the same icon as VS Code's "Close All". Press it to close all the tabs of that row at once, including tabs hidden because the row is collapsed or filtered out. "Close all tabs" in the right-click menu does the same.
   - If any of the tabs have Claude working or waiting for approval, or have unsaved files, the app lists them and asks once (the same as the confirmation on exit). If none do, it closes them without asking.
@@ -294,7 +295,7 @@ Right-click an open worktree for:
 - Close
 - Remove worktree… (not for primary)
 
-Right-click a repository row for: Add worktree… (git repositories only), GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
+Right-click a repository row for: Add worktree… (git repositories only), View harness, GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
 
 "Open in File Explorer" and "Reveal in File Explorer" in the right-click menu of VS Code's explorer open a new tab in the frontmost File Explorer window if one is open (windows on another virtual desktop are not used). If none is open, they open a new window.
 
@@ -309,6 +310,21 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 - The window's size, position, and maximized state at close (and when moved or resized) are restored on the next start (`window.json` in the data folder). The sidebar width is too ([above](#width)).
   - When the saved position would barely show on any screen, such as after a monitor was unplugged, only the size is restored and the window appears in the center.
   - The size is shrunk to fit the screen it appears on.
+
+## Harness
+
+The Harness view shows what a repository's Claude Code sessions loaded and ran, laid over what its files set up: the "harness" around the agent. Open it from a repository row (the button on hover, or "View harness" in the right-click menu). It takes the place of the tab in front. The "×" at its top right or Esc closes it and brings the tab back; choosing a tab in the sidebar does too. While it is open, the repository's row is the one marked.
+
+- At the top: the repository (pick another one to switch; the list has the repositories with a record), the period (the last 7 or 30 days), and the starts, turns, and tool calls in it.
+- Four lanes of cards: instruction files (CLAUDE.md, the files it imports, rules, auto memory), commands and subagents, skills and MCP servers, and hooks.
+  - A solid card is in the files and was used. A faded card is in the files and was not used in the period. A dashed card was used but is not in this repository's files (built-in subagents and commands, auto memory, MCP servers set up outside the repository's `.mcp.json`, the app's own hook).
+  - An instruction file shows how often it loaded, how often agents read it again with the Read tool, and how often subagents loaded it.
+  - A hook shows how often it should have run and how often the transcript shows it spoke. A Stop hook shows every run. Other hooks leave a trace only when they print something or block, so their count is a lower bound.
+  - Hooks that ran only on the estimated days (below) and are in no settings file now are put together on one card.
+- Click a card to see, on the right, what the files say beside what was observed.
+- Under the lanes, findings point at cards worth a look: a file that is loaded and still read again, a skill not used in the period, a hook that never spoke, a file linked but not imported.
+- The days before the app began to record a repository are rebuilt from Claude Code's transcripts. A notice at the top gives those days, and the cards whose counts include them are marked "Estimated".
+- The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)). Codex is not recorded yet.
 
 ## GitHub pages
 

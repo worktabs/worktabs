@@ -37,6 +37,10 @@ function appIpcRoutes(app) {
       // tab is under. `repo` is null for the row of the folders outside git.
       'repos:menu': (repo, ids) => app.showRepoMenu(stringOrNull(repo), stringList(ids)),
       'tabs:close-together': (repo, ids) => app.closeTabsTogether(stringList(ids), app.groupName(stringOrNull(repo))),
+      // A repository's harness, from its row (the side bar) or the view's own picker.
+      'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
+      'harness:close': () => app.closeHarness(),
+      'harness:get': () => app.harnessData(),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:settings': () => app.openSettingsDialog(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),

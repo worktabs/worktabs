@@ -6,7 +6,8 @@ const { THEME_SCRIPT, savedTheme, sidebarTheme, windowBackground } = require('./
 
 // `views()`: { win, dialogView }, once the window is made. `tabs`: the open tabs by id;
 // `activeId()`: the tab in front. `changed()`: the side bar is to be sent the new colors.
-function createThemeState({ file, views, tabs, activeId, changed }) {
+// `sent(colors)`: the other pages that take them (the Harness view) are to be sent them.
+function createThemeState({ file, views, tabs, activeId, changed, sent = (_colors) => {} }) {
   // null until a tab's theme has been read, when the pages are light or dark as the system is.
   let theme = load();
 
@@ -25,6 +26,7 @@ function createThemeState({ file, views, tabs, activeId, changed }) {
     const background = windowBackground(theme);
     if (background && win) win.setBackgroundColor(background);
     if (dialogView && !dialogView.webContents.isDestroyed()) dialogView.webContents.send('dialog:theme', theme);
+    sent(theme);
     fs.writeFileSync(file, `${JSON.stringify(theme, null, 2)}\n`);
   }
 

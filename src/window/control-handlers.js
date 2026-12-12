@@ -11,8 +11,9 @@ function createControlHandlers({
   addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, startClone,
   startFirstConversation, firstPrompt, describeTask, suggestBranch, removalCheck, removeWorktreeNow,
   messageBox, callHelper, quit, closeWindow, screenshotDir, writeFile, webviewFrame,
+  openHarness = (_repo) => {}, closeHarness = () => {},
 }) {
-  // The page `id` names: 'sidebar', 'dialog', or a tab's id.
+  // The page `id` names: 'sidebar', 'dialog', 'harness', or a tab's id.
   const contentsOf = (id) => {
     const contents = views()[id] || tabs.get(id)?.view.webContents;
     if (!contents) throw new Error(`no tab ${id}`);
@@ -47,6 +48,10 @@ function createControlHandlers({
     // Where the side bar and the tabs (and the page shown without one) are, the width the side
     // bar's edge was dragged to (null: the configured one), and the configured one.
     layout: () => layout(),
+    // Shows a repository's harness in the tab area, as its row's button does (its page is
+    // 'harness'), and closes it.
+    harness: ({ repo }) => openHarness(repo),
+    closeHarness: () => closeHarness(),
     // With a task as describeTask gives it ({ kind: 'issue', number, title }, { kind: 'pull',
     // number, title, head, cross, state } or { kind: 'text', text }), if any.
     addWorktree: ({ repo, name, task = null }) => addWorktreeTab(repo, name, checkedTask(task)),

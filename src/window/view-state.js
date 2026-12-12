@@ -17,12 +17,13 @@ function windowTitle(counts) {
 // ConversationStore. `tabAgent(tab)`: the tab's agent. `update()`: the update's state, and
 // `appUpdate()` that of Worktabs itself.
 // `removing`, `cloning`: Sets of worktrees being removed and repositories being cloned.
-// `repoUsed()`: tab-store.js's. `agents()`: the agents turned on. `usage`, `codexUsage`: their
+// `repoUsed()`: tab-store.js's. `harness()`: { enabled, open }: whether the Harness view can open,
+// and the repository it shows (null while closed). `agents()`: the agents turned on. `usage`, `codexUsage`: their
 // trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
 // (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, emptyView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
 function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
-  usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
+  harness = () => ({ enabled: false, open: null }), usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
   function viewState() {
     const enabled = agents();
     return {
@@ -58,6 +59,7 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
       claudeUsage: enabled.includes('claude') ? usage.providerView() : null,
       codexUsage: enabled.includes('codex') ? codexUsage.view() : null,
       theme: theme(),
+      harness: harness(),
       // Conversations, not tabs: each one waiting needs its own answer.
       counts: { waiting: sessions.inState('waiting', lifecycle.order).length, working: sessions.inState('working', lifecycle.order).length },
     };

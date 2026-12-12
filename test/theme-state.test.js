@@ -23,6 +23,7 @@ function setup({ saved } = {}) {
   const state = { active: 't1' };
   const theme = createThemeState({
     file, views: () => ({ win, dialogView }), tabs, activeId: () => state.active, changed: () => calls.push(['changed']),
+    sent: (colors) => calls.push(['sent', colors.scheme]),
   });
   const tab = (id, read = READ) => {
     const made = { id, server: 'running', view: { webContents: { executeJavaScript: async () => read } } };
@@ -47,7 +48,7 @@ test('reading the tab in front sets the theme, saves it and tells the window and
   assert.deepEqual(front.theme, colors);
   assert.deepEqual(theme.current(), colors);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), colors);
-  assert.deepEqual(calls.map(([kind]) => kind), ['background', 'dialog:theme', 'changed']);
+  assert.deepEqual(calls.map(([kind]) => kind), ['background', 'dialog:theme', 'sent', 'changed']);
   // The same colors again change nothing.
   calls.length = 0;
   theme.set(colors);

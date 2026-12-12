@@ -38,7 +38,7 @@ function restoredWindowState(saved, screen) {
   };
 }
 
-// `views()`: { win, sidebar, emptyView, dialogView }, once the window is made. `configured()`:
+// `views()`: { win, sidebar, emptyView, dialogView, harnessView }, once the window is made. `configured()`:
 // the side bar's width in the settings.
 function createWindowLayout({ file, screen, views, tabs, configured }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
@@ -77,7 +77,7 @@ function createWindowLayout({ file, screen, views, tabs, configured }) {
   }
 
   function layout() {
-    const { win, sidebar, emptyView, dialogView } = views();
+    const { win, sidebar, emptyView, dialogView, harnessView } = views();
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
@@ -85,6 +85,7 @@ function createWindowLayout({ file, screen, views, tabs, configured }) {
     // While its edge is dragged, the side bar covers the window: see startResize.
     sidebar.setBounds({ x: 0, y: 0, width: drag === null ? side : width, height });
     emptyView.setBounds(content);
+    harnessView?.setBounds(content);
     // The hidden tabs follow once the drag ends: each is a VS Code to lay out again.
     for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(content);
     dialogView.setBounds({ x: 0, y: 0, width, height });

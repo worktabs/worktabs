@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <title>harness</title>
+    <link rel="stylesheet" href="harness-view.css" />
+  </head>
+  <body>
+    <header>
+      <h1 data-i18n="Harness"></h1>
+      <select id="repo" data-i18n-aria-label="Repository"></select>
+      <select id="period" data-i18n-aria-label="Period">
+        <option value="7" data-i18n="Last 7 days"></option>
+        <option value="30" data-i18n="Last 30 days" selected></option>
+      </select>
+      <span id="totals" class="totals"></span>
+      <span class="spacer"></span>
+      <button id="refresh" class="icon-button" type="button" data-i18n-title="Read again" data-i18n-aria-label="Read again">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.7 9.7A5 5 0 1 1 12.35 5.5M12.6 2.6v3.1H9.5" /></svg>
+      </button>
+      <button id="close" class="icon-button" type="button" data-i18n-title="Close (Esc)" data-i18n-aria-label="Close">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+      </button>
+    </header>
+    <div id="notice" class="notice" hidden></div>
+    <div class="body">
+      <main id="canvas">
+        <div id="lanes" class="lanes"></div>
+        <div class="legend">
+          <span><i></i><span data-i18n="Designed and used"></span></span>
+          <span><i class="faint"></i><span data-i18n="Designed, not used"></span></span>
+          <span><i class="dashed"></i><span data-i18n="Used, not designed here"></span></span>
+        </div>
+        <div id="findings" class="findings"></div>
+        <p id="foot" class="foot"></p>
+      </main>
+      <aside id="inspector" class="inspector" aria-live="polite"></aside>
+    </div>
+    <script src="../i18n/translate.js"></script>
+    <script src="../i18n/page.js"></script>
+    <script src="../sidebar/page-theme.js"></script>
+    <script src="model.js"></script>
+    <script src="harness-view.js"></script>
+  </body>
+</html>

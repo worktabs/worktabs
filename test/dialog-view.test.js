@@ -6,7 +6,7 @@ function contents(name, calls) {
   return { name, sent: [], send(...args) { this.sent.push(args); }, focus: () => calls.push(['focus', name]) };
 }
 
-function setup({ focusedName = 'sidebar', windowFocused = true, active = true } = {}) {
+function setup({ focusedName = 'sidebar', windowFocused = true, active = true, harness = false } = {}) {
   const calls = [];
   const sidebar = { webContents: contents('sidebar', calls) };
   const tab = { view: { webContents: contents('tab', calls) } };
@@ -24,7 +24,10 @@ function setup({ focusedName = 'sidebar', windowFocused = true, active = true } 
     activeTab: () => (active ? tab : undefined),
     theme: () => ({ scheme: 'dark' }),
     refreshSeen: () => calls.push(['seen']),
+    covering: () => (harness ? state.harness : null),
   });
+  state.harness = contents('harness', calls);
+  if (focusedName === 'harness') state.focused = state.harness;
   return { view, calls, dialogView, state };
 }
 
@@ -58,6 +61,23 @@ test('the focus goes to the tab in front unless the side bar had it', async () =
   empty.view.messageBox({ message: 'Three' });
   empty.view.dialogs.answer(empty.dialogView.webContents.sent[0][1].id, 0);
   assert.deepEqual(empty.calls.at(-2), ['focus', 'sidebar']);
+});
+
+test('the Harness view over the tab takes the focus back in its place', () => {
+  const { view, calls, dialogView } = setup({ focusedName: 'harness', harness: true });
+  view.messageBox({ message: 'Quit?' });
+  view.dialogs.answer(dialogView.webContents.sent[0][1].id, 1);
+  assert.deepEqual(calls.at(-2), ['focus', 'harness']);
+  // With no tab under it too.
+  const alone = setup({ focusedName: 'harness', harness: true, active: false });
+  alone.view.messageBox({ message: 'Quit?' });
+  alone.view.dialogs.answer(alone.dialogView.webContents.sent[0][1].id, 1);
+  assert.deepEqual(alone.calls.at(-2), ['focus', 'harness']);
+  // The side bar keeps the focus it had.
+  const side = setup({ focusedName: 'sidebar', harness: true });
+  side.view.messageBox({ message: 'Quit?' });
+  side.view.dialogs.answer(side.dialogView.webContents.sent[0][1].id, 1);
+  assert.deepEqual(side.calls.at(-2), ['focus', 'sidebar']);
 });
 
 test('without a window a dialog is canceled at once', async () => {

@@ -1,0 +1,19 @@
+{
+  "extends": "../../jsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    // A jsconfig.json defaults this to 2 over what it extends, which would check the JavaScript
+    // packages @types/node imports (punycode, string_decoder).
+    "maxNodeModuleJsDepth": 0
+  },
+  // The scripts index.html loads, in its order: they share one global scope.
+  "include": [
+    "globals.d.ts",
+    "../i18n/translate.js",
+    "../i18n/page.js",
+    "../sidebar/page-theme.js",
+    "model.js",
+    "harness-view.js"
+  ],
+  "exclude": []
+}
