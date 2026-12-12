@@ -82,6 +82,8 @@ class WslDistro extends EventEmitter {
   constructor(name) {
     super();
     this.name = name;
+    // What runs commands in the distribution; the tests give another.
+    this.program = 'wsl.exe';
     this.agent = null;
     this.nextId = 0;
     this.pending = new Map();
@@ -128,7 +130,7 @@ class WslDistro extends EventEmitter {
   execDirect(command, args, { timeout = 15000, input = null } = {}) {
     return new Promise((resolve, reject) => {
       const child = execFile(
-        'wsl.exe',
+        this.program,
         this.wslArgs(command, args),
         { env: WslDistro.env(), timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
         (error, stdout, stderr) => {
@@ -138,13 +140,19 @@ class WslDistro extends EventEmitter {
       );
       // A command that ends before reading all of its input closes the pipe; the error is its own.
       child.stdin.on('error', () => {});
-      if (input) input.pipe(child.stdin);
-      else child.stdin.end();
+      if (!input) return child.stdin.end();
+      // An input that cannot be read (a file gone) would leave the command waiting for the rest.
+      input.once('error', (error) => {
+        child.kill();
+        reject(error);
+      });
+      input.pipe(child.stdin);
     });
   }
 
   // Writes a file of the distribution (creating its folder) through wsl.exe, from a stream or
-  // a buffer: for the agent itself, before it runs.
+  // a buffer: for the agent itself, before it runs, and for files too large for one request to
+  // the agent (a VSIX).
   writeDirect(file, data, mode = '644') {
     const input = Buffer.isBuffer(data) || typeof data === 'string' ? Readable.from([Buffer.from(data)]) : data;
     const script = 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"';
@@ -155,7 +163,7 @@ class WslDistro extends EventEmitter {
   // Resolves the endpoint's port.
   async startAgent(node, agentFile, token) {
     if (this.agent) return this.agent.hookPort;
-    const proc = spawn('wsl.exe', this.wslArgs(node, [agentFile]), {
+    const proc = spawn(this.program, this.wslArgs(node, [agentFile]), {
       env: WslDistro.env(),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,

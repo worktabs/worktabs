@@ -2,6 +2,7 @@
 // while its previous start is still waiting on git, installation, or the cookie store.
 const { nextActive, openAmong } = require('./tab-close');
 const { TabPorts } = require('./tab-ports');
+const { oneLine } = require('../util');
 
 class TabLifecycle {
   constructor(deps) {
@@ -162,6 +163,8 @@ class TabLifecycle {
       // tab stopped, which selecting it starts again; other failures are errors.
       tab.server = run.gated && error.retryable ? 'stopped' : 'error';
       tab.error = error.message;
+      // The placeholder shows the reason only until the tab starts again or closes (#117).
+      this.deps.log?.(`${tab.folder}: could not start: ${oneLine(error)}`);
       this.deps.placeholder(tab, 'error', error.message);
       this.notify();
     } finally {
