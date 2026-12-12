@@ -134,6 +134,15 @@ test('commands, subagents, skills, and MCP servers count their uses, the same-na
   assert.deepEqual(repoSkill.mentions, [{ file: 'AGENTS.md', line: 7 }]);
   // A server's tools are named with what a tool name cannot hold made _.
   assert.equal(cards['mcp:my.server\trepo'].used, 2);
+  assert.equal(cards['mcp:my_server'], undefined, 'the declared server is not shown twice');
+});
+
+test('an MCP server used but not in .mcp.json has a card of its own', () => {
+  const data = harness();
+  data.record.days['2026-12-10'].mcp = { 'claude-in-chrome': 3 };
+  const cards = byId(buildHarness(data, 7, NOW));
+  const chrome = cards['mcp:claude-in-chrome'];
+  assert.deepEqual([chrome.kind, chrome.style, chrome.used, chrome.estimated], ['mcp', 'undeclared', 3, true]);
 });
 
 test('hooks compare their runs with how often they should have run, since they were added', () => {

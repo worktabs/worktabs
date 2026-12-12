@@ -317,7 +317,7 @@ The Harness view shows what a repository's Claude Code sessions loaded and ran, 
 
 - At the top: the repository (pick another one to switch; the list has the repositories with a record), the period (the last 7 or 30 days), and the starts, turns, and tool calls in it.
 - Four lanes of cards: instruction files (CLAUDE.md, the files it imports, rules, auto memory), commands and subagents, skills and MCP servers, and hooks.
-  - A solid card is in the files and was used. A faded card is in the files and was not used in the period. A dashed card was used but is not in this repository's files (built-in subagents and commands, auto memory, the app's own hook).
+  - A solid card is in the files and was used. A faded card is in the files and was not used in the period. A dashed card was used but is not in this repository's files (built-in subagents and commands, auto memory, MCP servers set up outside the repository's `.mcp.json`, the app's own hook).
   - An instruction file shows how often it loaded, how often agents read it again with the Read tool, and how often subagents loaded it.
   - A hook shows how often it should have run and how often the transcript shows it spoke. A Stop hook shows every run. Other hooks leave a trace only when they print something or block, so their count is a lower bound.
   - Hooks that ran only on the estimated days (below) and are in no settings file now are put together on one card.

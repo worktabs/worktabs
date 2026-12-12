@@ -172,6 +172,12 @@ const harnessModel = (() => {
       });
       if (!used && n.kind !== 'mcp') findings.push({ kind: 'info', type: 'skill-unused', id: `${n.id}\t${n.scope}`, name: n.name });
     }
+    // Servers used that the repository's .mcp.json does not declare: the user's, a plugin's, or
+    // one taken out since. The record names a server as its tools are named.
+    const declaredMcp = new Set(nodes.filter((x) => x.lane === 'skills' && x.kind === 'mcp').flatMap((x) => [x.name, x.name.replace(/[^\w-]/g, '_')]));
+    for (const [name, n] of Object.entries(s.mcp)) {
+      if (!declaredMcp.has(name)) lanes.skills.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', name, node: null, scope: 'unknown', style: 'undeclared', used: n, viaTool: 0, typed: 0, mentions: [], estimated: Boolean(est.mcp[name]) });
+    }
     for (const [name, n] of Object.entries(s.skills)) {
       if (!designed.has(`skill:${name}`)) lanes.skills.push({ id: `skill:${name}`, lane: 'skills', kind: 'skill', name, node: null, scope: 'builtin', style: 'undeclared', used: n, viaTool: n, typed: 0, mentions: [], estimated: Boolean(est.skills[name]) });
     }
