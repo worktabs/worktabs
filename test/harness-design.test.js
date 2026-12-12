@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const { readDesign, frontMatter, tokens, userHomeFor, scriptName } = require('../src/harness/harness-design');
+const { readDesign, designKey, frontMatter, tokens, userHomeFor, scriptName } = require('../src/harness/harness-design');
 const { tempDir } = require('./support');
 
 function write(file, text) {
@@ -101,4 +101,13 @@ test('front matter, token estimates, script names, and the home of a WSL folder'
   assert.equal(userHomeFor('\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app', '/ignored'), '\\\\wsl.localhost\\Ubuntu\\home\\me');
   assert.equal(userHomeFor('\\\\wsl.localhost\\Ubuntu\\srv\\app', '/ignored'), '\\\\wsl.localhost\\Ubuntu\\root');
   assert.equal(userHomeFor(path.join('C:', 'src'), 'HOME'), 'HOME');
+});
+
+test('in WSL, a file in the distribution user\'s home is keyed from ~ as the record keys it', { skip: process.platform !== 'win32' && 'WSL paths are Windows paths' }, () => {
+  const folder = '\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app';
+  const home = 'C:\\Users\\me';
+  assert.equal(designKey('\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude\\shared.md', folder, home), '~/.claude/shared.md');
+  assert.equal(designKey('\\\\wsl.localhost\\Ubuntu\\home\\me\\src\\app\\docs\\a.md', folder, home), 'docs/a.md');
+  assert.equal(designKey('\\\\wsl.localhost\\Ubuntu\\etc\\a.md', folder, home), '\\\\wsl.localhost\\Ubuntu\\etc\\a.md');
+  assert.equal(designKey('C:\\Users\\me\\.claude\\a.md', 'C:\\src\\app', home), '~/.claude/a.md');
 });

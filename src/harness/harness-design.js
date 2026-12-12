@@ -66,6 +66,18 @@ function userHomeFor(folder, home) {
   return windowsPath(wsl.distro, user ? `/home/${user[1]}` : '/root');
 }
 
+// A file's key as the record keeps it: relative to the worktree, or from ~. In WSL, the record
+// has Linux paths made relative the same way, and its ~ is the distribution user's home, while
+// the files here are read through \\wsl.localhost: one in that home (an import of the user's
+// CLAUDE.md) is keyed from it as well.
+function designKey(file, folder, home) {
+  const key = shownPath(file, folder, home);
+  const userHome = userHomeFor(folder, home);
+  if (key !== file || userHome === home) return key;
+  const rel = path.relative(userHome, file);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : key;
+}
+
 /**
  * Reads the harness of `folder` (a worktree) and of the user.
  * @param {string} folder
@@ -79,8 +91,7 @@ async function readDesign(folder, { home }) {
   /** @type {DesignEdge[]} */
   const edges = [];
   const texts = new Map();
-  // Keys as the record keeps them. In WSL, the record has Linux paths made relative the same way.
-  const keyOf = (file) => shownPath(file, folder, home);
+  const keyOf = (file) => designKey(file, folder, home);
   const userKey = (rel) => `~/${rel}`;
 
   const seen = new Set();
@@ -216,4 +227,4 @@ async function nestedInstructions(folder, found) {
   }
 }
 
-module.exports = { readDesign, frontMatter, tokens, userHomeFor, scriptName };
+module.exports = { readDesign, designKey, frontMatter, tokens, userHomeFor, scriptName };

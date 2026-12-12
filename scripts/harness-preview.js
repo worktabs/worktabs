@@ -167,14 +167,23 @@ function summed(record, days) {
   const pad = (n) => String(n).padStart(2, '0');
   const first = from.getFullYear() + '-' + pad(from.getMonth() + 1) + '-' + pad(from.getDate());
   const picked = all.filter((d) => d >= first);
-  const s = { days: picked, toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, instructions: {}, loads: {}, subagentLoads: {}, hooks: {} };
+  const s = { days: picked, toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {} };
   const add = (m, key, n) => { m[key] = (m[key] || 0) + n; };
+  // How often each file loaded. InstructionsLoaded is counted only from the day the app began it
+  // (counting.loads); before that, the files loaded at the start of each session (and again
+  // after compaction) come from the transcript. On the day it began, the larger of the two.
+  const loadsBegan = record.counting?.loads ? new Date(record.counting.loads) : null;
+  const loadsDay = loadsBegan ? loadsBegan.getFullYear() + '-' + pad(loadsBegan.getMonth() + 1) + '-' + pad(loadsBegan.getDate()) : null;
   for (const d of picked) {
     const day = record.days[d];
     s.sessions += day.sessions || 0; s.turns += day.turns || 0;
     s.toolsByDay[d] = { ...(day.tools || {}), turns: day.turns || 0, sessions: day.sessions || 0 };
     for (const name of ['tools', 'skills', 'agents', 'commands', 'reads']) for (const [key, n] of Object.entries(day[name] || {})) add(s[name], key, n);
     for (const [key, v] of Object.entries(day.instructions || {})) { const e = (s.instructions[key] ||= { type: v.type, n: 0 }); e.n += v.sessions; }
+    const fromHook = Object.fromEntries(Object.entries(day.loads || {}).map(([key, v]) => [key, Object.values(v.reasons || {}).reduce((a, n) => a + n, 0)]));
+    const fromTranscript = Object.fromEntries(Object.entries(day.instructions || {}).map(([key, v]) => [key, v.sessions || 0]));
+    const source = !loadsDay || d < loadsDay ? [fromTranscript] : d > loadsDay ? [fromHook] : [fromHook, fromTranscript];
+    for (const key of new Set(source.flatMap(Object.keys))) add(s.loaded, key, Math.max(...source.map((m) => m[key] || 0)));
     for (const [key, v] of Object.entries(day.subagentLoads || {})) { const e = (s.subagentLoads[key] ||= { type: v.type, n: 0 }); e.n += v.loads; }
     for (const [key, v] of Object.entries(day.loads || {})) {
       const e = (s.loads[key] ||= { type: v.type, reasons: {}, from: {} });
@@ -197,8 +206,7 @@ function build(repo, days) {
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
   const cards = { context: [], commands: [], skills: [], hooks: [] };
   const finds = [];
-  const hookLoads = Object.keys(s.loads).length > 0;
-  const loadsOf = (key) => hookLoads ? Object.values(s.loads[key]?.reasons || {}).reduce((a, n) => a + n, 0) : s.instructions[key]?.n || 0;
+  const loadsOf = (key) => s.loaded[key] || 0;
 
   // Context
   const shown = new Set();
