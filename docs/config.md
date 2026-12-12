@@ -98,3 +98,4 @@ Logs are in `logs\`.
 - `updates.log`: Updates of code-server and the extensions, and the agent chats that did not start
 - `repos.log`: Sources whose repository list could not be read, and why (WSL not installed, and so on). Also hosts where gh could not read the visibility or the account's repositories, the ghq or git output when a clone fails, and repositories whose remote git could not read for the GitHub buttons
 - `settings.log`: Why VS Code settings could not be shared between tabs
+- `tabs.log`: Tabs that could not start, and why (the message the tab's page shows)

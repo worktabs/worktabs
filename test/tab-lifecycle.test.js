@@ -458,13 +458,18 @@ test('startup failure stops the server and clears runtime state before a retry',
   assert.equal(tab.server, 'running');
 });
 
-test('a failed repository lookup starts no server and is reported on the tab', async () => {
-  const { lifecycle, starts, open } = setup({ lookupRepo: async () => { throw new Error('git failed'); } });
+test('a failed repository lookup starts no server and is reported on the tab and in the log', async () => {
+  const logs = [];
+  const { lifecycle, starts, open } = setup({
+    lookupRepo: async () => { throw new Error('git failed:\nnot a repository'); },
+    log: (line) => logs.push(line),
+  });
   const tab = open('a');
   await lifecycle.start(tab);
   assert.equal(tab.server, 'error');
-  assert.equal(tab.error, 'git failed');
+  assert.equal(tab.error, 'git failed:\nnot a repository');
   assert.equal(starts.length, 0);
+  assert.deepEqual(logs, [`${tab.folder}: could not start: git failed: not a repository`]);
 });
 
 test('suspending keeps the Codex and Claude history and the port; closing removes the history', async () => {

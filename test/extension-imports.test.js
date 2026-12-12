@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const test = require('node:test');
 const AdmZip = require('adm-zip');
 const { ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, readFolder, readVsix, safeEntries, validateBatch, idleWaitReason } = require('../src/code-server/extension-imports');
@@ -309,7 +310,15 @@ test('WSL selects Linux imports, leaves busy installs alone, and refreshes unpin
     arch: 'amd64', base: '/home/me/.worktabs', extensionsDir: '/ext', windowsExtensionsDir: root,
     instances: new Map([['busy', {}]]), unpinnedExtensions: ['anthropic.claude-code'],
     extensionSpecs: (target) => { assert.equal(target, 'linux-x64'); return ['acme.agent-2.0.0.vsix', 'anthropic.claude-code']; },
-    wsl: { readFile: async () => have, writeFile: async () => calls.push('copy') }, installExtension: async (spec) => calls.push(spec),
+    wsl: {
+      readFile: async () => have,
+      // A VSIX can be larger than one request to the agent can carry (#117): it streams.
+      writeDirect: async (file, data) => {
+        assert.ok(data instanceof Readable);
+        calls.push(`copy ${file} ${Buffer.concat(await data.toArray())}`);
+      },
+    },
+    installExtension: async (spec) => calls.push(spec),
   };
   await WslCodeServerManager.prototype.doSyncExtensions.call(manager);
   assert.deepEqual(calls, []);
@@ -318,5 +327,9 @@ test('WSL selects Linux imports, leaves busy installs alone, and refreshes unpin
   manager.extensionSpecs = () => [vsix, 'anthropic.claude-code'];
   manager.instances.clear();
   await WslCodeServerManager.prototype.doSyncExtensions.call(manager, { force: true });
-  assert.deepEqual(calls, ['copy', '/home/me/.worktabs/vsix/acme.agent-2.0.0.vsix', 'anthropic.claude-code']);
+  assert.deepEqual(calls, [
+    'copy /home/me/.worktabs/vsix/acme.agent-2.0.0.vsix linux payload',
+    '/home/me/.worktabs/vsix/acme.agent-2.0.0.vsix',
+    'anthropic.claude-code',
+  ]);
 });

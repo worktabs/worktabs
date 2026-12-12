@@ -446,6 +446,7 @@ function tabDependencies() {
     connect: (_tab, { port, cookie }) => connectInstance(port, cookie),
     navigate: (tab, url) => tab.view.webContents.loadURL(url),
     placeholder: showTabPlaceholder,
+    log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'tabs.log'), `${new Date().toISOString()} ${line}\n`),
     exitError: (code) => t('code-server ended (code {code}). Select the tab to restart it.', { code }),
     cleanup: clearTabRuntime,
     cancelReveal: (tab) => conversationOpening.cancelPending(tab),

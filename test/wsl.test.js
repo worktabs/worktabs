@@ -193,6 +193,41 @@ test('WslDistro rejects requests with no agent, and those its agent does not ans
   assert.equal(distro.pending.size, 0);
 });
 
+// A distribution whose wsl.exe is node running `script`, with what writeDirect passes it.
+function directDistro(script) {
+  const { WslDistro } = require('../src/wsl/wsl');
+  const distro = new WslDistro('Ubuntu');
+  distro.program = process.execPath;
+  distro.wslArgs = (command, args) => ['-e', script, command, ...args];
+  return distro;
+}
+
+// The issue was #117: Codex's Linux VSIX (431 MiB) went to the agent as one base64 string, which
+// V8 cannot make longer than 0x1fffffe8 characters. Through wsl.exe it streams, at any size.
+test('WslDistro.writeDirect streams a file larger than any base64 string to wsl.exe', async () => {
+  const { Readable } = require('node:stream');
+  const distro = directDistro(`let n = 0;
+    process.stdin.on('data', (d) => { n += d.length; }).on('end', () => process.stdout.write(JSON.stringify([process.argv.slice(1), n])));`);
+  const size = Math.ceil((0x1fffffe8 / 4) * 3) + 1;
+  const chunk = Buffer.alloc(16 * 1024 * 1024, 1);
+  async function* source() {
+    for (let left = size; left > 0; left -= chunk.length) yield left < chunk.length ? chunk.subarray(0, left) : chunk;
+  }
+  const [args, received] = JSON.parse(await distro.writeDirect('/home/me/.worktabs/vsix/big.vsix', Readable.from(source())));
+  assert.deepEqual(args.slice(0, 2), ['sh', '-c']);
+  assert.deepEqual(args.slice(3), ['sh', '/home/me/.worktabs/vsix/big.vsix', '644']);
+  assert.equal(received, size);
+});
+
+test('WslDistro.writeDirect fails, and stops wsl.exe, when its source cannot be read', async (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { tempDir } = require('./support');
+  const distro = directDistro("process.stdin.resume(); process.stdin.on('end', () => process.stdout.write('written'))");
+  const missing = path.join(tempDir(t), 'gone.vsix');
+  await assert.rejects(distro.writeDirect('/x.vsix', fs.createReadStream(missing)), (error) => error.code === 'ENOENT');
+});
+
 test('WslDistro.env turns on UTF-8 messages and passes no variables into the distribution', () => {
   const { WslDistro } = require('../src/wsl/wsl');
   const saved = process.env.WSLENV;

@@ -324,7 +324,9 @@ class WslCodeServerManager extends InstanceManager {
         if (have.get(vsix.id) === vsix.version) continue;
         if (have.has(vsix.id) && !replace) continue;
         const copy = `${this.base}/vsix/${path.basename(extension)}`;
-        await this.wsl.writeFile(copy, fs.readFileSync(extension));
+        // Streamed through wsl.exe rather than sent to the agent: a request is one JSON line, and
+        // a VSIX over ~384 MiB (Codex's Linux build) is longer than V8's longest string in base64.
+        await this.wsl.writeDirect(copy, fs.createReadStream(extension));
         await this.installExtension(copy);
         continue;
       }
