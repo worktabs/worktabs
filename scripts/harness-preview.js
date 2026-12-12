@@ -167,23 +167,21 @@ function summed(record, days) {
   const pad = (n) => String(n).padStart(2, '0');
   const first = from.getFullYear() + '-' + pad(from.getMonth() + 1) + '-' + pad(from.getDate());
   const picked = all.filter((d) => d >= first);
-  const s = { days: picked, toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {} };
+  const s = { days: picked, toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, mcp: {}, instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {} };
   const add = (m, key, n) => { m[key] = (m[key] || 0) + n; };
-  // How often each file loaded. InstructionsLoaded is counted only from the day the app began it
-  // (counting.loads); before that, the files loaded at the start of each session (and again
-  // after compaction) come from the transcript. On the day it began, the larger of the two.
-  const loadsBegan = record.counting?.loads ? new Date(record.counting.loads) : null;
-  const loadsDay = loadsBegan ? loadsBegan.getFullYear() + '-' + pad(loadsBegan.getMonth() + 1) + '-' + pad(loadsBegan.getDate()) : null;
+  // How often each file loaded, each day the larger of two counts: InstructionsLoaded, which says
+  // why but which an older Claude Code (or a day before the app counted it) does not send, and the
+  // transcript's attachments, which every session has (the files loaded at the start, again after
+  // compaction, and nested ones).
   for (const d of picked) {
     const day = record.days[d];
     s.sessions += day.sessions || 0; s.turns += day.turns || 0;
     s.toolsByDay[d] = { ...(day.tools || {}), turns: day.turns || 0, sessions: day.sessions || 0 };
-    for (const name of ['tools', 'skills', 'agents', 'commands', 'reads']) for (const [key, n] of Object.entries(day[name] || {})) add(s[name], key, n);
+    for (const name of ['tools', 'skills', 'agents', 'commands', 'reads', 'mcp']) for (const [key, n] of Object.entries(day[name] || {})) add(s[name], key, n);
     for (const [key, v] of Object.entries(day.instructions || {})) { const e = (s.instructions[key] ||= { type: v.type, n: 0 }); e.n += v.sessions; }
     const fromHook = Object.fromEntries(Object.entries(day.loads || {}).map(([key, v]) => [key, Object.values(v.reasons || {}).reduce((a, n) => a + n, 0)]));
     const fromTranscript = Object.fromEntries(Object.entries(day.instructions || {}).map(([key, v]) => [key, v.sessions || 0]));
-    const source = !loadsDay || d < loadsDay ? [fromTranscript] : d > loadsDay ? [fromHook] : [fromHook, fromTranscript];
-    for (const key of new Set(source.flatMap(Object.keys))) add(s.loaded, key, Math.max(...source.map((m) => m[key] || 0)));
+    for (const key of new Set([...Object.keys(fromHook), ...Object.keys(fromTranscript)])) add(s.loaded, key, Math.max(fromHook[key] || 0, fromTranscript[key] || 0));
     for (const [key, v] of Object.entries(day.subagentLoads || {})) { const e = (s.subagentLoads[key] ||= { type: v.type, n: 0 }); e.n += v.loads; }
     for (const [key, v] of Object.entries(day.loads || {})) {
       const e = (s.loads[key] ||= { type: v.type, reasons: {}, from: {} });
@@ -251,10 +249,11 @@ function build(repo, days) {
 
   // Skills and MCP servers. A skill typed as /name does not go through the Skill tool.
   for (const n of nodes.filter((x) => x.lane === 'skills')) {
-    const used = n.kind === 'mcp' ? 0 : (s.skills[n.name] || 0) + (s.commands[n.name] || 0);
+    // A server's tools are named mcp__<server>__<tool>, with what a tool name cannot hold made _.
+    const used = n.kind === 'mcp' ? s.mcp[n.name] || s.mcp[n.name.replace(/[^\w-]/g, '_')] || 0 : (s.skills[n.name] || 0) + (s.commands[n.name] || 0);
     const mentions = edges.filter((e) => e.kind === 'mention' && e.to === n.id);
     cards.skills.push({ id: n.id, style: used ? '' : 'faint', detail: { lane: 'skills', node: n, used, mentions },
-      html: '<div class="t"><span class="mono">' + esc(n.name) + '</span>' + scope(n.scope) + '</div><div class="m">' + (n.kind === 'mcp' ? 'MCP server' : 'Used <b>' + used + '</b>') + (mentions.length ? '<br>Named in ' + mentions.map((e) => esc(e.from.slice(4)) + ':' + e.line).join(', ') : '') + '</div>' });
+      html: '<div class="t"><span class="mono">' + esc(n.name) + '</span>' + scope(n.scope) + '</div><div class="m">' + (n.kind === 'mcp' ? 'MCP server · calls <b>' + used + '</b>' : 'Used <b>' + used + '</b>') + (mentions.length ? '<br>Named in ' + mentions.map((e) => esc(e.from.slice(4)) + ':' + e.line).join(', ') : '') + '</div>' });
     if (!used && n.kind !== 'mcp') finds.push({ kind: 'info', id: n.id, title: n.name + ' was not used in this period', body: 'Check it against requests that match its description before calling it unused.' });
   }
   for (const [name, n] of Object.entries(s.skills)) if (!designed.has('skill:' + name)) cards.skills.push({ id: 'skill:' + name, style: 'dotted', detail: { lane: 'skills', name, used: n, builtin: true },
@@ -378,7 +377,7 @@ function inspector(d) {
   if (d.lane === 'skills') {
     const n = d.node;
     return '<h3><span class="mono">' + esc(n?.name || d.name) + '</span>' + scope(n ? n.scope : 'builtin') + '</h3><div class="sub">' + esc(n?.description || (n ? '' : 'Not declared in this repository')) + '</div>'
-      + table([row('Used', d.mentions?.length ? 'Named in ' + d.mentions.map((e) => esc(e.from.slice(4)) + ' line ' + e.line).join(', ') : '—', '<b>' + d.used + '</b>' + (n ? ' (Skill tool ' + (s.skills[n.name] || 0) + ', typed /' + esc(n.name) + ' ' + (s.commands[n.name] || 0) + ')' : ''))]);
+      + table([row('Used', d.mentions?.length ? 'Named in ' + d.mentions.map((e) => esc(e.from.slice(4)) + ' line ' + e.line).join(', ') : '—', '<b>' + d.used + '</b>' + (n && n.kind === 'mcp' ? ' (tool calls)' : n ? ' (Skill tool ' + (s.skills[n.name] || 0) + ', typed /' + esc(n.name) + ' ' + (s.commands[n.name] || 0) + ')' : ''))]);
   }
   return '<h3><span class="mono">' + esc(d.node?.name || d.name) + '</span>' + scope(d.node ? d.node.scope : 'builtin') + '</h3><div class="sub">' + esc(d.node?.description || '') + '</div>'
     + table([row('Used', d.node ? (d.node.kind === 'agent' ? '.claude/agents' : '.claude/commands') : 'Built in', '<b>' + d.used + '</b>')]);
