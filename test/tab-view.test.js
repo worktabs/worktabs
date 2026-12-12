@@ -52,6 +52,16 @@ test('leaving the page is not asked about, and the keys go to the app first', ()
   assert.deepEqual(calls, [['keys', 'Tab', true]]);
 });
 
+test('each page the tab loads clears the history, so the back button has nothing to go back to', () => {
+  const { createTabView, contents } = setup();
+  let cleared = 0;
+  contents.navigationHistory = { clear: () => { cleared += 1; } };
+  createTabView({ id: 't1' });
+  contents.emit('did-navigate', {}, 'data:text/html,starting');
+  contents.emit('did-navigate', {}, 'http://127.0.0.1:5001/?folder=/src/app');
+  assert.equal(cleared, 2);
+});
+
 test('clicks and the keys that can switch conversations have the tab read the chat in view', () => {
   const { createTabView, contents, calls } = setup();
   createTabView({ id: 't1' });

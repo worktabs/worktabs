@@ -37,6 +37,11 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     });
     // VS Code asks for close confirmation through beforeunload; the tab bar decides instead.
     contents.on('will-prevent-unload', (event) => event.preventDefault());
+    // The page keeps no history to go back to. Before VS Code, the tab showed its placeholders,
+    // and a mouse's back button takes the page back (Electron 45 does it in the page, without an
+    // app-command): the tab would show "Starting code-server…" while it runs, and selecting it
+    // would not start it again.
+    contents.on('did-navigate', () => contents.navigationHistory.clear());
     contents.on('before-input-event', (event, key) => {
       hostKeys(event, key, contents);
       if (switchingKey(key)) input(tab);
