@@ -3,6 +3,7 @@
 // Linux paths: they are read here through \\wsl.localhost.
 const path = require('path');
 const { parseWslPath, windowsPath } = require('../wsl/wsl');
+const { RECORD_ONLY_EVENTS } = require('./hooks');
 
 // A Linux path from a tab in WSL as the app reads it; any other path as it is.
 function localPath(folder, target) {
@@ -15,7 +16,7 @@ function localPath(folder, target) {
 function localHookInput(folder, input) {
   if (!parseWslPath(folder)) return input;
   const local = { ...input };
-  for (const key of ['transcript_path', 'cwd']) if (key in local) local[key] = localPath(folder, local[key]);
+  for (const key of ['transcript_path', 'cwd', 'agent_transcript_path']) if (key in local) local[key] = localPath(folder, local[key]);
   return local;
 }
 
@@ -33,11 +34,18 @@ function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pus
   // leaves the list before its sessions' last transcript lines are read (release-claude).
   const tabOfSession = new WeakMap();
   hooks.on('hook', (tabId, input, procId) => {
-    sessions.handle(tabId, localHookInput(tabs.get(tabId)?.folder, input), procId);
-    onToolUsed(tabId, input);
     const tab = tabs.get(tabId);
+    const local = localHookInput(tab?.folder, input);
+    if (RECORD_ONLY_EVENTS.has(input.hook_event_name)) {
+      if (tab && harness) harness.takeHook(tab, local);
+      return;
+    }
+    sessions.handle(tabId, local, procId);
+    onToolUsed(tabId, input);
     if (tab && harness) {
-      harness.takeHook(tab, input);
+      // The paths the record keeps are compared with the session's own (Linux paths in WSL);
+      // only the subagent transcript it reads has to be readable here.
+      harness.takeHook(tab, { ...input, agent_transcript_path: local.agent_transcript_path });
       const session = sessions.sessions?.get(input.session_id);
       if (session) tabOfSession.set(session, tab);
     }

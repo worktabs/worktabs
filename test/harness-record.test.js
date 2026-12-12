@@ -333,3 +333,107 @@ for (const [name, end] of [
     assert.deepEqual(read().days[dayOf(START)].hooks, { 'PostToolUse\tcheck.js post-commit': { runs: 1, ms: 30, results: { hook_success: 1 } } });
   });
 }
+
+test('InstructionsLoaded counts each file by why it was loaded, and which file imported it', (t) => {
+  const { record, read } = makeRecord(t);
+  const at = (name) => path.join(TAB.folder, name);
+  for (const input of [
+    hook('InstructionsLoaded', { file_path: at('CLAUDE.md'), memory_type: 'Project', load_reason: 'session_start' }),
+    hook('InstructionsLoaded', { file_path: at('AGENTS.md'), memory_type: 'Project', load_reason: 'include', parent_file_path: at('CLAUDE.md') }),
+    hook('InstructionsLoaded', { file_path: at(path.join('.claude', 'rules', 'ts.md')), memory_type: 'Project', load_reason: 'path_glob_match',
+      globs: ['src/**/*.ts'], trigger_file_path: at(path.join('src', 'secret-plan.ts')) }),
+    hook('InstructionsLoaded', { file_path: at('CLAUDE.md'), memory_type: 'Project', load_reason: 'compact' }),
+    hook('InstructionsLoaded', {}),
+  ]) record.takeHook(TAB, input);
+  record.flush();
+  assert.deepEqual(read().days[dayOf(START)].loads, {
+    'CLAUDE.md': { type: 'Project', reasons: { session_start: 1, compact: 1 } },
+    'AGENTS.md': { type: 'Project', reasons: { include: 1 }, from: { 'CLAUDE.md': 1 } },
+    '.claude/rules/ts.md': { type: 'Project', reasons: { path_glob_match: 1 } },
+  });
+  // The project file that set off a rule is not kept.
+  assert.doesNotMatch(JSON.stringify(read()), /secret-plan/);
+});
+
+test('reads of harness files are kept by path, other reads by tool name only, and handbacks not at all', (t) => {
+  const { record, read } = makeRecord(t);
+  const readOf = (file) => hook('PreToolUse', { tool_name: 'Read', tool_input: { file_path: file } });
+  for (const input of [
+    readOf(path.join(TAB.folder, 'AGENTS.md')),
+    readOf(path.join(TAB.folder, 'AGENTS.md')),
+    readOf(path.join(TAB.folder, '.claude', 'skills', 'sync-ja', 'SKILL.md')),
+    readOf(path.join(HOME, '.claude', 'projects', 'p', 'memory', 'notes.md')),
+    readOf(path.join(TAB.folder, 'src', 'main.js')),
+    hook('PreToolUse', { tool_name: 'SubagentHandback' }),
+  ]) record.takeHook(TAB, input);
+  record.flush();
+  const day = read().days[dayOf(START)];
+  assert.deepEqual(day.tools, { Read: 5 });
+  assert.deepEqual(day.reads, { 'AGENTS.md': 2, '.claude/skills/sync-ja/SKILL.md': 1, '~/.claude/projects/p/memory/notes.md': 1 });
+});
+
+test('a subagent\'s transcript gives the instruction files it loaded when it started', async (t) => {
+  const dataDir = tempDir(t);
+  const lines = [
+    attachment({ type: 'instructions', files: [{ path: path.join(TAB.folder, 'CLAUDE.md'), type: 'Project' }, { path: path.join(TAB.folder, 'AGENTS.md'), type: 'Project' }] }),
+    attachment({ type: 'nested_memory', path: path.join(TAB.folder, 'src', 'CLAUDE.md'), displayPath: 'src/CLAUDE.md' }),
+    { type: 'assistant', message: { content: [] } },
+  ].map((value) => JSON.stringify(value)).join('\n');
+  const heads = [];
+  const record = new HarnessRecord({ dataDir, home: HOME, now: () => START, schedule: () => null, cancel: () => {},
+    readHead: async (file) => { heads.push(file); return file === 'agent-1.jsonl' ? lines : null; } });
+  record.takeHook(TAB, hook('SubagentStop', { agent_id: 'a1', agent_transcript_path: 'agent-1.jsonl' }));
+  record.takeHook(TAB, hook('SubagentStop', { agent_id: 'a1', agent_transcript_path: 'agent-1.jsonl' }));
+  record.takeHook(TAB, hook('SubagentStop', { agent_id: 'a2', agent_transcript_path: 'gone.jsonl' }));
+  record.takeHook(TAB, hook('SubagentStop', { agent_id: 'a3' }));
+  await record.settle();
+  record.flush();
+  assert.deepEqual(heads, ['agent-1.jsonl', 'agent-1.jsonl', 'gone.jsonl']);
+  const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'repos', repoIdFor(REPO), 'harness.json'), 'utf8'));
+  assert.deepEqual(saved.days[dayOf(START)].subagentLoads, {
+    'CLAUDE.md': { type: 'Project', loads: 2 },
+    'AGENTS.md': { type: 'Project', loads: 2 },
+    'src/CLAUDE.md': { type: 'Nested', loads: 2 },
+  });
+});
+
+test('a nested instruction file in the transcript is counted with the others', (t) => {
+  const { record, read } = makeRecord(t);
+  record.takeTranscript(TAB, [attachment({ type: 'nested_memory', path: path.join(TAB.folder, 'src', 'CLAUDE.md'), displayPath: 'src/CLAUDE.md' })]);
+  record.flush();
+  assert.deepEqual(read().days[dayOf(START)].instructions, { 'src/CLAUDE.md': { type: 'Nested', sessions: 1 } });
+});
+
+test('each count keeps when it started, and a later version adds only the counts that are new', (t) => {
+  const { record, read, dataDir } = makeRecord(t);
+  record.takeHook(TAB, hook('Stop'));
+  record.flush();
+  const first = read().counting;
+  assert.equal(first.turns, new Date(START).toISOString());
+  assert.equal(first.loads, new Date(START).toISOString());
+  // A record from before `counting`: what it has is taken to start now.
+  const file = path.join(dataDir, 'repos', repoIdFor(REPO), 'harness.json');
+  fs.writeFileSync(file, JSON.stringify({ version: 1, repo: REPO, days: {}, counting: { turns: '2026-11-01T00:00:00.000Z' } }));
+  const later = new HarnessRecord({ dataDir, home: HOME, now: () => START + DAY, schedule: () => null, cancel: () => {} });
+  later.takeHook(TAB, hook('Stop'));
+  later.flush();
+  const counting = read().counting;
+  assert.equal(counting.turns, '2026-11-01T00:00:00.000Z');
+  assert.equal(counting.reads, new Date(START + DAY).toISOString());
+});
+
+test('InstructionsLoaded goes to the record only, so a new panel does not show a conversation', (t) => {
+  const w = wiredRecord(t);
+  w.hooks.emit('hook', 't1', hook('InstructionsLoaded', { file_path: path.join(TAB.folder, 'CLAUDE.md'), memory_type: 'Project', load_reason: 'session_start' }), '100');
+  assert.deepEqual(w.store.conversations('t1'), []);
+  assert.equal(w.store.sessions.size, 0);
+  w.record.flush();
+  assert.deepEqual(Object.keys(w.read().days[dayOf(START)].loads), ['CLAUDE.md']);
+});
+
+test('on Windows, the two spellings of a project folder under ~/.claude/projects count as one', () => {
+  const memory = (project) => path.join(HOME, '.claude', 'projects', project, 'memory', 'MEMORY.md');
+  assert.equal(shownPath(memory('C--repos-app'), TAB.folder, HOME, 'win32'), '~/.claude/projects/c--repos-app/memory/MEMORY.md');
+  assert.equal(shownPath(memory('c--repos-app'), TAB.folder, HOME, 'win32'), '~/.claude/projects/c--repos-app/memory/MEMORY.md');
+  assert.equal(shownPath(memory('-home-me-App'), TAB.folder, HOME, 'linux'), '~/.claude/projects/-home-me-App/memory/MEMORY.md');
+});

@@ -1135,6 +1135,7 @@ app.whenReady().then(async () => {
     beforeClose: () => Promise.all([
       ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
       harnessRecord ? claudeObserver.drain() : null,
+      harnessRecord?.settle(),
     ]),
     close: () => win.close(),
     canceled: () => selfUpdate.quitCanceled(),
