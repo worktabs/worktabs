@@ -447,3 +447,14 @@ test("the Harness view reads a repository's record as it stands, however the fol
   // One not used yet is loaded from its file.
   assert.deepEqual(record.recordOf(path.join(HOME, 'src', 'other')).days, {});
 });
+
+test('a record the Harness view opened first is the one the tabs then count into', (t) => {
+  const { record, read } = makeRecord(t);
+  const shown = record.recordOf(REPO.toUpperCase());
+  record.takeHook(TAB, hook('SessionStart', { source: 'startup' }));
+  assert.equal(record.recordOf(REPO.toUpperCase()).days[dayOf(START)]?.sessions, 1);
+  assert.equal(record.recordOf(REPO), shown);
+  assert.equal(record.repos.size, 1, 'one entry, so no two write over the same file');
+  record.flush();
+  assert.equal(read().days[dayOf(START)].sessions, 1);
+});
