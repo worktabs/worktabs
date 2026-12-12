@@ -174,6 +174,9 @@ async function feed(record, file, { repo, folders, until, clock, tab = null }) {
         const files = (attachment.files || []).filter((loaded) => typeof loaded?.path === 'string');
         const root = files.find((loaded) => loaded.type === 'Project' && /CLAUDE\.md$/i.test(loaded.path));
         for (const loaded of files) {
+          // Claude Code sends no InstructionsLoaded for auto memory (MEMORY.md), though the
+          // transcript lists it with the other files: the live record never has it in `loads`.
+          if (loaded.type === 'AutoMem') continue;
           const imported = !compacted && root && loaded !== root && loaded.type === 'Project' && !RULE.test(loaded.path);
           hook({ hook_event_name: 'InstructionsLoaded', file_path: loaded.path, memory_type: loaded.type,
             load_reason: compacted ? 'compact' : imported ? 'include' : 'session_start', parent_file_path: imported ? root.path : undefined });
