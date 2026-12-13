@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 const { createSettingsActions } = require('../src/window/settings-actions');
+const { APPEARANCE_DEFAULTS } = require('../src/code-server/editor-defaults');
 
 function setup(overrides = {}) {
   const calls = [];
@@ -46,6 +47,34 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(local.managedSettings, { managed: true });
   assert.deepEqual(wsl.extensions, ['a.b', 'helper.vsix']);
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
+});
+
+test('saving editor settings reaches all open tabs and future local and WSL starts without reinstalling agents', async () => {
+  const applied = [];
+  const tabs = new Map([['local', { repo: 'one' }], ['wsl', { repo: 'two' }], ['folder', {}]]);
+  const { actions, calls, config, local, wsl } = setup({
+    tabs, managedSettings: () => config.editorSettings,
+    applySettings: async (id, changes) => { applied.push([id, changes]); return id !== 'folder'; },
+  });
+  config.codexApprovalMode = 'manual';
+  const overrides = { 'window.menuBarVisibility': 'visible', 'window.autoDetectColorScheme': false };
+  await actions.saveSettings({ ...config, editorSettings: { ...overrides, 'workbench.startupEditor': 'readme', 'security.workspace.trust.enabled': false } });
+  assert.deepEqual(calls, [['save', ['editorSettings']]]);
+  assert.deepEqual(config.editorSettings, overrides);
+  assert.deepEqual(applied, [...tabs.keys()].map((id) => [id, overrides]));
+  assert.deepEqual(local.managedSettings, overrides);
+  assert.deepEqual(wsl.managedSettings, local.managedSettings);
+  await actions.saveSettings({ ...config, editorSettings: APPEARANCE_DEFAULTS });
+  assert.deepEqual(config.editorSettings, {});
+  assert.deepEqual(wsl.managedSettings, {});
+  assert.deepEqual(applied.at(-1)[1], { 'window.menuBarVisibility': 'classic', 'window.autoDetectColorScheme': true });
+});
+
+test('a failed save leaves editor settings unchanged', async () => {
+  const { actions, config } = setup({ saveConfig: () => { throw new Error('write failed'); } });
+  config.editorSettings = {};
+  await assert.rejects(actions.saveSettings({ ...config, editorSettings: { 'window.menuBarVisibility': 'hidden' } }), /write failed/);
+  assert.deepEqual(config.editorSettings, {});
 });
 
 test('a repository is added once, and a folder outside git is refused', async () => {

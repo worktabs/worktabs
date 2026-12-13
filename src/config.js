@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { agentExtensions, isAgentExtension, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
+const { editorOverrides } = require('./code-server/editor-defaults');
 
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (`ghq list`),
@@ -30,6 +31,7 @@ const DEFAULTS = {
   extensions: [],
   // Embedded editors use the Worktabs extension manager instead of a second gallery.
   restrictExtensionGallery: true,
+  editorSettings: {},
   // Agent providers to install and show in Worktabs. The default keeps the old behavior.
   agents: ['claude'],
   // The provider new tabs open by default when both Claude Code and Codex are installed.
@@ -94,6 +96,7 @@ const SAVED_KEYS = [
   'idleSuspendMinutes',
   'updateCheck',
   'restrictExtensionGallery',
+  'editorSettings',
 ];
 
 // The loaded settings: DEFAULTS overlaid with the file, plus what is worked out from them.
@@ -126,6 +129,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
   config.branchAgent = normalizeBranchAgent(config.branchAgent, config.agents, config.defaultAgent);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
+  config.editorSettings = editorOverrides(config.editorSettings);
   const extraExtensions = Array.isArray(config.extensions) ? config.extensions.filter((id) => !isAgentExtension(id)) : [];
   config.extensions = [...new Set([...agentExtensions(config.agents), ...extraExtensions])];
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];

@@ -5,13 +5,16 @@
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { isDeepStrictEqual } = require('util');
 const { t } = require('../i18n');
 const { codexSetupWarnings, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
 const { normalizeCodexApproval } = require('../codex/codex-approval');
+const { APPEARANCE_DEFAULTS, editorOverrides } = require('../code-server/editor-defaults');
+const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { normalizeFolder } = require('../wsl/wsl');
 
-function createSettingsActions({ config, saveConfig, tabs, servers, wslServers, managedSettings,
+function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   extensionSpecs, helperExtensions, extensionListForAgents, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, ensureCodex = async () => {}, platform = process.platform, env = process.env,
@@ -35,14 +38,27 @@ function createSettingsActions({ config, saveConfig, tabs, servers, wslServers, 
     const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
     const branchAgent = normalizeBranchAgent(input?.branchAgent, agents, defaultAgent);
-    const extensions = extensionListForAgents(agents);
-    config.agents = agents;
-    config.defaultAgent = defaultAgent;
-    config.branchAgent = branchAgent;
-    config.codexApprovalMode = normalizeCodexApproval(input?.codexApprovalMode ?? config.codexApprovalMode);
-    config.extensions = extensions;
+    const codexApprovalMode = normalizeCodexApproval(input?.codexApprovalMode ?? config.codexApprovalMode);
+    const agentSettings = { agents, defaultAgent, branchAgent, codexApprovalMode };
+    const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
+    const changes = agentsChanged ? { ...agentSettings } : {};
+    const previous = { ...APPEARANCE_DEFAULTS, ...config.editorSettings };
+    if (input?.editorSettings !== undefined) changes.editorSettings = editorOverrides(input.editorSettings);
+    saveConfig({ ...config, ...changes }, Object.keys(changes));
+    Object.assign(config, changes);
+    const local = servers();
+    if (local) local.managedSettings = managedSettings();
+    for (const manager of wslServers.values()) manager.managedSettings = managedSettings();
+    // The helper writes through VS Code so open tabs see the change too. Tabs
+    // without a ready helper get the same values at their next start.
+    const editorChanges = changedSettings(previous, { ...APPEARANCE_DEFAULTS, ...config.editorSettings });
+    if (Object.keys(editorChanges).length) {
+      await Promise.all([...tabs.keys()].map((id) => applySettings(id, editorChanges)));
+    }
+    // Changing the editor alone should not download extensions or check agent setup.
+    if (!agentsChanged) return { ok: true };
+    config.extensions = extensionListForAgents(agents);
     refreshResolvedExtensions();
-    saveConfig(config, ['agents', 'defaultAgent', 'branchAgent', 'codexApprovalMode']);
     // Updating the preference affects the next empty composer, not an explicit choice in one
     // already open. New webview frames get the current value at load.
     for (const tab of tabs.values()) {
@@ -50,13 +66,10 @@ function createSettingsActions({ config, saveConfig, tabs, servers, wslServers, 
         frame.executeJavaScript(`window.worktabsCodexApproval?.setPreference(${JSON.stringify(config.codexApprovalMode)})`).catch(() => {});
       }
     }
-    const local = servers();
     if (local) {
-      local.managedSettings = managedSettings();
       await local.ensureExtensions(extensionSpecs());
       for (const manager of wslServers.values()) {
         manager.extensions = [...config.resolvedExtensions, ...helperExtensions()];
-        manager.managedSettings = managedSettings();
       }
     }
     for (const agent of config.agents) usagePolling.refresh(agent);

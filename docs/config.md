@@ -32,6 +32,7 @@
 | `extensionsDir` | The extensions folder shared by all instances. If empty, `extensions` in the data folder |
 | `extensions` | Extra IDs to install from Open VSX when missing, unless locked to an import. The language pack is added automatically ([extensions.md](extensions.md)) |
 | `restrictExtensionGallery` | Disable the embedded gallery (default `true`). Worktabs manages installs and updates; this is not a security sandbox |
+| `editorSettings` | [VS Code settings for all tabs](#vs-code-settings-for-all-tabs), including WSL. Only values that differ from the defaults are saved |
 | `agents` | Providers to open. `["claude"]` is the default. Use `["codex"]` or `["claude", "codex"]` for Codex. Claude and Codex install from Open VSX by default |
 | `defaultAgent` | Agent opened in new tabs when more than one agent is enabled (`"claude"` or `"codex"`) |
 | `branchAgent` | Agent used for branch name suggestions (`"claude"`, `"codex"`, or `"default"` to follow `defaultAgent`) |
@@ -67,6 +68,23 @@ Branch name suggestions use the selected provider's executable bundled in its ac
 For a WSL repository, suggestions use the Linux extension installed in that repository's distribution under `~/.worktabs/extensions`. Open a tab in the distribution to install Codex there from Open VSX, or import the matching Linux Codex extension first. Claude uses its Linux Open VSX extension there. Windows executables and Windows login credentials are not used for WSL suggestions.
 
 The add-worktree dialog explains how to fix missing extension files and how to sign in when authentication is missing or expired. Sign in through the provider's chat panel in a local Worktabs tab, or in a tab in the matching WSL distribution. Other execution failures keep the CLI's error message. Startup and settings-save warnings for Codex branch suggestions check the local extension executable; the suggestion checks the environment of the selected repository.
+
+## VS Code settings for all tabs
+
+Open **Settings > VS Code** in Worktabs. These settings apply to every repository and folder, including WSL. Click **Save** to send changes to open tabs. Some changes take effect when you reopen a tab. To undo your choices, click **Restore defaults**, then **Save**.
+
+The menu bar appears across the top except in full screen (`classic`). Choose **Side bar button** (`compact`) for the old layout. You can also keep the menu visible in full screen, show it on demand, or hide it.
+
+By default, VS Code follows the system's light or dark colors. Turn off **Follow system colors** to select a theme in VS Code without switching when the system changes.
+
+Worktabs applies these two settings each time a tab starts. Other preferences, such as what to open on startup, stay with each repository. Worktabs leaves the project's `.vscode/settings.json` alone.
+
+| VS Code setting | Worktabs default |
+|---|---|
+| `window.menuBarVisibility` | `"classic"` |
+| `window.autoDetectColorScheme` | `true` |
+
+Worktabs no longer sets `security.workspace.trust.enabled` to `false` for new repositories. Existing values stay in place. To enable Workspace Trust for a repository that has it off, turn it on in VS Code's user settings.
 
 ## Data folder
 

@@ -7,6 +7,7 @@ const net = require('net');
 const path = require('path');
 const { t } = require('../i18n');
 const { mergeSettings } = require('./settings-sync');
+const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
 const { prepareCodex } = require('../codex/codex-launch');
 const { readExtensionIndex } = require('./extension-index');
 const { sleep } = require('../util');
@@ -160,18 +161,11 @@ function unproxiedUrl(url, page) {
   return proxied ? `http://localhost:${proxied[1]}${proxied[2] || '/'}${link.search}${link.hash}` : null;
 }
 
-// Settings every instance starts with; the user can change them in VS Code.
+// Fill missing values only. VS Code can keep different choices for each repository.
 const DEFAULT_SETTINGS = {
   'workbench.startupEditor': 'none',
-  'security.workspace.trust.enabled': false,
-  // The built-in Copilot chat is not used here (agents come from extensions such as Claude
-  // Code); turning it off hides its panel and saves memory in every instance.
+  // The built-in Copilot chat is not used here. Turning it off saves memory in every instance.
   'chat.disableAIFeatures': true,
-  // Follow the OS light/dark theme, like the tab bar does.
-  'window.autoDetectColorScheme': true,
-  // Keep the tested extension version until it is updated on purpose.
-  'extensions.autoUpdate': false,
-  'extensions.autoCheckUpdates': false,
   'telemetry.telemetryLevel': 'off',
 };
 
@@ -238,13 +232,14 @@ function parseJson(text) {
 // Writes the settings the instance's VS Code starts with. For a tab in a git repository,
 // `shareSettings({ files, userDir, managed })` brings its User folder to the settings that the
 // repository's worktrees share (settings-sync.js), and resolves a handle whose stop() ends the
-// sharing when the instance stops. Otherwise the instance has settings of its own, the defaults
-// filled in. Some extension settings are machine-scoped, so the managed ones go into both files.
+// sharing when the instance stops. The editor settings belong to Worktabs, so even
+// keys left at their defaults must be excluded from repository sync.
 // `userDir(tabId)` is where an instance's User folder is.
 async function writeSettings({ files, userDataDir, userDir, managed, shareSettings }) {
-  await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, managed);
-  if (shareSettings) return shareSettings({ files, userDir, managed });
-  await mergeSettings(files, files.join(userDataDir, 'User', 'settings.json'), DEFAULT_SETTINGS, managed);
+  const settings = { ...APPEARANCE_DEFAULTS, ...managed };
+  await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, settings);
+  if (shareSettings) return shareSettings({ files, userDir, managed: settings });
+  await mergeSettings(files, files.join(userDataDir, 'User', 'settings.json'), DEFAULT_SETTINGS, settings);
   return null;
 }
 

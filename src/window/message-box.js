@@ -3,6 +3,7 @@
 // Windows' dark mode (electron#22231). What is here is apart from Electron, to be tested.
 const path = require('path');
 const { t } = require('../i18n');
+const { editorFields, editorOverrides } = require('../code-server/editor-defaults');
 
 const TYPES = ['none', 'info', 'warning', 'error', 'question'];
 // Labels of a button that cancels, when cancelId does not say which does (as Electron does),
@@ -76,10 +77,9 @@ function cloneDialog({ url, slug, place, dest, choices } = {}) {
   };
 }
 
-// The settings dialog edits the agent-related app settings. It returns 0 when saved and 1 when
-// closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, section?: string }} [options] */
-function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', section } = {}) {
+// The settings dialog returns 0 when saved and 1 when closed without saving.
+/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string }} [options] */
+function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section } = {}) {
   return {
     kind: 'settings',
     ...(section ? { section } : {}),
@@ -87,6 +87,8 @@ function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode =
     defaultAgent: text(defaultAgent),
     branchAgent: text(branchAgent),
     codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
+    editorSettings: editorOverrides(editorSettings),
+    editorFields: editorFields(),
     buttons: [t('Save'), t('Cancel')],
     defaultId: 0,
     cancelId: 1,

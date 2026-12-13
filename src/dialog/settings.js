@@ -1,14 +1,17 @@
-// The settings dialog: agent choices that affect which provider Worktabs opens and which one
-// suggests branch names.
+// General and VS Code share a draft until Save. Extensions has its own actions.
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
+const settingsErrorEl = document.getElementById('settings-error');
+const editorFieldsEl = document.getElementById('editor-fields');
+const settingsSections = ['general', 'editor', 'extensions'];
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
 
 let settingsDialog = null;
+let editorInputs = [];
 
 function agentInputs() {
   return /** @type {NodeListOf<HTMLInputElement>} */ (settingsEl.querySelectorAll('input[name="settings-agents"]'));
@@ -38,8 +41,35 @@ function updateSettingsChoices(required) {
   fillBranchSelect(agents, settingsBranchAgentEl.value);
 }
 
+function fillEditorFields(dialog) {
+  editorFieldsEl.replaceChildren();
+  editorInputs = dialog.editorFields.map(({ key, label, initial, choices }) => {
+    const row = document.createElement('label');
+    row.className = 'editor-field';
+    const title = document.createElement('span');
+    title.textContent = label;
+    const name = document.createElement('small');
+    name.textContent = key;
+    title.append(name);
+    const select = document.createElement('select');
+    select.className = 'field';
+    for (const [value, text] of choices) select.append(option(String(value), text));
+    select.value = String(dialog.editorSettings[key] ?? initial);
+    row.append(title, select);
+    editorFieldsEl.append(row);
+    // Keep the original type of the setting, including false.
+    return { key, select, initial, read: () => choices[select.selectedIndex][0] };
+  });
+}
+
+document.getElementById('editor-reset').addEventListener('click', () => {
+  for (const { select, initial } of editorInputs) select.value = String(initial);
+});
+
 function showSettingsForm(dialog) {
   settingsDialog = dialog;
+  settingsErrorEl.hidden = true;
+  fillEditorFields(dialog);
   const inputs = agentInputs();
   const enabled = new Set(dialog.agents);
   for (const input of inputs) input.checked = enabled.has(input.value);
@@ -59,21 +89,28 @@ function hideSettingsForm() {
 
 function showSettingsSection(section) {
   const extensions = section === 'extensions';
-  document.getElementById('settings-general').hidden = extensions;
-  document.getElementById('settings-extensions').hidden = !extensions;
-  document.getElementById('settings-general-tab').setAttribute('aria-selected', String(!extensions));
-  document.getElementById('settings-extensions-tab').setAttribute('aria-selected', String(extensions));
+  for (const name of settingsSections) {
+    document.getElementById(`settings-${name}`).hidden = section !== name;
+    document.getElementById(`settings-${name}-tab`).setAttribute('aria-selected', String(section === name));
+  }
   settingsEl.classList.toggle('extensions-open', extensions);
   settingsSaveEl.hidden = extensions;
   if (extensions) showExtensionManager();
-  else { hideExtensionManager(); settingsDefaultAgentEl.focus(); }
+  else {
+    hideExtensionManager();
+    if (section === 'editor') editorInputs[0].select.focus();
+    else settingsDefaultAgentEl.focus();
+  }
 }
 
-document.getElementById('settings-general-tab').addEventListener('click', () => showSettingsSection('general'));
-document.getElementById('settings-extensions-tab').addEventListener('click', () => showSettingsSection('extensions'));
+for (const section of settingsSections) {
+  document.getElementById(`settings-${section}-tab`).addEventListener('click', () => showSettingsSection(section));
+}
 
 async function saveSettings() {
-  if (!settingsDialog) return;
+  if (!settingsDialog || settingsSaveEl.disabled) return;
+  const dialog = settingsDialog;
+  settingsErrorEl.hidden = true;
   settingsSaveEl.disabled = true;
   const inputs = agentInputs();
   const agents = readAgentChoices(inputs, inputs[0]);
@@ -82,10 +119,16 @@ async function saveSettings() {
     defaultAgent: settingsDefaultAgentEl.value,
     branchAgent: settingsBranchAgentEl.value,
     codexApprovalMode: settingsCodexApprovalEl.value,
-  });
+    editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
+  }).catch((error) => ({ error: error.message }));
   settingsSaveEl.disabled = false;
-  if (result && result.error) return;
-  window.host.answer(settingsDialog.id, 0, false);
+  if (settingsDialog !== dialog) return;
+  if (result?.error) {
+    settingsErrorEl.textContent = result.error;
+    settingsErrorEl.hidden = false;
+    return;
+  }
+  window.host.answer(dialog.id, 0, false);
 }
 
 function settingsFormKey(event) {

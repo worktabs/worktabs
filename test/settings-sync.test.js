@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
 const { localFiles } = require('../src/code-server/code-server');
+const { APPEARANCE_DEFAULTS } = require('../src/code-server/editor-defaults');
 const { editJsonc, parseJsonc } = require('../src/code-server/jsonc');
 const { SettingsSync, changedSettings, mergeSettings, repoIdFor } = require('../src/code-server/settings-sync');
 const { tempDir } = require('./support');
@@ -154,6 +155,25 @@ test('the first tab to start makes the shared settings from the worktrees\' tabs
   await env.start('ta');
   assert.deepEqual(env.settings('ta'), { ...shared, ...MANAGED });
   assert.equal(env.file('ta', 'keybindings.json'), '[{"key": "b"}]');
+});
+
+test('global editor settings win over old repository values and stay out of sync between worktrees', async (t) => {
+  const env = setup(t);
+  const menu = 'window.menuBarVisibility';
+  await env.start('ta');
+  await env.setSettings('ta', { [menu]: 'compact', 'editor.fontSize': 16 });
+  const managed = { ...MANAGED, ...APPEARANCE_DEFAULTS };
+  await env.start('ta', { managed });
+  await env.start('tb', { managed });
+  await env.start('tc', { repo: 'other', managed });
+  for (const id of ['ta', 'tb', 'tc']) assert.equal(env.settings(id)[menu], 'classic');
+  await env.setSettings('ta', { [menu]: 'hidden', 'editor.fontSize': 17, 'workbench.startupEditor': 'readme' });
+  assert.equal(env.settings('tb')[menu], 'classic');
+  assert.equal(env.settings('tb')['editor.fontSize'], 17);
+  assert.equal(env.settings('tb')['workbench.startupEditor'], 'readme');
+  assert.equal(env.settings('tc')['workbench.startupEditor'], 'none');
+  await env.start('ta', { managed: { ...managed, [menu]: 'visible' } });
+  assert.equal(env.settings('ta')[menu], 'visible');
 });
 
 test('a change in a running tab goes to the other running tabs, which keep their comments', async (t) => {
