@@ -49,6 +49,24 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
 });
 
+test('Save retries unfinished agent setup even when the choices have already been saved', async () => {
+  const { actions, calls, local, wsl } = setup();
+  let installs = 0;
+  local.ensureExtensions = async () => {
+    if (++installs === 1) throw new Error('Open VSX unavailable');
+  };
+  const input = { agents: ['claude', 'codex'], defaultAgent: 'codex', editorSettings: {} };
+  await assert.rejects(actions.saveSettings(input), /Open VSX unavailable/);
+  assert.equal(wsl.extensions, undefined);
+  assert.equal(calls.some(([key]) => key === 'push'), false);
+  assert.deepEqual(await actions.saveSettings(input), { ok: true });
+  assert.equal(installs, 2);
+  assert.deepEqual(wsl.extensions, ['a.b', 'helper.vsix']);
+  assert.equal(calls.filter(([key]) => key === 'push').length, 1);
+  await actions.saveSettings(input);
+  assert.equal(installs, 2);
+});
+
 test('saving editor settings reaches all open tabs and future local and WSL starts without reinstalling agents', async () => {
   const applied = [];
   const tabs = new Map([['local', { repo: 'one' }], ['wsl', { repo: 'two' }], ['folder', {}]]);

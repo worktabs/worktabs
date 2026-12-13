@@ -34,6 +34,10 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     });
   }
 
+  // The choices are saved before the download. After a failed install, Save must
+  // finish setup even when the user leaves every choice as it is.
+  let agentSetupPending = false;
+
   async function saveSettings(input) {
     const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
@@ -46,6 +50,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     if (input?.editorSettings !== undefined) changes.editorSettings = editorOverrides(input.editorSettings);
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
+    if (agentsChanged) agentSetupPending = true;
     const local = servers();
     if (local) local.managedSettings = managedSettings();
     for (const manager of wslServers.values()) manager.managedSettings = managedSettings();
@@ -56,7 +61,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       await Promise.all([...tabs.keys()].map((id) => applySettings(id, editorChanges)));
     }
     // Changing the editor alone should not download extensions or check agent setup.
-    if (!agentsChanged) return { ok: true };
+    if (!agentSetupPending) return { ok: true };
     config.extensions = extensionListForAgents(agents);
     refreshResolvedExtensions();
     // Updating the preference affects the next empty composer, not an explicit choice in one
@@ -75,6 +80,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     for (const agent of config.agents) usagePolling.refresh(agent);
     pushState();
     scheduleCodexSetupWarnings({ agents, defaultAgent, branchAgent });
+    agentSetupPending = false;
     return { ok: true };
   }
 
