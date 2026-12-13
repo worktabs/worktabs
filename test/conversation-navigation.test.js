@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
+const { mountReact } = require('./fixtures/react-tree');
+const { composerProps, shownConversationScript } = require('../src/conversations/seen-conversations');
 const { visibleCodexThread, codexNavigationScript, confirmCodexThread } = require('../src/conversations/conversation-navigation');
 
 // A page's globals for the scripts that wait in it, with a MutationObserver that `change()` calls
@@ -28,6 +30,35 @@ test('navigation identifies the mounted local thread even while permission contr
   }
   node.checkVisibility = () => false;
   assert.equal(visibleCodexThread(document, () => [props]), null);
+});
+
+test('a pending Codex question hides or replaces the picker but leaves the thread in view', async () => {
+  const context = (id) => ({ hostId: 'local', conversationId: id });
+  const transcript = mountReact({ checkVisibility: () => true }, [context('current')], { alternateProps: [context('old')] });
+  const hidden = mountReact({ checkVisibility: () => false }, [context('old')]);
+  for (const pickers of [[hidden.element], []]) {
+    const document = { querySelectorAll: (selector) => ({
+      '[data-composer-navigation-target="permissions"]': pickers,
+      '[data-thread-find-target="conversation"]': [hidden.element, transcript.element],
+    })[selector] || [] };
+    assert.equal(await vm.runInNewContext(codexNavigationScript('current', 20), pageContext(document)), 'current');
+    const shown = new Function('document', `return ${shownConversationScript('codex')}`)(document);
+    assert.deepEqual(shown, { agent: 'codex', id: 'current' });
+  }
+});
+
+test('the transcript cannot override an ambiguous picker or identify a hidden, remote or ambiguous thread', () => {
+  const node = (hostId, visible = true) => mountReact({ checkVisibility: () => visible },
+    [{ hostId, conversationId: 'thread', triggerButton: {} }]).element;
+  const local = node('local');
+  for (const [pickers, transcripts] of [
+    [[], [node('local', false)]], [[], [node('remote')]], [[], [local, node('local')]],
+    [[local, node('local')], [local]], [[node('remote')], [local]],
+  ]) {
+    const document = { querySelectorAll: (selector) => selector.includes('permissions') ? pickers : transcripts };
+    assert.equal(visibleCodexThread(document, composerProps), null);
+    assert.equal(new Function('document', `return ${shownConversationScript('codex')}`)(document), null);
+  }
 });
 
 test('the check waits in the page for the requested thread, and gives the one shown after its wait', async () => {

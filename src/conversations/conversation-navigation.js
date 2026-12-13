@@ -1,24 +1,9 @@
 const { webviewReactScript } = require('./webview-react');
-const { shownSubagent } = require('./seen-conversations');
+const { shownSubagent, visibleCodexThread } = require('./seen-conversations');
 const { waitInPage } = require('./page-wait');
 
 // How long a check waits in the chat's page for the thread, before the app asks again.
 const PAGE_WAIT = 5000;
-
-// A successful URI dispatch is not proof that the requested chat rendered. Read the
-// mounted local thread context, including busy composers whose permission control is disabled.
-// A subagent opened in the subagents panel is the thread shown, though its parent's composer stays.
-function visibleCodexThread(document, propsOf, mountedOf = () => []) {
-  try {
-    const all = [...document.querySelectorAll('[data-composer-navigation-target="permissions"]')];
-    const subagent = all.length ? shownSubagent(all[0], mountedOf) : null;
-    if (subagent) return subagent;
-    const pickers = all.filter((node) => node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }));
-    if (pickers.length !== 1) return null;
-    const context = propsOf(pickers[0]).find((props) => props && Object.hasOwn(props, 'conversationId') && Object.hasOwn(props, 'hostId'));
-    return context?.hostId === 'local' && typeof context.conversationId === 'string' ? context.conversationId : null;
-  } catch { return null; }
-}
 
 // Waits in the chat's page, for up to `wait` milliseconds, until it shows `threadId`. Resolves
 // the thread it shows then (visibleCodexThread).
