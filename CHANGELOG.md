@@ -2,6 +2,16 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-13
+
+### Features
+- open agent visualizers beside Code and Harness ([#144](https://github.com/worktabs/worktabs/pull/144))
+- combine the Worktabs controls and title bar in one row ([#140](https://github.com/worktabs/worktabs/pull/140))
+- set the VS Code menu bar and system colors for all tabs ([#138](https://github.com/worktabs/worktabs/pull/138))
+
+### Bug fixes
+- open settings from the title bar gear and keep tabs in place ([#142](https://github.com/worktabs/worktabs/pull/142))
+
 ## [0.17.0] - 2026-12-13
 
 ### Features
