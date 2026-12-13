@@ -1,4 +1,4 @@
-// The header stays above the workbench. Its page expands to show a repository's harness.
+// The header stays above the workbench. Its page expands for Harness or Visualizer.
 const path = require('path');
 const { parseWslPath } = require('../wsl/wsl');
 
@@ -18,21 +18,26 @@ function sourceFiles(design) {
  * @param {{ views: () => { win: any, sidebar: any, harnessView: any }, activeTab: () => any,
  *   load: (repo: string, folder: string) => Promise<any>, theme: () => any,
  *   enabled?: boolean, fallbackRepo?: () => string | null, layout?: (force: boolean) => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
+ *   visualizer?: ReturnType<typeof import('./visualizer').createVisualizer>,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper }) {
+function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer }) {
   // The repository shown, or null while the view is closed.
   let repo = null;
   let previous = null;
   let revision = 0;
   let snapshot = null;
+  let graph = false;
+
+  const isOpen = () => graph || repo !== null;
 
   function header() {
     const tab = activeTab();
     const target = repo || tab?.repo || null;
-    return { visible: enabled && Boolean(target || fallbackRepo()), open: Boolean(repo), repo: target, branch: tab?.branch || tab?.name || '' };
+    return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), graph, canGraph: Boolean(tab?.repo && visualizer),
+      repo: target, branch: tab?.branch || tab?.name || '' };
   }
 
   // Branch and repository lookups can finish after activation. Only a change in the space the
@@ -40,12 +45,15 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   function sync(force = false) {
     const { win, harnessView } = views();
     if (!win || !harnessView || harnessView.webContents.isDestroyed()) return;
+    if (graph && !activeTab()?.repo) graph = false;
     const next = header();
     if (force || previous?.open !== next.open) layout(force);
-    if (force || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open) {
+    if (force || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open ||
+        next.graph !== previous?.graph || next.canGraph !== previous?.canGraph) {
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
+    visualizer?.sync(activeTab(), graph);
     if (force) {
       sendTheme(theme());
       if (repo) harnessView.webContents.send('harness:show', repo);
@@ -57,11 +65,12 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     open(header().repo || fallbackRepo());
   }
 
-  function open(next) {
+  function show(next, showGraph) {
     const { win, harnessView } = views();
     if (!enabled || !win || !harnessView || typeof next !== 'string' || !next) return;
-    const wasOpen = repo !== null;
-    repo = next;
+    const wasOpen = isOpen();
+    graph = showGraph;
+    repo = graph ? null : next;
     revision++;
     snapshot = null;
     if (!wasOpen) {
@@ -69,16 +78,26 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       activeTab()?.view.setVisible(false);
     }
     sync();
-    harnessView.webContents.send('harness:show', repo);
+    if (!graph) harnessView.webContents.send('harness:show', repo);
     harnessView.webContents.focus();
     changed();
+  }
+
+  function open(next) {
+    show(next, false);
+  }
+
+  function graphCommand(message) {
+    if (!visualizer) return;
+    if (message?.type === 'show') return show(activeTab()?.repo, true);
+    if (graph) return visualizer.command(message);
   }
 
   // Closed by Code or Esc: the tab in front comes back, with the focus.
   function close() {
     const { win, sidebar } = views();
     if (!win) return;
-    if (repo === null) {
+    if (!isOpen()) {
       activeTab()?.view.webContents.focus();
       return;
     }
@@ -94,7 +113,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
 
   // A tab chosen while the view is open takes its place: the lifecycle shows the tab itself.
   function tabActivated() {
-    if (repo === null) return;
+    if (!isOpen()) return;
+    graph = false;
     repo = null;
     revision++;
     snapshot = null;
@@ -135,7 +155,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, openCurrent, close, tabActivated, get, openFile, header, sync, sendTheme, current: () => repo, isOpen: () => repo !== null };
+  return { open, openCurrent, close, tabActivated, get, openFile, graphCommand, header, sync, sendTheme, current: () => repo, isOpen };
 }
 
 module.exports = { createHarnessView };

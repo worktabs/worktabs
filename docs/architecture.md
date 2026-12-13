@@ -395,6 +395,15 @@ The Harness view lays the two over each other in the app ([usage.md](usage.md#ha
 - A day that began before `rebuilt.until` holds counts rebuilt from transcripts: the page gives those days in a notice and marks the cards whose counts include them. A hook that no settings file declares, last seen on such a day, was likely taken out of the settings: those go together on one card. One seen since likely comes from a plugin, whose hooks the design does not read yet.
 - The page draws in the colors of the tab in front, as the dialogs do (`harness:theme`).
 
+### Visualizer
+
+The title bar page hosts one viewer at a time. `src/window/visualizer.js` ties it to the active worktree tab. Switching to Code or Harness hides it. Switching worktrees, reloading the page or closing the window stops it. The main process validates requests from the header page and ignores late results from a previous viewer.
+
+`src/harness/visualizer-tools.js` checks the SHA-256 of each pinned archive before extraction. For WSL, Worktabs copies the package or the Linux executable and its license into the distribution. Code-server's Node runs the bridge on the host of the worktree. The bridge exits when its input pipe closes.
+
+- `visualizer-server.js` calls the upstream server entry points without opening a browser. Rungraph gets the worktree path as its project. What’s My Agent Doing gets the 24-hour window and private mode. The page embeds the loopback server in a sandboxed frame. The bridge sends a random key and the port to the main process over its private pipe. Only requests from the header partition to that origin get the key. Both servers check the key, Host and Origin before serving requests.
+- `zoetrope.js` lists the current tab's saved conversations independently of the daily counts. The main process checks the selection before and after the download. `zoetrope-pty.js` checks the executable's SHA-256 and starts Zoetrope with code-server's copy of node-pty. The page displays it in xterm.js. Update both the archive and executable hashes when changing releases.
+
 ## Conversation state
 
 `src/conversations/conversation-store.js` owns conversation state, provider-specific process ownership, ordering, unread and archive marks, and navigation metadata. It has an injected clock and performs no file reads, process probes, or timer work. `src/conversations/claude-observer.js` attaches transcript observation and local process polling explicitly, with injected readers, liveness checks, and timers. It keeps byte offsets and partial-line buffers outside the store, reads a bounded tail on first attachment, and ignores old interruption markers when a turn starts. Complete title records and observed transitions update the store. A temporarily unreadable transcript is retried without advancing its offset. Start and stop are idempotent; quitting stops observation. WSL process exits still arrive through the distribution agent. `HookServer` remains the authenticated HTTP bridge in `src/conversations/hooks.js`; its `SessionTracker` export is a compatibility adapter that combines the store and observer.

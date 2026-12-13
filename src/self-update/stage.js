@@ -106,4 +106,4 @@ function removeLeftovers(appPath) {
   }
 }
 
-module.exports = { findStagedApp, removeLeftovers, removeTree, stageRelease, stagingPaths };
+module.exports = { findStagedApp, removeLeftovers, removeTree, sha256File, stageRelease, stagingPaths };
