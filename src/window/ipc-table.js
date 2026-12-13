@@ -41,6 +41,7 @@ function appIpcRoutes(app) {
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
       'harness:close': () => app.closeHarness(),
       'harness:get': () => app.harnessData(),
+      'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:settings': () => app.openSettingsDialog(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),

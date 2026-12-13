@@ -92,6 +92,21 @@ const harnessModel = (() => {
   // the design's id is `hook:<event>\t<command>`.
   const hookKey = (node) => node.id.slice('hook:'.length);
 
+  // The comparison always ends today, even if the selected period has no uses. A period with
+  // no record at all is different from one where the skill was never used.
+  function skillUse(record, name, days, now) {
+    let count = null;
+    let estimated = false;
+    for (const key of periodDays(days, now)) {
+      const day = record.days?.[key];
+      if (!day) continue;
+      const uses = (day.skills?.[name] || 0) + (day.commands?.[name] || 0);
+      count = (count || 0) + uses;
+      if (uses && estimatedDay(record, key)) estimated = true;
+    }
+    return { count, estimated };
+  }
+
   /**
    * The view of one repository over the `days` that end today.
    * @param {{ record: any, design: { nodes: any[], edges: any[] }, hookSince?: Record<string, string> }} data
@@ -110,6 +125,14 @@ const harnessModel = (() => {
     const designed = new Set(nodes.map((n) => n.id));
     const lanes = { context: [], commands: [], skills: [], hooks: [] };
     const findings = [];
+    // A skill or subagent's display name can differ from its filename. Keep separately
+    // selectable cards even when several definitions use the same name.
+    const definitions = new Set();
+    function definitionId(id, node) {
+      if (definitions.has(id)) return `${id}\t${node.scope}\t${node.file}`;
+      definitions.add(id);
+      return id;
+    }
     const estimated = est.days.length ? { from: est.days[0], to: est.days.at(-1) } : null;
 
     // Instruction files.
@@ -148,7 +171,7 @@ const harnessModel = (() => {
     for (const n of nodes.filter((x) => x.lane === 'commands')) {
       const used = n.kind === 'agent' ? s.agents[n.name] || 0 : s.commands[n.name] || 0;
       const fromEstimate = n.kind === 'agent' ? est.agents[n.name] : est.commands[n.name];
-      lanes.commands.push({ id: n.id, lane: 'commands', kind: n.kind, name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used, estimated: Boolean(fromEstimate) });
+      lanes.commands.push({ id: definitionId(n.id, n), lane: 'commands', kind: n.kind, name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used, estimated: Boolean(fromEstimate) });
     }
     for (const [name, n] of Object.entries(s.agents)) {
       if (!designed.has(`agent:${name}`)) lanes.commands.push({ id: `agent:${name}`, lane: 'commands', kind: 'agent', name, node: null, scope: 'builtin', style: 'undeclared', used: n, estimated: Boolean(est.agents[name]) });
@@ -166,11 +189,12 @@ const harnessModel = (() => {
       const used = n.kind === 'mcp' ? s.mcp[n.name] || s.mcp[mcpName] || 0 : (s.skills[n.name] || 0) + (s.commands[n.name] || 0);
       const fromEstimate = n.kind === 'mcp' ? est.mcp[n.name] || est.mcp[mcpName] : est.skills[n.name] || est.commands[n.name];
       const mentions = edges.filter((e) => e.kind === 'mention' && e.to === n.id).map((e) => ({ file: e.from.slice(4), line: e.line }));
+      const id = definitionId(`${n.id}\t${n.scope}`, n);
       lanes.skills.push({
-        id: `${n.id}\t${n.scope}`, lane: 'skills', kind: n.kind || 'skill', name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used,
+        id, lane: 'skills', kind: n.kind || 'skill', name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used,
         viaTool: s.skills[n.name] || 0, typed: s.commands[n.name] || 0, mentions, estimated: Boolean(fromEstimate),
       });
-      if (!used && n.kind !== 'mcp') findings.push({ kind: 'info', type: 'skill-unused', id: `${n.id}\t${n.scope}`, name: n.name });
+      if (!used && n.kind !== 'mcp') findings.push({ kind: 'info', type: 'skill-unused', id, name: n.name });
     }
     // Servers used that the repository's .mcp.json does not declare: the user's, a plugin's, or
     // one taken out since. The record names a server as its tools are named.
@@ -257,11 +281,11 @@ const harnessModel = (() => {
     return {
       period: { days, from: picked[0], to: picked.at(-1), recorded: s.days },
       totals: { sessions: s.sessions, turns: s.turns, tools },
-      estimated, lanes, counts, findings,
+      estimated, lanes, counts, findings: s.days.length ? findings : [],
       counting: record.counting || {},
     };
   }
 
-  return { buildHarness, summed, periodDays, estimatedDay, dayOf, startOfDay, hookKey, DAY };
+  return { buildHarness, skillUse, summed, periodDays, estimatedDay, dayOf, startOfDay, hookKey, DAY };
 })();
 if (typeof module === 'object') module.exports = harnessModel;

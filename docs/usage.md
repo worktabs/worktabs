@@ -313,7 +313,13 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 
 ## Harness
 
-The Harness view shows what a repository's Claude Code sessions loaded and ran, laid over what its files set up: the "harness" around the agent. Open it from a repository row (the button on hover, or "View harness" in the right-click menu). It takes the place of the tab in front. The "×" at its top right or Esc closes it and brings the tab back; choosing a tab in the sidebar does too. While it is open, the repository's row is the one marked.
+Choose **Harness** beside **Code** above the editor to see what Claude Code loaded and ran in this repository. The header shows the branch in Code and changes to "All worktrees" in Harness. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
+
+For example, if a skill you wrote seems to go unused, choose the last 7 days and look under **Things to check**. Select the skill to compare uses over 7 and 30 days. A quiet week might just mean you had no matching tasks. Check its description against what you asked Claude to do. **Open SKILL.md in Code** takes you to the file.
+
+The inventory shows the files of the current worktree and the user's settings. When the tab has the worktree root open, you can open its instruction files, skills, commands, agents and settings from the details. User files and files outside the worktree stay read-only here.
+
+You can also open Harness from a repository row (the button on hover or "View harness" in the right-click menu). The sidebar marks that repository. For a different repository the inventory uses its main worktree. Choose a worktree of that repository in the sidebar and open Harness again to edit its files. The header stays out of the way for folders outside Git and when recording is off.
 
 - At the top: the repository (pick another one to switch; the list has the repositories with a record), the period (the last 7 or 30 days), and the starts, turns, and tool calls in it.
 - Four lanes of cards: instruction files (CLAUDE.md, the files it imports, rules, auto memory), commands and subagents, skills and MCP servers, and hooks.
@@ -321,8 +327,7 @@ The Harness view shows what a repository's Claude Code sessions loaded and ran, 
   - An instruction file shows how often it loaded, how often agents read it again with the Read tool, and how often subagents loaded it.
   - A hook shows how often it should have run and how often the transcript shows it spoke. A Stop hook shows every run. Other hooks leave a trace only when they print something or block, so their count is a lower bound.
   - Hooks that ran only on the estimated days (below) and are in no settings file now are put together on one card.
-- Click a card to see, on the right, what the files say beside what was observed.
-- Under the lanes, findings point at cards worth a look: a file that is loaded and still read again, a skill not used in the period, a hook that never spoke, a file linked but not imported.
+- Choose a finding or a card to compare what the files say with what was observed. A file may be loaded and still read again, a hook may leave no trace, or an instruction file may be linked without being imported.
 - The days before the app began to record a repository are rebuilt from Claude Code's transcripts. A notice at the top gives those days, and the cards whose counts include them are marked "Estimated".
 - The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)). Codex is not recorded yet.
 

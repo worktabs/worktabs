@@ -24,19 +24,21 @@ test('a saved window comes back where it was, on a display that still shows it',
   assert.deepEqual(restoredWindowState({ x: 'a', maximized: true }, screen).maximized, false);
 });
 
-function setup(t, { width = 1200 } = {}) {
+function setup(t, { width = 1200, header } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-window-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'window.json');
   const bounds = {};
-  const view = (name, visible = true) => ({ setBounds: (b) => { bounds[name] = b; }, getVisible: () => visible });
+  const view = (name, visible = true) => ({
+    setBounds: (b) => { bounds[name] = b; }, getVisible: () => visible, setVisible: (on) => { visible = on; },
+  });
   const win = {
     isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false,
     getContentBounds: () => ({ width, height: 800 }), getNormalBounds: () => ({ x: 1, y: 2, width, height: 800 }),
   };
   const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog'), harnessView: view('harness') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
-  const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260 });
+  const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260, header });
   return { layout, bounds, file };
 }
 
@@ -45,8 +47,23 @@ test('the side bar takes the configured width, and the tabs the rest', (t) => {
   layout.layout();
   assert.deepEqual(bounds.sidebar, { x: 0, y: 0, width: 260, height: 800 });
   assert.deepEqual(bounds.shown, { x: 260, y: 0, width: 940, height: 800 });
-  assert.deepEqual(bounds.harness, bounds.shown, 'the Harness view takes the place of the tabs');
+  assert.equal(bounds.harness.height, 0, 'without a header the workbench takes the full height');
   assert.deepEqual(bounds.dialog, { x: 0, y: 0, width: 1200, height: 800 });
+});
+
+test('only the header occupies space above Code, also during a resize', (t) => {
+  const state = { visible: true, open: false };
+  const { layout, bounds } = setup(t, { header: () => state });
+  layout.layout();
+  assert.deepEqual(bounds.harness, { x: 260, y: 0, width: 940, height: 32 });
+  assert.deepEqual(bounds.shown, { x: 260, y: 32, width: 940, height: 768 });
+  state.open = true;
+  layout.startResize();
+  layout.resize(375);
+  assert.deepEqual(bounds.harness, { x: 375, y: 0, width: 825, height: 800 });
+  assert.equal(bounds.shown.y, 32);
+  layout.endResize(375);
+  assert.deepEqual(bounds.hidden, bounds.shown);
 });
 
 test('a drag covers the window, lays out only the tab in view, and is kept once it ends', (t) => {

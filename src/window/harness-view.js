@@ -1,40 +1,84 @@
-// The Harness view (src/harness-view/): one repository's harness, shown in the tab area in place
-// of the tab in front, until it is closed or a tab is chosen. The window, its views and the data
-// are injected, so fakes test it.
+// The header stays above the workbench. Its page expands to show a repository's harness.
+const path = require('path');
+const { parseWslPath } = require('../wsl/wsl');
+
+// Only paths from the design just read, never an arbitrary path supplied by the page.
+function sourceFiles(design) {
+  const files = new Set();
+  for (const node of design?.nodes || []) {
+    if (node.scope !== 'repo' && node.scope !== 'local') continue;
+    const file = node.file || node.key;
+    if (!file || file.startsWith('~/') || /[:\\]/.test(file) || file.split('/').some((part) => !part || part === '.' || part === '..')) continue;
+    files.add(file);
+  }
+  return files;
+}
 
 /**
  * @param {{ views: () => { win: any, sidebar: any, harnessView: any }, activeTab: () => any,
- *   raise: (view: any) => void, load: (repo: string) => Promise<any>, theme: () => any,
+ *   raise: (view: any) => void, load: (repo: string, folder: string) => Promise<any>, theme: () => any,
+ *   enabled?: boolean, layout?: () => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
  *   changed: () => void }} options
  * `raise`: puts the view over the tabs (a tab opened since is above it). `load`: the data for a
  * repository (harness-view-data.js). `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, raise, load, theme, changed }) {
+function createHarnessView({ views, activeTab, raise, load, theme, changed, enabled = true, layout = () => {}, callHelper }) {
   // The repository shown, or null while the view is closed.
   let repo = null;
+  let previous = null;
+  let revision = 0;
+  let snapshot = null;
+
+  function header() {
+    const tab = activeTab();
+    const target = repo || tab?.repo || null;
+    return { visible: enabled && Boolean(target), open: Boolean(repo), repo: target, branch: tab?.branch || tab?.name || '' };
+  }
+
+  // Branch and repository lookups can finish after activation. Only a change in the space the
+  // page occupies needs a layout pass over all the workbenches.
+  function sync(force = false) {
+    const { win, harnessView } = views();
+    if (!win || !harnessView || harnessView.webContents.isDestroyed()) return;
+    const next = header();
+    if (force || previous?.visible !== next.visible || previous?.open !== next.open) layout();
+    if (force || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open) {
+      harnessView.webContents.send('harness:header', next);
+    }
+    previous = next;
+    if (force) {
+      sendTheme(theme());
+      if (repo) harnessView.webContents.send('harness:show', repo);
+    }
+  }
 
   function open(next) {
     const { win, harnessView } = views();
-    if (!win || !harnessView || typeof next !== 'string' || !next) return;
+    if (!enabled || !win || !harnessView || typeof next !== 'string' || !next) return;
     const wasOpen = repo !== null;
     repo = next;
+    revision++;
+    snapshot = null;
     if (!wasOpen) {
       raise(harnessView);
-      harnessView.setVisible(true);
       // The tab under it is hidden, so it does not count as in view (seen-conversations.js).
       activeTab()?.view.setVisible(false);
     }
+    sync();
     harnessView.webContents.send('harness:show', repo);
     harnessView.webContents.focus();
     changed();
   }
 
-  // Closed by its button or Esc: the tab in front comes back, with the focus.
+  // Closed by Code or Esc: the tab in front comes back, with the focus.
   function close() {
-    const { win, sidebar, harnessView } = views();
-    if (repo === null || !win) return;
-    repo = null;
-    harnessView.setVisible(false);
+    const { win, sidebar } = views();
+    if (!win) return;
+    if (repo === null) {
+      activeTab()?.view.webContents.focus();
+      return;
+    }
+    tabActivated();
     const tab = activeTab();
     if (tab) {
       tab.view.setVisible(true);
@@ -42,14 +86,15 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed }) {
     } else {
       sidebar.webContents.focus();
     }
-    changed();
   }
 
   // A tab chosen while the view is open takes its place: the lifecycle shows the tab itself.
   function tabActivated() {
     if (repo === null) return;
     repo = null;
-    views().harnessView?.setVisible(false);
+    revision++;
+    snapshot = null;
+    sync();
     changed();
   }
 
@@ -57,10 +102,28 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed }) {
   async function get() {
     if (repo === null) return null;
     const shown = repo;
-    const data = await load(shown);
-    // Switched or closed while it was read.
-    if (repo !== shown) return null;
-    return { ...data, theme: theme(), now: Date.now() };
+    const request = ++revision;
+    const tab = activeTab();
+    // The record is shared, but an edit must land in the checkout whose files were read.
+    const matches = tab?.repo && path.resolve(tab.repo) === path.resolve(shown);
+    const folder = matches ? tab.root || shown : shown;
+    const data = await load(shown, folder);
+    if (request !== revision) return null;
+    const editable = matches && tab === activeTab() && path.resolve(tab.folder) === path.resolve(folder);
+    const files = editable ? sourceFiles(data.design) : new Set();
+    snapshot = { tab, files };
+    return { ...data, revision, files: [...files], folder, theme: theme(), now: Date.now() };
+  }
+
+  async function openFile(request, file) {
+    if (!callHelper || request !== revision || !snapshot?.files.has(file) || snapshot.tab !== activeTab()) return false;
+    const { tab } = snapshot;
+    const root = parseWslPath(tab.folder)?.path || tab.folder;
+    if (!await callHelper(tab.id, '/harness-file', { root, file })) return false;
+    // The user may already have switched back, or picked a different repository.
+    if (request !== revision || tab !== activeTab()) return false;
+    close();
+    return true;
   }
 
   function sendTheme(colors) {
@@ -68,7 +131,7 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed }) {
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, close, tabActivated, get, sendTheme, current: () => repo, isOpen: () => repo !== null };
+  return { open, close, tabActivated, get, openFile, header, sync, sendTheme, current: () => repo, isOpen: () => repo !== null };
 }
 
 module.exports = { createHarnessView };

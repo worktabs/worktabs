@@ -1,6 +1,6 @@
 // The Harness view's page: one repository's harness as designed (its files) laid over what its
 // Claude Code sessions used (the record), in four lanes, with an inspector for the card selected
-// and the findings under the lanes. What it shows is built by model.js; this puts it into words.
+// and the findings above the lanes. What it shows is built by model.js; this puts it into words.
 
 const applyTheme = createPageTheme({ document, window });
 const $ = (id) => document.getElementById(id);
@@ -182,13 +182,47 @@ function cards() {
   return Object.values(view.lanes).flat();
 }
 
-function select(id) {
+function comparison(card) {
+  if (card?.kind !== 'skill' || !card.node) return '';
+  const periods = [[7, t('Last 7 days')], [30, t('Last 30 days')]];
+  return '<div class="comparison">' + periods.map(([days, label]) => {
+    const result = harnessModel.skillUse(data.record, card.name, Number(days), data.now);
+    return `<span>${esc(label)} <b>${result.count === null ? esc(t('No records')) : num(result.count)}</b>${estimatedChip(result)}</span>`;
+  }).join('') + '</div>';
+}
+
+function select(id, finding = null) {
   selected = id;
-  for (const element of document.querySelectorAll('.card.selected')) element.classList.remove('selected');
   const card = cards().find((c) => c.id === id);
-  const element = [...document.querySelectorAll('.card[data-id]')].find((e) => /** @type {HTMLElement} */ (e).dataset.id === id);
-  element?.classList.add('selected');
-  $('inspector').innerHTML = card ? inspector(card) : '';
+  const hint = finding || view.findings.find((f) => f.id === id);
+  for (const element of document.querySelectorAll('.card[data-id], .finding')) {
+    const { dataset } = /** @type {HTMLElement} */ (element);
+    const active = dataset.i !== undefined ? view.findings[Number(dataset.i)] === hint : dataset.id === id;
+    element.classList.toggle('selected', active);
+    element.setAttribute('aria-pressed', String(active));
+  }
+  const detail = $('inspector');
+  const [title, body] = hint ? findingText(hint) : ['', ''];
+  detail.innerHTML = (hint ? `<h3>${esc(title)}</h3><div class="explanation">${esc(body)}</div>` : '')
+    + comparison(card) + (card ? inspector(card) : '');
+  detail.scrollTop = 0;
+  const file = card?.node?.file || card?.node?.key;
+  if (!file || card.scope === 'user' || !data.files.includes(file)) return;
+  const button = document.createElement('button');
+  button.className = 'open-file';
+  button.textContent = t('Open {file} in Code', { file: file.split('/').pop() });
+  button.title = file;
+  const error = document.createElement('div');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    error.textContent = '';
+    const opened = await window.host.openFile(data.revision, file).catch(() => false);
+    button.disabled = false;
+    if (!opened) error.textContent = t('Could not open the file. Check that the file exists and VS Code is running.');
+  });
+  const table = detail.querySelector('table');
+  detail.insertBefore(button, table);
+  detail.insertBefore(error, table);
 }
 
 function render() {
@@ -206,6 +240,8 @@ function render() {
   }
 
   const lanesElement = $('lanes');
+  $('review').hidden = $('legend').hidden = !period.recorded.length;
+  $('source').textContent = t('Files in {folder}', { folder: data.folder });
   if (!period.recorded.length) {
     lanesElement.innerHTML = `<div class="empty">${esc(t('No Claude Code sessions were recorded in this repository in this period.'))}</div>`;
   } else {
@@ -221,17 +257,20 @@ function render() {
     /** @type {HTMLElement} */ (element).style.width = `${/** @type {HTMLElement} */ (element).dataset.width}%`;
   }
   for (const element of document.querySelectorAll('.card[data-id]')) {
-    element.addEventListener('click', () => select(/** @type {HTMLElement} */ (element).dataset.id));
+    element.addEventListener('click', () => {
+      select(/** @type {HTMLElement} */ (element).dataset.id);
+      $('inspector').scrollIntoView({ block: 'nearest' });
+    });
   }
 
-  $('findings').innerHTML = findings.slice(0, 9).map((f, i) => {
-    const [title, body] = findingText(f);
-    return `<button type="button" class="finding ${f.kind}" data-i="${i}"><b>${esc(title)}</b><span>${esc(body)}</span></button>`;
-  }).join('');
+  $('findings').innerHTML = findings.map((f, i) => {
+    const [title] = findingText(f);
+    return `<button type="button" class="finding ${f.kind}" data-i="${i}">${esc(title)}</button>`;
+  }).join('') || `<div class="sub">${esc(t('No findings for this period.'))}</div>`;
   for (const element of document.querySelectorAll('.finding')) {
     element.addEventListener('click', () => {
       const f = findings[Number(/** @type {HTMLElement} */ (element).dataset.i)];
-      if (f.id) select(f.id);
+      select(f.id, f);
     });
   }
 
@@ -242,9 +281,11 @@ function render() {
   ].filter(Boolean).join(' ');
 
   const keep = selected && cards().some((c) => c.id === selected) ? selected : null;
-  const first = keep || findings.find((f) => f.id && cards().some((c) => c.id === f.id))?.id || lanes.context[0]?.id || null;
-  if (first) select(first);
-  else $('inspector').innerHTML = '';
+  const first = findings[0];
+  if (keep) select(keep);
+  else if (first) select(first.id, first);
+  else select(cards()[0]?.id || null);
+  $('findings').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
 function fillRepos() {
@@ -254,23 +295,54 @@ function fillRepos() {
   picker.value = data.repo;
 }
 
+let currentRepo = null;
+let showing = false;
+let pending = 0;
+
 async function load() {
-  const next = await window.host.get();
-  if (!next) return;
-  if (data?.repo !== next.repo) selected = null;
+  const request = ++pending;
+  $('report').hidden = true;
+  $('loading').hidden = false;
+  $('loading').textContent = t('Loading…');
+  const next = await window.host.get().catch(() => null);
+  if (request !== pending) return;
+  if (!next) {
+    $('loading').textContent = t('Could not read the harness. Try opening it again.');
+    return;
+  }
+  if (data?.repo !== next.repo || data?.folder !== next.folder) selected = null;
   data = next;
-  applyTheme(data.theme);
   fillRepos();
   render();
+  $('loading').hidden = true;
+  $('report').hidden = false;
+  $('report').scrollTop = 0;
+  $('findings').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
 $('period').addEventListener('change', render);
 $('repo').addEventListener('change', () => window.host.open(/** @type {HTMLSelectElement} */ ($('repo')).value));
 $('refresh').addEventListener('click', load);
-$('close').addEventListener('click', () => window.host.close());
+$('code').addEventListener('click', () => window.host.close());
+$('harness').addEventListener('click', () => {
+  if (currentRepo && !showing) window.host.open(currentRepo);
+});
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
+window.host.onHeader(({ open, repo, branch }) => {
+  currentRepo = repo;
+  showing = open;
+  $('code').setAttribute('aria-pressed', String(!open));
+  $('harness').setAttribute('aria-pressed', String(open));
+  const name = repo?.split(/[\\/]/).filter(Boolean).pop();
+  const scope = $('scope');
+  scope.textContent = name ? `${name} / ${open ? t('All worktrees') : branch}` : '';
+  scope.title = repo ? `${repo} · ${open ? t('All worktrees') : branch}` : '';
+  if (!open) {
+    pending++;
+    $('loading').hidden = $('report').hidden = true;
+  }
+});
 window.host.onShow(() => load());
 window.host.onTheme((theme) => applyTheme(theme));
-load();

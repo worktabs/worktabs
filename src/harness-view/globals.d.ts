@@ -17,6 +17,8 @@ interface HarnessHost {
   get(): Promise<any>;
   open(repo: string): Promise<void>;
   close(): Promise<void>;
+  openFile(revision: number, file: string): Promise<boolean>;
+  onHeader(callback: (header: { open: boolean, repo: string | null, branch: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }
