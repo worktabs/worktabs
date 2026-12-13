@@ -341,7 +341,7 @@ In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in
 
 The viewer keeps running when you switch to **Code** or **Harness**. Choose **Stop viewing**, pick a different viewer or switch worktree tabs to stop it. The agents keep running.
 
-The viewers read existing local logs. These can include prompts, file contents and tool output. A conversation can remain in the sidebar after its transcript is gone. Rungraph and the office each serve their page on a local port while running. Other programs on the same host can read that data.
+The viewers read existing local logs. These can include prompts, file contents and tool output. A conversation can remain in the sidebar after its transcript is gone. Rungraph and the office each serve their page on a local port while running. Worktabs authenticates requests from the viewer with a new key each time it starts.
 
 Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` and Zoetrope under `zoetrope` in its data folder. For WSL it also installs the tools under `~/.worktabs` in the distribution and reads the sessions there. The web tools need WSL localhost forwarding.
 

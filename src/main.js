@@ -1162,7 +1162,10 @@ app.whenReady().then(async () => {
   dialogView = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'dialog', 'preload.js') }) });
   dialogView.setBackgroundColor('#00000000');
   dialogView.setVisible(false);
-  harnessView = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'harness-view', 'preload.js') }) });
+  harnessView = new WebContentsView({ webPreferences: viewPreferences({
+    partition: 'worktabs-header', preload: path.join(__dirname, 'harness-view', 'preload.js'),
+  }) });
+  visualizer.attach(harnessView.webContents);
   win.contentView.addChildView(emptyView);
   win.contentView.addChildView(harnessView);
   win.contentView.addChildView(sidebar);

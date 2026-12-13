@@ -78,7 +78,7 @@ async function prepareWeb(dataDir, manager, tool, ask, net) {
       : t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output. Worktabs downloads it from npm.');
     const { response } = await ask({
       type: 'question', message: t('Download and run {tool}?', { tool: asset.label }),
-      detail: t('{scope} Other local programs can read the data while the viewer runs on localhost.', { scope }),
+      detail: scope,
       buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
     });
     if (response !== 0) return null;
@@ -106,7 +106,7 @@ function startWeb(manager, folder, tool, dir, ready, exit, launch = undefined) {
   const child = runBridge(manager, 'visualizer-server.js', { tool, dir, project }, (data) => {
     if (!waiting) return;
     buffer += data;
-    const match = buffer.match(/^WORKTABS_PORT (\d{1,5})\r?\n/m);
+    const match = buffer.match(/^WORKTABS_PORT (\d{1,5}) ([0-9a-f]{64})\r?\n/m);
     if (!match || +match[1] < 1 || +match[1] > 65535) {
       buffer = buffer.slice(-128);
       return;
@@ -114,7 +114,7 @@ function startWeb(manager, folder, tool, dir, ready, exit, launch = undefined) {
     waiting = false;
     clearTimeout(timer);
     const query = tool === 'office' ? '?view=office&quality=high&scene=office' : '';
-    ready('http://127.0.0.1:' + match[1] + '/' + query);
+    ready('http://127.0.0.1:' + match[1] + '/' + query, match[2]);
   }, (failed) => {
     clearTimeout(timer);
     exit(failed || waiting);

@@ -32,10 +32,19 @@ test('the web viewer only launches named tools for the current worktree', async 
   await open('office');
   assert.equal(viewers.length, 1);
   assert.equal(viewers[0].owner.id, 'b');
-  viewers[0].ready('url');
-  assert.deepEqual(events.at(-1), ['web', 'url']);
+  let intercept;
+  graph.attach({ id: 4, session: { webRequest: { onBeforeSendHeaders: (_, fn) => { intercept = fn; } } } });
+  const url = 'http://127.0.0.1:4321/';
+  const headers = (target = url, id = 4) => intercept({ webContentsId: id, url: target, requestHeaders: {} }, (res) => res);
+  assert.ok(headers().cancel);
+  viewers[0].ready(url, 'secret');
+  assert.deepEqual(events.at(-1), ['web', url]);
+  assert.equal(headers(url + 'api').requestHeaders['X-Worktabs-Visualizer'], 'secret');
+  assert.ok(headers('http://127.0.0.1:4322/').cancel);
+  assert.ok(headers(url, 5).cancel);
   await graph.command({ type: 'stop' });
   assert.ok(viewers[0].stopped);
+  assert.ok(headers().cancel);
   await open('office');
   viewers[0].exit(true);
   viewers[0].ready('stale');
@@ -65,33 +74,62 @@ test('web downloads require consent, reject an invalid archive and reuse cached 
   assert.equal(await prepare('rungraph', assert.fail), cached);
 });
 
-test('the standalone bridges start on loopback and exit on EOF', { timeout: 15000 }, async (t) => {
+test('both web servers authenticate requests before serving data and exit on EOF', { timeout: 15000 }, async (t) => {
   const dir = tempDir(t);
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'watcher.js'), 'exports.Watcher = class { start() { return this; } };');
-  fs.writeFileSync(path.join(src, 'server.js'), `
-    exports.startServer = async ({ project, preferredPort }) => {
-      if (project !== require('path').dirname(__dirname) || preferredPort !== 0) throw Error();
-      setInterval(() => {}, 10000);
-      return { port: 4321 };
-    };
+  const rungraph = `
+    import { createServer } from 'node:http';
+    export async function startServer({ project, preferredPort }) {
+      if (project !== process.cwd() || preferredPort !== 0) throw Error();
+      const app = createServer((req, res) => res.end('rungraph'));
+      await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+      return { port: app.address().port };
+    }
+  `;
+  const office = `
     exports.createServer = (_, options) => {
       if (!options.privacy || options.hours !== 24) throw Error();
-      return require('http').createServer();
+      return require('http').createServer((req, res) => res.end('office'));
     };
-  `);
+  `;
+  let previous;
   for (const tool of ['office', 'rungraph']) {
-    let viewer;
-    let url;
-    const failed = await new Promise((resolve) => {
-      viewer = startWeb({ nodeExe: process.execPath }, dir, tool, dir, (address) => {
-        url = address;
-        viewer.stop();
-      }, resolve);
-    });
-    assert.equal(failed, false);
-    if (tool === 'office') assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/\?view=office/);
-    else assert.equal(url, 'http://127.0.0.1:4321/');
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: tool === 'office' ? 'commonjs' : 'module' }));
+    fs.writeFileSync(path.join(src, 'server.js'), tool === 'office' ? office : rungraph);
+    const closed = Promise.withResolvers();
+    const ready = Promise.withResolvers();
+    const viewer = startWeb({ nodeExe: process.execPath }, process.cwd(), tool, dir,
+      (url, token) => ready.resolve({ url, token }), (failed) => {
+        ready.reject(new Error('Server closed before it was ready'));
+        closed.resolve(failed);
+      });
+    try {
+      const { url, token } = await ready.promise;
+      assert.match(token, /^[0-9a-f]{64}$/);
+      assert.ok(!url.includes(token));
+      const request = (headers = {}, method = 'GET') => new Promise((resolve, reject) => {
+        const req = require('node:http').request(url, { method, headers, agent: false }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+      const auth = { 'X-Worktabs-Visualizer': token };
+      const origin = new URL(url).origin;
+      assert.equal(await request(), 403);
+      assert.equal(await request({ 'X-Worktabs-Visualizer': previous || 'invalid' }), 403);
+      assert.equal(await request({ ...auth, Host: 'localhost' }), 403);
+      assert.equal(await request({ ...auth, Origin: 'null' }), 403);
+      assert.equal(await request(auth, 'POST'), 403);
+      assert.equal(await request(auth), 200);
+      assert.equal(await request({ ...auth, Origin: origin }, 'POST'), 200);
+      previous = token;
+    } finally {
+      viewer.stop();
+    }
+    assert.equal(await closed.promise, false);
   }
 });

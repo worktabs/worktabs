@@ -41,16 +41,34 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
     }
   }
 
+  // Only the header has this in-memory partition. Keep the capability out of the
+  // page, URLs and cookies (which would be shared across loopback ports).
+  /** @param {import('electron').WebContents} page */
+  function attach(page) {
+    const id = page.id;
+    page.session.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      const access = run?.access;
+      if (!access || details.webContentsId !== id || new URL(details.url).origin !== access.origin) {
+        return callback({ cancel: true });
+      }
+      return callback({ requestHeaders: { ...details.requestHeaders, 'X-Worktabs-Visualizer': access.token } });
+    });
+  }
+
   async function openWeb(tool) {
     if (run || (tool !== 'office' && tool !== 'rungraph')) return;
-    const current = run = { viewer: null };
+    const current = run = { viewer: null, access: null };
     send('opening');
     try {
       const dir = await prepareWeb(owner, tool);
       if (current !== run) return;
       if (!dir) return stop();
       current.viewer = startWeb(owner, tool, dir,
-        (url) => { if (run === current) send('web', url); },
+        (url, token) => {
+          if (run !== current) return;
+          current.access = { origin: new URL(url).origin, token };
+          send('web', url);
+        },
         (failed) => {
           if (run !== current) return;
           current.viewer = null;
@@ -102,7 +120,7 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
     }
   }
 
-  return { command, sync, stop };
+  return { attach, command, sync, stop };
 }
 
 module.exports = { createVisualizer };
