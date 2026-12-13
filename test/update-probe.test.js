@@ -57,11 +57,18 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-probe-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const starts = [];
+  const folders = [];
   let page;
   const probe = createUpdateProbe({
     dataDir, config: { resolvedLocale: 'en', resolvedExtensions: ['a.b', 'OpenAI.chatgpt'], resolvedExtensionsDir: '/ext' },
     servers: () => ({
-      start: async (id, folder, port, options) => { starts.push(options.settings); return { port: 4100, cookie: {} }; },
+      start: async (id, folder, port, options) => {
+        assert.equal(id, UPDATE_PROBE_ID);
+        assert.deepEqual(fs.readdirSync(folder), []);
+        folders.push(folder);
+        starts.push(options.settings);
+        return { port: 4100, cookie: {} };
+      },
       stop: () => {},
       extensionActivation: () => ({ activated: new Set(['a.b', 'openai.chatgpt']), failed: new Set() }),
     }),
@@ -70,7 +77,7 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
     hiddenView: () => ({
       webContents: {
         loadURL: async () => {},
-        executeJavaScript: async (script) => script === 'true' || { workbench: true, title: `${UPDATE_PROBE_ID} - VS Code`, explorer: 'Explorer' },
+        executeJavaScript: async (script) => script === 'true' || { workbench: true, title: `${path.basename(folders.at(-1))} - VS Code`, explorer: 'Explorer' },
         get mainFrame() { return page.mainFrame; },
       },
       close: () => {},
@@ -84,16 +91,24 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
   await probe();
   await probe([], { codex: false });
   await assert.rejects(probe([], { codex: true }), /Codex chat did not start/);
-  const open = { 'chatgpt.openOnStartup': true };
-  assert.deepEqual(starts, [open, open, {}, {}, open]);
+  const settings = { 'security.workspace.trust.enabled': false };
+  const open = { ...settings, 'chatgpt.openOnStartup': true };
+  assert.deepEqual(starts, [open, open, settings, settings, open]);
+  assert.equal(new Set(folders).size, starts.length);
+  assert.ok(folders.every((folder) => !fs.existsSync(folder)));
 });
 
 test('the probe runs off the tabs\' ports and cleans up after itself, also when it fails', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-probe-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const calls = [];
+  let folderName;
   const manager = {
-    start: async (id, folder, port, options) => { calls.push(['start', id, path.basename(folder), options.avoid]); return { port: 4100, cookie: { name: 'key' } }; },
+    start: async (id, folder, port, options) => {
+      folderName = path.basename(folder);
+      calls.push(['start', id, options.avoid]);
+      return { port: 4100, cookie: { name: 'key' } };
+    },
     stop: (id) => calls.push(['stop', id]),
     extensionActivation: () => ({ activated: new Set(['a.b']), failed: new Set() }),
   };
@@ -106,13 +121,14 @@ test('the probe runs off the tabs\' ports and cleans up after itself, also when 
     hiddenView: () => ({
       webContents: {
         loadURL: async (url) => calls.push(['load', new URL(url).port]),
-        executeJavaScript: async () => ({ workbench: true, title: `${UPDATE_PROBE_ID} - VS Code`, explorer: 'Explorer' }),
+        executeJavaScript: async () => ({ workbench: true, title: `${folderName} - VS Code`, explorer: 'Explorer' }),
       },
       close: () => calls.push(['close']),
     }),
   });
   await probe();
-  assert.deepEqual(calls, [['start', UPDATE_PROBE_ID, UPDATE_PROBE_ID, [4000]], ['connect', 4100, 'key'], ['load', '4100'], ['close'], ['clear', [4100]], ['stop', UPDATE_PROBE_ID]]);
+  assert.match(folderName, /^update-check-\w+$/);
+  assert.deepEqual(calls, [['start', UPDATE_PROBE_ID, [4000]], ['connect', 4100, 'key'], ['load', '4100'], ['close'], ['clear', [4100]], ['stop', UPDATE_PROBE_ID]]);
   calls.length = 0;
   await assert.rejects(probe(['x.y']), /x\.y did not start/);
   assert.deepEqual(calls.slice(-3), [['close'], ['clear', [4100]], ['stop', UPDATE_PROBE_ID]]);
