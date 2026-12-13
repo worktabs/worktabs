@@ -19,8 +19,6 @@ function setup(overrides = {}) {
     owned: () => [{ host: 'github.com', owner: 'Octo', url: 'https://github.com/Octo/hello' }],
     chooseFolder: async () => path.resolve('picked'),
     addRepository: record('addRepository'), openTab: record('openTab'),
-    canUpdate: () => true,
-    openSettingsDialog: record('openSettingsDialog'),
     restartServer: record('restart'), suspendTab: record('suspend'), reloadTab: record('reload'),
     closeTab: record('close'), closeTabsTogether: record('closeTogether'), addWorktreeDialog: record('addWorktree'),
     removableWorktree: async () => true, confirmRemoveWorktree: record('remove'), isGitFolder: () => true,
@@ -110,26 +108,9 @@ test("an owner's menu opens the owner's page and hides the owner", () => {
   assert.deepEqual(calls, [['external', 'https://github.com/Octo'], ['hideOwner', 'github.com', 'Octo']]);
 });
 
-test('Open folder opens the folder picked, and updates need code-server', async () => {
-  const { menus, shown, calls } = setup({ canUpdate: () => false });
+test('Open folder opens the folder picked', async () => {
+  const { menus, shown, calls } = setup();
   menus.showAddMenu();
   await shown[0][1].click();
   assert.deepEqual(calls, [['openTab', path.resolve('picked')]]);
-  menus.showMoreMenu();
-  assert.deepEqual(shown[1].map((item) => item.enabled), [undefined, false]);
-});
-
-test('the "…" menu ends with the version of Worktabs, whether or not it checks for new ones', () => {
-  for (const canCheckApp of [() => true, () => false]) {
-    const { menus, shown, calls } = setup({ appVersion: '0.6.0', canCheckApp });
-    menus.showMoreMenu();
-    const items = shown[0];
-    assert.deepEqual(labels(items.slice(0, 2)), ['Worktabs settings…', 'Manage extensions…']);
-    items[0].click();
-    items[1].click();
-    assert.deepEqual(calls, [['openSettingsDialog'], ['openSettingsDialog', 'extensions']]);
-    assert.deepEqual(labels(items.slice(-2)), ['separator', 'Worktabs 0.6.0']);
-    assert.equal(items.at(-1).enabled, false);
-    assert.equal(labels(items).includes('Check for a new version of Worktabs'), canCheckApp());
-  }
 });

@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('host', {
   // What to draw ({ repo, label, record, design, hookSince, repos, theme, now }), or null while
   // the view is closed.
   platform: process.platform,
-  showMenu: () => ipcRenderer.invoke('header:menu'),
+  openSettings: () => ipcRenderer.invoke('header:settings'),
   revealNext: (state) => ipcRenderer.invoke('sessions:next', state),
   onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
   onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),

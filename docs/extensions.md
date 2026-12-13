@@ -2,7 +2,7 @@
 
 **English** | [日本語](ja/extensions.md)
 
-Choose **⋮ > Manage extensions…** in the title bar. This opens **Extensions and updates** in Worktabs settings. When an update is offered or fails, **Extensions and updates** in the sidebar's update card opens it too. The table shows each extension's source and version. Worktabs uses the extension's own chat panel and bundled executable, not a terminal replacement or a separately updated CLI.
+Click the gear in the title bar and choose **Extensions and updates**. When an update is offered or fails, **Extensions and updates** in the sidebar's update card opens it too. The table shows each extension's source and version. Worktabs uses the extension's own chat panel and bundled executable, not a terminal replacement or a separately updated CLI.
 
 Settings and extension management follow the Worktabs UI language, including action labels, source status, file-picker titles, and import validation errors. Extension and product names, version numbers, paths, and target platform identifiers keep their original text.
 

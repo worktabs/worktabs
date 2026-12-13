@@ -18,12 +18,12 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 
 ## 1. Top of the sidebar
 
-![The title bar with conversation counts, Code and Harness, the current branch and the Worktabs menu](images/features/top-bar.png)
+![The title bar with conversation counts, Code and Harness, the current branch and the settings gear](images/features/top-bar.png)
 
 - See how many conversations wait for you (orange) and how many are working (blue), across all tabs and both agents. Codex's requests for approval, permission, or your input count as waiting.
 - Press a count to jump to the next conversation in that state.
 - Type in the filter field to narrow the tree to a repository, worktree, branch, issue, or conversation title.
-- Reload the repository list or add a repository or folder with the buttons beside the filter. Use **⋮** in the title bar for app settings and updates.
+- Reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.
 - Update code-server and the extensions from the card that appears here when a new version is out. The update waits until no agent is working or waiting for you and your edits are saved. "Extensions and updates" on the card opens the extension settings ([below](#settings-and-extensions)).
 
 More: [usage.md, "Top bar"](usage.md#top-bar), ["Filter"](usage.md#filter), and ["Updating code-server and extensions"](usage.md#updating-code-server-and-extensions).
@@ -134,7 +134,7 @@ More: [usage.md, "Claude panel"](usage.md#claude-panel) and ["Codex approvals"](
 
 ### Settings and extensions
 
-Choose **⋮ > Worktabs settings…** in the title bar.
+Click the gear on the right of the title bar. The tabs and buttons stay in place as you switch sections. Scroll within a section to see more.
 
 ![Worktabs settings with Agents selected beside VS Code and Extensions and updates](images/features/settings.png)
 

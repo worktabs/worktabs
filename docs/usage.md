@@ -197,7 +197,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
 - Drag a blank part of the title bar to move the window. Use **Code** and **Harness** to switch views when Harness is available.
-- Open **⋮** on the right for **Worktabs settings…**, **Manage extensions…**, and the Worktabs version. In release builds you can also check for a new version of Worktabs here.
+- Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
 - The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
@@ -410,7 +410,7 @@ When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs
 
 ## Updating Worktabs
 
-At start and twice a day after it, Worktabs asks GitHub for its newest release. When there is a newer one, "Worktabs <version> is available" appears at the top of the sidebar. "Check for a new version of Worktabs" under **⋮** asks at once. Builds you made yourself do not ask.
+At start and twice a day after it, Worktabs asks GitHub for its newest release. When there is a newer one, "Worktabs <version> is available" appears at the top of the sidebar. Click the gear in the title bar and choose **Check for Worktabs updates** to check immediately. Builds you made yourself do not ask.
 
 - "Release notes" opens the release on GitHub. "Skip this version" stops offering that version (the menu still finds it).
 - "Update" downloads the zip of the release, checks it against `SHA256SUMS.txt`, and extracts it next to the app. The app keeps running meanwhile. The bar in the card fills as the download goes.
@@ -423,7 +423,7 @@ It replaces the folder or `Worktabs.app` the app runs from, so the installer and
 
 ## Updating code-server and extensions
 
-Use **⋮ > Manage extensions…** or **Extensions and updates** in the update card to see sources and versions, import desktop extensions or VSIX files, and check for updates. Claude and Codex come from Open VSX by default; Codex can also be imported. Desktop imports need periodic updates in VS Code and re-importing; VSIX imports need newer files. These are local-source checks, not global Marketplace notifications ([extensions.md](extensions.md)). Updates wait for Claude and Codex turns to finish and edits to be saved. If Worktabs cannot see whether Codex is working in a tab, the sidebar asks you to close that tab first. Idle instances stop before shared extensions change.
+Use **Extensions and updates** in Worktabs settings or in the update card to see sources and versions, import desktop extensions or VSIX files, and check for updates. Claude and Codex come from Open VSX by default; Codex can also be imported. Desktop imports need periodic updates in VS Code and re-importing; VSIX imports need newer files. These are local-source checks, not global Marketplace notifications ([extensions.md](extensions.md)). Updates wait for Claude and Codex turns to finish and edits to be saved. If Worktabs cannot see whether Codex is working in a tab, the sidebar asks you to close that tab first. Idle instances stop before shared extensions change.
 
 The app does not update code-server or the extensions (Claude Code and the language pack) on its own. When a new version exists, "Update available" appears at the top of the sidebar.
 

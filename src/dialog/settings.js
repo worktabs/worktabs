@@ -2,6 +2,8 @@
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
+const settingsCheckEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-check'));
+const settingsStatusEl = document.getElementById('settings-update-status');
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const settingsSections = ['general', 'editor', 'extensions'];
@@ -75,8 +77,27 @@ document.getElementById('editor-reset').addEventListener('click', () => {
   for (const { select, initial } of editorInputs) select.value = String(initial);
 });
 
+settingsCheckEl.addEventListener('click', async () => {
+  const dialog = settingsDialog;
+  if (!dialog?.canCheckApp || settingsCheckEl.disabled) return;
+  settingsCheckEl.disabled = true;
+  settingsStatusEl.hidden = false;
+  settingsStatusEl.classList.remove('error');
+  settingsStatusEl.textContent = t('Checking…');
+  const result = await window.host.settings.checkApp().catch((error) => ({ error: error.message, message: '' }));
+  if (settingsDialog !== dialog) return;
+  settingsCheckEl.disabled = false;
+  settingsStatusEl.classList.toggle('error', Boolean(result?.error));
+  settingsStatusEl.textContent = result?.error || result?.message || '';
+  settingsStatusEl.hidden = !settingsStatusEl.textContent;
+});
+
 function showSettingsForm(dialog) {
   settingsDialog = dialog;
+  document.getElementById('settings-version').textContent = dialog.appVersion ? `v${dialog.appVersion}` : '';
+  settingsCheckEl.hidden = !dialog.canCheckApp;
+  settingsCheckEl.disabled = false;
+  settingsStatusEl.hidden = true;
   settingsErrorEl.hidden = true;
   fillEditorFields(dialog);
   const inputs = agentInputs();
@@ -99,16 +120,17 @@ function hideSettingsForm() {
 function showSettingsSection(section) {
   const extensions = section === 'extensions';
   for (const name of settingsSections) {
-    document.getElementById(`settings-${name}`).hidden = section !== name;
+    const panel = document.getElementById(`settings-${name}`);
+    panel.hidden = section !== name;
+    if (!panel.hidden) panel.scrollTop = 0;
     document.getElementById(`settings-${name}-tab`).setAttribute('aria-selected', String(section === name));
   }
-  settingsEl.classList.toggle('extensions-open', extensions);
   settingsSaveEl.hidden = extensions;
   if (extensions) showExtensionManager();
   else {
     hideExtensionManager();
-    if (section === 'editor') editorInputs[0].select.focus();
-    else settingsDefaultAgentEl.focus();
+    if (section === 'editor') editorInputs[0].select.focus({ preventScroll: true });
+    else settingsDefaultAgentEl.focus({ preventScroll: true });
   }
 }
 

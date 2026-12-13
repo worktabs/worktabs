@@ -294,8 +294,20 @@ async function checks({ repo, ghqRepo, configFile }) {
   await waitFor('the message', async () => (await pageText('dialog')).includes('smoke message'));
   await call('key', { id: 'dialog', keyCode: 'Escape' });
   check('a message box shows and Escape cancels it', (await answer).response === 1);
+  await inPage('harness', "document.getElementById('settings').click()");
+  check('the gear opens Settings', await waitFor('Settings', () => inPage('dialog', "!document.getElementById('settings').hidden")));
+  const frames = await inPage('dialog', `['general', 'editor', 'extensions'].map(section => {
+    document.getElementById('settings-' + section + '-tab').click();
+    return ['settings', 'settings-general-tab', 'settings-cancel'].map(id => {
+      const { x, y, width, height } = document.getElementById(id).getBoundingClientRect();
+      return [x, y, width, height];
+    });
+  })`);
+  check('the dialog, tabs and footer stay put', frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames[0])));
+  await call('key', { id: 'dialog', keyCode: 'Escape' });
+  await waitFor('Settings closed', async () => (await inPage('dialog', 'window.host.extensions.list()')).error === 'Open Settings first.');
   inPage('sidebar', 'window.host.showExtensions()');
-  check('Settings opens', await waitFor('Settings', async () => /Worktabs settings|Extensions and updates/.test(await pageText('dialog'))));
+  check('Settings opens', await waitFor('Settings', async () => !(await inPage('dialog', 'window.host.extensions.list()')).error));
   check('the shortcut selects Extensions and updates', await inPage('dialog', "!document.getElementById('settings-extensions').hidden"));
   const extensions = await inPage('dialog', 'window.host.extensions.list()');
   check('the Extensions pane lists the extensions', extensions && !extensions.error);

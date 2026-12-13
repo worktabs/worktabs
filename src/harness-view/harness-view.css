@@ -114,7 +114,7 @@ nav [hidden] { display: none; }
 #summary { display: flex; margin-left: auto; }
 #brand img { flex: none; }
 [data-scheme="light"] #brand img { content: url("../assets/icon-light.png"); }
-#summary button, #more {
+#summary button, #settings {
   height: 28px;
   padding: 0 7px;
   border-radius: 5px;
@@ -136,7 +136,8 @@ nav [hidden] { display: none; }
 [data-scheme="dark"] #working { --status: #4da6ff; }
 [data-scheme="dark"] #waiting { --status: #ffa53d; }
 
-#more { align-self: center; margin: 0 7px 0 auto; }
+#settings { align-self: center; margin: 0 7px 0 auto; }
+#settings .icon { width: 18px; height: 18px; stroke-width: 1.9; }
 #report, #loading { margin-left: var(--side); }
 
 @container (max-width: 200px) {

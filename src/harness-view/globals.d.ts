@@ -15,7 +15,7 @@ interface PageI18n {
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface HarnessHost {
   platform: string;
-  showMenu(): Promise<void>;
+  openSettings(): Promise<void>;
   revealNext(state: string): Promise<void>;
   onCounts(callback: (counts: { waiting: number, working: number }) => void): void;
   onWidth(callback: (width: number) => void): void;

@@ -32,6 +32,7 @@ interface DialogHost {
     start(dest: string): Promise<any>;
   };
   settings: {
+    checkApp(): Promise<{ message?: string, error?: string } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
   };

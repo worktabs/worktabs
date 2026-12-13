@@ -33,11 +33,11 @@ test('what a page sends is taken only with the expected types', () => {
   assert.deepEqual(calls, [['showRepoMenu', null, ['t1', 't2']], ['closeTabsTogether', [], 'Other folders'], ['revealNext', 'waiting']]);
 });
 
-test('the title bar opens the application menu and the current harness', () => {
+test('the title bar opens Settings and the current harness', () => {
   const { call, calls } = setup();
-  call('header:menu');
+  call('header:settings');
   call('harness:current');
-  assert.deepEqual(calls, [['showMoreMenu'], ['openCurrentHarness']]);
+  assert.deepEqual(calls, [['openSettingsDialog'], ['openCurrentHarness']]);
 });
 
 test('the Harness view opens for a repository named by a string, closes, and gives its data', () => {
@@ -66,6 +66,16 @@ test('the add-worktree dialog answers only for its repository', async () => {
   assert.deepEqual(closed.calls, []);
   const open = setup();
   assert.deepEqual(await open.call('worktree:suggest', '/src/app', null), { error: 'Enter an issue, a PR, or what to do' });
+});
+
+test('only the active Settings dialog can check a release build for app updates', async () => {
+  const selfUpdate = { check: (options) => options };
+  for (const allowed of [false, true]) {
+    const page = setup({ canCheckApp: () => allowed, selfUpdate });
+    assert.deepEqual(await page.call('settings:check-app'), allowed ? { manual: true } : null);
+  }
+  const other = setup({ fromSettingsDialog: () => false, canCheckApp: () => true, selfUpdate });
+  assert.deepEqual(await other.call('settings:check-app'), { error: 'Open Settings first.' });
 });
 
 test('the Extensions pane answers only from Settings, and a failure resolves an error', async () => {

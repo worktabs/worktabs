@@ -38,7 +38,7 @@ function appIpcRoutes(app) {
       'repos:menu': (repo, ids) => app.showRepoMenu(stringOrNull(repo), stringList(ids)),
       'tabs:close-together': (repo, ids) => app.closeTabsTogether(stringList(ids), app.groupName(stringOrNull(repo))),
       // The title bar and the Harness view's repository picker.
-      'header:menu': () => app.showMoreMenu(),
+      'header:settings': () => app.openSettingsDialog(),
       'harness:current': () => app.openCurrentHarness(),
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
       'harness:close': () => app.closeHarness(),
@@ -106,6 +106,7 @@ function appIpcRoutes(app) {
       'clone:start': (text) => app.cloneRequests.start(text),
 
       // ---- Settings and extensions
+      'settings:check-app': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
       'extensions:list': fromSettings(app.extensionState),

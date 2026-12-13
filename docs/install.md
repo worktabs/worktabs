@@ -45,7 +45,7 @@ Versions released after the repository is made public also carry proof of which 
   - You can move the folder later. The path of the Claude wrapper (`resources\native\claude-wrap.exe`) is rewritten on every start.
   - To stop using it, delete the folder. The settings and data ([config.md](config.md)) stay.
 - Neither is signed, so a downloaded file shows a SmartScreen warning on the first run. Click "More info", then "Run anyway".
-- Both use the settings file `%APPDATA%\Worktabs\config.json`. You can edit it from "Add repository…" under "＋" at the top of the sidebar, and from **⋮ > Worktabs settings… > Open settings file**. The available settings are in [config.md](config.md).
+- Both use the settings file `%APPDATA%\Worktabs\config.json`. You can edit it from "Add repository…" under "＋" at the top of the sidebar, and from **Open settings file** in Worktabs settings (the gear in the title bar). The available settings are in [config.md](config.md).
   - code-server, the extensions, and the open tabs are also kept in the same `%APPDATA%\Worktabs`, so the installed version and the zip version cannot run at the same time (the one started later exits, and the window of the one already running comes to the front).
 
 ## macOS zip

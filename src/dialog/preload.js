@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('host', {
     start: (dest) => ipcRenderer.invoke('clone:start', dest),
   },
   settings: {
+    checkApp: () => ipcRenderer.invoke('settings:check-app'),
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
   },

@@ -69,12 +69,17 @@
       </div>
       <div id="settings" class="box settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
         <div class="form">
-          <div class="message" id="settings-title" data-i18n="Worktabs settings"></div>
+          <div class="settings-heading">
+            <h2 id="settings-title" data-i18n="Worktabs settings"></h2>
+            <span id="settings-version"></span>
+            <button id="settings-check" class="button" type="button" data-i18n="Check for Worktabs updates" hidden></button>
+          </div>
           <div class="settings-tabs" role="tablist" data-i18n-aria-label="Settings sections">
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="Agents"></button>
             <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
           </div>
+          <div id="settings-update-status" role="status" hidden></div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
           <fieldset class="setting-group">
             <legend data-i18n="Agents to use"></legend>

@@ -324,7 +324,6 @@ function service(overrides = {}) {
     skipped: () => skipped,
     skip: (version) => { skipped = version; },
     lastResult: () => null,
-    messageBox: (options) => calls.push(['message', options.message]),
     changed: () => {},
     log: () => {},
     sleep: async () => {},
@@ -410,20 +409,18 @@ test('a skipped version is not offered again unless asked for', async () => {
   assert.equal(update.state.status, 'none');
   await update.check();
   assert.equal(update.state.status, 'none');
-  await update.check({ manual: true });
+  assert.deepEqual(await update.check({ manual: true }), { message: 'Worktabs 0.6.0 is available' });
   assert.equal(update.state.status, 'available');
   assert.deepEqual(calls, []);
 });
 
-test('the menu says when there is nothing newer or the check fails', async () => {
+test('Settings receives the result of a manual check without a second dialog', async () => {
   const none = service({ find: async () => null });
-  await none.update.check({ manual: true });
-  assert.deepEqual(none.calls, [['message', 'Worktabs 0.5.2 is the newest version.']]);
+  assert.deepEqual(await none.update.check({ manual: true }), { message: 'Worktabs 0.5.2 is the newest version.' });
   const failing = service({ find: async () => { throw new Error('offline'); } });
   await failing.update.check();
   assert.deepEqual(failing.calls, []);
-  await failing.update.check({ manual: true });
-  assert.deepEqual(failing.calls, [['message', 'Could not check for a new version of Worktabs: offline']]);
+  assert.deepEqual(await failing.update.check({ manual: true }), { error: 'Could not check for a new version of Worktabs: offline' });
 });
 
 test('where the app cannot replace itself, the version is offered for a download by hand', async () => {
