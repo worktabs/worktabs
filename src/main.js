@@ -741,7 +741,7 @@ const selfUpdate = createSelfUpdate({
     fs.rmSync(SELF_UPDATE_RESULT, { force: true });
     return text === null ? null : readSwapResult(text);
   },
-  messageBox, changed: pushState, log: (line) => logUpdate(`worktabs: ${line}`),
+  changed: pushState, log: (line) => logUpdate(`worktabs: ${line}`),
 });
 
 // Checks for a new version of Worktabs at start and then twice a day, as the app may stay open
@@ -810,7 +810,7 @@ const { saveSettings, scheduleCodexSetupWarnings, addRepository, openConfigFile,
 });
 
 function openSettingsDialog(section = 'general') {
-  return dialogs.open(settingsDialog({ ...config, section }));
+  return dialogs.open(settingsDialog({ ...config, section, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
 }
 
 // Shows a folder in the file manager, or with `select` an item selected in its folder. On
@@ -880,16 +880,14 @@ const { openGithub, openNumbered, openChecks, branchPage, repoInfo, pullRequests
   log: logRepos,
 });
 
-const { showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
+const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
   chooseFolder: async () => {
     const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0] || null;
   },
-  addRepository, openTab, canUpdate: () => Boolean(codeServers.local()),
-  canCheckApp: () => selfTarget.checkable, checkAppUpdate: () => selfUpdate.check({ manual: true }),
-  appVersion: app.getVersion(), openSettingsDialog,
+  addRepository, openTab,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
@@ -1042,7 +1040,8 @@ function controlHandlers() {
 registerIpc(ipcMain, appIpcRoutes({
   uiLanguage: () => ({ language: language(), messages: messages() }),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
-  showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
+  showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
+  canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),

@@ -298,7 +298,7 @@ function fillRepos() {
 // The same page spans the window even when the report is closed.
 document.body.dataset.platform = window.host.platform;
 window.host.onWidth((width) => document.body.style.setProperty('--side', width + 'px'));
-$('more').addEventListener('click', () => window.host.showMenu());
+$('settings').addEventListener('click', () => window.host.openSettings());
 const states = /** @type {const} */ (['waiting', 'working']);
 for (const state of states) $(state).addEventListener('click', () => window.host.revealNext(state));
 window.host.onCounts((counts) => {

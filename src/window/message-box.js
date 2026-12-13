@@ -78,10 +78,12 @@ function cloneDialog({ url, slug, place, dest, choices } = {}) {
 }
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string }} [options] */
-function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section } = {}) {
+/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string, appVersion?: string, canCheckApp?: boolean }} [options] */
+function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section, appVersion, canCheckApp } = {}) {
   return {
     kind: 'settings',
+    appVersion: text(appVersion),
+    canCheckApp: Boolean(canCheckApp),
     ...(section ? { section } : {}),
     agents: Array.isArray(agents) ? agents.map(text) : [],
     defaultAgent: text(defaultAgent),

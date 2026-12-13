@@ -419,22 +419,54 @@ body {
 }
 
 .box.settings {
-  width: min(570px, 100%);
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
+  width: min(680px, 100%);
+  height: min(460px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  padding: 0;
 }
 
-.box.settings.extensions-open { width: min(900px, 100%); }
+.settings .form {
+  flex: 1;
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 18px 22px 10px;
+  min-height: 54px;
+}
+
+#settings-title { margin: 0; font-size: 16px; font-weight: 600; }
+#settings-version { color: var(--text-muted); font-size: 12px; user-select: text; }
+#settings-check { margin: 0 0 0 auto; }
+#settings-update-status.error { color: var(--error-icon); }
+#settings-update-status, #settings-error {
+  flex: none;
+  padding: 8px 22px;
+  font-size: 12px;
+  max-height: 20%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .settings-tabs {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 4px 16px;
+  padding: 0 22px;
   border-bottom: 1px solid var(--input-border);
 }
 
 .settings-tabs .button {
-  padding: 7px 4px;
+  padding: 8px 2px 10px;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -449,9 +481,39 @@ body {
   box-shadow: inset 0 -2px var(--accent);
 }
 
-.settings .buttons { padding-left: 0; }
+/* The title, tabs and actions stay put even as the extensions list loads. */
+.settings [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+  padding: 18px 22px;
+}
+
+.settings .buttons {
+  flex: none;
+  align-items: center;
+  border-top: 1px solid var(--input-border);
+  padding: 10px 18px;
+}
+
+.settings .button:not(:disabled) { cursor: pointer; }
+.settings .button:focus:not(:focus-visible) { outline: none; }
+/* Keep the same footer height when actions wrap on narrow screens. */
+#settings-save[hidden] { display: block !important; visibility: hidden; }
+
+@media (max-width: 480px) {
+  .settings-heading { padding: 10px 12px 4px; }
+  .settings-tabs { padding: 0 12px; gap: 2px 8px; }
+  .settings-tabs .button { min-width: 0; font-size: 12px; }
+  .settings [role="tabpanel"] { padding: 12px; }
+  .settings .buttons { padding: 6px 8px; }
+  .settings .buttons .button { min-width: 0; padding-inline: 6px; }
+}
 #settings-file {
   margin-right: auto;
+  padding-inline: 0;
   background: transparent;
   border-color: transparent;
   color: var(--dialog-text);
@@ -462,6 +524,7 @@ body {
 @media (min-width: 560px) {
   #settings-general {
     display: grid;
+    align-content: start;
     grid-template-columns: minmax(0, 1fr) 44%;
     align-items: center;
     gap: 10px;
@@ -500,15 +563,17 @@ body {
   .editor-field { grid-template-columns: 1fr; gap: 4px; }
 }
 .extension-toolbar, .extension-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.extension-toolbar:first-child { margin-top: 0; }
 .extension-toolbar .field { width: auto; flex: 1; min-width: 150px; }
 .extension-update-row > span { flex: 1; }
-.extension-table-wrap { overflow: auto; max-height: 240px; }
+#extension-status:empty { min-height: 0; padding: 0; }
+.extension-table-wrap { overflow-x: auto; }
 .extension-table { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; }
-.extension-table th, .extension-table td { padding: 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
+.extension-table th, .extension-table td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
 .extension-table th:first-child { width: 27%; }
 .extension-table th:last-child { width: 30%; }
 .extension-row-actions .button { margin: 2px; font-size: 12px; padding: 3px 6px; }
-.extension-candidates { max-height: 170px; overflow: auto; border-top: 1px solid var(--input-border); }
+.extension-candidates { border-top: 1px solid var(--input-border); }
 .extension-candidate { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .extension-candidate > span { overflow-wrap: anywhere; }
 .extension-version { color: var(--text-muted); }

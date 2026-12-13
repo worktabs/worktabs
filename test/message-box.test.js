@@ -49,9 +49,14 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   const editorSettings = { 'window.menuBarVisibility': 'compact' };
   const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'default', editorSettings });
   const { editorFields, ...options } = settingsDialog(dialog);
+  const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true }));
+  assert.equal(release.appVersion, '0.17.0');
+  assert.equal(release.canCheckApp, true);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
+    appVersion: '',
+    canCheckApp: false,
     editorSettings,
     agents: ['claude', 'codex'],
     defaultAgent: 'codex',

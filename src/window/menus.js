@@ -25,8 +25,7 @@ function githubPages() {
 }
 
 function createMenus({ popup, platform = process.platform, tabs, order, remotes, owned,
-  chooseFolder, addRepository, openTab, canUpdate, canCheckApp = () => false, checkAppUpdate = () => {},
-  appVersion = '', openSettingsDialog,
+  chooseFolder, addRepository, openTab,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
   openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner }) {
@@ -41,17 +40,6 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
           if (folder) openTab(folder);
         },
       },
-    ]);
-  }
-
-  function showMoreMenu() {
-    popup([
-      { label: t('Worktabs settings…'), click: () => openSettingsDialog() },
-      { label: t('Manage extensions…'), enabled: canUpdate(), click: () => openSettingsDialog('extensions') },
-      // Only release builds can update Worktabs itself.
-      ...(canCheckApp() ? [{ type: 'separator' }, { label: t('Check for a new version of Worktabs'), click: () => checkAppUpdate() }] : []),
-      // The version this is, also for builds of your own, which do not check for new ones.
-      ...(appVersion ? [{ type: 'separator' }, { label: t('Worktabs {version}', { version: appVersion }), enabled: false }] : []),
     ]);
   }
 
@@ -186,7 +174,7 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
     ]);
   }
 
-  return { showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu };
+  return { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu };
 }
 
 module.exports = { createMenus, groupName };

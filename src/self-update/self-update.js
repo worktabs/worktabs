@@ -17,11 +17,11 @@ const BUSY = ['downloading', 'ready', 'waiting'];
  *   swap: (staged: { staged: string, container: string }, version: string, relaunch: boolean) => void,
  *   risks: () => Promise<{ busy: string[], unobserved: boolean }>, quit: () => void,
  *   skipped: () => string, skip: (version: string) => void, lastResult: () => ({ version: string, ok: boolean, error: string } | null),
- *   messageBox: (options: any) => any, changed: () => void, log: (line: string) => void,
+ *   changed: () => void, log: (line: string) => void,
  *   sleep?: (ms: number) => Promise<void>, now?: () => number }} deps
  */
 function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, swap, risks, quit, skipped, skip,
-  lastResult, messageBox, changed, log, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
+  lastResult, changed, log, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
   let state = { status: 'none' };
   let release = null;
   let staged = null;
@@ -52,31 +52,32 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     }
   }
 
-  // `manual`: asked for from the menu, which says so when there is nothing newer.
+  // Return the result to Settings. A second dialog would queue behind the open one.
   async function check({ manual = false } = {}) {
-    if (BUSY.includes(state.status)) return;
+    if (BUSY.includes(state.status)) return { message: t('Another update is in progress.') };
     let found;
     try {
       found = await find();
     } catch (error) {
       log(`check failed: ${error.message}`);
-      if (manual) messageBox({ type: 'error', message: t('Could not check for a new version of Worktabs: {error}', { error: error.message }) });
+      if (manual) return { error: t('Could not check for a new version of Worktabs: {error}', { error: error.message }) };
       return;
     }
-    if (BUSY.includes(state.status)) return;
+    if (BUSY.includes(state.status)) return { message: t('Another update is in progress.') };
     log(`check: ${found ? `${currentVersion} -> ${found.version}` : 'up to date'}`);
     if (!found || (!manual && found.version === skipped())) {
       if (state.status === 'available') report({ status: 'none' });
-      if (manual && !found) messageBox({ type: 'info', message: t('Worktabs {version} is the newest version.', { version: currentVersion }) });
+      if (manual) return { message: t('Worktabs {version} is the newest version.', { version: currentVersion }) };
       return;
     }
     release = found;
     // The swap of this version failed at the last quit: the card keeps saying so, and can retry.
     if (state.status === 'failed' && state.version === found.version) {
       report({ ...state, canApply: Boolean(appPath) });
-      return;
+    } else {
+      report({ status: 'available', ...base(), canApply: Boolean(appPath), detail: appPath ? '' : reason });
     }
-    report({ status: 'available', ...base(), canApply: Boolean(appPath), detail: appPath ? '' : reason });
+    if (manual) return { message: t('Worktabs {version} is available', { version: found.version }) };
   }
 
   async function start() {

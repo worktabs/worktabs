@@ -12,7 +12,7 @@
 | `npm start` ([development.md](development.md)) | `config.local.json` in the repository |
 
 - If the environment variable `WORKTABS_CONFIG` is set, the app uses that path, however it was started.
-- Choose **⋮ > Worktabs settings… > Open settings file** to edit it. **＋ > Add repository…** beside the sidebar filter adds a repository to the file.
+- Click the gear in the title bar and choose **Open settings file** to edit it. **＋ > Add repository…** beside the sidebar filter adds a repository to the file.
 - Keys you leave out take their default values. See [config.example.json](../config.example.json) for an example.
 
 | Key | Meaning |
@@ -27,7 +27,7 @@
 | `codeServerDir` | To use an existing code-server, the folder it was extracted to (where `lib/node.exe` is, or `lib/node` on macOS). If empty, the app downloads it to `code-server` in the data folder |
 | `codeServerVersion` | The code-server version to download (default `4.139.1`, the version tested). When you update from the sidebar, the app writes the new version here. The Linux build of the same version is installed in WSL |
 | `wslCodeServerDir` | For WSL tabs, to use an existing code-server (Linux build), the folder inside WSL it was extracted to, as a Linux path (where `lib/node` is). If empty, the app downloads it to `~/.worktabs/code-server` inside WSL |
-| `updateCheck` | At startup, checks GitHub and Open VSX for new versions of Worktabs, code-server, and the extensions (default `true`). With `false`, check Worktabs in **⋮** and code-server and extensions in **⋮ > Manage extensions…** |
+| `updateCheck` | At startup, checks GitHub and Open VSX for new versions of Worktabs, code-server, and the extensions (default `true`). With `false`, open settings with the gear. Use **Check for Worktabs updates** for the app and **Extensions and updates** for code-server and extensions |
 | `harnessRecord` | Count what each repository's Claude Code sessions use, in `harness.json` under `repos` in the data folder (default `true`). Counts and names only; it stays on this machine. With `false`, nothing is recorded and the Harness view is not offered ([architecture.md](architecture.md#harness-record)) |
 | `extensionsDir` | The extensions folder shared by all instances. If empty, `extensions` in the data folder |
 | `extensions` | Extra IDs to install from Open VSX when missing, unless locked to an import. The language pack is added automatically ([extensions.md](extensions.md)) |
