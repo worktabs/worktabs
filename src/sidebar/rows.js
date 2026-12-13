@@ -81,16 +81,9 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       if (badge === 'waiting') row.classList.add('attention');
       title.push(LABELS[badge]);
     }
-    // The repository whose harness the tab area shows is marked as the tab in front would be,
-    // and keeps its button in view.
-    const harness = state.harness || { enabled: false, open: null };
-    const harnessOpen = !group.other && Boolean(harness.open) && keyOf(harness.open) === keyOf(group.path);
-    if (harnessOpen) row.classList.add('active');
-    if (harness.enabled && !group.other) {
-      const button = rowButton('harness', t('View harness'), () => host.openHarness(group.path));
-      if (harnessOpen) button.classList.add('ready');
-      row.append(button);
-    }
+    // The repository takes the active mark from the tab while its report is open.
+    const shown = state.harness?.open;
+    if (!group.other && shown && keyOf(shown) === keyOf(group.path)) row.classList.add('active');
     // Before "+" and set apart from it, rather than at the right end where "+" is on an expanded
     // row: the buttons that were there stay where they were.
     if (group.tabs.length) row.append(closeAllButton(group));

@@ -14,7 +14,7 @@ Get the installer or the zip for Windows, or the zip for macOS, from [Releases](
 
 The app downloads code-server and the extensions (Claude Code, and the language pack when VS Code is not in English) by itself on the first start. code-server is about 200 MB from the GitHub releases, and the Claude Code extension is about 110 MB from Open VSX.
 
-Claude does not require desktop VS Code. For Codex, import a compatible official extension from desktop VS Code or a VSIX through **Settings > Extensions**. Keep that source updated and re-import periodically. Extensions absent from Open VSX still require compatibility and publisher permission ([extensions.md](extensions.md)).
+Claude does not require desktop VS Code. For Codex, import a compatible official extension from desktop VS Code or a VSIX through **Worktabs settings > Extensions and updates**. Keep that source updated and re-import periodically. Extensions absent from Open VSX still require compatibility and publisher permission ([extensions.md](extensions.md)).
 
 ## Downloading
 
@@ -45,7 +45,7 @@ Versions released after the repository is made public also carry proof of which 
   - You can move the folder later. The path of the Claude wrapper (`resources\native\claude-wrap.exe`) is rewritten on every start.
   - To stop using it, delete the folder. The settings and data ([config.md](config.md)) stay.
 - Neither is signed, so a downloaded file shows a SmartScreen warning on the first run. Click "More info", then "Run anyway".
-- Both use the settings file `%APPDATA%\Worktabs\config.json`. You can edit it from "Add repository…" under "＋" at the top of the sidebar, and from "Open settings file" under "…". The available settings are in [config.md](config.md).
+- Both use the settings file `%APPDATA%\Worktabs\config.json`. You can edit it from "Add repository…" under "＋" at the top of the sidebar, and from **⋮ > Worktabs settings… > Open settings file**. The available settings are in [config.md](config.md).
   - code-server, the extensions, and the open tabs are also kept in the same `%APPDATA%\Worktabs`, so the installed version and the zip version cannot run at the same time (the one started later exits, and the window of the one already running comes to the front).
 
 ## macOS zip

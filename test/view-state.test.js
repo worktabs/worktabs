@@ -18,7 +18,9 @@ function setup({ agents = ['claude'], win = true } = {}) {
     inState: (state) => (state === 'working' ? [{ id: 's1' }] : []),
   };
   const sent = [];
+  const header = [];
   const views = {
+    harnessView: { webContents: { isDestroyed: () => false, send: (...args) => header.push(args) } },
     win: win ? { isDestroyed: () => false, setTitle: (title) => sent.push(['title', title]) } : null,
     sidebar: { webContents: { isDestroyed: () => false, send: (channel) => sent.push([channel]) } },
     emptyView: { setVisible: (on) => sent.push(['empty', on]) },
@@ -31,8 +33,23 @@ function setup({ agents = ['claude'], win = true } = {}) {
     codexUsage: { view: () => ({ provider: 'codex' }) }, shown: (t) => (t === tab ? ['s2'] : []),
     theme: () => null, views: () => views, schedule: (fn) => { scheduled = fn; },
   });
-  return { state, sent, run: () => { const fn = scheduled; scheduled = null; fn(); }, pending: () => Boolean(scheduled) };
+  return { state, sent, header, sessions, run: () => { const fn = scheduled; scheduled = null; fn(); }, pending: () => Boolean(scheduled) };
 }
+
+test('the title bar receives the conversation counts only when they change', () => {
+  const { state, sessions, header, run } = setup();
+  state.push();
+  run();
+  state.push();
+  run();
+  sessions.inState = () => [];
+  state.push();
+  run();
+  assert.deepEqual(header, [
+    ['header:counts', { waiting: 0, working: 1 }],
+    ['header:counts', { waiting: 0, working: 0 }],
+  ]);
+});
 
 test('viewState describes each tab and the usage of the agents turned on', () => {
   const view = setup().state.viewState();

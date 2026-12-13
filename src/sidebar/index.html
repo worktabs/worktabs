@@ -7,20 +7,14 @@
     <link rel="stylesheet" href="sidebar.css" />
   </head>
   <body>
-    <header>
-      <span class="title">Worktabs</span>
-      <span id="summary" aria-live="polite"></span>
-      <div class="actions" role="toolbar" data-i18n-aria-label="Sidebar actions">
-        <button id="refresh" class="icon-button" type="button" data-i18n-title="Refresh the repository list" data-i18n-aria-label="Refresh the repository list"></button>
-        <button id="add" class="icon-button" type="button" data-i18n-title="Add a repository or open a folder" data-i18n-aria-label="Add a repository or open a folder"></button>
-        <button id="settings" class="icon-button" type="button" data-i18n-title="Settings" data-i18n-aria-label="Settings"></button>
-        <button id="more" class="icon-button" type="button" data-i18n-title="More actions" data-i18n-aria-label="More actions"></button>
-      </div>
-    </header>
     <section id="app-update" class="update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
     <section id="update" class="update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
     <div class="filter">
       <input id="filter" type="search" data-i18n-placeholder="Filter" data-i18n-aria-label="Filter repositories, worktrees, and conversations" autocomplete="off" />
+      <div class="actions" role="toolbar" data-i18n-aria-label="Sidebar actions">
+        <button id="refresh" class="icon-button" type="button" data-i18n-title="Refresh the repository list" data-i18n-aria-label="Refresh the repository list"></button>
+        <button id="add" class="icon-button" type="button" data-i18n-title="Add a repository or open a folder" data-i18n-aria-label="Add a repository or open a folder"></button>
+      </div>
     </div>
     <main id="repos">
       <section id="open-section">

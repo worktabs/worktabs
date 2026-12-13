@@ -2,7 +2,7 @@
 
 **English** | [日本語](ja/extensions.md)
 
-Open **Settings > Extensions** with the gear at the top of the sidebar. When an update is offered or fails, **Extensions and updates** in the sidebar's update card opens it too. The table shows each extension's source and version. Worktabs uses the extension's own chat panel and bundled executable, not a terminal replacement or a separately updated CLI.
+Choose **⋮ > Manage extensions…** in the title bar. This opens **Extensions and updates** in Worktabs settings. When an update is offered or fails, **Extensions and updates** in the sidebar's update card opens it too. The table shows each extension's source and version. Worktabs uses the extension's own chat panel and bundled executable, not a terminal replacement or a separately updated CLI.
 
 Settings and extension management follow the Worktabs UI language, including action labels, source status, file-picker titles, and import validation errors. Extension and product names, version numbers, paths, and target platform identifiers keep their original text.
 
@@ -19,13 +19,13 @@ Claude does not require desktop VS Code. Anthropic [documents Open VSX installat
 
 - On this computer, the download starts when Worktabs starts or when Codex is enabled in **Settings**. The update card in the sidebar shows it. Codex tabs show "Installing Codex from Open VSX…" and open once it is there; Claude tabs do not wait. As for any extension that is installed, idle tabs restart once.
 - For WSL, it starts when a tab of the distribution starts, for the distribution's architecture (`linux-x64` or `linux-arm64`). It is prepared without waiting for the tabs on Windows, and installs in the distribution before the tab opens. If another update is running then, the tab opens without Codex (that update may be waiting for this tab), and Codex installs at the distribution's next start.
-- If the download fails, a Codex tab says why. Selecting the tab tries again, and **Use Open VSX** in **Settings > Extensions** does too.
+- If the download fails, a Codex tab says why. Selecting the tab tries again, and **Use Open VSX** in **Worktabs settings > Extensions and updates** does too.
 - An imported Codex keeps its source and is not replaced; **Use Open VSX** moves it. A Codex installed before snapshots keeps running as it is, and **Use Open VSX** moves it too.
 - The import stays as the fallback: when Open VSX falls behind (its `win32-x64` build had no release from July to October 2026), or when a new version does not start.
 
 Branch name suggestions also use the executable inside the selected provider's active Worktabs extension. A separate CLI install on `PATH` is not required for Claude or Codex. Each suggestion reads the active extension index again, so applying an update, re-importing, or restoring an extension changes the executable used on the next attempt. Worktabs keeps executable installation and updates with the extension's source above.
 
-If the extension or executable is missing, the add-worktree dialog points to setup in Worktabs. Enable Claude and open a tab to install it. Enable Codex to install it from Open VSX, or press **Use Open VSX** on its row in **Settings > Extensions**, or import it for the computer's platform and architecture. If authentication is missing or expired, open the provider's chat panel in a Worktabs tab and sign in. For WSL, use a tab in the same distribution as the repository; its Linux extension and login are separate from Windows. Worktabs does not manage Codex login or edit its configuration.
+If the extension or executable is missing, the add-worktree dialog points to setup in Worktabs. Enable Claude and open a tab to install it. Enable Codex to install it from Open VSX, or press **Use Open VSX** on its row in **Worktabs settings > Extensions and updates**, or import it for the computer's platform and architecture. If authentication is missing or expired, open the provider's chat panel in a Worktabs tab and sign in. For WSL, use a tab in the same distribution as the repository; its Linux extension and login are separate from Windows. Worktabs does not manage Codex login or edit its configuration.
 
 For desktop imports, periodically open VS Code and update there. **Open VS Code** launches the desktop app; Worktabs does not operate its updater. Return to Worktabs, check for updates, and apply the newer local version. This checks active versions in the recorded folder, not the latest release worldwide. For VSIX imports, periodically obtain and import a newer compatible file. Desktop VS Code offers **Download VSIX** and **Download Specific Version VSIX** ([official instructions](https://code.visualstudio.com/docs/configure/extensions/extension-marketplace#can-i-download-an-extension-directly-from-the-marketplace)).
 

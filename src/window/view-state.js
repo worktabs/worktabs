@@ -20,7 +20,7 @@ function windowTitle(counts) {
 // `repoUsed()`: tab-store.js's. `harness()`: { enabled, open }: whether the Harness view can open,
 // and the repository it shows (null while closed). `agents()`: the agents turned on. `usage`, `codexUsage`: their
 // trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
-// (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, emptyView },
+// (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, emptyView, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
 function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
   harness = () => ({ enabled: false, open: null }), usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
@@ -65,11 +65,17 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
     };
   }
 
+  let lastCounts;
   function pushNow() {
-    const { win, sidebar, emptyView } = views();
+    const { win, sidebar, emptyView, harnessView } = views();
     if (!win || win.isDestroyed()) return;
     const state = viewState();
     if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('tabs:update', state);
+    const { waiting, working } = state.counts;
+    if (waiting !== lastCounts?.waiting || working !== lastCounts?.working) {
+      lastCounts = state.counts;
+      if (harnessView && !harnessView.webContents.isDestroyed()) harnessView.webContents.send('header:counts', state.counts);
+    }
     win.setTitle(windowTitle(state.counts));
     emptyView.setVisible(lifecycle.order.length === 0);
   }

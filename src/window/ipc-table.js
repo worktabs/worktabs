@@ -37,15 +37,15 @@ function appIpcRoutes(app) {
       // tab is under. `repo` is null for the row of the folders outside git.
       'repos:menu': (repo, ids) => app.showRepoMenu(stringOrNull(repo), stringList(ids)),
       'tabs:close-together': (repo, ids) => app.closeTabsTogether(stringList(ids), app.groupName(stringOrNull(repo))),
-      // A repository's harness, from its row (the side bar) or the view's own picker.
+      // The title bar and the Harness view's repository picker.
+      'header:menu': () => app.showMoreMenu(),
+      'harness:current': () => app.openCurrentHarness(),
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
       'harness:close': () => app.closeHarness(),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
       'sidebar:add-menu': () => app.showAddMenu(),
-      'sidebar:settings': () => app.openSettingsDialog(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),
-      'sidebar:more-menu': () => app.showMoreMenu(),
       'sidebar:resize-start': () => app.startSidebarResize(),
       'sidebar:resize-end': (width) => app.endSidebarResize(width),
       'sidebar:reset-width': () => app.resetSidebarWidth(),
@@ -106,6 +106,7 @@ function appIpcRoutes(app) {
       'clone:start': (text) => app.cloneRequests.start(text),
 
       // ---- Settings and extensions
+      'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
       'extensions:list': fromSettings(app.extensionState),
       'extensions:browse': fromSettings(app.browseExtensionSource),

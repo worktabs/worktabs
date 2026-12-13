@@ -12,7 +12,7 @@
 | `npm start` ([development.md](development.md)) | `config.local.json` in the repository |
 
 - If the environment variable `WORKTABS_CONFIG` is set, the app uses that path, however it was started.
-- You can edit it from "Add repository…" under "＋" and "Open settings file" under "…" at the top of the sidebar.
+- Choose **⋮ > Worktabs settings… > Open settings file** to edit it. **＋ > Add repository…** beside the sidebar filter adds a repository to the file.
 - Keys you leave out take their default values. See [config.example.json](../config.example.json) for an example.
 
 | Key | Meaning |
@@ -27,7 +27,7 @@
 | `codeServerDir` | To use an existing code-server, the folder it was extracted to (where `lib/node.exe` is, or `lib/node` on macOS). If empty, the app downloads it to `code-server` in the data folder |
 | `codeServerVersion` | The code-server version to download (default `4.139.1`, the version tested). When you update from the sidebar, the app writes the new version here. The Linux build of the same version is installed in WSL |
 | `wslCodeServerDir` | For WSL tabs, to use an existing code-server (Linux build), the folder inside WSL it was extracted to, as a Linux path (where `lib/node` is). If empty, the app downloads it to `~/.worktabs/code-server` inside WSL |
-| `updateCheck` | At startup, checks GitHub and Open VSX for new versions of Worktabs, code-server, and the extensions (default `true`). With `false`, you can still check by hand from "…" at the top of the sidebar |
+| `updateCheck` | At startup, checks GitHub and Open VSX for new versions of Worktabs, code-server, and the extensions (default `true`). With `false`, check Worktabs in **⋮** and code-server and extensions in **⋮ > Manage extensions…** |
 | `harnessRecord` | Count what each repository's Claude Code sessions use, in `harness.json` under `repos` in the data folder (default `true`). Counts and names only; it stays on this machine. With `false`, nothing is recorded and the Harness view is not offered ([architecture.md](architecture.md#harness-record)) |
 | `extensionsDir` | The extensions folder shared by all instances. If empty, `extensions` in the data folder |
 | `extensions` | Extra IDs to install from Open VSX when missing, unless locked to an import. The language pack is added automatically ([extensions.md](extensions.md)) |
@@ -47,11 +47,11 @@ In the settings dialog, each provider has its own checkbox under "Agents to use"
 
 For a Codex-only example, see [config.codex.example.json](../config.codex.example.json). Enable Codex, wait for Worktabs to install it from Open VSX (or import a matching Codex extension), and sign in in its chat panel. To use both providers, set `agents` to `["claude", "codex"]`; choose `defaultAgent` for new tabs and `branchAgent` for suggestions. Existing tabs and conversation rows keep their provider after saving and restarting. WSL gets its own Linux extension from Open VSX when a tab of the distribution starts, and needs its own sign-in. The [verification matrix](codex-verification.md) separates automated coverage from real-extension results.
 
-**Settings > Extensions** shows sources, versions, imports, and updates. Claude's Open VSX updates are managed by Worktabs. Desktop and VSIX imports need periodic source updates and re-importing. Worktabs does not fetch them from Microsoft Marketplace ([extensions.md](extensions.md)).
+**Worktabs settings > Extensions and updates** shows sources, versions, imports, and updates. Claude's Open VSX updates are managed by Worktabs. Desktop and VSIX imports need periodic source updates and re-importing. Worktabs does not fetch them from Microsoft Marketplace ([extensions.md](extensions.md)).
 
 Why `permissionMode` is needed is explained in [limitations.md](limitations.md). It applies to Claude Code only. Codex approvals and sandboxing are different settings in Codex, so Worktabs does not show them as the same choice.
 
-Choose **Settings > General > Codex approval for new conversations** to save a Codex preference independently of Claude. It applies to the visible new, empty Codex composer in every Worktabs tab, including after restart or reopening. Hidden retained chats do not consume initialization. If more than one permission picker is visible, Worktabs waits until it can identify one. A setting changed while a composer is open applies to the next new conversation. Resumed conversations keep their selected mode. Worktabs also preserves Full Access and custom profiles. Opening the permission picker takes precedence over initialization; ordinary typing and clicks elsewhere do not cancel it.
+Choose **Worktabs settings > Agents > Codex approval for new conversations** to save a Codex preference independently of Claude. It applies to the visible new, empty Codex composer in every Worktabs tab, including after restart or reopening. Hidden retained chats do not consume initialization. If more than one permission picker is visible, Worktabs waits until it can identify one. A setting changed while a composer is open applies to the next new conversation. Resumed conversations keep their selected mode. Worktabs also preserves Full Access and custom profiles. Opening the permission picker takes precedence over initialization; ordinary typing and clicks elsewhere do not cancel it.
 
 The Codex permission control shows the effective mode. An older extension, an unavailable feature, a managed restriction, or an unrecognized permission picker keeps the extension's existing mode, normally **Ask for approval**. Worktabs does not pass unsupported reviewer values to older app-servers. It checks the active picker again when its webview restarts, including after extension updates, re-imports, or restoration of a previous version. Each local or WSL tab uses its own active extension and runtime.
 
@@ -63,7 +63,7 @@ Worktabs also sets `chatgpt.runCodexInWindowsSubsystemForLinux` to `false`. Work
 
 Worktabs does not write Codex's `config.toml`. The Codex model, approval policy, sandbox mode, MCP servers, personalization, and login stay in Codex. This keeps Worktabs from mixing Claude Code's permission mode with Codex's own approval and sandbox model.
 
-Branch name suggestions use the selected provider's executable bundled in its active Worktabs extension. Neither provider needs a separate `codex` or `claude` on `PATH`. Enable Claude and open a tab to install its Open VSX extension. For Codex, import an extension for this computer through **Settings > Extensions**. Updates, re-imports, and restores also replace the executable used by subsequent suggestions ([extensions.md](extensions.md)).
+Branch name suggestions use the selected provider's executable bundled in its active Worktabs extension. Neither provider needs a separate `codex` or `claude` on `PATH`. Enable Claude and open a tab to install its Open VSX extension. For Codex, import an extension for this computer through **Worktabs settings > Extensions and updates**. Updates, re-imports, and restores also replace the executable used by subsequent suggestions ([extensions.md](extensions.md)).
 
 For a WSL repository, suggestions use the Linux extension installed in that repository's distribution under `~/.worktabs/extensions`. Open a tab in the distribution to install Codex there from Open VSX, or import the matching Linux Codex extension first. Claude uses its Linux Open VSX extension there. Windows executables and Windows login credentials are not used for WSL suggestions.
 
@@ -71,7 +71,7 @@ The add-worktree dialog explains how to fix missing extension files and how to s
 
 ## VS Code settings for all tabs
 
-Open **Settings > VS Code** in Worktabs. These settings apply to every repository and folder, including WSL. Click **Save** to send changes to open tabs. Some changes take effect when you reopen a tab. To undo your choices, click **Restore defaults**, then **Save**.
+Open **Worktabs settings > VS Code** in Worktabs. These settings apply to every repository and folder, including WSL. Click **Save** to send changes to open tabs. Some changes take effect when you reopen a tab. To undo your choices, click **Restore defaults**, then **Save**.
 
 The menu bar appears across the top except in full screen (`classic`). Choose **Side bar button** (`compact`) for the old layout. You can also keep the menu visible in full screen, show it on demand, or hide it.
 

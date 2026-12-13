@@ -70,8 +70,7 @@ function createUpdateCard({ element, host, dom, t, listText, clock = Date.now })
     parts.push(list);
     const detail = status === 'waiting' ? [t('Waiting for: {tabs}', { tabs: listText(update.busy) }), update.detail].filter(Boolean).join('\n') : update.detail;
     if (detail) parts.push(el('p', 'update-detail', detail));
-    // Settings > Extensions has the sources, the versions, and restoring a previous one; the gear
-    // opens it too, so the card links there only when an update needs a look.
+    // Link to extension management when an update needs attention.
     const extensions = () => textButton(t('Extensions and updates'), 'text-button', () => host.showExtensions());
     if (status === 'available') {
       const actions = el('div', 'update-actions');

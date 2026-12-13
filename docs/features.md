@@ -10,7 +10,7 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 
 | | Part | What it is |
 | --- | --- | --- |
-| 1 | [Top of the sidebar](#1-top-of-the-sidebar) | The counts of conversations that need you, and the buttons for the whole app |
+| 1 | [Top of the sidebar](#1-top-of-the-sidebar) | The filter and repository actions. Conversation counts and settings are now in the title bar |
 | 2 | [Repository tree](#2-repository-tree) | Owners → repositories → worktrees → Claude Code and Codex conversations, with their states, PRs, and CI |
 | 3 | [Subscription usage](#3-subscription-usage) | How much of your Claude and Codex limits you have used |
 | 4 | [VS Code of the selected worktree](#4-vs-code-of-the-selected-worktree) | VS Code itself, in a tab, for the worktree you picked |
@@ -18,12 +18,12 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 
 ## 1. Top of the sidebar
 
-![The top of the sidebar: "Worktabs", an orange badge 1 and a blue badge 3, the reload, "＋", gear, and "…" buttons, and the filter field](images/features/top-bar.png)
+![The title bar with conversation counts, Code and Harness, the current branch and the Worktabs menu](images/features/top-bar.png)
 
 - See how many conversations wait for you (orange) and how many are working (blue), across all tabs and both agents. Codex's requests for approval, permission, or your input count as waiting.
 - Press a count to jump to the next conversation in that state.
 - Type in the filter field to narrow the tree to a repository, worktree, branch, issue, or conversation title.
-- Reload the repository list (the circular arrow), add a repository or open a folder ("＋"), open the settings (the gear), and check for updates or open the settings file ("…").
+- Reload the repository list or add a repository or folder with the buttons beside the filter. Use **⋮** in the title bar for app settings and updates.
 - Update code-server and the extensions from the card that appears here when a new version is out. The update waits until no agent is working or waiting for you and your edits are saved. "Extensions and updates" on the card opens the extension settings ([below](#settings-and-extensions)).
 
 More: [usage.md, "Top bar"](usage.md#top-bar), ["Filter"](usage.md#filter), and ["Updating code-server and extensions"](usage.md#updating-code-server-and-extensions).
@@ -134,18 +134,19 @@ More: [usage.md, "Claude panel"](usage.md#claude-panel) and ["Codex approvals"](
 
 ### Settings and extensions
 
-The gear at the top of the sidebar opens the settings dialog.
+Choose **⋮ > Worktabs settings…** in the title bar.
 
-![The settings dialog on "General": "Agents to use" with Claude Code and Codex ticked, the default agent for new tabs, the agent for branch name suggestions, and Codex approval for new conversations](images/features/settings.png)
+![Worktabs settings with Agents selected beside VS Code and Extensions and updates](images/features/settings.png)
 
-- "General": choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs, the agent that suggests branch names, and how new Codex conversations handle approval.
-- "Extensions": see each extension's source and version, import extensions from desktop VS Code or VSIX files, check for updates and apply them, and go back to the previous version.
+- In **Agents**, choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs, the agent that suggests branch names, and how new Codex conversations handle approval.
+- In **VS Code**, set the menu bar and system colors for all tabs.
+- In **Extensions and updates**, see each extension's source and version, import extensions from desktop VS Code or VSIX files, check for updates and apply them, and go back to the previous version.
 
 More: [config.md](config.md) and [extensions.md](extensions.md).
 
 ### Codex
 
-To use Codex, import its extension in "Extensions", enable it in "General", and sign in from its chat panel. It then works as Claude Code does in every part above: its conversations and subagents in the tree, the counts and notifications, its usage, and its chat panel. Some environments are still waiting for checks with the real extension ([codex-verification.md](codex-verification.md)).
+To use Codex, import its extension in **Extensions and updates**, enable it in **Agents**, and sign in from its chat panel. It then works as Claude Code does in every part above: its conversations and subagents in the tree, the counts and notifications, its usage, and its chat panel. Some environments are still waiting for checks with the real extension ([codex-verification.md](codex-verification.md)).
 
 ### Other
 

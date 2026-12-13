@@ -47,7 +47,7 @@
 
 /* The side bar's own colors, the same in every theme but for a set for light themes and one for
    dark ones: the states, the WSL tag, pull requests and Claude's usage. As text (Waiting for
-   approval, the counts at the top, errors), each is 4.5:1 or more on the side bars of the usual
+   approval, errors), each is 4.5:1 or more on the side bars of the usual
    themes; as a mark, 3:1. */
 :root {
   --idle: #6e6e6e;
@@ -68,12 +68,9 @@
   --checks-pending: #9a6700;
   --working-glow: none;
   --waiting-glow: none;
-  /* Text on the state colors, as in the badges at the top. */
-  --on-state: #ffffff;
 }
 
 :root[data-scheme='dark'] {
-  --on-state: #141414;
   --idle: #8c8c8c;
   --working: #4da6ff;
   --waiting: #ffa53d;
@@ -135,7 +132,7 @@ body {
 
 .edge {
   position: absolute;
-  top: 32px;
+  top: 0;
   right: 0;
   bottom: 0;
   z-index: 2;
@@ -166,65 +163,13 @@ body {
   cursor: col-resize !important;
 }
 
-/* The top: the name, the badges of the conversations waiting and working, and the buttons
-   (refresh the list, add, the rest). */
-header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  margin-right: -1px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-  padding: 0 6px 0 12px;
-}
-
-.title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-#summary {
-  flex: none;
-  display: flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-/* The count in a filled circle of its state's color, still: the dots in the tree already turn
-   and pulse. */
-.count-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--waiting);
-  color: var(--on-state);
-  font: 600 11px/18px "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.count-badge.working {
-  background: var(--working);
-}
-
-.count-badge:hover {
-  filter: brightness(1.12);
-}
-
 .actions {
   flex: none;
   display: flex;
   gap: 2px;
 }
 
-header .icon-button {
+.actions .icon-button {
   width: 26px;
   height: 26px;
 }
@@ -233,21 +178,11 @@ header .icon-button {
   animation: spin 0.9s linear infinite;
 }
 
-/* Text for screen readers only. */
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Updates of code-server and the extensions, between the header and the filter. */
+/* Updates of code-server and the extensions, above the filter. */
 
 .update {
   flex: none;
-  margin: 0 8px 8px;
+  margin: 7px 8px 0;
   padding: 6px 6px 8px 10px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
@@ -368,11 +303,14 @@ header .icon-button {
 
 .filter {
   flex: none;
-  padding: 0 8px 8px;
+  display: flex;
+  gap: 4px;
+  padding: 7px 6px 7px 8px;
 }
 
 #filter {
-  width: 100%;
+  min-width: 0;
+  flex: 1;
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--input-border);

@@ -62,8 +62,8 @@ const PROVIDERS = {
 const state = {
   tabs: [],
   tabsKnown: false,
-  // Whether the Harness view can open, and the repository it shows (null while closed).
-  harness: { enabled: false, open: null },
+  // The repository the Harness view shows (null while closed).
+  harness: { open: null },
   repos: [],
   // Whether the main process has sent the repository list once: until then it is empty because
   // it is being read, not because there are none.
@@ -126,8 +126,6 @@ const state = {
   usage: [],
   codexUsage: null,
   claudeUsage: null,
-  // The conversations waiting and working, for the badges at the top.
-  counts: { waiting: 0, working: 0 },
   // Whether the refresh button is reading the lists again.
   refreshing: false,
   // Whether the main process is reading the repository list again (at start, after adding a
@@ -565,34 +563,7 @@ const usageFooter = createUsageFooter({ element: usageEl, dom: { el }, t });
 
 // ---- Top --------------------------------------------------------------------------------
 
-const summaryEl = document.getElementById('summary');
 const refreshEl = document.getElementById('refresh');
-let shownCounts;
-
-// A badge for the conversations waiting for an answer and one for those working, in their
-// states' colors, each without a count of 0. What a number counts is in its title and in text
-// for screen readers. A click brings the next of them to the front (revealNext in main.js). The
-// badges are made again only when a count changes, so the live region does not repeat itself
-// and a badge keeps the focus.
-function renderSummary() {
-  const key = JSON.stringify(state.counts);
-  if (key === shownCounts) return;
-  shownCounts = key;
-  summaryEl.replaceChildren(
-    ...['waiting', 'working'].filter((name) => state.counts[name]).map((name) => {
-      const count = state.counts[name];
-      const button = el('button', `count-badge ${name}`);
-      button.type = 'button';
-      button.title =
-        name === 'waiting'
-          ? `${t('Waiting for approval {count}', { count })}\n${t('Click to go through the conversations waiting for approval')}`
-          : `${t('Working {count}', { count })}\n${t('Click to go through the working conversations')}`;
-      button.append(el('span', 'visually-hidden', LABELS[name]), String(count));
-      button.addEventListener('click', () => window.host.revealNext(name));
-      return button;
-    }),
-  );
-}
 
 // Reads the repositories again (ghq, ghq in WSL and the configured ones), and with them the
 // worktrees, GitHub remotes and pull requests of the expanded ones. The button turns until they are read, for a
@@ -659,7 +630,6 @@ function renderNow() {
   appUpdateCard.render(state.appUpdate);
   updateCard.render(state.update);
   usageFooter.render(state);
-  renderSummary();
   renderTree();
   githubBar.place();
 }
@@ -689,11 +659,10 @@ function takeTabState(tabState) {
   state.removing = new Set(tabState.removing);
   state.cloning = new Set(tabState.cloning || []);
   state.repoUsed = tabState.repoUsed;
-  state.harness = tabState.harness || { enabled: false, open: null };
+  state.harness = tabState.harness || { open: null };
   state.usage = tabState.usage || [];
   state.codexUsage = tabState.codexUsage || null;
   state.claudeUsage = tabState.claudeUsage || null;
-  state.counts = tabState.counts || { waiting: 0, working: 0 };
   applyTheme(tabState.theme || null);
 }
 
@@ -838,8 +807,6 @@ filterEl.addEventListener('keydown', (event) => {
 for (const [id, name, onClick] of /** @type {Array<[string, string, () => void]>} */ ([
   ['refresh', 'refresh', () => refresh()],
   ['add', 'add', () => window.host.showAddMenu()],
-  ['settings', 'settings', () => window.host.showSettings()],
-  ['more', 'more', () => window.host.showMoreMenu()],
 ])) {
   const button = document.getElementById(id);
   button.append(icon(name));

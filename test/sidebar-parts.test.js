@@ -270,8 +270,7 @@ test('icons are 16px line drawings, logos fill a 24px box, and every icon the pa
   assert.equal(pulls.getAttribute('aria-hidden'), 'true');
   assert.deepEqual(pulls.children.map((part) => part.localName), ['circle', 'circle', 'circle', 'path']);
   assert.equal(pulls.children[0].getAttribute('r'), '1.5');
-  const more = icon('more');
-  assert.ok(more.children.every((part) => part.getAttribute('class') === 'fill'));
+  assert.equal(icon('issues').children[1].getAttribute('class'), 'fill');
 
   const github = logo('github');
   assert.equal(github.getAttribute('viewBox'), '0 0 24 24');

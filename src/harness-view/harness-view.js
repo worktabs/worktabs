@@ -295,7 +295,26 @@ function fillRepos() {
   picker.value = data.repo;
 }
 
-let currentRepo = null;
+// The same page spans the window even when the report is closed.
+document.body.dataset.platform = window.host.platform;
+window.host.onWidth((width) => document.body.style.setProperty('--side', width + 'px'));
+$('more').addEventListener('click', () => window.host.showMenu());
+const states = /** @type {const} */ (['waiting', 'working']);
+for (const state of states) $(state).addEventListener('click', () => window.host.revealNext(state));
+window.host.onCounts((counts) => {
+  for (const state of states) {
+    const button = $(state);
+    const count = counts[state];
+    button.hidden = !count;
+    if (!count) continue;
+    const label = state === 'waiting' ? t('Waiting for approval {count}', { count }) : t('Working {count}', { count });
+    button.setAttribute('aria-label', label);
+    button.title = label + '\n' + (state === 'waiting'
+      ? t('Click to go through the conversations waiting for approval')
+      : t('Click to go through the working conversations'));
+    button.querySelector('b').textContent = String(count);
+  }
+});
 let showing = false;
 let pending = 0;
 
@@ -325,13 +344,13 @@ $('repo').addEventListener('change', () => window.host.open(/** @type {HTMLSelec
 $('refresh').addEventListener('click', load);
 $('code').addEventListener('click', () => window.host.close());
 $('harness').addEventListener('click', () => {
-  if (currentRepo && !showing) window.host.open(currentRepo);
+  if (!showing) window.host.openCurrent();
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ open, repo, branch }) => {
-  currentRepo = repo;
+window.host.onHeader(({ visible, open, repo, branch }) => {
+  $('code').hidden = $('harness').hidden = !visible;
   showing = open;
   $('code').setAttribute('aria-pressed', String(!open));
   $('harness').setAttribute('aria-pressed', String(open));

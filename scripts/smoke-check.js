@@ -227,14 +227,17 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('removing the worktree and its branch', !fs.existsSync(wt.folder) && !git(repo, 'branch', '--list', 'smoke-wt').trim());
 
   // ---- The Harness view, over the tab in front until it closes
-  const bar = (await call('layout')).harness;
-  check('the view switch sits above the workbench', bar.height === 32 && bar.height === (await call('layout')).tabs[id].y);
+  const initial = await call('layout');
+  const bar = initial.harness;
+  check('the title bar spans the window above the sidebar', bar.width === initial.window.width && bar.height === initial.sidebar.y);
+  check('the view switch sits above the workbench', bar.x === 0 && bar.height === 36 && bar.height === (await call('layout')).tabs[id].y);
   await call('eval', { id: 'harness', js: "document.getElementById('harness').click()" });
   const isOpen = async () => (await call('state')).harness.open === repo;
   check('the header opens the Harness view', await waitFor('open', isOpen, 5000));
   // The smoke repository has no sessions recorded: the view says so in place of the lanes.
   check('it draws the repository', await waitFor('the page', () => call('eval', { id: 'harness', js: `document.getElementById('repo').value === ${JSON.stringify(repo)} && document.getElementById('lanes').children.length > 0` }), 10000));
   const expanded = await call('layout');
+  check('the report begins beside the sidebar', await inPage('harness', "document.getElementById('report').getBoundingClientRect().left") === expanded.sidebar.width);
   check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
   check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
@@ -291,8 +294,9 @@ async function checks({ repo, ghqRepo, configFile }) {
   await waitFor('the message', async () => (await pageText('dialog')).includes('smoke message'));
   await call('key', { id: 'dialog', keyCode: 'Escape' });
   check('a message box shows and Escape cancels it', (await answer).response === 1);
-  inPage('sidebar', 'window.host.showSettings()');
-  check('Settings opens', await waitFor('Settings', async () => /Settings|General/.test(await pageText('dialog'))));
+  inPage('sidebar', 'window.host.showExtensions()');
+  check('Settings opens', await waitFor('Settings', async () => /Worktabs settings|Extensions and updates/.test(await pageText('dialog'))));
+  check('the shortcut selects Extensions and updates', await inPage('dialog', "!document.getElementById('settings-extensions').hidden"));
   const extensions = await inPage('dialog', 'window.host.extensions.list()');
   check('the Extensions pane lists the extensions', extensions && !extensions.error);
   check('the Extensions pane refuses a bad id', (await inPage('dialog', "window.host.extensions.page('bad id')")).error === 'Invalid extension ID.');

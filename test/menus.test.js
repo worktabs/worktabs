@@ -19,8 +19,8 @@ function setup(overrides = {}) {
     owned: () => [{ host: 'github.com', owner: 'Octo', url: 'https://github.com/Octo/hello' }],
     chooseFolder: async () => path.resolve('picked'),
     addRepository: record('addRepository'), openTab: record('openTab'),
-    canUpdate: () => true, checkForUpdates: record('checkForUpdates'),
-    openSettingsDialog: record('openSettingsDialog'), openConfigFile: record('openConfigFile'),
+    canUpdate: () => true,
+    openSettingsDialog: record('openSettingsDialog'),
     restartServer: record('restart'), suspendTab: record('suspend'), reloadTab: record('reload'),
     closeTab: record('close'), closeTabsTogether: record('closeTogether'), addWorktreeDialog: record('addWorktree'),
     removableWorktree: async () => true, confirmRemoveWorktree: record('remove'), isGitFolder: () => true,
@@ -65,17 +65,11 @@ test("a repository's menu closes only its tabs that are open", () => {
   assert.equal(shown.length, 2);
 });
 
-test("a repository's menu opens its harness when the record is on", () => {
-  const repo = path.resolve('repo');
-  const { menus, shown, calls } = setup({ canViewHarness: () => true, openHarness: (r) => calls.push(['harness', r]) });
-  menus.showRepoMenu(repo, []);
-  assert.deepEqual(labels(shown[0]).slice(0, 3), ['Add worktree…', 'View harness', 'separator']);
-  shown[0][1].click();
-  assert.deepEqual(calls, [['harness', repo]]);
-  // A folder outside git has a record too, from its tabs.
-  const plain = setup({ canViewHarness: () => true, isGitFolder: () => false });
-  plain.menus.showRepoMenu(repo, []);
-  assert.deepEqual(labels(plain.shown[0]).slice(0, 2), ['View harness', 'separator']);
+test('the repository menu leaves Harness to the title bar', () => {
+  const { menus, shown } = setup();
+  menus.showRepoMenu(path.resolve('repo'), []);
+  assert.deepEqual(labels(shown[0]).slice(0, 2), ['Add worktree…', 'separator']);
+  assert.ok(!labels(shown[0]).includes('View harness'));
 });
 
 test('a repository whose remote is not on GitHub has no GitHub pages', () => {
@@ -122,14 +116,18 @@ test('Open folder opens the folder picked, and updates need code-server', async 
   await shown[0][1].click();
   assert.deepEqual(calls, [['openTab', path.resolve('picked')]]);
   menus.showMoreMenu();
-  assert.deepEqual(shown[1].map((item) => item.enabled), [false, false, undefined]);
+  assert.deepEqual(shown[1].map((item) => item.enabled), [undefined, false]);
 });
 
 test('the "…" menu ends with the version of Worktabs, whether or not it checks for new ones', () => {
   for (const canCheckApp of [() => true, () => false]) {
-    const { menus, shown } = setup({ appVersion: '0.6.0', canCheckApp });
+    const { menus, shown, calls } = setup({ appVersion: '0.6.0', canCheckApp });
     menus.showMoreMenu();
     const items = shown[0];
+    assert.deepEqual(labels(items.slice(0, 2)), ['Worktabs settings…', 'Manage extensions…']);
+    items[0].click();
+    items[1].click();
+    assert.deepEqual(calls, [['openSettingsDialog'], ['openSettingsDialog', 'extensions']]);
     assert.deepEqual(labels(items.slice(-2)), ['separator', 'Worktabs 0.6.0']);
     assert.equal(items.at(-1).enabled, false);
     assert.equal(labels(items).includes('Check for a new version of Worktabs'), canCheckApp());

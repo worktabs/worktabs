@@ -5,8 +5,19 @@ const fs = require('fs');
 const { fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
 
 const DEFAULT_WINDOW_SIZE = { width: 1500, height: 950 };
-// Matches the shared header in sidebar.css and harness-view.css.
-const HEADER_HEIGHT = 32;
+// The header page uses the same height for its navigation row and native controls.
+const HEADER_HEIGHT = 36;
+
+function overlayColors(theme, dark) {
+  const isDark = theme ? theme.scheme === 'dark' : dark;
+  return { color: '#00000000', symbolColor: isDark ? '#e6e6e6' : '#333333' };
+}
+
+/** @returns {import('electron').BaseWindowConstructorOptions} */
+function titleBarOptions(platform, theme, dark) {
+  if (platform === 'darwin') return { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 11 } };
+  return { titleBarStyle: 'hidden', titleBarOverlay: { height: HEADER_HEIGHT, ...overlayColors(theme, dark) } };
+}
 
 // When a display is added, removed or rescaled, the window lays out again at once, and again
 // after these many milliseconds: Windows moves and rescales the window a moment after the display
@@ -42,7 +53,7 @@ function restoredWindowState(saved, screen) {
 
 // `views()`: { win, sidebar, emptyView, dialogView, harnessView }, once the window is made. `configured()`:
 // the side bar's width in the settings.
-function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ visible: false, open: false }) }) {
+function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ open: false }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the configured one, which a double
@@ -78,20 +89,25 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     return fitSidebarWidth(drag ?? sidebarWidth ?? configured(), windowWidth);
   }
 
-  function layout() {
+  let lastWidth;
+  function layout(force = false) {
     const { win, sidebar, emptyView, dialogView, harnessView } = views();
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
-    const { visible, open } = header();
-    const top = visible ? Math.min(height, HEADER_HEIGHT) : 0;
+    const { open } = header();
+    const top = Math.min(height, HEADER_HEIGHT);
     const content = { x: side, y: top, width: Math.max(0, width - side), height: height - top };
-    // While its edge is dragged, the side bar covers the window: see startResize.
-    sidebar.setBounds({ x: 0, y: 0, width: drag === null ? side : width, height });
+    // While its edge is dragged, the side bar covers the workbench: see startResize.
+    sidebar.setBounds({ x: 0, y: top, width: drag === null ? side : width, height: height - top });
     emptyView.setBounds(content);
     // The same page owns the view switch and the report. In Code it occupies only the header.
-    harnessView?.setBounds({ ...content, y: 0, height: open ? height : top });
-    harnessView?.setVisible(visible);
+    harnessView?.setBounds({ x: 0, y: 0, width, height: open ? height : top });
+    // The sidebar sits in front of the report. Its width also aligns the view switch.
+    if (harnessView && (force === true || side !== lastWidth)) {
+      lastWidth = side;
+      harnessView.webContents.send('header:width', side);
+    }
     // The hidden tabs follow once the drag ends: each is a VS Code to lay out again.
     for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(content);
     dialogView.setBounds({ x: 0, y: 0, width, height });
@@ -99,7 +115,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
 
   // The side bar's right edge drags (sidebar.js). The side bar and the tabs are separate views,
   // so the mouse, once it goes past the edge onto a tab, may move on that tab's page instead.
-  // While the edge is dragged, the side bar covers the whole window: its page takes the mouse
+  // While the edge is dragged, the side bar covers the whole workbench: its page takes the mouse
   // wherever it goes, and draws itself at the width dragged to, transparent beyond it. The tab in
   // front follows as the width changes, as it does when the window is resized.
   function startResize() {
@@ -176,4 +192,4 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
   return { restore, save, layout, follow, startResize, resize, endResize, resetWidth, snapshot };
 }
 
-module.exports = { DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState };
+module.exports = { HEADER_HEIGHT, titleBarOptions, overlayColors, DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState };
