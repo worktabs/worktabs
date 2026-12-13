@@ -24,6 +24,7 @@ function appIpcRoutes(app) {
     },
     on: {
       'sidebar:resize': (width) => app.resizeSidebar(width),
+      'visualizer:command': withEvent((event, message) => app.graphCommand(event.sender, message)),
     },
     handle: {
       // ---- Tabs and the side bar

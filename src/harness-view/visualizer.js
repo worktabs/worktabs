@@ -1,0 +1,128 @@
+// The tools own their visualizations. Host either a loopback page or a terminal.
+const showVisualizer = (() => {
+  const graph = document.getElementById('graph');
+  const area = document.getElementById('terminal');
+  const status = document.getElementById('graph-status');
+  const picker = /** @type {HTMLSelectElement} */ (document.getElementById('session'));
+  const button = (id) => /** @type {HTMLButtonElement} */ (document.getElementById(id));
+  const tool = /** @type {HTMLSelectElement} */ (document.getElementById('tool'));
+  const viewer = document.createElement('iframe');
+  viewer.id = 'viewer';
+  viewer.title = t('Visualizer');
+  viewer.sandbox.add('allow-scripts', 'allow-same-origin');
+  viewer.referrerPolicy = 'no-referrer';
+  const scope = document.getElementById('tool-scope');
+  const launch = button('launch');
+  const follow = button('follow');
+  const replay = button('replay');
+  const stop = button('stop');
+  let sessions = [];
+  let busy = false;
+  let terminal = null;
+  let fit = null;
+
+  function fill(error = '') {
+    const office = tool.value === 'office';
+    const web = tool.value !== 'zoetrope';
+    launch.hidden = scope.hidden = !web;
+    picker.hidden = follow.hidden = replay.hidden = web;
+    scope.textContent = office ? t('All projects · Last 24 hours · Private mode') : t('Current worktree');
+    stop.hidden = true;
+    if (web) {
+      status.textContent = error || (office
+        ? t('Open the 3D office to see recent agent activity across projects on this host. Prompts and replies are hidden.')
+        : t('Open Rungraph to explore Claude Code and Codex runs in this worktree.'));
+      return;
+    }
+    const previous = picker.value;
+    picker.replaceChildren();
+    for (const { provider, title, id } of sessions) {
+      const agent = provider === 'codex' ? 'Codex' : 'Claude Code';
+      const option = new Option(`${agent} · ${title || id.slice(0, 8)}`, `${provider}:${id}`);
+      option.selected = option.value === previous;
+      picker.add(option);
+    }
+    if (!sessions.length) picker.add(new Option(t('No saved conversations')));
+    picker.disabled = follow.disabled = replay.disabled = !sessions.length;
+    status.textContent = error || (sessions.length
+      ? t('Choose Follow live to see the latest activity or Replay to start at the beginning.')
+      : t('Start a Claude Code or Codex conversation in this worktree to see its graph here.'));
+  }
+
+  function resize() {
+    if (graph.hidden || !terminal || !area.clientWidth || !area.clientHeight) return;
+    fit.fit();
+  }
+  new ResizeObserver(resize).observe(area);
+
+  function start(live) {
+    if (busy || !sessions.length) return;
+    area.hidden = false;
+    const colors = getComputedStyle(document.body);
+    busy = true;
+    terminal?.dispose();
+    terminal = new Terminal({
+      fontSize: 14, fontFamily: 'Consolas, Menlo, monospace', scrollback: 0, minimumContrastRatio: 4.5,
+      theme: { background: colors.backgroundColor, foreground: colors.color },
+    });
+    fit = new FitAddon.FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(area);
+    resize();
+    terminal.onData((data) => window.host.graph({ type: 'input', data }));
+    terminal.onResize(({ cols, rows }) => window.host.graph({ type: 'resize', cols, rows }));
+    window.host.graph({ type: 'start', key: picker.value, follow: live, cols: terminal.cols, rows: terminal.rows });
+  }
+
+  button('visualizer').addEventListener('click', () => window.host.graph({ type: 'show' }));
+  tool.addEventListener('change', () => {
+    if (busy) window.host.graph({ type: 'stop' });
+    else fill();
+  });
+  launch.addEventListener('click', () => {
+    if (!busy) window.host.graph({ type: 'web', tool: tool.value });
+  });
+  follow.addEventListener('click', () => start(true));
+  replay.addEventListener('click', () => start(false));
+  stop.addEventListener('click', () => window.host.graph({ type: 'stop' }));
+  window.host.onGraph((type, data) => {
+    if (type === 'sessions') {
+      sessions = data;
+      if (!busy) fill();
+    } else if (type === 'opening') {
+      busy = true;
+      launch.hidden = picker.disabled = follow.hidden = replay.hidden = true;
+      stop.hidden = false;
+      status.textContent = t('Opening visualizer…');
+    } else if (type === 'web') {
+      viewer.src = data;
+      area.before(viewer);
+      status.textContent = '';
+    } else if (type === 'started') {
+      status.textContent = '';
+      terminal.focus();
+      resize();
+      window.host.graph({ type: 'resize', cols: terminal.cols, rows: terminal.rows });
+    } else if (type === 'output') {
+      terminal?.write(data);
+    } else if (type === 'stopped') {
+      busy = false;
+      area.hidden = true;
+      viewer.remove();
+      viewer.removeAttribute('src');
+      terminal?.dispose();
+      terminal = null;
+      fit = null;
+      fill(data);
+    }
+  });
+  fill();
+  return (visible) => {
+    graph.hidden = !visible;
+    if (visible) {
+      resize();
+      if (busy) terminal?.focus();
+      else tool.focus();
+    }
+  };
+})();

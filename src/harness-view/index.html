@@ -2,8 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'" />
+    <!-- xterm.js sets character widths in a style element and per-cell contrast in style attributes. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; frame-src http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'" />
     <title>harness</title>
+    <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
     <link rel="stylesheet" href="harness-view.css" />
   </head>
   <body>
@@ -24,6 +26,10 @@
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
         <span data-i18n="Harness"></span>
       </button>
+      <button id="visualizer" hidden data-i18n-aria-label="Visualizer" type="button" aria-pressed="false" data-i18n-title="Visualize agent activity">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M6.5 5 11 8l-4.5 3Z"/></svg>
+        <span data-i18n="Visualizer"></span>
+      </button>
       <span id="scope" dir="auto"></span>
       <button id="settings" type="button" aria-haspopup="dialog" data-i18n-title="Worktabs settings" data-i18n-aria-label="Worktabs settings">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -32,6 +38,25 @@
         </svg>
       </button>
     </nav>
+    <section id="graph" hidden>
+      <header>
+        <select id="tool" data-i18n-aria-label="Visualizer">
+          <option value="office">What’s My Agent Doing</option>
+          <option value="rungraph">Rungraph</option>
+          <option value="zoetrope">Zoetrope</option>
+        </select>
+        <span id="tool-scope"></span>
+        <button type="button" id="launch" data-i18n="Open"></button>
+        <select id="session" data-i18n-aria-label="Conversation"></select>
+        <button type="button" id="follow" data-i18n="Follow live"></button>
+        <button type="button" id="replay" data-i18n="Replay"></button>
+        <button type="button" id="stop" data-i18n="Stop viewing" hidden></button>
+      </header>
+      <div id="graph-stage">
+        <div id="terminal" hidden></div>
+        <div id="graph-status" role="status"></div>
+      </div>
+    </section>
     <div id="loading" role="status" hidden></div>
     <section id="report" hidden>
       <header>
@@ -71,6 +96,9 @@
     <script src="../i18n/page.js"></script>
     <script src="../sidebar/page-theme.js"></script>
     <script src="model.js"></script>
+    <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+    <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+    <script src="visualizer.js"></script>
     <script src="harness-view.js"></script>
   </body>
 </html>

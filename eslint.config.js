@@ -15,7 +15,7 @@ const DIALOG_SHARED = [
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
 ];
-const HARNESS_SHARED = ['harnessModel', 'createPageTheme', 'pageLanguage'];
+const HARNESS_SHARED = ['harnessModel', 'createPageTheme', 'pageLanguage', 'Terminal', 'FitAddon', 'showVisualizer'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
 module.exports = [

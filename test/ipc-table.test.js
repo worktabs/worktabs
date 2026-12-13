@@ -50,6 +50,9 @@ test('the Harness view opens for a repository named by a string, closes, and giv
   call('harness:file', 8, 'CLAUDE.md');
   call('harness:file', 9, {});
   assert.deepEqual(calls.slice(-2), [['openHarnessFile', 'page', 8, 'CLAUDE.md'], ['openHarnessFile', 'page', 9, null]]);
+  calls.length = 0;
+  call('visualizer:command', { type: 'show' });
+  assert.deepEqual(calls, [['graphCommand', 'page', { type: 'show' }]]);
 });
 
 test('the pull requests of the worktree rows need lists of strings', () => {

@@ -29,7 +29,7 @@ const chip = (scope) => `<span class="chip s-${esc(scope)}">${esc(SCOPES[scope] 
 const estimatedChip = (card) => (card.estimated ? `<span class="chip s-estimated">${esc(t('Estimated'))}</span>` : '');
 // A file's label: with its folders inside the repository, without them for the user's files.
 const fileLabel = (key) => (key.startsWith('~/') ? key.split('/').pop() : key);
-// The page's CSP takes no style attributes: the widths are set once the bars are in the page.
+// Set the widths once the bars are in the page.
 const bar = (part, whole) => (whole ? `<div class="bar"><i data-width="${Math.min(100, (part / whole) * 100)}"></i></div>` : '');
 
 let data = null;
@@ -349,19 +349,22 @@ $('harness').addEventListener('click', () => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ visible, open, repo, branch }) => {
-  $('code').hidden = $('harness').hidden = !visible;
-  showing = open;
+window.host.onHeader(({ visible, open, graph, canGraph, repo, branch }) => {
+  $('code').hidden = $('harness').hidden = $('visualizer').hidden = !visible;
+  showing = open && !graph;
   $('code').setAttribute('aria-pressed', String(!open));
-  $('harness').setAttribute('aria-pressed', String(open));
+  $('harness').setAttribute('aria-pressed', String(showing));
+  $('visualizer').setAttribute('aria-pressed', String(graph));
+  /** @type {HTMLButtonElement} */ ($('visualizer')).disabled = !canGraph;
   const name = repo?.split(/[\\/]/).filter(Boolean).pop();
   const scope = $('scope');
-  scope.textContent = name ? `${name} / ${open ? t('All worktrees') : branch}` : '';
-  scope.title = repo ? `${repo} · ${open ? t('All worktrees') : branch}` : '';
-  if (!open) {
+  scope.textContent = name ? `${name} / ${showing ? t('All worktrees') : branch}` : '';
+  scope.title = repo ? `${repo} · ${showing ? t('All worktrees') : branch}` : '';
+  if (!showing) {
     pending++;
     $('loading').hidden = $('report').hidden = true;
   }
+  showVisualizer(graph);
 });
 window.host.onShow(() => load());
 window.host.onTheme((theme) => applyTheme(theme));

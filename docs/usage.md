@@ -196,7 +196,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for approval (orange) and working (blue). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Use **Code** and **Harness** to switch views when Harness is available.
+- Drag a blank part of the title bar to move the window. Use **Code**, **Harness** and **Visualizer** to switch views when Harness is available.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
 - The buttons beside the sidebar filter work on repositories.
@@ -329,7 +329,21 @@ Choose a different repository in the report to inspect it without opening a tab.
   - Hooks that ran only on the estimated days (below) and are in no settings file now are put together on one card.
 - Choose a finding or a card to compare what the files say with what was observed. A file may be loaded and still read again, a hook may leave no trace, or an instruction file may be linked without being imported.
 - The days before the app began to record a repository are rebuilt from Claude Code's transcripts. A notice at the top gives those days, and the cards whose counts include them are marked "Estimated".
-- The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)). Codex is not recorded yet.
+- The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)). The counts cover Claude Code only.
+
+## Visualizer
+
+In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` is on (the default). Pick a viewer. Worktabs asks before downloading each tool for the first time.
+
+- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. Private mode hides prompts and replies. The office also has a 2D view.
+- [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
+- [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. **Follow live** opens at the latest event. **Replay** starts at the beginning. The list skips temporary threads and shows subagents in their parent’s graph.
+
+The viewer keeps running when you switch to **Code** or **Harness**. Choose **Stop viewing**, pick a different viewer or switch worktree tabs to stop it. The agents keep running.
+
+The viewers read existing local logs. These can include prompts, file contents and tool output. A conversation can remain in the sidebar after its transcript is gone. Rungraph and the office each serve their page on a local port while running. Other programs on the same host can read that data.
+
+Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` and Zoetrope under `zoetrope` in its data folder. For WSL it also installs the tools under `~/.worktabs` in the distribution and reads the sessions there. The web tools need WSL localhost forwarding.
 
 ## GitHub pages
 

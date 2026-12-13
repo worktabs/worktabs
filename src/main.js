@@ -63,6 +63,9 @@ const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
+const { prepareZoetrope, startZoetrope } = require('./harness/zoetrope');
+const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
+const { createVisualizer } = require('./window/visualizer');
 const { rebuildDays } = require('./harness/harness-rebuild');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
@@ -979,10 +982,22 @@ function archiveSession(tabId, sessionId) {
 
 // ---- Harness -------------------------------------------------------------------------------
 
+// The graph uses the active worktree's sessions, independently of the repository report.
+const visualizer = createVisualizer({
+  conversations: (id) => sessions.conversations(id),
+  prepareWeb: (tab, tool) => prepareWeb(dataDir, codeServers.forFolder(tab.folder), tool, messageBox, require('./self-update/net')),
+  startWeb: (tab, tool, dir, ready, exit) => startWeb(codeServers.forFolder(tab.folder), tab.folder, tool, dir, ready, exit),
+  prepare: (tab) => prepareZoetrope(dataDir, codeServers.forFolder(tab.folder), messageBox, require('./self-update/net')),
+  start: (tab, exe, options, output, exit) => startZoetrope(codeServers.forFolder(tab.folder), exe, options, output, exit),
+  send: (type, data) => {
+    const page = harnessView?.webContents;
+    if (page && !page.isDestroyed()) page.send('visualizer:event', type, data);
+  },
+});
 // A repository's harness as designed (its files) over what its sessions used (harness-record.js),
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
-  enabled: Boolean(harnessRecord), layout, callHelper,
+  enabled: Boolean(harnessRecord), layout, callHelper, visualizer,
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
@@ -1045,6 +1060,7 @@ registerIpc(ipcMain, appIpcRoutes({
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
+  graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
@@ -1172,6 +1188,9 @@ app.whenReady().then(async () => {
     dialogView.webContents.loadFile(dialogPage);
   });
   const harnessPage = path.join(__dirname, 'harness-view', 'index.html');
+  harnessView.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame) visualizer.sync(null, false);
+  });
   harnessView.webContents.on('did-finish-load', () => {
     harness.sync(true);
     harnessView.webContents.send('header:counts', viewState().counts);
@@ -1225,6 +1244,7 @@ app.whenReady().then(async () => {
     closeGuard.onClose(event);
   });
   win.on('closed', () => {
+    visualizer.stop();
     unfollow();
     for (const tab of tabs.values()) tab.view.webContents.close();
     sidebar.webContents.close();

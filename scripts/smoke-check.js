@@ -241,6 +241,11 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
   check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
+  await inPage('harness', "document.getElementById('visualizer').click()");
+  check('Visualizer opens beside the sidebar', await waitFor('Visualizer', async () =>
+    await inPage('harness', "document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
+  await inPage('harness', "document.getElementById('code').click()");
+  check('Code closes Visualizer', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
   await call('harness', { repo });
   await call('key', { id: 'harness', keyCode: 'Escape' });
   check('Escape closes it and the tab comes back', await waitFor('closed', async () => (await call('state')).harness.open === null, 5000));

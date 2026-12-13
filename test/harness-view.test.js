@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, enabled = true, fallbackRepo, callHelper, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, enabled = true, fallbackRepo, callHelper, visualizer, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    enabled, fallbackRepo, callHelper, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    enabled, fallbackRepo, callHelper, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -107,7 +107,7 @@ test('the header follows a late repository and branch, and stays hidden when rec
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, repo: '/repo', branch: 'topic', open: false });
+  assert.deepEqual(log[0][2], { visible: true, repo: '/repo', branch: 'topic', open: false, graph: false, canGraph: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -168,4 +168,31 @@ test('an editor reply cannot dismiss a newer report', async () => {
   harness.open('/other');
   assert.equal(await opening, false);
   assert.equal(harness.current(), '/other');
+});
+
+test('Visualizer covers Code independently of the repository report and keeps the branch scope', async () => {
+  const commands = [];
+  const visualizer = { sync: () => {}, command: (msg) => commands.push(msg) };
+  const { harness, active, log } = setup({ visualizer, load: assert.fail });
+  Object.assign(active, { repo: '/repo', folder: '/worktree', branch: 'topic' });
+  harness.graphCommand({ type: 'stop' });
+  assert.deepEqual(commands, []);
+  harness.graphCommand({ type: 'show' });
+  assert.deepEqual(harness.header(), { visible: true, open: true, graph: true, canGraph: true, repo: '/repo', branch: 'topic' });
+  assert.equal(harness.current(), null);
+  assert.equal(await harness.get(), null);
+  harness.graphCommand({ type: 'stop' });
+  assert.deepEqual(commands, [{ type: 'stop' }]);
+  harness.open('/other');
+  assert.equal(harness.header().graph, false);
+  assert.equal(harness.current(), '/other');
+  harness.graphCommand({ type: 'show' });
+  assert.equal(harness.header().repo, '/repo');
+  assert.equal(log.filter(([what]) => what === 'tab:visible').length, 1);
+  harness.close();
+  assert.equal(harness.isOpen(), false);
+  assert.deepEqual(log.slice(-2), [['tab:visible', true], ['tab:focus']]);
+  const empty = setup({ tab: false, visualizer });
+  empty.harness.graphCommand({ type: 'show' });
+  assert.equal(empty.harness.isOpen(), false);
 });

@@ -5,6 +5,8 @@
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const createPageTheme: typeof import('../sidebar/page-theme.js').createPageTheme;
 declare const harnessModel: typeof import('./model.js');
+declare const Terminal: typeof import('@xterm/xterm').Terminal;
+declare const FitAddon: typeof import('@xterm/addon-fit');
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {
@@ -24,7 +26,9 @@ interface HarnessHost {
   open(repo: string): Promise<void>;
   close(): Promise<void>;
   openFile(revision: number, file: string): Promise<boolean>;
-  onHeader(callback: (header: { visible: boolean, open: boolean, repo: string | null, branch: string }) => void): void;
+  graph(message: { type: string, tool?: string, key?: string, follow?: boolean, cols?: number, rows?: number, data?: string }): void;
+  onGraph(callback: (type: string, data: any) => void): void;
+  onHeader(callback: (header: { visible: boolean, open: boolean, graph: boolean, canGraph: boolean, repo: string | null, branch: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }

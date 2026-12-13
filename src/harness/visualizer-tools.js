@@ -1,0 +1,129 @@
+const fs = require('fs');
+const { setTimeout: delay } = require('timers/promises');
+const path = require('path');
+const { spawn } = require('child_process');
+const { cleanEnv } = require('../code-server/code-server-launch');
+const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
+const { t } = require('../i18n');
+const { sha256File } = require('../self-update/stage');
+
+async function install(dir, asset, { download, extract }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const temp = fs.mkdtempSync(path.join(dir, '.install-'));
+  try {
+    const archive = path.join(temp, path.basename(asset.url));
+    await download(asset.url, archive, () => {});
+    if (await sha256File(archive) !== asset.hash) throw new Error(t('The visualizer download failed its checksum check.'));
+    await extract(archive, temp);
+    const source = path.join(temp, asset.root || asset.name);
+    fs.accessSync(path.join(source, asset.entry || asset.exe));
+    // On Windows a scanner can still hold a file open just after tar exits.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.promises.rename(source, path.join(dir, asset.name));
+        break;
+      } catch (error) {
+        if (attempt === 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+        await delay(100 * (attempt + 1));
+      }
+    }
+  } finally {
+    await fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+function runBridge(manager, file, options, output, exit, launch = spawn) {
+  const script = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  const args = ['-e', script, JSON.stringify(options)];
+  const child = manager.wsl
+    ? launch(manager.wsl.program, manager.wsl.wslArgs(manager.nodeExe, args), { windowsHide: true, env: WslDistro.env() })
+    : launch(manager.nodeExe, args, { windowsHide: true, env: cleanEnv() });
+  let failed = false;
+  child.stdout.setEncoding('utf8').on('data', output);
+  child.stderr.resume();
+  child.on('error', () => { failed = true; });
+  child.on('close', (code) => exit(failed || code !== 0));
+  // A final write can race a quit from the keyboard.
+  child.stdin.on('error', () => {});
+  return {
+    send: (message) => child.stdin.write(JSON.stringify(message) + '\n'),
+    stop: () => child.stdin.end(),
+  };
+}
+
+const officeCommit = '840a66e36fc80f179746b6351a18e86dc8e8233f';
+const tools = {
+  rungraph: {
+    name: 'rungraph-0.8.1', label: 'Rungraph 0.8.1', root: 'package', entry: 'src/server.js',
+    url: 'https://registry.npmjs.org/rungraph/-/rungraph-0.8.1.tgz',
+    hash: '6acaa03f9005c57085a47ab3534dd941566f84569dcc4c1cf649731aef3fed9a',
+  },
+  office: {
+    name: 'whatsmyagentdoing-' + officeCommit, label: 'What’s My Agent Doing 0.8.4', entry: 'src/server.js',
+    url: 'https://codeload.github.com/Charonyuu/whatsmyagentdoing/tar.gz/' + officeCommit,
+    hash: '068593a664b2da619e25b6810ab0b4980882587aaa069d4ee22229910509bf89',
+  },
+};
+
+async function prepareWeb(dataDir, manager, tool, ask, net) {
+  if (!manager?.codeServerDir) throw new Error(t('Wait for code-server to start, then try again.'));
+  const asset = tools[tool];
+  const dir = path.join(dataDir, 'visualizers');
+  const local = path.join(dir, asset.name);
+  const remote = manager.base + '/visualizers/' + asset.name;
+  if (manager.wsl && await manager.exists(remote + '/' + asset.entry)) return remote;
+  if (!fs.existsSync(path.join(local, asset.entry))) {
+    const scope = tool === 'office'
+      ? t('The office shows recent sessions across projects on this host in private mode. Worktabs downloads it from GitHub.')
+      : t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output. Worktabs downloads it from npm.');
+    const { response } = await ask({
+      type: 'question', message: t('Download and run {tool}?', { tool: asset.label }),
+      detail: t('{scope} Other local programs can read the data while the viewer runs on localhost.', { scope }),
+      buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
+    });
+    if (response !== 0) return null;
+    await install(dir, asset, net);
+  }
+  if (!manager.wsl) return local;
+
+  // Publish the entire package at once, including the built frontend and license.
+  const target = windowsPath(manager.wsl.name, remote);
+  await fs.promises.mkdir(path.dirname(target), { recursive: true });
+  const temp = await fs.promises.mkdtemp(target + '.install-');
+  try {
+    await fs.promises.cp(local, temp, { recursive: true });
+    await fs.promises.rename(temp, target);
+  } finally {
+    await fs.promises.rm(temp, { recursive: true, force: true });
+  }
+  return remote;
+}
+
+function startWeb(manager, folder, tool, dir, ready, exit, launch = undefined) {
+  const project = parseWslPath(folder)?.path || folder;
+  let buffer = '';
+  let waiting = true;
+  const child = runBridge(manager, 'visualizer-server.js', { tool, dir, project }, (data) => {
+    if (!waiting) return;
+    buffer += data;
+    const match = buffer.match(/^WORKTABS_PORT (\d{1,5})\r?\n/m);
+    if (!match || +match[1] < 1 || +match[1] > 65535) {
+      buffer = buffer.slice(-128);
+      return;
+    }
+    waiting = false;
+    clearTimeout(timer);
+    const query = tool === 'office' ? '?view=office&quality=high&scene=office' : '';
+    ready('http://127.0.0.1:' + match[1] + '/' + query);
+  }, (failed) => {
+    clearTimeout(timer);
+    exit(failed || waiting);
+  }, launch);
+  const timer = setTimeout(() => {
+    child.stop();
+    exit(true);
+  }, 30000);
+  return { stop: () => { clearTimeout(timer); child.stop(); } };
+}
+
+module.exports = { install, runBridge, prepareWeb, startWeb };
