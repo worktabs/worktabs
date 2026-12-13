@@ -2,6 +2,14 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-13
+
+### Features
+- switch between Code and Harness and open files from findings ([#135](https://github.com/worktabs/worktabs/pull/135))
+
+### Bug fixes
+- recognize the visible Codex thread while a question is pending ([#133](https://github.com/worktabs/worktabs/pull/133))
+
 ## [0.16.0] - 2026-12-12
 
 ### Features
