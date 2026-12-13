@@ -65,6 +65,9 @@ test('the design lists skills, subagents, commands, hooks, and MCP servers of th
   const { nodes } = await readDesign(repo, { home });
   const ids = (lane) => nodes.filter((n) => n.lane === lane).map((n) => `${n.scope} ${n.id}`).sort();
   assert.deepEqual(ids('skills'), ['repo mcp:github', 'repo skill:review-loop', 'repo skill:sync-ja', 'user skill:mine']);
+  assert.equal(nodes.find((n) => n.name === 'code-reviewer').file, '.claude/agents/reviewer.md');
+  assert.equal(nodes.find((n) => n.name === 'sync-ja').file, '.claude/skills/sync-ja/SKILL.md');
+  assert.equal(nodes.find((n) => n.scope === 'local' && n.lane === 'hooks').file, '.claude/settings.local.json');
   assert.deepEqual(ids('commands'), ['repo agent:code-reviewer', 'repo command:greet']);
   // Hook IDs are the record's keys: the app's own loopback port is left out.
   assert.deepEqual(ids('hooks'), [

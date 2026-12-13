@@ -17,7 +17,7 @@ const NESTED_FOLDERS = 2000;
 
 /**
  * @typedef {{ id: string, lane: 'context'|'commands'|'skills'|'hooks', scope: 'repo'|'local'|'user',
- *   name: string, key?: string, how?: string, bytes?: number, tokens?: number, paths?: string[],
+ *   name: string, file?: string, key?: string, how?: string, bytes?: number, tokens?: number, paths?: string[],
  *   kind?: string, description?: string, event?: string, matcher?: string, command?: string, type?: string }} DesignNode
  * @typedef {{ from: string, to: string, kind: 'import'|'link'|'mention', line?: number }} DesignEdge
  */
@@ -148,18 +148,18 @@ async function readDesign(folder, { home }) {
       if (text === null) continue;
       const fields = frontMatter(text);
       const name = fields.name || e.name;
-      nodes.push({ id: `skill:${name}`, lane: 'skills', scope, name, description: fields.description || '' });
+      nodes.push({ id: `skill:${name}`, lane: 'skills', scope, name, file: `.claude/skills/${e.name}/SKILL.md`, description: fields.description || '' });
     }
     for (const e of await entries(path.join(dir, 'agents'))) {
       if (!e.name.endsWith('.md')) continue;
       const fields = frontMatter(await readText(path.join(dir, 'agents', e.name)));
       const name = fields.name || e.name.slice(0, -3);
-      nodes.push({ id: `agent:${name}`, lane: 'commands', kind: 'agent', scope, name, description: fields.description || '' });
+      nodes.push({ id: `agent:${name}`, lane: 'commands', kind: 'agent', scope, name, file: `.claude/agents/${e.name}`, description: fields.description || '' });
     }
     for (const e of await entries(path.join(dir, 'commands'))) {
       if (!e.name.endsWith('.md')) continue;
       const name = e.name.slice(0, -3);
-      nodes.push({ id: `command:${name}`, lane: 'commands', kind: 'command', scope, name });
+      nodes.push({ id: `command:${name}`, lane: 'commands', kind: 'command', scope, name, file: `.claude/commands/${e.name}` });
     }
   }
 
@@ -178,14 +178,14 @@ async function readDesign(folder, { home }) {
           const command = hook?.command || hook?.url || hook?.prompt;
           if (typeof command !== 'string' || !command) continue;
           nodes.push({ id: `hook:${event}\t${shownCommand(command)}`, lane: 'hooks', scope, event, matcher: group.matcher || '',
-            command, type: hook.type || 'command', name: scriptName(command) });
+            command, type: hook.type || 'command', name: scriptName(command), file: `.claude/${path.basename(file)}` });
         }
       }
     }
   }
 
   const mcp = await readJson(path.join(folder, '.mcp.json'));
-  for (const name of Object.keys(mcp?.mcpServers || {})) nodes.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', scope: 'repo', name });
+  for (const name of Object.keys(mcp?.mcpServers || {})) nodes.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', scope: 'repo', name, file: '.mcp.json' });
 
   // An instruction file that names a skill, subagent, or command (as `name` or `/name`): the
   // design expects it to be used from there.

@@ -5,6 +5,8 @@ const fs = require('fs');
 const { fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
 
 const DEFAULT_WINDOW_SIZE = { width: 1500, height: 950 };
+// Matches the shared header in sidebar.css and harness-view.css.
+const HEADER_HEIGHT = 32;
 
 // When a display is added, removed or rescaled, the window lays out again at once, and again
 // after these many milliseconds: Windows moves and rescales the window a moment after the display
@@ -40,7 +42,7 @@ function restoredWindowState(saved, screen) {
 
 // `views()`: { win, sidebar, emptyView, dialogView, harnessView }, once the window is made. `configured()`:
 // the side bar's width in the settings.
-function createWindowLayout({ file, screen, views, tabs, configured }) {
+function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ visible: false, open: false }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the configured one, which a double
@@ -81,11 +83,15 @@ function createWindowLayout({ file, screen, views, tabs, configured }) {
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
-    const content = { x: side, y: 0, width: Math.max(0, width - side), height };
+    const { visible, open } = header();
+    const top = visible ? Math.min(height, HEADER_HEIGHT) : 0;
+    const content = { x: side, y: top, width: Math.max(0, width - side), height: height - top };
     // While its edge is dragged, the side bar covers the window: see startResize.
     sidebar.setBounds({ x: 0, y: 0, width: drag === null ? side : width, height });
     emptyView.setBounds(content);
-    harnessView?.setBounds(content);
+    // The same page owns the view switch and the report. In Code it occupies only the header.
+    harnessView?.setBounds({ ...content, y: 0, height: open ? height : top });
+    harnessView?.setVisible(visible);
     // The hidden tabs follow once the drag ends: each is a VS Code to lay out again.
     for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(content);
     dialogView.setBounds({ x: 0, y: 0, width, height });

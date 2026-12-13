@@ -227,11 +227,18 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('removing the worktree and its branch', !fs.existsSync(wt.folder) && !git(repo, 'branch', '--list', 'smoke-wt').trim());
 
   // ---- The Harness view, over the tab in front until it closes
-  await call('harness', { repo });
-  check('the Harness view opens for a repository', (await call('state')).harness.open === repo);
+  const bar = (await call('layout')).harness;
+  check('the view switch sits above the workbench', bar.height === 32 && bar.height === (await call('layout')).tabs[id].y);
+  await call('eval', { id: 'harness', js: "document.getElementById('harness').click()" });
+  const isOpen = async () => (await call('state')).harness.open === repo;
+  check('the header opens the Harness view', await waitFor('open', isOpen, 5000));
   // The smoke repository has no sessions recorded: the view says so in place of the lanes.
   check('it draws the repository', await waitFor('the page', () => call('eval', { id: 'harness', js: `document.getElementById('repo').value === ${JSON.stringify(repo)} && document.getElementById('lanes').children.length > 0` }), 10000));
-  check('it takes the place of the tabs', JSON.stringify((await call('layout')).harness) === JSON.stringify((await call('layout')).tabs[id]));
+  const expanded = await call('layout');
+  check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
+  await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
+  check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
+  await call('harness', { repo });
   await call('key', { id: 'harness', keyCode: 'Escape' });
   check('Escape closes it and the tab comes back', await waitFor('closed', async () => (await call('state')).harness.open === null, 5000));
 

@@ -1,9 +1,21 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { buildHarness, periodDays, estimatedDay, summed } = require('../src/harness-view/model');
+const { buildHarness, periodDays, estimatedDay, summed, skillUse } = require('../src/harness-view/model');
 
 // Noon on a local day, so the period does not depend on the time zone of the machine.
 const NOW = new Date(2026, 11, 12, 12).getTime();
+
+test('skill comparisons include typed uses, distinguish missing records and mark estimates', () => {
+  const record = { rebuilt: { until: new Date(2026, 11, 2).toISOString() }, days: {
+    '2026-11-12': { skills: { deploy: 20 } },
+    '2026-12-01': { commands: { deploy: 1 }, skills: { deploy: 2 } },
+  } };
+  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: null, estimated: false });
+  assert.deepEqual(skillUse(record, 'deploy', 30, NOW), { count: 3, estimated: true });
+  record.days['2026-12-10'] = { sessions: 1 };
+  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: 0, estimated: false });
+  assert.deepEqual(buildHarness({ ...harness(), record: { days: {} } }, 30, NOW).findings, []);
+});
 
 test('the period is the days that end today, by the calendar', () => {
   assert.deepEqual(periodDays(3, NOW), ['2026-12-10', '2026-12-11', '2026-12-12']);
@@ -93,6 +105,16 @@ function harness() {
 }
 
 const byId = (view) => Object.fromEntries(Object.values(view.lanes).flat().map((card) => [card.id, card]));
+
+test('same-name subagents and skills can each select their own file', () => {
+  const data = harness();
+  const agent = data.design.nodes.find((n) => n.id === 'agent:reviewer');
+  const skill = data.design.nodes.find((n) => n.id === 'skill:deploy');
+  data.design.nodes.push({ ...agent, scope: 'user', file: '.claude/agents/reviewer.md' },
+    { ...skill, file: '.claude/skills/second/SKILL.md' });
+  const { commands, skills } = buildHarness(data, 30, NOW).lanes;
+  for (const lane of [commands, skills]) assert.equal(new Set(lane.map((c) => c.id)).size, lane.length);
+});
 
 test('the totals, and the days that are estimated, cover the period', () => {
   const view = buildHarness(harness(), 7, NOW);

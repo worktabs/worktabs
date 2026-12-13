@@ -18,6 +18,8 @@
   --color-scheme: light;
   /* The view's own colors: what was used, and the scopes, light and dark (as the side bar's
      states are, sidebar.css). */
+  --button-bg: #0066b8;
+  --button-text: #fff;
   --ok: #13793a;
   --user: #8250df;
   --app: #13793a;
@@ -36,6 +38,7 @@
   --scrollbar: rgba(121, 121, 121, 0.4);
   --warning-icon: #cca700;
   --color-scheme: dark;
+  --button-bg: #0066b8;
   --ok: #3ccf7a;
   --user: #b392f0;
   --app: #3ccf7a;
@@ -72,6 +75,71 @@ body {
   background: var(--scrollbar);
 }
 
+/* Continues the sidebar header across the window. Keep this in step with HEADER_HEIGHT. */
+nav {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 32px;
+  border-bottom: 1px solid var(--border);
+  padding-left: 4px;
+  user-select: none;
+}
+
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+nav button:hover {
+  color: var(--text);
+  background: var(--row-hover);
+}
+
+nav button[aria-pressed=true] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+nav button[aria-pressed=true] .icon {
+  color: var(--accent);
+}
+
+nav .icon {
+  width: 14px;
+  height: 14px;
+}
+
+nav button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+
+#scope {
+  margin: auto 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#report {
+  min-height: 0;
+  overflow: auto;
+}
+
+#loading {
+  padding: 14px;
+}
+
 header {
   flex: none;
   display: flex;
@@ -90,6 +158,7 @@ h1 {
 }
 
 select {
+  max-width: 100%;
   font: inherit;
   color: var(--input-text);
   background: var(--input-bg);
@@ -155,22 +224,26 @@ select {
   font-weight: 600;
 }
 
-.body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
+main {
+  padding: 12px 14px;
 }
 
-main {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-  padding: 12px 14px;
+h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#source {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
 }
 
 .lanes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(180px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -344,35 +417,74 @@ main {
   border-style: dashed;
 }
 
-.findings {
+.review-body {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(190px, 32%) minmax(0, 1fr);
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.findings,
+.inspector {
+  max-height: clamp(240px, 42vh, 450px);
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 .finding {
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.finding.warn {
-  border-left-color: var(--warning-icon);
+.finding:hover {
+  background: var(--row-hover);
 }
 
-.finding b {
-  display: block;
-  font-weight: 600;
+.finding.selected {
+  box-shadow: inset 3px 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg));
 }
 
-.finding span {
+.findings .sub {
+  padding: 12px;
   color: var(--text-muted);
+}
+
+.explanation,
+.comparison {
+  margin-bottom: 12px;
+}
+
+.comparison {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.open-file {
+  margin-top: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.open-file:hover {
+  background: var(--button-hover, var(--button-bg));
 }
 
 .foot {
@@ -382,9 +494,7 @@ main {
 }
 
 .inspector {
-  flex: none;
-  width: 320px;
-  overflow: auto;
+  min-width: 0;
   padding: 12px 14px;
   border-left: 1px solid var(--border);
 }
@@ -445,23 +555,27 @@ main {
 }
 
 @media (max-width: 900px) {
-  .body {
-    flex-direction: column;
-    overflow: auto;
+  .lanes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .lanes,
+  .review-body {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  main {
-    overflow: visible;
+  .findings {
+    max-height: 125px;
   }
 
   .inspector {
-    width: auto;
-    overflow: visible;
     border-top: 1px solid var(--border);
     border-left: 0;
   }
 
-  .lanes {
-    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  .inspector table {
+    table-layout: fixed;
   }
 }

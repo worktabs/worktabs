@@ -7,6 +7,7 @@ const http = require('http');
 const vscode = require('vscode');
 const { sidebarLocation } = require('./location');
 const { applySettings } = require('./settings');
+const { openHarnessFile } = require('./harness-file');
 const { codexActive, revealCodexThread, newCodexConversation } = require('./codex');
 
 function activate(context) {
@@ -84,6 +85,7 @@ const ROUTES = {
   '/new-conversation': newConversation,
   '/show-chat': showSidebarChat,
   '/settings': setUserSettings,
+  '/harness-file': (body) => openHarnessFile(vscode, body),
   '/codex-active': () => codexActive(vscode),
 };
 

@@ -10,7 +10,7 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, enabled = true, callHelper, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
@@ -18,20 +18,20 @@ function setup({ tab = true, load = async (repo) => ({ repo, record: {} }) } = {
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
     raise: (v) => log.push(['raise', v === views.harnessView]),
-    load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    enabled, callHelper, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
-  return { harness, log, views };
+  return { harness, log, views, active };
 }
 
 test('opening shows the view over the tab in front, and another repository only changes what it shows', () => {
   const { harness, log } = setup();
   harness.open('C:\\repo');
-  assert.deepEqual(log, [['raise', true], ['harness:visible', true], ['tab:visible', false], ['harness:send', 'harness:show', 'C:\\repo'], ['harness:focus'], ['changed']]);
+  assert.deepEqual(log, [['raise', true], ['tab:visible', false], ['harness:send', 'harness:header', harness.header()], ['harness:send', 'harness:show', 'C:\\repo'], ['harness:focus'], ['changed']]);
   assert.equal(harness.current(), 'C:\\repo');
   assert.equal(harness.isOpen(), true);
   log.length = 0;
   harness.open('C:\\other');
-  assert.deepEqual(log, [['harness:send', 'harness:show', 'C:\\other'], ['harness:focus'], ['changed']]);
+  assert.deepEqual(log, [['harness:send', 'harness:header', harness.header()], ['harness:send', 'harness:show', 'C:\\other'], ['harness:focus'], ['changed']]);
   // Nothing to open.
   log.length = 0;
   harness.open('');
@@ -42,18 +42,18 @@ test('opening shows the view over the tab in front, and another repository only 
 test('closing brings the tab in front back with the focus, or the side bar without one', () => {
   const { harness, log } = setup();
   harness.close();
-  assert.deepEqual(log, [], 'closing a closed view does nothing');
+  assert.deepEqual(log, [['tab:focus']], 'Code returns focus to the workbench');
   harness.open('C:\\repo');
   log.length = 0;
   harness.close();
-  assert.deepEqual(log, [['harness:visible', false], ['tab:visible', true], ['tab:focus'], ['changed']]);
+  assert.deepEqual(log, [['harness:send', 'harness:header', harness.header()], ['changed'], ['tab:visible', true], ['tab:focus']]);
   assert.equal(harness.current(), null);
 
   const empty = setup({ tab: false });
   empty.harness.open('C:\\repo');
   empty.log.length = 0;
   empty.harness.close();
-  assert.deepEqual(empty.log, [['harness:visible', false], ['sidebar:focus'], ['changed']]);
+  assert.deepEqual(empty.log, [['harness:send', 'harness:header', empty.harness.header()], ['changed'], ['sidebar:focus']]);
 });
 
 test('a tab chosen while the view is open takes its place', () => {
@@ -63,7 +63,7 @@ test('a tab chosen while the view is open takes its place', () => {
   harness.open('C:\\repo');
   log.length = 0;
   harness.tabActivated();
-  assert.deepEqual(log, [['harness:visible', false], ['changed']]);
+  assert.deepEqual(log, [['harness:send', 'harness:header', harness.header()], ['changed']]);
   assert.equal(harness.isOpen(), false);
 });
 
@@ -88,4 +88,73 @@ test('the theme goes to the page', () => {
   const { harness, log } = setup();
   harness.sendTheme({ scheme: 'light' });
   assert.deepEqual(log, [['harness:send', 'harness:theme', { scheme: 'light' }]]);
+});
+
+test('the header follows a late repository and branch, and stays hidden when recording is off', () => {
+  const { harness, active, log } = setup();
+  assert.equal(harness.header().visible, false);
+  active.repo = '/repo';
+  active.branch = 'topic';
+  harness.sync();
+  assert.deepEqual(log[0][2], { visible: true, repo: '/repo', branch: 'topic', open: false });
+  harness.sync();
+  assert.equal(log.length, 1);
+  active.branch = 'main';
+  harness.sync();
+  assert.equal(log.at(-1)[2].branch, 'main');
+  harness.open('/other');
+  harness.sync(true);
+  assert.deepEqual(log.at(-1), ['harness:send', 'harness:show', '/other']);
+  const off = setup({ enabled: false });
+  off.active.repo = '/repo';
+  off.harness.open('/repo');
+  assert.equal(off.harness.header().visible, false);
+  assert.equal(off.harness.isOpen(), false);
+});
+
+test('open only a file of the current design in the worktree it came from', async () => {
+  const file = '.claude/skills/check/SKILL.md';
+  const nodes = [
+    { scope: 'repo', file }, { scope: 'local', key: 'CLAUDE.local.md' },
+    { scope: 'user', file: '.claude/settings.json' },
+    ...['../outside', '~/other', '/absolute', 'C:/other', 'a\\b'].map((key) => ({ scope: 'repo', key })),
+  ];
+  const calls = [];
+  let ok = false;
+  const { harness, active } = setup({
+    load: async (repo, base) => ({ repo, base, design: { nodes } }),
+    callHelper: async (...args) => { calls.push(args); return ok; },
+  });
+  Object.assign(active, { repo: '/repo', root: '/topic', folder: '/topic' });
+  harness.open('/repo');
+  const first = await harness.get();
+  assert.deepEqual(first.files, [file, 'CLAUDE.local.md']);
+  assert.equal(first.base, '/topic');
+  assert.equal(await harness.openFile(first.revision, 'other.md'), false);
+  harness.open('/other');
+  assert.deepEqual((await harness.get()).files, []);
+  harness.open('/repo');
+  const next = await harness.get();
+  assert.equal(await harness.openFile(first.revision, file), false);
+  assert.deepEqual(calls, []);
+  assert.equal(await harness.openFile(next.revision, file), false);
+  assert.equal(harness.isOpen(), true);
+  assert.deepEqual(calls[0], ['t1', '/harness-file', { root: '/topic', file }]);
+  ok = true;
+  assert.equal(await harness.openFile(next.revision, file), true);
+  assert.equal(harness.isOpen(), false);
+});
+
+test('an editor reply cannot dismiss a newer report', async () => {
+  const { harness, active } = setup({
+    load: async () => ({ design: { nodes: [{ scope: 'repo', key: 'AGENTS.md' }] } }),
+    callHelper: async () => true,
+  });
+  Object.assign(active, { repo: '/repo', folder: '/repo' });
+  harness.open('/repo');
+  const { revision } = await harness.get();
+  const opening = harness.openFile(revision, 'AGENTS.md');
+  harness.open('/other');
+  assert.equal(await opening, false);
+  assert.equal(harness.current(), '/other');
 });

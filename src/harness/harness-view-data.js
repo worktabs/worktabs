@@ -70,12 +70,12 @@ function recordedRepos(dataDir) {
 /**
  * The data the view draws for `repo`. `record`: the record as the app holds it now, with the
  * counts not written yet.
- * @param {{ repo: string, record: any, home: string, runGit: (folder: string, args: string[], timeout?: number) => Promise<string>,
+ * @param {{ repo: string, folder?: string, record: any, home: string, runGit: (folder: string, args: string[], timeout?: number) => Promise<string>,
  *   stat?: (file: string) => Promise<{ mtime: Date }> }} options
  */
-async function harnessViewData({ repo, record, home, runGit, stat }) {
-  const design = await readDesign(repo, { home });
-  return { repo, label: repoLabel(repo), record, design, hookSince: await hookSince(repo, design, { runGit, stat }) };
+async function harnessViewData({ repo, folder = repo, record, home, runGit, stat }) {
+  const design = await readDesign(folder, { home });
+  return { repo, label: repoLabel(repo), record, design, hookSince: await hookSince(folder, design, { runGit, stat }) };
 }
 
 module.exports = { harnessViewData, hookSince, recordedRepos, repoLabel };

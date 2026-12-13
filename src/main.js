@@ -334,6 +334,7 @@ const viewState = stateView.viewState;
 
 // A declaration, as dependencies made above take it before this line runs.
 function pushState() {
+  harness.sync();
   stateView.push();
 }
 
@@ -370,6 +371,7 @@ function clearPortStorage(ports) {
 // ---- Layout --------------------------------------------------------------------------------
 
 const windowLayout = createWindowLayout({
+  header: () => harness.header(),
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
   views: () => ({ win, sidebar, emptyView, dialogView, harnessView }),
 });
@@ -455,7 +457,7 @@ function tabDependencies() {
     },
     lookupRepo: async (tab) => {
       const [repo, root] = await Promise.all([mainWorktree(tab.folder), repoRoot(tab.folder)]);
-      return { repo, linkedWorktree: isOtherWorktree(root, repo) };
+      return { repo, root, linkedWorktree: isOtherWorktree(root, repo) };
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
     used: (tab) => tabStore.markTabUsed(tab),
@@ -973,10 +975,11 @@ function archiveSession(tabId, sessionId) {
 // A repository's harness as designed (its files) over what its sessions used (harness-record.js),
 // in the tab area, opened from the repository's row (src/harness-view/).
 const harness = createHarnessView({
+  enabled: Boolean(harnessRecord), layout, callHelper,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId), raise: addView,
-  load: async (repo) => {
+  load: async (repo, folder) => {
     const record = harnessRecord ? harnessRecord.recordOf(repo) : { repo, days: {} };
-    const data = await harnessViewData({ repo, record, home: os.homedir(), runGit });
+    const data = await harnessViewData({ repo, folder, record, home: os.homedir(), runGit });
     return { ...data, repos: recordedRepos(dataDir) };
   },
   theme: () => theme.current(),
@@ -1031,6 +1034,7 @@ registerIpc(ipcMain, appIpcRoutes({
   showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
   openSettingsDialog,
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
+  openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
@@ -1150,6 +1154,7 @@ app.whenReady().then(async () => {
     dialogView.webContents.loadFile(dialogPage);
   });
   const harnessPage = path.join(__dirname, 'harness-view', 'index.html');
+  harnessView.webContents.on('did-finish-load', () => harness.sync(true));
   harnessView.webContents.loadFile(harnessPage);
   keepPage(harnessView.webContents);
   harnessView.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, harnessView.webContents));

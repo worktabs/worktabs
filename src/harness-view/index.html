@@ -7,36 +7,52 @@
     <link rel="stylesheet" href="harness-view.css" />
   </head>
   <body>
-    <header>
-      <h1 data-i18n="Harness"></h1>
-      <select id="repo" data-i18n-aria-label="Repository"></select>
-      <select id="period" data-i18n-aria-label="Period">
-        <option value="7" data-i18n="Last 7 days"></option>
-        <option value="30" data-i18n="Last 30 days" selected></option>
-      </select>
-      <span id="totals" class="totals"></span>
-      <span class="spacer"></span>
-      <button id="refresh" class="icon-button" type="button" data-i18n-title="Read again" data-i18n-aria-label="Read again">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.7 9.7A5 5 0 1 1 12.35 5.5M12.6 2.6v3.1H9.5" /></svg>
+    <nav data-i18n-aria-label="View">
+      <button id="code" type="button" aria-pressed="true">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3-5 5 5 5m4-10 5 5-5 5" /></svg>
+        <span data-i18n="Code"></span>
       </button>
-      <button id="close" class="icon-button" type="button" data-i18n-title="Close (Esc)" data-i18n-aria-label="Close">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+      <button id="harness" type="button" aria-pressed="false" data-i18n-title="See what Claude Code loaded and ran">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
+        <span data-i18n="Harness"></span>
       </button>
-    </header>
-    <div id="notice" class="notice" hidden></div>
-    <div class="body">
+      <span id="scope" dir="auto"></span>
+    </nav>
+    <div id="loading" role="status" hidden></div>
+    <section id="report" hidden>
+      <header>
+        <h1 data-i18n="Claude Code activity"></h1>
+        <select id="repo" data-i18n-aria-label="Repository"></select>
+        <select id="period" data-i18n-aria-label="Period">
+          <option value="7" data-i18n="Last 7 days"></option>
+          <option value="30" data-i18n="Last 30 days" selected></option>
+        </select>
+        <span id="totals" class="totals"></span>
+        <span class="spacer"></span>
+        <button id="refresh" class="icon-button" type="button" data-i18n-title="Read again" data-i18n-aria-label="Read again">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.7 9.7A5 5 0 1 1 12.35 5.5M12.6 2.6v3.1H9.5" /></svg>
+        </button>
+      </header>
+      <div id="notice" class="notice" hidden></div>
       <main id="canvas">
+        <section id="review">
+          <h2 data-i18n="Things to check"></h2>
+          <div class="review-body">
+            <div id="findings" class="findings"></div>
+            <aside id="inspector" class="inspector" aria-live="polite"></aside>
+          </div>
+        </section>
+        <h2 data-i18n="Harness inventory"></h2>
+        <div id="source" dir="auto"></div>
         <div id="lanes" class="lanes"></div>
-        <div class="legend">
+        <div id="legend" class="legend">
           <span><i></i><span data-i18n="Designed and used"></span></span>
           <span><i class="faint"></i><span data-i18n="Designed, not used"></span></span>
           <span><i class="dashed"></i><span data-i18n="Used, not designed here"></span></span>
         </div>
-        <div id="findings" class="findings"></div>
         <p id="foot" class="foot"></p>
       </main>
-      <aside id="inspector" class="inspector" aria-live="polite"></aside>
-    </div>
+    </section>
     <script src="../i18n/translate.js"></script>
     <script src="../i18n/page.js"></script>
     <script src="../sidebar/page-theme.js"></script>

@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('host', {
   // Shows another repository's harness in the view.
   open: (repo) => ipcRenderer.invoke('harness:open', repo),
   close: () => ipcRenderer.invoke('harness:close'),
+  openFile: (revision, file) => ipcRenderer.invoke('harness:file', revision, file),
+  onHeader: (callback) => ipcRenderer.on('harness:header', (_event, header) => callback(header)),
   onShow: (callback) => ipcRenderer.on('harness:show', (_event, repo) => callback(repo)),
   onTheme: (callback) => ipcRenderer.on('harness:theme', (_event, theme) => callback(theme)),
 });
