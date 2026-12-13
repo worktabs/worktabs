@@ -106,7 +106,7 @@ function appIpcRoutes(app) {
       'clone:start': (text) => app.cloneRequests.start(text),
 
       // ---- Settings and extensions
-      'settings:save': (settings) => app.saveSettings(settings).catch((error) => ({ error: error.message })),
+      'settings:save': fromSettings(app.saveSettings),
       'extensions:list': fromSettings(app.extensionState),
       'extensions:browse': fromSettings(app.browseExtensionSource),
       'extensions:import': fromSettings((keys, target) => app.queueExtensionImports(keys, target)),

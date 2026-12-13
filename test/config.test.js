@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { loadConfig, saveConfig } = require('../src/config');
+const { APPEARANCE_DEFAULTS, editorFields, editorOverrides } = require('../src/code-server/editor-defaults');
 const { tempDir } = require('./support');
 
 function configFrom(t, user = {}) {
@@ -17,6 +18,31 @@ function configFrom(t, user = {}) {
   if (Object.keys(user).length) fs.writeFileSync(path.join(appDir, 'config.local.json'), `${JSON.stringify(user)}\n`);
   return loadConfig(appDir, userDataDir, false);
 }
+
+test('the VS Code dialog covers every default and accepts each choice with its original type', () => {
+  assert.equal(APPEARANCE_DEFAULTS['window.menuBarVisibility'], 'classic');
+  assert.deepEqual(Object.keys(APPEARANCE_DEFAULTS), ['window.menuBarVisibility', 'window.autoDetectColorScheme']);
+  for (const { key, initial, choices } of editorFields()) {
+    assert.ok(choices.some(([value]) => value === initial));
+    for (const [value] of choices) {
+      assert.deepEqual(editorOverrides({ [key]: value }), value === initial ? {} : { [key]: value });
+    }
+  }
+});
+
+test('only known overrides survive loading and saving editor defaults', (t) => {
+  const config = configFrom(t, { editorSettings: {
+    'window.menuBarVisibility': 'compact', 'window.autoDetectColorScheme': false,
+    'workbench.startupEditor': 'readme', 'chat.disableAIFeatures': false,
+    'security.workspace.trust.enabled': false, 'extensions.autoUpdate': 'on',
+    'telemetry.telemetryLevel': 'all', 'chatgpt.cliExecutable': 'ignored',
+  } });
+  const overrides = { 'window.menuBarVisibility': 'compact', 'window.autoDetectColorScheme': false };
+  assert.deepEqual(config.editorSettings, overrides);
+  saveConfig(config);
+  assert.deepEqual(JSON.parse(fs.readFileSync(config.file, 'utf8')).editorSettings, overrides);
+  assert.equal(APPEARANCE_DEFAULTS['window.menuBarVisibility'], 'classic');
+});
 
 test('config defaults to Claude Code as the only agent', (t) => {
   const config = configFrom(t);

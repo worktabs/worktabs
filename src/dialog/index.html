@@ -72,6 +72,7 @@
           <div class="message" id="settings-title" data-i18n="Settings"></div>
           <div class="settings-tabs" role="tablist" data-i18n-aria-label="Settings sections">
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="General"></button>
+            <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions"></button>
           </div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
@@ -104,6 +105,15 @@
           <div class="hint" data-i18n="Codex keeps manual approval when automatic review is unavailable."></div>
           <div class="hint" data-i18n="Existing conversations keep their selected mode."></div>
           </div>
+          <div id="settings-editor" role="tabpanel" aria-labelledby="settings-editor-tab" hidden>
+            <div class="editor-heading">
+              <strong data-i18n="Appearance for all tabs"></strong>
+              <button id="editor-reset" class="button" type="button" data-i18n="Restore defaults"></button>
+            </div>
+            <div class="note" data-i18n="These settings apply to all repositories and folders, including WSL."></div>
+            <div class="note" data-i18n="Some changes take effect when you reopen a tab."></div>
+            <div id="editor-fields"></div>
+          </div>
           <div id="settings-extensions" role="tabpanel" aria-labelledby="settings-extensions-tab" hidden>
             <div class="extension-toolbar">
               <select id="extension-target" class="field" data-i18n-aria-label="Extension target"></select>
@@ -135,6 +145,7 @@
             </label>
             <button id="extension-import" class="button primary" type="button" data-i18n="Import selected" disabled></button>
           </div>
+          <div id="settings-error" class="hint error" role="alert" hidden></div>
         </div>
         <div class="buttons">
           <button id="settings-save" class="button primary" type="button" data-i18n="Save"></button>

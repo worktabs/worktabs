@@ -425,10 +425,38 @@ body {
 }
 
 .box.settings.extensions-open { width: min(900px, 100%); }
-.settings-tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
 .settings-tabs [aria-selected='true'] { border-bottom: 2px solid var(--accent); }
 /* The General tab's labels and fields stack as in .form: the tab panel sits between them. */
 #settings-general { display: flex; flex-direction: column; }
+.editor-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.editor-heading .button { margin-right: 0; }
+#editor-fields { margin: 12px 0 6px; }
+.editor-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--input-border);
+}
+.editor-field small { display: block; color: var(--text-muted); overflow-wrap: anywhere; user-select: text; }
+.editor-field select, .editor-field select::picker(select) {
+  appearance: base-select;
+  border: 1px solid var(--input-border);
+  border-radius: 3px;
+  background: var(--input-bg);
+  color: var(--input-text);
+  font: inherit;
+}
+.editor-field select { align-items: center; }
+.editor-field select:focus { border-color: var(--accent); }
+.editor-field select::picker(select) { padding: 3px; box-shadow: 0 4px 12px var(--dialog-shadow); }
+.editor-field option { padding: 4px 6px; border-radius: 2px; }
+.editor-field option:is(:hover, :focus-visible) { background: var(--button-bg); color: var(--button-text); }
+@media (max-width: 480px) {
+  .editor-field { grid-template-columns: 1fr; gap: 4px; }
+}
 .extension-toolbar, .extension-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .extension-toolbar .field { width: auto; flex: 1; min-width: 150px; }
 .extension-update-row > span { flex: 1; }

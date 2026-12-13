@@ -177,7 +177,13 @@ async function codexReady(tab) {
 }
 
 function managedSettings() {
-  return { ...managedAgentSettings({ agents: config.agents, wrapper: WRAP_EXE, permissionMode: config.permissionMode, locale: config.resolvedLocale }), 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false };
+  return {
+    ...managedAgentSettings({ agents: config.agents, wrapper: WRAP_EXE, permissionMode: config.permissionMode, locale: config.resolvedLocale }),
+    ...config.editorSettings,
+    // Worktabs updates the shared extensions directory after testing the new versions.
+    'extensions.autoUpdate': 'off',
+    'extensions.autoCheckUpdates': false,
+  };
 }
 
 function extensionListForAgents(agents, extras = config.extensions) {
@@ -792,7 +798,7 @@ async function runningDistros() {
 
 // Settings, the repositories added by hand, and extensions picked by hand.
 const { saveSettings, scheduleCodexSetupWarnings, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
-  config, saveConfig, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
+  config, saveConfig, applySettings, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, extensionListForAgents, refreshResolvedExtensions, ensureCodex,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,

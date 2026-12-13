@@ -63,6 +63,7 @@ test('the add-worktree dialog answers only for its repository', async () => {
 
 test('the Extensions pane answers only from Settings, and a failure resolves an error', async () => {
   const elsewhere = setup({ fromSettingsDialog: () => false });
+  assert.deepEqual(await elsewhere.call('settings:save', {}), { error: 'Open Settings first.' });
   assert.deepEqual(await elsewhere.call('extensions:list', 'local'), { error: 'Open Settings first.' });
   const settings = setup({ updateAvailable: () => false });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });

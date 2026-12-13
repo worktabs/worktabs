@@ -45,9 +45,14 @@ test('dialogOptions finds the cancel button by its label, and drops what does no
   assert.equal(options.checkboxChecked, false);
 });
 
-test('settingsDialog carries the agent choices', () => {
-  assert.deepEqual(settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'default' }), {
+test('settingsDialog carries agent choices and editor defaults through the queue', () => {
+  const editorSettings = { 'window.menuBarVisibility': 'compact' };
+  const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'default', editorSettings });
+  const { editorFields, ...options } = settingsDialog(dialog);
+  assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
+  assert.deepEqual(options, {
     kind: 'settings',
+    editorSettings,
     agents: ['claude', 'codex'],
     defaultAgent: 'codex',
     branchAgent: 'default',

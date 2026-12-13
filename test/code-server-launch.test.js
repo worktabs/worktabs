@@ -4,8 +4,9 @@ const path = require('node:path');
 const test = require('node:test');
 const { CodeServerManager } = require('../src/code-server/code-server');
 const { WslCodeServerManager } = require('../src/code-server/code-server-wsl');
-const { cleanEnv, firstErrorLine, launchArgs, launchAuthentication, prepareLaunch, localFiles } = require('../src/code-server/code-server-launch');
+const { cleanEnv, firstErrorLine, launchArgs, launchAuthentication, prepareLaunch, localFiles, writeSettings, DEFAULT_SETTINGS } = require('../src/code-server/code-server-launch');
 const { tempDir } = require('./support');
+const { APPEARANCE_DEFAULTS } = require('../src/code-server/editor-defaults');
 const deferred = () => { let resolve; const promise = new Promise((yes) => { resolve = yes; }); return { promise, resolve }; };
 
 function fixture(t, backend, mode = 'success') {
@@ -123,13 +124,29 @@ test('preparation shares managed settings, paths and Codex launchers across file
       wrapperOptions: { node: '/node', platform: backend === 'wsl' ? 'linux' : process.platform },
       prepare: async (options) => { wrapperOptions = options; return wrapper; },
       shareSettings: async ({ managed, files: actual, userDir }) => {
+        assert.equal(managed['window.menuBarVisibility'], 'classic');
         assert.equal(actual, files); assert.equal(managed['chatgpt.cliExecutable'], wrapper);
         assert.equal(managed['claudeCode.claudeProcessWrapper'], '/claude-wrap'); assert.equal(userDir('other'), files.join(root, 'instances', 'other', 'User')); return shared;
       } });
     assert.equal(result, shared); assert.equal(wrapperOptions.dir, files.join(userDataDir, 'codex')); assert.equal(wrapperOptions.node, '/node');
     const machine = JSON.parse(await files.read(files.join(userDataDir, 'Machine', 'settings.json')));
     assert.equal(machine['chatgpt.cliExecutable'], wrapper);
+    assert.equal(machine['window.menuBarVisibility'], 'classic');
+    assert.equal(Object.hasOwn(machine, 'workbench.startupEditor'), false);
+    assert.equal(Object.hasOwn(machine, 'security.workspace.trust.enabled'), false);
   }
+});
+
+test('folders outside git also receive the global editor settings on every launch', async (t) => {
+  const userDataDir = tempDir(t);
+  const file = path.join(userDataDir, 'User', 'settings.json');
+  const existing = { 'editor.fontSize': 17, 'workbench.startupEditor': 'readme', 'security.workspace.trust.enabled': true };
+  await localFiles.write(file, JSON.stringify({ ...existing, 'window.menuBarVisibility': 'compact' }));
+  const start = (managed) => writeSettings({ files: localFiles, userDataDir, managed });
+  await start({});
+  assert.deepEqual(JSON.parse(await localFiles.read(file)), { ...DEFAULT_SETTINGS, ...existing, ...APPEARANCE_DEFAULTS });
+  await start({ 'window.menuBarVisibility': 'hidden' });
+  assert.equal(JSON.parse(await localFiles.read(file))['window.menuBarVisibility'], 'hidden');
 });
 
 test('the Codex proxy goes in wherever its extension is installed, and only an enabled Codex fails the start without it', async (t) => {
