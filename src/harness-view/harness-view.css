@@ -75,17 +75,97 @@ body {
   background: var(--scrollbar);
 }
 
-/* Continues the sidebar header across the window. Keep this in step with HEADER_HEIGHT. */
+/* The native controls occupy the trailing edge on Windows and the leading edge on macOS.
+   Keep the menu and the state buttons clickable inside the draggable title bar. */
+body {
+  --side: 260px;
+  --controls: clamp(140px, 100% - env(titlebar-area-width, 100%), 180px);
+  --lights: 0px;
+}
+
+body[data-platform="darwin"] {
+  --controls: 0px;
+  --lights: 80px;
+}
+
 nav {
   display: flex;
   align-items: stretch;
-  flex: 0 0 32px;
+  flex: 0 0 36px; /* HEADER_HEIGHT in window-layout.js */
+  padding-right: var(--controls);
   border-bottom: 1px solid var(--border);
-  padding-left: 4px;
   user-select: none;
+  app-region: drag;
+}
+
+nav [hidden] { display: none; }
+
+#brand {
+  display: flex;
+  align-items: center;
+  padding: 0 6px 0 calc(var(--lights) + 10px);
+  gap: 7px;
+  width: var(--side);
+  min-width: calc(var(--lights) + 180px);
+  container-type: inline-size;
+}
+
+#brand strong { font-weight: 600; }
+#summary { display: flex; margin-left: auto; }
+#brand img { flex: none; }
+[data-scheme="light"] #brand img { content: url("../assets/icon-light.png"); }
+#summary button, #more {
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 5px;
+  color: var(--text);
+}
+
+#summary button { font-size: 12px; font-variant-numeric: tabular-nums; }
+#summary b { font-weight: 600; }
+#summary button::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status);
+}
+
+#working { --status: #0058b8; }
+#waiting { --status: #a34700; }
+[data-scheme="dark"] #working { --status: #4da6ff; }
+[data-scheme="dark"] #waiting { --status: #ffa53d; }
+
+#more { align-self: center; margin: 0 7px 0 auto; }
+#report, #loading { margin-left: var(--side); }
+
+@container (max-width: 200px) {
+  #summary button { padding: 0 4px; gap: 4px; }
+}
+
+@container (max-width: 220px) {
+  #summary button span { display: none; }
+}
+@container (max-width: 340px) {
+  #summary:has(#waiting:not([hidden])) button span { display: none; }
+}
+@media (max-width: 470px) {
+  #brand { min-width: calc(var(--lights) + 112px); }
+  #brand strong { display: none; }
+}
+@media (max-width: 370px) {
+  #brand { min-width: calc(var(--lights) + 80px); }
+  #brand img { display: none; }
+  #code, #harness { padding: 0 5px; }
+}
+@media (max-width: 720px) {
+  #code span, #harness span { display: none; }
+  #scope { display: none; }
 }
 
 nav button {
+  app-region: no-drag;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -123,7 +203,8 @@ nav button:focus-visible {
 }
 
 #scope {
-  margin: auto 14px;
+  min-width: 0;
+  margin: auto 40px auto 14px;
   color: var(--text-muted);
   font-size: 12px;
   white-space: nowrap;
@@ -132,6 +213,8 @@ nav button:focus-visible {
 }
 
 #report {
+  /* Breakpoints follow the space beside the sidebar, even on a wide window. */
+  container-type: inline-size;
   min-height: 0;
   overflow: auto;
 }
@@ -554,13 +637,13 @@ h2 {
   padding-left: 18px;
 }
 
-@media (max-width: 900px) {
+@container (max-width: 900px) {
   .lanes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 580px) {
+@container (max-width: 580px) {
   .lanes,
   .review-body {
     grid-template-columns: minmax(0, 1fr);

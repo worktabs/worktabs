@@ -22,15 +22,6 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
   add: [['path', { d: 'M8 3.5v9M3.5 8h9' }]],
   refresh: [['path', { d: 'M12.7 9.7A5 5 0 1 1 12.35 5.5M12.6 2.6v3.1H9.5' }]],
-  settings: [
-    ['path', { d: 'M6.5 2.5 7 1.5h2l.5 1 1 .4 1-.4 1.4 1.4-.4 1 .4 1 1 .5v2l-1 .5-.4 1 .4 1-1.4 1.4-1-.4-1 .4-.5 1h-2l-.5-1-1-.4-1 .4-1.4-1.4.4-1-.4-1-1-.5v-2l1-.5.4-1-.4-1L4.5 3.5l1 .4z' }],
-    ['circle', { cx: 8, cy: 8, r: 2 }],
-  ],
-  more: [
-    ['circle', { cx: 3.5, cy: 8, r: 1.25, class: 'fill' }],
-    ['circle', { cx: 8, cy: 8, r: 1.25, class: 'fill' }],
-    ['circle', { cx: 12.5, cy: 8, r: 1.25, class: 'fill' }],
-  ],
   repo: [['path', { d: 'M3.5 12.5V3a1 1 0 0 1 1-1h8v9.5h-8a1 1 0 0 0 0 2h8' }]],
   folder: [['path', { d: 'M2 4a1 1 0 0 1 1-1h3.5L8 4.5h5a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z' }]],
   issues: [
@@ -76,13 +67,6 @@ const ICONS = {
   checkPassed: [['path', { d: 'M3.5 8.5l3 3 6-7' }]],
   checkFailed: [['path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }]],
   checkPending: [['circle', { cx: 8, cy: 8, r: 3.5, class: 'fill' }]],
-  // The harness: the files and hooks around the agent, joined to it.
-  harness: [
-    ['circle', { cx: 3.5, cy: 8, r: 1.75 }],
-    ['circle', { cx: 12.5, cy: 3.5, r: 1.75 }],
-    ['circle', { cx: 12.5, cy: 12.5, r: 1.75 }],
-    ['path', { d: 'M5.1 7.2 10.9 4.3M5.1 8.8l5.8 2.9' }],
-  ],
   archive: [['path', { d: 'M2.5 3.5h11V6h-11zM3.5 6v6.5h9V6M6.5 8.5h3' }]],
   trash: [['path', { d: 'M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.75 8.5h6.5L12 4.5M6.75 7v3.5M9.25 7v3.5' }]],
   // VS Code's "Close All" (the close-all codicon): a box with a cross, before another.

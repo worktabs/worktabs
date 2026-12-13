@@ -67,7 +67,7 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 
 The UI is in English or Japanese, following the system's language (`locale` in the settings).
 
-To use Codex, enable it in **Settings > General**: Worktabs installs its extension from Open VSX (the update card in the sidebar shows the download), and Codex tabs open once it is there. Then sign in through its chat panel. When Open VSX falls behind or a version does not start, import Codex from desktop VS Code or a VSIX in **Settings > Extensions** instead. Both agents can be enabled together; the default agent selects new tabs, while existing conversations keep their provider. See [agent settings](docs/config.md) and the [Codex verification matrix](docs/codex-verification.md) for setup and the environments still awaiting real-extension checks.
+To use Codex, enable it in **Worktabs settings > Agents**: Worktabs installs its extension from Open VSX (the update card in the sidebar shows the download), and Codex tabs open once it is there. Then sign in through its chat panel. When Open VSX falls behind or a version does not start, import Codex from desktop VS Code or a VSIX in **Worktabs settings > Extensions and updates** instead. Both agents can be enabled together; the default agent selects new tabs, while existing conversations keep their provider. See [agent settings](docs/config.md) and the [Codex verification matrix](docs/codex-verification.md) for setup and the environments still awaiting real-extension checks.
 
 A map of the window, with what you can do in each part, is in [docs/features.md](docs/features.md).
 
@@ -105,7 +105,7 @@ See [docs/usage.md](docs/usage.md) and [docs/worktrees.md](docs/worktrees.md) fo
 
 ## Configuration
 
-The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/Application Support/Worktabs/config.json` on macOS. Open it from "…" → "Open settings file" in the sidebar. Keys you leave out use the defaults. See [config.example.json](config.example.json) for an example.
+The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/Application Support/Worktabs/config.json` on macOS. Open it from **⋮ > Worktabs settings… > Open settings file**. Keys you leave out use the defaults. See [config.example.json](config.example.json) for an example.
 
 | Key | Meaning |
 |---|---|

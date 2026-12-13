@@ -1,4 +1,4 @@
-// What the Settings dialog and the side bar's "+" and "…" change: the agents and their settings,
+// What the Settings dialog and the side bar's "+" change: the agents and their settings,
 // the repositories added by hand, the settings file, and the extensions picked from a VSIX, a
 // folder, or VS Code on the desktop. The native pickers, the running servers and the tabs' pages
 // are injected.
@@ -104,9 +104,10 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     refreshRepos();
   }
 
-  function openConfigFile() {
+  async function openConfigFile() {
     if (!exists(config.file)) saveConfig(config);
-    openPath(config.file);
+    const error = await openPath(config.file);
+    if (error) throw new Error(error);
   }
 
   // The Extensions pane's "Import": VSIX files, or a folder of installed extensions.

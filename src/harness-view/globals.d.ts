@@ -14,11 +14,17 @@ interface PageI18n {
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface HarnessHost {
+  platform: string;
+  showMenu(): Promise<void>;
+  revealNext(state: string): Promise<void>;
+  onCounts(callback: (counts: { waiting: number, working: number }) => void): void;
+  onWidth(callback: (width: number) => void): void;
+  openCurrent(): Promise<void>;
   get(): Promise<any>;
   open(repo: string): Promise<void>;
   close(): Promise<void>;
   openFile(revision: number, file: string): Promise<boolean>;
-  onHeader(callback: (header: { open: boolean, repo: string | null, branch: string }) => void): void;
+  onHeader(callback: (header: { visible: boolean, open: boolean, repo: string | null, branch: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }

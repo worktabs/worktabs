@@ -10,15 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, enabled = true, callHelper, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, enabled = true, fallbackRepo, callHelper, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    raise: (v) => log.push(['raise', v === views.harnessView]),
-    enabled, callHelper, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    enabled, fallbackRepo, callHelper, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -26,7 +25,7 @@ function setup({ tab = true, enabled = true, callHelper, load = async (repo) => 
 test('opening shows the view over the tab in front, and another repository only changes what it shows', () => {
   const { harness, log } = setup();
   harness.open('C:\\repo');
-  assert.deepEqual(log, [['raise', true], ['tab:visible', false], ['harness:send', 'harness:header', harness.header()], ['harness:send', 'harness:show', 'C:\\repo'], ['harness:focus'], ['changed']]);
+  assert.deepEqual(log, [['tab:visible', false], ['harness:send', 'harness:header', harness.header()], ['harness:send', 'harness:show', 'C:\\repo'], ['harness:focus'], ['changed']]);
   assert.equal(harness.current(), 'C:\\repo');
   assert.equal(harness.isOpen(), true);
   log.length = 0;
@@ -88,6 +87,18 @@ test('the theme goes to the page', () => {
   const { harness, log } = setup();
   harness.sendTheme({ scheme: 'light' });
   assert.deepEqual(log, [['harness:send', 'harness:theme', { scheme: 'light' }]]);
+});
+
+test('the switch prefers the active tab and still works without open tabs', () => {
+  const { harness, active } = setup({ fallbackRepo: () => '/first' });
+  active.repo = '/active';
+  harness.openCurrent();
+  assert.equal(harness.current(), '/active');
+  const empty = setup({ tab: false, fallbackRepo: () => '/first' });
+  assert.equal(empty.harness.header().visible, true);
+  assert.equal(empty.harness.header().repo, null);
+  empty.harness.openCurrent();
+  assert.equal(empty.harness.current(), '/first');
 });
 
 test('the header follows a late repository and branch, and stays hidden when recording is off', () => {

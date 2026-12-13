@@ -16,13 +16,13 @@ function sourceFiles(design) {
 
 /**
  * @param {{ views: () => { win: any, sidebar: any, harnessView: any }, activeTab: () => any,
- *   raise: (view: any) => void, load: (repo: string, folder: string) => Promise<any>, theme: () => any,
- *   enabled?: boolean, layout?: () => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
+ *   load: (repo: string, folder: string) => Promise<any>, theme: () => any,
+ *   enabled?: boolean, fallbackRepo?: () => string | null, layout?: (force: boolean) => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
  *   changed: () => void }} options
- * `raise`: puts the view over the tabs (a tab opened since is above it). `load`: the data for a
- * repository (harness-view-data.js). `changed`: the side bar is to show which repository is open.
+ * `load`: the data for a repository (harness-view-data.js).
+ * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, raise, load, theme, changed, enabled = true, layout = () => {}, callHelper }) {
+function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper }) {
   // The repository shown, or null while the view is closed.
   let repo = null;
   let previous = null;
@@ -32,7 +32,7 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed, enab
   function header() {
     const tab = activeTab();
     const target = repo || tab?.repo || null;
-    return { visible: enabled && Boolean(target), open: Boolean(repo), repo: target, branch: tab?.branch || tab?.name || '' };
+    return { visible: enabled && Boolean(target || fallbackRepo()), open: Boolean(repo), repo: target, branch: tab?.branch || tab?.name || '' };
   }
 
   // Branch and repository lookups can finish after activation. Only a change in the space the
@@ -41,8 +41,8 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed, enab
     const { win, harnessView } = views();
     if (!win || !harnessView || harnessView.webContents.isDestroyed()) return;
     const next = header();
-    if (force || previous?.visible !== next.visible || previous?.open !== next.open) layout();
-    if (force || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open) {
+    if (force || previous?.open !== next.open) layout(force);
+    if (force || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open) {
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
@@ -50,6 +50,11 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed, enab
       sendTheme(theme());
       if (repo) harnessView.webContents.send('harness:show', repo);
     }
+  }
+
+  // With no Git tab, start with a listed repository and let the picker switch from there.
+  function openCurrent() {
+    open(header().repo || fallbackRepo());
   }
 
   function open(next) {
@@ -60,7 +65,6 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed, enab
     revision++;
     snapshot = null;
     if (!wasOpen) {
-      raise(harnessView);
       // The tab under it is hidden, so it does not count as in view (seen-conversations.js).
       activeTab()?.view.setVisible(false);
     }
@@ -131,7 +135,7 @@ function createHarnessView({ views, activeTab, raise, load, theme, changed, enab
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, close, tabActivated, get, openFile, header, sync, sendTheme, current: () => repo, isOpen: () => repo !== null };
+  return { open, openCurrent, close, tabActivated, get, openFile, header, sync, sendTheme, current: () => repo, isOpen: () => repo !== null };
 }
 
 module.exports = { createHarnessView };

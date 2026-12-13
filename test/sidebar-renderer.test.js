@@ -632,7 +632,6 @@ test('the open repositories section renders worktree and agent rows when unfolde
   const revealed = [];
   const closed = [];
   let update;
-  let settingsOpened = 0;
   let extensionsOpened = 0;
   const host = {
     getState: async () => ({
@@ -690,9 +689,7 @@ test('the open repositories section renders worktree and agent rows when unfolde
     removeWorktree() {},
     resetWidth: async () => null,
     showAddMenu() {},
-    showSettings: () => settingsOpened++,
     showExtensions: () => extensionsOpened++,
-    showMoreMenu() {},
     showRepoMenu() {},
     showTabMenu() {},
     showWorktreeMenu() {},
@@ -710,8 +707,6 @@ test('the open repositories section renders worktree and agent rows when unfolde
   };
   const { document, window } = await loadSidebar({ localStorageValues: { foldedSections: ['open'] }, host });
 
-  document.getElementById('settings').click();
-  assert.equal(settingsOpened, 1);
   assert.equal(document.getElementById('extension-manager'), null, 'the gear is the one way into Settings');
   // An update that needs a look links to Settings > Extensions; one in progress does not.
   const tabState = await host.getState();

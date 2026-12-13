@@ -2,9 +2,16 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const { harnessViewData, hookSince, recordedRepos, repoLabel } = require('../src/harness/harness-view-data');
+const { harnessViewData, harnessRepos, hookSince, recordedRepos, repoLabel } = require('../src/harness/harness-view-data');
 const { createCommandRunner } = require('../src/commands');
 const { git, makeRepo, tempDir } = require('./support');
+
+test('the picker keeps recorded repositories first and includes unopened ones without a record', () => {
+  const first = { repo: '/owner/one', label: 'owner/one', last: '2026-01-01' };
+  assert.deepEqual(harnessRepos([first], [null, '/owner/one', '/owner/two', '/owner/two']), [
+    first, { repo: '/owner/two', label: 'owner/two' },
+  ]);
+});
 
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

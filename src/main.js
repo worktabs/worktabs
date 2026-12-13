@@ -40,7 +40,7 @@ const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
 const { wireHooks } = require('./conversations/hook-events');
 const { createTabStore } = require('./tabs/tab-store');
-const { createWindowLayout } = require('./window/window-layout');
+const { createWindowLayout, titleBarOptions, overlayColors } = require('./window/window-layout');
 const { viewPreferences } = require('./window/web-preferences');
 const {
   approvedPulls,
@@ -64,7 +64,7 @@ const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
 const { rebuildDays } = require('./harness/harness-rebuild');
-const { harnessViewData, recordedRepos } = require('./harness/harness-view-data');
+const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
@@ -172,7 +172,7 @@ async function codexReady(tab) {
     await ensureCodex(localTarget());
   } catch (error) {
     // Retryable: the lifecycle leaves the tab stopped, and selecting it starts (and takes) again.
-    throw Object.assign(new Error(t('Could not install Codex from Open VSX: {error} Select the tab to try again, or import Codex in Settings > Extensions.', { error: error.message }), { cause: error }), { retryable: true });
+    throw Object.assign(new Error(t('Could not install Codex from Open VSX: {error} Select the tab to try again, or import Codex in Settings > Extensions and updates.', { error: error.message }), { cause: error }), { retryable: true });
   }
 }
 
@@ -306,7 +306,7 @@ let sidebar;
 let emptyView;
 // Over everything else, where the app's dialogs show (see "Dialogs").
 let dialogView;
-// In the tab area, over the tab in front, while a repository's harness is shown (see "Harness").
+// The title bar, which expands behind the sidebar to show the Harness report.
 let harnessView;
 
 // The colors of the VS Code theme in the tab in front, which the side bar and the placeholder
@@ -314,7 +314,10 @@ let harnessView;
 const theme = createThemeState({
   file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView }), tabs,
   activeId: () => lifecycle.activeId, changed: () => pushState(),
-  sent: (colors) => harness.sendTheme(colors),
+  sent: (colors) => {
+    harness.sendTheme(colors);
+    if (win && process.platform !== 'darwin') win.setTitleBarOverlay(overlayColors(colors, nativeTheme.shouldUseDarkColors));
+  },
 });
 const readTheme = (tab) => theme.read(tab);
 
@@ -334,7 +337,7 @@ const stateView = createViewState({
   lifecycle, sessions, tabAgent, update: () => updateCoordinator.state, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
   harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
-  shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, emptyView }),
+  shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, emptyView, harnessView }),
 });
 const viewState = stateView.viewState;
 
@@ -381,12 +384,12 @@ const windowLayout = createWindowLayout({
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
   views: () => ({ win, sidebar, emptyView, dialogView, harnessView }),
 });
-const layout = () => windowLayout.layout();
+const layout = (force = false) => windowLayout.layout(force);
 
-// Adds a view to the window under the side bar and the dialogs. The side bar sits over the tabs
-// only while its edge is dragged; else they do not overlap.
+// Keep the title bar above every workbench and below the sidebar. Expanding its report
+// must never cover the sidebar or its resize handle.
 function addView(view) {
-  win.contentView.addChildView(view, win.contentView.children.indexOf(sidebar));
+  win.contentView.addChildView(view, win.contentView.children.indexOf(harnessView));
 }
 
 // ---- Dialogs -------------------------------------------------------------------------------
@@ -787,6 +790,7 @@ function rememberWorktrees(repo, items) { repositories.remember(repo, items); }
 function refreshApproved(all = false) { return repositories.refreshApproved(all); }
 
 function sendRepos() {
+  harness.sync();
   if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('repos:update', repoMessage());
 }
 
@@ -883,14 +887,13 @@ const { showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, 
     const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0] || null;
   },
-  addRepository, openTab, canUpdate: () => Boolean(codeServers.local()), checkForUpdates,
+  addRepository, openTab, canUpdate: () => Boolean(codeServers.local()),
   canCheckApp: () => selfTarget.checkable, checkAppUpdate: () => selfUpdate.check({ manual: true }),
-  appVersion: app.getVersion(), openSettingsDialog, openConfigFile,
+  appVersion: app.getVersion(), openSettingsDialog,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
   ownedRepo, isCloning, clonePlaces, startClone, hideOwner,
-  canViewHarness: () => Boolean(harnessRecord), openHarness: (repo) => harness.open(repo),
 });
 
 // ---- Keys and notifications ----------------------------------------------------------------
@@ -979,14 +982,16 @@ function archiveSession(tabId, sessionId) {
 // ---- Harness -------------------------------------------------------------------------------
 
 // A repository's harness as designed (its files) over what its sessions used (harness-record.js),
-// in the tab area, opened from the repository's row (src/harness-view/).
+// in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   enabled: Boolean(harnessRecord), layout, callHelper,
-  views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId), raise: addView,
+  fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
+  views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
     const record = harnessRecord ? harnessRecord.recordOf(repo) : { repo, days: {} };
     const data = await harnessViewData({ repo, folder, record, home: os.homedir(), runGit });
-    return { ...data, repos: recordedRepos(dataDir) };
+    const folders = [...(repositories.list || []).map((item) => item.path), ...[...tabs.values()].map((tab) => tab.repo)];
+    return { ...data, repos: harnessRepos(recordedRepos(dataDir), folders) };
   },
   theme: () => theme.current(),
   changed: () => {
@@ -1038,7 +1043,7 @@ registerIpc(ipcMain, appIpcRoutes({
   uiLanguage: () => ({ language: language(), messages: messages() }),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   showAddMenu, showMoreMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
-  openSettingsDialog,
+  openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   resizeSidebar: (width) => windowLayout.resize(width),
@@ -1111,6 +1116,7 @@ app.whenReady().then(async () => {
   // Made hidden and maximized before it shows, so it does not flash at its normal size first.
   win = new BaseWindow({
     ...restored.bounds,
+    ...titleBarOptions(process.platform, theme.current(), nativeTheme.shouldUseDarkColors),
     title: 'Worktabs',
     backgroundColor: windowBackground(theme.current()) || (nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ffffff'),
     show: false,
@@ -1120,6 +1126,14 @@ app.whenReady().then(async () => {
     acceptFirstMouse: true,
   });
   attachAppIcons({ app, nativeTheme, window: win });
+  if (process.platform !== 'darwin') {
+    // Before a workbench provides colors the header follows the system.
+    const refreshControls = () => {
+      if (!theme.current() && win) win.setTitleBarOverlay(overlayColors(null, nativeTheme.shouldUseDarkColors));
+    };
+    nativeTheme.on('updated', refreshControls);
+    win.once('closed', () => nativeTheme.removeListener('updated', refreshControls));
+  }
   if (!process.env.WORKTABS_HIDDEN) {
     // On Windows, maximize() also shows the window, hence not on a hidden run.
     if (restored.maximized) win.maximize();
@@ -1134,7 +1148,6 @@ app.whenReady().then(async () => {
   dialogView.setBackgroundColor('#00000000');
   dialogView.setVisible(false);
   harnessView = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'harness-view', 'preload.js') }) });
-  harnessView.setVisible(false);
   win.contentView.addChildView(emptyView);
   win.contentView.addChildView(harnessView);
   win.contentView.addChildView(sidebar);
@@ -1160,7 +1173,10 @@ app.whenReady().then(async () => {
     dialogView.webContents.loadFile(dialogPage);
   });
   const harnessPage = path.join(__dirname, 'harness-view', 'index.html');
-  harnessView.webContents.on('did-finish-load', () => harness.sync(true));
+  harnessView.webContents.on('did-finish-load', () => {
+    harness.sync(true);
+    harnessView.webContents.send('header:counts', viewState().counts);
+  });
   harnessView.webContents.loadFile(harnessPage);
   keepPage(harnessView.webContents);
   harnessView.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, harnessView.webContents));

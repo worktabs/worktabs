@@ -36,7 +36,6 @@ interface SidebarHost {
   getState(): Promise<any>;
   getRepos(): Promise<any>;
   getWorktrees(repo: string): Promise<any>;
-  openHarness(repo: string): Promise<any>;
   onUpdate(callback: (state: any) => void): void;
   onRepos(callback: (repos: any) => void): void;
   onReloadWorktrees(callback: (repos: any) => void): void;
@@ -54,11 +53,8 @@ interface SidebarHost {
   activate(id: string): Promise<any>;
   close(id: string): Promise<any>;
   showAddMenu(): Promise<any>;
-  showSettings(): Promise<any>;
   showExtensions(): Promise<any>;
-  showMoreMenu(): Promise<any>;
   refreshRepos(): Promise<any>;
-  revealNext(state: any): Promise<any>;
   showTabMenu(id: string): Promise<any>;
   revealSession(id: string, sessionId: string): Promise<any>;
   archiveSession(id: string, sessionId: string): Promise<any>;

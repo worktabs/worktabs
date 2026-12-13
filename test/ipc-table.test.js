@@ -33,6 +33,13 @@ test('what a page sends is taken only with the expected types', () => {
   assert.deepEqual(calls, [['showRepoMenu', null, ['t1', 't2']], ['closeTabsTogether', [], 'Other folders'], ['revealNext', 'waiting']]);
 });
 
+test('the title bar opens the application menu and the current harness', () => {
+  const { call, calls } = setup();
+  call('header:menu');
+  call('harness:current');
+  assert.deepEqual(calls, [['showMoreMenu'], ['openCurrentHarness']]);
+});
+
 test('the Harness view opens for a repository named by a string, closes, and gives its data', () => {
   const { call, calls } = setup();
   call('harness:open', 'C:\\repo');
@@ -63,11 +70,14 @@ test('the add-worktree dialog answers only for its repository', async () => {
 
 test('the Extensions pane answers only from Settings, and a failure resolves an error', async () => {
   const elsewhere = setup({ fromSettingsDialog: () => false });
+  assert.deepEqual(await elsewhere.call('settings:open-file'), { error: 'Open Settings first.' });
   assert.deepEqual(await elsewhere.call('settings:save', {}), { error: 'Open Settings first.' });
   assert.deepEqual(await elsewhere.call('extensions:list', 'local'), { error: 'Open Settings first.' });
   const settings = setup({ updateAvailable: () => false });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });
   assert.deepEqual(await settings.call('extensions:update'), { error: 'No updates are available.' });
+  await settings.call('settings:open-file');
+  assert.deepEqual(settings.calls.pop(), ['openConfigFile']);
   await settings.call('extensions:page', 'openai.chatgpt');
   assert.deepEqual(settings.calls, [['openExternal', 'https://marketplace.visualstudio.com/items?itemName=openai.chatgpt']]);
 });

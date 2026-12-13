@@ -197,7 +197,7 @@ The sidebar rebuilds every row and button of the list whenever something changes
 
 ## Sidebar width
 
-The sidebar and each tab are separate `WebContentsView`s. When you drag the right edge and the mouse moves over a tab, mouse movement may stop reaching the sidebar page. So while dragging, the app stretches the sidebar view over the whole window (`startResize` in `src/window/window-layout.js`).
+The sidebar and each tab are separate `WebContentsView`s. When you drag the right edge and the mouse moves over a tab, mouse movement may stop reaching the sidebar page. So while dragging, the app stretches the sidebar view across the window below the title bar (`startResize` in `src/window/window-layout.js`).
 
 - The tab views are placed below the sidebar view. Normally they do not overlap, so nothing looks different. While dragging, the sidebar page receives the mouse wherever it goes.
 - The sidebar page draws the sidebar at the dragged width and makes the rest transparent, so the tab below shows through. Before stretching, it fixes the sidebar at the current width, and releases that only after confirming the view is back. Otherwise the sidebar would flash across the whole window.
@@ -385,7 +385,7 @@ The days before a repository's record began are rebuilt from the transcripts Cla
 
 `src/harness/harness-design.js` reads the harness as designed, for the same view: the instruction files and their `@` imports (and Markdown links, which are not loaded), rules with and without `paths`, CLAUDE.md files in subfolders (three levels down, skipping folders that have a `.git` of their own), skills, subagents, commands, hooks (event, matcher, command), and MCP servers, of the repository and the user (for a WSL folder, the distribution user's home). Its keys are the record's, so the two can be laid over each other. It also links an instruction file to the skills and commands it names. `scripts/harness-preview.js` writes a page that does this for every repository with a record ([development.md](development.md#harness-preview)).
 
-The Harness view lays the two over each other in the app ([usage.md](usage.md#harness)). Its page (`src/harness-view/`) also draws the Code and Harness buttons. In Code it occupies only the 32 DIP header above the workbench. Without a repository or with recording off, Code gets the full height. Switching views leaves the workbench at the same size.
+The Harness view lays the two over each other in the app ([usage.md](usage.md#harness)). Its page draws a 36 DIP title bar across the window, with space for the native window controls. The sidebar and workbench start below it. In Harness the page expands behind the sidebar and offsets the report by the sidebar width. Switching views leaves the workbench at the same size.
 
 - The counts belong to the repository. The design comes from the current worktree if it belongs to the repository, or the main worktree otherwise. Only a file listed in that read can be opened in the matching worktree. The helper resolves the path on the host that runs VS Code, checks that it stays in the workspace and opens a text document. A reply from an earlier read cannot close a different report.
 

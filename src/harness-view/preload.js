@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
 contextBridge.exposeInMainWorld('host', {
   // What to draw ({ repo, label, record, design, hookSince, repos, theme, now }), or null while
   // the view is closed.
+  platform: process.platform,
+  showMenu: () => ipcRenderer.invoke('header:menu'),
+  revealNext: (state) => ipcRenderer.invoke('sessions:next', state),
+  onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
+  onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),
+  openCurrent: () => ipcRenderer.invoke('harness:current'),
   get: () => ipcRenderer.invoke('harness:get'),
   // Shows another repository's harness in the view.
   open: (repo) => ipcRenderer.invoke('harness:open', repo),

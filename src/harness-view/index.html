@@ -2,21 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'" />
     <title>harness</title>
     <link rel="stylesheet" href="harness-view.css" />
   </head>
   <body>
     <nav data-i18n-aria-label="View">
-      <button id="code" type="button" aria-pressed="true">
+      <div id="brand">
+        <img src="../assets/icon.png" alt="" width="19" height="19" draggable="false" />
+        <strong>Worktabs</strong>
+        <div id="summary" aria-live="polite">
+          <button id="waiting" type="button" hidden><span data-i18n="Waiting for approval"></span><b></b></button>
+          <button id="working" type="button" hidden><span data-i18n="Working"></span><b></b></button>
+        </div>
+      </div>
+      <button id="code" hidden type="button" data-i18n-aria-label="Code" data-i18n-title="Code" aria-pressed="true">
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3-5 5 5 5m4-10 5 5-5 5" /></svg>
         <span data-i18n="Code"></span>
       </button>
-      <button id="harness" type="button" aria-pressed="false" data-i18n-title="See what Claude Code loaded and ran">
+      <button id="harness" hidden type="button" data-i18n-aria-label="Harness" aria-pressed="false" data-i18n-title="See what Claude Code loaded and ran">
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
         <span data-i18n="Harness"></span>
       </button>
       <span id="scope" dir="auto"></span>
+      <button id="more" type="button" aria-haspopup="menu" data-i18n-title="Worktabs menu" data-i18n-aria-label="Worktabs menu">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="8" cy="13" r="1.3"/></svg>
+      </button>
     </nav>
     <div id="loading" role="status" hidden></div>
     <section id="report" hidden>

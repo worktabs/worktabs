@@ -82,7 +82,6 @@ The list shows repositories from ghq (including inside WSL), repositories you ad
   - There is no expand/collapse marker (▸). A row is expanded when indented rows appear right below it. The width of a marker column goes to the name instead.
 - Folders opened outside a git repository are grouped under "Other folders".
 - A folder in the ghq list that is not git (such as an SVN checkout) has no worktrees. Expanding it shows just that folder as one row, and clicking opens it as a tab. The "＋" and GitHub buttons do not appear (the "Close all tabs" button below appears if a tab is open). Tabs opened inside that folder appear under that row, not under "Other folders".
-- The harness button that appears on hover (three dots joined by lines), or "View harness" in the right-click menu, shows the repository's harness in place of the tab ([Harness](#harness)). The "Other folders" row has none.
 - The "＋" that appears on hover, or "Add worktree…" in the right-click menu, opens the dialog for adding a worktree. Claude can also pick the branch name from a GitHub issue or a task ([worktrees.md](worktrees.md)).
 - A row with open tabs (including "Other folders" and rows of folders that are not git) shows a "Close all tabs" button on hover, with the same icon as VS Code's "Close All". Press it to close all the tabs of that row at once, including tabs hidden because the row is collapsed or filtered out. "Close all tabs" in the right-click menu does the same.
   - If any of the tabs have Claude working or waiting for approval, or have unsaved files, the app lists them and asks once (the same as the confirmation on exit). If none do, it closes them without asking.
@@ -197,11 +196,12 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for approval (orange) and working (blue). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Buttons on the right:
+- Drag a blank part of the title bar to move the window. Use **Code** and **Harness** to switch views when Harness is available.
+- Open **⋮** on the right for **Worktabs settings…**, **Manage extensions…**, and the Worktabs version. In release builds you can also check for a new version of Worktabs here.
+- In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
+- The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
   - "＋": "Add repository…" (adds the git repository of the picked folder to the settings) and "Open folder…" (also opens folders not under git).
-  - Gear: opens the settings dialog.
-  - "…": "Check for code-server and extension updates" (if a new version exists, the sidebar shows it) and "Open settings file" (opens the settings file in the default editor). Its last line shows the version of Worktabs.
 
 ### Width
 
@@ -252,7 +252,7 @@ When a Claude Code or Codex conversation in a background tab starts waiting for 
 
 ### Codex approvals
 
-Worktabs prefers **Approve for me** in a new Codex conversation when the extension allows it. To use manual approval, choose **Settings > General > Codex approval for new conversations > Ask for approval**. The preference is shared by Worktabs tabs and survives restarts. Claude's permission setting is separate.
+Worktabs prefers **Approve for me** in a new Codex conversation when the extension allows it. To use manual approval, choose **Worktabs settings > Agents > Codex approval for new conversations > Ask for approval**. The preference is shared by Worktabs tabs and survives restarts. Claude's permission setting is separate.
 
 The Codex permission control shows the effective mode. When automatic review is unavailable, the extension normally stays on **Ask for approval**. Resuming a saved conversation keeps its mode. Changing the mode yourself in an open composer takes precedence there; changing the Worktabs setting applies to the next new conversation. Automatic review keeps the sandbox and can deny requests.
 
@@ -295,7 +295,7 @@ Right-click an open worktree for:
 - Close
 - Remove worktree… (not for primary)
 
-Right-click a repository row for: Add worktree… (git repositories only), View harness, GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
+Right-click a repository row for: Add worktree… (git repositories only), GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
 
 "Open in File Explorer" and "Reveal in File Explorer" in the right-click menu of VS Code's explorer open a new tab in the frontmost File Explorer window if one is open (windows on another virtual desktop are not used). If none is open, they open a new window.
 
@@ -319,9 +319,9 @@ For example, if a skill you wrote seems to go unused, choose the last 7 days and
 
 The inventory shows the files of the current worktree and the user's settings. When the tab has the worktree root open, you can open its instruction files, skills, commands, agents and settings from the details. User files and files outside the worktree stay read-only here.
 
-You can also open Harness from a repository row (the button on hover or "View harness" in the right-click menu). The sidebar marks that repository. For a different repository the inventory uses its main worktree. Choose a worktree of that repository in the sidebar and open Harness again to edit its files. The header stays out of the way for folders outside Git and when recording is off.
+Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The view switch is hidden when recording is off or no repository is available.
 
-- At the top: the repository (pick another one to switch; the list has the repositories with a record), the period (the last 7 or 30 days), and the starts, turns, and tool calls in it.
+- Choose the repository and the last 7 or 30 days at the top. The totals show starts, turns, and tool calls for that period.
 - Four lanes of cards: instruction files (CLAUDE.md, the files it imports, rules, auto memory), commands and subagents, skills and MCP servers, and hooks.
   - A solid card is in the files and was used. A faded card is in the files and was not used in the period. A dashed card was used but is not in this repository's files (built-in subagents and commands, auto memory, MCP servers set up outside the repository's `.mcp.json`, the app's own hook).
   - An instruction file shows how often it loaded, how often agents read it again with the Read tool, and how often subagents loaded it.
@@ -410,7 +410,7 @@ When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs
 
 ## Updating Worktabs
 
-At start and twice a day after it, Worktabs asks GitHub for its newest release. When there is a newer one, "Worktabs <version> is available" appears at the top of the sidebar. "Check for a new version of Worktabs" under "…" asks at once. Builds you made yourself do not ask.
+At start and twice a day after it, Worktabs asks GitHub for its newest release. When there is a newer one, "Worktabs <version> is available" appears at the top of the sidebar. "Check for a new version of Worktabs" under **⋮** asks at once. Builds you made yourself do not ask.
 
 - "Release notes" opens the release on GitHub. "Skip this version" stops offering that version (the menu still finds it).
 - "Update" downloads the zip of the release, checks it against `SHA256SUMS.txt`, and extracts it next to the app. The app keeps running meanwhile. The bar in the card fills as the download goes.
@@ -423,7 +423,7 @@ It replaces the folder or `Worktabs.app` the app runs from, so the installer and
 
 ## Updating code-server and extensions
 
-Use **Settings > Extensions** (the gear at the top of the sidebar, or **Extensions and updates** in the update card) to see sources and versions, import desktop extensions or VSIX files, and check for updates. Claude and Codex come from Open VSX by default; Codex can also be imported. Desktop imports need periodic updates in VS Code and re-importing; VSIX imports need newer files. These are local-source checks, not global Marketplace notifications ([extensions.md](extensions.md)). Updates wait for Claude and Codex turns to finish and edits to be saved. If Worktabs cannot see whether Codex is working in a tab, the sidebar asks you to close that tab first. Idle instances stop before shared extensions change.
+Use **⋮ > Manage extensions…** or **Extensions and updates** in the update card to see sources and versions, import desktop extensions or VSIX files, and check for updates. Claude and Codex come from Open VSX by default; Codex can also be imported. Desktop imports need periodic updates in VS Code and re-importing; VSIX imports need newer files. These are local-source checks, not global Marketplace notifications ([extensions.md](extensions.md)). Updates wait for Claude and Codex turns to finish and edits to be saved. If Worktabs cannot see whether Codex is working in a tab, the sidebar asks you to close that tab first. Idle instances stop before shared extensions change.
 
 The app does not update code-server or the extensions (Claude Code and the language pack) on its own. When a new version exists, "Update available" appears at the top of the sidebar.
 

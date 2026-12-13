@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState } = require('../src/window/window-layout');
+const { titleBarOptions, overlayColors, DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState } = require('../src/window/window-layout');
 
 const display = (x, y, width, height) => ({ workArea: { x, y, width, height } });
 const screenOf = (displays) => ({
@@ -29,7 +29,9 @@ function setup(t, { width = 1200, header } = {}) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'window.json');
   const bounds = {};
+  const widths = [];
   const view = (name, visible = true) => ({
+    webContents: { send: (...args) => widths.push(args) },
     setBounds: (b) => { bounds[name] = b; }, getVisible: () => visible, setVisible: (on) => { visible = on; },
   });
   const win = {
@@ -39,29 +41,41 @@ function setup(t, { width = 1200, header } = {}) {
   const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog'), harnessView: view('harness') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260, header });
-  return { layout, bounds, file };
+  return { layout, bounds, file, widths };
 }
+
+test('the title bar keeps native controls on each platform and follows the tab theme', () => {
+  const win = titleBarOptions('win32', null, false);
+  assert.equal(win.titleBarStyle, 'hidden');
+  assert.equal(win.titleBarOverlay.height, 36);
+  assert.equal(win.titleBarOverlay.symbolColor, overlayColors({ scheme: 'light' }, true).symbolColor);
+  assert.notEqual(win.titleBarOverlay.symbolColor, overlayColors({ scheme: 'dark' }, false).symbolColor);
+  assert.deepEqual(titleBarOptions('darwin', null, true), { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 11 } });
+});
 
 test('the side bar takes the configured width, and the tabs the rest', (t) => {
   const { layout, bounds } = setup(t);
   layout.layout();
-  assert.deepEqual(bounds.sidebar, { x: 0, y: 0, width: 260, height: 800 });
-  assert.deepEqual(bounds.shown, { x: 260, y: 0, width: 940, height: 800 });
-  assert.equal(bounds.harness.height, 0, 'without a header the workbench takes the full height');
+  assert.deepEqual(bounds.sidebar, { x: 0, y: 36, width: 260, height: 764 });
+  assert.deepEqual(bounds.shown, { x: 260, y: 36, width: 940, height: 764 });
+  assert.equal(bounds.harness.height, 36, 'the menu remains available without a repository');
   assert.deepEqual(bounds.dialog, { x: 0, y: 0, width: 1200, height: 800 });
 });
 
 test('only the header occupies space above Code, also during a resize', (t) => {
   const state = { visible: true, open: false };
-  const { layout, bounds } = setup(t, { header: () => state });
+  const { layout, bounds, widths } = setup(t, { header: () => state });
   layout.layout();
-  assert.deepEqual(bounds.harness, { x: 260, y: 0, width: 940, height: 32 });
-  assert.deepEqual(bounds.shown, { x: 260, y: 32, width: 940, height: 768 });
+  assert.deepEqual(bounds.harness, { x: 0, y: 0, width: 1200, height: 36 });
+  assert.deepEqual(bounds.shown, { x: 260, y: 36, width: 940, height: 764 });
   state.open = true;
   layout.startResize();
   layout.resize(375);
-  assert.deepEqual(bounds.harness, { x: 375, y: 0, width: 825, height: 800 });
-  assert.equal(bounds.shown.y, 32);
+  assert.deepEqual(bounds.harness, { x: 0, y: 0, width: 1200, height: 800 });
+  assert.equal(bounds.shown.y, 36);
+  assert.deepEqual(widths, [['header:width', 260], ['header:width', 375]]);
+  layout.layout(true);
+  assert.equal(widths.length, 3, 'the page gets the current width on reload');
   layout.endResize(375);
   assert.deepEqual(bounds.hidden, bounds.shown);
 });

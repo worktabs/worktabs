@@ -1,4 +1,4 @@
-// General and VS Code share a draft until Save. Extensions has its own actions.
+// Agents and VS Code share a draft until Save. Extensions has its own actions.
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
@@ -61,6 +61,15 @@ function fillEditorFields(dialog) {
     return { key, select, initial, read: () => choices[select.selectedIndex][0] };
   });
 }
+
+document.getElementById('settings-file').addEventListener('click', async () => {
+  const dialog = settingsDialog;
+  const result = await window.host.settings.openFile();
+  if (dialog === settingsDialog && result?.error) {
+    settingsErrorEl.textContent = result.error;
+    settingsErrorEl.hidden = false;
+  }
+});
 
 document.getElementById('editor-reset').addEventListener('click', () => {
   for (const { select, initial } of editorInputs) select.value = String(initial);

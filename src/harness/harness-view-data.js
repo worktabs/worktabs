@@ -78,4 +78,16 @@ async function harnessViewData({ repo, folder = repo, record, home, runGit, stat
   return { repo, label: repoLabel(repo), record, design, hookSince: await hookSince(folder, design, { runGit, stat }) };
 }
 
-module.exports = { harnessViewData, hookSince, recordedRepos, repoLabel };
+// Include repositories with no record yet so their design can be read without opening a tab.
+function harnessRepos(records, folders) {
+  const repos = [...records];
+  const seen = new Set(records.map(({ repo }) => path.resolve(repo)));
+  for (const folder of folders) {
+    if (!folder || seen.has(path.resolve(folder))) continue;
+    seen.add(path.resolve(folder));
+    repos.push({ repo: folder, label: repoLabel(folder) });
+  }
+  return repos;
+}
+
+module.exports = { harnessViewData, harnessRepos, hookSince, recordedRepos, repoLabel };

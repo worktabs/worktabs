@@ -32,6 +32,7 @@ interface DialogHost {
     start(dest: string): Promise<any>;
   };
   settings: {
+    openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
   };
   extensions: {

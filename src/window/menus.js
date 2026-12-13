@@ -1,4 +1,4 @@
-// The context menus of the side bar: its "+" and "…", tabs, repository and worktree rows, and the
+// The window menu, the sidebar's "+" and the context menus of tabs, repository and worktree rows, and the
 // rows of the repositories not cloned. `popup` shows a template (Menu.buildFromTemplate in
 // main.js), so tests read the templates instead.
 const path = require('path');
@@ -25,12 +25,11 @@ function githubPages() {
 }
 
 function createMenus({ popup, platform = process.platform, tabs, order, remotes, owned,
-  chooseFolder, addRepository, openTab, canUpdate, checkForUpdates, canCheckApp = () => false, checkAppUpdate = () => {},
-  appVersion = '', openSettingsDialog, openConfigFile,
+  chooseFolder, addRepository, openTab, canUpdate, canCheckApp = () => false, checkAppUpdate = () => {},
+  appVersion = '', openSettingsDialog,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
-  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner,
-  canViewHarness = () => false, openHarness = (_repo) => {} }) {
+  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner }) {
   // The "+" at the top of the side bar: only ways to add something to it.
   function showAddMenu() {
     popup([
@@ -45,14 +44,12 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
     ]);
   }
 
-  // The "…" at the top of the side bar: the rest.
   function showMoreMenu() {
     popup([
-      { label: t('Check for code-server and extension updates'), enabled: canUpdate(), click: () => checkForUpdates({ manual: true }) },
-      // Builds of your own do not look for releases (self-update/target.js).
-      ...(canCheckApp() ? [{ label: t('Check for a new version of Worktabs'), click: () => checkAppUpdate() }] : []),
-      { label: t('Extensions'), enabled: canUpdate(), click: () => openSettingsDialog('extensions') },
-      { label: t('Open settings file'), click: () => openConfigFile() },
+      { label: t('Worktabs settings…'), click: () => openSettingsDialog() },
+      { label: t('Manage extensions…'), enabled: canUpdate(), click: () => openSettingsDialog('extensions') },
+      // Only release builds can update Worktabs itself.
+      ...(canCheckApp() ? [{ type: 'separator' }, { label: t('Check for a new version of Worktabs'), click: () => checkAppUpdate() }] : []),
       // The version this is, also for builds of your own, which do not check for new ones.
       ...(appVersion ? [{ type: 'separator' }, { label: t('Worktabs {version}', { version: appVersion }), enabled: false }] : []),
     ]);
@@ -115,16 +112,14 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
       return;
     }
     const git = isGitFolder(repo);
-    const harnessItems = canViewHarness() ? [{ label: t('View harness'), click: () => openHarness(repo) }] : [];
     const worktreeItems = git ? [{ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) }] : [];
-    const firstItems = [...worktreeItems, ...harnessItems];
     const known = remotes().get(repo.toLowerCase());
     const githubItems =
       git && (known ? known.url : true)
         ? [{ label: 'GitHub', submenu: githubPages().map(({ page, label }) => ({ label, click: () => openGithub(repo, page) })) }, { type: 'separator' }]
         : [];
     popup([
-      ...(firstItems.length ? [...firstItems, { type: 'separator' }] : []),
+      ...(worktreeItems.length ? [...worktreeItems, { type: 'separator' }] : []),
       ...githubItems,
       openInFileManagerItem(repo),
       ...copyPathItems(repo),

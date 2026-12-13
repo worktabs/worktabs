@@ -108,10 +108,15 @@ test('a repository is added once, and a folder outside git is refused', async ()
   assert.deepEqual(outside.config.repos, []);
 });
 
-test('the settings file is written before it is opened when it is not there', () => {
+test('the settings file is written before it is opened when it is not there', async () => {
   const { actions, calls } = setup();
-  actions.openConfigFile();
+  await actions.openConfigFile();
   assert.deepEqual(calls, [['save', undefined], ['openPath', '/cfg/config.json']]);
+});
+
+test('a failure to open the settings file reaches the dialog', async () => {
+  const { actions } = setup({ openPath: async () => 'No associated app' });
+  await assert.rejects(actions.openConfigFile(), /No associated app/);
 });
 
 test('extensions picked from VSIX files or a folder become candidates', async () => {

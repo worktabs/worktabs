@@ -288,16 +288,12 @@ function add(parent, tagName, id = null) {
 function makeDocument() {
   const document = new Document();
   const body = document.body;
-  const header = add(body, 'header');
-  add(header, 'span', 'summary');
-  add(header, 'button', 'refresh');
-  add(header, 'button', 'add');
-  add(header, 'button', 'settings');
-  add(header, 'button', 'more');
   add(body, 'section', 'app-update');
   add(body, 'section', 'update');
   const filterBox = add(body, 'div');
   add(filterBox, 'input', 'filter');
+  add(filterBox, 'button', 'refresh');
+  add(filterBox, 'button', 'add');
   const repos = add(body, 'main', 'repos');
   for (const name of ['open', 'other', 'uncloned']) {
     const section = add(repos, 'section', `${name}-section`);
