@@ -25,24 +25,38 @@ function shownSubagent(element, mountedOf) {
   return panels.length === 1 ? panels[0].props.requestedConversationId : null;
 }
 
+// A pending question hides the permission picker or replaces it altogether. The visible
+// transcript still has the mounted local thread context. Navigation can also confirm a busy
+// thread whose picker is disabled, while automatic unread checks wait for it to be enabled.
+function visibleCodexThread(document, propsOf, mountedOf = () => [], requireEnabledPicker = false) {
+  try {
+    const visible = (node) => node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+    const all = [...document.querySelectorAll('[data-composer-navigation-target="permissions"]')];
+    const pickers = all.filter(visible);
+    const nodes = pickers.length ? pickers : [...document.querySelectorAll('[data-thread-find-target="conversation"]')].filter(visible);
+    const anchor = nodes[0] || all[0];
+    const subagent = anchor && shownSubagent(anchor, mountedOf);
+    if (subagent) return subagent;
+    if (nodes.length !== 1) return null;
+    const props = propsOf(nodes[0]);
+    if (pickers.length && requireEnabledPicker) {
+      const picker = props.find((value) => value?.triggerButton);
+      if (!picker || picker.disabled === true || nodes[0].disabled === true) return null;
+    }
+    const context = props.find((value) => value && Object.hasOwn(value, 'conversationId') && Object.hasOwn(value, 'hostId'));
+    return context?.hostId === 'local' && typeof context.conversationId === 'string' ? context.conversationId : null;
+  } catch { return null; }
+}
+
 function shownConversation(agent, document, propsOf, mountedOf = () => []) {
-  const selector = agent === 'codex' ? '[data-composer-navigation-target="permissions"]' : '[aria-label="Message input"]';
-  const all = [...document.querySelectorAll(selector)];
-  if (agent === 'codex' && all.length) {
-    const subagent = shownSubagent(all[0], mountedOf);
-    if (subagent) return { agent, id: subagent };
+  if (agent === 'codex') {
+    const id = visibleCodexThread(document, propsOf, mountedOf, true);
+    return id ? { agent, id } : null;
   }
-  const inputs = all.filter((element) =>
+  const inputs = [...document.querySelectorAll('[aria-label="Message input"]')].filter((element) =>
     element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }));
   if (inputs.length !== 1) return null;
   const props = propsOf(inputs[0]);
-  if (agent === 'codex') {
-    const picker = props.find((value) => value?.triggerButton);
-    if (!picker || picker.disabled === true || inputs[0].disabled === true) return null;
-    const context = props.find((value) => value && Object.hasOwn(value, 'conversationId') && Object.hasOwn(value, 'hostId'));
-    return context?.hostId === 'local' && typeof context.conversationId === 'string'
-      ? { agent, id: context.conversationId } : null;
-  }
   const session = props.find((value) => value?.session)?.session;
   return session?.isLoading?.value === false && session?.loadFailed?.value === false && typeof session.sessionId?.value === 'string'
     ? { agent, id: session.sessionId.value } : null;
@@ -65,6 +79,7 @@ function conversationProbe(agent, document) {
 
 function shownConversationScript(agent) {
   return webviewReactScript(`const composerProps = ${composerProps}; const shownSubagent = ${shownSubagent};
+    const visibleCodexThread = ${visibleCodexThread};
     return (${shownConversation})(${JSON.stringify(agent)}, document, composerProps, reactMountedProps);`);
 }
 
@@ -176,4 +191,4 @@ class SeenConversations {
   }
 }
 
-module.exports = { SeenConversations, seenConversationIds, composerProps, conversationProbe, shownConversation, shownConversationScript, shownSubagent, VISIBLE_CHAT_FRAMES_SCRIPT };
+module.exports = { SeenConversations, seenConversationIds, composerProps, conversationProbe, shownConversation, shownConversationScript, shownSubagent, visibleCodexThread, VISIBLE_CHAT_FRAMES_SCRIPT };
