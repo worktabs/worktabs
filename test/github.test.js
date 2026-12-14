@@ -495,7 +495,7 @@ test('readRemotes looks up SSH hosts, and asks gh only for the hosts their names
     [github]: { provider: 'github', url: 'https://github.com/o/github', owner: { host: 'github.com', owner: 'o' } },
     [gitlab]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g/sub' } },
     [bitbucket]: { provider: 'bitbucket', url: null, owner: { host: 'bitbucket.example.com', owner: 'proj' } },
-    [other]: { provider: 'other', url: null, owner: null },
+    [other]: { provider: 'other', url: null, owner: { host: 'git.example.com', owner: 'o' } },
   });
   // ssh for the SSH remotes only; gh for git.example.co.jp and git.example.com.
   assert.deepEqual(asked, { ssh: ['github-work', 'gitlab-work'], gh: 2 });
@@ -540,7 +540,7 @@ test('providerOf tells GitHub, GitLab and Bitbucket from other remotes', () => {
   assert.equal(providerOf('https://github.com/o/r/extra'), 'other');
 });
 
-test('ownerOf tells whose a repository is on GitHub, GitLab and Bitbucket, and on no other host', () => {
+test('ownerOf tells whose a repository is on known services and other hosts', () => {
   const owner = (remote, options = {}) => remoteOf(remoteParts(remote), options).owner;
   assert.deepEqual(owner('git@github.com:Sunset/novel-writing.git'), { host: 'github.com', owner: 'Sunset' });
   assert.deepEqual(owner('https://github.example.com:8443/team/app'), { host: 'github.example.com', owner: 'team' }, 'the port is not the host\'s');
@@ -550,7 +550,9 @@ test('ownerOf tells whose a repository is on GitHub, GitLab and Bitbucket, and o
   assert.deepEqual(owner('ssh://git@bitbucket.example.com:7999/proj/repo.git'), { host: 'bitbucket.example.com', owner: 'proj' });
   assert.deepEqual(owner('https://bitbucket.example.com/scm/proj/repo.git'), { host: 'bitbucket.example.com', owner: 'proj' });
   assert.deepEqual(owner('https://bitbucket.org/team/repo.git'), { host: 'bitbucket.org', owner: 'team' });
-  assert.equal(owner('https://codeberg.org/o/r.git'), null);
+  assert.deepEqual(owner('https://codeberg.org/o/r.git'), { host: 'codeberg.org', owner: 'o' });
+  assert.deepEqual(owner('git@work:Team/app.git', { hostname: 'forge.local' }), { host: 'forge.local', owner: 'Team' });
+  for (const suffix of ['app', 'g/sub/app', 'team//app']) assert.equal(owner('https://forge.local/' + suffix), null);
   assert.equal(owner('C:\\repos\\r'), null);
   assert.equal(ownerOf(null, 'github'), null);
   assert.equal(ownerOf(remoteParts('https://gitlab.com/project'), 'gitlab'), null, 'a path of one name has no owner');

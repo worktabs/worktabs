@@ -117,7 +117,7 @@ test('renamed remote addresses match owned repositories and approved pulls', asy
 
 test('the side bar hears whose each repository is on its remote\'s host, and which owners are the accounts\'', async () => {
   const key = (name) => folder(name).toLowerCase();
-  const saved = cache([repo('moved'), repo('cloned'), repo('lab'), repo('old-lab'), repo('elsewhere'), repo('none'), repo('unread')], {
+  const saved = cache([repo('moved'), repo('cloned'), repo('lab'), repo('old-lab'), repo('elsewhere'), repo('path'), repo('none'), repo('unread')], {
     // GitHub has it under another owner now.
     [key('moved')]: { ...remote('https://github.com/old/moved'), owner: { host: 'github.com', owner: 'old' }, current: 'https://github.com/New/moved' },
     // Put in the list by a clone, or kept by a version before: the owner is in its address.
@@ -125,6 +125,7 @@ test('the side bar hears whose each repository is on its remote\'s host, and whi
     [key('lab')]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'group/sub' }, visibility: null, current: null },
     // Kept without its owner by a version before: read once more.
     [key('old-lab')]: { provider: 'gitlab', url: null, visibility: null, current: null },
+    [key('path')]: { provider: 'other', url: null, owner: null },
     [key('elsewhere')]: { provider: 'other', url: null, owner: null, visibility: null, current: null },
     [key('none')]: { provider: 'none', url: null, owner: null, visibility: null, current: null },
   });
@@ -137,6 +138,8 @@ test('the side bar hears whose each repository is on its remote\'s host, and whi
     remotes: async (folders) => {
       asked.push(...folders);
       return new Map([
+        [folder('path'), { provider: 'other', url: null, owner: null }],
+        [folder('elsewhere'), { provider: 'other', url: null, owner: { host: 'forge.local', owner: 'team' } }],
         [folder('old-lab'), { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g' } }],
         [folder('unread'), { provider: 'bitbucket', url: null, owner: { host: 'bitbucket.org', owner: 'team' } }],
       ]);
@@ -152,7 +155,9 @@ test('the side bar hears whose each repository is on its remote\'s host, and whi
   });
   assert.deepEqual(before.ownerTypes, { 'github.com/me': 'user', 'github.com/org': 'org' });
   await service.refreshVisibility();
-  assert.deepEqual(asked, [folder('old-lab'), folder('unread')]);
+  await service.refreshVisibility();
+  assert.deepEqual(asked, [folder('old-lab'), folder('elsewhere'), folder('path'), folder('unread')]);
+  assert.deepEqual(service.message().owners[key('elsewhere')], { host: 'forge.local', owner: 'team' });
   const after = service.message().owners;
   assert.deepEqual(after[key('old-lab')], { host: 'gitlab.com', owner: 'g' });
   assert.deepEqual(after[key('unread')], { host: 'bitbucket.org', owner: 'team' });

@@ -32,9 +32,10 @@ Section headings work like this.
 In "Open repositories" and "Other repositories", the repositories are under a row for their owner, as in "[Repositories not cloned](#repositories-not-cloned)". The rows of an owner's repositories are indented to the position of the owner's name. A section shows its owner rows even when it has only one owner.
 
 - The owner comes from the repository's remote (origin, or the first remote if there is no origin): its host and owner on GitHub, GitLab (the group with its subgroups, such as `group/sub`), or Bitbucket. For a GitHub repository renamed or moved to another owner, it is the owner GitHub has it under now.
-  - While the remote has not been read yet, or when it is on another host, the owner comes from the folder when it follows the ghq layout (`<root>/<host>/<owner>/<name>`, where the name three levels up looks like a host name, such as `github.com`).
+  - On other hosts, Worktabs reads the owner from a remote with exactly two path components, such as `git@forge.example:team/app.git`.
+  - While the remote has not been read yet, or when the address gives no owner, the owner comes from the folder when it follows the ghq layout (`<root>/<host>/<owner>/<name>`, where the name three levels up looks like a host name, such as `github.com`).
   - So a folder outside ghq, such as `C:\project\novel-writing`, shows under the owner of its remote (`sunsetoftanahlot` for `github.com/sunsetoftanahlot/novel-writing`), not under "project".
-  - Repositories with neither, folders that are not git, and "Other folders" go under "No owner", at the end of their section.
+  - Repositories with neither, folders that are not git, and "Other folders" go under "Local", at the end of their section.
 - Owners are ordered as in "Repositories not cloned": the accounts gh is signed in to first (github.com before other hosts), then the other owners by name. Under an owner, the repositories are ordered by name, with "Other folders" last. Name order does not move when you switch tabs.
   - Which owners are your own accounts comes from the repositories read for "Repositories not cloned". With the `unclonedRepos` setting off, all owners are ordered by name.
 - Windows and WSL repositories of one owner share one owner row. Each WSL repository row keeps its "WSL" tag.

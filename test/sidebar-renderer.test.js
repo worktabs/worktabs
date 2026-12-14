@@ -345,11 +345,11 @@ test('both sections show their repositories under owner rows, which fold apart i
   assert.deepEqual(names(repoRows(document, 'open')), ['tool']);
   // One's own account first, then the others by name; the folder outside ghq under its remote's
   // owner, and the one with neither last.
-  assert.deepEqual(names(owners('other')), ['me', 'acme', 'sunsetoftanahlot', 'No owner']);
+  assert.deepEqual(names(owners('other')), ['me', 'acme', 'sunsetoftanahlot', 'Local']);
   assert.equal(ownerRow('other', 'me').getAttribute('aria-expanded'), 'false');
   assert.deepEqual(names(repoRows(document, 'other')), ['api', 'novel-writing', 'scratch']);
   assert.equal(ownerRow('other', 'acme').querySelector('.owner-count').textContent, '1');
-  assert.match(ownerRow('other', 'No owner').title, /No remote on GitHub, GitLab, or Bitbucket, and not in a ghq folder/);
+  assert.match(ownerRow('other', 'Local').title, /No owner found in the remote address or ghq folder/);
   assert.equal(document.getElementById('other-count').textContent, '4');
   // The owner is on the row above; the WSL tag stays on the repository's.
   for (const row of [...repoRows(document, 'open'), ...repoRows(document, 'other')]) assert.equal(row.querySelector('.detail'), null);
@@ -368,7 +368,7 @@ test('both sections show their repositories under owner rows, which fold apart i
   assert.deepEqual(names(owners('open')), ['acme']);
   assert.equal(ownerRow('open', 'acme').getAttribute('aria-expanded'), 'true');
   assert.deepEqual(names(repoRows(document, 'open')), ['api', 'tool']);
-  assert.deepEqual(names(owners('other')), ['me', 'sunsetoftanahlot', 'No owner']);
+  assert.deepEqual(names(owners('other')), ['me', 'sunsetoftanahlot', 'Local']);
 
   // The filter matches an owner's name, and shows all its repositories.
   const filter = document.getElementById('filter');

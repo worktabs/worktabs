@@ -169,7 +169,7 @@ test('an owner row says whose the repositories under it are, and folded, the mos
   assert.equal(other.classList.contains('attention'), true);
   assert.equal(other.title, 'team\ngitlab.com\nRepositories: 2\nWaiting for approval');
   // Those without an owner, and without a menu: a right click does nothing of its own.
-  const none = rows.renderOwner({ key: '<none>', host: '', owner: 'No owner', none: true }, { count: 3, expanded: true, lines: ['No remote', 'Repositories: 3'], toggle });
+  const none = rows.renderOwner({ key: '<none>', host: '', owner: 'Local', none: true }, { count: 3, expanded: true, lines: ['No remote', 'Repositories: 3'], toggle });
   assert.ok(none.querySelector('.icon.folder'));
   assert.equal(none.title, 'No remote\nRepositories: 3');
   const menu = { type: 'contextmenu' };

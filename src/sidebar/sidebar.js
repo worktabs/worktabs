@@ -85,7 +85,7 @@ const state = {
   repoUsed: {},
   // repo key -> whose the repository is on its remote's host ({ host, owner }), from the main
   // process (remoteOwner in repository-service.js); absent while its remote is not read, or when
-  // that is not on GitHub, GitLab, or Bitbucket (its ghq folder tells it then; ownerOf in model.js).
+  // the address gives no owner. The ghq folder is the fallback (ownerOf in model.js).
   remoteOwners: {},
   // host/owner (lowercase) -> 'user' for the accounts gh is signed in to, 'org' for their
   // organizations, from the main process: their rows come first.
@@ -239,7 +239,7 @@ function groups() {
 // (switching tabs does not reorder them), and the folders outside git last, under the row of
 // those without an owner.
 function sections() {
-  return sidebarModel.sections(state, t('Other folders'), t('No owner'));
+  return sidebarModel.sections(state, t('Other folders'), t('Local'));
 }
 
 // Reads a repository's worktrees. The rows it had (at start, those of the last run) stay until
@@ -422,7 +422,7 @@ function ownerRows(section, { owner, groups: shown, expanded }) {
     count,
     expanded,
     lines: [
-      owner.none ? t('No remote on GitHub, GitLab, or Bitbucket, and not in a ghq folder') : '',
+      owner.none ? t('No owner found in the remote address or ghq folder') : '',
       t('Repositories: {count}', { count }),
     ].filter(Boolean),
     badge: !expanded && tabs.length ? mostUrgent(tabs) : null,

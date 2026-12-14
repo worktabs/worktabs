@@ -13,7 +13,7 @@ const VISIBILITY_AT_ONCE = 4;
 // Whose a listed repository is on its remote's host ({ host, owner }), for the side bar's owner
 // rows: where GitHub has it now, for one moved to another owner since it was cloned; else as its
 // remote says. A remote on GitHub kept without its owner (one just cloned, or kept by a version
-// before) has it in its address. null for a remote on another host, and for none.
+// before) has it in its address. null when the address gives no owner.
 function remoteOwner(remote) {
   const github = (url) => (url ? ownerOf(remoteParts(url), 'github') : null);
   return github(remote.current) || remote.owner || github(remote.url);
@@ -172,11 +172,12 @@ class RepositoryService {
     const listed = (this.list || []).filter((repo) => repo.git);
     const again = this.remotesStale;
     this.remotesStale = false;
-    // A remote on GitLab or Bitbucket kept by a version before the owners were is read once more,
-    // for its owner: its address is not kept.
+    // Older caches stored a null owner for every unrecognized host. Remember unsuccessful
+    // lookups too, so a local path or a deeper remote path only needs one extra read.
     const unread = listed.filter((repo) => {
       const known = this.remotes.get(repo.path.toLowerCase());
-      return again || !known || (known.owner === undefined && ['gitlab', 'bitbucket'].includes(known.provider));
+      return again || !known || (known.provider === 'other' && !known.owner && !known.ownerChecked)
+        || (known.owner === undefined && ['gitlab', 'bitbucket'].includes(known.provider));
     });
     const before = new Map(unread.map((repo) => [repo.path.toLowerCase(), this.remotes.get(repo.path.toLowerCase())]));
     const read = await this.deps.remotes(unread.map((repo) => repo.path));
@@ -187,7 +188,8 @@ class RepositoryService {
       const known = this.remotes.get(key);
       // The same repository keeps its mark until GitHub answers.
       const same = Boolean(known) && known.url === url;
-      this.remotes.set(key, { provider, url, owner, visibility: same ? known.visibility : null, current: same ? known.current : null });
+      this.remotes.set(key, { provider, url, owner, ...(provider === 'other' && !owner ? { ownerChecked: true } : {}),
+        visibility: same ? known.visibility : null, current: same ? known.current : null });
     }
     if (read.size) {
       this.save();
