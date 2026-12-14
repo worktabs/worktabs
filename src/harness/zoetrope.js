@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { downloadPrompt, install, runBridge } = require('./visualizer-tools');
 const { t } = require('../i18n');
+const { cleanVersions } = require('./visualizer-cache');
 const { zoetrope } = require('../tool-credits').toolCredits;
 
 const { version: VERSION, platforms } = require('./visualizers.json').zoetrope;
@@ -40,6 +41,12 @@ function releaseOf(manager) {
 
 // Like code-server, download through the desktop proxy even for a WSL tab.
 async function prepareZoetrope(dataDir, manager, ask, net) {
+  const exe = await ensureZoetrope(dataDir, manager, ask, net);
+  if (exe) await cleanVersions(dataDir, manager, 'zoetrope', releaseOf(manager).name);
+  return exe;
+}
+
+async function ensureZoetrope(dataDir, manager, ask, net) {
   if (!manager?.codeServerDir) throw new Error(t('Wait for code-server to start, then try again.'));
   const linux = manager.wsl;
   const asset = releaseOf(manager);

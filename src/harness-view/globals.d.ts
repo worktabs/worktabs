@@ -30,7 +30,7 @@ interface HarnessHost {
   openFile(revision: number, file: string): Promise<boolean>;
   graph(message: { type: string, tool?: string, privacy?: boolean, key?: string, follow?: boolean, cols?: number, rows?: number, data?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
-  onHeader(callback: (header: { visible: boolean, open: boolean, graph: boolean, canGraph: boolean, repo: string | null, branch: string }) => void): void;
+  onHeader(callback: (header: { visible: boolean, open: boolean, graph: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, branch: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }

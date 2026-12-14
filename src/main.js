@@ -1003,7 +1003,8 @@ const visualizer = createVisualizer({
 // A repository's harness as designed (its files) over what its sessions used (harness-record.js),
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
-  enabled: Boolean(harnessRecord), layout, callHelper, visualizer,
+  enabled: Boolean(harnessRecord), layout, callHelper,
+  visualizer: config.visualizer === true ? visualizer : undefined,
   overview: (active) => sessionOverview(active, tabs.values(), (id) => sessions.conversations(id)),
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),

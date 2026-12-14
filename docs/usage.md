@@ -335,7 +335,7 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 ## Visualizer
 
-In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` is on (the default). Pick a viewer. Worktabs asks before downloading each tool for the first time.
+In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` and `visualizer` are on (the defaults). To keep Harness and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Pick a viewer. Worktabs asks before downloading each tool for the first time.
 
 **Session overview** starts with all working conversations and those waiting for approval across open worktrees. Use the scope menu to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
 
@@ -360,6 +360,8 @@ On Windows, Rungraph matches both drive letter cases and both path separators wh
 The viewers read existing local logs. These can include prompts, file contents and tool output. A conversation can remain in the sidebar after its transcript is gone. Rungraph and the office each serve their page on a local port while running. Worktabs authenticates requests from the viewer with a new key each time it starts.
 
 Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` and Zoetrope under `zoetrope` in its data folder. For WSL it also installs the tools under `~/.worktabs` in the distribution and reads the sessions there. The web tools need WSL localhost forwarding.
+
+When a viewer is ready, Worktabs removes unused versions of that tool from its local cache and, for a WSL tab, in that distribution. Running viewers keep their files. Cleanup is retried on a later launch.
 
 ## GitHub pages
 

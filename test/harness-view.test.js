@@ -107,7 +107,7 @@ test('the header follows a late repository and branch, and stays hidden when rec
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, repo: '/repo', branch: 'topic', open: false, graph: false, canGraph: false });
+  assert.deepEqual(log[0][2], { visible: true, repo: '/repo', branch: 'topic', open: false, graph: false, graphEnabled: false, canGraph: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -170,6 +170,17 @@ test('an editor reply cannot dismiss a newer report', async () => {
   assert.equal(harness.current(), '/other');
 });
 
+test('without a visualizer, graph commands cannot replace Harness or start a download', () => {
+  const { harness, active } = setup();
+  Object.assign(active, { repo: '/repo', folder: '/repo' });
+  harness.openCurrent();
+  for (const type of ['show', 'web', 'start', 'inspect']) harness.graphCommand({ type, tool: 'office' });
+  assert.equal(harness.current(), '/repo');
+  assert.equal(harness.header().visible, true);
+  assert.equal(harness.header().graphEnabled, false);
+  assert.equal(harness.header().graph, false);
+});
+
 test('Visualizer covers Code independently of the repository report and keeps the branch scope', async () => {
   const commands = [];
   const visualizer = { sync: () => {}, command: (msg) => commands.push(msg) };
@@ -178,7 +189,7 @@ test('Visualizer covers Code independently of the repository report and keeps th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, open: true, graph: true, canGraph: true, repo: '/repo', branch: 'topic' });
+  assert.deepEqual(harness.header(), { visible: true, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', branch: 'topic' });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });

@@ -70,6 +70,8 @@ const DEFAULTS = {
   // instruction files loaded, and so on) in <userData>/repos/<id>/harness.json (harness-record.js).
   // Counts and names only, on this machine. false: nothing is recorded.
   harnessRecord: true,
+  // Hide the viewer and block launches without switching off Harness.
+  visualizer: true,
   // Development only: loopback port for scripted checks (0 = off).
   controlPort: 0,
 };
