@@ -33,6 +33,32 @@ const { tool, dir, project } = JSON.parse(process.argv[1]);
 process.stdin.on('end', () => process.exit(0)).resume();
 const ready = (port) => process.stdout.write('WORKTABS_PORT ' + port + ' ' + token + '\n');
 
+// Rungraph 0.8.1 compares cwd strings literally and uses "/" for descendants.
+// Scope every scan in this viewer process, including lookups by run ID. Keep
+// the recorded paths intact for the graph, file watcher and resume command.
+async function rungraphProject() {
+  if (process.platform !== 'win32') return project;
+  const scanner = pathToFileURL(path.join(dir, 'src', 'scanner.js'));
+  const { ADAPTERS } = await import(scanner.href);
+  const root = path.resolve(project);
+  for (const [i, adapter] of ADAPTERS.entries()) {
+    ADAPTERS[i] = {
+      ...adapter,
+      async detect(dirs) {
+        const runs = await adapter.detect(dirs);
+        return runs.filter((run) => {
+          if (!run.projectFromCwd) return adapter.matchesProject?.(run, root);
+          if (!path.isAbsolute(run.project)) return false;
+          const rel = path.relative(root, run.project);
+          return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+        });
+      },
+    };
+  }
+  // The adapters already scoped the results. Skip the second, literal filter.
+  return undefined;
+}
+
 async function serve() {
   const env = process.env;
   const server = path.join(dir, 'src', 'server.js');
@@ -44,7 +70,7 @@ async function serve() {
     if (env.CLAUDE_CONFIG_DIR) env.RUNGRAPH_CLAUDE_PROJECTS = path.join(env.CLAUDE_CONFIG_DIR, 'projects');
     const { startServer } = await import(pathToFileURL(server).href);
     // The embedded viewer must not start another agent in an external terminal.
-    const { port } = await startServer({ preferredPort: 0, project, launch: () => false });
+    const { port } = await startServer({ preferredPort: 0, project: await rungraphProject(), launch: () => false });
     ready(port);
   } else {
     env.WMAD_NO_UPDATE_CHECK = '1';
