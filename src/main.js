@@ -984,6 +984,7 @@ function archiveSession(tabId, sessionId) {
 
 // The graph uses the active worktree's sessions, independently of the repository report.
 const visualizer = createVisualizer({
+  shown: (tab) => seenConversations.shownIds(tab),
   conversations: (id) => sessions.conversations(id),
   prepareWeb: (tab, tool) => prepareWeb(dataDir, codeServers.forFolder(tab.folder), tool, messageBox, require('./self-update/net')),
   startWeb: (tab, tool, dir, ready, exit) => startWeb(codeServers.forFolder(tab.folder), tab.folder, tool, dir, ready, exit),

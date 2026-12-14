@@ -31,15 +31,20 @@ function releaseFor(platform, arch) {
     url: `https://github.com/furkankly/zoetrope/releases/download/v${VERSION}/${file}` };
 }
 
-function graphSessions(rows) {
+// The sidebar identifies Codex rows by their store IDs. The CLI takes thread IDs.
+// Rank only eligible rows, with the newest session first when activity times tie.
+function graphSessions(rows, shown = []) {
   return rows.flatMap((row) => {
     if (row.ephemeral || row.subagent) return [];
     const provider = row.agent === 'codex' ? 'codex' : 'claude';
     const id = provider === 'codex' ? row.threadId : row.id;
     // zoe also accepts prefixes, paths and flags. Only offer complete IDs from this tab.
     if (typeof id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return [];
-    return [{ provider, id, title: (row.title || row.prompt || '').slice(0, 100) }];
-  }).reverse();
+    const state = row.state === 'done' && !row.unread ? 'idle' : row.state || 'idle';
+    const rank = shown.includes(row.id) ? 2 : state === 'working' ? 1 : 0;
+    const session = { provider, id, title: (row.title || row.prompt || '').slice(0, 100), state };
+    return [{ session, rank, since: row.since || 0 }];
+  }).reverse().sort((a, b) => b.rank - a.rank || b.since - a.since).map(({ session }) => session);
 }
 
 function releaseOf(manager) {
