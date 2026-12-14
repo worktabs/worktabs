@@ -391,15 +391,44 @@ test('rollback preserves snapshot source and takes the same staging and update p
   await assert.rejects(service.rollbackExtension('missing', 'win32-x64'), /No previous version/);
 });
 
-test('extension specs retain imported sources and the helper without agent gallery fallbacks', () => {
-  const { service, records, config } = setup();
-  records.push({ ...candidate(), file: 'snapshot/codex.vsix', source: { kind: 'vscode' } });
-  assert.deepEqual(service.extensionSpecs(), ['snapshot/codex.vsix', 'helper.vsix']);
-  config.agents = ['claude'];
-  assert.deepEqual(service.extensionSpecs(), ['helper.vsix']);
+test('rollback stops if an update changed the restore point during verification', async () => {
+  const { service, records, importer, scheduled } = setup({ readVsix: async () => candidate('1.0.0') });
+  const previous = { ...candidate('1.0.0'), file: 'snapshot/old.vsix', source: { kind: 'vscode' } };
+  records.push({ ...candidate(), previous });
+  importer.package = async () => {
+    records[0].previous = { ...previous, file: 'snapshot/replaced.vsix' };
+    return previous.file;
+  };
+  await assert.rejects(service.rollbackExtension(previous.id, 'win32-x64'), /extension changed/);
+  assert.equal(scheduled.length, 0);
 });
 
-test('the rest of an agent extension pack is left out with it, whether imported on its own or bundled from Open VSX', () => {
+function resolveSpecs(service) {
+  return Promise.all(service.extensionSpecs().map((spec) => typeof spec === 'string' ? spec : spec.resolve()));
+}
+
+test('listing the selected snapshots leaves verification to the installer', async () => {
+  const { service, importer, records } = setup();
+  records.push({ ...candidate(), file: 'snapshot/codex.vsix', source: { kind: 'vscode' } });
+  let checks = 0;
+  importer.package = async (record) => { checks++; return record.file; };
+  const [spec] = service.extensionSpecs();
+  assert.equal(spec.id, records[0].id);
+  assert.equal(spec.version, records[0].version);
+  assert.equal(checks, 0);
+  assert.equal(await spec.resolve(), records[0].file);
+  assert.equal(checks, 1);
+});
+
+test('extension specs retain imported sources and the helper without agent gallery fallbacks', async () => {
+  const { service, records, config } = setup();
+  records.push({ ...candidate(), file: 'snapshot/codex.vsix', source: { kind: 'vscode' } });
+  assert.deepEqual(await resolveSpecs(service), ['snapshot/codex.vsix', 'helper.vsix']);
+  config.agents = ['claude'];
+  assert.deepEqual(await resolveSpecs(service), ['helper.vsix']);
+});
+
+test('the rest of an agent extension pack is left out with it, whether imported on its own or bundled from Open VSX', async () => {
   const { service, records, config } = setup();
   records.push(
     { ...candidate(), file: 'snapshot/codex.vsix', source: { kind: 'vscode' } },
@@ -408,9 +437,9 @@ test('the rest of an agent extension pack is left out with it, whether imported 
     { id: 'acme.tool', name: 'Tool', version: '1.0.0', file: 'snapshot/tool.vsix', source: { kind: 'vscode' } },
   );
   records[0].bundled = ['acme.member'];
-  assert.deepEqual(service.extensionSpecs(), ['snapshot/codex.vsix', 'snapshot/audio.vsix', 'snapshot/member.vsix', 'snapshot/tool.vsix', 'helper.vsix']);
+  assert.deepEqual(await resolveSpecs(service), ['snapshot/codex.vsix', 'snapshot/audio.vsix', 'snapshot/member.vsix', 'snapshot/tool.vsix', 'helper.vsix']);
   config.agents = ['claude'];
-  assert.deepEqual(service.extensionSpecs(), ['snapshot/tool.vsix', 'helper.vsix']);
+  assert.deepEqual(await resolveSpecs(service), ['snapshot/tool.vsix', 'helper.vsix']);
 });
 
 test('updates are offered only for what the tabs install', () => {
@@ -471,13 +500,17 @@ function openVsxSetup(options = {}) {
   const lines = [];
   let clock = 0;
   const context = setup({
-    validateBatch: () => {}, readVsix: (file) => ({ id: file }), now: () => (clock += 5000), log: (line) => lines.push(line), ...options,
+    validateBatch: () => {}, now: () => (clock += 5000), log: (line) => lines.push(line), ...options,
   });
   context.importer.stage = async (item, _target, { download } = {}) => {
     if (item.kind === 'openvsx') await download(item, `snapshot/${item.id}-${item.version}.vsix`);
     context.calls.push(['stage', item.id, item.version]);
     return { id: item.id, name: item.name, version: item.version, targetPlatform: item.targetPlatform, file: `snapshot/${item.id}-${item.version}.vsix`,
       source: item.snapshotSource || { kind: item.kind }, ...(item.bundled?.length ? { bundled: item.bundled } : {}) };
+  };
+  context.importer.stageChecked = async (...args) => {
+    const record = await context.importer.stage(...args);
+    return { record, checked: args[0] };
   };
   const details = [];
   const report = context.coordinator.report.bind(context.coordinator);
@@ -756,7 +789,7 @@ async function migration(t, id) {
     },
   });
   context.servers.installExtension = async (file) => {
-    const item = readVsix(file);
+    const item = await readVsix(file);
     installed.push(item.version);
     active = item.version === old.version ? old : next;
   };
@@ -845,7 +878,7 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
     assert.deepEqual(downloads, ['2.0.0']);
     const [restored] = store.records(target);
     assert.deepEqual([restored.version, restored.source.kind, restored.previous], ['1.0.0', 'openvsx', null]);
-    assert.equal(readVsix(store.package(restored)).version, '1.0.0');
+    assert.equal((await readVsix(await store.package(restored))).version, '1.0.0');
   });
 
   test(`${label}: an import stays locked while the other agent updates`, async () => {

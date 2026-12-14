@@ -13,7 +13,7 @@ function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], cod
     servers: () => ({ codeServerDir }), wslServers: new Map(), openVsx,
     // `records`: this target's, or a function of the target.
     extensionImports: { localUpdates: () => [...local], records: (each = target) => (typeof records === 'function' ? records(each) : each === target ? records : []), prune: () => [],
-      stage: async () => { throw new Error('offline'); } },
+      stageChecked: async () => { throw new Error('offline'); } },
     pause: () => {}, start: () => {}, stopRisks: async (tab) => tab.risks || [],
     callHelper: async () => (codexActive === null ? false : { active: codexActive }),
     helperExtensions: () => [], refreshResolvedExtensions: () => {}, probe: async () => {},

@@ -10,7 +10,7 @@
 // ~/.worktabs/bin and runs with code-server's node. The agent also takes the hooks, which cannot
 // reach the app's endpoint on Windows.
 const { InstanceManager } = require('./code-server-instances');
-const { parseExtensionIndex } = require('./extension-index');
+const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
 const fs = require('fs');
 const path = require('path');
 const semver = require('semver');
@@ -30,12 +30,6 @@ const { parseWslPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl
 const ARCHS = { x86_64: 'amd64', aarch64: 'arm64' };
 const AGENT_SOURCE = path.join(__dirname, '..', 'wsl', 'wsl-agent.js');
 const WRAP_SOURCE = path.join(__dirname, '..', 'wsl', 'wsl-claude-wrap.sh');
-
-// The id and version of a VSIX named <id>-<version>.vsix, as build-native.js names them.
-function vsixIdentity(file) {
-  const match = /^(.+)-(\d+\.\d+\.\d+.*)\.vsix$/i.exec(file.split(/[\\/]/).pop());
-  return match ? { id: match[1].toLowerCase(), version: match[2] } : null;
-}
 
 // The extensions an extensions.json lists: lowercase id -> version.
 function installedVersions(text) {
@@ -73,7 +67,7 @@ class WslCodeServerManager extends InstanceManager {
   /**
    * @param {{ distro: string, dataDir: string, version?: () => string, customDir?: string,
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
-   *   extensions?: string[], extensionSpecs?: (target: string) => string[], unpinnedExtensions?: string[],
+   *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
@@ -318,11 +312,10 @@ class WslCodeServerManager extends InstanceManager {
     const taken = takenVersions(await this.wsl.readFile(takenFile));
     const replace = force || !this.instances.size;
     const extensions = this.extensionSpecs ? this.extensionSpecs(`linux-${this.arch === 'arm64' ? 'arm64' : 'x64'}`) : this.extensions;
-    for (const extension of extensions) {
-      const vsix = extension.toLowerCase().endsWith('.vsix') ? vsixIdentity(extension) : null;
-      if (vsix) {
-        if (have.get(vsix.id) === vsix.version) continue;
-        if (have.has(vsix.id) && !replace) continue;
+    const pending = await pendingExtensions(extensions, (id, version) =>
+      version !== undefined && (have.get(id) === version || (have.has(id) && !replace)));
+    for (const extension of pending) {
+      if (extension.toLowerCase().endsWith('.vsix')) {
         const copy = `${this.base}/vsix/${path.basename(extension)}`;
         // Streamed through wsl.exe rather than sent to the agent: a request is one JSON line, and
         // a VSIX over ~384 MiB (Codex's Linux build) is longer than V8's longest string in base64.

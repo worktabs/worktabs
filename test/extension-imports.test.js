@@ -96,7 +96,7 @@ test('folder snapshots preserve the manifest, binaries, executable permissions a
   const large = Buffer.alloc(3 * 1024 ** 2, 'payload ');
   fs.writeFileSync(path.join(item.location, 'bin', 'large'), large);
   const record = await store.stage(item, 'linux-x64');
-  const checked = readVsix(record.file);
+  const checked = await readVsix(record.file);
   assert.equal(checked.id, item.id);
   assert.equal(checked.targetPlatform, 'linux-x64');
   const zip = new AdmZip(record.file);
@@ -119,7 +119,7 @@ test('the Codex observer launches the binary from the imported snapshot, not a c
     const record = await store.stage(item, `${platform}-x64`);
     fs.writeFileSync(binary, 'source updated later');
     const installed = path.join(root, `${platform}-installed`);
-    new AdmZip(store.package(record)).extractAllTo(installed);
+    new AdmZip(await store.package(record)).extractAllTo(installed);
     fs.writeFileSync(path.join(installed, 'extensions.json'), JSON.stringify([{ identifier: { id: item.id }, version: item.version, relativeLocation: 'extension' }]));
     const dir = path.join(root, `${platform}-instance`, 'codex');
     const nativeLauncher = path.join(root, 'native-launcher');
@@ -136,11 +136,11 @@ test('VSIX snapshots copy the exact file and detect changes to the cached payloa
   const root = fixture(t);
   const store = new ExtensionImports(path.join(root, 'store'));
   const first = await store.stage(folder(root), 'win32-x64');
-  const second = await store.stage(readVsix(first.file), 'win32-x64');
+  const second = await store.stage(await readVsix(first.file), 'win32-x64');
   assert.equal(first.sha256, second.sha256);
   fs.appendFileSync(second.file, 'changed');
-  assert.throws(() => store.package(second), /has changed/);
-  assert.throws(() => store.package({ ...first, file: path.join(root, 'elsewhere.vsix') }), /has changed/);
+  await assert.rejects(store.package(second), /has changed/);
+  await assert.rejects(store.package({ ...first, file: path.join(root, 'elsewhere.vsix') }), /has changed/);
 });
 
 test('Open VSX releases are downloaded into snapshots that record their page and pack members', async (t) => {
@@ -150,10 +150,13 @@ test('Open VSX releases are downloaded into snapshots that record their page and
   const release = { kind: 'openvsx', id: 'acme.agent', name: 'Agent', version: '1.0.0', targetPlatform: 'universal',
     page: 'https://open-vsx.org/extension/acme/agent', bundled: ['acme.audio'] };
   const download = async (_item, file) => fs.copyFileSync(built.file, file);
-  const record = await store.stage(release, 'win32-x64', { download });
+  const { record, checked } = await store.stageChecked(release, 'win32-x64', { download });
+  assert.equal(checked.id, release.id);
+  assert.ok(checked.manifest);
+  assert.equal(Object.hasOwn(record, 'manifest'), false);
   assert.deepEqual(record.source, { kind: 'openvsx', location: release.page, root: null });
   assert.deepEqual(record.bundled, ['acme.audio']);
-  assert.equal(store.package(record), record.file);
+  assert.equal(await store.package(record), record.file);
   // What Open VSX sent is checked like any VSIX, and nothing is left behind when it is not what was asked for.
   const before = fs.readdirSync(path.join(root, 'store', 'packages', 'win32-x64')).length;
   await assert.rejects(store.stage({ ...release, version: '2.0.0' }, 'win32-x64', { download }), /source changed/);
@@ -211,7 +214,7 @@ test('pruning keeps the current and previous snapshots of every target and delet
   const failed = await snapshot('4.0.0');
   const folderOf = (record) => path.dirname(record.file);
   assert.deepEqual(store.prune().sort(), [folderOf(first), folderOf(failed)].sort());
-  for (const record of [second, third, linux]) assert.equal(store.package(record), record.file);
+  for (const record of [second, third, linux]) assert.equal(await store.package(record), record.file);
   for (const record of [first, failed]) assert.equal(fs.existsSync(folderOf(record)), false);
   assert.deepEqual(store.prune(), []);
   // A data folder that moved keeps the snapshots its records name.
@@ -252,10 +255,10 @@ test('VSIX metadata must match the payload and cannot define XML entities', asyn
   const metadata = zip.readAsText('extension.vsixmanifest');
   zip.updateFile('extension.vsixmanifest', Buffer.from(metadata.replace('Version="1.0.0"', 'Version="9.0.0"')));
   zip.writeZip(record.file);
-  assert.throws(() => readVsix(record.file), /does not match/);
+  await assert.rejects(readVsix(record.file), /does not match/);
   zip.updateFile('extension.vsixmanifest', Buffer.from(`<!DOCTYPE a [<!ENTITY a "b">]>${metadata}`));
   zip.writeZip(record.file);
-  assert.throws(() => readVsix(record.file), /Invalid VSIX metadata/);
+  await assert.rejects(readVsix(record.file), /Invalid VSIX metadata/);
 });
 
 test('batch validation enforces engine, platform, duplicates and managed infrastructure', () => {
@@ -293,7 +296,7 @@ test('local update checks keep sources and targets separate, with one previous s
   assert.deepEqual(store.localUpdates('linux-x64'), []);
   const next = await store.stage({ ...folder(source, '2.0.0'), root: source }, 'win32-x64');
   store.commit('win32-x64', [next], [record]);
-  const rollback = await store.stage({ ...readVsix(record.file), snapshotSource: record.source }, 'win32-x64');
+  const rollback = await store.stage({ ...await readVsix(record.file), snapshotSource: record.source }, 'win32-x64');
   store.commit('win32-x64', [rollback], store.records('win32-x64'));
   assert.equal(store.records('win32-x64')[0].source.root, source);
   assert.equal(store.records('win32-x64')[0].previous.version, '2.0.0');
@@ -337,6 +340,38 @@ test('ensureExtensions ignores obsolete folders and accepts active platform-suff
   const manager = { extensionsDir: root, installExtension: async (spec) => calls.push(spec) };
   await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.agent', 'acme.agent-1.0.0.vsix', 'acme.agent-2.0.0.vsix']);
   assert.deepEqual(calls, ['acme.agent-2.0.0.vsix']);
+});
+
+test('a working install can start without its archive, but repair must verify it before changing the index', async (t) => {
+  const root = fixture(t);
+  const manager = new CodeServerManager({ extensionsDir: root, dataDir: root });
+  const store = new ExtensionImports(path.join(root, 'store'));
+  const active = folder(root);
+  index(root, [active]);
+  const record = await store.stage(active, 'win32-x64');
+  const spec = { id: record.id, version: record.version, resolve: () => store.package(record) };
+  fs.appendFileSync(record.file, 'changed');
+  manager.runInstall = async () => assert.fail('unverified package');
+  await manager.ensureExtensions([spec]);
+  const file = path.join(root, 'extensions.json');
+  const original = fs.readFileSync(file, 'utf8');
+  await assert.rejects(manager.ensureExtensions([{ ...spec, version: '2.0.0' }]), /has changed/);
+  fs.writeFileSync(path.join(active.location, 'package.json'), '{}');
+  await assert.rejects(manager.ensureExtensions([spec]), /has changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+});
+
+test('a missing archive at the end of a batch leaves earlier installs untouched', async (t) => {
+  const root = fixture(t);
+  const store = new ExtensionImports(path.join(root, 'store'));
+  const record = await store.stage(folder(root), 'win32-x64');
+  const manager = new CodeServerManager({ extensionsDir: root, dataDir: root });
+  const installs = [];
+  manager.installExtension = async (spec) => installs.push(spec);
+  const spec = { id: record.id, version: record.version, resolve: () => store.package(record) };
+  fs.unlinkSync(record.file);
+  await assert.rejects(manager.ensureExtensions(['acme.other', spec]), { code: 'ENOENT' });
+  assert.deepEqual(installs, []);
 });
 
 test('a missing snapshot install retries without the stale entry and retains unrelated changes on failure', async (t) => {
@@ -395,9 +430,18 @@ test('WSL selects Linux imports, leaves busy installs alone, and refreshes unpin
   assert.deepEqual(calls, []);
   const vsix = path.join(root, 'acme.agent-2.0.0.vsix');
   fs.writeFileSync(vsix, 'linux payload');
-  manager.extensionSpecs = () => [vsix, 'anthropic.claude-code'];
+  let verified = 0;
+  manager.extensionSpecs = () => [{ id: 'acme.agent', version: '2.0.0', resolve: async () => { verified++; return vsix; } }, 'anthropic.claude-code'];
+  await WslCodeServerManager.prototype.doSyncExtensions.call(manager);
+  assert.equal(verified, 0);
   manager.instances.clear();
+  const specs = manager.extensionSpecs;
+  manager.extensionSpecs = () => ['acme.other', { id: 'acme.agent', version: '2.0.0', resolve: async () => { throw new Error('changed'); } }];
+  await assert.rejects(WslCodeServerManager.prototype.doSyncExtensions.call(manager, { force: true }), /changed/);
+  assert.deepEqual(calls, []);
+  manager.extensionSpecs = specs;
   await WslCodeServerManager.prototype.doSyncExtensions.call(manager, { force: true });
+  assert.equal(verified, 1);
   assert.deepEqual(calls, [
     'copy /home/me/.worktabs/vsix/acme.agent-2.0.0.vsix linux payload',
     '/home/me/.worktabs/vsix/acme.agent-2.0.0.vsix',
