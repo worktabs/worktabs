@@ -31,6 +31,12 @@ Confirm that Codex picked up each request. If one never starts, check access, co
 3. Recheck the head after each push and before reporting. If it changed, check CI and both reviews for the new commit. Request any missing reviews. Revisit unresolved threads from earlier commits.
 4. Report the PR URL, commit, CI results, both review outcomes and any unresolved findings. If blocked or interrupted, identify pending work and the next check. Resume from the live PR.
 
+## Ready to merge
+
+Report **Ready to merge** when CI is green and both Codex reviews have passed on the current head commit. Check the findings as well as the completion status. If a result is missing, pending or failed, or a finding still needs attention, report what remains.
+
+Wait for explicit permission to merge that PR. Before merging, verify the head and all three results again. Use the verified head SHA as the expected commit so a later push cannot slip into the merge.
+
 ## After the session ends
 
 Neither the shared instructions nor the skill starts a background watcher. If the user requests continued monitoring, use a supported scheduler in that environment. Specify the repository, PR number, checks, reporting criteria and when to stop. Stop when the checks and reviews finish, the PR closes or the user cancels. Only promise background monitoring after confirming the task is active.
