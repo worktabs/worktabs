@@ -16,7 +16,7 @@ interface PageI18n {
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface DialogHost {
-  openTool(id: string, action: 'repo' | 'sponsor'): Promise<void>;
+  openTool(id: string, action: 'repo' | 'source' | 'sponsor'): Promise<void>;
   ready(): Promise<{ dialog: any; theme: any }>;
   answer(id: any, response: number, checkboxChecked?: boolean): Promise<any>;
   copy(): Promise<any>;

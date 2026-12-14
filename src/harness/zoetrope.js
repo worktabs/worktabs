@@ -1,34 +1,19 @@
 // Zoetrope reads the agents' own transcripts. Only the provider and session ID go to its CLI.
 const fs = require('fs');
 const path = require('path');
-const { install, runBridge } = require('./visualizer-tools');
+const { downloadPrompt, install, runBridge } = require('./visualizer-tools');
 const { t } = require('../i18n');
 const { zoetrope } = require('../tool-credits').toolCredits;
 
-const VERSION = zoetrope.version;
-// SHA-256 of each GitHub release archive and of the program we run from it.
-const EXECUTABLES = {
-  'win32-x64': '5d6815b828e039fba5a14c4e92e7f03f40752332ce7b22fe5b4b17734cc00348',
-  'darwin-arm64': '256d9b06e9aff1f7e1f5c8a108cec4be8ca9cf1b4704cd87822566eb39d276fc',
-  'darwin-x64': 'eecd2fd5b0e8fae9b974528143bfad8b2439345cd726a6bc0dd9d68b33282a0f',
-  'linux-arm64': 'f8cf93b1625aac93e000c1313f7259e772423274be8c7077507642e06242ed6d',
-  'linux-x64': '88342bd8f4eca33da276f635c9b7c934ba0c8471b92df2762a03cc3a8ac07413',
-};
-const ARCHIVES = {
-  'win32-x64': ['x86_64-pc-windows-msvc', '75c7477b3366a97337584d93cec1030b9fbea4c8fd0f8e0b8660be7d455f030c'],
-  'darwin-arm64': ['aarch64-apple-darwin', '4b47f7b440a8314a18735a8964a5137ea3ea7c53bde5cca031cf8d1a4c15e413'],
-  'darwin-x64': ['x86_64-apple-darwin', '920d506c081dfa621325e994ec45cf490f7572b371f39e56a87b4e8bb6caebd2'],
-  'linux-arm64': ['aarch64-unknown-linux-musl', '364142829c15beed1c81695b85433e3994fd8b5b2c49ccd326b3d4722e9f331b'],
-  'linux-x64': ['x86_64-unknown-linux-musl', '62e73697984c1228c55367a224598374a241d3638881af88949929ea33eb5bef'],
-};
+const { version: VERSION, platforms } = require('./visualizers.json').zoetrope;
 
 function releaseFor(platform, arch) {
-  const asset = ARCHIVES[`${platform}-${arch}`];
+  const asset = platforms[`${platform}-${arch}`];
   if (!asset) throw new Error(t('Zoetrope is unavailable for this platform.'));
-  const [target, hash] = asset;
+  const { target, archive: hash, executable: executableHash } = asset;
   const name = `zoetrope-${VERSION}-${target}`;
   const file = name + (platform === 'win32' ? '.zip' : '.tar.gz');
-  return { name, hash, executableHash: EXECUTABLES[`${platform}-${arch}`], exe: platform === 'win32' ? 'zoe.exe' : 'zoe',
+  return { name, hash, executableHash, exe: platform === 'win32' ? 'zoe.exe' : 'zoe',
     url: `https://github.com/${zoetrope.repo}/releases/download/v${VERSION}/${file}` };
 }
 
@@ -63,11 +48,7 @@ async function prepareZoetrope(dataDir, manager, ask, net) {
   const remote = `${manager.base}/zoetrope/${asset.name}`;
   if (linux && await manager.exists(`${remote}/zoe`)) return `${remote}/zoe`;
   if (!fs.existsSync(local)) {
-    const { response } = await ask({
-      project: 'zoetrope', type: 'question', message: t('Download and run Zoetrope {version}?', { version: VERSION }),
-      detail: t('Worktabs downloads Zoetrope from GitHub and checks its SHA-256. Zoetrope reads local Claude Code and Codex transcripts, which can include prompts and tool output. It adds no hooks.'),
-      buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
-    });
+    const { response } = await ask(downloadPrompt('zoetrope'));
     if (response !== 0) return null;
     await install(dir, asset, net);
   }

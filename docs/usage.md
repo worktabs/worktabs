@@ -342,7 +342,9 @@ Choose **View in Zoetrope** to follow one conversation on its own host. **Back t
 
 The other choices in the viewer menu open a tool directly. The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
 
-The first download prompt also links to the repository. You can inspect it without starting the download or closing the prompt.
+The first download prompt links to the source at the exact commit for that version. You can inspect it without starting the download or closing the prompt.
+
+These are third-party tools. They run outside the sandbox with your account’s permissions and can access files beyond the session logs. Rungraph and the office use code-server’s Node. Zoetrope runs as a native program. Worktabs downloads the reviewed version from npm (Rungraph) or GitHub (office and Zoetrope). It checks the archive’s SHA-256 before extraction and Zoetrope’s executable before launch. A matching checksum confirms the expected file. It cannot guarantee that the code is safe.
 
 - [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. By default, the office shows titles, prompts, replies and tool activity. You can read conversation history and switch to a 2D view.
 

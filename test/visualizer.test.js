@@ -4,7 +4,8 @@ const path = require('node:path');
 const test = require('node:test');
 const { tempDir } = require('./support');
 const { createVisualizer } = require('../src/window/visualizer');
-const { prepareWeb, startWeb } = require('../src/harness/visualizer-tools');
+const pins = require('../src/harness/visualizers.json');
+const { downloadPrompt, prepareWeb, startWeb } = require('../src/harness/visualizer-tools');
 
 test('the web viewer only launches named tools for the current worktree', async () => {
   const events = [];
@@ -72,6 +73,22 @@ test('the web viewer only launches named tools for the current worktree', async 
   assert.match(events.at(-1)[1], /server stopped/);
 });
 
+test('each download identifies the third-party tool and links to the exact source revision', () => {
+  const { toolUrl } = require('../src/tool-credits');
+  for (const [id, pin] of Object.entries(pins)) {
+    const prompt = downloadPrompt(id);
+    assert.equal(prompt.project, id);
+    assert.ok(prompt.message.includes(pin.version));
+    assert.match(prompt.detail, /third-party tool runs with your account’s permissions/);
+    assert.match(prompt.detail, /outside the sandbox/);
+    assert.match(prompt.detail, /reviewed version.*SHA-256/);
+    assert.match(pin.commit, /^[0-9a-f]{40}$/);
+    assert.equal(toolUrl(id, 'source'), toolUrl(id, 'repo') + '/tree/' + pin.commit);
+  }
+  assert.equal(toolUrl('server', 'source'), null);
+  assert.equal(toolUrl('__proto__', 'source'), null);
+});
+
 test('web downloads require consent, reject an invalid archive and reuse cached tools', async (t) => {
   const dir = tempDir(t);
   const manager = { codeServerDir: '/server' };
@@ -93,7 +110,7 @@ test('web downloads require consent, reject an invalid archive and reuse cached 
     await assert.rejects(prepare(tool, async () => ({ response: 0 })), /checksum/);
     assert.deepEqual(fs.readdirSync(path.join(dir, 'visualizers')), []);
   }
-  const cached = path.join(dir, 'visualizers', 'rungraph-0.8.1');
+  const cached = path.join(dir, 'visualizers', 'rungraph-' + pins.rungraph.version);
   fs.mkdirSync(path.join(cached, 'src'), { recursive: true });
   fs.writeFileSync(path.join(cached, 'src/server.js'), '');
   assert.equal(await prepare('rungraph', assert.fail), cached);

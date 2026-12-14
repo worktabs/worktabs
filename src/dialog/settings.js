@@ -101,7 +101,7 @@ function showCredits() {
     const info = document.createElement('div');
     const name = document.createElement('strong');
     name.textContent = project.name;
-    const version = id === 'server' ? settingsDialog.codeServerVersion : project.version;
+    const version = id === 'server' ? settingsDialog.codeServerVersion : settingsDialog.visualizerVersions[id];
     const detail = document.createElement('div');
     detail.textContent = [project.repo, version, project.license].filter(Boolean).join(' · ');
     info.append(name, detail);

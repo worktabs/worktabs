@@ -3,6 +3,7 @@
 // Windows' dark mode (electron#22231). What is here is apart from Electron, to be tested.
 const path = require('path');
 const { t } = require('../i18n');
+const pins = require('../harness/visualizers.json');
 const { editorFields, editorOverrides } = require('../code-server/editor-defaults');
 
 const TYPES = ['none', 'info', 'warning', 'error', 'question'];
@@ -85,6 +86,7 @@ function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode =
     kind: 'settings',
     appVersion: text(appVersion),
     ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),
+    visualizerVersions: Object.fromEntries(Object.entries(pins).map(([id, pin]) => [id, pin.version])),
     canCheckApp: Boolean(canCheckApp),
     ...(section ? { section } : {}),
     agents: Array.isArray(agents) ? agents.map(text) : [],
