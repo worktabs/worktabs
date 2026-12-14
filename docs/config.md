@@ -77,12 +77,15 @@ The menu bar appears across the top except in full screen (`classic`). Choose **
 
 By default, VS Code follows the system's light or dark colors. Turn off **Follow system colors** to select a theme in VS Code without switching when the system changes.
 
-Worktabs applies these two settings each time a tab starts. Other preferences, such as what to open on startup, stay with each repository. Worktabs leaves the project's `.vscode/settings.json` alone.
+Set **Editor actions** to **Hidden** to hide all the buttons at the right end of the editor tab bar, including preview, split, and extension buttons. Choose **Title bar** to move them to the window title bar. **Tab bar (default)** shows them beside the editor tabs, or in the title bar if you hide the tabs.
+
+Worktabs applies these settings each time a tab starts. Other preferences, such as what to open on startup, stay with each repository. Worktabs leaves the project's `.vscode/settings.json` alone.
 
 | VS Code setting | Worktabs default |
 |---|---|
 | `window.menuBarVisibility` | `"classic"` |
 | `window.autoDetectColorScheme` | `true` |
+| `workbench.editor.editorActionsLocation` | `"default"` |
 
 Worktabs no longer sets `security.workspace.trust.enabled` to `false` for new repositories. Existing values stay in place. To enable Workspace Trust for a repository that has it off, turn it on in VS Code's user settings.
 

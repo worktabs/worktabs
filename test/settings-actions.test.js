@@ -75,7 +75,10 @@ test('saving editor settings reaches all open tabs and future local and WSL star
     applySettings: async (id, changes) => { applied.push([id, changes]); return id !== 'folder'; },
   });
   config.codexApprovalMode = 'manual';
-  const overrides = { 'window.menuBarVisibility': 'visible', 'window.autoDetectColorScheme': false };
+  const overrides = {
+    'window.menuBarVisibility': 'visible', 'window.autoDetectColorScheme': false,
+    'workbench.editor.editorActionsLocation': 'hidden',
+  };
   await actions.saveSettings({ ...config, editorSettings: { ...overrides, 'workbench.startupEditor': 'readme', 'security.workspace.trust.enabled': false } });
   assert.deepEqual(calls, [['save', ['editorSettings']]]);
   assert.deepEqual(config.editorSettings, overrides);
@@ -85,7 +88,7 @@ test('saving editor settings reaches all open tabs and future local and WSL star
   await actions.saveSettings({ ...config, editorSettings: APPEARANCE_DEFAULTS });
   assert.deepEqual(config.editorSettings, {});
   assert.deepEqual(wsl.managedSettings, {});
-  assert.deepEqual(applied.at(-1)[1], { 'window.menuBarVisibility': 'classic', 'window.autoDetectColorScheme': true });
+  assert.deepEqual(applied.at(-1)[1], APPEARANCE_DEFAULTS);
 });
 
 test('a failed save leaves editor settings unchanged', async () => {

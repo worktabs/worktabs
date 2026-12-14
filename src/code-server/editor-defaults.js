@@ -10,6 +10,9 @@ function editorFields() {
     ] },
     { key: 'window.autoDetectColorScheme', label: t('Follow system colors'), initial: true,
       choices: [[true, t('On')], [false, t('Off')]] },
+    { key: 'workbench.editor.editorActionsLocation', label: t('Editor actions'), initial: 'default', choices: [
+      ['default', t('Tab bar (default)')], ['titleBar', t('Title bar')], ['hidden', t('Hidden')],
+    ] },
   ];
 }
 

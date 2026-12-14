@@ -140,7 +140,7 @@ Click the gear on the right of the title bar. The tabs and buttons stay in place
 ![Worktabs settings with Agents selected beside VS Code and Extensions and updates](images/features/settings.png)
 
 - In **Agents**, choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs, the agent that suggests branch names, and how new Codex conversations handle approval.
-- In **VS Code**, set the menu bar and system colors for all tabs.
+- In **VS Code**, choose where to show the menu bar and editor actions for all tabs. You can also hide either one and choose whether to follow the system colors.
 - In **Extensions and updates**, see each extension's source and version, import extensions from desktop VS Code or VSIX files, check for updates and apply them, and go back to the previous version.
 
 More: [config.md](config.md) and [extensions.md](extensions.md).
