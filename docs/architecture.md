@@ -4,6 +4,8 @@
 
 Worktabs is an Electron app. It starts a code-server for each worktree, shows it as a tab, and receives conversation state through Claude Code hooks and Codex app-server events. The research and verification behind the design are in [research.md](research.md) (English).
 
+The header renderer also draws the startup message and progress while there are no tabs. It keeps the latest message behind a report and returns to header height when the workbench takes over. Tabs keep their own pages for loading, errors and suspension.
+
 ## Repository refresh
 
 `src/commands.js` owns the shared local and WSL command adapter. Clone, task, GitHub, and agent CLI code use it directly. It preserves stdin, cwd, explicit environment overrides, timeouts, output on failure, and hidden Windows processes. WSL commands keep the distribution's shell environment and Linux paths. `src/repos/worktrees.js` retains compatibility exports while keeping repository discovery and Git worktree operations separate from the adapter.

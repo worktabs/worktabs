@@ -101,13 +101,30 @@ test('the switch prefers the active tab and still works without open tabs', () =
   assert.equal(empty.harness.current(), '/first');
 });
 
+test('the empty window keeps the latest startup message across reports and reloads', () => {
+  const { harness, log } = setup({ tab: false, fallbackRepo: () => '/repo' });
+  harness.showEmpty('Worktabs', 'Downloading', 0.4);
+  assert.deepEqual(log.at(-1)[2].empty, { title: 'Worktabs', detail: 'Downloading', progress: 0.4 });
+  harness.openCurrent();
+  harness.showEmpty('Worktabs', 'Choose a worktree');
+  assert.equal(harness.header().empty, null);
+  harness.close();
+  assert.equal(harness.header().empty.detail, 'Choose a worktree');
+  log.length = 0;
+  harness.sync(true);
+  assert.equal(log[0][2].empty.detail, 'Choose a worktree');
+  const { harness: active } = setup();
+  active.showEmpty('Worktabs', 'Downloading');
+  assert.equal(active.header().empty, null);
+});
+
 test('the header follows a late repository and branch, and stays hidden when recording is off', () => {
   const { harness, active, log } = setup();
   assert.equal(harness.header().visible, false);
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, repo: '/repo', branch: 'topic', open: false, graph: false, graphEnabled: false, canGraph: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', branch: 'topic', open: false, graph: false, graphEnabled: false, canGraph: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -189,7 +206,7 @@ test('Visualizer covers Code independently of the repository report and keeps th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', branch: 'topic' });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', branch: 'topic' });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
