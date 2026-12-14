@@ -24,7 +24,7 @@
   --user: #8250df;
   --app: #13793a;
   --builtin: #6e6e6e;
-  --estimated: #9a6700;
+  --notice-border: #9a6700;
 }
 
 :root[data-scheme='dark'] {
@@ -43,7 +43,7 @@
   --user: #b392f0;
   --app: #3ccf7a;
   --builtin: #9d9d9d;
-  --estimated: #d29922;
+  --notice-border: #d29922;
 }
 
 * {
@@ -298,7 +298,7 @@ select {
   margin: 10px 14px 0;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--estimated);
+  border-left: 3px solid var(--notice-border);
   border-radius: 4px;
   color: var(--text-muted);
 }
@@ -447,10 +447,6 @@ h2 {
 .s-builtin,
 .s-unknown {
   color: var(--builtin);
-}
-
-.s-estimated {
-  color: var(--estimated);
 }
 
 .bar {

@@ -260,9 +260,10 @@ function renderInsights() {
   $('totals').textContent = date(period.from) + ' – ' + date(period.to) + ' · '
     + t('{n} of {days} days with records', { n: num(a.days), days: period.days });
   if (claude && period.recorded.length) $('totals').textContent += ' · ' + t('Claude starts {count}', { count: num(view.totals.sessions) });
+  const excluded = claude ? data.excludedDays.filter((day) => day >= period.from && day <= period.to).length : 0;
   const notice = [
     !a.days && t('No activity recorded for this selection.'),
-    a.excluded && t('Days excluded due to legacy estimates: {count}.', { count: num(a.excluded) }),
+    excluded && t('Days excluded due to legacy estimates: {count}.', { count: num(excluded) }),
     provider === 'all' && a.days && t('Recorded days · Claude Code {claude} · Codex {codex}', { claude: period.recorded.length, codex: a.codex.days }),
     a.startsOnly && t('Starts on days with no turns or tool calls for that agent: {count}.', { count: num(a.startsOnly) }),
   ].filter(Boolean);

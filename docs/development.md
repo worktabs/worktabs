@@ -133,21 +133,6 @@ npm run smoke                           # -- --offline leaves out the clone; -- 
 - Behind a proxy, Electron's download needs `ELECTRON_GET_USE_PROXY=1` and `GLOBAL_AGENT_HTTPS_PROXY` (set it to the proxy's address); curl takes `HTTPS_PROXY`.
 - Under Xvfb, a drag of the side bar's edge with the mouse ends at once (Chromium sends a move without the button as the view grows), so the check presses the edge with the mouse and drags it through IPC.
 
-## Harness preview
-
-The standalone preview covers the Claude Code inventory only. It skips days with legacy transcript estimates. Use the app for Codex activity and comparisons.
-
-`scripts/harness-preview.js` was the preview of the Harness view ([#107](https://github.com/worktabs/worktabs/issues/107)), which the app now has ([usage.md](usage.md#harness)); it stays for looking at every repository on one page, with the links between the cards drawn. For every repository with a harness record, it reads the harness from the files (`harness-design.js`) and lays it over the record (`harness-record.js`), and writes one page you open in a browser. It reads only.
-
-```sh
-node scripts/harness-preview.js                       # the data folder of the installed app
-node scripts/harness-preview.js --data <folder> --out <file.html>
-```
-
-- Pick a repository and a period at the top. Click a card for its design and observations side by side, or a finding for its card.
-- A hook shows how often it should have run (the tool calls its matcher covers, since the first commit that added it, or the day its settings file last changed when it is not committed) and how often the transcript shows it spoke. A hook that succeeds silently leaves no trace, so the second number is a lower bound on its runs.
-- Load reasons, reads of harness files, and subagent loads appear only in a record written by a version that counts them (`counting` in `harness.json`).
-
 ## Verify Codex conversation state
 
 Use the [Codex verification matrix](codex-verification.md) to record the platform, extension versions, provider choices, failures, and lifecycle results. An offline fixture passing does not complete the signed-in official-extension checks.

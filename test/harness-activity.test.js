@@ -4,15 +4,16 @@ const { CodexObserver } = require('../src/codex/codex-events');
 const { HookServer } = require('../src/conversations/hooks');
 const { wireHooks } = require('../src/conversations/hook-events');
 const { EventEmitter } = require('events');
+const { tempDir } = require('./support');
 const { HarnessRecord } = require('../src/harness/harness-record');
 const { activity, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
 
 const now = new Date(2026, 11, 14, 12).getTime();
 const today = dayOf(now);
 
-test('only projected live Codex counters reach the local harness', () => {
+test('only projected live Codex counters reach the local harness', (t) => {
   const hooks = new HookServer();
-  const harness = new HarnessRecord({ dataDir: null, now: () => now, schedule: () => null });
+  const harness = new HarnessRecord({ dataDir: tempDir(t), now: () => now, schedule: () => null });
   const tab = { folder: '/app', server: 'running' };
   wireHooks({ hooks, harness, helperRegistered: () => {}, tabs: new Map([['tab', tab]]), sessions: new EventEmitter() });
   const observer = new CodexObserver(() => {}, (message) => {
@@ -23,7 +24,7 @@ test('only projected live Codex counters reach the local harness', () => {
   const item = (type, extra = {}) => push('item/completed', { item: { type, id: type, arguments: 'SECRET', ...extra } });
   observer.load({ id: 't', turns: [{ id: 'old', items: [{ type: 'fileChange' }] }] }, true);
   item('fileChange');
-  assert.equal(harness.find('/app'), undefined);
+  assert.equal(harness.recordOf('/app').codexDays, undefined);
   push('turn/started', { turn: { id: 'turn' } });
   push('turn/started', { turn: { id: 'turn' } });
   push('item/commandExecution/requestApproval', {}, 0);
@@ -47,16 +48,15 @@ test('only projected live Codex counters reach the local harness', () => {
   });
 });
 
-test('old days, questions, missing timings and provider counts remain distinct', () => {
+test('missing days, questions, missing timings and provider counts remain distinct', () => {
   const days = ['2026-12-10', '2026-12-11', '2026-12-12', today];
-  const record = { rebuilt: { until: new Date(2026, 11, 10, 11).toISOString() }, days: {
-    [days[0]]: { turns: 100 },
+  const record = { days: {
     [days[1]]: { sessions: 3 },
     [days[2]]: { turns: 3, tools: { Bash: 4, SubagentHandback: 1 }, permissions: { AskUserQuestion: 2, Bash: 2 },
       denials: { Bash: 1 }, timings: { Stop: { ms: 20, n: 2 } } },
   }, codexDays: { [days[2]]: { tools: { mcpToolCall: 2 }, turns: 2, permissions: { fileChange: 1 }, mcp: { github: 2 } } } };
   const all = activity(record, days, 'all');
-  assert.deepEqual([all.days, all.excluded, all.startsOnly, all.turns, all.tools, all.timed, all.ms], [2, 1, 3, 5, 6, 2, 20]);
+  assert.deepEqual([all.days, all.startsOnly, all.turns, all.tools, all.timed, all.ms], [2, 3, 5, 6, 2, 20]);
   assert.deepEqual(all.history, [{ day: days[2], requests: 3, questions: 2, denials: 1 }]);
   assert.equal(all.approvals['Codex · fileChange'].denials, null);
   assert.equal(activity(record, days, 'claude').tools, 4);

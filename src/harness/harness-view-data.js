@@ -67,6 +67,18 @@ function recordedRepos(dataDir) {
   return found.sort((a, b) => b.last.localeCompare(a.last) || a.label.localeCompare(b.label));
 }
 
+// Older versions mixed reconstructed and live Claude counts on the cutoff
+// day. Filter a copy once for the whole report, leaving disk and Codex alone.
+function reportData(record) {
+  const until = Date.parse(record.rebuilt?.until);
+  if (!Number.isFinite(until)) return { record, excludedDays: [] };
+  const observed = { ...record, days: { ...record.days } };
+  delete observed.rebuilt;
+  const excludedDays = Object.keys(observed.days).filter((day) => new Date(day + 'T00:00:00').getTime() < until);
+  for (const day of excludedDays) delete observed.days[day];
+  return { record: observed, excludedDays };
+}
+
 /**
  * The data the view draws for `repo`. `record`: the record as the app holds it now, with the
  * counts not written yet.
@@ -76,7 +88,7 @@ function recordedRepos(dataDir) {
 async function harnessViewData({ repo, folder = repo, record, home, runGit, stat }) {
   const design = await readDesign(folder, { home });
   const [since, changes] = await Promise.all([hookSince(folder, design, { runGit, stat }), harnessChanges(folder, runGit)]);
-  return { repo, label: repoLabel(repo), record, design, hookSince: since, changes };
+  return { repo, label: repoLabel(repo), ...reportData(record), design, hookSince: since, changes };
 }
 
 // Only send commit IDs and local dates. Subjects can contain user content.
