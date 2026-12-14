@@ -76,9 +76,15 @@ function renderExtensionState(data) {
     const source = extensionNode('td', item.source);
     source.title = item.location;
     const version = extensionNode('td', item.version ? (item.prepared ? t('Prepared: {version}', { version: item.version }) : item.version) : t('Not installed'));
-    if (item.broken) version.append(extensionNode('div', t('Broken. Reinstall this extension.'), 'hint error'));
+    if (item.broken) version.append(extensionNode('div', item.repairable ? t('Broken') : t('Broken. Reinstall this extension.'), 'hint error'));
     if (item.newer) version.append(extensionNode('div', t('Available: {version}', { version: item.newer }), 'extension-newer'));
     const actions = extensionNode('td', '', 'extension-row-actions');
+    if (item.broken && item.repairable) {
+      const repair = extensionButton(t('Repair'), () => window.host.extensions.repair(item.id, data.target, item.version));
+      repair.classList.add('primary');
+      repair.title = t('Reinstall {version} from the same source.', { version: item.version });
+      actions.append(repair);
+    }
     if (item.newer) actions.append(extensionButton(t('Re-import'), async () => {
       const candidate = availableImports.find((entry) => entry.id === item.id && entry.version === item.newer);
       if (!candidate) throw new Error(t('Refresh the extension list before importing.'));

@@ -69,6 +69,10 @@ After installation, a hidden local workbench checks startup and extensions that 
 
 Worktabs warns before quitting during an extension install. On the next start it checks the manifests of listed local extensions and reinstalls missing configured extensions from their saved snapshots or configured sources. **Settings → Extensions and updates** marks broken entries so you can reinstall them and still update other extensions. It also lists temporary folders named with a dot and a UUID found at startup. Worktabs leaves those folders alone because an installer may still be using them.
 
+If a local extension is still marked **Broken**, choose **Repair** on its row. Worktabs waits for busy tabs, reinstalls the same version and checks it before restarting the tabs. An import or an Open VSX snapshot uses the saved package. A configured gallery extension requests the exact version from the gallery. The source and **Restore previous** stay unchanged.
+
+Repair needs a matching snapshot record or a known gallery source and version. If the button is absent, use the original VSIX or re-import from VS Code. If the saved package fails verification or the exact version is unavailable, the sidebar reports the failure. Worktabs never substitutes the latest release during repair.
+
 ## Proxies that inspect HTTPS
 
 Some company networks have a proxy that re-signs HTTPS certificates with the company's own root CA. code-server's Node normally trusts only its own list of CAs, so it rejects those certificates ("self-signed certificate in certificate chain"). Worktabs starts code-server with `NODE_USE_SYSTEM_CA=1`, so its Node also trusts the CAs in the OS certificate store (the Windows store, or the macOS keychain). If you set `NODE_USE_SYSTEM_CA` yourself, Worktabs keeps your value. `NODE_EXTRA_CA_CERTS` is passed on too.

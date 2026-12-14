@@ -668,7 +668,7 @@ const probeInstance = createUpdateProbe({
 // `busy`) | 'applying' | 'done' | 'failed'. items: the updates, [{ kind, id, name, from, to }].
 const {
   coordinator: updateCoordinator, setUpdate, checkForUpdates, checkLocalExtensionUpdates, startUpdate, cancelUpdate, dismissUpdate,
-  updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, rollbackExtension, pruneSnapshots,
+  updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
   ensureCodex, hasCodex,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
@@ -1089,7 +1089,7 @@ registerIpc(ipcMain, appIpcRoutes({
   suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
-  saveSettings, extensionState, browseExtensionSource, queueExtensionImports, useOpenVsx, rollbackExtension, openDesktopCode,
+  saveSettings, extensionState, browseExtensionSource, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(() => startUpdate().catch((error) => setUpdate({ status: 'failed', detail: error.message })), 0),

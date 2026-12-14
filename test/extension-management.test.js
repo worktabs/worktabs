@@ -71,6 +71,92 @@ test('a broken local row leaves healthy extensions and imports available', async
   assert.ok(calls.some(([op]) => op === 'commit'));
 });
 
+function repairSetup(t, source = 'vsix') {
+  const root = tempDir(t);
+  const context = setup({ localExtensions: undefined });
+  context.config.resolvedExtensionsDir = root;
+  const id = 'anthropic.claude-code';
+  const version = '2.1.346';
+  const location = path.join(root, 'claude');
+  fs.writeFileSync(path.join(root, 'extensions.json'), JSON.stringify([
+    { identifier: { id }, version, relativeLocation: 'claude', metadata: { source } },
+  ]));
+  const restore = () => {
+    fs.mkdirSync(location);
+    fs.writeFileSync(path.join(location, 'package.json'), JSON.stringify({ publisher: 'anthropic', name: 'claude-code', version }));
+  };
+  context.servers.installExtension = async (spec) => { context.calls.push(['install', spec]); restore(); };
+  const row = (target) => context.service.extensionState(target).rows.find((item) => item.id === id);
+  const repair = () => context.service.repairExtension(id, 'win32-x64', version);
+  return { ...context, row, repair, restore, id, version };
+}
+
+test('repair uses the verified current snapshot without rotating the source or previous version', async (t) => {
+  const { row, repair, records, scheduled, coordinator, calls, id, version, importer } = repairSetup(t);
+  const record = { id, version, name: 'Claude Code', file: 'saved.vsix', source: { kind: 'vscode' }, previous: { version: '1.0.0' } };
+  records.push(structuredClone(record));
+  importer.package = (snapshot) => { calls.push(['verify', snapshot.file]); return snapshot.file; };
+  assert.equal(row().repairable, true);
+  assert.equal(row('linux-x64').repairable, false);
+  assert.deepEqual(await repair(), { queued: true });
+  await assert.rejects(repair(), /Another update/);
+  await scheduled.shift()();
+  assert.equal(coordinator.state.status, 'done');
+  assert.deepEqual(calls, [['verify', 'saved.vsix'], ['install', 'saved.vsix'], ['probe', [id]]]);
+  assert.deepEqual(records, [record]);
+  assert.equal(row().repairable, false);
+  await assert.rejects(repair(), /extension changed/);
+});
+
+test('repair pins a configured gallery release and rejects stale or non-local requests', async (t) => {
+  const { service, row, repair, scheduled, calls, id, version } = repairSetup(t, 'gallery');
+  assert.equal(row().repairable, true);
+  await assert.rejects(service.repairExtension(id, 'linux-x64', version), /Invalid extension selection/);
+  await assert.rejects(service.repairExtension('../bad', 'win32-x64', version), /Invalid extension selection/);
+  await assert.rejects(service.repairExtension(id, 'win32-x64', '9.0.0'), /extension changed/);
+  await repair();
+  await scheduled.shift()();
+  assert.deepEqual(calls, [['install', id + '@' + version], ['probe', [id]]]);
+});
+
+test('repair never substitutes a gallery download for a missing or damaged snapshot', async (t) => {
+  const { row, repair, records, scheduled, importer, coordinator, calls, id, version } = repairSetup(t);
+  assert.equal(row().repairable, false);
+  await assert.rejects(repair(), /extension changed/);
+  records.push({ id, version, file: 'missing.vsix', source: { kind: 'openvsx' } });
+  importer.package = () => { throw new Error('snapshot has changed'); };
+  await repair();
+  await scheduled.shift()();
+  assert.equal(coordinator.state.status, 'failed');
+  assert.match(coordinator.state.detail, /snapshot has changed/);
+  assert.ok(!calls.some(([op]) => op === 'install'));
+});
+
+test('a repair canceled while waiting cannot be applied later as an update', async (t) => {
+  const { repair, scheduled, calls, coordinator } = repairSetup(t, 'gallery');
+  coordinator.deps.risks = async () => ({ busy: ['tab'] });
+  coordinator.deps.waitDetail = () => 'waiting';
+  coordinator.deps.sleep = async () => coordinator.cancel();
+  await repair();
+  await scheduled.shift()();
+  assert.equal(coordinator.state.status, 'none');
+  assert.deepEqual(calls, []);
+});
+
+test('repair checks the folder again after waiting and verifies installation before probing', async (t) => {
+  for (const alreadyFixed of [true, false]) {
+    const { repair, restore, scheduled, calls, coordinator, servers } = repairSetup(t, 'gallery');
+    servers.installExtension = async () => calls.push(['install']);
+    await repair();
+    if (alreadyFixed) restore();
+    await scheduled.shift()();
+    assert.equal(coordinator.state.status, 'failed');
+    assert.match(coordinator.state.detail, alreadyFixed ? /extension changed/ : /Could not verify/);
+    assert.equal(calls.some(([op]) => op === 'install'), !alreadyFixed);
+    assert.equal(calls.some(([op]) => op === 'probe'), false);
+  }
+});
+
 test('candidate keys and invalid selections cannot begin an import transaction', async () => {
   const { service, coordinator, scheduled, calls } = setup();
   for (const keys of [null, Array(101).fill('key')]) await assert.rejects(service.queueExtensionImports(keys), /Invalid extension selection/);
