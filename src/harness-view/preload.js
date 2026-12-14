@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
 
 contextBridge.exposeInMainWorld('host', {
+  openTool: (id, action) => ipcRenderer.invoke('tools:open', id, action),
   // What to draw ({ repo, label, record, design, hookSince, repos, theme, now }), or null while
   // the view is closed.
   platform: process.platform,

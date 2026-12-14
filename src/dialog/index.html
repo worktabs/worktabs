@@ -14,6 +14,7 @@
           <div class="text">
             <div id="message" class="message"></div>
             <div id="detail" class="detail"></div>
+            <button type="button" id="project-link" hidden></button>
             <label id="checkbox-row" class="checkbox-row">
               <span class="checkbox">
                 <input id="checkbox" type="checkbox" />
@@ -78,6 +79,7 @@
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="Agents"></button>
             <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
+            <button id="settings-credits-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-credits" data-i18n="Open source"></button>
           </div>
           <div id="settings-update-status" role="status" hidden></div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
@@ -150,6 +152,10 @@
             </label>
             <button id="extension-import" class="button primary" type="button" data-i18n="Import selected" disabled></button>
           </div>
+          <div id="settings-credits" role="tabpanel" aria-labelledby="settings-credits-tab" hidden>
+            <div class="note" data-i18n="Thank the people behind these tools by starring their projects on GitHub."></div>
+            <div id="project-list"></div>
+          </div>
           <div id="settings-error" class="hint error" role="alert" hidden></div>
         </div>
         <div class="buttons">
@@ -161,6 +167,7 @@
     </div>
     <script src="../i18n/translate.js"></script>
     <script src="../i18n/page.js"></script>
+    <script src="../tool-credits.js"></script>
     <script src="keys.js"></script>
     <script src="add-worktree.js"></script>
     <script src="clone.js"></script>

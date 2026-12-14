@@ -1063,6 +1063,9 @@ registerIpc(ipcMain, appIpcRoutes({
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
+  canOpenToolLink: (sender, id) => sender === harnessView?.webContents
+    ? harness.header().graph
+    : sender === dialogView?.webContents && (dialogs.current?.kind === 'settings' || dialogs.current?.project === id),
   graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),

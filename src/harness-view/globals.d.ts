@@ -2,6 +2,7 @@
 // what the scripts before it declared; tsc treats the ones that also export for the tests
 // (`module.exports`) as modules, so their shared names are declared here.
 
+declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const createPageTheme: typeof import('../sidebar/page-theme.js').createPageTheme;
 declare const harnessModel: typeof import('./model.js');
@@ -16,6 +17,7 @@ interface PageI18n {
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface HarnessHost {
+  openTool(id: string, action: 'repo' | 'sponsor'): Promise<void>;
   platform: string;
   openSettings(): Promise<void>;
   revealNext(state: string): Promise<void>;

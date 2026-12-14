@@ -2,6 +2,7 @@
 // what the scripts before it declared; tsc treats the ones that also export for the tests
 // (`module.exports`) as modules, so their shared names are declared here.
 
+declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const dialogKey: typeof import('./keys.js').dialogKey;
 declare const formKey: typeof import('./keys.js').formKey;
@@ -15,6 +16,7 @@ interface PageI18n {
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface DialogHost {
+  openTool(id: string, action: 'repo' | 'sponsor'): Promise<void>;
   ready(): Promise<{ dialog: any; theme: any }>;
   answer(id: any, response: number, checkboxChecked?: boolean): Promise<any>;
   copy(): Promise<any>;

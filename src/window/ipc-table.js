@@ -2,6 +2,7 @@
 // several channels share. `app` holds the operations they call, from main.js, so tests can call
 // the channels with fakes.
 const { t } = require('../i18n');
+const { toolUrl } = require('../tool-credits');
 const { checkedTask } = require('../repos/task');
 const { stringList, stringOrNull, withEvent } = require('./ipc-routes');
 
@@ -39,6 +40,11 @@ function appIpcRoutes(app) {
       'repos:menu': (repo, ids) => app.showRepoMenu(stringOrNull(repo), stringList(ids)),
       'tabs:close-together': (repo, ids) => app.closeTabsTogether(stringList(ids), app.groupName(stringOrNull(repo))),
       // The title bar and the Harness view's repository picker.
+      'tools:open': withEvent(async (event, id, action) => {
+        if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !app.canOpenToolLink(event.sender, id)) return;
+        const url = toolUrl(id, action);
+        if (url) await app.openExternal(url);
+      }),
       'header:settings': () => app.openSettingsDialog(),
       'harness:current': () => app.openCurrentHarness(),
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),

@@ -3,7 +3,7 @@
 
 // `event`: the keydown ({ key, repeat, ctrlKey, shiftKey, altKey, metaKey }). `place`:
 //   controls: the dialog's controls in tab order, each the index of its button, or -1 for the
-//     checkbox
+//     checkbox or -2 for the project link
 //   focused: the index in `controls` of the one with the focus, -1 when none has it (after a
 //     click on the text, say)
 //   defaultId, cancelId: the dialog's
@@ -19,6 +19,8 @@ function dialogKey(event, { controls, focused, defaultId, cancelId, selection = 
     if (event.repeat) return { swallow: true };
     if (event.key === 'Escape') return { answer: cancelId };
     const button = focused >= 0 ? controls[focused] : -1;
+    // Enter on the source link must never accept a download.
+    if (button === -2) return null;
     return { answer: button >= 0 ? button : defaultId };
   }
   // The focus goes round the dialog's controls only.

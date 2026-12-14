@@ -62,6 +62,11 @@
         <button type="button" id="follow" data-i18n="Follow live"></button>
         <button type="button" id="replay" data-i18n="Replay"></button>
         <button type="button" id="stop" data-i18n="Stop viewing" hidden></button>
+        <div id="tool-credit" hidden>
+          <span id="tool-owner"></span>
+          <button type="button" id="tool-star" data-i18n="☆ Star on GitHub ↗"></button>
+          <button type="button" id="tool-sponsor" data-i18n="♡ Sponsor ↗" hidden></button>
+        </div>
       </header>
       <div id="graph-stage">
         <div id="overview" hidden>
@@ -111,6 +116,7 @@
     </section>
     <script src="../i18n/translate.js"></script>
     <script src="../i18n/page.js"></script>
+    <script src="../tool-credits.js"></script>
     <script src="../sidebar/page-theme.js"></script>
     <script src="model.js"></script>
     <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>

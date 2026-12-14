@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const { cleanEnv } = require('../code-server/code-server-launch');
 const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
 const { t } = require('../i18n');
+const { office, rungraph } = require('../tool-credits').toolCredits;
 const { sha256File } = require('../self-update/stage');
 
 async function install(dir, asset, { download, extract }) {
@@ -54,13 +55,13 @@ function runBridge(manager, file, options, output, exit, launch = spawn) {
 const officeCommit = '840a66e36fc80f179746b6351a18e86dc8e8233f';
 const tools = {
   rungraph: {
-    name: 'rungraph-0.8.1', label: 'Rungraph 0.8.1', root: 'package', entry: 'src/server.js',
-    url: 'https://registry.npmjs.org/rungraph/-/rungraph-0.8.1.tgz',
+    name: 'rungraph-' + rungraph.version, label: rungraph.name + ' ' + rungraph.version, root: 'package', entry: 'src/server.js',
+    url: `https://registry.npmjs.org/rungraph/-/rungraph-${rungraph.version}.tgz`,
     hash: '6acaa03f9005c57085a47ab3534dd941566f84569dcc4c1cf649731aef3fed9a',
   },
   office: {
-    name: 'whatsmyagentdoing-' + officeCommit, label: 'What’s My Agent Doing 0.8.4', entry: 'src/server.js',
-    url: 'https://codeload.github.com/Charonyuu/whatsmyagentdoing/tar.gz/' + officeCommit,
+    name: 'whatsmyagentdoing-' + officeCommit, label: office.name + ' ' + office.version, entry: 'src/server.js',
+    url: `https://codeload.github.com/${office.repo}/tar.gz/${officeCommit}`,
     hash: '068593a664b2da619e25b6810ab0b4980882587aaa069d4ee22229910509bf89',
   },
 };
@@ -83,7 +84,7 @@ async function prepareWeb(dataDir, manager, tool, ask, net) {
       : t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output. Worktabs downloads it from npm.');
     const { response } = await ask({
       type: 'question', message: t('Download and run {tool}?', { tool: asset.label }),
-      detail: scope,
+      project: tool, detail: scope,
       buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
     });
     if (response !== 0) return null;

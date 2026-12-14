@@ -26,6 +26,7 @@ function dialogOptions(options = {}) {
     type: TYPES.includes(options.type) ? options.type : 'none',
     message: text(options.message),
     detail: text(options.detail),
+    ...(options.project ? { project: text(options.project) } : {}),
     buttons,
     defaultId: index(options.defaultId) ?? 0,
     cancelId: index(options.cancelId) ?? (labeled >= 0 ? labeled : 0),
@@ -78,11 +79,12 @@ function cloneDialog({ url, slug, place, dest, choices } = {}) {
 }
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string, appVersion?: string, canCheckApp?: boolean }} [options] */
-function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section, appVersion, canCheckApp } = {}) {
+/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean }} [options] */
+function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section, appVersion, codeServerVersion, canCheckApp } = {}) {
   return {
     kind: 'settings',
     appVersion: text(appVersion),
+    ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),
     canCheckApp: Boolean(canCheckApp),
     ...(section ? { section } : {}),
     agents: Array.isArray(agents) ? agents.map(text) : [],

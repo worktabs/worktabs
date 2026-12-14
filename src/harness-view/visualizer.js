@@ -12,6 +12,7 @@ const showVisualizer = (() => {
     scope.hidden = false;
     scope.textContent = title;
     stop.textContent = t('Back to overview');
+    credit('zoetrope');
     start(true, key);
   });
   const viewer = document.createElement('iframe');
@@ -26,6 +27,19 @@ const showVisualizer = (() => {
   const follow = button('follow');
   const replay = button('replay');
   const stop = button('stop');
+  const attribution = document.getElementById('tool-credit');
+  const star = button('tool-star');
+  const sponsor = button('tool-sponsor');
+  function credit(id) {
+    const project = toolCredits[id];
+    attribution.hidden = !project;
+    if (!project) return;
+    document.getElementById('tool-owner').textContent = t('by {owner}', { owner: project.repo.split('/')[0] });
+    star.title = t('Open {repo} on GitHub to star it', { repo: project.repo });
+    star.onclick = () => window.host.openTool(id, 'repo');
+    sponsor.hidden = !project.sponsor;
+    sponsor.onclick = () => window.host.openTool(id, 'sponsor');
+  }
   let sessions = [];
   let pinned = '';
   const labels = {
@@ -44,6 +58,7 @@ const showVisualizer = (() => {
   let fit = null;
 
   function fill(error = '') {
+    credit(tool.value);
     const listing = tool.value === 'overview';
     const office = tool.value === 'office';
     overview.show(listing, error);
