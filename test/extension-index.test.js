@@ -56,7 +56,7 @@ test('language packs and installation checks use the same active snapshot and sk
     { identifier: { id: 'MS-CEINTL.Vscode-language-pack-ja' }, version: '1.2.3', relativeLocation: 'pack-current' },
     { identifier: { id: 'Acme.Escape' }, relativeLocation: '../outside' }, null,
   ]));
-  fs.writeFileSync(path.join(location, 'package.json'), JSON.stringify({ version: '1.2.3', contributes: { localizations: [{ languageId: 'ja', localizedLanguageName: '日本語', translations: [{ id: 'vscode', path: 'translations/main.json' }] }] } }));
+  fs.writeFileSync(path.join(location, 'package.json'), JSON.stringify({ publisher: 'MS-CEINTL', name: 'vscode-language-pack-ja', version: '1.2.3', contributes: { localizations: [{ languageId: 'ja', localizedLanguageName: '日本語', translations: [{ id: 'vscode', path: 'translations/main.json' }] }] } }));
   await writeLanguagePacks(localFiles, user, extensions);
   const pack = JSON.parse(fs.readFileSync(path.join(user, 'languagepacks.json'))).ja;
   assert.equal(pack.extensions[0].extensionIdentifier.id, 'MS-CEINTL.Vscode-language-pack-ja');

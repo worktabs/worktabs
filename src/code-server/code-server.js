@@ -7,6 +7,7 @@ const { cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, folderFromUrl, ht
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
   launchArgs, launchRuntime, stopSettings, waitReady } = require('./code-server-launch');
 const { InstanceManager } = require('./code-server-instances');
+const { hasManifest, installWithRepair } = require('./obsolete');
 const { readExtensionIndexSync } = require('./extension-index');
 
 // The node binary of an extracted code-server release, which every instance runs and which
@@ -75,7 +76,11 @@ class CodeServerManager extends InstanceManager {
   // of an <id>-<version>.vsix, which installs to a folder of the same name.
   async ensureExtensions(extensions) {
     fs.mkdirSync(this.extensionsDir, { recursive: true });
-    const installed = readExtensionIndexSync(this.extensionsDir).entries;
+    // Leave temporary directories alone. An installer may still own them after a crash.
+    this.interruptedFolders = fs.readdirSync(this.extensionsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(entry.name))
+      .map((entry) => entry.name);
+    const installed = readExtensionIndexSync(this.extensionsDir).entries.filter((entry) => hasManifest(this.extensionsDir, entry));
     for (const extension of extensions) {
       const isVsix = extension.toLowerCase().endsWith('.vsix');
       const match = isVsix && /^(.+)-(\d+\.\d+\.\d+.*)\.vsix$/i.exec(path.basename(extension));
@@ -91,6 +96,14 @@ class CodeServerManager extends InstanceManager {
   // code-server that serves a page deletes its folder.
   /** @returns {Promise<void>} */
   installExtension(extension) {
+    const id = extension.toLowerCase().endsWith('.vsix')
+      ? path.basename(extension).replace(/-\d+\.\d+\.\d+.*\.vsix$/i, '')
+      : extension.split('@')[0];
+    return this.trackInstall(() => installWithRepair(this.extensionsDir, id.toLowerCase(), () => this.runInstall(extension)));
+  }
+
+  /** @returns {Promise<void>} */
+  runInstall(extension) {
     const name = extension.toLowerCase().endsWith('.vsix') ? path.basename(extension) : extension;
     return new Promise((resolve, reject) => {
       execFile(

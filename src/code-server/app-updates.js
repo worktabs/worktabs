@@ -8,7 +8,7 @@ const { t, listText } = require('../i18n');
 const { UpdateCoordinator } = require('./update-coordinator');
 const { applyGalleryUpdate } = require('./update-strategies');
 const { createExtensionManagement } = require('./extension-management');
-const { idleWaitReason, installedExtensions, localTarget } = require('./extension-imports');
+const { idleWaitReason, workingExtensions, localTarget } = require('./extension-imports');
 const { ensureCodeServer, removeOldCodeServers } = require('./install');
 const { runAt } = require('../commands');
 const { progressReporter, sleep } = require('../util');
@@ -35,7 +35,7 @@ function codeServerProgress(version, report, now = Date.now) {
 function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServers, extensionImports,
   pause, start, stopRisks, callHelper, helperExtensions, refreshResolvedExtensions, probe, messageBox,
   changed, log, find, openVsx = null, ensure = ensureCodeServer, removeOld = removeOldCodeServers,
-  localExtensions = installedExtensions, target = localTarget, conversations = (_tabId) => [] }) {
+  localExtensions = workingExtensions, target = localTarget, conversations = (_tabId) => [] }) {
   const coordinator = new UpdateCoordinator({
     tabs: () => tabs,
     changed,

@@ -49,6 +49,27 @@ function setup(overrides = {}) {
   return { service, calls, scheduled, records, importer, coordinator, config, servers, prunes };
 }
 
+test('a broken local row leaves healthy extensions and imports available', async (t) => {
+  const root = tempDir(t);
+  const write = (file, data) => fs.writeFileSync(path.join(root, file), JSON.stringify(data));
+  const names = ['broken', 'healthy'];
+  write('extensions.json', names.map((name) => ({
+    identifier: { id: 'acme.' + name }, relativeLocation: name, version: '1.0.0',
+  })));
+  fs.mkdirSync(path.join(root, 'healthy'));
+  write('healthy/package.json', { name: 'healthy', publisher: 'acme', version: '1.0.0' });
+  const { service, config, scheduled, calls } = setup({ localExtensions: undefined });
+  config.resolvedExtensionsDir = root;
+  config.resolvedExtensions = ['acme.healthy'];
+  const rows = service.extensionState().rows;
+  assert.equal(rows.find((row) => row.id === 'acme.healthy').broken, false);
+  assert.equal(rows.find((row) => row.id === 'acme.broken').broken, true);
+  assert.equal(service.extensionState('linux-x64').rows.some((row) => row.broken), false);
+  await service.queueExtensionImports([service.rememberCandidate(candidate()).key]);
+  await scheduled.shift()();
+  assert.ok(calls.some(([op]) => op === 'commit'));
+});
+
 test('candidate keys and invalid selections cannot begin an import transaction', async () => {
   const { service, coordinator, scheduled, calls } = setup();
   for (const keys of [null, Array(101).fill('key')]) await assert.rejects(service.queueExtensionImports(keys), /Invalid extension selection/);

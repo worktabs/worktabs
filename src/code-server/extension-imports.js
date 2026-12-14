@@ -96,7 +96,13 @@ function readVsix(file) {
   return { ...item, kind: 'vsix', location: file };
 }
 
-function installedExtensions(root) {
+// A damaged local install must not hide the other rows or block their updates. Desktop
+// imports stay strict so an unreadable source cannot silently become a partial import.
+function workingExtensions(root, onBroken = (_entry) => {}) {
+  return installedExtensions(root, onBroken);
+}
+
+function installedExtensions(root, onBroken = null) {
   if (!fs.existsSync(path.join(root, 'extensions.json'))) return [];
   let inventory;
   try { inventory = readExtensionIndexSync(root, { strict: true }); }
@@ -104,12 +110,18 @@ function installedExtensions(root) {
     if (error.code === 'INVALID_EXTENSION_INDEX') throw new Error(t('Invalid extension list.'), { cause: error });
     throw error;
   }
-  return inventory.entries.map((entry) => {
+  return inventory.entries.flatMap((entry) => {
     const location = path.resolve(root, entry.relativeLocation || '');
     if (!inside(root, location)) throw new Error(t('An extension is outside the selected folder.'));
-    const item = readFolder(location, entry.declaredTargetPlatform);
-    if (item.id !== entry.id || item.version !== entry.version) throw new Error(t('An installed extension does not match its extension list.'));
-    return item;
+    try {
+      const item = readFolder(location, entry.declaredTargetPlatform);
+      if (item.id !== entry.id || item.version !== entry.version) throw new Error(t('An installed extension does not match its extension list.'));
+      return [item];
+    } catch (error) {
+      if (!onBroken || !entry.id) throw error;
+      onBroken(entry);
+      return [];
+    }
   });
 }
 
@@ -387,4 +399,4 @@ async function applyImportBatch({ records, previous, install, uninstall, probe, 
   }
 }
 
-module.exports = { TARGETS, ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, localTarget, idleWaitReason, readFolder, readVsix, safeEntries, validateBatch };
+module.exports = { TARGETS, ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, workingExtensions, localTarget, idleWaitReason, readFolder, readVsix, safeEntries, validateBatch };

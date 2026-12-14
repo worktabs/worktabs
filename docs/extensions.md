@@ -64,6 +64,10 @@ An update of one agent's extensions alone to newer versions (Codex, with Codex A
 
 After installation, a hidden local workbench checks startup and extensions that declare startup activation. When the import, an update from Open VSX, or **Restore previous** includes Codex, it also opens the Codex chat and checks that the chat starts within 60 seconds and that VS Code keeps responding. Some Codex versions never finish starting their chat in code-server and stop the whole tab from responding; the check keeps such a version from replacing one that works. If installation or this probe fails, previous cached payloads are reinstalled and new additions removed. This does not test every command, login flow, or chat response. **Restore previous** reinstalls the preceding cached snapshot without downloading, preserving its recorded source. The registry keeps one previous snapshot per extension. Older snapshots, and those of an import that failed, are deleted when an import ends and when Worktabs starts.
 
+## Interrupted installs
+
+Worktabs warns before quitting during an extension install. On the next start it checks the manifests of listed local extensions and reinstalls missing configured extensions from their saved snapshots or configured sources. **Settings → Extensions and updates** marks broken entries so you can reinstall them and still update other extensions. It also lists temporary folders named with a dot and a UUID found at startup. Worktabs leaves those folders alone because an installer may still be using them.
+
 ## Proxies that inspect HTTPS
 
 Some company networks have a proxy that re-signs HTTPS certificates with the company's own root CA. code-server's Node normally trusts only its own list of CAs, so it rejects those certificates ("self-signed certificate in certificate chain"). Worktabs starts code-server with `NODE_USE_SYSTEM_CA=1`, so its Node also trusts the CAs in the OS certificate store (the Windows store, or the macOS keychain). If you set `NODE_USE_SYSTEM_CA` yourself, Worktabs keeps your value. `NODE_EXTRA_CA_CERTS` is passed on too.
