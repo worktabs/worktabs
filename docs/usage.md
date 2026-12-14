@@ -336,10 +336,12 @@ Choose a different repository in the report to inspect it without opening a tab.
 In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` is on (the default). Pick a viewer. Worktabs asks before downloading each tool for the first time.
 
 - [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. Private mode hides prompts and replies. The office also has a 2D view.
-- [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. On Windows, the worktree filter accepts either drive letter case and both path separators. WSL uses the Linux path on the host. Starting an agent in an external terminal is disabled.
+- [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
 - [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. **Follow live** opens at the latest event. **Replay** starts at the beginning. The list skips temporary threads and shows subagents in their parent’s graph.
 
 The viewer keeps running when you switch to **Code** or **Harness**. Choose **Stop viewing**, pick a different viewer or switch worktree tabs to stop it. The agents keep running.
+
+On Windows, Rungraph matches both drive letter cases and both path separators when filtering by worktree. In WSL, it uses the Linux path in the distribution.
 
 The viewers read existing local logs. These can include prompts, file contents and tool output. A conversation can remain in the sidebar after its transcript is gone. Rungraph and the office each serve their page on a local port while running. Worktabs authenticates requests from the viewer with a new key each time it starts.
 
