@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { createExtensionManagement } = require('../src/code-server/extension-management');
+const { AGENTS } = require('../src/agents/agents');
+const { ExtensionImports, readFolder, readVsix } = require('../src/code-server/extension-imports');
 const { UpdateCoordinator } = require('../src/code-server/update-coordinator');
 const { tempDir } = require('./support');
 
@@ -71,11 +73,11 @@ test('a broken local row leaves healthy extensions and imports available', async
   assert.ok(calls.some(([op]) => op === 'commit'));
 });
 
-function repairSetup(t, source = 'vsix', overrides = {}) {
+function repairSetup(t, source = 'vsix', overrides = {}, id = 'anthropic.claude-code') {
   const root = tempDir(t);
   const context = setup({ localExtensions: undefined, ...overrides });
   context.config.resolvedExtensionsDir = root;
-  const id = 'anthropic.claude-code';
+  const [publisher, name] = id.split('.');
   const version = '2.1.346';
   const location = path.join(root, 'claude');
   fs.writeFileSync(path.join(root, 'extensions.json'), JSON.stringify([
@@ -83,7 +85,7 @@ function repairSetup(t, source = 'vsix', overrides = {}) {
   ]));
   const restore = () => {
     fs.mkdirSync(location);
-    fs.writeFileSync(path.join(location, 'package.json'), JSON.stringify({ publisher: 'anthropic', name: 'claude-code', version }));
+    fs.writeFileSync(path.join(location, 'package.json'), JSON.stringify({ publisher, name, version }));
   };
   context.servers.installExtension = async (spec) => { context.calls.push(['install', spec]); restore(); };
   const row = (target) => context.service.extensionState(target).rows.find((item) => item.id === id);
@@ -389,12 +391,12 @@ test('rollback preserves snapshot source and takes the same staging and update p
   await assert.rejects(service.rollbackExtension('missing', 'win32-x64'), /No previous version/);
 });
 
-test('extension specs retain imported sources, enabled agents, and the helper without a Codex gallery fallback', () => {
+test('extension specs retain imported sources and the helper without agent gallery fallbacks', () => {
   const { service, records, config } = setup();
   records.push({ ...candidate(), file: 'snapshot/codex.vsix', source: { kind: 'vscode' } });
-  assert.deepEqual(service.extensionSpecs(), ['Anthropic.claude-code', 'snapshot/codex.vsix', 'helper.vsix']);
+  assert.deepEqual(service.extensionSpecs(), ['snapshot/codex.vsix', 'helper.vsix']);
   config.agents = ['claude'];
-  assert.deepEqual(service.extensionSpecs(), ['Anthropic.claude-code', 'helper.vsix']);
+  assert.deepEqual(service.extensionSpecs(), ['helper.vsix']);
 });
 
 test('the rest of an agent extension pack is left out with it, whether imported on its own or bundled from Open VSX', () => {
@@ -406,9 +408,9 @@ test('the rest of an agent extension pack is left out with it, whether imported 
     { id: 'acme.tool', name: 'Tool', version: '1.0.0', file: 'snapshot/tool.vsix', source: { kind: 'vscode' } },
   );
   records[0].bundled = ['acme.member'];
-  assert.deepEqual(service.extensionSpecs(), ['Anthropic.claude-code', 'snapshot/codex.vsix', 'snapshot/audio.vsix', 'snapshot/member.vsix', 'snapshot/tool.vsix', 'helper.vsix']);
+  assert.deepEqual(service.extensionSpecs(), ['snapshot/codex.vsix', 'snapshot/audio.vsix', 'snapshot/member.vsix', 'snapshot/tool.vsix', 'helper.vsix']);
   config.agents = ['claude'];
-  assert.deepEqual(service.extensionSpecs(), ['Anthropic.claude-code', 'snapshot/tool.vsix', 'helper.vsix']);
+  assert.deepEqual(service.extensionSpecs(), ['snapshot/tool.vsix', 'helper.vsix']);
 });
 
 test('updates are offered only for what the tabs install', () => {
@@ -692,11 +694,12 @@ test('an explicit comparison caches Open VSX per target without changing the upd
 
 test('the gallery keeps its update route and prepared snapshots offer newer releases', async () => {
   const id = 'openai.chatgpt';
-  const { service, records, coordinator } = setup({
-    localExtensions: () => [{ ...candidate(), id: 'anthropic.claude-code' }],
+  const { service, records, coordinator, config } = setup({
+    localExtensions: () => [{ ...candidate(), id: 'acme.tool' }],
     openVsx: fakeOpenVsx({ latest: { [id]: release(id, '3.0.0') } }),
   });
-  coordinator.report({ status: 'available', items: [{ kind: 'extension', id: 'Anthropic.claude-code', to: '2.2.0' }] });
+  config.resolvedExtensions.unshift('acme.tool');
+  coordinator.report({ status: 'available', items: [{ kind: 'extension', id: 'Acme.tool', to: '2.2.0' }] });
   const gallery = service.extensionState().rows[0];
   assert.deepEqual([gallery.active, gallery.release, gallery.releaseNewer, gallery.canTake], ['openvsx', '2.2.0', true, false]);
   records.push({ ...candidate(), source: { kind: 'openvsx' } });
@@ -719,6 +722,147 @@ test('a pack member follows its pack: it has no actions of its own, and neither 
   await assert.rejects(service.rollbackExtension('openai.codex-audio', 'win32-x64'), /Codex Audio comes with Codex\. Restore Codex instead/);
   await assert.rejects(service.useOpenVsx(['openai.codex-audio']), /comes with Codex\. Take Codex from Open VSX instead/);
 });
+
+// Real packages and registry, with a local file standing in for the Open VSX download.
+async function migration(t, id) {
+  const root = tempDir(t);
+  const target = 'win32-x64';
+  const store = new ExtensionImports(path.join(root, 'state'));
+  const [publisher, name] = id.split('.');
+  function folder(version) {
+    const dir = path.join(root, version);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ publisher, name, version, engines: { vscode: '^1.90.0' } }));
+    fs.writeFileSync(path.join(dir, 'index.js'), version);
+    return readFolder(dir, target);
+  }
+  const old = folder('1.0.0');
+  const next = folder('2.0.0');
+  const archive = await new ExtensionImports(path.join(root, 'remote')).stage(next, target);
+  const downloads = [];
+  const installed = [];
+  const openVsx = fakeOpenVsx({ latest: { [id]: release(id, next.version) } });
+  openVsx.download = async (item, file) => {
+    downloads.push(item.version);
+    await fs.promises.copyFile(archive.file, file);
+  };
+  let active = { ...old, installSource: 'gallery' };
+  let failChat = false;
+  const context = setup({
+    extensionImports: store, openVsx, localExtensions: () => [active],
+    probeInstance: async (ids) => {
+      assert.deepEqual(ids, [id]);
+      if (failChat) throw new Error('chat did not start');
+    },
+  });
+  context.servers.installExtension = async (file) => {
+    const item = readVsix(file);
+    installed.push(item.version);
+    active = item.version === old.version ? old : next;
+  };
+  const apply = async () => {
+    await context.service.useOpenVsx([id], target, [], next.version);
+    await runScheduled(context.scheduled);
+  };
+  return { ...context, store, target, old, next, installed, downloads, apply, breakChat: () => { failChat = true; } };
+}
+
+for (const { id: agent, extension, label } of Object.values(AGENTS)) {
+  const id = extension.toLowerCase();
+
+  test(`${label}: repair reuses the saved Open VSX file and preserves the fallback`, async (t) => {
+    const { version, repair, records, calls, scheduled, coordinator } = repairSetup(t, 'vsix', {}, id);
+    const current = { id, version, file: 'saved.vsix', source: { kind: 'openvsx' }, previous: { version: '1.0.0' } };
+    records.push(structuredClone(current));
+    await repair();
+    await runScheduled(scheduled);
+    assert.equal(coordinator.state.status, 'done');
+    assert.deepEqual(calls, [['install', 'saved.vsix'], ['probe', [id]]]);
+    assert.deepEqual(records, [current]);
+  });
+
+  test(`${label}: concurrent starts share one install per target, and disabled agents do nothing`, async () => {
+    for (const target of ['win32-x64', 'linux-arm64']) {
+      const openVsx = fakeOpenVsx();
+      const lookups = [];
+      openVsx.latestRelease = async (name, platform, engine) => {
+        lookups.push([name, platform, engine]);
+        return { ...release(name, '2.0.0'), targetPlatform: platform };
+      };
+      const { service, config, calls, scheduled } = codexSetup({ setup: { openVsx } });
+      config.agents = [agent === 'codex' ? 'claude' : 'codex'];
+      await service.ensureAgent(agent, target);
+      assert.deepEqual(lookups, []);
+      config.agents = [agent];
+      const both = Promise.all([service.ensureAgent(agent, target), service.ensureAgent(agent, target)]);
+      await runScheduled(scheduled);
+      await both;
+      await service.ensureAgent(agent, target);
+      assert.deepEqual(lookups, [[id, target, '1.140.0']]);
+      assert.deepEqual(openVsx.asked, [['download', id, '2.0.0']]);
+      assert.equal(calls.some(([op]) => op === 'probe'), target === 'win32-x64');
+      assert.equal(calls.some(([op]) => op === 'install'), target === 'win32-x64');
+      assert.equal(calls.find(([op]) => op === 'commit')[1], target);
+    }
+  });
+
+  test(`${label}: a gallery upgrade keeps a distinct offline restore across a same-version source switch`, async (t) => {
+    const { service, store, target, next, installed, downloads, apply, scheduled } = await migration(t, id);
+    const row = () => service.extensionState().rows.find((item) => item.id === id);
+    const { updates } = await service.openVsxUpdates();
+    assert.deepEqual(updates.map((item) => [item.kind, item.id, item.from, item.to]), [['openvsx', id, '1.0.0', '2.0.0']]);
+    assert.deepEqual([row().active, row().release, row().canTake], ['openvsx', '2.0.0', true]);
+    await apply();
+    assert.deepEqual([row().version, row().previous, row().previousSource], ['2.0.0', '1.0.0', 'openvsx']);
+    const saved = store.records(target)[0].previous;
+    await service.queueExtensionImports([service.rememberCandidate({ ...next, root: path.dirname(next.location) }).key], target);
+    await runScheduled(scheduled);
+    assert.equal(row().active, 'vscode');
+    assert.deepEqual(store.records(target)[0].previous, saved);
+    await service.rollbackExtension(id, target, '1.0.0');
+    await runScheduled(scheduled);
+    assert.deepEqual(installed, ['2.0.0', '1.0.0']);
+    assert.deepEqual(downloads, ['2.0.0']);
+    assert.deepEqual([row().active, row().version, row().previousSource], ['openvsx', '1.0.0', 'vscode']);
+  });
+
+  test(`${label}: an unreadable gallery install stops migration before replacement`, async (t) => {
+    const { old, target, installed, store, apply, coordinator } = await migration(t, id);
+    fs.unlinkSync(path.join(old.location, 'package.json'));
+    await apply();
+    assert.equal(coordinator.state.status, 'failed');
+    assert.deepEqual(installed, []);
+    assert.deepEqual(store.records(target), []);
+  });
+
+  test(`${label}: a failed chat restores the local gallery copy without fetching it`, async (t) => {
+    const { installed, downloads, target, store, apply, coordinator, breakChat } = await migration(t, id);
+    breakChat();
+    await apply();
+    assert.equal(coordinator.state.status, 'failed');
+    assert.match(coordinator.state.detail, /chat did not start/);
+    assert.deepEqual(installed, ['2.0.0', '1.0.0']);
+    assert.deepEqual(downloads, ['2.0.0']);
+    const [restored] = store.records(target);
+    assert.deepEqual([restored.version, restored.source.kind, restored.previous], ['1.0.0', 'openvsx', null]);
+    assert.equal(readVsix(store.package(restored)).version, '1.0.0');
+  });
+
+  test(`${label}: an import stays locked while the other agent updates`, async () => {
+    const other = agent === 'codex' ? 'anthropic.claude-code' : 'openai.chatgpt';
+    for (const kind of ['vsix', 'vscode']) {
+      const openVsx = fakeOpenVsx({ latest: { [other]: release(other, '2.0.0') } });
+      const { service, records } = setup({ openVsx, localExtensions: () => [id, other].map((key) =>
+        ({ ...candidate('1.0.0'), id: key, installSource: 'gallery' })) });
+      records.push({ id, version: '1.0.0', source: { kind } });
+      await service.ensureAgent(agent);
+      const { updates } = await service.openVsxUpdates();
+      assert.deepEqual(openVsx.asked, [['latest', other]]);
+      assert.deepEqual(updates.map((item) => item.id), [other]);
+      assert.equal(service.extensionState().rows.find((item) => item.id === id).active, kind);
+    }
+  });
+}
 
 // ---- Codex from Open VSX by default (#50)
 
@@ -747,33 +891,33 @@ async function runScheduled(scheduled) {
 test('Codex is taken from Open VSX only when it is enabled and the target has none, and callers share one take', async () => {
   const { service, scheduled, calls, openVsx, config, records } = codexSetup();
   config.agents = ['claude'];
-  await service.ensureCodex();
+  await service.ensureAgent('codex');
   assert.equal(openVsx.asked.length, 0);
   config.agents = ['claude', 'codex'];
-  const first = service.ensureCodex();
-  const second = service.ensureCodex();
+  const first = service.ensureAgent('codex');
+  const second = service.ensureAgent('codex');
   await runScheduled(scheduled);
   await Promise.all([first, second]);
   assert.deepEqual(calls.filter(([kind]) => kind === 'commit').map(([, target, next]) => [target, next.map((record) => record.id)]), [['win32-x64', ['openai.codex-audio', 'openai.chatgpt']]]);
   assert.equal(scheduled.length, 0);
-  assert.equal(service.hasCodex('win32-x64'), true);
-  await service.ensureCodex();
+  assert.equal(service.hasAgent('codex', 'win32-x64'), true);
+  await service.ensureAgent('codex');
   assert.equal(openVsx.asked.filter(([kind]) => kind === 'latest').length, 1);
   // An imported Codex keeps its source; one installed before snapshots keeps running as it is.
   records.splice(0);
   records.push({ id: 'openai.chatgpt', version: '1', source: { kind: 'vscode' } });
-  await service.ensureCodex();
+  await service.ensureAgent('codex');
   const legacy = codexSetup({ setup: { localExtensions: () => [{ id: 'openai.chatgpt', version: '1' }] } });
-  await legacy.service.ensureCodex();
+  await legacy.service.ensureAgent('codex');
   assert.equal(legacy.openVsx.asked.length, 0);
 });
 
 test('a failed take says why, a later call tries again, and updates on offer stay on offer after a take', async () => {
   const failing = codexSetup({ openVsx: { fail: 'download openai.chatgpt' } });
-  const attempt = failing.service.ensureCodex();
+  const attempt = failing.service.ensureAgent('codex');
   await runScheduled(failing.scheduled);
   await assert.rejects(attempt, /connection reset\. The previous versions stay\./);
-  const retry = failing.service.ensureCodex();
+  const retry = failing.service.ensureAgent('codex');
   await runScheduled(failing.scheduled);
   await assert.rejects(retry, /connection reset/);
   assert.equal(failing.openVsx.asked.filter(([kind]) => kind === 'latest').length, 2);
@@ -781,7 +925,7 @@ test('a failed take says why, a later call tries again, and updates on offer sta
   const { service, scheduled, coordinator } = codexSetup();
   const offered = [{ kind: 'extension', id: 'anthropic.claude-code', from: '1', to: '2' }];
   coordinator.report({ status: 'available', items: offered });
-  const take = service.ensureCodex();
+  const take = service.ensureAgent('codex');
   await runScheduled(scheduled);
   await take;
   assert.deepEqual(coordinator.state, { status: 'available', items: offered });
@@ -791,7 +935,7 @@ test('Codex for a WSL target is prepared without waiting for the tabs here, and 
   let reads = 0;
   const { service, scheduled, calls, coordinator } = codexSetup();
   coordinator.deps.risks = async () => { if (++reads > 20) throw new Error('waited for the tabs'); return { busy: ['busy tab'] }; };
-  const take = service.ensureCodex('linux-x64');
+  const take = service.ensureAgent('codex', 'linux-x64');
   await runScheduled(scheduled);
   await take;
   assert.equal(reads, 0);
@@ -800,13 +944,13 @@ test('Codex for a WSL target is prepared without waiting for the tabs here, and 
 
   const waiting = codexSetup({ setup: { sleep: () => new Promise((resolve) => setImmediate(resolve)) } });
   waiting.coordinator.report({ status: 'applying', items: [] });
-  const later = waiting.service.ensureCodex();
+  const later = waiting.service.ensureAgent('codex');
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(waiting.openVsx.asked.length, 0);
   waiting.coordinator.report({ status: 'done', items: [] });
   await runScheduled(waiting.scheduled);
   await later;
-  assert.equal(waiting.service.hasCodex('win32-x64'), true);
+  assert.equal(waiting.service.hasAgent('codex', 'win32-x64'), true);
 });
 
 test('a WSL start does not wait for Codex while another update runs, which may wait for that start', async () => {
@@ -814,18 +958,18 @@ test('a WSL start does not wait for Codex while another update runs, which may w
   coordinator.report({ status: 'applying', items: [] });
   // Resolves at once; the take runs after the other update. A second WSL start of the same
   // target does not join that waiting take either.
-  await service.ensureCodex('linux-x64', { whenIdle: true });
-  await service.ensureCodex('linux-x64', { whenIdle: true });
-  assert.equal(service.hasCodex('linux-x64'), false);
+  await service.ensureAgent('codex', 'linux-x64', { whenIdle: true });
+  await service.ensureAgent('codex', 'linux-x64', { whenIdle: true });
+  assert.equal(service.hasAgent('codex', 'linux-x64'), false);
   assert.equal(openVsx.asked.length, 0);
   coordinator.report({ status: 'done', items: [] });
   await runScheduled(scheduled);
-  for (let i = 0; i < 5 && !service.hasCodex('linux-x64'); i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(service.hasCodex('linux-x64'), true);
+  for (let i = 0; i < 5 && !service.hasAgent('codex', 'linux-x64'); i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(service.hasAgent('codex', 'linux-x64'), true);
   // When nothing else runs, the start waits for the take, which does not wait for tabs.
   const idle = codexSetup();
-  const take = idle.service.ensureCodex('linux-arm64', { whenIdle: true });
+  const take = idle.service.ensureAgent('codex', 'linux-arm64', { whenIdle: true });
   await runScheduled(idle.scheduled);
   await take;
-  assert.equal(idle.service.hasCodex('linux-arm64'), true);
+  assert.equal(idle.service.hasAgent('codex', 'linux-arm64'), true);
 });

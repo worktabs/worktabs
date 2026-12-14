@@ -88,7 +88,7 @@ class WslCodeServerManager extends InstanceManager {
     this.download = options.download;
     this.extensions = options.extensions;
     this.extensionSpecs = options.extensionSpecs;
-    // Readies the snapshots of the distribution's target (Codex from Open VSX, #50) before the
+    // Readies the snapshots of the distribution's target (agents from Open VSX) before the
     // extensions are synced. Known only once the distribution has said its architecture.
     this.beforeSync = options.beforeSync;
     this.unpinnedExtensions = options.unpinnedExtensions;
@@ -280,7 +280,7 @@ class WslCodeServerManager extends InstanceManager {
   // obsolete, and the next code-server that serves a page deletes it, even while another tab
   // still runs it. The helper extension goes in at the app's version.
   //
-  // The unpinned extensions (Claude Code) take the latest release from Open VSX instead: when
+  // Unpinned gallery extensions take the latest release from Open VSX instead: when
   // missing, and with `force`. An update skips a distribution not used in its run, so while no
   // tab runs here, one older than the Windows tabs' version also takes the latest (#88). That
   // happens once for each Windows version (unpinned-extensions.json), so a distribution whose

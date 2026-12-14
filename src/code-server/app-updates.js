@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { t, listText } = require('../i18n');
+const { AGENTS } = require('../agents/agents');
 const { UpdateCoordinator } = require('./update-coordinator');
 const { applyGalleryUpdate } = require('./update-strategies');
 const { createExtensionManagement } = require('./extension-management');
@@ -84,7 +85,10 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
         codeServerDir: servers().codeServerDir,
         extensionsDir: config.resolvedExtensionsDir,
         extensions: config.resolvedExtensions,
-        lockedExtensions: ['openai.chatgpt', ...extensionImports.records(target()).map((record) => record.id)],
+        lockedExtensions: [
+          ...Object.values(AGENTS).flatMap((agent) => [agent.extension.toLowerCase(), ...agent.pack]),
+          ...extensionImports.records(target()).map((record) => record.id),
+        ],
         runGh: (args) => runAt(null, 'gh', args, 20000),
       });
       items.push(...found.updates);
@@ -92,9 +96,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     } catch (error) {
       errors = [error.message];
     }
-    // The snapshots taken from Open VSX, apart from the gallery, so that one failing source does
-    // not hide the other's updates: this computer's, and those prepared for WSL (#50 takes Codex
-    // for each distribution's architecture).
+    // Check Open VSX separately so a failed gallery check cannot hide agent updates.
     const targets = new Set(openVsxTargets());
     if (compareTarget && (compareTarget === target() || ['linux-x64', 'linux-arm64'].includes(compareTarget))) targets.add(compareTarget);
     for (const each of targets) {
@@ -141,20 +143,22 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   async function startUpdate() {
     const update = coordinator.state;
     if (coordinator.state.status !== 'available' || coordinator.busy) return;
-    const imports = update.items.filter((item) => item.kind === 'import');
+    // Settings may have disabled an agent since the update was offered.
+    const items = update.items.filter(management.offered);
+    if (!items.length) { setUpdate({ status: 'none' }); return; }
+    const imports = items.filter((item) => item.kind === 'import');
     if (imports.length) {
       const keys = imports.map((item) => management.rememberCandidate(item.candidate).key);
-      return management.queueExtensionImports(keys, target(), update.items.filter((item) => item.kind !== 'import'));
+      return management.queueExtensionImports(keys, target(), items.filter((item) => item.kind !== 'import'));
     }
     // Releases from Open VSX go through the same snapshot batch as imports, one target at a time,
     // then the rest follows.
-    const fromOpenVsx = update.items.filter((item) => item.kind === 'openvsx');
+    const fromOpenVsx = items.filter((item) => item.kind === 'openvsx');
     if (fromOpenVsx.length) {
       const next = fromOpenVsx[0].target || target();
       const batch = fromOpenVsx.filter((item) => (item.target || target()) === next);
-      return management.useOpenVsx(batch.map((item) => item.id), next, update.items.filter((item) => !batch.includes(item)));
+      return management.useOpenVsx(batch.map((item) => item.id), next, items.filter((item) => !batch.includes(item)), batch);
     }
-    const { items } = update;
     const codeServer = items.find((item) => item.kind === 'code-server');
     const extensions = items.filter((item) => item.kind === 'extension');
     const local = servers();

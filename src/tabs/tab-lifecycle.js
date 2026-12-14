@@ -109,9 +109,8 @@ class TabLifecycle {
       // Managers stop by tab ID. Do not let an old start's cleanup stop its replacement.
       await previous;
       if (!this.currentRun(run)) return;
-      // Until it passes the gates (start-up, Codex from Open VSX), a start has launched nothing and
-      // uses no extensions, so an update need not wait for it (idleWaitReason). Codex's install is
-      // an update, and a Codex tab waits for it here.
+      // A start at the gates uses no extensions yet. It can wait for its agent's
+      // install here because the update does not wait for it (idleWaitReason).
       tab.preparing = true;
       run.gated = true;
       try {
@@ -159,7 +158,7 @@ class TabLifecycle {
       this.runs.delete(tab.id);
       run.cancel();
       this.cleanup(tab, true);
-      // A gate that may pass next time (`retryable`: Codex could not come from Open VSX) leaves the
+      // A gate that may pass next time (`retryable`: an agent could not come from Open VSX) leaves the
       // tab stopped, which selecting it starts again; other failures are errors.
       tab.server = run.gated && error.retryable ? 'stopped' : 'error';
       tab.error = error.message;

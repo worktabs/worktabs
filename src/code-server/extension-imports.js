@@ -116,7 +116,7 @@ function installedExtensions(root, onBroken = null) {
     try {
       const item = readFolder(location, entry.declaredTargetPlatform);
       if (item.id !== entry.id || item.version !== entry.version) throw new Error(t('An installed extension does not match its extension list.'));
-      return [item];
+      return [{ ...item, installSource: entry.source }];
     } catch (error) {
       if (!onBroken || !entry.id) throw error;
       onBroken(entry);
