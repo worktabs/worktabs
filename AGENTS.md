@@ -21,6 +21,7 @@ Worktabs runs code-server for each git worktree in an Electron tab on Windows an
 - Run `npm run check`, `npm run lint`, `npm run typecheck` and `npm test`. See [tests and CI](docs/development.md#tests) for coverage and platform checks.
 - On Linux, run [the smoke check](docs/development.md#smoke-check-on-linux) for changes to `main.js`, pages or code-server managers. Compare with a clean checkout of main.
 - Verify cross-platform fixes on Windows and macOS. For changes affecting macOS, run `gh workflow run mac.yml --ref <branch>`. State what you tested and list remaining checks by OS in the [PR template](.github/pull_request_template.md).
+- For visible changes, [show the result](docs/development.md#showing-ui-changes) with a screenshot in the current chat.
 
 ## Pull request follow-up
 
