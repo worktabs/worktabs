@@ -3,6 +3,7 @@
 // record to switch to. Runs no Electron code, so the tests can load it.
 const fs = require('fs');
 const path = require('path');
+const { mapLimit } = require('../util');
 const { readDesign } = require('./harness-design');
 
 // A repository's name as the view shows it: its last two folders (owner/name under ghq).
@@ -46,24 +47,24 @@ async function hookSince(folder, design, { runGit, stat = (file) => fs.promises.
 /**
  * The repositories with a record, newest day first, from the records in `dataDir`.
  * @param {string} dataDir
- * @returns {{ repo: string, label: string, last: string }[]}
+ * @returns {Promise<{ repo: string, label: string, last: string }[]>}
  */
-function recordedRepos(dataDir) {
+async function recordedRepos(dataDir) {
   const dir = path.join(dataDir, 'repos');
   const found = [];
   let ids;
   try {
-    ids = fs.readdirSync(dir);
+    ids = await fs.promises.readdir(dir);
   } catch {
     return found;
   }
-  for (const id of ids) {
+  await mapLimit(ids, 4, async (id) => {
     try {
-      const record = JSON.parse(fs.readFileSync(path.join(dir, id, 'harness.json'), 'utf8'));
+      const record = JSON.parse(await fs.promises.readFile(path.join(dir, id, 'harness.json'), 'utf8'));
       const days = [...Object.keys(record?.days || {}), ...Object.keys(record?.codexDays || {})].sort();
       if (typeof record?.repo === 'string' && days.length) found.push({ repo: record.repo, label: repoLabel(record.repo), last: days.at(-1) });
     } catch {}
-  }
+  });
   return found.sort((a, b) => b.last.localeCompare(a.last) || a.label.localeCompare(b.label));
 }
 

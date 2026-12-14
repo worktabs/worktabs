@@ -48,16 +48,16 @@ test('a hook dates from the commit that added it, else from when its file change
   assert.deepEqual(await hookSince('/repo', design, { runGit: async () => { throw new Error('no git'); }, stat: async () => { throw new Error('gone'); } }), {});
 });
 
-test('the repositories with a record come newest first, and broken records are left out', (t) => {
+test('the repositories with a record come newest first, and broken records are left out', async (t) => {
   const dir = tempDir(t);
-  assert.deepEqual(recordedRepos(path.join(dir, 'missing')), []);
+  assert.deepEqual(await recordedRepos(path.join(dir, 'missing')), []);
   const record = (id, repo, days) => write(path.join(dir, 'repos', id, 'harness.json'), JSON.stringify({ version: 1, repo, days }));
   record('r1', path.join(dir, 'acme', 'old'), { '2026-11-01': {} });
   record('r2', path.join(dir, 'acme', 'new'), { '2026-11-01': {}, '2026-12-10': {} });
   record('r3', path.join(dir, 'acme', 'empty'), {});
   write(path.join(dir, 'repos', 'r4', 'harness.json'), '{ broken');
   fs.mkdirSync(path.join(dir, 'repos', 'r5'));
-  assert.deepEqual(recordedRepos(dir), [
+  assert.deepEqual(await recordedRepos(dir), [
     { repo: path.join(dir, 'acme', 'new'), label: 'acme/new', last: '2026-12-10' },
     { repo: path.join(dir, 'acme', 'old'), label: 'acme/old', last: '2026-11-01' },
   ]);

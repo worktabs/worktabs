@@ -143,8 +143,13 @@ test('language packs can finish while the Codex launcher is pending, but setting
   const userDataDir = path.join(root, 'tab');
   await localFiles.write(path.join(extensionsDir, 'extensions.json'), '[]');
   const launcher = deferred();
-  const start = prepareLaunch({ files: localFiles, extensionsDir, userDataDir, prepare: () => launcher.promise });
-  await new Promise((resolve) => setImmediate(resolve));
+  const written = deferred();
+  const files = { ...localFiles, async write(file, text) {
+    await localFiles.write(file, text);
+    if (file === path.join(userDataDir, 'languagepacks.json')) written.resolve();
+  } };
+  const start = prepareLaunch({ files, extensionsDir, userDataDir, prepare: () => launcher.promise });
+  await written.promise;
   assert.equal(await localFiles.read(path.join(userDataDir, 'languagepacks.json')), '{}');
   const settings = path.join(userDataDir, 'Machine', 'settings.json');
   assert.equal(await localFiles.read(settings), null);
