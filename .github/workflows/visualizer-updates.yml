@@ -1,0 +1,82 @@
+name: Visualizer updates
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visualizer-updates
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - run: node scripts/visualizer-updates.js --write
+        env:
+          VISUALIZER_PR_BODY: ${{ runner.temp }}/visualizers.md
+      - name: Publish the update for review
+        env:
+          VISUALIZER_PR_BODY: ${{ runner.temp }}/visualizers.md
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pins=src/harness/visualizers.json
+          if git diff --quiet -- "$pins"; then exit 0; fi
+          cat "$VISUALIZER_PR_BODY" >> "$GITHUB_STEP_SUMMARY"
+
+          branch=chore/visualizer-updates
+          title="chore: update pinned visualizers"
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+
+          # Build the tree from main. Never check out or execute the update branch.
+          # Include the previous tip as a parent so a concurrent push is rejected.
+          parents=(-p HEAD)
+          publish=true
+          if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            git diff --quiet "HEAD...origin/$branch" -- . ":!$pins" || {
+              echo "::error::The update branch has unrelated edits. Inspect it before retrying."
+              exit 1
+            }
+            if git diff --quiet "origin/$branch" -- "$pins"; then publish=false; fi
+            parents+=(-p "origin/$branch")
+          fi
+          if $publish; then
+            git add -- "$pins"
+            commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "$title" -m "- Refresh the pinned tool versions and their SHA-256 checksums.")
+            git push origin "$commit:refs/heads/$branch"
+          fi
+
+          repo="repos/$GITHUB_REPOSITORY"
+          number=$(gh api "$repo/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')
+          if [[ -n "$number" ]]; then
+            gh api --method PATCH "$repo/pulls/$number" -F "body=@$VISUALIZER_PR_BODY" --jq .html_url
+          else
+            echo "[Open a review PR]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+            if ! gh api --method POST "$repo/pulls" -f head="$branch" -f base=main -f title="$title" -F "body=@$VISUALIZER_PR_BODY" --jq .html_url 2>"$RUNNER_TEMP/pr-error"; then
+              cat "$RUNNER_TEMP/pr-error" >&2
+              grep -qi 'not permitted to create or approve pull requests' "$RUNNER_TEMP/pr-error" || exit 1
+              echo '::warning::Actions cannot open pull requests. Use the comparison link in the run summary.'
+            fi
+          fi
