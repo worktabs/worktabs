@@ -7,6 +7,7 @@
     <title>harness</title>
     <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
     <link rel="stylesheet" href="harness-view.css" />
+    <link rel="stylesheet" href="overview.css" />
   </head>
   <body>
     <nav data-i18n-aria-label="View">
@@ -41,10 +42,19 @@
     <section id="graph" hidden>
       <header>
         <select id="tool" data-i18n-aria-label="Visualizer">
+          <option value="overview" data-i18n="Session overview"></option>
           <option value="office">What’s My Agent Doing</option>
           <option value="rungraph">Rungraph</option>
           <option value="zoetrope">Zoetrope</option>
         </select>
+        <div id="overview-controls" hidden>
+          <select id="overview-scope" data-i18n-aria-label="Session scope">
+            <option value="all" data-i18n="All open worktrees"></option>
+            <option value="repo" data-i18n="Current repository"></option>
+            <option value="worktree" data-i18n="Current worktree"></option>
+          </select>
+          <label><input id="overview-inactive" type="checkbox" /><span data-i18n="Include inactive sessions"></span></label>
+        </div>
         <span id="tool-scope"></span>
         <button type="button" id="launch" data-i18n="Open"></button>
         <select id="session" data-i18n-aria-label="Conversation"></select>
@@ -53,6 +63,12 @@
         <button type="button" id="stop" data-i18n="Stop viewing" hidden></button>
       </header>
       <div id="graph-stage">
+        <div id="overview" hidden>
+          <div id="overview-summary" role="status"></div>
+          <div id="overview-error" role="alert"></div>
+          <div id="overview-empty"></div>
+          <div id="overview-list"></div>
+        </div>
         <div id="terminal" hidden></div>
         <div id="graph-status" role="status"></div>
       </div>
@@ -98,6 +114,7 @@
     <script src="model.js"></script>
     <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
     <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+    <script src="overview.js"></script>
     <script src="visualizer.js"></script>
     <script src="harness-view.js"></script>
   </body>

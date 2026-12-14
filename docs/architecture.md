@@ -397,6 +397,8 @@ The Harness view lays the two over each other in the app ([usage.md](usage.md#ha
 
 ### Visualizer
 
+The session overview uses the existing conversation store for all open tabs. It sends parent session summaries to the page without reading any transcript files. Opening a detail resolves the card back to a live tab and session in the main process. The viewer runs on that tab’s host. Leaving the overview stops the detail without switching the editor tab.
+
 The title bar page hosts one viewer at a time. `src/window/visualizer.js` ties it to the active worktree tab. Switching to Code or Harness hides it. Switching worktrees, reloading the page or closing the window stops it. The main process validates requests from the header page and ignores late results from a previous viewer.
 
 `src/harness/visualizer-tools.js` checks the SHA-256 of each pinned archive before extraction. For WSL, Worktabs copies the package or the Linux executable and its license into the distribution. Code-server's Node runs the bridge on the host of the worktree. The bridge exits when its input pipe closes.

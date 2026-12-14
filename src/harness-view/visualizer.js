@@ -6,6 +6,14 @@ const showVisualizer = (() => {
   const picker = /** @type {HTMLSelectElement} */ (document.getElementById('session'));
   const button = (id) => /** @type {HTMLButtonElement} */ (document.getElementById(id));
   const tool = /** @type {HTMLSelectElement} */ (document.getElementById('tool'));
+  const overview = createSessionList((key, title) => {
+    if (busy) return;
+    overview.show(false);
+    scope.hidden = false;
+    scope.textContent = title;
+    stop.textContent = t('Back to overview');
+    start(true, key);
+  });
   const viewer = document.createElement('iframe');
   viewer.id = 'viewer';
   viewer.title = t('Visualizer');
@@ -34,6 +42,14 @@ const showVisualizer = (() => {
   let fit = null;
 
   function fill(error = '') {
+    const listing = tool.value === 'overview';
+    overview.show(listing, error);
+    stop.textContent = t('Stop viewing');
+    if (listing) {
+      launch.hidden = scope.hidden = picker.hidden = follow.hidden = replay.hidden = stop.hidden = true;
+      status.textContent = '';
+      return;
+    }
     const office = tool.value === 'office';
     const web = tool.value !== 'zoetrope';
     launch.hidden = scope.hidden = !web;
@@ -62,8 +78,8 @@ const showVisualizer = (() => {
   }
   new ResizeObserver(resize).observe(area);
 
-  function start(live) {
-    if (busy || !sessions.length) return;
+  function start(live, detail = '') {
+    if (busy || (!detail && !sessions.length)) return;
     area.hidden = false;
     const colors = getComputedStyle(document.body);
     busy = true;
@@ -78,11 +94,13 @@ const showVisualizer = (() => {
     resize();
     terminal.onData((data) => window.host.graph({ type: 'input', data }));
     terminal.onResize(({ cols, rows }) => window.host.graph({ type: 'resize', cols, rows }));
-    window.host.graph({ type: 'start', key: picker.value, follow: live, cols: terminal.cols, rows: terminal.rows });
+    window.host.graph({ type: detail ? 'inspect' : 'start', key: detail || picker.value,
+      follow: live, cols: terminal.cols, rows: terminal.rows });
   }
 
   button('visualizer').addEventListener('click', () => window.host.graph({ type: 'show' }));
   tool.addEventListener('change', () => {
+    overview.watch(tool.value === 'overview' && !graph.hidden);
     if (busy) window.host.graph({ type: 'stop' });
     else fill();
   });
@@ -93,6 +111,7 @@ const showVisualizer = (() => {
   replay.addEventListener('click', () => start(false));
   stop.addEventListener('click', () => window.host.graph({ type: 'stop' }));
   window.host.onGraph((type, data) => {
+    if (type === 'overview') return overview.update(data);
     if (type === 'sessions') {
       sessions = data;
       if (!sessions.some((row) => keyOf(row) === pinned)) pinned = '';
@@ -138,5 +157,6 @@ const showVisualizer = (() => {
       if (busy) terminal?.focus();
       else tool.focus();
     }
+    overview.watch(visible && tool.value === 'overview');
   };
 })();

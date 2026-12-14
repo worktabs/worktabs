@@ -335,6 +335,12 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` is on (the default). Pick a viewer. Worktabs asks before downloading each tool for the first time.
 
+**Session overview** starts with all working conversations and those waiting for approval across open worktrees. Use the scope menu to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
+
+Choose **View in Zoetrope** to follow one conversation on its own host. **Back to overview** returns to the same list and filters. Leaving the overview also closes this detail. The list uses the sidebar’s activity data and starts no viewer until you choose a session. A sleeping worktree or a session without a saved ID can still appear in the list.
+
+The other choices in the viewer menu open a tool directly.
+
 - [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. Private mode hides prompts and replies. The office also has a 2D view.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
 - [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. The picker shows the sidebar status and starts with the conversation in view if it has a saved session ID. Otherwise it prefers a working conversation, then the most recent one. A manual choice stays selected while the picker is open. **Follow live** opens at the latest event. **Replay** starts at the beginning. The list skips temporary threads and shows subagents in their parent’s graph.

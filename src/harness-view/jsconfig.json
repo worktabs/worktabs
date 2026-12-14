@@ -13,6 +13,7 @@
     "../i18n/page.js",
     "../sidebar/page-theme.js",
     "model.js",
+    "overview.js",
     "visualizer.js",
     "harness-view.js"
   ],
