@@ -20,8 +20,11 @@ function configFrom(t, user = {}) {
 }
 
 test('the VS Code dialog covers every default and accepts each choice with its original type', () => {
-  assert.equal(APPEARANCE_DEFAULTS['window.menuBarVisibility'], 'classic');
-  assert.deepEqual(Object.keys(APPEARANCE_DEFAULTS), ['window.menuBarVisibility', 'window.autoDetectColorScheme']);
+  assert.deepEqual(APPEARANCE_DEFAULTS, {
+    'window.menuBarVisibility': 'classic',
+    'window.autoDetectColorScheme': true,
+    'workbench.editor.editorActionsLocation': 'default',
+  });
   for (const { key, initial, choices } of editorFields()) {
     assert.ok(choices.some(([value]) => value === initial));
     for (const [value] of choices) {
@@ -33,11 +36,15 @@ test('the VS Code dialog covers every default and accepts each choice with its o
 test('only known overrides survive loading and saving editor defaults', (t) => {
   const config = configFrom(t, { editorSettings: {
     'window.menuBarVisibility': 'compact', 'window.autoDetectColorScheme': false,
+    'workbench.editor.editorActionsLocation': 'titleBar',
     'workbench.startupEditor': 'readme', 'chat.disableAIFeatures': false,
     'security.workspace.trust.enabled': false, 'extensions.autoUpdate': 'on',
     'telemetry.telemetryLevel': 'all', 'chatgpt.cliExecutable': 'ignored',
   } });
-  const overrides = { 'window.menuBarVisibility': 'compact', 'window.autoDetectColorScheme': false };
+  const overrides = {
+    'window.menuBarVisibility': 'compact', 'window.autoDetectColorScheme': false,
+    'workbench.editor.editorActionsLocation': 'titleBar',
+  };
   assert.deepEqual(config.editorSettings, overrides);
   saveConfig(config);
   assert.deepEqual(JSON.parse(fs.readFileSync(config.file, 'utf8')).editorSettings, overrides);
