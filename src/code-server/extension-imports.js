@@ -137,6 +137,10 @@ function discoverDesktop({ home = os.homedir(), env = process.env } = {}) {
   return result;
 }
 
+function supportsTarget(platform, target) {
+  return platform === 'universal' || platform === target || (target.startsWith('darwin-') && platform === 'darwin-universal');
+}
+
 function validateBatch(items, { target, vscode, installed = [], protectedIds = [] }) {
   if (!TARGETS.includes(target)) throw new Error(t('Unsupported extension target.'));
   if (!items.length) throw new Error(t('Select at least one extension.'));
@@ -146,8 +150,7 @@ function validateBatch(items, { target, vscode, installed = [], protectedIds = [
     if (ids.has(item.id)) throw new Error(t('Select only one version of each extension.'));
     ids.add(item.id);
     if (protectedIds.includes(item.id) || item.manifest.contributes?.localizations?.length) throw new Error(t('{name} is managed by Worktabs.', { name: item.name }));
-    const compatible = item.targetPlatform === 'universal' || item.targetPlatform === target || (target.startsWith('darwin-') && item.targetPlatform === 'darwin-universal');
-    if (!compatible) throw new Error(t('{name} targets {actual}, not {target}.', { name: item.name, actual: item.targetPlatform, target }));
+    if (!supportsTarget(item.targetPlatform, target)) throw new Error(t('{name} targets {actual}, not {target}.', { name: item.name, actual: item.targetPlatform, target }));
     if (!item.engine || !semver.validRange(item.engine) || !semver.satisfies(vscode, item.engine, { includePrerelease: true })) {
       throw new Error(t('{name} requires VS Code {version}.', { name: item.name, version: item.engine || '?' }));
     }
@@ -448,4 +451,4 @@ async function applyImportBatch({ records, previous, install, uninstall, probe, 
   }
 }
 
-module.exports = { TARGETS, ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, workingExtensions, localTarget, idleWaitReason, readFolder, readVsix, safeEntries, validateBatch };
+module.exports = { TARGETS, ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, workingExtensions, localTarget, idleWaitReason, readFolder, readVsix, safeEntries, supportsTarget, validateBatch };

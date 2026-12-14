@@ -55,7 +55,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   // Native dialogs remain in main.js; extension selection and staging belong to the service.
   const management = createExtensionManagement({
     config, extensionImports, updateCoordinator: coordinator, getServers: servers,
-    helperExtensions,
+    helperExtensions, localExtensions, localTarget: target,
     vscodeVersion: () => JSON.parse(fs.readFileSync(path.join(servers().codeServerDir, 'lib', 'vscode', 'package.json'), 'utf8')).version,
     probeInstance: probe, afterRepair, refreshResolvedExtensions, setUpdate, startUpdate, checkError: () => checkError, log, openVsx,
   });
@@ -72,7 +72,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   }
 
   // `manual`: asked for from the menu, which says so when there is nothing to update.
-  async function checkForUpdates({ manual = false } = {}) {
+  async function checkForUpdates({ manual = false, compareTarget = '' } = {}) {
     if (UPDATE_BUSY.includes(coordinator.state.status)) return;
     const stateBefore = coordinator.state;
     let items = extensionImports.localUpdates(target());
@@ -95,9 +95,11 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     // The snapshots taken from Open VSX, apart from the gallery, so that one failing source does
     // not hide the other's updates: this computer's, and those prepared for WSL (#50 takes Codex
     // for each distribution's architecture).
-    for (const each of openVsxTargets()) {
+    const targets = new Set(openVsxTargets());
+    if (compareTarget && (compareTarget === target() || ['linux-x64', 'linux-arm64'].includes(compareTarget))) targets.add(compareTarget);
+    for (const each of targets) {
       try {
-        const fromOpenVsx = await management.openVsxUpdates(each);
+        const fromOpenVsx = await management.openVsxUpdates(each, each === compareTarget);
         items.push(...fromOpenVsx.updates);
         errors.push(...fromOpenVsx.errors);
       } catch (error) {

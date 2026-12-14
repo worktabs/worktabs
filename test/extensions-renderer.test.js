@@ -14,7 +14,9 @@ class Element {
     this.classes = new Set();
     this.classList = { add: (name) => this.classes.add(name), remove: (name) => this.classes.delete(name), toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name) };
     this.attributes = {};
+    this.dataset = {};
   }
+  focus() { this.focused = true; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; this.textContent = ''; }
@@ -29,7 +31,8 @@ function setup(overrides = {}, translate = null) {
   const calls = [];
   const data = {
     target: 'win32-x64', targets: ['win32-x64', 'linux-x64'], codeServerVersion: '4.141.0', errors: [], update: { status: 'none' },
-    rows: [{ id: 'acme.agent', name: 'Agent', source: 'VS Code', version: '1.0.0', newer: '2.0.0', previous: true }],
+    rows: [{ id: 'acme.agent', name: 'Agent', active: 'vscode', version: '1.0.0', desktopNewer: true, previous: '0.9.0',
+      desktop: { key: 'opaque', version: '2.0.0', location: 'desktop' }, release: '1.5.0', canTake: true }],
     candidates: [{ key: 'opaque', id: 'acme.agent', name: '<script>not HTML</script>', version: '2.0.0', targetPlatform: 'universal', location: 'C:\\source' }],
   };
   const document = {
@@ -44,7 +47,8 @@ function setup(overrides = {}, translate = null) {
         list: async () => data, check: async () => data,
         import: async (...args) => { calls.push(['import', ...args]); return { queued: true }; },
         rollback: async (...args) => { calls.push(['rollback', ...args]); return { queued: true }; },
-        page: async () => {}, openCode: async () => {}, update: async () => ({ queued: true }), browse: async () => ({ candidates: [] }), ...overrides,
+        openVsx: async (...args) => { calls.push(['openVsx', ...args]); return { queued: true }; },
+        page: async (id) => { calls.push(['page', id]); }, openCode: async () => {}, update: async () => ({ queued: true }), browse: async () => ({ candidates: [] }), ...overrides,
       },
     } },
   });
@@ -59,8 +63,9 @@ test('extension UI shows sources and versions as text, and requires selection an
   ui.run('showExtensionManager()');
   await tick();
   const cells = ui.element('extension-installed').children[0].children;
-  assert.equal(cells[1].textContent, 'VS Code');
-  assert.equal(cells[2].textContent, '1.0.0');
+  assert.equal(cells[1].children[0].textContent, '1.0.0');
+  assert.equal(cells[1].children[0].children[0].textContent, 'In use');
+  assert.equal(cells[2].children[0].textContent, '1.5.0');
   const label = ui.element('extension-candidates').children[0];
   assert.equal(label.children[1].textContent, '<script>not HTML</script>');
   assert.equal(ui.element('extension-import').disabled, true);
@@ -136,31 +141,58 @@ test('a slow old read cannot replace the list after the manager is reopened', as
   assert.equal(ui.element('extension-candidates').children[0].textContent, 'No local extension source found.');
 });
 
-test('Linux versions are labeled prepared rather than installed', async () => {
+test('a failed switch to WSL leaves no choices for the previous target', async () => {
+  const ui = setup({ list: async (target) => target ? { error: 'offline' } : ui.data });
+  ui.run('showExtensionManager()');
+  await tick();
+  ui.element('extension-permission').checked = true;
+  ui.element('extension-target').value = 'linux-x64';
+  await ui.element('extension-target').listeners.change();
+  assert.equal(ui.element('extension-status').textContent, 'offline');
+  assert.equal(ui.element('extension-installed').children.length, 0);
+  assert.equal(ui.element('extension-candidates').children.length, 0);
+  assert.equal(ui.element('extension-permission').checked, false);
+});
+
+test('prepared rows, source choices and restore links keep the displayed target and version', async () => {
   const ui = setup();
+  ui.data.target = 'linux-x64';
   ui.data.rows[0].prepared = true;
   ui.run('showExtensionManager()');
   await tick();
-  assert.equal(ui.element('extension-installed').children[0].children[2].textContent, 'Prepared: 1.0.0');
-});
-
-test('re-import requires permission and previous-version restoration passes the target', async () => {
-  const ui = setup();
-  ui.run('showExtensionManager()');
-  await tick();
-  const actions = ui.element('extension-installed').children[0].children[3].children;
-  actions[0].listeners.click();
-  await tick();
+  const cells = ui.element('extension-installed').children[0].children;
+  assert.equal(cells[1].children[0].children[0].textContent, 'Prepared');
+  assert.equal(cells[3].children[0].textContent, 'Restore 0.9.0');
+  await cells[0].children[0].listeners.click();
+  assert.deepEqual(ui.calls.pop(), ['page', 'acme.agent']);
+  await cells[1].children[1].listeners.click();
   assert.equal(ui.element('extension-status').textContent, 'Confirm permission before importing.');
   assert.deepEqual(ui.calls, []);
-  ui.element('extension-target').value = 'linux-x64';
-  actions[1].listeners.click();
+  ui.element('extension-permission').checked = true;
+  await cells[1].children[1].listeners.click();
+  assert.equal(ui.calls[0][1][0], 'opaque');
+  assert.equal(ui.calls[0][2], 'linux-x64');
+  await cells[2].children[0].listeners.click();
+  assert.deepEqual(ui.calls[2], ['openVsx', 'acme.agent', 'linux-x64', '1.5.0']);
+  await cells[3].children[0].listeners.click();
+  assert.deepEqual(ui.calls[4], ['rollback', 'acme.agent', 'linux-x64', '0.9.0']);
+});
+
+test('unverified sources and pack members have no independent source buttons', async () => {
+  const ui = setup();
+  ui.data.rows[0].release = undefined;
+  ui.data.rows.push({ name: 'Audio', id: 'acme.audio', pack: { name: 'Agent', version: '1.0.0' } });
+  ui.run('showExtensionManager()');
   await tick();
-  assert.deepEqual(ui.calls[0], ['rollback', 'acme.agent', 'linux-x64']);
+  const [main, member] = ui.element('extension-installed').children;
+  assert.equal(main.children[2].children[0].textContent, 'Not checked');
+  assert.equal(member.children[1].textContent, 'Comes with Agent (1.0.0)');
+  assert.equal(member.children[2].children.length, 0);
 });
 
 test('manual checks report configured-source results without claiming worldwide freshness', async () => {
   const ui = setup();
+  ui.data.rows[0].desktopNewer = false;
   ui.run('showExtensionManager()');
   await tick();
   await ui.run('refreshExtensions(true)');
@@ -176,14 +208,12 @@ test('Japanese extension management translates target, versions, actions, permis
   assert.equal(ui.element('extension-target').children[0].textContent, 'このコンピュータ（win32-x64）');
   assert.equal(ui.element('extension-target').children[1].textContent, 'WSL（linux-x64）');
   const cells = ui.element('extension-installed').children[0].children;
-  assert.equal(cells[0].textContent, 'Agent');
-  assert.equal(cells[1].textContent, 'VS Code');
-  assert.equal(cells[2].textContent, '準備済み: 1.0.0');
-  assert.equal(cells[2].children[0].textContent, '利用可能: 2.0.0');
-  assert.deepEqual(cells[3].children.map((element) => element.textContent), ['再インポート', '以前のバージョンに戻す', '公式ページ']);
-  cells[3].children[0].listeners.click();
-  await tick();
+  assert.equal(cells[0].children[0].textContent, 'Agent');
+  assert.equal(cells[1].children[0].children[0].textContent, '準備済み');
+  assert.equal(cells[1].children[1].textContent, '2.0.0 に更新');
+  assert.equal(cells[3].children[0].textContent, '0.9.0 に戻す');
+  await cells[1].children[1].listeners.click();
   assert.equal(ui.element('extension-status').textContent, 'インポートする前に利用権限を確認してください。');
   await ui.run('refreshExtensions(true)');
-  assert.equal(ui.element('extension-status').textContent, '設定した入手元に更新は見つかりませんでした。');
+  assert.equal(ui.element('extension-status').textContent, '');
 });

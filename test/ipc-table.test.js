@@ -110,6 +110,10 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(await elsewhere.call('extensions:list', 'local'), { error: 'Open Settings first.' });
   assert.deepEqual(await elsewhere.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0'), { error: 'Open Settings first.' });
   const settings = setup({ updateAvailable: () => false });
+  await settings.call('extensions:check', 'linux-x64');
+  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTarget: 'linux-x64' }], ['extensionState', 'linux-x64']]);
+  await settings.call('extensions:open-vsx', 'acme.demo', 'linux-x64', '1.0.0');
+  assert.deepEqual(settings.calls.pop(), ['useOpenVsx', ['acme.demo'], 'linux-x64', [], '1.0.0']);
   await settings.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0');
   assert.deepEqual(settings.calls.pop(), ['repairExtension', 'acme.demo', 'win32-x64', '1.0.0']);
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });

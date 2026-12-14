@@ -27,7 +27,7 @@ function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], cod
   return { updates, calls, logged, config };
 }
 
-test('newer Open VSX releases of snapshots join the gallery updates, and are applied through the snapshot batch first', async (t) => {
+function testServer(t) {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
@@ -35,6 +35,11 @@ test('newer Open VSX releases of snapshots join the gallery updates, and are app
   t.after(() => fs.rmSync(codeServerDir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(codeServerDir, 'lib', 'vscode'), { recursive: true });
   fs.writeFileSync(path.join(codeServerDir, 'lib', 'vscode', 'package.json'), JSON.stringify({ version: '1.145.2' }));
+  return codeServerDir;
+}
+
+test('newer Open VSX releases of snapshots join the gallery updates, and are applied through the snapshot batch first', async (t) => {
+  const codeServerDir = testServer(t);
   const latest = { kind: 'openvsx', id: 'openai.chatgpt', name: 'Codex', version: '26.1106.51428', targetPlatform: 'win32-x64', bundled: [] };
   const openVsx = { latestRelease: async () => latest, releaseOf: async () => null, download: async () => {} };
   const records = [{ id: 'openai.chatgpt', name: 'Codex', version: '26.1021.22027', source: { kind: 'openvsx' } }];
@@ -58,6 +63,19 @@ test('newer Open VSX releases of snapshots join the gallery updates, and are app
   assert.deepEqual(both.updates.coordinator.state.items.map((item) => `${item.id} ${item.target}`), ['openai.chatgpt win32-x64', 'openai.chatgpt linux-x64']);
   await both.updates.startUpdate();
   assert.deepEqual(both.updates.coordinator.state.items.map((item) => `${item.id} ${item.target}`), ['openai.chatgpt win32-x64']);
+});
+
+test('a manual comparison includes the selected WSL target before its first snapshot', async (t) => {
+  const codeServerDir = testServer(t);
+  const asked = [];
+  const openVsx = { latestRelease: async (id, target) => { asked.push([id, target]); return { version: '2.0.0' }; } };
+  const { updates, config } = setup({ target: 'win32-x64', codeServerDir, openVsx });
+  config.resolvedExtensions = ['openai.chatgpt'];
+  await updates.checkForUpdates();
+  assert.deepEqual(asked, []);
+  await updates.checkForUpdates({ compareTarget: 'linux-arm64' });
+  assert.deepEqual(asked, [['openai.chatgpt', 'linux-arm64']]);
+  assert.notEqual(updates.coordinator.state.status, 'available');
 });
 
 test('updates found are offered; none found says so only when asked from the menu', async () => {

@@ -19,7 +19,7 @@ function setupMessage(agent, folder) {
       : t('The Claude Code extension or its executable is missing or incompatible in WSL {distro}. Enable Claude in Settings and open a tab in that distribution to install it, or import a matching Linux extension in Settings > Extensions and updates.', { distro: wsl.distro });
   }
   return agent === 'codex'
-    ? t('The Codex extension or its executable is missing or incompatible. Enable Codex in Settings to install it from Open VSX, or press Use Open VSX or import Codex in Settings > Extensions and updates.')
+    ? t('The Codex extension or its executable is missing or incompatible. Enable Codex in Settings to install it from Open VSX, or check for updates and select an Open VSX version or import Codex in Settings > Extensions and updates.')
     : t('The Claude Code extension or its executable is missing or incompatible. Enable Claude in Settings and open a tab to install it, or reinstall it through Settings > Extensions and updates.');
 }
 
