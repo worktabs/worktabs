@@ -244,6 +244,8 @@ async function checks({ repo, ghqRepo, configFile }) {
   await inPage('harness', "document.getElementById('visualizer').click()");
   check('Visualizer opens beside the sidebar', await waitFor('Visualizer', async () =>
     await inPage('harness', "document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
+  check('Visualizer starts with all open worktrees', await inPage('harness',
+    "!document.getElementById('overview').hidden && document.getElementById('overview-scope').value === 'all'"));
   await inPage('harness', "document.getElementById('code').click()");
   check('Code closes Visualizer', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
   await call('harness', { repo });

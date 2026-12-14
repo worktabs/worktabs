@@ -66,6 +66,7 @@ const { HarnessRecord } = require('./harness/harness-record');
 const { prepareZoetrope, startZoetrope } = require('./harness/zoetrope');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { createVisualizer } = require('./window/visualizer');
+const { sessionOverview } = require('./window/session-overview');
 const { rebuildDays } = require('./harness/harness-rebuild');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
@@ -998,6 +999,7 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   enabled: Boolean(harnessRecord), layout, callHelper, visualizer,
+  overview: (active) => sessionOverview(active, tabs.values(), (id) => sessions.conversations(id)),
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {

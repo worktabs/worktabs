@@ -11,6 +11,8 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
   let owner = null;
   let visible = false;
   let previous = '';
+  let overview;
+  let previousCards = '';
   let run = null;
 
   function stop(error = '') {
@@ -25,13 +27,23 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
     return graphSessions(conversations(owner.id));
   }
 
-  function sync(tab, showing) {
-    if (tab !== owner || (!showing && !run?.viewer)) stop();
+  function sync(tab, showing, list = undefined) {
+    if (tab !== owner || (!showing && (!run?.viewer || run.detail))) stop();
+    overview = list;
     owner = tab;
     visible = Boolean(tab && showing);
     if (!visible) {
-      previous = '';
+      previous = previousCards = '';
       return;
+    }
+    if (overview) {
+      const entries = overview(tab);
+      const detail = run?.detail;
+      if (detail && !entries.some((entry) => matches(entry, detail))) stop();
+      const cards = entries.map((entry) => entry.card);
+      const serialized = JSON.stringify(cards);
+      if (serialized !== previousCards) send('overview', cards);
+      previousCards = serialized;
     }
     const choices = sessions();
     const key = JSON.stringify(choices);
@@ -79,6 +91,11 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
     }
   }
 
+  function matches(entry, detail) {
+    return entry.tab === detail.tab && entry.card.key === detail.card.key &&
+      entry.session?.id === detail.session.id && entry.session.provider === detail.session.provider;
+  }
+
   async function command(message) {
     if (!visible || !message) return;
     if (message.type === 'web') return openWeb(message.tool);
@@ -93,21 +110,24 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
       run?.viewer?.send?.({ type: 'resize', cols, rows });
       return;
     }
-    if (message.type !== 'start' || run || typeof message.follow !== 'boolean') return;
+    const inspect = message.type === 'inspect';
+    if ((!inspect && message.type !== 'start') || run || typeof message.follow !== 'boolean') return;
     const { key, follow } = message;
+    const detail = inspect && overview?.(owner).find((entry) => entry.card.key === key);
     const find = () => sessions().find((s) => `${s.provider}:${s.id}` === key);
-    const session = find();
-    const missing = () => t('Choose a conversation from this worktree.');
+    const session = inspect ? detail?.session : find();
+    const missing = () => inspect ? t('This session is no longer available.') : t('Choose a conversation from this worktree.');
     if (!session) return send('stopped', missing());
-    const current = run = { viewer: null };
+    const target = inspect ? detail.tab : owner;
+    const current = run = { viewer: null, detail };
     send('opening');
     try {
-      const exe = await prepare(owner);
+      const exe = await prepare(target);
       if (current !== run) return;
       if (!exe) return stop();
-      if (!find()) return stop(missing());
+      if (inspect ? !overview(owner).some((entry) => matches(entry, detail)) : !find()) return stop(missing());
       const { provider, id } = session;
-      current.viewer = start(owner, exe, { provider, id, follow, cols, rows },
+      current.viewer = start(target, exe, { provider, id, follow, cols, rows },
         (text) => { if (run === current) send('output', text); },
         (failed) => {
           if (run !== current) return;

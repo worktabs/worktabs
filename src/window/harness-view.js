@@ -18,12 +18,13 @@ function sourceFiles(design) {
  * @param {{ views: () => { win: any, sidebar: any, harnessView: any }, activeTab: () => any,
  *   load: (repo: string, folder: string) => Promise<any>, theme: () => any,
  *   enabled?: boolean, fallbackRepo?: () => string | null, layout?: (force: boolean) => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
+ *   overview?: (tab: any) => ReturnType<typeof import('./session-overview').sessionOverview>,
  *   visualizer?: ReturnType<typeof import('./visualizer').createVisualizer>,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer }) {
+function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview }) {
   // The repository shown, or null while the view is closed.
   let repo = null;
   let previous = null;
@@ -53,7 +54,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
-    visualizer?.sync(activeTab(), graph);
+    visualizer?.sync(activeTab(), graph, overview);
     if (force) {
       sendTheme(theme());
       if (repo) harnessView.webContents.send('harness:show', repo);
