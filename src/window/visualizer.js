@@ -14,11 +14,43 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
   let overview;
   let previousCards = '';
   let run = null;
+  let request = 0;
+  const preparing = new Map();
+
+  // Bind consent to one pending launch. A delayed WSL probe or a click from
+  // a previous card cannot authorize the next tool.
+  function ask(current, prompt) {
+    if (current !== run) return Promise.resolve({ response: 1 });
+    return new Promise((resolve) => {
+      const id = ++request;
+      current.pending = { id, resolve };
+      send('download', { ...prompt, id });
+    });
+  }
+
+  // An approved installation may finish after switching away. Let a quick
+  // return reuse its files instead of racing two installs into the same cache.
+  async function prepareTool(current, target) {
+    const { tool } = current;
+    while (preparing.has(tool)) {
+      await preparing.get(tool).catch(() => {});
+      if (run !== current) return null;
+    }
+    const confirm = (prompt) => ask(current, prompt);
+    const task = tool === 'zoetrope' ? prepare(target, confirm) : prepareWeb(target, tool, confirm);
+    preparing.set(tool, task);
+    try {
+      return await task;
+    } finally {
+      preparing.delete(tool);
+    }
+  }
 
   function stop(error = '') {
     if (!run) return;
     const old = run;
     run = null;
+    old.pending?.resolve({ response: 1 });
     old.viewer?.stop();
     send('stopped', error);
   }
@@ -28,11 +60,14 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
   }
 
   function sync(tab, showing, list = undefined) {
-    if (tab !== owner || (!showing && (!run?.viewer || run.detail))) stop();
+    if (tab !== owner || (!showing && !run?.viewer)) stop();
     overview = list;
     owner = tab;
     visible = Boolean(tab && showing);
     if (!visible) {
+      // A detail may belong to a different worktree that closes while in Code.
+      const detail = run?.detail;
+      if (detail && !overview?.(tab).some((entry) => matches(entry, detail))) stop();
       previous = previousCards = '';
       return;
     }
@@ -75,10 +110,10 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
     const current = run = { tool, privacy, viewer: null, access: null };
     send('opening');
     try {
-      const dir = await prepareWeb(owner, tool);
+      const dir = await prepareTool(current, owner);
       if (current !== run) return;
       if (!dir) return stop();
-      current.viewer = startWeb(owner, { tool, dir, privacy },
+      current.viewer = startWeb(owner, { tool, dir, privacy: current.privacy },
         (url, token) => {
           if (run !== current) return;
           current.access = { origin: new URL(url).origin, token };
@@ -103,6 +138,13 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
     if (!visible || !message) return;
     if (message.type === 'web') return openWeb(message.tool, message.privacy);
     if (message.type === 'stop') return stop();
+    if (message.type === 'download') {
+      if (!run?.pending || message.id !== run.pending.id || typeof message.privacy !== 'boolean') return;
+      if (run.tool === 'office') run.privacy = message.privacy;
+      run.pending.resolve({ response: 0 });
+      run.pending = null;
+      return;
+    }
     if (message.type === 'input') {
       if (typeof message.data === 'string' && message.data.length <= 8192) run?.viewer?.send?.({ type: 'input', data: message.data });
       return;
@@ -122,10 +164,10 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
     const missing = () => inspect ? t('This session is no longer available.') : t('Choose a conversation from this worktree.');
     if (!session) return send('stopped', missing());
     const target = inspect ? detail.tab : owner;
-    const current = run = { viewer: null, detail };
+    const current = run = { tool: 'zoetrope', viewer: null, detail };
     send('opening');
     try {
-      const exe = await prepare(target);
+      const exe = await prepareTool(current, target);
       if (current !== run) return;
       if (!exe) return stop();
       if (inspect ? !overview(owner).some((entry) => matches(entry, detail)) : !find()) return stop(missing());

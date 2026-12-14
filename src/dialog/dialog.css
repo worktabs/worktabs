@@ -183,20 +183,6 @@ body {
   scrollbar-color: var(--scrollbar) transparent;
 }
 
-#project-link {
-  background: transparent;
-  border: none;
-  align-self: flex-start;
-  margin-top: 10px;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-#project-link:hover { text-decoration: underline; }
-
 .checkbox-row {
   flex: none;
   display: flex;

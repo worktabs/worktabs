@@ -25,7 +25,10 @@ function appIpcRoutes(app) {
     },
     on: {
       'sidebar:resize': (width) => app.resizeSidebar(width),
-      'visualizer:command': withEvent((event, message) => app.graphCommand(event.sender, message)),
+      'visualizer:command': withEvent((event, message) => {
+        // Embedded tools must never be able to accept a download.
+        if (event.senderFrame && event.senderFrame === event.sender.mainFrame) return app.graphCommand(event.sender, message);
+      }),
     },
     handle: {
       // ---- Tabs and the side bar
@@ -41,7 +44,7 @@ function appIpcRoutes(app) {
       'tabs:close-together': (repo, ids) => app.closeTabsTogether(stringList(ids), app.groupName(stringOrNull(repo))),
       // The title bar and the Harness view's repository picker.
       'tools:open': withEvent(async (event, id, action) => {
-        if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !app.canOpenToolLink(event.sender, id)) return;
+        if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !app.canOpenToolLink(event.sender)) return;
         const url = toolUrl(id, action);
         if (url) await app.openExternal(url);
       }),

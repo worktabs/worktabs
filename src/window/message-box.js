@@ -27,7 +27,6 @@ function dialogOptions(options = {}) {
     type: TYPES.includes(options.type) ? options.type : 'none',
     message: text(options.message),
     detail: text(options.detail),
-    ...(options.project ? { project: text(options.project) } : {}),
     buttons,
     defaultId: index(options.defaultId) ?? 0,
     cancelId: index(options.cancelId) ?? (labeled >= 0 ? labeled : 0),
