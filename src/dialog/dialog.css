@@ -183,6 +183,20 @@ body {
   scrollbar-color: var(--scrollbar) transparent;
 }
 
+#project-link {
+  background: transparent;
+  border: none;
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+#project-link:hover { text-decoration: underline; }
+
 .checkbox-row {
   flex: none;
   display: flex;
@@ -490,6 +504,17 @@ body {
   scrollbar-color: var(--scrollbar) transparent;
   padding: 18px 22px;
 }
+
+.project-credit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 9px 0;
+}
+
+.project-credit + .project-credit { border-top: 1px solid var(--dialog-border); }
+.project-credit > div { flex: 1 1 250px; user-select: text; overflow-wrap: anywhere; }
+#project-list strong + div { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
 
 .settings .buttons {
   flex: none;

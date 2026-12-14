@@ -38,6 +38,10 @@ const checkboxRowEl = document.getElementById('checkbox-row');
 const checkboxEl = /** @type {HTMLInputElement} */ (document.getElementById('checkbox'));
 const checkboxLabelEl = document.getElementById('checkbox-label');
 const buttonsEl = document.getElementById('buttons');
+const projectLink = /** @type {HTMLButtonElement} */ (document.getElementById('project-link'));
+projectLink.addEventListener('click', () => {
+  if (shown?.project) window.host.openTool(shown.project, 'repo');
+});
 
 // The dialog on the page ({ id, kind, type, message, detail, buttons, defaultId, cancelId,
 // checkboxLabel, checkboxChecked }, of kind 'worktree' { id, kind, repo, name, github, ... }, or
@@ -85,6 +89,9 @@ function show(dialog) {
   detailEl.textContent = dialog.detail;
   detailEl.hidden = !dialog.detail;
   detailEl.scrollTop = 0;
+  const project = toolCredits[dialog.project];
+  projectLink.hidden = !project;
+  if (project) projectLink.textContent = t('View {repo} on GitHub ↗', { repo: project.repo });
   checkboxRowEl.hidden = !dialog.checkboxLabel;
   checkboxEl.checked = dialog.checkboxChecked;
   checkboxLabelEl.textContent = dialog.checkboxLabel;
@@ -123,10 +130,10 @@ function buttonElements() {
   return /** @type {HTMLCollectionOf<HTMLButtonElement>} */ (buttonsEl.children);
 }
 
-// The checkbox and the buttons, in tab order.
+// The project link, checkbox and buttons in tab order.
 /** @returns {HTMLElement[]} */
 function controls() {
-  return [...(checkboxRowEl.hidden ? [] : [checkboxEl]), ...buttonElements()];
+  return [...(projectLink.hidden ? [] : [projectLink]), ...(checkboxRowEl.hidden ? [] : [checkboxEl]), ...buttonElements()];
 }
 
 window.addEventListener(
@@ -147,7 +154,7 @@ window.addEventListener(
     }
     const list = controls();
     const action = dialogKey(event, {
-      controls: list.map((control) => (control === checkboxEl ? -1 : Number(control.dataset.index))),
+      controls: list.map((control) => (control === projectLink ? -2 : control === checkboxEl ? -1 : Number(control.dataset.index))),
       focused: list.indexOf(/** @type {HTMLElement} */ (document.activeElement)),
       defaultId: shown.defaultId,
       cancelId: shown.cancelId,

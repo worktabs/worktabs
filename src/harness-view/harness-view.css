@@ -634,6 +634,16 @@ nav button:disabled {
   background: var(--button-hover, var(--button-bg));
 }
 
+#tool-credit:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+#graph #tool-credit button,
 #graph #replay,
 #graph #stop {
   color: var(--text);
@@ -641,6 +651,7 @@ nav button:disabled {
   background: transparent;
 }
 
+#graph #tool-credit button:hover,
 #graph #replay:enabled:hover,
 #graph #stop:enabled:hover {
   background: var(--row-hover);

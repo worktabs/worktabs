@@ -199,6 +199,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - Drag a blank part of the title bar to move the window. Use **Code**, **Harness** and **Visualizer** to switch views when Harness is available.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
+- **Worktabs settings > Open source** lists code-server and the three optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
 - The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
   - "＋": "Add repository…" (adds the git repository of the picked folder to the settings) and "Open folder…" (also opens folders not under git).
@@ -339,7 +340,9 @@ In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in
 
 Choose **View in Zoetrope** to follow one conversation on its own host. **Back to overview** returns to the same list and filters. Leaving the overview also closes this detail. The list uses the sidebar’s activity data and starts no viewer until you choose a session. A sleeping worktree or a session without a saved ID can still appear in the list.
 
-The other choices in the viewer menu open a tool directly.
+The other choices in the viewer menu open a tool directly. The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
+
+The first download prompt also links to the repository. You can inspect it without starting the download or closing the prompt.
 
 - [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. Private mode hides prompts and replies. The office also has a 2D view.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.

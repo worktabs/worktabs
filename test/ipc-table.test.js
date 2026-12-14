@@ -33,6 +33,28 @@ test('what a page sends is taken only with the expected types', () => {
   assert.deepEqual(calls, [['showRepoMenu', null, ['t1', 't2']], ['closeTabsTogether', [], 'Other folders'], ['revealNext', 'waiting']]);
 });
 
+test('tool links only open known projects from a trusted main frame', async () => {
+  const sender = { mainFrame: {} };
+  const event = { sender, senderFrame: sender.mainFrame };
+  const { handlers, calls } = setup({ canOpenToolLink: (page) => page === sender });
+  const open = handlers['tools:open'];
+  await open({ sender, senderFrame: {} }, 'office', 'repo');
+  await open({ ...event, sender: { mainFrame: sender.mainFrame } }, 'office', 'repo');
+  for (const id of ['overview', 'constructor', '__proto__', ['office'], 'https://example.org']) {
+    await open(event, id, 'repo');
+  }
+  await open(event, 'server', 'file:///etc');
+  await open(event, 'office', 'sponsor');
+  assert.deepEqual(calls, []);
+  for (const id of ['office', 'rungraph', 'zoetrope', 'server']) await open(event, id, 'repo');
+  assert.deepEqual(calls, [
+    ['openExternal', 'https://github.com/Charonyuu/whatsmyagentdoing'],
+    ['openExternal', 'https://github.com/fayzan123/rungraph'],
+    ['openExternal', 'https://github.com/furkankly/zoetrope'],
+    ['openExternal', 'https://github.com/coder/code-server'],
+  ]);
+});
+
 test('the title bar opens Settings and the current harness', () => {
   const { call, calls } = setup();
   call('header:settings');

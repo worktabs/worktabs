@@ -6,7 +6,7 @@ const settingsCheckEl = /** @type {HTMLButtonElement} */ (document.getElementByI
 const settingsStatusEl = document.getElementById('settings-update-status');
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
-const settingsSections = ['general', 'editor', 'extensions'];
+const settingsSections = ['general', 'editor', 'extensions', 'credits'];
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
@@ -92,6 +92,35 @@ settingsCheckEl.addEventListener('click', async () => {
   settingsStatusEl.hidden = !settingsStatusEl.textContent;
 });
 
+function showCredits() {
+  const list = document.getElementById('project-list');
+  list.replaceChildren();
+  for (const [id, project] of Object.entries(toolCredits)) {
+    const row = document.createElement('div');
+    row.className = 'project-credit';
+    const info = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = project.name;
+    const version = id === 'server' ? settingsDialog.codeServerVersion : project.version;
+    const detail = document.createElement('div');
+    detail.textContent = [project.repo, version, project.license].filter(Boolean).join(' · ');
+    info.append(name, detail);
+    row.append(info);
+    const link = (label, action) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'button';
+      button.textContent = label;
+      button.setAttribute('aria-label', t('{action} ({project})', { action: label, project: project.name }));
+      button.addEventListener('click', () => window.host.openTool(id, action));
+      row.append(button);
+    };
+    link(t('☆ Star on GitHub ↗'), 'repo');
+    if (project.sponsor) link(t('♡ Sponsor ↗'), 'sponsor');
+    list.append(row);
+  }
+}
+
 function showSettingsForm(dialog) {
   settingsDialog = dialog;
   document.getElementById('settings-version').textContent = dialog.appVersion ? `v${dialog.appVersion}` : '';
@@ -125,11 +154,12 @@ function showSettingsSection(section) {
     if (!panel.hidden) panel.scrollTop = 0;
     document.getElementById(`settings-${name}-tab`).setAttribute('aria-selected', String(section === name));
   }
-  settingsSaveEl.hidden = extensions;
+  settingsSaveEl.hidden = extensions || section === 'credits';
   if (extensions) showExtensionManager();
   else {
     hideExtensionManager();
-    if (section === 'editor') editorInputs[0].select.focus({ preventScroll: true });
+    if (section === 'credits') showCredits();
+    else if (section === 'editor') editorInputs[0].select.focus({ preventScroll: true });
     else settingsDefaultAgentEl.focus({ preventScroll: true });
   }
 }

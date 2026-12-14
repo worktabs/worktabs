@@ -3,8 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const { install, runBridge } = require('./visualizer-tools');
 const { t } = require('../i18n');
+const { zoetrope } = require('../tool-credits').toolCredits;
 
-const VERSION = '0.2.0';
+const VERSION = zoetrope.version;
 // SHA-256 of each GitHub release archive and of the program we run from it.
 const EXECUTABLES = {
   'win32-x64': '5d6815b828e039fba5a14c4e92e7f03f40752332ce7b22fe5b4b17734cc00348',
@@ -28,7 +29,7 @@ function releaseFor(platform, arch) {
   const name = `zoetrope-${VERSION}-${target}`;
   const file = name + (platform === 'win32' ? '.zip' : '.tar.gz');
   return { name, hash, executableHash: EXECUTABLES[`${platform}-${arch}`], exe: platform === 'win32' ? 'zoe.exe' : 'zoe',
-    url: `https://github.com/furkankly/zoetrope/releases/download/v${VERSION}/${file}` };
+    url: `https://github.com/${zoetrope.repo}/releases/download/v${VERSION}/${file}` };
 }
 
 // The sidebar identifies Codex rows by their store IDs. The CLI takes thread IDs.
@@ -63,8 +64,8 @@ async function prepareZoetrope(dataDir, manager, ask, net) {
   if (linux && await manager.exists(`${remote}/zoe`)) return `${remote}/zoe`;
   if (!fs.existsSync(local)) {
     const { response } = await ask({
-      type: 'question', message: t('Download and run Zoetrope {version}?', { version: VERSION }),
-      detail: t('Worktabs downloads Zoetrope from GitHub (furkankly/zoetrope) and checks its SHA-256. Zoetrope reads local Claude Code and Codex transcripts, which can include prompts and tool output. It adds no hooks.'),
+      project: 'zoetrope', type: 'question', message: t('Download and run Zoetrope {version}?', { version: VERSION }),
+      detail: t('Worktabs downloads Zoetrope from GitHub and checks its SHA-256. Zoetrope reads local Claude Code and Codex transcripts, which can include prompts and tool output. It adds no hooks.'),
       buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
     });
     if (response !== 0) return null;
