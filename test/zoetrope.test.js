@@ -18,7 +18,22 @@ test('list only persisted parent conversations with full session IDs', () => {
   assert.deepEqual(graphSessions([
     { id, title: 'title', prompt: 'last' }, codex, { ...codex, subagent: true }, { ...codex, ephemeral: true },
     { id: '--version' }, { id: '019a' }, { id: '/path' }, { agent: 'codex', id },
-  ]), [{ provider: 'codex', id, title: 'first' }, { provider: 'claude', id, title: 'title' }]);
+  ]), [{ provider: 'codex', id, title: 'first', state: 'idle' }, { provider: 'claude', id, title: 'title', state: 'idle' }]);
+});
+
+test('Zoetrope prefers the shown conversation, then working rows, then recent activity', () => {
+  const a = { id: 'codex:stored', agent: 'codex', threadId: id, state: 'idle', since: 1 };
+  const b = { id: id.replace(/.$/, '3'), state: 'working', since: 10 };
+  const c = { id: id.replace(/.$/, '4'), state: 'working', since: 5 };
+  const d = { id: id.replace(/.$/, '5'), state: 'done', since: 40 };
+  const rows = [a, b, c, d];
+  assert.equal(graphSessions(rows, [a.id])[0].id, id);
+  assert.deepEqual(graphSessions(rows).map(s => s.id), [b.id, c.id, d.id, id]);
+  assert.equal(graphSessions([{ ...a, ephemeral: true }, b, c], [a.id])[0].id, b.id);
+  assert.equal(graphSessions([{ ...a, threadId: null }, b], [a.id])[0].id, b.id);
+  assert.equal(graphSessions([d, a])[0].id, d.id);
+  assert.equal(graphSessions([d])[0].state, 'idle');
+  assert.equal(graphSessions([{ ...d, unread: true }])[0].state, 'done');
 });
 
 test('the pinned release covers Windows, both Macs and both WSL architectures', () => {
@@ -122,6 +137,7 @@ function setup() {
   const tab = { id: 'a' };
   const state = { rows: [{ agent: 'codex', threadId: id }], prepare: async () => 'zoe' };
   const graph = createVisualizer({
+    shown: () => state.shown || [],
     conversations: (key) => key === tab.id ? state.rows : [],
     prepare: () => state.prepare(),
     start: (owner, exe, options, output, exit) => {
@@ -133,6 +149,22 @@ function setup() {
   });
   return { tab, graph, events, launches, state };
 }
+
+test('a changed default updates the picker without replacing live or replay sessions', async () => {
+  for (const follow of [true, false]) {
+    const { graph, events, launches, tab, state } = setup();
+    const other = { id: id.replace(/.$/, '5'), state: 'working' };
+    graph.sync(tab, true);
+    await graph.command({ ...request, follow });
+    state.rows.push(other);
+    state.shown = [other.id];
+    graph.sync(tab, true);
+    assert.equal(events.at(-1)[1][0].id, other.id);
+    assert.equal(launches.length, 1);
+    assert.equal(launches[0].options.id, id);
+    assert.deepEqual(launches[0].messages, []);
+  }
+});
 
 test('a graph survives Code and Harness but cannot leak to another worktree', async () => {
   const { graph, events, launches, tab } = setup();

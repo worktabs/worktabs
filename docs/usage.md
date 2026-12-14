@@ -337,7 +337,7 @@ In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in
 
 - [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. Private mode hides prompts and replies. The office also has a 2D view.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
-- [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. **Follow live** opens at the latest event. **Replay** starts at the beginning. The list skips temporary threads and shows subagents in their parent’s graph.
+- [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. The picker shows the sidebar status and starts with the conversation in view if it has a saved session ID. Otherwise it prefers a working conversation, then the most recent one. A manual choice stays selected while the picker is open. **Follow live** opens at the latest event. **Replay** starts at the beginning. The list skips temporary threads and shows subagents in their parent’s graph.
 
 The viewer keeps running when you switch to **Code** or **Harness**. Choose **Stop viewing**, pick a different viewer or switch worktree tabs to stop it. The agents keep running.
 

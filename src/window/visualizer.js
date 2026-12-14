@@ -7,7 +7,7 @@ function sizeOf({ cols, rows }) {
 
 // Keep one graph while switching views in the same worktree. A new worktree must never
 // inherit either the previous transcript or a pending launch.
-function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb, send }) {
+function createVisualizer({ shown = (_tab) => [], conversations, prepare, start, prepareWeb, startWeb, send }) {
   let owner = null;
   let visible = false;
   let previous = '';
@@ -22,7 +22,7 @@ function createVisualizer({ conversations, prepare, start, prepareWeb, startWeb,
   }
 
   function sessions() {
-    return graphSessions(conversations(owner.id));
+    return graphSessions(conversations(owner.id), shown(owner));
   }
 
   function sync(tab, showing) {

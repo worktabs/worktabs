@@ -17,6 +17,18 @@ const showVisualizer = (() => {
   const replay = button('replay');
   const stop = button('stop');
   let sessions = [];
+  let pinned = '';
+  const labels = {
+    idle: t('Idle'), working: t('Working'), waiting: t('Waiting for approval'), done: t('Done'), error: t('Error'),
+  };
+  const keyOf = (row) => row.provider + ':' + row.id;
+  function label(row) {
+    const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
+    return t('{state} · {agent} · {title}', {
+      state: labels[row.state] || labels.idle, agent, title: row.title || row.id.slice(0, 8),
+    });
+  }
+  picker.addEventListener('change', () => { pinned = picker.value; });
   let busy = false;
   let terminal = null;
   let fit = null;
@@ -34,14 +46,9 @@ const showVisualizer = (() => {
         : t('Open Rungraph to explore Claude Code and Codex runs in this worktree.'));
       return;
     }
-    const previous = picker.value;
     picker.replaceChildren();
-    for (const { provider, title, id } of sessions) {
-      const agent = provider === 'codex' ? 'Codex' : 'Claude Code';
-      const option = new Option(`${agent} · ${title || id.slice(0, 8)}`, `${provider}:${id}`);
-      option.selected = option.value === previous;
-      picker.add(option);
-    }
+    for (const row of sessions) picker.add(new Option(label(row), keyOf(row)));
+    if (pinned) picker.value = pinned;
     if (!sessions.length) picker.add(new Option(t('No saved conversations')));
     picker.disabled = follow.disabled = replay.disabled = !sessions.length;
     status.textContent = error || (sessions.length
@@ -88,7 +95,13 @@ const showVisualizer = (() => {
   window.host.onGraph((type, data) => {
     if (type === 'sessions') {
       sessions = data;
+      if (!sessions.some((row) => keyOf(row) === pinned)) pinned = '';
       if (!busy) fill();
+      else if (terminal) {
+        // Update the Worktabs label without changing the live or replay target.
+        const active = sessions.find((row) => keyOf(row) === picker.value);
+        if (active) picker.selectedOptions[0].text = label(active);
+      }
     } else if (type === 'opening') {
       busy = true;
       launch.hidden = picker.disabled = follow.hidden = replay.hidden = true;
@@ -118,6 +131,7 @@ const showVisualizer = (() => {
   });
   fill();
   return (visible) => {
+    if (!visible && !busy) pinned = '';
     graph.hidden = !visible;
     if (visible) {
       resize();
