@@ -2,6 +2,17 @@
 
 An app that starts code-server (VS Code in the browser) for each git worktree and switches between them as tabs of an Electron window. It runs on Windows and macOS (WSL tabs are Windows only). The overview (why it exists, what it does, how to install it) is in README.md, usage, settings, and how it works are in docs/, and the reasons behind the design are in docs/research.md. The English documents are the originals; the Japanese versions are README.ja.md and docs/ja/ (research.md is English only). The documents for contributors (CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md) are in .github/, in English only.
 
+## Before editing
+
+- Check `git status --short --branch` and `git worktree list`. Use a separate worktree for each task. Reuse the one assigned to this task, including a worktree opened by Worktabs. Leave the main worktree and unrelated changes alone.
+- For new work, run `git fetch origin main`, then `git worktree add --no-track -b <type>/<name> <sibling-path> origin/main`. Follow [the branch naming rules](.github/CONTRIBUTING.md#2-branches). Switch to that directory and verify the branch before editing, installing dependencies, or running checks.
+
+## Pull request follow-up
+
+- When authorized to open a PR, follow [the contributor guide](.github/CONTRIBUTING.md) and use the PR template. Once the PR is ready for review, request both Codex reviews in separate top-level comments, `@codex review` and `@codex security review`. Skip any review already requested, running, or complete for the current head commit.
+- Stay with the PR until CI and both reviews finish. Read the findings and review threads. Fix confirmed issues within scope, rerun the relevant checks, and repeat the review process after each push. Report the PR link, head commit, each result, and anything unresolved. If blocked or interrupted, say what is still pending. Leave merging to the maintainer unless explicitly asked.
+- See [Agent sessions](docs/development.md#agent-sessions) for where to put guidance and how to check or resume a review.
+
 ## Layout
 
 The main process's modules are grouped by what they deal with, one folder each under `src/`. Modules marked "testable without Electron" take Electron's objects (windows, views, dialogs, notifications) as arguments from `main.js`.

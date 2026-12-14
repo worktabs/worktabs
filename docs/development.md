@@ -21,6 +21,34 @@ Claude Code sessions in this repository also run two checks from `.claude/hooks/
 
 They need `node` and `git` in PATH, and stay silent when either fails. Codex does not run Claude Code hooks; the same rules are in AGENTS.md for every agent.
 
+### Where to put agent guidance
+
+| What needs to happen | Where it belongs |
+|---|---|
+| Every agent follows a rule on every task | Put the short rule in [AGENTS.md](../AGENTS.md). [CLAUDE.md](../CLAUDE.md) imports it for Claude Code. |
+| People and agents follow the same contribution policy | Keep it in [CONTRIBUTING.md](../.github/CONTRIBUTING.md). Link to it from the agent rule. Put fields the author fills in on each PR in the [PR template](../.github/pull_request_template.md). |
+| A task needs several steps or examples | Keep the shared procedure in `docs/`. A provider skill can point to it, as [sync-ja](../.claude/skills/sync-ja/SKILL.md) does for translations. |
+| A check can run in code | Put the check in a script or test. Use a provider hook for immediate feedback and [CI](../.github/workflows/ci.yml) for checks that must run on every PR. |
+| A decision applies to one change | Record the scope and acceptance criteria in the issue. Put evidence, exceptions, and remaining checks in the PR. |
+
+Keep personal preferences and machine paths in local settings. When changing a shared rule, update its source and check that any hooks or workflows still agree with it.
+
+### Following a pull request
+
+The agent that opens a PR follows it through CI and both [Codex reviews](https://learn.chatgpt.com/docs/third-party/github). Start with the PR number and current head commit. Use the GitHub integration or run these commands in the task's worktree.
+
+```sh
+gh pr view <number> --json url,state,isDraft,headRefOid,statusCheckRollup,comments,reviews
+gh pr checks <number>
+```
+
+1. Check the conversation for automatic reviews and previous requests on this commit. Request any missing review as described in [AGENTS.md](../AGENTS.md#pull-request-follow-up). Keep the request links so a resumed session can avoid duplicates.
+2. Recheck at intervals while work is pending. Read the Codex summary and completion messages, the **Files changed** threads, and the check results. A request or a running review is still pending. Green CI alone says nothing about review findings.
+3. Match each result to the current head. If the head changes, check again for both reviews and CI on the new commit. Check earlier unresolved threads too. For a finding, verify it against the code and explain any disagreement or decision that needs the maintainer.
+4. If a check fails, inspect the logs. If a review never starts, check access and the trigger before retrying. If progress is blocked, report the PR link, commit, completed and pending checks, and what the next session should do. On resuming, read the live PR again.
+
+`AGENTS.md` guides an active session. GitHub can start reviews automatically. To check results after the session ends, arrange a separate [scheduled task](https://learn.chatgpt.com/docs/automations) when requested. Give it the repository and PR number, what to check and report, and when to stop. Stop when the checks and reviews finish, the PR closes, or the user cancels. Only promise background monitoring after confirming the task is active.
+
 ## Run from source
 
 ```sh
