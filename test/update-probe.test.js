@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { UPDATE_PROBE_ID, createUpdateProbe, waitForActivation, waitForCodexChat, waitForWorkbench } = require('../src/code-server/update-probe');
+const { UPDATE_PROBE_ID, createUpdateProbe, waitForActivation, waitForAgentChat, waitForWorkbench } = require('../src/code-server/update-probe');
 
 // A clock that moves on as the waits sleep.
 function clock() {
@@ -35,22 +35,41 @@ test('the startup extensions must activate, and one that fails says which', asyn
 // A page with Codex chat frames (chat-frames.js finds them by their host frame's extensionId).
 const WEBVIEW = 'http://127.0.0.1:4100/stable-1/static/out/vs/workbench/contrib/webview/browser/pre/index.html';
 const never = () => new Promise(() => {});
-function codexPage(frames, { answers = true } = {}) {
-  const host = { url: `${WEBVIEW}?id=1&extensionId=openai.chatgpt` };
+function chatPage(frames, { answers = true, id = 'openai.chatgpt' } = {}) {
+  const host = { url: `${WEBVIEW}?id=1&extensionId=${id}` };
   return {
     executeJavaScript: async () => answers ? true : never(),
     mainFrame: { framesInSubtree: [host, ...frames.map((executeJavaScript) => ({ url: `${WEBVIEW}?id=1`, parent: host, executeJavaScript }))] },
   };
 }
 
+const waitForCodexChat = (page, options) => waitForAgentChat(page, 'codex', options);
+
 test('the Codex chat has started once a Codex frame shows what React rendered', async () => {
   const options = { answerTimeout: 5, ...clock() };
   let polls = 0;
-  await waitForCodexChat(codexPage([never, async () => ++polls > 2]), options);
+  await waitForCodexChat(chatPage([never, async () => ++polls > 2]), options);
   assert.equal(polls, 3);
-  await assert.rejects(waitForCodexChat(codexPage([async () => false]), options), /Codex chat did not start within 60 seconds/);
-  await assert.rejects(waitForCodexChat(codexPage([]), options), /did not start/);
-  await assert.rejects(waitForCodexChat(codexPage([never], { answers: false }), options), /stopped responding/);
+  await assert.rejects(waitForCodexChat(chatPage([async () => false]), options), /Codex chat did not start within 60 seconds/);
+  await assert.rejects(waitForCodexChat(chatPage([]), options), /did not start/);
+  await assert.rejects(waitForCodexChat(chatPage([never], { answers: false }), options), /stopped responding/);
+});
+
+test('Claude waits for its helper and its own chat, then checks the editor again', async () => {
+  const id = 'anthropic.claude-code';
+  let requests = 0;
+  const options = { ...clock(), answerTimeout: 5, openChat: async (agent) => {
+    assert.equal(agent, 'claude');
+    return ++requests >= 2;
+  } };
+  await waitForAgentChat(chatPage([async () => true], { id }), 'claude', options);
+  assert.equal(requests, 2);
+  await assert.rejects(waitForAgentChat(chatPage([async () => true]), 'claude', options), /Claude Code chat did not start/);
+  await assert.rejects(waitForAgentChat(chatPage([async () => false], { id }), 'claude', options), /Claude Code chat did not start/);
+  const stuck = chatPage([async () => true], { id });
+  let checks = 0;
+  stuck.executeJavaScript = async () => ++checks === 1 || never();
+  await assert.rejects(waitForAgentChat(stuck, 'claude', options), /stopped responding/);
 });
 
 test('the probe opens the Codex chat and waits for it only when Codex is expected', async (t) => {
@@ -59,6 +78,7 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
   const starts = [];
   const folders = [];
   let page;
+  const opened = [];
   const probe = createUpdateProbe({
     dataDir, config: { resolvedLocale: 'en', resolvedExtensions: ['a.b', 'OpenAI.chatgpt'], resolvedExtensionsDir: '/ext' },
     servers: () => ({
@@ -72,9 +92,10 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
       stop: () => {},
       extensionActivation: () => ({ activated: new Set(['a.b', 'openai.chatgpt']), failed: new Set() }),
     }),
-    reserved: () => [], startupExtensions: (dir, ids) => ids.map((id) => id.toLowerCase()),
+    reserved: () => [], startupExtensions: (dir, ids) => ids.map((id) => id.toLowerCase()).filter((id) => id !== 'anthropic.claude-code'),
     timing: { answerTimeout: 5, ...clock() }, connect: async () => {}, clearPortStorage: async () => {},
     hiddenView: () => ({
+      openChat: async (agent) => { opened.push(agent); return true; },
       webContents: {
         loadURL: async () => {},
         executeJavaScript: async (script) => script === 'true' || { workbench: true, title: `${path.basename(folders.at(-1))} - VS Code`, explorer: 'Explorer' },
@@ -83,9 +104,9 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
       close: () => {},
     }),
   });
-  page = codexPage([async () => true]);
+  page = chatPage([async () => true]);
   await probe(['OpenAI.chatgpt']);
-  page = codexPage([async () => false]);
+  page = chatPage([async () => false]);
   await assert.rejects(probe(['OpenAI.chatgpt']), /Codex chat did not start/);
   // A Codex that does not start is left alone unless the update can change it (code-server).
   await probe();
@@ -94,6 +115,16 @@ test('the probe opens the Codex chat and waits for it only when Codex is expecte
   const settings = { 'security.workspace.trust.enabled': false };
   const open = { ...settings, 'chatgpt.openOnStartup': true };
   assert.deepEqual(starts, [open, open, settings, settings, open]);
+  assert.deepEqual(opened, []);
+  // Claude can activate lazily. Both chats must start for a mixed batch.
+  const claude = 'anthropic.claude-code';
+  const frames = chatPage([async () => true], { id: claude }).mainFrame.framesInSubtree;
+  page = chatPage([async () => true]);
+  page.mainFrame.framesInSubtree.push(...frames);
+  await probe(['OpenAI.chatgpt', claude]);
+  assert.deepEqual(opened, ['claude']);
+  page = chatPage([async () => true]);
+  await assert.rejects(probe([claude]), /Claude Code chat did not start/);
   assert.equal(new Set(folders).size, starts.length);
   assert.ok(folders.every((folder) => !fs.existsSync(folder)));
 });

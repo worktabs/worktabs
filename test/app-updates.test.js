@@ -4,7 +4,7 @@ const { codeServerProgress, createAppUpdates } = require('../src/code-server/app
 
 const update = { kind: 'extension', id: 'a.b', from: '1.0.0', to: '1.1.0' };
 
-function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, ensure = undefined } = {}) {
+function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], ensure = undefined } = {}) {
   const calls = [];
   const logged = [];
   const config = { agents, codeServerVersion: '4.0.0', resolvedExtensions: [], resolvedExtensionsDir: '/ext' };
@@ -18,11 +18,12 @@ function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], cod
     callHelper: async () => (codexActive === null ? false : { active: codexActive }),
     helperExtensions: () => [], refreshResolvedExtensions: () => {}, probe: async () => {},
     messageBox: (options) => calls.push(options), changed: () => {}, log: (line) => logged.push(line),
-    find: async () => {
+    find: async (options) => {
+      if (typeof found === 'function') return found(options);
       if (found instanceof Error) throw found;
       return found;
     },
-    localExtensions: () => [], target: () => target, conversations: (id) => conversations[id] || [], ensure,
+    localExtensions: () => installed, target: () => target, conversations: (id) => conversations[id] || [], ensure,
   });
   return { updates, calls, logged, config };
 }
@@ -63,6 +64,46 @@ test('newer Open VSX releases of snapshots join the gallery updates, and are app
   assert.deepEqual(both.updates.coordinator.state.items.map((item) => `${item.id} ${item.target}`), ['openai.chatgpt win32-x64', 'openai.chatgpt linux-x64']);
   await both.updates.startUpdate();
   assert.deepEqual(both.updates.coordinator.state.items.map((item) => `${item.id} ${item.target}`), ['openai.chatgpt win32-x64']);
+});
+
+test('only unrelated extensions stay on the gallery path during an agent migration', async (t) => {
+  const installed = ['anthropic.claude-code', 'openai.chatgpt', 'a.b'].map((id) =>
+    ({ id, name: id, version: '1.0.0', installSource: 'gallery' }));
+  const queried = [];
+  const openVsx = { latestRelease: async (id) => {
+    queried.push(id);
+    return { id, version: '2.0.0', bundled: [] };
+  } };
+  const { updates, config } = setup({
+    installed, target: 'win32-x64', codeServerDir: testServer(t), openVsx,
+    found: ({ extensions, lockedExtensions }) => {
+      assert.deepEqual(extensions.filter((id) => !lockedExtensions.includes(id)), ['a.b']);
+      return { updates: [update], errors: [] };
+    },
+  });
+  config.resolvedExtensions = [...installed.map((item) => item.id), 'openai.codex-audio'];
+  await updates.checkForUpdates();
+  assert.deepEqual(queried, ['anthropic.claude-code', 'openai.chatgpt']);
+  assert.deepEqual(updates.coordinator.state.items.map((item) => item.kind), ['extension', 'openvsx', 'openvsx']);
+  config.agents = ['claude'];
+  await updates.startUpdate();
+  assert.deepEqual(queried.slice(2), ['anthropic.claude-code']);
+  assert.deepEqual(updates.coordinator.state.items.map((item) => item.id), ['anthropic.claude-code']);
+});
+
+test('an offered migration cannot overwrite a later import or install an unseen release', async (t) => {
+  const id = 'anthropic.claude-code';
+  const records = [];
+  const latest = { id, version: '2.0.0', bundled: [] };
+  const { updates } = setup({ target: 'win32-x64', records, codeServerDir: testServer(t),
+    installed: [{ id, version: '1.0.0', installSource: 'gallery' }], openVsx: { latestRelease: async () => latest } });
+  await updates.checkForUpdates();
+  latest.version = '3.0.0';
+  await assert.rejects(updates.startUpdate(), /release changed/);
+  latest.version = '2.0.0';
+  records.push({ id, version: '1.0.0', source: { kind: 'vsix' } });
+  await assert.rejects(updates.startUpdate(), /extension changed/);
+  assert.equal(updates.coordinator.busy, false);
 });
 
 test('a manual comparison includes the selected WSL target before its first snapshot', async (t) => {

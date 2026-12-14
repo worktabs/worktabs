@@ -99,7 +99,7 @@ const { createAppUpdates } = require('./code-server/app-updates');
 const { createOpenVsx } = require('./code-server/open-vsx');
 const { releaseVersions } = require('./code-server/obsolete');
 const { prepareCodeServer, wrapperProblem } = require('./code-server/startup-preparation');
-const { createUpdateProbe } = require('./code-server/update-probe');
+const { createUpdateProbe, UPDATE_PROBE_ID } = require('./code-server/update-probe');
 const { RepositoryService } = require('./repos/repository-service');
 const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
@@ -165,17 +165,17 @@ function tabAgent(tab) {
   return normalizeAgent(tab?.provider, config.agents, config.defaultAgent);
 }
 
-// A Codex tab on this computer starts once Codex is there, taken from Open VSX when it is not
-// (#50); other tabs do not wait. WSL tabs get theirs when the distribution syncs (beforeSync).
-// A failure stops only this start: selecting the tab tries again.
-async function codexReady(tab) {
-  if (tabAgent(tab) !== 'codex' || parseWslPath(tab.folder) || hasCodex(localTarget())) return;
-  showTabPlaceholder(tab, 'starting', t('Installing Codex from Open VSX…'));
+// Only the tab that needs a missing agent waits for it. WSL prepares its own packages.
+async function agentReady(tab) {
+  if (parseWslPath(tab.folder)) return;
+  const agent = tabAgent(tab);
+  if (hasAgent(agent)) return;
+  const name = AGENTS[agent].label;
+  showTabPlaceholder(tab, 'starting', t('Installing {name} from Open VSX…', { name }));
   try {
-    await ensureCodex(localTarget());
+    await ensureAgent(agent);
   } catch (error) {
-    // Retryable: the lifecycle leaves the tab stopped, and selecting it starts (and takes) again.
-    throw Object.assign(new Error(t('Could not install Codex from Open VSX: {error} Select the tab to try again, or import Codex in Settings > Extensions and updates.', { error: error.message }), { cause: error }), { retryable: true });
+    throw Object.assign(new Error(t('Could not install {name} from Open VSX: {error} Select the tab to try again, or import {name} in Settings > Extensions and updates.', { name, error: error.message }), { cause: error }), { retryable: true });
   }
 }
 
@@ -462,7 +462,7 @@ function tabDependencies() {
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
     used: (tab) => tabStore.markTabUsed(tab),
-    prepare: (tab) => startup.wait().then(() => codexReady(tab)),
+    prepare: (tab) => startup.wait().then(() => agentReady(tab)),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
@@ -515,16 +515,16 @@ function createWslServers(distro) {
     download: (options) => downloadRelease({ dataDir, ...options }),
     extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
-    // The distribution's own Linux Codex from Open VSX. A failure does not stop the tab (it may be
-    // a Claude one); the Codex chat check tells it, and the next start tries again. While another
-    // update runs, the start does not wait (that update may wait for this start): the take runs
-    // after it, and the distribution installs Codex at its next start.
+    // A Linux package is prepared per architecture and installed by the distribution.
+    // A failed download should not keep a tab of the other agent from opening.
     beforeSync: async (target, onProgress) => {
-      if (!config.agents.includes('codex') || hasCodex(target)) return;
-      onProgress(t('Installing Codex from Open VSX…'));
-      await ensureCodex(target, { whenIdle: true }).catch((error) => logUpdate(`Codex for ${target} not taken: ${error.message}`));
+      for (const agent of config.agents) {
+        if (hasAgent(agent, target)) continue;
+        const name = AGENTS[agent].label;
+        onProgress(t('Installing {name} from Open VSX…', { name }));
+        await ensureAgent(agent, target, { whenIdle: true }).catch((error) => logUpdate(`${name} for ${target} not taken: ${error.message}`));
+      }
     },
-    unpinnedExtensions: ['anthropic.claude-code'],
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks,
@@ -642,9 +642,17 @@ const probeInstance = createUpdateProbe({
     view.setVisible(false);
     addView(view);
     view.setBounds(emptyView.getBounds());
+    // The probe has no tab, so normal tab registration ignores its helper.
+    const registered = (id, endpoint) => {
+      if (id === UPDATE_PROBE_ID) helpers.set(id, endpoint);
+    };
+    hooks.on('helper', registered);
     return {
       webContents: view.webContents,
+      openChat: (agent) => callHelper(UPDATE_PROBE_ID, '/show-chat', { agent }),
       close: () => {
+        hooks.off('helper', registered);
+        helpers.delete(UPDATE_PROBE_ID);
         win.contentView.removeChildView(view);
         view.webContents.close();
       },
@@ -657,7 +665,7 @@ const probeInstance = createUpdateProbe({
 const {
   coordinator: updateCoordinator, setUpdate, checkForUpdates, checkLocalExtensionUpdates, startUpdate, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
-  ensureCodex, hasCodex,
+  ensureAgent, hasAgent,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
@@ -797,9 +805,9 @@ async function runningDistros() {
 }
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, scheduleCodexSetupWarnings, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
-  extensionSpecs, helperExtensions, extensionListForAgents, refreshResolvedExtensions, ensureCodex,
+  extensionSpecs, helperExtensions, extensionListForAgents, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions,
@@ -1319,8 +1327,6 @@ app.whenReady().then(async () => {
 });
 
 function startBackgroundServices() {
-  // Codex comes from Open VSX in the background; only Codex tabs wait for it (codexReady).
-  ensureCodex().catch((error) => logUpdate(`Codex not taken: ${error.message}`));
   usagePolling.refreshAll();
   usageRefreshTimer = setInterval(() => usagePolling.refreshAll(), REFRESH_EVERY);
   // Clicks on notifications from before the app (re)started, once their tabs are back; one that
@@ -1338,7 +1344,9 @@ function startBackgroundServices() {
   if (config.idleSuspendMinutes > 0) setInterval(suspendIdleTabs, 60 * 1000);
   // While the window stays in front, as it does all day for work in its tabs (see readApproved).
   setInterval(() => refreshApproved(), APPROVED_EVERY);
-  scheduleCodexSetupWarnings(config);
-  if (config.updateCheck) checkForUpdates().catch((error) => logUpdate(`check failed: ${error.message}`));
+  // An install owns the update card. Check for other updates after it releases the card.
+  setupAgents(config).then(() => {
+    if (config.updateCheck) return checkForUpdates();
+  }).catch((error) => logUpdate(`check failed: ${error.message}`));
   if (config.updateCheck) setInterval(checkLocalExtensionUpdates, 60000);
 }

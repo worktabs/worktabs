@@ -49,6 +49,21 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
 });
 
+test('background setup tries both agents even when one is unavailable', async () => {
+  const requests = [];
+  const errors = [];
+  const { actions } = setup({
+    ensureAgent: async (agent) => {
+      requests.push(agent);
+      if (agent === 'claude') throw new Error('offline');
+    },
+    log: (line) => errors.push(line),
+  });
+  await actions.setupAgents({ agents: ['claude', 'codex'] });
+  assert.deepEqual(requests, ['claude', 'codex']);
+  assert.deepEqual(errors, ['claude not installed: offline']);
+});
+
 test('Save retries unfinished agent setup even when the choices have already been saved', async () => {
   const { actions, calls, local, wsl } = setup();
   let installs = 0;

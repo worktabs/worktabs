@@ -2,15 +2,15 @@
 const crypto = require('crypto');
 const semver = require('semver');
 const { t } = require('../i18n');
-const { AGENTS, agentFor, leftOutExtensions } = require('../agents/agents');
+const { AGENTS, agentFor, isAgentExtension, leftOutExtensions } = require('../agents/agents');
 const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
 const { mapLimit, progressReporter } = require('../util');
 
 const PROTECTED_IDS = ['worktabs.worktabs-helper'];
 const EXTENSION_ID = /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/i;
-const CODEX = 'openai.chatgpt';
-// How long taking Codex waits for another update to end (one that waits for busy tabs can take long).
+const CODEX = AGENTS.codex.extension.toLowerCase();
+// How long installing an agent waits for another update to end (one that waits for busy tabs can take long).
 const IDLE_WAIT = 30 * 60 * 1000;
 
 /**
@@ -48,6 +48,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return target === localTarget() ? localExtensions(config.resolvedExtensionsDir) : extensionImports.records(target).map((record) => ({ id: record.id, version: record.version }));
   }
 
+  // Gallery installs predate snapshots. Older Claude installs can lack source metadata.
+  // Codex was never installed from the gallery by default.
+  function galleryAgent(item) {
+    return isAgentExtension(item.id) && (item.installSource === 'gallery' ||
+      (!item.installSource && item.id === AGENTS.claude.extension.toLowerCase()));
+  }
+
   // The snapshots that `ids` replace: their records, or on this computer the installed versions
   // that no record keeps, staged now. A first install has none.
   async function stagePrevious(ids, installed, target) {
@@ -56,7 +63,11 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       const recorded = extensionImports.records(target).find((entry) => entry.id === id);
       if (recorded) { extensionImports.package(recorded); previous.push(recorded); continue; }
       const old = installed.find((entry) => entry.id === id);
-      if (target === localTarget() && old) previous.push(await extensionImports.stage(old, target));
+      if (target === localTarget() && old) {
+        // Pack the working files before installation, even for the first gallery upgrade.
+        const source = galleryAgent(old) ? { kind: 'openvsx', location: '', root: null } : undefined;
+        previous.push(await extensionImports.stage(source ? { ...old, snapshotSource: source } : old, target));
+      }
     }
     return previous;
   }
@@ -76,8 +87,8 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const records = extensionImports.records(target);
     const locked = new Set(records.map((record) => record.id));
     const left = leftOutIds(target);
-    // Codex never comes from the gallery: ensureCodex takes it from Open VSX as a snapshot.
-    const configured = config.resolvedExtensions.filter((id) => !locked.has(id.toLowerCase()) && id.toLowerCase() !== CODEX);
+    // Agent extensions and their pack members are installed only as target-specific snapshots.
+    const configured = config.resolvedExtensions.filter((id) => !locked.has(id.toLowerCase()) && !agentFor([id]));
     return [...configured, ...records.filter((record) => !left.has(record.id)).map((record) => extensionImports.package(record)), ...helperExtensions()];
   }
 
@@ -163,6 +174,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const packs = packMembers([...installed, ...records]);
     for (const item of installed) if (packs.has(item.id)) allIds.add(item.id);
     for (const id of broken.keys()) allIds.add(id);
+    const left = leftOutIds(target);
     const versions = releasesByTarget.get(target);
     const rows = [...allIds].map((id) => {
       const record = records.find((item) => item.id === id);
@@ -171,21 +183,23 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       const repairable = damaged && canRepair(broken.get(id), record);
       const version = record?.version || current?.version || broken.get(id)?.version || '';
       const pack = packs.get(id);
-      const active = snapshotSource(record) || (!version ? '' : id === CODEX ? 'existing' : 'openvsx');
-      const managed = PROTECTED_IDS.includes(id) || id.startsWith('ms-ceintl.vscode-language-pack-') ||
+      const legacyGallery = current ? galleryAgent(current) : broken.get(id)?.source === 'gallery';
+      const existing = isAgentExtension(id) && !legacyGallery;
+      const active = snapshotSource(record) || (!version ? '' : existing ? 'existing' : 'openvsx');
+      const managed = left.has(id) || PROTECTED_IDS.includes(id) || id.startsWith('ms-ceintl.vscode-language-pack-') ||
         current?.manifest?.contributes?.localizations?.length;
       const candidate = desktopById.get(id);
       const desktop = !pack && !managed && candidate ? byLocation.get(candidate.location) : null;
-      const gallery = local && !record && !damaged && active === 'openvsx';
+      const gallery = local && !record && !damaged && active === 'openvsx' && !isAgentExtension(id);
       const update = gallery && updateCoordinator.state.status === 'available'
         ? updateCoordinator.state.items.find((item) => item.kind === 'extension' && item.id.toLowerCase() === id) : null;
-      const release = gallery ? update?.to || version : versions?.get(id);
+      const release = left.has(id) ? undefined : gallery ? update?.to || version : versions?.get(id);
       const newer = (offered) => Boolean(semver.valid(offered) && semver.valid(version) && semver.gt(offered, version));
       return {
         id, name: record?.name || current?.name || desktop?.name || id, version, active, prepared: !local,
         location: record?.source.location || '', broken: damaged, repairable,
         pack: pack ? { id: pack.id, name: pack.id === CODEX ? 'Codex' : pack.name || pack.id, version: pack.version } : null,
-        previous: pack ? '' : record?.previous?.version || '',
+        previous: pack || left.has(id) ? '' : record?.previous?.version || '',
         previousSource: pack ? '' : snapshotSource(record?.previous) || '',
         desktop, desktopNewer: active === 'vscode' && newer(desktop?.version),
         release, releaseNewer: active === 'openvsx' && newer(release),
@@ -258,20 +272,27 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // extension packs. A record they replace (an import) becomes the previous version. The releases
   // are looked up before the update begins, so that a missing one is told to the dialog; the
   // downloads run in the update's preparation, where the side bar shows them and tabs keep running.
-  async function useOpenVsx(ids, target = localTarget(), followUp = [], expectedVersion = '') {
-    await takeFromOpenVsx(ids, target, followUp, expectedVersion);
+  // Settings passes one displayed version. The update card pins the entire batch.
+  /** @param {string | { id: string, from: string, to: string }[]} [expected] */
+  async function useOpenVsx(ids, target = localTarget(), followUp = [], expected = '') {
+    const first = typeof ids === 'string' ? ids : ids?.[0];
+    const offers = typeof expected === 'string' ? (expected ? [{ id: String(first).toLowerCase(), to: expected }] : []) : expected;
+    await takeFromOpenVsx(ids, target, followUp, offers);
     return { queued: true };
   }
 
   // useOpenVsx, resolving { done }: a promise of whether the batch succeeded.
-  async function takeFromOpenVsx(ids, target, followUp = [], expectedVersion = '') {
+  /** @param {{ id: string, from?: string, to: string }[]} [offers] */
+  async function takeFromOpenVsx(ids, target, followUp = [], offers = []) {
     if (!openVsx) throw new Error(t('Downloading from Open VSX is not available.'));
     const list = typeof ids === 'string' ? [ids] : ids;
     if (!Array.isArray(list) || !list.length || list.length > 20 || list.some((id) => typeof id !== 'string' || !EXTENSION_ID.test(id))) throw new Error(t('Invalid extension selection.'));
     if (!imports.TARGETS.includes(target)) throw new Error(t('Unsupported extension target.'));
     // A pack member comes and goes with its pack (see rollbackExtension).
     const records = extensionImports.records(target);
+    const left = leftOutIds(target);
     for (const id of list) {
+      if (left.has(id.toLowerCase())) throw new Error(t('The extension changed. Refresh the list and try again.'));
       const pack = packMembers(records).get(id.toLowerCase());
       if (pack) throw new Error(t('{name} comes with {pack}. Take {pack} from Open VSX instead.', { name: id, pack: pack.name }));
     }
@@ -282,40 +303,46 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     try {
       releases = await resolveReleases(list.map((id) => id.toLowerCase()), target, vscode);
       // A newer release can appear between the check and the click.
-      if (expectedVersion && releases.find((item) => item.id === list[0].toLowerCase())?.version !== expectedVersion) {
+      if (offers.some(({ id, to }) => releases.find((item) => item.id === id)?.version !== to)) {
         throw new Error(t('The Open VSX release changed. Check for updates again.'));
       }
     } finally {
       staging = false;
     }
     const installed = installedFor(target);
+    // A stale update card must not take ownership of an intervening desktop or VSIX import.
+    for (const { id, from } of offers) {
+      if (!from) continue;
+      const record = records.find((item) => item.id === id);
+      const current = installed.find((item) => item.id === id);
+      const tracked = record ? record.source.kind === 'openvsx' : current && galleryAgent(current);
+      if (!tracked || (record || current).version !== from) {
+        throw new Error(t('The extension changed. Refresh the list and try again.'));
+      }
+    }
     const items = releases.map((item) => ({ kind: 'import', id: item.id, name: item.name, from: installed.find((entry) => entry.id === item.id)?.version || '', to: item.version, target }));
     const run = updateCoordinator.begin(items, t('Preparing the download from Open VSX'));
     const done = new Promise((resolve, reject) => schedule(() => applyExtensionImports(run, (report) => stageReleases(releases, installed, target, vscode, report), target, followUp).then(resolve, reject)));
     return { done };
   }
 
-  // Whether `target` has Codex: a snapshot for it, or on this computer an install that no
-  // record keeps (one from before snapshots, which keeps running as it is).
-  function hasCodex(target) {
-    if (extensionImports.records(target).some((record) => record.id === CODEX)) return true;
-    return target === localTarget() && localExtensions(config.resolvedExtensionsDir).some((item) => item.id === CODEX);
+  function hasAgent(agent, target = localTarget()) {
+    const id = AGENTS[agent].extension.toLowerCase();
+    return extensionImports.records(target).some((record) => record.id === id) ||
+      (target === localTarget() && localExtensions(config.resolvedExtensionsDir).some((item) => item.id === id));
   }
 
-  const codexTakes = new Map();
+  const installs = new Map();
   const otherUpdate = () => staging || updateCoordinator.busy || ['preparing', 'waiting', 'applying'].includes(updateCoordinator.state.status);
-  // Takes Codex from Open VSX for `target` when Codex is enabled and the target has none, and
-  // resolves once it is there (#50). Concurrent callers share one take. Another update in
-  // progress is waited for, as only one runs at a time. Rejects with why it is not there, so
-  // that a Codex tab says so and a later start tries again.
-  // `whenIdle`: wait only for this target's own take once it runs. A WSL tab waits here in the
-  // middle of its start, and another update may wait for that start (a starting tab counts as
-  // busy, and its resume restarts tabs). A take for a Linux target never waits for tabs
-  // (shared: false), so joining one that runs is safe; one still waiting for another update, or
-  // another update running now, is left to run after it.
-  function ensureCodex(target = localTarget(), { whenIdle = false } = {}) {
-    if (!config.agents.includes('codex') || hasCodex(target)) return Promise.resolve();
-    if (!codexTakes.has(target)) {
+
+  // Tab starts and background setup share the same install. Serialize different agents
+  // and targets with the other updates, and recheck the settings after waiting.
+  async function ensureAgent(agent, target = localTarget(), { whenIdle = false } = {}) {
+    const { extension, label } = AGENTS[agent];
+    const key = `${target}/${agent}`;
+    if (!config.agents.includes(agent)) return;
+    if (!installs.has(key)) {
+      if (hasAgent(agent, target)) return;
       const entry = { running: false, promise: null };
       entry.promise = (async () => {
         const deadline = now() + IDLE_WAIT;
@@ -323,25 +350,25 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
           if (now() > deadline) throw new Error(t('Another update is in progress.'));
           await sleep(2000);
         }
-        if (hasCodex(target)) return;
+        if (!config.agents.includes(agent) || hasAgent(agent, target)) return;
         entry.running = true;
-        log(`taking Codex from Open VSX for ${target}`);
-        // Updates on offer stay on offer: the take reports in their place while it runs.
-        const offered = updateCoordinator.state.status === 'available' ? updateCoordinator.state.items : [];
-        const { done } = await takeFromOpenVsx([CODEX], target);
-        if (!(await done) || !hasCodex(target)) {
+        log(`taking ${label} from Open VSX for ${target}`);
+        const pending = updateCoordinator.state.status === 'available' ? updateCoordinator.state.items : [];
+        const { done } = await takeFromOpenVsx([extension.toLowerCase()], target);
+        if (!(await done) || !hasAgent(agent, target)) {
           const state = updateCoordinator.state;
-          throw new Error(state.status === 'failed' && state.detail ? state.detail : t('Codex could not be installed from Open VSX.'));
+          throw new Error(state.status === 'failed' && state.detail ? state.detail : t('{name} could not be installed from Open VSX.', { name: label }));
         }
-        if (offered.length && !updateCoordinator.busy) setUpdate({ status: 'available', items: offered });
-      })().finally(() => codexTakes.delete(target));
-      codexTakes.set(target, entry);
+        if (pending.length && !updateCoordinator.busy) setUpdate({ status: 'available', items: pending });
+      })().finally(() => installs.delete(key));
+      installs.set(key, entry);
     }
-    const entry = codexTakes.get(target);
-    // The take runs synchronously up to its first wait, so `running` is already known here.
+    const entry = installs.get(key);
+    // A WSL start can join its Linux preparation, but cannot wait behind another
+    // transaction that may itself be waiting for this tab to start.
     if (whenIdle && !entry.running) {
-      entry.promise.catch((error) => log(`Codex for ${target} not taken: ${error.message}`));
-      return Promise.resolve();
+      entry.promise.catch((error) => log(`${label} for ${target} not taken: ${error.message}`));
+      return;
     }
     return entry.promise;
   }
@@ -385,6 +412,8 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       // applyImportBatch has put the previous versions back, unless that failed too (the cause).
       failure: (error) => error.cause ? error.message : t('{error}. The previous versions stay.', { error: error.message }),
       apply: async ({ records, previous }, _report, { deferred = [], settle = async () => {} } = {}) => {
+        const left = leftOutIds(target);
+        if (records.some((record) => left.has(record.id))) throw new Error(t('The extension changed. Refresh the list and try again.'));
         if (local) {
           const ids = records.map((record) => record.id);
           const before = deferred.length ? obsolete.readEntries(dir).filter((entry) => ids.includes(String(entry?.identifier?.id).toLowerCase())) : [];
@@ -400,7 +429,15 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
             changed.push(record);
           }
           await applyImportBatch({ records: changed, previous,
-            install: (record) => servers.installExtension(extensionImports.package(record)),
+            install: async (record) => {
+              await servers.installExtension(extensionImports.package(record));
+              // Restoring a gallery install from a file makes it look like a VSIX to VS Code.
+              // Keep its Open VSX source and verified package for the next check and repair.
+              if (previous.includes(record) && record.source.kind === 'openvsx' &&
+                  !extensionImports.records(target).some((entry) => entry.id === record.id)) {
+                extensionImports.commit(target, [record], []);
+              }
+            },
             uninstall: (id) => servers.uninstallExtension(id),
             // The probe and the restarted tabs start code-servers, which delete the versions that
             // no extensions.json lists: those the deferred tabs still run.
@@ -440,13 +477,17 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const left = leftOutIds(target);
     const tracked = new Map(records.filter((record) => record.source?.kind === 'openvsx' && !left.has(record.id))
       .map((record) => [record.id, record]));
+    const installed = target === localTarget() ? localExtensions(config.resolvedExtensionsDir) : [];
+    const locked = new Set(records.map((record) => record.id));
+    for (const item of installed) {
+      if (!locked.has(item.id) && !left.has(item.id) && galleryAgent(item)) tracked.set(item.id, item);
+    }
     const ids = compare ? configuredIds(records) : new Set(tracked.keys());
-    for (const member of packMembers(records).keys()) ids.delete(member);
-    // The local gallery check already covers configured extensions without snapshots.
-    if (compare && target === localTarget()) {
-      for (const { id } of localExtensions(config.resolvedExtensionsDir)) {
-        if (id !== CODEX && !records.some((record) => record.id === id)) ids.delete(id);
-      }
+    for (const member of packMembers([...installed, ...records]).keys()) ids.delete(member);
+    for (const id of left) ids.delete(id);
+    // The gallery still owns unrelated extensions without snapshots.
+    if (compare) {
+      for (const { id } of installed) if (!isAgentExtension(id) && !locked.has(id)) ids.delete(id);
     }
     const updates = [];
     const errors = [];
@@ -474,10 +515,10 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // A gallery install can be repeated only if Worktabs knows the source and exact version.
   // A snapshot always takes precedence, including when its file has gone missing.
   function canRepair(entry, record) {
-    if (!entry?.validLocation || !EXTENSION_ID.test(entry.id) || PROTECTED_IDS.includes(entry.id) ||
+    if (!entry?.validLocation || !EXTENSION_ID.test(entry.id) || PROTECTED_IDS.includes(entry.id) || leftOutIds(localTarget()).has(entry.id) ||
         typeof entry.version !== 'string' || !semver.valid(entry.version)) return false;
     if (record) return record.version === entry.version;
-    return entry.source === 'gallery' && entry.id !== CODEX &&
+    return entry.source === 'gallery' &&
       config.resolvedExtensions.some((id) => id.toLowerCase() === entry.id);
   }
 
@@ -549,7 +590,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(keys, target);
   }
 
-  return { extensionSpecs, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureCodex, hasCodex };
+  return { extensionSpecs, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
 }
 
 module.exports = { createExtensionManagement };

@@ -4,7 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const { t, listText } = require('../i18n');
-const { codexChatFrames } = require('../conversations/chat-frames');
+const { AGENTS, agentFor } = require('../agents/agents');
+const { agentChatFrames } = require('../conversations/chat-frames');
 const { CHAT_STARTED_SCRIPT } = require('../conversations/chat-startup');
 const { folderUrl } = require('./code-server');
 const { sleep: wait } = require('../util');
@@ -12,7 +13,7 @@ const { sleep: wait } = require('../util');
 // The code-server instance that tries out new versions.
 const UPDATE_PROBE_ID = 'update-check';
 
-const CODEX_EXTENSION = 'openai.chatgpt';
+const CODEX_EXTENSION = AGENTS.codex.extension.toLowerCase();
 
 const WORKBENCH_SCRIPT = `({
   login: /\\/login\\/?$/.test(location.pathname),
@@ -31,7 +32,7 @@ const WORKBENCH_SCRIPT = `({
 async function waitForWorkbench(contents, folderName, { locale, timeout = 60000, sleep = wait, now = Date.now } = {}) {
   const deadline = now() + timeout;
   for (;;) {
-    const page = await contents.executeJavaScript(WORKBENCH_SCRIPT).catch(() => null);
+    const page = await within(contents.executeJavaScript(WORKBENCH_SCRIPT), Math.min(10000, Math.max(0, deadline - now())), null);
     if (page?.login) throw new Error(t('The login page appeared (code-server may have changed how it authenticates)'));
     // The window title shows the open folder's name. With a display language set, the
     // Explorer's label should not be the English one (languagepacks.json was not understood).
@@ -70,25 +71,29 @@ function within(promise, ms, fallback) {
   ]).finally(() => clearTimeout(timer));
 }
 
-// Waits until the Codex chat in the side bar has started. code-server keeps a webview in the
-// workbench's page, so a chat that never finishes starting can stop the whole VS Code from
-// answering (Codex 26.1021.22027 preloads 3,203 modules before it starts). `answerTimeout`: how
-// long the page may take to answer before it counts as stuck.
-/**
- * @param {import('electron').WebContents} contents
- * @param {{ timeout?: number, answerTimeout?: number, sleep?: (ms: number) => Promise<any>, now?: () => number }} [options]
- */
-async function waitForCodexChat(contents, { timeout = 60000, answerTimeout = 10000, sleep = wait, now = Date.now } = {}) {
+// The two chats mount the same way. Codex can open itself on startup. For Claude,
+// wait for the helper in the hidden instance to register and open the view.
+async function waitForAgentChat(contents, agent, { openChat = null, timeout = 60000, answerTimeout = 10000, sleep = wait, now = Date.now } = {}) {
   const deadline = now() + timeout;
-  for (;;) {
+  const name = AGENTS[agent].label;
+  let opened = !openChat;
+  const responds = async () => {
     if (!(await within(contents.executeJavaScript('true'), answerTimeout, false))) {
-      throw new Error(t('VS Code stopped responding while the Codex chat started'));
+      throw new Error(t('VS Code stopped responding while the {name} chat started', { name }));
     }
-    for (const frame of codexChatFrames(contents)) {
-      // The check the tabs make (chat-startup.js): React's own elements in #root.
-      if (await within(frame.executeJavaScript(CHAT_STARTED_SCRIPT), answerTimeout, false)) return;
+  };
+  for (;;) {
+    await responds();
+    if (!opened) opened = await within(openChat(agent), answerTimeout, false);
+    if (opened) {
+      for (const frame of agentChatFrames(contents, agent)) {
+        if (await within(frame.executeJavaScript(CHAT_STARTED_SCRIPT), answerTimeout, false)) {
+          await responds();
+          return;
+        }
+      }
     }
-    if (now() > deadline) throw new Error(t('The Codex chat did not start within 60 seconds'));
+    if (now() >= deadline) throw new Error(t('The {name} chat did not start within 60 seconds', { name }));
     await sleep(1000);
   }
 }
@@ -102,11 +107,13 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
   // `codex`: also start the Codex chat, if Codex is installed. By default only when the
   // extensions tried out include Codex, so that a Codex that does not start leaves unrelated
   // updates alone.
-  return async function probeInstance(extraIds = [], { codex: tryCodex = extraIds.some((id) => id.toLowerCase() === CODEX_EXTENSION) } = {}) {
+  return async function probeInstance(extraIds = [], { codex: tryCodex = false } = {}) {
     const manager = servers();
     // The new versions are installed by now.
     const expected = startupExtensions(config.resolvedExtensionsDir, [...new Set([...config.resolvedExtensions, ...extraIds])]);
-    const codex = tryCodex && expected.includes(CODEX_EXTENSION);
+    // A pack member affects its parent's chat too. Chat activation can be lazy.
+    const affected = new Set(extraIds.map((id) => agentFor([id])));
+    const codex = affected.has('codex') || (tryCodex && expected.includes(CODEX_EXTENSION));
     const view = hiddenView();
     const since = Date.now();
     let port = 0;
@@ -126,7 +133,8 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
       view.webContents.loadURL(folderUrl(port, folder)).catch(() => {});
       await waitForWorkbench(view.webContents, path.basename(folder), { locale: config.resolvedLocale, ...timing });
       await waitForActivation(manager, UPDATE_PROBE_ID, since, expected, timing);
-      if (codex) await waitForCodexChat(view.webContents, timing);
+      if (codex) await waitForAgentChat(view.webContents, 'codex', timing);
+      if (affected.has('claude')) await waitForAgentChat(view.webContents, 'claude', { ...timing, openChat: view.openChat });
     } finally {
       try {
         view.close();
@@ -141,4 +149,4 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
   };
 }
 
-module.exports = { UPDATE_PROBE_ID, createUpdateProbe, waitForActivation, waitForCodexChat, waitForWorkbench };
+module.exports = { UPDATE_PROBE_ID, createUpdateProbe, waitForActivation, waitForAgentChat, waitForWorkbench };
