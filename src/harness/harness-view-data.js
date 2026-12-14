@@ -60,7 +60,7 @@ function recordedRepos(dataDir) {
   for (const id of ids) {
     try {
       const record = JSON.parse(fs.readFileSync(path.join(dir, id, 'harness.json'), 'utf8'));
-      const days = Object.keys(record?.days || {}).sort();
+      const days = [...Object.keys(record?.days || {}), ...Object.keys(record?.codexDays || {})].sort();
       if (typeof record?.repo === 'string' && days.length) found.push({ repo: record.repo, label: repoLabel(record.repo), last: days.at(-1) });
     } catch {}
   }
@@ -75,7 +75,22 @@ function recordedRepos(dataDir) {
  */
 async function harnessViewData({ repo, folder = repo, record, home, runGit, stat }) {
   const design = await readDesign(folder, { home });
-  return { repo, label: repoLabel(repo), record, design, hookSince: await hookSince(folder, design, { runGit, stat }) };
+  const [since, changes] = await Promise.all([hookSince(folder, design, { runGit, stat }), harnessChanges(folder, runGit)]);
+  return { repo, label: repoLabel(repo), record, design, hookSince: since, changes };
+}
+
+// Only send commit IDs and local dates. Subjects can contain user content.
+async function harnessChanges(folder, runGit) {
+  try {
+    const log = await runGit(folder, ['log', '-40', '--since=31.days.ago', '--format=%h %ct', '--',
+      'CLAUDE.md', 'AGENTS.md', '.mcp.json', '.claude', '.agents/skills', ':(glob)**/CLAUDE.md', ':(glob)**/AGENTS.md'], 5000);
+    return log.split(/\r?\n/).flatMap((line) => {
+      const match = /^([a-f0-9]+) (\d{9,11})$/.exec(line);
+      return match ? [{ sha: match[1], day: localDay(new Date(Number(match[2]) * 1000)) }] : [];
+    });
+  } catch {
+    return null;
+  }
 }
 
 // Include repositories with no record yet so their design can be read without opening a tab.

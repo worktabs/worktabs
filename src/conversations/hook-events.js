@@ -52,6 +52,10 @@ function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pus
     if (tab && STARTING_HOOKS.has(input.hook_event_name)) conversationStarted(tab);
   });
   if (harness) {
+    hooks.on('codex-harness', (tabId, input) => {
+      const tab = tabs.get(tabId);
+      if (live(tab)) harness.takeCodex(tab, input);
+    });
     sessions.on('transcript-attachments', (session, records) => {
       const tab = tabs.get(session.tabId) || tabOfSession.get(session);
       if (tab) harness.takeTranscript(tab, records);

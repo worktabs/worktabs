@@ -72,7 +72,7 @@ function eventQueue(send) {
 
 function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, procId = String(process.pid) }) {
   const events = eventQueue((event) => send(event, procId));
-  const observer = new CodexObserver(events.push);
+  const observer = new CodexObserver(events.push, events.push);
   const watching = args.includes('app-server');
   const child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const onClient = jsonScanner((msg) => observer.client(msg));

@@ -237,6 +237,16 @@ async function checks({ repo, ghqRepo, configFile }) {
   // The smoke repository has no sessions recorded: the view says so in place of the lanes.
   check('it draws the repository', await waitFor('the page', () => call('eval', { id: 'harness', js: `document.getElementById('repo').value === ${JSON.stringify(repo)} && document.getElementById('lanes').children.length > 0` }), 10000));
   const expanded = await call('layout');
+  check('Harness switches to Codex and back without mixing the inventories', await inPage('harness', `(() => {
+    const picker = document.getElementById('provider');
+    const select = (value) => { picker.value = value; picker.dispatchEvent(new Event('change')); };
+    select('codex');
+    const switched = document.getElementById('claude-report').hidden && !document.getElementById('agent-detail').hidden;
+    select('claude');
+    const back = !document.getElementById('claude-report').hidden && document.getElementById('agent-detail').hidden;
+    select('all');
+    return switched && back && document.querySelectorAll('#metrics b').length >= 4;
+  })()`));
   check('the report begins beside the sidebar', await inPage('harness', "document.getElementById('report').getBoundingClientRect().left") === expanded.sidebar.width);
   check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });

@@ -43,7 +43,8 @@ function promptOf(content) {
 }
 
 class CodexObserver {
-  constructor(onEvent) {
+  constructor(onEvent, onHarness = null) {
+    this.onHarness = onHarness;
     this.onEvent = onEvent;
     this.quota = new CodexQuotaObserver(onEvent);
     this.threads = new Map();
@@ -110,6 +111,12 @@ class CodexObserver {
       return;
     }
     const known = this.threads.get(id);
+    if (method === 'thread/tokenUsage/updated') {
+      if (known && !known.terminal && known.liveTurn && known.liveTurn === p.turnId) {
+        this.measure(known, method, p, message.id);
+      }
+      return;
+    }
     const relevant = ['turn/started', 'turn/completed', 'thread/status/changed', 'thread/name/updated',
       'item/started', 'item/completed', 'serverRequest/resolved', 'error'].includes(method) || WAITING_REQUESTS.has(method);
     if (!relevant) return;
@@ -118,6 +125,7 @@ class CodexObserver {
     // Late item/approval events from an interrupted turn must not revive it or end a newer turn.
     const turnId = p.turnId || p.turn?.id;
     if (method !== 'turn/started' && turnId && thread.turnId && turnId !== thread.turnId) return;
+    if (method === 'turn/started' || !thread.terminal) this.measure(thread, method, p, message.id);
     if (method === 'turn/started') {
       if (!p.turn?.id) return;
       if (thread.turnId !== p.turn.id) {
@@ -183,6 +191,49 @@ class CodexObserver {
       if (!thread.terminal && thread.state !== 'idle') thread.state = this.waiting(thread) ? 'waiting' : 'working';
     }
     this.emit(thread);
+  }
+
+  // Only live turns reach the record. A resume snapshot can contain every past
+  // message, and the first usage notification may include their entire cost.
+  measure(thread, method, p, request) {
+    if (!this.onHarness || thread.ephemeral) return;
+    const send = (kind, name = '', value = 1) => this.onHarness({ type: 'codex-harness', kind, name, value });
+    if (method === 'turn/started' && p.turn?.id && p.turn.id !== thread.liveTurn) {
+      thread.liveTurn = p.turn.id;
+      thread.measured = new Set();
+      if (!thread.counted) send('sessions');
+      thread.counted = true;
+      return;
+    }
+    if (!thread.liveTurn || thread.liveTurn !== (p.turnId || p.turn?.id)) return;
+    if (method === 'turn/completed') {
+      if (['completed', 'failed', 'interrupted'].includes(p.turn?.status)) send('turns');
+    } else if (method === 'thread/tokenUsage/updated') {
+      const total = p.tokenUsage?.total?.totalTokens;
+      const last = p.tokenUsage?.last?.totalTokens;
+      if (!Number.isSafeInteger(total) || total < 0) return;
+      const change = thread.tokenTotal == null ? last : total - thread.tokenTotal;
+      if (Number.isSafeInteger(change) && change > 0 && change <= total) send('tokens', '', change);
+      thread.tokenTotal = Math.max(thread.tokenTotal || 0, total);
+    } else if (WAITING_REQUESTS.has(method) && request !== undefined) {
+      const key = 'request:' + request;
+      if (thread.measured.has(key)) return;
+      thread.measured.add(key);
+      send(method.endsWith('/requestApproval') ? 'permissions' : 'questions', method.split('/')[1]);
+    } else if (method === 'item/completed') {
+      const item = p.item;
+      if (!item?.id || thread.measured.has(item.id)) return;
+      thread.measured.add(item.id);
+      if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
+        'webSearch', 'imageView', 'imageGeneration'].includes(item.type)) send('tools', item.type);
+      if (item.type === 'mcpToolCall' && typeof item.server === 'string' && /^[\w.-]{1,128}$/.test(item.server)) send('mcp', item.server);
+      if (item.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && item.status === 'completed') send('agents', 'spawnAgent');
+      if (item.type === 'userMessage' && Array.isArray(item.content)) {
+        for (const part of item.content) {
+          if (part?.type === 'skill' && typeof part.name === 'string' && /^[\w.-]{1,128}$/.test(part.name)) send('skills', part.name);
+        }
+      }
+    }
   }
 
   create(id) {

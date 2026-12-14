@@ -315,7 +315,7 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 
 ## Harness
 
-Choose **Harness** beside **Code** above the editor to see what Claude Code loaded and ran in this repository. The header shows the branch in Code and changes to "All worktrees" in Harness. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
+Choose **Harness** beside **Code** above the editor to see recorded Claude Code and Codex activity in this repository. The header shows the branch in Code and changes to "All worktrees" in Harness. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
 
 For example, if a skill you wrote seems to go unused, choose the last 7 days and look under **Things to check**. Select the skill to compare uses over 7 and 30 days. A quiet week might just mean you had no matching tasks. Check its description against what you asked Claude to do. **Open SKILL.md in Code** takes you to the file.
 
@@ -323,15 +323,19 @@ The inventory shows the files of the current worktree and the user's settings. W
 
 Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The view switch is hidden when recording is off or no repository is available.
 
-- Choose the repository and the last 7 or 30 days at the top. The totals show starts, turns, and tool calls for that period.
+- Choose a repository, agent and the last 7 or 30 days. The summary covers days with observations. Starts with no turns or tools on that agent's day are flagged separately. A dash means no measurement. A zero means no matching events in the available record.
+- Codex counts live turns, completed tool items, successful subagent spawns, MCP calls and explicit skill events. Claude skill events count Skill tool calls. Claude inventory cards also include typed skill commands. The size of AGENTS.md describes the current file. Automatic Codex loads and implicit skill use are unknown. Reported Codex token increments can be incomplete.
+- Expand the cost row to see Claude startup size, repeated subagent loads and measured hook durations. The estimates use current files. Timings can overlap and silent hooks can go unreported.
+- Expand approvals for counts by tool and date. Questions are separate. A denial need not have a matching request. Codex denial outcomes are unavailable.
+- Compare a recent harness commit with up to seven full days on each side, independent of the period picker. The comparison skips the change day and today. It uses the current worktree's history and activity across all worktrees. Workloads can change independently of the commit.
+- The inventory and findings cover Claude Code.
 - Four lanes of cards: instruction files (CLAUDE.md, the files it imports, rules, auto memory), commands and subagents, skills and MCP servers, and hooks.
   - A solid card is in the files and was used. A faded card is in the files and was not used in the period. A dashed card was used but is not in this repository's files (built-in subagents and commands, auto memory, MCP servers set up outside the repository's `.mcp.json`, the app's own hook).
   - An instruction file shows how often it loaded, how often agents read it again with the Read tool, and how often subagents loaded it.
   - A hook shows how often it should have run and how often the transcript shows it spoke. A Stop hook shows every run. Other hooks leave a trace only when they print something or block, so their count is a lower bound.
-  - Hooks that ran only on the estimated days (below) and are in no settings file now are put together on one card.
 - Choose a finding or a card to compare what the files say with what was observed. A file may be loaded and still read again, a hook may leave no trace, or an instruction file may be linked without being imported.
-- The days before the app began to record a repository are rebuilt from Claude Code's transcripts. A notice at the top gives those days, and the cards whose counts include them are marked "Estimated".
-- The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)). The counts cover Claude Code only.
+- The report uses live observations. It skips days containing older transcript estimates, including mixed days. Repeat reads require a load followed by a Read in the same session while Worktabs is running.
+- The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)).
 
 ## Visualizer
 

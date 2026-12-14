@@ -458,3 +458,34 @@ test('a record the Harness view opened first is the one the tabs then count into
   record.flush();
   assert.equal(read().days[dayOf(START)].sessions, 1);
 });
+
+test('a repeat needs an earlier load in the same session and worktree', (t) => {
+  const { record, read, clock } = makeRecord(t);
+  const file = path.join(TAB.folder, 'AGENTS.md');
+  const visit = hook('PreToolUse', { tool_name: 'Read', tool_input: { file_path: file } });
+  record.takeHook(TAB, visit);
+  record.takeHook(TAB, hook('InstructionsLoaded', { file_path: file }));
+  record.takeHook(TAB, hook('SessionStart', { source: 'startup' }));
+  record.takeHook(TAB, { ...visit, session_id: 's2' });
+  record.takeHook(TAB, { ...visit, agent_id: 'child' });
+  record.takeHook(TAB, { ...visit, session_id: undefined });
+  record.takeHook({ ...TAB, folder: REPO }, { ...visit, tool_input: { file_path: path.join(REPO, 'AGENTS.md') } });
+  clock.now += DAY;
+  record.takeHook(TAB, visit);
+  record.flush();
+  const saved = read();
+  assert.equal(saved.days[dayOf(START)].rereads, undefined);
+  assert.deepEqual(saved.days[dayOf(clock.now)].rereads, { 'AGENTS.md': 1 });
+  assert.ok(!JSON.stringify(saved).includes('s1'));
+});
+
+test('hook timing excludes missing durations but includes measured zeroes', (t) => {
+  const { record, read } = makeRecord(t);
+  for (const durationMs of [10, undefined, 0]) {
+    record.takeTranscript(TAB, [attachment({ type: 'hook_success', hookEvent: 'PreToolUse', command: 'check', durationMs })]);
+  }
+  record.flush();
+  const day = read().days[dayOf(START)];
+  assert.deepEqual(day.timings['PreToolUse\tcheck'], { n: 2, ms: 10 });
+  assert.equal(day.hooks['PreToolUse\tcheck'].runs, 3);
+});

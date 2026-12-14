@@ -5,15 +5,15 @@ const { buildHarness, periodDays, estimatedDay, summed, skillUse } = require('..
 // Noon on a local day, so the period does not depend on the time zone of the machine.
 const NOW = new Date(2026, 11, 12, 12).getTime();
 
-test('skill comparisons include typed uses, distinguish missing records and mark estimates', () => {
-  const record = { rebuilt: { until: new Date(2026, 11, 2).toISOString() }, days: {
+test('skill comparisons include typed uses, distinguish missing records and skip legacy days', () => {
+  const record = { rebuilt: { until: new Date(2026, 11, 1, 12).toISOString() }, days: {
     '2026-11-12': { skills: { deploy: 20 } },
     '2026-12-01': { commands: { deploy: 1 }, skills: { deploy: 2 } },
   } };
-  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: null, estimated: false });
-  assert.deepEqual(skillUse(record, 'deploy', 30, NOW), { count: 3, estimated: true });
+  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: null });
+  assert.deepEqual(skillUse(record, 'deploy', 30, NOW), { count: null });
   record.days['2026-12-10'] = { sessions: 1 };
-  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: 0, estimated: false });
+  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: 0 });
   assert.deepEqual(buildHarness({ ...harness(), record: { days: {} } }, 30, NOW).findings, []);
 });
 
@@ -70,10 +70,9 @@ function harness() {
     ],
   };
   const record = {
-    rebuilt: { at: '', until: new Date(2026, 11, 11).toISOString() },
     counting: { loads: new Date(2026, 11, 11, 9).toISOString() },
     days: {
-      // Rebuilt from transcripts.
+      // Earlier observation.
       '2026-12-10': {
         sessions: 1, turns: 2, tools: { Edit: 3, Agent: 1 }, agents: { 'general-purpose': 1 },
         instructions: { 'CLAUDE.md': { type: 'Project', sessions: 1 } },
@@ -90,7 +89,7 @@ function harness() {
         skills: { deploy: 1 }, commands: { deploy: 1, compact: 1 }, agents: { reviewer: 1 },
         loads: { 'CLAUDE.md': { type: 'Project', reasons: { session_start: 2 } }, 'AGENTS.md': { type: 'Project', reasons: { include: 2 }, from: { 'CLAUDE.md': 2 } } },
         instructions: { 'CLAUDE.md': { type: 'Project', sessions: 2 }, 'AGENTS.md': { type: 'Project', sessions: 2 }, '~/.claude/projects/x/memory/MEMORY.md': { type: 'AutoMem', sessions: 2 } },
-        reads: { 'AGENTS.md': 1 },
+        reads: { 'AGENTS.md': 1 }, rereads: { 'AGENTS.md': 1 },
         hooks: {
           'Stop\tnode check.js': { runs: 3, ms: 900, results: { hook_success: 2, hook_blocking_error: 1 } },
           'PostToolUse\tnode fmt.js': { runs: 1, ms: 50, results: { hook_success: 1 } },
@@ -116,21 +115,17 @@ test('same-name subagents and skills can each select their own file', () => {
   for (const lane of [commands, skills]) assert.equal(new Set(lane.map((c) => c.id)).size, lane.length);
 });
 
-test('the totals, and the days that are estimated, cover the period', () => {
+test('the totals and recorded days cover the period', () => {
   const view = buildHarness(harness(), 7, NOW);
   assert.deepEqual(view.period.recorded, ['2026-12-10', '2026-12-12']);
   assert.deepEqual(view.totals, { sessions: 3, turns: 6, tools: 14 });
-  assert.deepEqual(view.estimated, { from: '2026-12-10', to: '2026-12-10' });
-  // A period without a rebuilt day has no notice.
-  assert.equal(buildHarness(harness(), 1, NOW).estimated, null);
 });
 
-test('instruction files show how they load, who read them, and which counts are estimated', () => {
+test('instruction files show how they load, who read them, and their sources', () => {
   const cards = byId(buildHarness(harness(), 7, NOW));
   const claude = cards['ctx:CLAUDE.md'];
   assert.equal(claude.loaded, 3);
   assert.equal(claude.style, 'used');
-  assert.equal(claude.estimated, true);
   const agents = cards['ctx:AGENTS.md'];
   assert.deepEqual([agents.loaded, agents.reads, agents.subagents, agents.importedFrom], [2, 1, 1, 'CLAUDE.md']);
   assert.deepEqual(agents.from, { 'CLAUDE.md': 2 });
@@ -139,13 +134,13 @@ test('instruction files show how they load, who read them, and which counts are 
   assert.deepEqual([notes.style, notes.warn, notes.linkedFrom], ['unused', true, 'CLAUDE.md']);
   // Loaded but not in the design: auto memory.
   const memory = cards['ctx:~/.claude/projects/x/memory/MEMORY.md'];
-  assert.deepEqual([memory.style, memory.scope, memory.how, memory.estimated], ['undeclared', 'memory', 'memory', false]);
+  assert.deepEqual([memory.style, memory.scope, memory.how], ['undeclared', 'memory', 'memory']);
 });
 
 test('commands, subagents, skills, and MCP servers count their uses, the same-named skills apart', () => {
   const cards = byId(buildHarness(harness(), 7, NOW));
   assert.equal(cards['agent:reviewer'].used, 1);
-  assert.deepEqual([cards['agent:general-purpose'].style, cards['agent:general-purpose'].estimated], ['undeclared', true]);
+  assert.equal(cards['agent:general-purpose'].style, 'undeclared');
   // /compact is a built-in command; /deploy is the skill, typed.
   assert.equal(cards['command:compact'].scope, 'builtin');
   assert.equal(cards['command:deploy'], undefined);
@@ -164,13 +159,13 @@ test('an MCP server used but not in .mcp.json has a card of its own', () => {
   data.record.days['2026-12-10'].mcp = { 'claude-in-chrome': 3 };
   const cards = byId(buildHarness(data, 7, NOW));
   const chrome = cards['mcp:claude-in-chrome'];
-  assert.deepEqual([chrome.kind, chrome.style, chrome.used, chrome.estimated], ['mcp', 'undeclared', 3, true]);
+  assert.deepEqual([chrome.kind, chrome.style, chrome.used], ['mcp', 'undeclared', 3]);
 });
 
 test('hooks compare their runs with how often they should have run, since they were added', () => {
   const cards = byId(buildHarness(harness(), 7, NOW));
   const stop = cards['hook:Stop\tnode check.js\trepo\t'];
-  assert.deepEqual([stop.runs, stop.blocked, stop.expected.n, stop.expected.complete, stop.estimated], [5, 1, 6, true, true]);
+  assert.deepEqual([stop.runs, stop.blocked, stop.expected.n, stop.expected.complete], [5, 1, 6, true]);
   const fmt = cards['hook:PostToolUse\tnode fmt.js\trepo\tEdit|Write'];
   assert.equal(fmt.expected.n, 6, 'Edit 3 and Edit 2 and Write 1');
   assert.deepEqual(fmt.expected.parts, [['Edit', 5], ['Write', 1]]);
@@ -182,12 +177,14 @@ test('hooks compare their runs with how often they should have run, since they w
   assert.equal(cards['hook:Stop\tplugin.sh'].scope, 'user');
 });
 
-test('hooks seen only on rebuilt days and declared nowhere now go together on one card', () => {
-  const view = buildHarness(harness(), 7, NOW);
-  const gone = byId(view)['hooks:gone'];
-  assert.deepEqual(gone.gone.map((h) => h.command).sort(), ['bash gone.sh', 'old-hook.sh']);
-  assert.deepEqual([gone.runs, gone.last, gone.estimated], [6, '2026-12-10', true]);
-  assert.deepEqual(view.counts.hooks, { designed: 3, undeclared: 4 });
+test('old mixed days do not affect totals, skills or findings', () => {
+  const data = harness();
+  data.record.rebuilt = { until: new Date(2026, 11, 10, 14).toISOString() };
+  const view = buildHarness(data, 7, NOW);
+  assert.deepEqual(view.totals, { sessions: 2, turns: 4, tools: 10 });
+  assert.deepEqual(view.period.recorded, ['2026-12-12']);
+  assert.equal(view.findings.some((f) => f.type === 'subagents-reload'), false);
+  assert.ok(data.record.days['2026-12-10']);
 });
 
 test('the findings point at their cards', () => {
@@ -197,7 +194,6 @@ test('the findings point at their cards', () => {
   assert.deepEqual(view.findings[0], { kind: 'warn', type: 'subagents-reload', id: null, agents: 2, loads: 1, tokens: 2000 });
   assert.ok(types.includes('link-not-import'));
   assert.ok(types.includes('loaded-and-read'));
-  assert.ok(types.includes('hooks-gone'));
   assert.deepEqual(view.findings.find((f) => f.type === 'hook-spoke'), { kind: 'info', type: 'hook-spoke', id: 'hook:PostToolUse\tnode fmt.js\trepo\tEdit|Write', name: 'fmt.js', runs: 1, expected: 6 });
   const cards = byId(view);
   for (const finding of view.findings) if (finding.id) assert.ok(cards[finding.id], finding.id);
@@ -220,7 +216,6 @@ test('a repository with no record and no design shows empty lanes', () => {
   assert.deepEqual(view.totals, { sessions: 0, turns: 0, tools: 0 });
   assert.deepEqual(Object.values(view.lanes).map((cards) => cards.length), [0, 0, 0, 0]);
   assert.deepEqual(view.findings, []);
-  assert.equal(view.estimated, null);
 });
 
 test('a matcher that is not a regular expression matches nothing', () => {
