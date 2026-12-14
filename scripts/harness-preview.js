@@ -34,6 +34,10 @@ async function main() {
     let record;
     try { record = JSON.parse(fs.readFileSync(path.join(reposDir, id, 'harness.json'), 'utf8')); } catch { continue; }
     if (!record?.repo || !record.days) continue;
+    for (const day of Object.keys(record.days)) {
+      if (new Date(day + 'T00:00:00').getTime() < Date.parse(record.rebuilt?.until)) delete record.days[day];
+    }
+    if (!Object.keys(record.days).length) continue;
     const design = await readDesign(record.repo, { home: os.homedir() });
     const label = record.repo.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
     repos.push({ id, label, repo: record.repo, record, design, hookSince: hookSince(record.repo, design) });
@@ -228,7 +232,6 @@ function build(repo, days) {
         + '<div class="bar"><i style="width:' + Math.min(100, (loaded / Math.max(1, s.sessions)) * 100) + '%"></i></div>' });
     if (warn) finds.push({ kind: 'warn', id: 'ctx:' + key, title: key + ' is not loaded', body: linked.from.slice(4) + ' links to it, but a link is not an @import.' });
     if (node && selfRead && !loaded) finds.push({ kind: 'info', id: 'ctx:' + key, title: 'Agents read ' + key + ' on their own', body: selfRead + ' reads, and it is never loaded. Importing it would load it every time (' + k(node.tokens) + ' tok).' });
-    if (loaded && selfRead) finds.push({ kind: 'info', id: 'ctx:' + key, title: key + ' is loaded and still read', body: 'Loaded ' + loaded + ' times, read again ' + selfRead + ' times by agents.' });
   };
   for (const n of nodes.filter((x) => x.lane === 'context')) contextCard(n.key, n);
   for (const key of new Set([...Object.keys(s.loads), ...Object.keys(s.instructions), ...Object.keys(s.subagentLoads)])) if (!shown.has(key)) contextCard(key, null);

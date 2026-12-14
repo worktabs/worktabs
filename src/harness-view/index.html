@@ -82,8 +82,13 @@
     <div id="loading" role="status" hidden></div>
     <section id="report" hidden>
       <header>
-        <h1 data-i18n="Claude Code activity"></h1>
+        <h1 data-i18n="Harness"></h1>
         <select id="repo" data-i18n-aria-label="Repository"></select>
+        <select id="provider" data-i18n-aria-label="Agent">
+          <option value="all" data-i18n="All agents"></option>
+          <option value="claude">Claude Code</option>
+          <option value="codex">Codex</option>
+        </select>
         <select id="period" data-i18n-aria-label="Period">
           <option value="7" data-i18n="Last 7 days"></option>
           <option value="30" data-i18n="Last 30 days" selected></option>
@@ -96,14 +101,26 @@
       </header>
       <div id="notice" class="notice" hidden></div>
       <main id="canvas">
+        <section id="insights">
+          <div id="metrics"></div>
+          <div id="agent-detail"></div>
+          <details id="costs"><summary id="cost-title"></summary><div id="cost-body"></div></details>
+          <details><summary id="approval-title"></summary><div id="approval-body"></div></details>
+          <details>
+            <summary data-i18n="Compare activity before and after a harness change"></summary>
+            <select id="change" data-i18n-aria-label="Harness commit"></select>
+            <div id="change-results"></div>
+          </details>
+        </section>
+        <div id="claude-report">
         <section id="review">
-          <h2 data-i18n="Things to check"></h2>
+          <h2 data-i18n="Claude Code · Things to check"></h2>
           <div class="review-body">
             <div id="findings" class="findings"></div>
             <aside id="inspector" class="inspector" aria-live="polite"></aside>
           </div>
         </section>
-        <h2 data-i18n="Harness inventory"></h2>
+        <h2 data-i18n="Claude Code inventory"></h2>
         <div id="source" dir="auto"></div>
         <div id="lanes" class="lanes"></div>
         <div id="legend" class="legend">
@@ -112,6 +129,7 @@
           <span><i class="dashed"></i><span data-i18n="Used, not designed here"></span></span>
         </div>
         <p id="foot" class="foot"></p>
+        </div>
       </main>
     </section>
     <script src="../i18n/translate.js"></script>

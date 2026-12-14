@@ -749,3 +749,50 @@ nav button:disabled {
     table-layout: fixed;
   }
 }
+
+#report header { flex-wrap: wrap; }
+#insights {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+#metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+}
+#metrics div {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: 10px 14px;
+  color: var(--text-muted);
+}
+#metrics b { font-size: 19px; color: var(--text); font-variant-numeric: tabular-nums; }
+#agent-detail, #insights details {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
+#insights summary { cursor: pointer; font-weight: 600; }
+#insights summary:hover { color: var(--accent); }
+#insights p { margin: 3px 0; }
+#insights details > div { color: var(--text-muted); margin-top: 8px; }
+#change { margin-top: 10px; }
+.measurements { overflow: auto; margin: 8px 0; }
+.measurements table { width: 100%; border-collapse: collapse; color: var(--text); }
+.measurements th, .measurements td {
+  border-bottom: 1px solid var(--border);
+  padding: 5px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.measurements :is(th, td):first-child { text-align: left; }
+.measurements tr:hover { background: var(--row-hover); }
+@container (max-width: 830px) {
+  #metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 440px) {
+  #metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,7 +1,5 @@
 // What the Harness view shows, built from a repository's record (harness-record.js) and its
-// design (harness-design.js): the lanes of cards, the findings, and which counts are estimated
-// (rebuilt from transcripts, harness-rebuild.js). Pure, so the page and the unit tests share it.
-// It returns data, not text: the page puts it into words with t().
+// design. Shared by the page and the unit tests.
 const harnessModel = (() => {
   const DAY = 24 * 60 * 60 * 1000;
   // The tool events whose hooks run once per matching tool call.
@@ -47,16 +45,16 @@ const harnessModel = (() => {
   // The record's days in `picked`, summed.
   function summed(record, picked) {
     const s = { days: [], toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, mcp: {},
-      instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {}, hookLast: {} };
+      instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {}, rereads: {} };
     for (const d of picked) {
       const day = record.days?.[d];
-      if (!day) continue;
+      if (!day || estimatedDay(record, d)) continue;
       s.days.push(d);
       s.sessions += day.sessions || 0;
       s.turns += day.turns || 0;
       s.toolsByDay[d] = { tools: { ...(day.tools || {}) }, turns: day.turns || 0, sessions: day.sessions || 0 };
       delete s.toolsByDay[d].tools[HANDBACK];
-      for (const name of ['tools', 'skills', 'agents', 'commands', 'reads', 'mcp']) for (const [key, n] of Object.entries(day[name] || {})) add(s[name], key, n);
+      for (const name of ['tools', 'skills', 'agents', 'commands', 'reads', 'mcp', 'rereads']) for (const [key, n] of Object.entries(day[name] || {})) add(s[name], key, n);
       for (const [key, v] of Object.entries(day.instructions || {})) {
         const e = (s.instructions[key] ||= { type: v.type, n: 0 });
         e.n += v.sessions || 0;
@@ -81,7 +79,6 @@ const harnessModel = (() => {
         e.runs += v.runs || 0;
         e.ms += v.ms || 0;
         for (const [r, n] of Object.entries(v.results || {})) add(e.results, r, n);
-        if (!s.hookLast[key] || d > s.hookLast[key]) s.hookLast[key] = d;
       }
     }
     delete s.tools[HANDBACK];
@@ -96,15 +93,13 @@ const harnessModel = (() => {
   // no record at all is different from one where the skill was never used.
   function skillUse(record, name, days, now) {
     let count = null;
-    let estimated = false;
     for (const key of periodDays(days, now)) {
       const day = record.days?.[key];
-      if (!day) continue;
+      if (!day || estimatedDay(record, key)) continue;
       const uses = (day.skills?.[name] || 0) + (day.commands?.[name] || 0);
       count = (count || 0) + uses;
-      if (uses && estimatedDay(record, key)) estimated = true;
     }
-    return { count, estimated };
+    return { count };
   }
 
   /**
@@ -119,8 +114,6 @@ const harnessModel = (() => {
     const edges = data.design?.edges || [];
     const picked = periodDays(days, now);
     const s = summed(record, picked);
-    // The same sums over the estimated days only: a card whose count has any of them is marked.
-    const est = summed(record, picked.filter((d) => estimatedDay(record, d)));
     const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
     const designed = new Set(nodes.map((n) => n.id));
     const lanes = { context: [], commands: [], skills: [], hooks: [] };
@@ -133,7 +126,6 @@ const harnessModel = (() => {
       definitions.add(id);
       return id;
     }
-    const estimated = est.days.length ? { from: est.days[0], to: est.days.at(-1) } : null;
 
     // Instruction files.
     const shown = new Set();
@@ -154,15 +146,14 @@ const harnessModel = (() => {
         loaded, reads, subagents, sessions: s.sessions,
         reasons: s.loads[key]?.reasons || {}, from: s.loads[key]?.from || {},
         importedFrom: imported ? imported.from.slice(4) : null, linkedFrom: linked && !imported ? linked.from.slice(4) : null,
-        estimated: Boolean(est.loaded[key] || est.reads[key] || est.subagentLoads[key]?.n),
       };
       lanes.context.push(card);
       if (warn) findings.push({ kind: 'warn', type: 'link-not-import', id: card.id, key, from: card.linkedFrom });
-      if (node && reads && !loaded) findings.push({ kind: 'info', type: 'read-not-loaded', id: card.id, key, reads, tokens: node.tokens });
-      if (loaded && reads) findings.push({ kind: 'info', type: 'loaded-and-read', id: card.id, key, loaded, reads });
+      if (node && reads && !loaded && !s.rereads[key]) findings.push({ kind: 'info', type: 'read-not-loaded', id: card.id, key, reads, tokens: node.tokens });
+      if (s.rereads[key]) findings.push({ kind: 'info', type: 'loaded-and-read', id: card.id, key, reads: s.rereads[key] });
     };
     for (const n of nodes.filter((x) => x.lane === 'context')) contextCard(n.key, n);
-    for (const key of new Set([...Object.keys(s.loaded), ...Object.keys(s.subagentLoads)])) if (!shown.has(key)) contextCard(key, null);
+    for (const key of new Set([...Object.keys(s.loaded), ...Object.keys(s.subagentLoads), ...Object.keys(s.rereads)])) if (!shown.has(key)) contextCard(key, null);
     const subagentLoads = sum(Object.values(s.subagentLoads).map((v) => v.n));
     const subagentTokens = sum(Object.entries(s.subagentLoads).map(([key, v]) => v.n * (byId[`ctx:${key}`]?.tokens || 0)));
     if (subagentTokens) findings.unshift({ kind: 'warn', type: 'subagents-reload', id: null, agents: sum(Object.values(s.agents)), loads: subagentLoads, tokens: subagentTokens });
@@ -170,15 +161,14 @@ const harnessModel = (() => {
     // Commands and subagents.
     for (const n of nodes.filter((x) => x.lane === 'commands')) {
       const used = n.kind === 'agent' ? s.agents[n.name] || 0 : s.commands[n.name] || 0;
-      const fromEstimate = n.kind === 'agent' ? est.agents[n.name] : est.commands[n.name];
-      lanes.commands.push({ id: definitionId(n.id, n), lane: 'commands', kind: n.kind, name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used, estimated: Boolean(fromEstimate) });
+      lanes.commands.push({ id: definitionId(n.id, n), lane: 'commands', kind: n.kind, name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used });
     }
     for (const [name, n] of Object.entries(s.agents)) {
-      if (!designed.has(`agent:${name}`)) lanes.commands.push({ id: `agent:${name}`, lane: 'commands', kind: 'agent', name, node: null, scope: 'builtin', style: 'undeclared', used: n, estimated: Boolean(est.agents[name]) });
+      if (!designed.has(`agent:${name}`)) lanes.commands.push({ id: `agent:${name}`, lane: 'commands', kind: 'agent', name, node: null, scope: 'builtin', style: 'undeclared', used: n });
     }
     for (const [name, n] of Object.entries(s.commands)) {
       if (designed.has(`command:${name}`) || nodes.some((x) => x.lane === 'skills' && x.kind !== 'mcp' && x.name === name)) continue;
-      lanes.commands.push({ id: `command:${name}`, lane: 'commands', kind: 'command', name, node: null, scope: 'builtin', style: 'undeclared', used: n, estimated: Boolean(est.commands[name]) });
+      lanes.commands.push({ id: `command:${name}`, lane: 'commands', kind: 'command', name, node: null, scope: 'builtin', style: 'undeclared', used: n });
     }
 
     // Skills and MCP servers. A skill typed as /name does not go through the Skill tool. A
@@ -187,12 +177,11 @@ const harnessModel = (() => {
       // A server's tools are named mcp__<server>__<tool>, with what a tool name cannot hold made _.
       const mcpName = n.name.replace(/[^\w-]/g, '_');
       const used = n.kind === 'mcp' ? s.mcp[n.name] || s.mcp[mcpName] || 0 : (s.skills[n.name] || 0) + (s.commands[n.name] || 0);
-      const fromEstimate = n.kind === 'mcp' ? est.mcp[n.name] || est.mcp[mcpName] : est.skills[n.name] || est.commands[n.name];
       const mentions = edges.filter((e) => e.kind === 'mention' && e.to === n.id).map((e) => ({ file: e.from.slice(4), line: e.line }));
       const id = definitionId(`${n.id}\t${n.scope}`, n);
       lanes.skills.push({
         id, lane: 'skills', kind: n.kind || 'skill', name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used,
-        viaTool: s.skills[n.name] || 0, typed: s.commands[n.name] || 0, mentions, estimated: Boolean(fromEstimate),
+        viaTool: s.skills[n.name] || 0, typed: s.commands[n.name] || 0, mentions,
       });
       if (!used && n.kind !== 'mcp') findings.push({ kind: 'info', type: 'skill-unused', id, name: n.name });
     }
@@ -200,10 +189,10 @@ const harnessModel = (() => {
     // one taken out since. The record names a server as its tools are named.
     const declaredMcp = new Set(nodes.filter((x) => x.lane === 'skills' && x.kind === 'mcp').flatMap((x) => [x.name, x.name.replace(/[^\w-]/g, '_')]));
     for (const [name, n] of Object.entries(s.mcp)) {
-      if (!declaredMcp.has(name)) lanes.skills.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', name, node: null, scope: 'unknown', style: 'undeclared', used: n, viaTool: 0, typed: 0, mentions: [], estimated: Boolean(est.mcp[name]) });
+      if (!declaredMcp.has(name)) lanes.skills.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', name, node: null, scope: 'unknown', style: 'undeclared', used: n, viaTool: 0, typed: 0, mentions: [] });
     }
     for (const [name, n] of Object.entries(s.skills)) {
-      if (!designed.has(`skill:${name}`)) lanes.skills.push({ id: `skill:${name}`, lane: 'skills', kind: 'skill', name, node: null, scope: 'builtin', style: 'undeclared', used: n, viaTool: n, typed: 0, mentions: [], estimated: Boolean(est.skills[name]) });
+      if (!designed.has(`skill:${name}`)) lanes.skills.push({ id: `skill:${name}`, lane: 'skills', kind: 'skill', name, node: null, scope: 'builtin', style: 'undeclared', used: n, viaTool: n, typed: 0, mentions: [] });
     }
 
     // Hooks: how often each should have run, and how often the transcript shows it spoke.
@@ -243,36 +232,19 @@ const harnessModel = (() => {
       lanes.hooks.push({
         id: `${n.id}\t${n.scope}\t${n.matcher || ''}`, lane: 'hooks', event: n.event, name: n.name, matcher: n.matcher || '', command: n.command, node: n, scope: n.scope,
         style: expected && !expected.n && !obs.runs ? 'unused' : 'used', runs: obs.runs, ms: obs.ms, blocked, expected,
-        estimated: Boolean(est.hooks[key]?.runs),
       });
       if (expected && !expected.complete && expected.n) findings.push({ kind: 'info', type: obs.runs ? 'hook-spoke' : 'hook-silent', id: `${n.id}\t${n.scope}\t${n.matcher || ''}`, name: n.name, runs: obs.runs, expected: expected.n });
     }
-    // Hooks run that no settings file declares now. Those last seen on rebuilt days were taken out
-    // of the settings since: they go together in one card. The others likely come from a plugin,
-    // which the design does not read yet.
-    const gone = [];
     for (const [key, v] of Object.entries(s.hooks)) {
       if (declaredHooks.has(key)) continue;
       const [event, command] = key.split('\t');
       const app = APP_HOOK.test(command);
       const unnamed = UNNAMED.test(command);
-      const last = s.hookLast[key];
-      if (!app && !unnamed && estimatedDay(record, last)) {
-        gone.push({ key, event, command, runs: v.runs, last });
-        continue;
-      }
       lanes.hooks.push({
         id: `hook:${key}`, lane: 'hooks', event, command, node: null, scope: app ? 'worktabs' : unnamed ? 'unknown' : 'user', style: 'undeclared',
-        app, unnamed, runs: v.runs, ms: v.ms, blocked: v.results.hook_blocking_error || 0, expected: null, estimated: Boolean(est.hooks[key]?.runs),
+        app, unnamed, runs: v.runs, ms: v.ms, blocked: v.results.hook_blocking_error || 0, expected: null,
       });
     }
-    if (gone.length) {
-      const runs = sum(gone.map((h) => h.runs));
-      const last = gone.map((h) => h.last).sort().at(-1);
-      lanes.hooks.push({ id: 'hooks:gone', lane: 'hooks', gone, node: null, scope: 'user', style: 'undeclared', runs, last, estimated: true });
-      findings.push({ kind: 'warn', type: 'hooks-gone', id: 'hooks:gone', count: gone.length, runs, last });
-    }
-
     const counts = {};
     for (const [lane, cards] of Object.entries(lanes)) {
       counts[lane] = { designed: nodes.filter((n) => n.lane === lane).length, undeclared: cards.filter((c) => c.style === 'undeclared').length };
@@ -281,11 +253,83 @@ const harnessModel = (() => {
     return {
       period: { days, from: picked[0], to: picked.at(-1), recorded: s.days },
       totals: { sessions: s.sessions, turns: s.turns, tools },
-      estimated, lanes, counts, findings: s.days.length ? findings : [],
+      lanes, counts, findings: s.turns || tools ? findings : [],
       counting: record.counting || {},
     };
   }
 
-  return { buildHarness, skillUse, summed, periodDays, estimatedDay, dayOf, startOfDay, hookKey, DAY };
+  // Only unconditional roots and their transitive imports belong in the
+  // startup estimate. Imports can form cycles or be shared by several files.
+  function footprint(design) {
+    const roots = new Set(design.nodes.filter((n) => n.lane === 'context' && ['root', 'rule'].includes(n.how)).map((n) => n.id));
+    for (const id of roots) {
+      for (const e of design.edges) if (e.kind === 'import' && e.from === id) roots.add(e.to);
+    }
+    const size = sum(design.nodes.filter((n) => roots.has(n.id)).map((n) => n.tokens || 0));
+    return { claude: size, agents: design.nodes.find((n) => n.id === 'ctx:AGENTS.md')?.tokens ?? null };
+  }
+
+  // A request, a denial and a question are independent signals. In particular
+  // PermissionDenied need not have a corresponding PermissionRequest.
+  function activity(record, picked, provider) {
+    const a = { days: 0, excluded: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
+      tokens: null, ms: 0, timed: 0, timings: {}, approvals: {}, history: [], codex: { days: 0, tools: {}, mcp: {}, skills: {} } };
+    for (const day of picked) {
+      const old = estimatedDay(record, day);
+      if (provider !== 'codex' && old && record.days?.[day]) a.excluded++;
+      const claude = provider !== 'codex' && !old && record.days?.[day];
+      const codex = provider !== 'claude' && record.codexDays?.[day];
+      if (!claude && !codex) continue;
+      a.days++;
+      const daily = { day, requests: 0, denials: 0, questions: 0 };
+      for (const source of [claude, codex]) {
+        if (!source) continue;
+        const calls = sum(Object.values(source.tools || {})) - (source.tools?.[HANDBACK] || 0);
+        a.sessions += source.sessions || 0;
+        if (source.sessions && !source.turns && !calls) a.startsOnly += source.sessions;
+        a.turns += source.turns || 0;
+        a.tools += calls;
+        for (const key of ['agents', 'skills', 'mcp']) a[key] += sum(Object.values(source[key] || {}));
+        for (const field of ['permissions', 'denials', 'questions']) {
+          for (const [tool, count] of Object.entries(source[field] || {})) {
+            const kind = field === 'permissions' ? (tool === 'AskUserQuestion' ? 'questions' : 'requests') : field;
+            const id = (source === codex ? 'Codex' : 'Claude Code') + ' · ' + tool;
+            const row = (a.approvals[id] ||= { requests: 0, denials: source === codex ? null : 0, questions: 0 });
+            daily[kind] += count;
+            row[kind] += count;
+          }
+        }
+      }
+      if (codex) {
+        a.codex.days++;
+        if (codex.tokens) a.tokens = (a.tokens || 0) + codex.tokens;
+        for (const key of ['tools', 'skills', 'mcp']) {
+          for (const [name, n] of Object.entries(codex[key] || {})) add(a.codex[key], name, n);
+        }
+      }
+      for (const [key, timing] of Object.entries(claude?.timings || {})) {
+        const entry = (a.timings[key] ||= { n: 0, ms: 0 });
+        entry.ms += timing.ms;
+        entry.n += timing.n;
+        a.timed += timing.n;
+        a.ms += timing.ms;
+      }
+      if (daily.requests || daily.denials || daily.questions) a.history.push(daily);
+    }
+    return a;
+  }
+
+  // Compare at most a week on either side. The commit day may contain
+  // activity under both versions. Today is still incomplete.
+  function aroundChange(record, change, now, provider) {
+    const days = periodDays(30, now).slice(0, -1);
+    const i = days.indexOf(change);
+    const width = Math.min(7, i, days.length - i - 1);
+    if (width < 1) return null;
+    const window = (picked) => ({ from: picked[0], to: picked.at(-1), ...activity(record, picked, provider) });
+    return { before: window(days.slice(i - width, i)), after: window(days.slice(i + 1, i + 1 + width)) };
+  }
+
+  return { activity, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, estimatedDay, dayOf, startOfDay, hookKey, DAY };
 })();
 if (typeof module === 'object') module.exports = harnessModel;

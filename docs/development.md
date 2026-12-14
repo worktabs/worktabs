@@ -135,6 +135,8 @@ npm run smoke                           # -- --offline leaves out the clone; -- 
 
 ## Harness preview
 
+The standalone preview covers the Claude Code inventory only. It skips days with legacy transcript estimates. Use the app for Codex activity and comparisons.
+
 `scripts/harness-preview.js` was the preview of the Harness view ([#107](https://github.com/worktabs/worktabs/issues/107)), which the app now has ([usage.md](usage.md#harness)); it stays for looking at every repository on one page, with the links between the cards drawn. For every repository with a harness record, it reads the harness from the files (`harness-design.js`) and lays it over the record (`harness-record.js`), and writes one page you open in a browser. It reads only.
 
 ```sh

@@ -80,6 +80,10 @@ class HookServer extends EventEmitter {
         if (procId) this.emit('codex-usage', tabId, input, procId);
         return;
       }
+      if (input.type === 'codex-harness') {
+        if (procId) this.emit('codex-harness', tabId, input);
+        return;
+      }
       if (input.type === 'codex-observer') {
         if (procId) this.emit('codex-observer', tabId, procId);
         return;

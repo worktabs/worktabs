@@ -67,7 +67,6 @@ const { prepareZoetrope, startZoetrope } = require('./harness/zoetrope');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { createVisualizer } = require('./window/visualizer');
 const { sessionOverview } = require('./window/session-overview');
-const { rebuildDays } = require('./harness/harness-rebuild');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
@@ -258,18 +257,7 @@ fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions).start();
-// The days before a repository's record began are rebuilt from the transcripts of its worktrees.
-const harnessRecord = config.harnessRecord ? new HarnessRecord({
-  dataDir,
-  rebuild: async (repo, until) => {
-    // A failure fails the rebuild, which runs again at the next start, rather than rebuild without
-    // the worktrees outside the repository's folder and mark it done.
-    const worktrees = await listWorktrees(repo);
-    const folders = [...new Set([repo, ...worktrees.map((worktree) => worktree.path)])];
-    return rebuildDays({ repo, folders, until, home: os.homedir() });
-  },
-  log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'harness.log'), `${new Date().toISOString()} ${line}\n`),
-}) : null;
+const harnessRecord = config.harnessRecord ? new HarnessRecord({ dataDir }) : null;
 const usage = new UsageTracker(path.join(dataDir, 'usage.json'));
 const codexUsage = new CodexUsageTracker();
 const usagePolling = new UsagePolling({

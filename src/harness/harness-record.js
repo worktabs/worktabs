@@ -1,4 +1,4 @@
-// What the Claude Code sessions in each repository used, day by day: the first step of a view of
+// What the agent sessions in each repository used, day by day: the first step of a view of
 // the harness as it actually ran (#107). It keeps counts and names only, never tool inputs,
 // prompts, or outputs, in <dataDir>/repos/<repository ID>/harness.json, next to the repository's
 // shared VS Code settings (settings-sync.js).
@@ -21,7 +21,7 @@ const VERSION = 1;
 // What the record counts, each from when this version of the app first counted it in a record
 // (`counting`): a count that began partway through a day or a period must not be read as if it
 // covered all of it. Add a name here when adding a count.
-const COUNTERS = ['sessions', 'turns', 'tools', 'hooks', 'instructions', 'loads', 'reads', 'subagentLoads'];
+const COUNTERS = ['sessions', 'turns', 'tools', 'hooks', 'instructions', 'loads', 'reads', 'subagentLoads', 'rereads', 'timings', 'codex'];
 // The longest subagent transcript read for the instruction files it loaded. They come first.
 const SUBAGENT_HEAD = 4 * 1024 * 1024;
 // The tool a subagent hands its result back through: one per Agent call, not the agent's work.
@@ -103,37 +103,15 @@ function emptyRecord(repo) {
   return { version: VERSION, repo, days: {} };
 }
 
-// Adds the counts of `from` into `into`: numbers add up, maps merge, and a label (a file's
-// memory type) keeps the one already there.
-function addCounts(into, from) {
-  for (const [key, value] of Object.entries(from || {})) {
-    if (typeof value === 'number') into[key] = (typeof into[key] === 'number' ? into[key] : 0) + value;
-    else if (value && typeof value === 'object') addCounts((into[key] && typeof into[key] === 'object' ? into[key] : (into[key] = {})), value);
-    else if (!(key in into)) into[key] = value;
-  }
-  return into;
-}
-
-// The local midnight a YYYY-MM-DD day begins at.
-function startOfDay(day) {
-  const [year, month, date] = day.split('-').map(Number);
-  return new Date(year, month - 1, date).getTime();
-}
-
 class HarnessRecord {
   /**
-   * dataDir: where the records are kept, or null for one that is only built in memory (a rebuild).
-   * rebuild: builds the days of a repository before `until` (ms) from its transcripts
-   * (harness-rebuild.js); called once per repository, `rebuildDelay` ms after the record is first
-   * used, one repository at a time.
    * @param {{ dataDir: string|null, now?: () => number, home?: string, delay?: number,
    *   schedule?: (fn: () => void, ms: number) => any, cancel?: (timer: any) => void,
    *   readHead?: (file: string, limit: number) => Promise<string|null>,
-   *   rebuild?: ((repo: string, until: number) => Promise<Record<string, any>>) | null, rebuildDelay?: number,
-   *   log?: (line: string) => void }} options
+   * }} options
    */
   constructor({ dataDir, now = Date.now, home = os.homedir(), delay = 10 * 1000, schedule = setTimeout, cancel = clearTimeout,
-    readHead: head = readHead, rebuild = null, rebuildDelay = 60 * 1000, log = () => {} }) {
+    readHead: head = readHead }) {
     this.dataDir = dataDir;
     this.now = now;
     this.home = home;
@@ -141,11 +119,9 @@ class HarnessRecord {
     this.schedule = schedule;
     this.cancel = cancel;
     this.readHead = head;
-    this.rebuild = rebuild;
-    this.rebuildDelay = rebuildDelay;
-    this.log = log;
-    /** @type {Promise<void>} */
-    this.rebuilding = Promise.resolve();
+    // Never persist session IDs. A bounded cache may miss a repeat, but cannot
+    // turn two unrelated sessions into a duplicate read.
+    this.sessionLoads = new Map();
     /** @type {Set<Promise<void>>} */
     this.reading = new Set();
     // Transcript records from before the app started were counted by an earlier run, or never
@@ -153,21 +129,18 @@ class HarnessRecord {
     this.since = now();
     // By repository ID (repoIdFor), not by path: the side bar and the tabs may spell a folder
     // differently (case, slashes), and two entries for one file would write over each other.
-    /** @type {Map<string, { file: string|null, record: any, dirty: boolean, until: number }>} */
+    /** @type {Map<string, { file: string|null, record: any, dirty: boolean }>} */
     this.repos = new Map();
     this.timer = null;
   }
 
-  // A repository's record, loaded on first use. Its first use also queues the rebuild of the days
-  // before the record began, unless that was done before.
   entryFor(repo) {
     const id = repoIdFor(repo);
     let entry = this.repos.get(id);
     if (!entry) {
       const file = this.dataDir ? path.join(this.dataDir, 'repos', id, FILE) : null;
-      entry = { file, ...this.load(file, repo), dirty: false };
+      entry = { file, record: this.load(file, repo), dirty: false };
       this.repos.set(id, entry);
-      if (this.rebuild && !entry.record.rebuilt) this.queueRebuild(repo, entry);
     }
     return entry;
   }
@@ -183,19 +156,27 @@ class HarnessRecord {
   }
 
   // The tab's repository, and today's counts in its record.
-  dayFor(tab) {
+  dayFor(tab, provider = 'days') {
     const repo = tab?.repo || tab?.folder;
     if (!repo) return null;
     const entry = this.entryFor(repo);
     const day = dayOf(this.now());
-    entry.record.days[day] ||= {};
+    const days = (entry.record[provider] ||= {});
     this.dirty(entry);
-    return entry.record.days[day];
+    return (days[day] ||= {});
   }
 
-  // The saved record, and `until`: when what it counted began, which is where a rebuild from the
-  // transcripts has to stop. It is the earliest of this run's start, the counts' starts, and the
-  // midnight of the first day kept (records from before `counting` began partway through it).
+  takeCodex(tab, { kind, name, value }) {
+    const scalar = ['sessions', 'turns', 'tokens'].includes(kind);
+    if (!Number.isSafeInteger(value) || value <= 0 || (kind !== 'tokens' && value !== 1)) return;
+    if (!scalar && (!['tools', 'skills', 'agents', 'mcp', 'permissions', 'questions'].includes(kind)
+      || typeof name !== 'string' || !/^[\w.-]{1,128}$/.test(name) || Object.hasOwn(Object.prototype, name))) return;
+    const day = this.dayFor(tab, 'codexDays');
+    if (!day) return;
+    if (scalar) bump(day, kind, value);
+    else bump((day[kind] ||= {}), name);
+  }
+
   load(file, repo) {
     let record = emptyRecord(repo);
     try {
@@ -206,36 +187,20 @@ class HarnessRecord {
     } catch {}
     // A count this version adds starts now; one an older version kept started no later.
     const counting = record.counting && typeof record.counting === 'object' ? { ...record.counting } : {};
-    const starts = [this.since, ...Object.values(counting).map((time) => Date.parse(time)),
-      ...Object.keys(record.days).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).map(startOfDay)];
-    const until = Math.min(...starts.filter(Number.isFinite));
     const now = new Date(this.now()).toISOString();
     for (const name of COUNTERS) counting[name] ||= now;
-    return { record: { ...record, counting }, until };
+    return { ...record, counting };
   }
 
-  // Rebuilds the days before the record began, after a delay (so as not to slow the app's start)
-  // and after the rebuilds queued before it. A rebuild that fails is not marked done, and runs
-  // again at the next start; one cut off by quitting leaves the record as it was.
-  queueRebuild(repo, entry) {
-    const run = async () => {
-      await /** @type {Promise<void>} */ (new Promise((resolve) => this.schedule(() => resolve(), this.rebuildDelay)?.unref?.()));
-      const days = await this.rebuild(repo, entry.until);
-      this.merge(entry, days || {});
-    };
-    this.rebuilding = this.rebuilding.then(run).catch((error) => this.log(`harness rebuild ${repo}: ${error?.message || error}`));
-  }
-
-  // Adds rebuilt days into the record, and marks it as rebuilt up to where it began: `rebuilt`
-  // tells a view which counts are inferred from transcripts rather than recorded as they happened.
-  merge(entry, days) {
-    const oldest = dayOf(this.now() - (KEEP_DAYS - 1) * 24 * 60 * 60 * 1000);
-    for (const [day, counts] of Object.entries(days)) {
-      if (day < oldest) continue;
-      addCounts((entry.record.days[day] ||= {}), counts);
+  sessionFiles(tab, input) {
+    if (typeof input.session_id !== 'string' || !input.session_id || input.agent_id) return null;
+    const key = JSON.stringify([tab.folder, input.session_id]);
+    // InstructionsLoaded can arrive before SessionStart, including on resume.
+    if (!this.sessionLoads.has(key)) {
+      if (this.sessionLoads.size >= 256) this.sessionLoads.delete(this.sessionLoads.keys().next().value);
+      this.sessionLoads.set(key, new Set());
     }
-    entry.record.rebuilt = { at: new Date(this.now()).toISOString(), until: new Date(entry.until).toISOString() };
-    this.dirty(entry);
+    return this.sessionLoads.get(key);
   }
 
   /**
@@ -263,6 +228,7 @@ class HarnessRecord {
     }
     const day = this.dayFor(tab);
     if (!day) return;
+    const files = this.sessionFiles(tab, input);
     const map = (name) => (day[name] ||= {});
     if (event === 'SessionStart') day.sessions = (day.sessions || 0) + 1;
     else if (event === 'Stop') day.turns = (day.turns || 0) + 1;
@@ -274,7 +240,9 @@ class HarnessRecord {
       // Why each file was loaded: at the start, imported (from which file), matched by a rule's
       // paths, found next to a file the agent touched, or loaded again after compaction. The file
       // that set off a path rule or a nested file is the project's own and is not kept.
-      const entry = (map('loads')[shownPath(input.file_path, tab.folder, this.home)] ||= { type: '', reasons: {} });
+      const file = shownPath(input.file_path, tab.folder, this.home);
+      if (files && files.size < 512) files.add(file);
+      const entry = (map('loads')[file] ||= { type: '', reasons: {} });
       entry.type = input.memory_type || entry.type;
       bump(entry.reasons, input.load_reason || 'unknown');
       if (typeof input.parent_file_path === 'string' && input.parent_file_path) {
@@ -287,7 +255,10 @@ class HarnessRecord {
       if (mcp) bump(map('mcp'), mcp[1]);
       if (input.tool_name === 'Read' && typeof input.tool_input?.file_path === 'string') {
         const key = shownPath(input.tool_input.file_path, tab.folder, this.home);
-        if (isHarnessFile(key)) bump(map('reads'), key);
+        if (isHarnessFile(key)) {
+          bump(map('reads'), key);
+          if (files?.has(key)) bump(map('rereads'), key);
+        }
       }
     }
   }
@@ -358,7 +329,12 @@ class HarnessRecord {
       const hooks = (day.hooks ||= {});
       const entry = (hooks[`${event}\t${shownCommand(command)}`] ||= { runs: 0, ms: 0, results: {} });
       entry.runs += 1;
-      entry.ms += Number.isFinite(ms) ? ms : 0;
+      if (Number.isFinite(ms) && ms >= 0) {
+        entry.ms += ms;
+        const timing = ((day.timings ||= {})[event + '\t' + shownCommand(command)] ||= { n: 0, ms: 0 });
+        timing.n++;
+        timing.ms += ms;
+      }
       bump(entry.results, result);
     };
     for (const record of fresh) {
@@ -408,7 +384,9 @@ class HarnessRecord {
     for (const entry of this.repos.values()) {
       if (!entry.dirty) continue;
       entry.dirty = false;
-      for (const day of Object.keys(entry.record.days)) if (day < oldest) delete entry.record.days[day];
+      for (const days of [entry.record.days, entry.record.codexDays || {}]) {
+        for (const day of Object.keys(days)) if (day < oldest) delete days[day];
+      }
       if (!entry.file) continue;
       try {
         fs.mkdirSync(path.dirname(entry.file), { recursive: true });
@@ -418,4 +396,4 @@ class HarnessRecord {
   }
 }
 
-module.exports = { HarnessRecord, KEEP_DAYS, COUNTERS, dayOf, addCounts, shownPath, shownCommand, isHarnessFile };
+module.exports = { HarnessRecord, KEEP_DAYS, COUNTERS, dayOf, shownPath, shownCommand, isHarnessFile };
