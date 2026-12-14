@@ -638,18 +638,28 @@ test('compare the newest compatible VS Code build and use its precise import key
     { ...candidate('4.0.0'), location: 'future/codex', engine: '^2.0.0' },
   ];
   const { service, records, scheduled, calls } = setup({ discoverDesktop: () => desktop });
-  records.push({ ...candidate('1.0.0'), file: 'snapshot/one.vsix', source: { kind: 'vscode' }, previous: { version: '0.8.0' } });
+  records.push({ ...candidate('1.0.0'), file: 'snapshot/one.vsix', source: { kind: 'vscode' }, previous: { version: '0.8.0', source: { kind: 'openvsx' } } });
   const row = (target) => service.extensionState(target).rows.find((item) => item.id === 'openai.chatgpt');
   const local = row();
   assert.equal(local.desktop.location, 'insiders/codex');
   assert.equal(local.active, 'vscode');
   assert.equal(local.desktopNewer, true);
   assert.equal(local.previous, '0.8.0');
+  assert.equal(local.previousSource, 'openvsx');
   assert.equal(row('linux-x64').desktop.location, 'desktop/other');
   assert.equal(row('linux-arm64').desktop, null);
   await service.queueExtensionImports([local.desktop.key]);
   await scheduled.shift()();
   assert.equal(calls.find(([kind]) => kind === 'commit')[2][0].source.location, 'insiders/codex');
+});
+
+test('a snapshot of an existing install does not claim to be a VS Code import', () => {
+  const { service, records } = setup();
+  records.push({ ...candidate(), source: { kind: 'vscode', root: 'desktop' },
+    previous: { version: '1.0.0', source: { kind: 'vscode', root: null } } });
+  const row = service.extensionState().rows.find((item) => item.id === 'openai.chatgpt');
+  assert.equal(row.active, 'vscode');
+  assert.equal(row.previousSource, 'existing');
 });
 
 test('an explicit comparison caches Open VSX per target without changing the update source', async () => {
@@ -703,7 +713,7 @@ test('a pack member follows its pack: it has no actions of its own, and neither 
   );
   for (const target of ['win32-x64', 'linux-x64']) {
     const audio = service.extensionState(target).rows.find((row) => row.id === 'openai.codex-audio');
-    assert.deepEqual(audio.pack, { name: 'Codex', version: '2' });
+    assert.deepEqual(audio.pack, { id: 'openai.chatgpt', name: 'Codex', version: '2' });
     assert.deepEqual([audio.previous, audio.canTake, audio.desktop], ['', false, null]);
   }
   await assert.rejects(service.rollbackExtension('openai.codex-audio', 'win32-x64'), /Codex Audio comes with Codex\. Restore Codex instead/);

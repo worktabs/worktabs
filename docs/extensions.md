@@ -31,14 +31,15 @@ For desktop imports, periodically open VS Code and update there. **Open VS Code*
 
 ## Comparing versions
 
-In **Extensions and updates**, select this computer or a WSL target. **In use** marks the current source on this computer. **Prepared** marks a snapshot for the next start in WSL. Select an extension's name to open its public page in your browser.
+In **Extensions and updates**, select this computer or a WSL target. A filled circle marks the current source on this computer. **Prepared** marks a snapshot for the next start in WSL. Select an extension's name to open its public page in your browser.
 
 - **VS Code** shows the newest compatible version found in the desktop folders for that target. To switch to it, confirm permission below the table and select the version.
 - **Open VSX** shows the current version or the result of the last check in this session. **Not checked** means there is no result yet. A dash means no compatible version was found. Opening the pane or pressing **Refresh** reads local data only.
 - **Check for updates** also sends the IDs of imported extensions for the selected target to Open VSX to compare releases. Checking alone keeps each source unchanged. Select a version to switch, even when the version numbers match. If the release changes before you select it, check again.
-- In **Actions**, **Update to** takes the newer version from the current source. For VS Code, confirm permission below the table first. For a gallery extension marked **Available**, use **Apply updates**. **Restore** shows the version it will put back. Pack members such as Codex Audio show which pack they come with. Restoring Codex also restores the previous Codex Audio snapshot if one exists, including for imports from VS Code.
+- A green dot beside a version means that source offers an update. Hover over the dot to see the new version. Expand the row with the chevron on the right to see available actions and bundled extensions.
+- **Update to** takes the newer version from the current source. For VS Code, confirm permission below the table first. For a gallery extension marked **Available**, use **Apply updates**. **Restore** appears under the source of the saved version, which can differ from the current source. Restores from a VSIX file or an existing installation appear under the extension name. Pack members such as Codex Audio show which pack they come with. Restoring Codex also restores the previous Codex Audio snapshot if one exists, including for imports from VS Code.
 
- Worktabs does not query or download from Microsoft Marketplace APIs. **No updates found in the configured sources** is not a global freshness guarantee: unavailable desktop sources and VSIX upstream releases are not checked. `updateCheck` controls startup checks and local-source polling every minute; manual checks remain available.
+Worktabs does not query or download from Microsoft Marketplace APIs. **No updates found in the configured sources** is not a global freshness guarantee: unavailable desktop sources and VSIX upstream releases are not checked. `updateCheck` controls startup checks and local-source polling every minute; manual checks remain available.
 
 ## Importing and permissions
 

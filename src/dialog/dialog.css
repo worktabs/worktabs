@@ -593,7 +593,7 @@ body {
 .extension-update-row > span { flex: 1; }
 #extension-status:empty { min-height: 0; padding: 0; }
 .extension-table-wrap { overflow-x: auto; }
-.extension-table { border-collapse: collapse; width: 100%; min-width: 584px; font-size: 12px; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.extension-table { border-collapse: collapse; width: 100%; min-width: 510px; font-size: 12px; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .extension-table th, .extension-table td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
 .extension-table th {
   background: color-mix(in srgb, var(--dialog-text) 4%, transparent);
@@ -601,8 +601,15 @@ body {
   font-size: 11px;
   font-weight: 600;
 }
-.extension-table th:first-child { width: 28%; }
-.extension-table th:last-child { width: 23%; }
+.extension-table th:first-child { width: 37%; }
+.extension-table th:last-child { width: 38px; }
+.extension-table .expanded td { border-bottom-color: transparent; }
+.extension-table .expanded, .extension-details, .extension-member {
+  background: color-mix(in srgb, var(--dialog-text) 2.5%, transparent);
+}
+.extension-table .extension-details td { vertical-align: top; padding-block: 0 9px; }
+.extension-details td:not(:first-child) > * { margin-left: 15px; }
+.extension-details td > * + * { margin-top: 5px; }
 .extension-table button:not(.button) {
   color: inherit;
   font: inherit;
@@ -647,6 +654,21 @@ body {
   box-shadow: inset 0 0 0 1.5px var(--dialog-bg);
 }
 .extension-in-use {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.extension-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #218739;
+  margin-left: 2px;
+}
+:root[data-scheme='dark'] .extension-update-dot { background: #56c58c; }
+.extension-prepared {
   font-size: 11px;
   color: color-mix(in srgb, var(--accent) 50%, var(--dialog-text));
   background: color-mix(in srgb, var(--accent) 15%, transparent);
@@ -655,7 +677,25 @@ body {
 }
 .extension-table button.extension-offer:hover { background: var(--button2-hover); }
 .extension-newer { color: color-mix(in srgb, var(--accent) 55%, var(--dialog-text)); }
-.extension-row-actions .button {
+.extension-table button.extension-toggle {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+.extension-table button.extension-toggle:hover { background: var(--button2-hover); color: var(--dialog-text); }
+.extension-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.extension-toggle[aria-expanded='true']::before { transform: translateY(2px) rotate(225deg); }
+.extension-table .button {
   display: block;
   margin: 0;
   padding: 1px 6px;
@@ -664,7 +704,7 @@ body {
   font-size: 11px;
   cursor: pointer;
 }
-.extension-row-actions > * + * { margin-top: 4px; }
+.extension-table .extension-details .button { max-width: calc(100% - 15px); }
 .extension-candidates { border-top: 1px solid var(--input-border); }
 .extension-candidate { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .extension-candidate > span { overflow-wrap: anywhere; }

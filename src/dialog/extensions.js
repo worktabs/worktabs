@@ -70,7 +70,18 @@ function extensionSourceCell(item, target, desktop, actions) {
   if (active) {
     const current = extensionNode('div', item.version, 'extension-current');
     current.title = item.location;
-    if (!item.broken) current.append(extensionNode('span', item.prepared ? t('Prepared') : t('In use'), 'extension-in-use'));
+    if (!item.broken) {
+      const status = item.prepared ? t('Prepared') : t('In use');
+      current.append(extensionNode('span', status, item.prepared ? 'extension-prepared' : 'extension-in-use'));
+      current.title = [status, item.location].filter(Boolean).join('\n');
+    }
+    if (newer) {
+      const mark = extensionNode('span', '', 'extension-update-dot');
+      mark.title = t('Update to {version} available from {source}', { version: offered, source });
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', mark.title);
+      current.append(mark);
+    }
     cell.append(current);
   }
   if (!offered) {
@@ -91,7 +102,7 @@ function extensionSourceCell(item, target, desktop, actions) {
   } : () => window.host.extensions.openVsx(item.id, target, offered);
   const label = newer ? t('Update to {version}', { version: offered }) : offered;
   if (!desktop && !item.canTake) {
-    if (newer) cell.append(extensionNode('span', t('Available: {version}', { version: offered }), 'extension-newer'));
+    if (newer) actions.append(extensionNode('span', t('Available: {version}', { version: offered }), 'extension-newer'));
     else if (!active) cell.append(extensionNode('span', offered, 'extension-muted'));
     return cell;
   }
@@ -106,7 +117,7 @@ function extensionSourceCell(item, target, desktop, actions) {
   return cell;
 }
 
-function extensionRow(item, target) {
+function extensionRows(item, target, members = []) {
   const row = extensionNode('tr');
   const name = extensionNode('td');
   const actions = extensionNode('td', '', 'extension-row-actions');
@@ -120,14 +131,14 @@ function extensionRow(item, target) {
     const repair = extensionButton(t('Repair'), () => window.host.extensions.repair(item.id, target, item.version));
     repair.classList.add('primary');
     repair.title = t('Reinstall {version} from the same source.', { version: item.version });
-    actions.append(repair);
+    name.append(repair);
   }
   if (item.pack) {
     const member = extensionNode('td', t('Comes with {name} ({version})', item.pack), 'extension-muted');
     member.colSpan = 2;
     row.className = 'extension-member';
     row.append(member, actions);
-    return row;
+    return [row];
   }
   if (item.active === 'vsix' || item.active === 'existing') {
     const source = item.active === 'vsix' ? t('VSIX file') : t('Existing install');
@@ -137,14 +148,54 @@ function extensionRow(item, target) {
     name.append(other);
   } else if (!item.version) name.append(extensionNode('div', t('Not installed'), 'extension-muted'));
 
-  row.append(extensionSourceCell(item, target, true, actions), extensionSourceCell(item, target, false, actions), actions);
+  const other = extensionNode('td');
+  const desktop = extensionNode('td');
+  const openVsx = extensionNode('td');
+  row.append(extensionSourceCell(item, target, true, desktop), extensionSourceCell(item, target, false, openVsx), actions);
   if (item.previous) {
-    const restore = extensionButton(t('Restore {version}', { version: item.previous }),
-      () => window.host.extensions.rollback(item.id, target, item.previous));
+    let label = t('Restore {version}', { version: item.previous });
+    if (item.previousSource === 'vsix') label = t('Restore {version} from a VSIX file', { version: item.previous });
+    if (item.previousSource === 'existing') label = t('Restore existing install {version}', { version: item.previous });
+    const restore = extensionButton(label, () => window.host.extensions.rollback(item.id, target, item.previous));
     restore.className = 'extension-link extension-restore';
-    actions.append(restore);
+    const source = item.previousSource === 'vscode' ? desktop : item.previousSource === 'openvsx' ? openVsx : other;
+    source.append(restore);
   }
-  return row;
+
+  const extra = [];
+  if (other.children.length || desktop.children.length || openVsx.children.length) {
+    const details = extensionNode('tr', '', 'extension-details');
+    details.append(other, desktop, openVsx, extensionNode('td'));
+    extra.push(details);
+  }
+  for (const member of members) extra.push(...extensionRows(member, target));
+  if (!extra.length) return [row];
+
+  const toggle = extensionNode('button', '', 'extension-toggle');
+  toggle.type = 'button';
+  toggle.title = t('Version details for {name}', { name: item.name });
+  toggle.setAttribute('aria-label', toggle.title);
+  function expand(open) {
+    toggle.setAttribute('aria-expanded', String(open));
+    row.classList.toggle('expanded', open);
+    for (const detail of extra) detail.hidden = !open;
+  }
+  expand(false);
+  toggle.addEventListener('click', () => expand(extra[0].hidden));
+  actions.append(toggle);
+  return [row, ...extra];
+}
+
+function extensionTableRows(items, target) {
+  // A broken member must stay visible so its Repair action can be found.
+  const groups = new Map(items.filter((item) => !item.pack).map((item) => [item.id, []]));
+  const top = [];
+  for (const item of items) {
+    const parent = item.pack && groups.get(item.pack.id);
+    if (parent && !item.broken) parent.push(item);
+    else top.push(item);
+  }
+  return top.flatMap((item) => extensionRows(item, target, groups.get(item.id)));
 }
 
 function renderExtensionState(data) {
@@ -157,7 +208,7 @@ function renderExtensionState(data) {
   document.getElementById('extension-code-server').textContent = `code-server ${data.codeServerVersion}`;
   document.getElementById('extension-update').hidden = data.update?.status !== 'available';
   extensionInstalledEl.dataset.target = data.target;
-  extensionInstalledEl.replaceChildren(...data.rows.map((item) => extensionRow(item, data.target)));
+  extensionInstalledEl.replaceChildren(...extensionTableRows(data.rows, data.target));
   renderImports(data.candidates);
   extensionStatusEl.textContent = data.errors.join('\n');
   extensionStatusEl.classList.toggle('error', Boolean(data.errors.length));

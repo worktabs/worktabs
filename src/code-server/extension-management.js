@@ -130,6 +130,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return members;
   }
 
+  // A snapshot of an existing installation was packed from a folder too.
+  // Only desktop imports have a VS Code extensions root.
+  function snapshotSource(snapshot) {
+    const source = snapshot?.source;
+    return source?.kind === 'vscode' && source.root === null ? 'existing' : source?.kind;
+  }
+
   function extensionState(target = localTarget()) {
     if (extensionCandidates.size > 2000) extensionCandidates.clear();
     const records = extensionImports.records(target);
@@ -164,7 +171,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       const repairable = damaged && canRepair(broken.get(id), record);
       const version = record?.version || current?.version || broken.get(id)?.version || '';
       const pack = packs.get(id);
-      const active = record?.source.kind || (!version ? '' : id === CODEX ? 'existing' : 'openvsx');
+      const active = snapshotSource(record) || (!version ? '' : id === CODEX ? 'existing' : 'openvsx');
       const managed = PROTECTED_IDS.includes(id) || id.startsWith('ms-ceintl.vscode-language-pack-') ||
         current?.manifest?.contributes?.localizations?.length;
       const candidate = desktopById.get(id);
@@ -177,8 +184,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       return {
         id, name: record?.name || current?.name || desktop?.name || id, version, active, prepared: !local,
         location: record?.source.location || '', broken: damaged, repairable,
-        pack: pack ? { name: pack.id === CODEX ? 'Codex' : pack.name || pack.id, version: pack.version } : null,
+        pack: pack ? { id: pack.id, name: pack.id === CODEX ? 'Codex' : pack.name || pack.id, version: pack.version } : null,
         previous: pack ? '' : record?.previous?.version || '',
+        previousSource: pack ? '' : snapshotSource(record?.previous) || '',
         desktop, desktopNewer: active === 'vscode' && newer(desktop?.version),
         release, releaseNewer: active === 'openvsx' && newer(release),
         canTake: Boolean(!pack && !managed && !gallery && release && (active !== 'openvsx' || newer(release) || damaged)),
