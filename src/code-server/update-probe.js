@@ -51,7 +51,7 @@ async function waitForWorkbench(contents, folderName, { locale, timeout = 60000,
 async function waitForActivation(manager, instanceId, since, expected, { timeout = 60000, sleep = wait, now = Date.now } = {}) {
   const deadline = now() + timeout;
   for (;;) {
-    const { activated, failed } = manager.extensionActivation(instanceId, since);
+    const { activated, failed } = await manager.extensionActivation(instanceId, since);
     const broken = expected.find((id) => failed.has(id));
     if (broken) throw new Error(t('The extension {id} failed to start', { id: broken }));
     const missing = expected.filter((id) => !activated.has(id));
@@ -121,7 +121,7 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
     try {
       // Nobody can answer a trust prompt in the hidden view. Only this instance
       // gets the exception, and it always opens a fresh, empty folder.
-      folder = fs.mkdtempSync(path.join(dataDir, `${UPDATE_PROBE_ID}-`));
+      folder = await fs.promises.mkdtemp(path.join(dataDir, `${UPDATE_PROBE_ID}-`));
       const settings = { 'security.workspace.trust.enabled': false, ...(codex ? { 'chatgpt.openOnStartup': true } : {}) };
       // Not on a tab's port, whose VS Code state it would write to. Codex opens its chat itself
       // here, as the tabs leave that to Worktabs.

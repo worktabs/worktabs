@@ -241,8 +241,9 @@ class WslCodeServerManager extends InstanceManager {
     // writes the files.
     const extracting = t('Extracting code-server {version} in WSL {distro}…', { version, distro: this.distro });
     onProgress(extracting, 0);
+    const { size } = await fs.promises.stat(archive);
     const input = pipeline(fs.createReadStream(archive),
-      countingStream(fs.statSync(archive).size, progressReporter((_size, progress) => onProgress(extracting, progress))),
+      countingStream(size, progressReporter((_size, progress) => onProgress(extracting, progress))),
       // A tar that stops reading closes the pipe; its own error says why.
       () => {});
     // Extracted beside its place first, so a release cut short never looks installed.
@@ -255,14 +256,14 @@ class WslCodeServerManager extends InstanceManager {
     } catch (error) {
       throw new Error(t('Could not extract code-server in WSL: {error}', { error: firstError(error) }), { cause: error });
     }
-    fs.rmSync(archive, { force: true });
+    await fs.promises.rm(archive, { force: true });
   }
 
   async startAgent(node) {
     const agentFile = `${this.base}/bin/wsl-agent.js`;
-    await this.wsl.writeDirect(agentFile, fs.readFileSync(AGENT_SOURCE));
+    await this.wsl.writeDirect(agentFile, await fs.promises.readFile(AGENT_SOURCE));
     const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token);
-    await this.wsl.writeFile(`${this.base}/bin/claude-wrap`, fs.readFileSync(WRAP_SOURCE), 0o755);
+    await this.wsl.writeFile(`${this.base}/bin/claude-wrap`, await fs.promises.readFile(WRAP_SOURCE), 0o755);
     this.hookUrl = `http://127.0.0.1:${hookPort}/hook`;
     const settings = hookSettings(this.hookUrl, `${shellQuote(node)} ${shellQuote(agentFile)} hook`);
     await this.wsl.writeFile(this.hookSettingsFile, `${JSON.stringify(settings, null, 2)}\n`);
@@ -302,7 +303,7 @@ class WslCodeServerManager extends InstanceManager {
   async doSyncExtensions({ force = false } = {}) {
     let windowsList = null;
     try {
-      windowsList = fs.readFileSync(path.join(this.windowsExtensionsDir, 'extensions.json'), 'utf8');
+      windowsList = await fs.promises.readFile(path.join(this.windowsExtensionsDir, 'extensions.json'), 'utf8');
     } catch {
       // Nothing installed on Windows yet: the latest versions.
     }
@@ -423,8 +424,9 @@ class WslCodeServerManager extends InstanceManager {
     this.instances.set(tabId, instance);
     try {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
-      fs.mkdirSync(path.dirname(this.logFile(tabId)), { recursive: true });
-      fs.appendFileSync(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
+      await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
+      await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
+      if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
           '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port, tabId, locale: this.locale, folder: linuxFolder }),

@@ -178,32 +178,32 @@ const localFiles = {
   join: path.join,
   async read(file) {
     try {
-      return fs.readFileSync(file, 'utf8');
+      return await fs.promises.readFile(file, 'utf8');
     } catch {
       return null;
     }
   },
   async write(file, text) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(file, text);
   },
   async chmod(file, mode) {
-    fs.chmodSync(file, mode);
+    await fs.promises.chmod(file, mode);
   },
   async remove(file) {
-    fs.rmSync(file, { force: true });
+    await fs.promises.rm(file, { force: true });
   },
   // The files (not folders) in a folder; none when it does not exist.
   async list(dir) {
     try {
-      return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+      return (await fs.promises.readdir(dir, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
     } catch {
       return [];
     }
   },
   async mtime(file) {
     try {
-      return fs.statSync(file).mtimeMs;
+      return (await fs.promises.stat(file)).mtimeMs;
     } catch {
       return null;
     }
@@ -211,8 +211,8 @@ const localFiles = {
   // Watches folders (creating them): onChange(folder, name) for each change in one. Resolves a
   // function that stops it.
   async watch(folders, onChange) {
+    for (const folder of folders) await fs.promises.mkdir(folder, { recursive: true });
     const watchers = folders.map((folder) => {
-      fs.mkdirSync(folder, { recursive: true });
       const watcher = fs.watch(folder, (_event, name) => onChange(folder, name ? String(name) : ''));
       // The folder went away (the worktree was removed): nothing more to watch there.
       watcher.on('error', () => {});

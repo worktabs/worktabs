@@ -219,12 +219,12 @@ class SettingsSync {
   // repository's folder (the tab that changed last winning), then what they lack goes to each.
   // `prepare(store)` first, for a tab that joins.
   async round(state, prepare = null) {
-    const store = this.load(state);
+    const store = await this.load(state);
     const saved = { settings: store.settings, files: new Map(store.files), meta: JSON.stringify(store.meta) };
     if (prepare) await prepare(store);
     const tabs = [...state.tabs.values()];
     for (const tab of tabs.filter((t) => t.dirty).sort((a, b) => a.changedAt - b.changedAt)) await this.take(tab, store);
-    this.save(state, store, saved);
+    await this.save(state, store, saved);
     for (const tab of tabs) await this.give(tab, store);
   }
 
@@ -394,50 +394,54 @@ class SettingsSync {
 
   // The repository's folder: { settings (the text of settings.json, or null), files: Map
   // (relative path -> text), meta: { repo, tabs } or null before it has been made }.
-  load(state) {
-    const read = (rel) => {
+  async load(state) {
+    const read = async (rel) => {
       try {
-        return fs.readFileSync(path.join(state.dir, ...rel.split('/')), 'utf8');
+        return await fs.promises.readFile(path.join(state.dir, ...rel.split('/')), 'utf8');
       } catch {
         return null;
       }
     };
     const files = new Map();
     for (const rel of SHARED_FILES) {
-      const text = read(rel);
+      const text = await read(rel);
       if (text !== null) files.set(rel, text);
     }
     for (const [folder, pattern] of Object.entries(SHARED_FOLDERS)) {
       let names = [];
       try {
-        names = fs.readdirSync(path.join(state.dir, folder), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+        names = (await fs.promises.readdir(path.join(state.dir, folder), { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
       } catch {
         // None yet.
       }
-      for (const name of names.filter((n) => pattern.test(n))) files.set(`${folder}/${name}`, read(`${folder}/${name}`));
+      for (const name of names.filter((n) => pattern.test(n))) {
+        const rel = `${folder}/${name}`;
+        const text = await read(rel);
+        if (text !== null) files.set(rel, text);
+      }
     }
     let meta = null;
     try {
-      meta = JSON.parse(read(META));
+      meta = JSON.parse(await read(META));
     } catch {
       // Not made yet.
     }
     if (!meta || !Array.isArray(meta.tabs)) meta = null;
-    return { settings: read('settings.json'), files, meta };
+    return { settings: await read('settings.json'), files, meta };
   }
 
   // Writes what changed in the repository's folder. repo.json, which says the folder has been
   // made, goes last.
-  save(state, store, saved) {
+  async save(state, store, saved) {
     const file = (rel) => path.join(state.dir, ...rel.split('/'));
-    const write = (rel, text) => {
-      fs.mkdirSync(path.dirname(file(rel)), { recursive: true });
-      fs.writeFileSync(file(rel), text);
+    const write = async (rel, text) => {
+      await fs.promises.mkdir(path.dirname(file(rel)), { recursive: true });
+      await fs.promises.writeFile(file(rel), text);
     };
-    if (store.settings !== null && store.settings !== saved.settings) write('settings.json', store.settings);
-    for (const [rel, text] of store.files) if (saved.files.get(rel) !== text) write(rel, text);
-    for (const rel of saved.files.keys()) if (!store.files.has(rel)) fs.rmSync(file(rel), { force: true });
-    if (store.meta && JSON.stringify(store.meta) !== saved.meta) write(META, `${JSON.stringify(store.meta, null, 2)}\n`);
+    if (store.settings !== null && store.settings !== saved.settings) await write('settings.json', store.settings);
+    for (const [rel, text] of store.files) if (saved.files.get(rel) !== text) await write(rel, text);
+    for (const rel of saved.files.keys()) if (!store.files.has(rel)) await fs.promises.rm(file(rel), { force: true });
+    if (store.meta && JSON.stringify(store.meta) !== saved.meta) await write(META, `${JSON.stringify(store.meta, null, 2)}\n`);
   }
 }
 

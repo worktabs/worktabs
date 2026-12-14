@@ -137,21 +137,23 @@ class CodeServerManager extends InstanceManager {
 
   // Extension activations in the extension host log of the instance's start at or after
   // `since` (ms): { activated: Set, failed: Set } of lowercase extension ids.
-  extensionActivation(tabId, since) {
+  async extensionActivation(tabId, since) {
     const result = { activated: new Set(), failed: new Set() };
     const logs = path.join(this.dataDir, 'instances', tabId, 'logs');
     let latest;
+    let hosts;
     try {
       // One folder per start, named by its local time (20260927T222921).
-      latest = fs.readdirSync(logs).sort().pop();
-      if (!latest || fs.statSync(path.join(logs, latest)).mtimeMs < since - 1000) return result;
+      latest = (await fs.promises.readdir(logs)).sort().pop();
+      if (!latest || (await fs.promises.stat(path.join(logs, latest))).mtimeMs < since - 1000) return result;
+      hosts = await fs.promises.readdir(path.join(logs, latest));
     } catch {
       return result;
     }
-    for (const dir of fs.readdirSync(path.join(logs, latest)).filter((d) => d.startsWith('exthost'))) {
+    for (const dir of hosts.filter((d) => d.startsWith('exthost'))) {
       let text;
       try {
-        text = fs.readFileSync(path.join(logs, latest, dir, 'remoteexthost.log'), 'utf8');
+        text = await fs.promises.readFile(path.join(logs, latest, dir, 'remoteexthost.log'), 'utf8');
       } catch {
         continue;
       }
@@ -184,14 +186,18 @@ class CodeServerManager extends InstanceManager {
     let instance;
     try {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
-      const log = fs.openSync(path.join(this.dataDir, 'logs', `code-server-${tabId}.log`), 'a');
+      const log = await fs.promises.open(path.join(this.dataDir, 'logs', `code-server-${tabId}.log`), 'a');
       let proc;
       try {
+        if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
         proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
           env: cleanEnv({ ...this.env, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
-          stdio: ['ignore', log, log], windowsHide: true, detached: process.platform !== 'win32',
+          stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',
         });
-      } finally { fs.closeSync(log); }
+      } finally {
+        // Attach the exit and error listeners before yielding to the child.
+        log.close().catch(() => {});
+      }
       instance = { proc, port, started: false, stopping: false, shared, owner };
       this.instances.set(tabId, instance);
       proc.on('exit', (code) => this.instanceEnded(tabId, instance, code));

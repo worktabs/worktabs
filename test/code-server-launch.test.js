@@ -27,6 +27,7 @@ function fixture(t, backend, mode = 'success') {
     }, kill: (pid) => calls.push({ op: 'stop', pid }),
   };
   const wsl = new EventEmitter();
+  wsl.stopAgent = () => {};
   wsl.request = async (request) => {
     calls.push(request);
     if (request.op !== 'start') return;
@@ -71,6 +72,26 @@ for (const backend of ['local', 'wsl']) {
       if (mode === 'timeout' || mode === 'probe-error') assert.equal(f.calls.filter((call) => call.op === 'stop').length, 1);
     });
   }
+
+  test(`${backend} shutdown during preparation releases settings without spawning a process`, async (t) => {
+    const f = fixture(t, backend);
+    const entered = deferred();
+    const release = deferred();
+    const prepare = f.manager.runtime.prepare;
+    f.manager.runtime.prepare = async () => {
+      entered.resolve();
+      await release.promise;
+      return prepare();
+    };
+    const pending = f.start();
+    await entered.promise;
+    f.manager.shutdown();
+    release.resolve();
+    await assert.rejects(pending, /stopped while starting/);
+    assert.equal(f.stopped(), 1);
+    assert.equal(f.manager.instances.size, 0);
+    assert.ok(f.calls.every((call) => call.op === 'stop'));
+  });
 
   test(`${backend} intentional stop during a health request cannot complete the canceled start`, async (t) => {
     const f = fixture(t, backend, 'pending'); const start = f.start(); await f.launched.promise;
@@ -143,8 +164,13 @@ test('language packs can finish while the Codex launcher is pending, but setting
   const userDataDir = path.join(root, 'tab');
   await localFiles.write(path.join(extensionsDir, 'extensions.json'), '[]');
   const launcher = deferred();
-  const start = prepareLaunch({ files: localFiles, extensionsDir, userDataDir, prepare: () => launcher.promise });
-  await new Promise((resolve) => setImmediate(resolve));
+  const written = deferred();
+  const files = { ...localFiles, async write(file, text) {
+    await localFiles.write(file, text);
+    if (file === path.join(userDataDir, 'languagepacks.json')) written.resolve();
+  } };
+  const start = prepareLaunch({ files, extensionsDir, userDataDir, prepare: () => launcher.promise });
+  await written.promise;
   assert.equal(await localFiles.read(path.join(userDataDir, 'languagepacks.json')), '{}');
   const settings = path.join(userDataDir, 'Machine', 'settings.json');
   assert.equal(await localFiles.read(settings), null);

@@ -352,7 +352,7 @@ const tabStore = createTabStore({
 });
 
 function saveTabs() {
-  tabStore.save();
+  return tabStore.save();
 }
 
 // What VS Code web kept in the browser for the instances that listened on `ports`, which no tab
@@ -1005,9 +1005,12 @@ const harness = createHarnessView({
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
     const record = harnessRecord ? harnessRecord.recordOf(repo) : { repo, days: {} };
-    const data = await harnessViewData({ repo, folder, record, home: os.homedir(), runGit });
+    const [data, recorded] = await Promise.all([
+      harnessViewData({ repo, folder, record, home: os.homedir(), runGit }),
+      recordedRepos(dataDir),
+    ]);
     const folders = [...(repositories.list || []).map((item) => item.path), ...[...tabs.values()].map((tab) => tab.repo)];
-    return { ...data, repos: harnessRepos(recordedRepos(dataDir), folders) };
+    return { ...data, repos: harnessRepos(recorded, folders) };
   },
   theme: () => theme.current(),
   changed: () => {
@@ -1108,16 +1111,26 @@ app.on('second-instance', () => {
 });
 
 // After the window is gone (its close handler may still cancel), stop every code-server.
-app.on('will-quit', () => {
+let savingSession = false;
+function finishQuit(event) {
+  // A second quit request must not cut the final write short.
+  event.preventDefault();
+  if (savingSession) return;
+  savingSession = true;
   claudeObserver.stop();
   harnessRecord?.flush();
   clearTimeout(conversationSaveTimer);
-  if (tabsRestored) saveTabs();
+  const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
   usagePolling.stop();
-  for (const manager of codeServers.all()) manager.stopAll();
-  selfUpdate.onQuit();
-});
+  lifecycle.shutdown();
+  for (const manager of codeServers.all()) manager.shutdown();
+  Promise.all([saved, userSettings.settled()]).catch(console.error).finally(() => {
+    app.removeListener('will-quit', finishQuit);
+    try { selfUpdate.onQuit(); } finally { app.quit(); }
+  });
+}
+app.on('will-quit', finishQuit);
 
 app.whenReady().then(async () => {
   // The system's languages can be asked for only now, and every menu, dialog and page after this

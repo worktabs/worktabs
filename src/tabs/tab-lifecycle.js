@@ -13,6 +13,7 @@ class TabLifecycle {
     this.ports = new TabPorts({ idOf: deps.idOf, isOpen: (id) => this.tabs.has(id) });
     this.runs = new Map();
     this.starts = new Map();
+    this.quitting = false;
     this.closingTogether = false;
   }
 
@@ -82,8 +83,15 @@ class TabLifecycle {
     this.notify(true);
   }
 
+  // Keep the tabs for the next session, but release startup gates and ignore late results.
+  shutdown() {
+    this.quitting = true;
+    for (const run of this.runs.values()) run.cancel();
+    this.runs.clear();
+  }
+
   start(tab) {
-    if (!this.current(tab)) return Promise.resolve();
+    if (this.quitting || !this.current(tab)) return Promise.resolve();
     if (tab.server === 'starting' || tab.server === 'running') return this.starts.get(tab.id) || Promise.resolve();
     if (!this.deps.canStart(tab)) return Promise.resolve();
     const run = { tab, launched: false };
