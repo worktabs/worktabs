@@ -67,15 +67,18 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
     });
   }
 
-  async function openWeb(tool) {
-    if (run || (tool !== 'office' && tool !== 'rungraph')) return;
-    const current = run = { viewer: null, access: null };
+  async function openWeb(tool, privacy = false) {
+    if ((tool !== 'office' && tool !== 'rungraph') || typeof privacy !== 'boolean') return;
+    // The office applies privacy at startup. Revoke the previous server's access first.
+    if (tool === 'office' && run?.tool === 'office' && run.access && run.privacy !== privacy) stop();
+    if (run) return;
+    const current = run = { tool, privacy, viewer: null, access: null };
     send('opening');
     try {
       const dir = await prepareWeb(owner, tool);
       if (current !== run) return;
       if (!dir) return stop();
-      current.viewer = startWeb(owner, tool, dir,
+      current.viewer = startWeb(owner, { tool, dir, privacy },
         (url, token) => {
           if (run !== current) return;
           current.access = { origin: new URL(url).origin, token };
@@ -98,7 +101,7 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
 
   async function command(message) {
     if (!visible || !message) return;
-    if (message.type === 'web') return openWeb(message.tool);
+    if (message.type === 'web') return openWeb(message.tool, message.privacy);
     if (message.type === 'stop') return stop();
     if (message.type === 'input') {
       if (typeof message.data === 'string' && message.data.length <= 8192) run?.viewer?.send?.({ type: 'input', data: message.data });

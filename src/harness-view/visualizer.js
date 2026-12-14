@@ -20,6 +20,8 @@ const showVisualizer = (() => {
   viewer.sandbox.add('allow-scripts', 'allow-same-origin');
   viewer.referrerPolicy = 'no-referrer';
   const scope = document.getElementById('tool-scope');
+  const officeMode = document.getElementById('office-mode');
+  const privacy = /** @type {HTMLInputElement} */ (document.getElementById('office-private'));
   const launch = button('launch');
   const follow = button('follow');
   const replay = button('replay');
@@ -43,23 +45,26 @@ const showVisualizer = (() => {
 
   function fill(error = '') {
     const listing = tool.value === 'overview';
+    const office = tool.value === 'office';
     overview.show(listing, error);
     stop.textContent = t('Stop viewing');
+    officeMode.hidden = !office;
+    privacy.disabled = false;
     if (listing) {
       launch.hidden = scope.hidden = picker.hidden = follow.hidden = replay.hidden = stop.hidden = true;
       status.textContent = '';
       return;
     }
-    const office = tool.value === 'office';
     const web = tool.value !== 'zoetrope';
     launch.hidden = scope.hidden = !web;
     picker.hidden = follow.hidden = replay.hidden = web;
-    scope.textContent = office ? t('All projects · Last 24 hours · Private mode') : t('Current worktree');
+    scope.textContent = office ? t('All projects · Last 24 hours') : t('Current worktree');
     stop.hidden = true;
     if (web) {
-      status.textContent = error || (office
-        ? t('Open the 3D office to see recent agent activity across projects on this host. Prompts and replies are hidden.')
-        : t('Open Rungraph to explore Claude Code and Codex runs in this worktree.'));
+      const hint = privacy.checked
+        ? t('Open the 3D office with session titles, prompts and replies hidden.')
+        : t('Open the 3D office to see prompts, replies and tool activity across all projects on this host.');
+      status.textContent = error || (office ? hint : t('Open Rungraph to explore Claude Code and Codex runs in this worktree.'));
       return;
     }
     picker.replaceChildren();
@@ -104,8 +109,18 @@ const showVisualizer = (() => {
     if (busy) window.host.graph({ type: 'stop' });
     else fill();
   });
+  function openWeb() {
+    privacy.disabled = true;
+    window.host.graph({ type: 'web', tool: tool.value, privacy: tool.value === 'office' && privacy.checked });
+  }
   launch.addEventListener('click', () => {
-    if (!busy) window.host.graph({ type: 'web', tool: tool.value });
+    if (!busy) openWeb();
+  });
+  privacy.addEventListener('change', () => {
+    if (!busy) return fill();
+    // Hide the old contents immediately, even while the new server starts.
+    viewer.remove();
+    openWeb();
   });
   follow.addEventListener('click', () => start(true));
   replay.addEventListener('click', () => start(false));
@@ -123,10 +138,12 @@ const showVisualizer = (() => {
       }
     } else if (type === 'opening') {
       busy = true;
+      privacy.disabled = true;
       launch.hidden = picker.disabled = follow.hidden = replay.hidden = true;
       stop.hidden = false;
       status.textContent = t('Opening visualizer…');
     } else if (type === 'web') {
+      privacy.disabled = false;
       viewer.src = data;
       area.before(viewer);
       status.textContent = '';

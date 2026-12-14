@@ -29,7 +29,7 @@ http.createServer = (handler) => {
 // Rungraph imports the named ESM export, while the office uses CommonJS.
 require('module').syncBuiltinESMExports();
 
-const { tool, dir, project } = JSON.parse(process.argv[1]);
+const { tool, dir, project, privacy } = JSON.parse(process.argv[1]);
 process.stdin.on('end', () => process.exit(0)).resume();
 const ready = (port) => process.stdout.write('WORKTABS_PORT ' + port + ' ' + token + '\n');
 
@@ -78,7 +78,7 @@ async function serve() {
     delete env.WMAD_MAGPIE_URL;
     const { Watcher } = require(path.join(dir, 'src', 'watcher.js'));
     const { createServer } = require(server);
-    const options = { hours: 24, privacy: true };
+    const options = { hours: 24, privacy };
     const watcher = new Watcher(options).start();
     const app = createServer(watcher, options);
     app.listen(0, '127.0.0.1', () => ready(app.address().port));
