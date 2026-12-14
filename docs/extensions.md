@@ -33,10 +33,10 @@ For desktop imports, periodically open VS Code and update there. **Open VS Code*
 
 In **Extensions and updates**, select this computer or a WSL target. **In use** marks the current source on this computer. **Prepared** marks a snapshot for the next start in WSL. Select an extension's name to open its public page in your browser.
 
-- **VS Code** shows the newest compatible version found in the desktop folders for that target. To switch to it or take an update, confirm permission below the table and select the version.
+- **VS Code** shows the newest compatible version found in the desktop folders for that target. To switch to it, confirm permission below the table and select the version.
 - **Open VSX** shows the current version or the result of the last check in this session. **Not checked** means there is no result yet. A dash means no compatible version was found. Opening the pane or pressing **Refresh** reads local data only.
 - **Check for updates** also sends the IDs of imported extensions for the selected target to Open VSX to compare releases. Checking alone keeps each source unchanged. Select a version to switch, even when the version numbers match. If the release changes before you select it, check again.
-- **Update to** takes the newer version from the current source. For a gallery extension marked **Available**, use **Apply updates**. **Restore** shows the version it will put back. Pack members such as Codex Audio show which pack they come with.
+- In **Actions**, **Update to** takes the newer version from the current source. For VS Code, confirm permission below the table first. For a gallery extension marked **Available**, use **Apply updates**. **Restore** shows the version it will put back. Pack members such as Codex Audio show which pack they come with.
 
  Worktabs does not query or download from Microsoft Marketplace APIs. **No updates found in the configured sources** is not a global freshness guarantee: unavailable desktop sources and VSIX upstream releases are not checked. `updateCheck` controls startup checks and local-source polling every minute; manual checks remain available.
 

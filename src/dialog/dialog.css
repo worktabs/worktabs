@@ -595,7 +595,12 @@ body {
 .extension-table-wrap { overflow-x: auto; }
 .extension-table { border-collapse: collapse; width: 100%; min-width: 584px; font-size: 12px; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .extension-table th, .extension-table td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
-.extension-table th { color: var(--text-muted); font-weight: 600; }
+.extension-table th {
+  background: color-mix(in srgb, var(--dialog-text) 4%, transparent);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
 .extension-table th:first-child { width: 28%; }
 .extension-table th:last-child { width: 23%; }
 .extension-table button:not(.button) {
@@ -612,7 +617,8 @@ body {
 .extension-link { display: block; }
 .extension-link:hover, .extension-link:focus-visible { text-decoration: underline; }
 .extension-table button.extension-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.extension-name::after { content: ' ↗'; color: var(--text-muted); font-size: 11px; }
+.extension-name:hover::after, .extension-name:focus-visible::after { content: ' ↗'; color: var(--text-muted); font-size: 11px; }
+.extension-table button.extension-restore { font-size: 11px; }
 .extension-table button.extension-restore, .extension-muted { color: var(--text-muted); }
 .extension-table button.extension-restore:hover { color: var(--dialog-text); }
 .extension-table .extension-member button.extension-name { padding-inline-start: 12px; }
@@ -648,9 +654,17 @@ body {
   padding: 1px 4px;
 }
 .extension-table button.extension-offer:hover { background: var(--button2-hover); }
-.extension-table button.extension-newer, .extension-newer { color: color-mix(in srgb, var(--accent) 55%, var(--dialog-text)); }
-.extension-table button.extension-newer::before { content: '↑'; border: 0; height: auto; }
-.extension-row-actions .button { margin: 2px 0; font-size: 12px; padding: 3px 6px; }
+.extension-newer { color: color-mix(in srgb, var(--accent) 55%, var(--dialog-text)); }
+.extension-row-actions .button {
+  display: block;
+  margin: 0;
+  padding: 1px 6px;
+  max-width: 100%;
+  white-space: normal;
+  font-size: 11px;
+  cursor: pointer;
+}
+.extension-row-actions > * + * { margin-top: 4px; }
 .extension-candidates { border-top: 1px solid var(--input-border); }
 .extension-candidate { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .extension-candidate > span { overflow-wrap: anywhere; }

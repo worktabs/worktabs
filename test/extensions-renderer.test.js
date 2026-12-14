@@ -162,20 +162,36 @@ test('prepared rows, source choices and restore links keep the displayed target 
   await tick();
   const cells = ui.element('extension-installed').children[0].children;
   assert.equal(cells[1].children[0].children[0].textContent, 'Prepared');
-  assert.equal(cells[3].children[0].textContent, 'Restore 0.9.0');
+  assert.equal(cells[1].children.length, 1);
+  assert.equal(cells[3].children[0].textContent, 'Update to 2.0.0');
+  assert.equal(cells[3].children[1].textContent, 'Restore 0.9.0');
   await cells[0].children[0].listeners.click();
   assert.deepEqual(ui.calls.pop(), ['page', 'acme.agent']);
-  await cells[1].children[1].listeners.click();
+  await cells[3].children[0].listeners.click();
   assert.equal(ui.element('extension-status').textContent, 'Confirm permission before importing.');
   assert.deepEqual(ui.calls, []);
   ui.element('extension-permission').checked = true;
-  await cells[1].children[1].listeners.click();
+  await cells[3].children[0].listeners.click();
   assert.equal(ui.calls[0][1][0], 'opaque');
   assert.equal(ui.calls[0][2], 'linux-x64');
   await cells[2].children[0].listeners.click();
   assert.deepEqual(ui.calls[2], ['openVsx', 'acme.agent', 'linux-x64', '1.5.0']);
-  await cells[3].children[0].listeners.click();
+  await cells[3].children[1].listeners.click();
   assert.deepEqual(ui.calls[4], ['rollback', 'acme.agent', 'linux-x64', '0.9.0']);
+});
+
+test('an Open VSX update goes in Actions while the desktop choice stays in its column', async () => {
+  const ui = setup();
+  Object.assign(ui.data.rows[0], { active: 'openvsx', releaseNewer: true, desktopNewer: false });
+  ui.run('showExtensionManager()');
+  await tick();
+  const [, desktop, openVsx, actions] = ui.element('extension-installed').children[0].children;
+  assert.equal(desktop.children[0].textContent, '2.0.0');
+  assert.equal(openVsx.children.length, 1);
+  assert.equal(openVsx.children[0].textContent, '1.0.0');
+  assert.equal(actions.children[0].textContent, 'Update to 1.5.0');
+  await actions.children[0].listeners.click();
+  assert.deepEqual(ui.calls[0], ['openVsx', 'acme.agent', 'win32-x64', '1.5.0']);
 });
 
 test('unverified sources and pack members have no independent source buttons', async () => {
@@ -210,9 +226,9 @@ test('Japanese extension management translates target, versions, actions, permis
   const cells = ui.element('extension-installed').children[0].children;
   assert.equal(cells[0].children[0].textContent, 'Agent');
   assert.equal(cells[1].children[0].children[0].textContent, '準備済み');
-  assert.equal(cells[1].children[1].textContent, '2.0.0 に更新');
-  assert.equal(cells[3].children[0].textContent, '0.9.0 に戻す');
-  await cells[1].children[1].listeners.click();
+  assert.equal(cells[3].children[0].textContent, '2.0.0 に更新');
+  assert.equal(cells[3].children[1].textContent, '0.9.0 に戻す');
+  await cells[3].children[0].listeners.click();
   assert.equal(ui.element('extension-status').textContent, 'インポートする前に利用権限を確認してください。');
   await ui.run('refreshExtensions(true)');
   assert.equal(ui.element('extension-status').textContent, '');

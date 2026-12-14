@@ -61,7 +61,7 @@ function renderImports(items) {
 
 // The target and the version belong to the same read as the button. A target
 // selection can change before the new list reaches the dialog.
-function extensionSourceCell(item, target, desktop) {
+function extensionSourceCell(item, target, desktop, actions) {
   const cell = extensionNode('td', '', 'extension-source');
   const active = item.active === (desktop ? 'vscode' : 'openvsx');
   const offered = desktop ? item.desktop?.version : item.release;
@@ -96,11 +96,13 @@ function extensionSourceCell(item, target, desktop) {
     return cell;
   }
   const button = extensionButton(label, choose);
-  button.className = newer ? 'extension-offer extension-newer' : 'extension-offer';
+  if (!newer) button.className = 'extension-offer';
   button.title = t('Use {name} {version} from {source}', { name: item.name, version: offered, source });
   if (desktop) button.title += '\n' + item.desktop.location;
   button.setAttribute('aria-label', button.title);
-  cell.append(button);
+  // Keep both source versions on the same baseline, even when one can update.
+  if (newer) actions.append(button);
+  else cell.append(button);
   return cell;
 }
 
@@ -135,13 +137,13 @@ function extensionRow(item, target) {
     name.append(other);
   } else if (!item.version) name.append(extensionNode('div', t('Not installed'), 'extension-muted'));
 
+  row.append(extensionSourceCell(item, target, true, actions), extensionSourceCell(item, target, false, actions), actions);
   if (item.previous) {
     const restore = extensionButton(t('Restore {version}', { version: item.previous }),
       () => window.host.extensions.rollback(item.id, target, item.previous));
     restore.className = 'extension-link extension-restore';
     actions.append(restore);
   }
-  row.append(extensionSourceCell(item, target, true), extensionSourceCell(item, target, false), actions);
   return row;
 }
 
