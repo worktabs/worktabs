@@ -255,10 +255,14 @@ async function writeLanguagePacks(files, userDataDir, extensionsDir) {
   }
   if (!installed.available) return;
   const packs = {};
+  const scan = crypto.createHash('sha256').update(extensionsDir);
   for (const extension of installed.entries) {
     if (!extension.id || !extension.validLocation) continue;
     const location = files.join(extensionsDir, extension.relativeLocation);
-    const manifest = parseJson(await files.read(files.join(location, 'package.json')));
+    const text = await files.read(files.join(location, 'package.json'));
+    // A repair can restore a missing manifest without changing extensions.json at all.
+    scan.update(JSON.stringify([extension.id, extension.version, extension.relativeLocation, text]));
+    const manifest = parseJson(text);
     if (!manifest) continue;
     for (const localization of manifest.contributes?.localizations || []) {
       const pack = (packs[localization.languageId] ||= {
@@ -280,6 +284,20 @@ async function writeLanguagePacks(files, userDataDir, extensionsDir) {
     pack.hash = hash.digest('hex');
   }
   await files.write(files.join(userDataDir, 'languagepacks.json'), JSON.stringify(packs));
+  return scan.digest('hex');
+}
+
+// VS Code validates the cached list after the extension host has already started. Drop only
+// this tab's user scans before launch, including other locales the tab may switch back to.
+async function refreshExtensionScan(files, userDataDir, fingerprint) {
+  if (!fingerprint) return;
+  const stamp = files.join(userDataDir, 'worktabs-extension-scan');
+  if (await files.read(stamp) === fingerprint) return;
+  const dir = files.join(userDataDir, 'CachedProfilesData', '__default__profile__');
+  for (const name of await files.list(dir)) {
+    if (/^extensions\.user(?:\.[a-z0-9_-]+)?\.cache$/i.test(name)) await files.remove(files.join(dir, name));
+  }
+  await files.write(stamp, fingerprint);
 }
 
 // Cookie suffixes keep instances apart because browser cookies are not separated by port.
@@ -301,7 +319,8 @@ async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, manag
   const enabled = Object.hasOwn(managed, 'chatgpt.openOnStartup');
   const wrapper = await prepare({ files, extensionsDir, dir: files.join(userDataDir, 'codex'), ...wrapperOptions })
     .catch((error) => { if (enabled) throw error; return null; });
-  await writeLanguagePacks(files, userDataDir, extensionsDir);
+  const fingerprint = await writeLanguagePacks(files, userDataDir, extensionsDir);
+  await refreshExtensionScan(files, userDataDir, fingerprint);
   return writeSettings({ files, userDataDir, userDir, shareSettings,
     managed: { ...managed, 'chatgpt.cliExecutable': wrapper || undefined } });
 }
