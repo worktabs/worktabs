@@ -60,7 +60,8 @@ test('the queue preserves the download project and the configured code-server ve
 test('settingsDialog carries agent choices and editor defaults through the queue', () => {
   const editorSettings = { 'window.menuBarVisibility': 'compact' };
   const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'default', editorSettings });
-  const { editorFields, ...options } = settingsDialog(dialog);
+  const { editorFields, visualizerVersions, ...options } = settingsDialog(dialog);
+  assert.equal(visualizerVersions.office, require('../src/harness/visualizers.json').office.version);
   const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true }));
   assert.equal(release.appVersion, '0.17.0');
   assert.equal(release.canCheckApp, true);

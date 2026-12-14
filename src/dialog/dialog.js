@@ -40,7 +40,7 @@ const checkboxLabelEl = document.getElementById('checkbox-label');
 const buttonsEl = document.getElementById('buttons');
 const projectLink = /** @type {HTMLButtonElement} */ (document.getElementById('project-link'));
 projectLink.addEventListener('click', () => {
-  if (shown?.project) window.host.openTool(shown.project, 'repo');
+  if (shown?.project) window.host.openTool(shown.project, 'source');
 });
 
 // The dialog on the page ({ id, kind, type, message, detail, buttons, defaultId, cancelId,
@@ -91,7 +91,7 @@ function show(dialog) {
   detailEl.scrollTop = 0;
   const project = toolCredits[dialog.project];
   projectLink.hidden = !project;
-  if (project) projectLink.textContent = t('View {repo} on GitHub ↗', { repo: project.repo });
+  if (project) projectLink.textContent = t('View source for this version of {repo} ↗', { repo: project.repo });
   checkboxRowEl.hidden = !dialog.checkboxLabel;
   checkboxEl.checked = dialog.checkboxChecked;
   checkboxLabelEl.textContent = dialog.checkboxLabel;

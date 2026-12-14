@@ -5,7 +5,8 @@ const { spawn } = require('child_process');
 const { cleanEnv } = require('../code-server/code-server-launch');
 const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
 const { t } = require('../i18n');
-const { office, rungraph } = require('../tool-credits').toolCredits;
+const { toolCredits } = require('../tool-credits');
+const pins = require('./visualizers.json');
 const { sha256File } = require('../self-update/stage');
 
 async function install(dir, asset, { download, extract }) {
@@ -52,19 +53,43 @@ function runBridge(manager, file, options, output, exit, launch = spawn) {
   };
 }
 
-const officeCommit = '840a66e36fc80f179746b6351a18e86dc8e8233f';
+const { office, rungraph } = pins;
 const tools = {
   rungraph: {
-    name: 'rungraph-' + rungraph.version, label: rungraph.name + ' ' + rungraph.version, root: 'package', entry: 'src/server.js',
+    name: 'rungraph-' + rungraph.version, root: 'package', entry: 'src/server.js',
     url: `https://registry.npmjs.org/rungraph/-/rungraph-${rungraph.version}.tgz`,
-    hash: '6acaa03f9005c57085a47ab3534dd941566f84569dcc4c1cf649731aef3fed9a',
+    hash: rungraph.archive,
   },
   office: {
-    name: 'whatsmyagentdoing-' + officeCommit, label: office.name + ' ' + office.version, entry: 'src/server.js',
-    url: `https://codeload.github.com/${office.repo}/tar.gz/${officeCommit}`,
-    hash: '068593a664b2da619e25b6810ab0b4980882587aaa069d4ee22229910509bf89',
+    name: 'whatsmyagentdoing-' + office.commit, entry: 'src/server.js',
+    url: `https://codeload.github.com/${toolCredits.office.repo}/tar.gz/${office.commit}`,
+    hash: office.archive,
   },
 };
+
+function downloadPrompt(tool) {
+  const scope = {
+    office: [
+      t('It can read conversation history across all projects on this host.'),
+      t('Private mode hides titles, prompts and replies in the office.'),
+    ],
+    rungraph: [t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output.')],
+    zoetrope: [t('Zoetrope reads local Claude Code and Codex transcripts, which can include prompts and tool output.'), t('It adds no hooks.')],
+  };
+  const detail = [
+    t('This third-party tool runs with your account’s permissions.'),
+    t('It runs outside the sandbox and can access other files.'),
+    ...scope[tool],
+    tool === 'rungraph'
+      ? t('Worktabs downloads the reviewed version from npm and verifies its SHA-256 checksum.')
+      : t('Worktabs downloads the reviewed version from GitHub and verifies its SHA-256 checksum.'),
+  ];
+  return {
+    project: tool, type: 'question',
+    message: t('Download and run {tool}?', { tool: toolCredits[tool].name + ' ' + pins[tool].version }),
+    detail: detail.join(' '), buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
+  };
+}
 
 async function prepareWeb(dataDir, manager, tool, ask, net) {
   if (!manager?.codeServerDir) throw new Error(t('Wait for code-server to start, then try again.'));
@@ -74,19 +99,7 @@ async function prepareWeb(dataDir, manager, tool, ask, net) {
   const remote = manager.base + '/visualizers/' + asset.name;
   if (manager.wsl && await manager.exists(remote + '/' + asset.entry)) return remote;
   if (!fs.existsSync(path.join(local, asset.entry))) {
-    const scope = tool === 'office'
-      ? [
-        t('Worktabs downloads the 3D office from GitHub and checks its SHA-256 checksum.'),
-        t('This third-party tool runs with your account’s permissions.'),
-        t('It can read conversation history across all projects on this host.'),
-        t('Private mode hides titles, prompts and replies in the office.'),
-      ].join(' ')
-      : t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output. Worktabs downloads it from npm.');
-    const { response } = await ask({
-      type: 'question', message: t('Download and run {tool}?', { tool: asset.label }),
-      project: tool, detail: scope,
-      buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
-    });
+    const { response } = await ask(downloadPrompt(tool));
     if (response !== 0) return null;
     await install(dir, asset, net);
   }
@@ -132,4 +145,4 @@ function startWeb(manager, folder, { tool, dir, privacy = false }, ready, exit, 
   return { stop: () => { clearTimeout(timer); child.stop(); } };
 }
 
-module.exports = { install, runBridge, prepareWeb, startWeb };
+module.exports = { downloadPrompt, install, runBridge, prepareWeb, startWeb };
