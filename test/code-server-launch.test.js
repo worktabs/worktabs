@@ -149,6 +149,39 @@ test('folders outside git also receive the global editor settings on every launc
   assert.equal(JSON.parse(await localFiles.read(file))['window.menuBarVisibility'], 'hidden');
 });
 
+test('a tab drops stale user scans on first launch and when a listed extension disappears or returns', async (t) => {
+  const root = tempDir(t);
+  const extensionsDir = path.join(root, 'extensions');
+  const manifest = path.join(extensionsDir, 'tool', 'package.json');
+  const userDataDir = path.join(root, 'tab');
+  const cache = path.join(userDataDir, 'CachedProfilesData', '__default__profile__');
+  const scans = ['extensions.user.cache', 'extensions.user.ja.cache', 'extensions.user.zh-cn.cache'];
+  const others = ['extensions.builtin.ja.cache', 'state.json'];
+  const seed = () => Promise.all(scans.map((name) => localFiles.write(path.join(cache, name), 'old')));
+  const start = () => prepareLaunch({ files: localFiles, extensionsDir, userDataDir, prepare: async () => null });
+  const list = async () => (await localFiles.list(cache)).sort();
+  await localFiles.write(path.join(extensionsDir, 'extensions.json'), JSON.stringify([
+    { identifier: { id: 'acme.tool' }, relativeLocation: 'tool', version: '1.0.0' },
+  ]));
+  const pkg = JSON.stringify({ publisher: 'acme', name: 'tool', version: '1.0.0' });
+  for (const name of others) await localFiles.write(path.join(cache, name), 'keep');
+  await localFiles.write(manifest, pkg);
+  await seed();
+  await start();
+  assert.deepEqual(await list(), others);
+  await seed();
+  await start();
+  assert.deepEqual(await list(), [...others, ...scans].sort());
+  await localFiles.remove(manifest);
+  await start();
+  assert.deepEqual(await list(), others);
+  // The host cached a list without the extension. The index still has the same version.
+  await seed();
+  await localFiles.write(manifest, pkg);
+  await start();
+  assert.deepEqual(await list(), others);
+});
+
 test('the Codex proxy goes in wherever its extension is installed, and only an enabled Codex fails the start without it', async (t) => {
   const root = tempDir(t);
   const launch = (managed, prepare) => prepareLaunch({ files: localFiles, extensionsDir: path.join(root, 'extensions'),
