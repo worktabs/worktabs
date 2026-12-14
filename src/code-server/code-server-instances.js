@@ -11,7 +11,14 @@ const { stopSettings } = require('./code-server-launch');
 class InstanceManager extends EventEmitter {
   constructor() {
     super();
+    this.extensionInstalls = 0;
     this.instances = new Map(); // tabId -> instance
+  }
+
+  async trackInstall(install) {
+    this.extensionInstalls++;
+    try { return await install(); }
+    finally { this.extensionInstalls--; }
   }
 
   ports() {

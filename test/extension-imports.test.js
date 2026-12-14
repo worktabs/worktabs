@@ -329,11 +329,48 @@ test('restoration errors are reported without skipping the other restorations', 
 test('ensureExtensions ignores obsolete folders and accepts active platform-suffixed installs', async (t) => {
   const root = fixture(t);
   fs.mkdirSync(path.join(root, 'acme.agent-2.0.0'));
-  index(root, [{ id: 'acme.agent', version: '1.0.0', location: path.join(root, 'acme.agent-1.0.0-win32-x64') }]);
+  const active = folder(root);
+  const location = active.location + '-win32-x64';
+  fs.renameSync(active.location, location);
+  index(root, [{ ...active, location }]);
   const calls = [];
   const manager = { extensionsDir: root, installExtension: async (spec) => calls.push(spec) };
   await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.agent', 'acme.agent-1.0.0.vsix', 'acme.agent-2.0.0.vsix']);
   assert.deepEqual(calls, ['acme.agent-2.0.0.vsix']);
+});
+
+test('a missing snapshot install retries without the stale entry and retains unrelated changes on failure', async (t) => {
+  const root = fixture(t);
+  const manager = new CodeServerManager({ extensionsDir: root, dataDir: root });
+  const active = folder(root);
+  index(root, [active]);
+  const leftover = '.00000000-1234-1234-1234-123456789abc';
+  fs.renameSync(active.location, path.join(root, leftover));
+  const file = path.join(root, 'extensions.json');
+  const spec = 'acme.agent-1.0.0.vsix';
+  manager.runInstall = async () => {
+    assert.equal(manager.extensionInstalls, 1);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)), []);
+    index(root, [{ id: 'acme.other', location: path.join(root, 'other'), version: '1.2.3' }]);
+    throw new Error('interrupted');
+  };
+  await assert.rejects(manager.ensureExtensions([spec]), /interrupted/);
+  assert.equal(manager.extensionInstalls, 0);
+  assert.deepEqual(manager.interruptedFolders, [leftover]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).map((item) => item.identifier.id), ['acme.other', active.id]);
+  let installs = 0;
+  manager.runInstall = async (requested) => {
+    assert.equal(requested, spec);
+    installs++;
+    fs.writeFileSync(file, JSON.stringify([...JSON.parse(fs.readFileSync(file)), {
+      identifier: { id: active.id }, version: active.version, relativeLocation: path.basename(folder(root).location),
+    }]));
+  };
+  await manager.ensureExtensions([spec]);
+  await manager.ensureExtensions([spec]);
+  assert.equal(installs, 1);
+  assert.equal(manager.extensionInstalls, 0);
+  assert.ok(fs.existsSync(path.join(root, leftover)));
 });
 
 test('WSL selects Linux imports, leaves busy installs alone, and refreshes unpinned Claude on demand', async (t) => {

@@ -2,11 +2,12 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createCloseGuard } = require('../src/window/window-close');
 
-function setup({ risks = [], response = 0 } = {}) {
+function setup({ risks = [], response = 0, installing } = {}) {
   const calls = [];
   const asked = [];
   let release;
   const guard = createCloseGuard({
+    installing,
     cancelDialogs: () => calls.push('cancel'),
     risks: async () => risks,
     messageBox: (options) => { asked.push(options); return new Promise((resolve) => { release = () => resolve({ response }); }); },
@@ -42,6 +43,17 @@ test('it asks first, and canceling keeps the window', async () => {
   await guard.onClose(again);
   assert.equal(again.prevented, true);
   assert.equal(asked.length, 1);
+  release();
+  await closing;
+  assert.deepEqual(calls, ['cancel', 'canceled']);
+});
+
+test('an extension install alone makes quitting ask first', async () => {
+  const { guard, asked, event, release, calls } = setup({ installing: () => true, response: 1 });
+  const closing = guard.onClose(event());
+  await new Promise(setImmediate);
+  assert.match(asked[0].detail, /extension install/);
+  assert.equal(asked[0].defaultId, 1);
   release();
   await closing;
   assert.deepEqual(calls, ['cancel', 'canceled']);

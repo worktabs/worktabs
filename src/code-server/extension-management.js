@@ -21,7 +21,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   helperExtensions, vscodeVersion, probeInstance, refreshResolvedExtensions, setUpdate, startUpdate,
   checkError = () => '', log = (_line) => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
   schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), localTarget = imports.localTarget,
-  discoverDesktop = imports.discoverDesktop, localExtensions = imports.installedExtensions,
+  discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
   validateBatch = imports.validateBatch, readVsix = imports.readVsix, applyImportBatch = imports.applyImportBatch }) {
   const extensionCandidates = new Map();
   // Staging runs before the update transaction, so its errors reach the dialog, and packing a
@@ -107,13 +107,17 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   function extensionState(target = localTarget()) {
     if (extensionCandidates.size > 2000) extensionCandidates.clear();
     const records = extensionImports.records(target);
-    const installed = target === localTarget() ? localExtensions(config.resolvedExtensionsDir) : [];
+    const broken = new Map();
+    const local = target === localTarget();
+    const installed = local ? localExtensions(config.resolvedExtensionsDir, (item) => broken.set(item.id, item)) : [];
+    const interrupted = local ? getServers()?.interruptedFolders || [] : [];
     const desktop = discoverDesktop();
     const newerImports = extensionImports.localUpdates(target);
     const sources = [...desktop.filter((item) => !item.error), ...newerImports.map((item) => item.candidate)];
     const candidates = [...new Map(sources.map((item) => [`${item.location}:${item.version}`, item])).values()].map(rememberCandidate);
     const allIds = new Set([...config.resolvedExtensions.filter((id) => !id.endsWith('.vsix')).map((id) => id.toLowerCase()), ...records.map((record) => record.id)]);
     const members = new Set(records.flatMap((record) => record.bundled || []));
+    for (const id of broken.keys()) allIds.add(id);
     const rows = [...allIds].map((id) => {
       const record = records.find((item) => item.id === id);
       const current = installed.find((item) => item.id === id);
@@ -124,11 +128,19 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       // takes its newest release. A pack member has neither action: it follows its pack, so that
       // restoring the pack restores the member version that came with it.
       const member = members.has(id);
-      const openVsxAction = Boolean(openVsx) && !member && (record ? record.source.kind !== 'openvsx' || target !== localTarget() : id === 'openai.chatgpt');
-      return { id, name: record?.name || current?.name || id, version: record?.version || current?.version || '', prepared: target !== localTarget(), source: sourceLabel(id, record, current), newer: newer?.to || '', previous: Boolean(record?.previous) && !member, imported: Boolean(record), openVsx: openVsxAction, location: record?.source.location || '' };
+      const damaged = !current && broken.has(id);
+      const openVsxAction = Boolean(openVsx) && !member && (record
+        ? record.source.kind !== 'openvsx' || !local || damaged
+        : id === CODEX || damaged);
+      return { id, broken: damaged, name: record?.name || current?.name || id, version: record?.version || current?.version || broken.get(id)?.version || '', prepared: target !== localTarget(), source: sourceLabel(id, record, current), newer: newer?.to || '', previous: Boolean(record?.previous) && !member, imported: Boolean(record), openVsx: openVsxAction, location: record?.source.location || '' };
     });
     const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscodeVersion() }) : config.codeServerVersion;
-    return { target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors: [...desktop.filter((item) => item.error).map((item) => item.error), ...(checkError() ? [checkError()] : [])], update: updateCoordinator.state, codeServerVersion };
+    const errors = [
+      ...interrupted.map((folder) => t('An interrupted install may have left {folder} in the extensions folder.', { folder })),
+      ...desktop.filter((item) => item.error).map((item) => item.error),
+      ...(checkError() ? [checkError()] : []),
+    ];
+    return { target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion };
   }
 
   async function queueExtensionImports(keys, target = localTarget(), followUp = []) {

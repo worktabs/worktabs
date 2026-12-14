@@ -91,6 +91,32 @@ function holdVersions(dir, before) {
   return held;
 }
 
+// Interrupted extraction can leave an entry even though there is no readable manifest.
+function hasManifest(dir, entry) {
+  if (!validRelativeLocation(entry.relativeLocation)) return false;
+  try {
+    const pkg = readJson(path.join(dir, entry.relativeLocation, 'package.json'), null);
+    return !!pkg && pkg.version === entry.version && `${pkg.publisher}.${pkg.name}`.toLowerCase() === idOf(entry);
+  } catch { return false; }
+}
+
+// code-server refuses to reinstall even a missing version if it is still listed. Drop
+// only the broken entry being replaced. On failure merge it back into the latest index.
+async function installWithRepair(dir, id, install) {
+  const entries = readEntries(dir);
+  const broken = entries.filter((entry) => idOf(entry) === id && validRelativeLocation(entry.relativeLocation) && !hasManifest(dir, entry));
+  if (!broken.length) return install();
+  const file = path.join(dir, INDEX);
+  writeJson(file, entries.filter((entry) => !broken.includes(entry)));
+  try {
+    return await install();
+  } catch (error) {
+    const latest = readEntries(dir);
+    if (!latest.some((entry) => idOf(entry) === id)) writeJson(file, [...latest, ...broken]);
+    throw error;
+  }
+}
+
 // Lets held versions go (all of them without `held`): their entries leave `extensions.json`, and
 // their keys go back into `.obsolete`, so that the next code-server deletes their folders. A
 // version that is the only one listed of its extension (an update that went back to it) stays.
@@ -113,4 +139,4 @@ function releaseVersions(dir, held = null) {
   return releasing;
 }
 
-module.exports = { HELD, OBSOLETE, holdVersions, readEntries, releaseVersions };
+module.exports = { HELD, OBSOLETE, hasManifest, installWithRepair, holdVersions, readEntries, releaseVersions };

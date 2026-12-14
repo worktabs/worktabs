@@ -76,6 +76,7 @@ function renderExtensionState(data) {
     const source = extensionNode('td', item.source);
     source.title = item.location;
     const version = extensionNode('td', item.version ? (item.prepared ? t('Prepared: {version}', { version: item.version }) : item.version) : t('Not installed'));
+    if (item.broken) version.append(extensionNode('div', t('Broken. Reinstall this extension.'), 'hint error'));
     if (item.newer) version.append(extensionNode('div', t('Available: {version}', { version: item.newer }), 'extension-newer'));
     const actions = extensionNode('td', '', 'extension-row-actions');
     if (item.newer) actions.append(extensionButton(t('Re-import'), async () => {

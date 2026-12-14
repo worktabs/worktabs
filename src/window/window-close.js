@@ -5,7 +5,7 @@ const { t } = require('../i18n');
 // `cancelDialogs()`: answers the dialogs up as canceled. `risks()`: the lines of what quitting
 // would lose. `beforeClose()`: what is saved once quitting is confirmed. `close()`: closes the
 // window again, this time for good. `canceled()`: told when the user keeps the window open.
-function createCloseGuard({ cancelDialogs, risks, messageBox, beforeClose, close, canceled = () => {} }) {
+function createCloseGuard({ cancelDialogs, risks, messageBox, beforeClose, close, installing = () => false, canceled = () => {} }) {
   let confirmed = false;
   // Checking, or asking: closing again meanwhile does nothing.
   let closing = false;
@@ -20,7 +20,8 @@ function createCloseGuard({ cancelDialogs, risks, messageBox, beforeClose, close
     // it is answered as canceled, and the check goes on.
     cancelDialogs();
     try {
-      const details = await risks();
+      const details = [...await risks()];
+      if (installing()) details.push(t('Quitting now may interrupt an extension install.'));
       if (details.length) {
         const { response } = await messageBox({
           type: 'warning',

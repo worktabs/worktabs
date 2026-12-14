@@ -353,7 +353,11 @@ class WslCodeServerManager extends InstanceManager {
   // Installs an extension into the distribution's extensions folder: an id, <id>@<version>, or
   // the path of a VSIX in the distribution. With the user's shell environment, which may set a
   // proxy, and with Node trusting the distribution's CA store (cleanEnv in code-server-launch.js).
-  async installExtension(extension) {
+  installExtension(extension) {
+    return this.trackInstall(() => this.runInstall(extension));
+  }
+
+  async runInstall(extension) {
     const args = [
       ...Object.entries(SYSTEM_CA_ENV).map(([key, value]) => `${key}=${value}`),
       this.nodeExe,

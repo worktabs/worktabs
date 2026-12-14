@@ -1237,6 +1237,7 @@ app.whenReady().then(async () => {
   // Closing the window stops every code-server, so check all tabs first.
   const closeGuard = createCloseGuard({
     cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
+    installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
     // The primaries' chat widths, for the worktrees opened after the next start, and the last
     // transcript lines for the harness record, which will-quit writes.
     beforeClose: () => Promise.all([
