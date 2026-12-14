@@ -22,6 +22,7 @@ function setup(overrides = {}) {
     records: () => records, localUpdates: () => [],
     stage: (item, target) => { calls.push(['stage', item.version, target]); return { ...item, file: `snapshot/${item.version}.vsix`, source: { kind: item.kind, location: item.location } }; },
     package: (record) => record.file,
+    matchesInstalled: async () => true,
     commit: (target, next, previous) => calls.push(['commit', target, next, previous]),
     prune: () => { prunes.push(coordinator.busy); return ['snapshot/old']; },
   };
@@ -355,7 +356,7 @@ function openVsxSetup(options = {}) {
   context.importer.stage = async (item, _target, { download } = {}) => {
     if (item.kind === 'openvsx') await download(item, `snapshot/${item.id}-${item.version}.vsix`);
     context.calls.push(['stage', item.id, item.version]);
-    return { id: item.id, name: item.name, version: item.version, file: `snapshot/${item.id}-${item.version}.vsix`,
+    return { id: item.id, name: item.name, version: item.version, targetPlatform: item.targetPlatform, file: `snapshot/${item.id}-${item.version}.vsix`,
       source: item.snapshotSource || { kind: item.kind }, ...(item.bundled?.length ? { bundled: item.bundled } : {}) };
   };
   const details = [];
@@ -363,6 +364,41 @@ function openVsxSetup(options = {}) {
   context.coordinator.report = (state) => { if (state.detail) details.push(state.detail); report(state); };
   return { ...context, details, lines };
 }
+
+test('switching to Open VSX and importing the installed version keep its folder', async () => {
+  for (const source of ['openvsx', 'vscode']) {
+    const openVsx = fakeOpenVsx({ latest: { 'openai.chatgpt': release('openai.chatgpt', '2.0.0') } });
+    const { service, calls, scheduled, coordinator } = openVsxSetup({ openVsx, localExtensions: () => [candidate()] });
+    if (source === 'openvsx') await service.useOpenVsx('openai.chatgpt');
+    else await service.queueExtensionImports([service.rememberCandidate(candidate()).key]);
+    await scheduled.shift()();
+    assert.equal(coordinator.state.status, 'done');
+    assert.deepEqual(calls.filter(([op]) => ['install', 'uninstall'].includes(op)), []);
+    assert.deepEqual(calls.find(([op]) => op === 'probe')[1], ['openai.chatgpt']);
+    assert.equal(calls.find(([op]) => op === 'commit')[2][0].source.kind, source);
+  }
+});
+
+test('a different build of the same version is still installed', async () => {
+  const { service, calls, scheduled, importer } = setup({ localExtensions: () => [candidate()] });
+  importer.matchesInstalled = async () => false;
+  await service.queueExtensionImports([service.rememberCandidate(candidate()).key]);
+  await scheduled.shift()();
+  assert.deepEqual(calls.filter(([op]) => op === 'install'), [['install', 'snapshot/2.0.0.vsix']]);
+});
+
+test('a failed mixed batch leaves the unchanged extension alone during rollback', async () => {
+  const { service, calls, scheduled, coordinator } = setup({
+    localExtensions: () => [candidate()],
+    probeInstance: async () => { throw new Error('probe failed'); },
+  });
+  const extra = { ...candidate('3.0.0'), id: 'acme.extra' };
+  await service.queueExtensionImports([candidate(), extra].map((item) => service.rememberCandidate(item).key));
+  await scheduled.shift()();
+  assert.equal(coordinator.state.status, 'failed');
+  assert.deepEqual(calls.filter(([op]) => ['install', 'uninstall', 'commit'].includes(op)),
+    [['install', 'snapshot/3.0.0.vsix'], ['uninstall', 'acme.extra']]);
+});
 
 test('Open VSX releases come with their pack members at the same version, download in the preparation, and keep an import as the previous version', async () => {
   const openVsx = fakeOpenVsx({

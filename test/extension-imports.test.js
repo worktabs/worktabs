@@ -161,6 +161,40 @@ test('Open VSX releases are downloaded into snapshots that record their page and
   assert.equal(fs.readdirSync(path.join(root, 'store', 'packages', 'win32-x64')).length, before);
 });
 
+test('the installed payload ignores VS Code metadata but checks the real files', async (t) => {
+  const root = fixture(t);
+  const store = new ExtensionImports(path.join(root, 'store'));
+  const item = folder(root);
+  const record = await store.stage(item, 'win32-x64');
+  fs.writeFileSync(path.join(item.location, '.vsixmanifest'), 'generated');
+  folder(root, item.version, { __metadata: { installedTimestamp: 123 } });
+  assert.equal(await store.matchesInstalled(item, record), true);
+  const exe = path.join(item.location, 'bin', 'agent');
+  fs.writeFileSync(exe, 'Complete executable payload');
+  assert.equal(await store.matchesInstalled(item, record), false);
+  fs.unlinkSync(exe);
+  assert.equal(await store.matchesInstalled(item, record), false);
+});
+
+test('a failed replacement never asks code-server to reinstall the same version', async () => {
+  const record = { id: 'acme.tools', version: '1.0.0' };
+  let attempts = 0;
+  await assert.rejects(applyImportBatch({ records: [record], previous: [{ ...record }],
+    install: async () => { attempts++; throw new Error('interrupted'); },
+  }), /interrupted.*Restoration failed.*acme.tools/);
+  assert.equal(attempts, 1);
+});
+
+test('a source change keeps the last distinct version as the restore target', (t) => {
+  const store = new ExtensionImports(fixture(t));
+  const record = { id: 'acme.tools', version: '2.0.0', source: { kind: 'openvsx' } };
+  const previous = { ...record, version: '1.0.0' };
+  for (const fallback of [null, previous]) {
+    store.commit('win32-x64', [record], [{ ...record, previous: fallback, source: { kind: 'vscode' } }]);
+    assert.deepEqual(store.records('win32-x64'), [{ ...record, previous: fallback }]);
+  }
+});
+
 test('pruning keeps the current and previous snapshots of every target and deletes the rest', async (t) => {
   const root = fixture(t);
   const store = new ExtensionImports(path.join(root, 'store'));

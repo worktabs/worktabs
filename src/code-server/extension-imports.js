@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { promisify } = require('util');
+const { promisify, isDeepStrictEqual } = require('util');
 const zlib = require('zlib');
 const AdmZip = require('adm-zip');
 const semver = require('semver');
@@ -159,6 +159,49 @@ function walkFiles(root, prefix = '') {
   return files;
 }
 
+// Compare the files code-server runs, even for a repackaged build with the same version.
+// VS Code writes .vsixmanifest and adds machine-specific metadata to package.json.
+async function samePayload(folder, file) {
+  const files = new Map(walkFiles(folder).map((item) => [item.relative, item]));
+  files.delete('.vsixmanifest');
+  const zip = new AdmZip(file);
+  for (const entry of safeEntries(zip)) {
+    if (entry.isDirectory || !entry.entryName.startsWith('extension/')) continue;
+    const name = entry.entryName.slice('extension/'.length);
+    if (name === '.vsixmanifest') continue;
+    const item = files.get(name);
+    if (!item) return false;
+    files.delete(name);
+    if (name === 'package.json') {
+      const installed = json(item.file);
+      const staged = JSON.parse(zip.readAsText(entry));
+      delete installed.__metadata;
+      delete staged.__metadata;
+      if (!isDeepStrictEqual(installed, staged)) return false;
+      continue;
+    }
+    if (entry.header.size !== item.stat.size) return false;
+    // A single native binary can be hundreds of MB. Inflate in chunks, bounded by its declared size.
+    const data = entry.getCompressedData();
+    const hash = crypto.createHash('sha256');
+    if (entry.header.method === 0) hash.update(data);
+    else if (entry.header.method === 8) {
+      const stream = zlib.createInflateRaw();
+      stream.end(data);
+      let size = 0;
+      for await (const chunk of stream) {
+        size += chunk.length;
+        if (size > item.stat.size) throw new Error(t('The extension archive is too large.'));
+        hash.update(chunk);
+      }
+    } else throw new Error(t('Invalid VSIX metadata.'));
+    const disk = crypto.createHash('sha256');
+    for await (const chunk of fs.createReadStream(item.file)) disk.update(chunk);
+    if (!hash.digest().equals(disk.digest())) return false;
+  }
+  return !files.size;
+}
+
 function dosDateTime(date) {
   return { time: (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1),
     date: ((Math.max(date.getFullYear(), 1980) - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate() };
@@ -302,13 +345,18 @@ class ExtensionImports {
     if (!inside(this.root, record.file) || sha256(record.file) !== record.sha256) throw new Error(t('An imported extension snapshot is missing or has changed.'));
     return record.file;
   }
+  matchesInstalled(item, record) {
+    return samePayload(item.location, this.package(record));
+  }
   commit(target, records, previous) {
     const state = this.state();
     state[target] ||= {};
     for (const record of records) {
       const old = previous.find((item) => item.id === record.id);
-      const { previous: _older, ...snapshot } = old || {};
-      state[target][record.id] = { ...record, previous: old ? snapshot : null };
+      // Switching sources at the same version should keep the last distinct fallback.
+      const fallback = old?.version === record.version ? old.previous : old;
+      const { previous: _older, ...snapshot } = fallback || {};
+      state[target][record.id] = { ...record, previous: fallback && fallback.version !== record.version ? snapshot : null };
     }
     this.write(state);
   }
@@ -378,8 +426,9 @@ async function applyImportBatch({ records, previous, install, uninstall, probe, 
     for (const record of applied.reverse()) {
       try {
         const old = previous.find((item) => item.id === record.id);
-        if (old) await install(old);
-        else await uninstall(record.id);
+        if (!old) await uninstall(record.id);
+        else if (old.version !== record.version) await install(old);
+        else failures.push(t('Restart Worktabs before reinstalling {id} {version}.', { id: record.id, version: record.version }));
       } catch (failure) { failures.push(failure.message); }
     }
     if (failures.length) throw new Error(t('{error}. Restoration failed: {details}', { error: error.message, details: failures.join('\n') }), { cause: error });

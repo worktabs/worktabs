@@ -16,7 +16,7 @@ const path = require('path');
 const semver = require('semver');
 const { pipeline } = require('stream');
 const {
-  firstErrorLine, SYSTEM_CA_ENV,
+  firstErrorLine, SYSTEM_CA_ENV, INSTALL_TIMEOUT,
   serverFolderFromUrl,
   serverFolderUrl,
   launchArgs, launchRuntime, waitReady,
@@ -365,7 +365,7 @@ class WslCodeServerManager extends InstanceManager {
       '--force',
     ];
     try {
-      await this.wsl.exec('env', args, { timeout: 5 * 60 * 1000, shellEnv: true });
+      await this.wsl.exec('env', args, { timeout: INSTALL_TIMEOUT, shellEnv: true });
     } catch (error) {
       throw new Error(`${path.posix.basename(extension)}: ${firstError(error)}`, { cause: error });
     }
