@@ -459,6 +459,7 @@
   "Invalid imported extension state.": "インポート済みの拡張の状態が不正です。",
   "The source changed while importing. Refresh and try again.": "インポート中に入手元が変更されました。更新してやり直してください。",
   "An imported extension snapshot is missing or has changed.": "インポートした拡張のスナップショットが見つからないか、変更されています。",
+  "Restart Worktabs before reinstalling {id} {version}.": "Worktabs を再起動してから {id} {version} を再インストールしてください。",
   "{error}. Restoration failed: {details}": "{error}。復元に失敗しました: {details}",
   "VSIX file": "VSIX ファイル",
   "VS Code": "VS Code",

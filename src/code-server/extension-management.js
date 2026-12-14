@@ -313,7 +313,18 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
         if (local) {
           const ids = records.map((record) => record.id);
           const before = deferred.length ? obsolete.readEntries(dir).filter((entry) => ids.includes(String(entry?.identifier?.id).toLowerCase())) : [];
-          await applyImportBatch({ records, previous,
+          // --force removes an installed version before extracting its replacement. Recheck
+          // the active manifests after waiting for tabs. Keep unchanged folders out of both
+          // install and failure recovery, but probe and commit the whole source selection.
+          const active = localExtensions(dir);
+          const changed = [];
+          for (const record of records) {
+            const current = active.find((item) => item.id === record.id);
+            if (current?.version === record.version && current.targetPlatform === record.targetPlatform &&
+                await extensionImports.matchesInstalled(current, record)) continue;
+            changed.push(record);
+          }
+          await applyImportBatch({ records: changed, previous,
             install: (record) => servers.installExtension(extensionImports.package(record)),
             uninstall: (id) => servers.uninstallExtension(id),
             // The probe and the restarted tabs start code-servers, which delete the versions that

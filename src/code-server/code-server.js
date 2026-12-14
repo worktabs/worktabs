@@ -3,7 +3,7 @@ const { execFile, execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
-const { cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
+const { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
   launchArgs, launchRuntime, stopSettings, waitReady } = require('./code-server-launch');
 const { InstanceManager } = require('./code-server-instances');
@@ -96,7 +96,7 @@ class CodeServerManager extends InstanceManager {
       execFile(
         this.nodeExe,
         [...this.baseArgs(path.join(this.dataDir, 'install')), '--install-extension', extension, '--force'],
-        { env: cleanEnv({ EXTENSIONS_GALLERY: undefined }), windowsHide: true, timeout: 5 * 60 * 1000 },
+        { env: cleanEnv({ EXTENSIONS_GALLERY: undefined }), windowsHide: true, timeout: INSTALL_TIMEOUT },
         (error, _stdout, stderr) => {
           if (!error) return resolve();
           reject(new Error(`${name}: ${firstErrorLine(stderr, error.message)}`));

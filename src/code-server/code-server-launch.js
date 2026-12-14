@@ -29,6 +29,9 @@ const DROP_ENV = new Set(['MCP_CONNECTION_NONBLOCKING', 'PASSWORD', 'HASHED_PASS
 // is kept; WSL sets it for code-server (code-server-wsl.js).
 const SYSTEM_CA_ENV = { NODE_USE_SYSTEM_CA: '1' };
 
+// A large VSIX can expand to over a gigabyte while antivirus scans the extracted files.
+const INSTALL_TIMEOUT = 15 * 60 * 1000;
+
 function cleanEnv(extra = {}) {
   const env = { ...SYSTEM_CA_ENV };
   for (const [key, value] of Object.entries(process.env)) {
@@ -332,6 +335,6 @@ async function waitReady({ port, error, current, runtime }) {
   }
   throw new Error(t('code-server did not start within 60 seconds'));
 }
-module.exports = { cleanEnv, firstErrorLine, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
+module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
   launchAuthentication, launchArgs, prepareLaunch, launchRuntime, stopSettings, waitReady };
