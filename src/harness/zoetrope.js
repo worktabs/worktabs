@@ -1,9 +1,9 @@
 // Zoetrope reads the agents' own transcripts. Only the provider and session ID go to its CLI.
 const fs = require('fs');
 const path = require('path');
-const { cleanVersions } = require('./visualizer-cache');
 const { install, runBridge } = require('./visualizer-tools');
 const { t } = require('../i18n');
+const { cleanVersions } = require('./visualizer-cache');
 const { zoetrope } = require('../tool-credits').toolCredits;
 
 const VERSION = zoetrope.version;

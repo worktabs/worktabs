@@ -68,6 +68,7 @@ test('a WSL cache hit cleans both caches and keeps other targets of the current 
   const old = 'zoetrope-0.0.1-x86_64-unknown-linux-musl';
   const local = fixture(root, old, 'zoe');
   const remote = fixture(base, old, 'zoe');
+  const running = fixture(base, 'zoetrope-0.0.2-x86_64-unknown-linux-musl', 'zoe');
   const current = fixture(base, keep.name, 'zoe');
   const windows = fixture(root, releaseFor('win32', 'x64').name, 'zoe.exe');
   const manager = { base, codeServerDir: '/server', nodeExe: '/server/node', arch: 'amd64', exists: async () => true,
@@ -79,7 +80,8 @@ test('a WSL cache hit cleans both caches and keeps other targets of the current 
       // Exercise the serialized script with a fixture in place of a WSL distribution.
       await require('node:vm').runInNewContext(script, {
         require: name => name === 'fs' ? { promises: {
-          ...fs.promises, readdir: dir => dir === '/proc' ? [] : fs.promises.readdir(dir),
+          ...fs.promises, readdir: dir => dir === '/proc' ? ['42'] : fs.promises.readdir(dir),
+          readFile: file => file === '/proc/42/cmdline' ? 'node\\0' + running + '/zoe' : assert.fail(),
         } } : require(name),
         process: { argv: ['node', data] },
       });
@@ -88,6 +90,7 @@ test('a WSL cache hit cleans both caches and keeps other targets of the current 
   await prepareZoetrope(root, manager, assert.fail, {});
   assert.ok(!fs.existsSync(local));
   assert.ok(!fs.existsSync(remote));
+  assert.ok(fs.existsSync(running));
   assert.ok(fs.existsSync(current));
   assert.ok(fs.existsSync(windows));
 });
