@@ -79,9 +79,13 @@ function safeEntries(zip) {
   return entries;
 }
 
-function readVsix(file) {
-  if (fs.statSync(file).size > MAX_ARCHIVE_BYTES) throw new Error(t('The extension archive is too large.'));
-  const zip = new AdmZip(file);
+async function openVsix(file) {
+  if ((await fs.promises.stat(file)).size > MAX_ARCHIVE_BYTES) throw new Error(t('The extension archive is too large.'));
+  return new AdmZip(await fs.promises.readFile(file));
+}
+
+async function readVsix(file) {
+  const zip = await openVsix(file);
   safeEntries(zip);
   const content = zip.readAsText('extension/package.json');
   if (!content) throw new Error(t('The VSIX has no extension manifest.'));
@@ -179,7 +183,7 @@ function walkFiles(root, prefix = '') {
 async function samePayload(folder, file) {
   const files = new Map(walkFiles(folder).map((item) => [item.relative, item]));
   files.delete('.vsixmanifest');
-  const zip = new AdmZip(file);
+  const zip = await openVsix(file);
   for (const entry of safeEntries(zip)) {
     if (entry.isDirectory || !entry.entryName.startsWith('extension/')) continue;
     const name = entry.entryName.slice('extension/'.length);
@@ -201,7 +205,7 @@ async function samePayload(folder, file) {
     const hash = crypto.createHash('sha256');
     if (entry.header.method === 0) hash.update(data);
     else if (entry.header.method === 8) {
-      const stream = zlib.createInflateRaw();
+      const stream = zlib.createInflateRaw({ chunkSize: 256 * 1024 });
       stream.end(data);
       let size = 0;
       for await (const chunk of stream) {
@@ -303,15 +307,18 @@ async function folderVsix(item, destination) {
 }
 
 // Snapshots run to hundreds of MB, so hash them in chunks rather than reading them whole.
-function sha256(file) {
+async function sha256(file) {
   const hash = crypto.createHash('sha256');
-  const buffer = Buffer.alloc(4 * 1024 ** 2);
-  const fd = fs.openSync(file, 'r');
+  const buffer = Buffer.alloc(1024 * 1024);
+  const fd = await fs.promises.open(file, 'r');
   try {
-    let read;
-    while ((read = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, read));
+    for (;;) {
+      const { bytesRead } = await fd.read(buffer);
+      if (!bytesRead) break;
+      hash.update(buffer.subarray(0, bytesRead));
+    }
   } finally {
-    fs.closeSync(fd);
+    await fd.close();
   }
   return hash.digest('hex');
 }
@@ -331,37 +338,46 @@ class ExtensionImports {
     fs.writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`);
     fs.renameSync(temp, this.file);
   }
+  async stage(item, target, options = {}) {
+    return (await this.stageChecked(item, target, options)).record;
+  }
+
+  // Keep the checked manifest for batch validation. Only the record goes to imports.json.
   // `download(item, file)`: writes a release from Open VSX (open-vsx.js), for item.kind 'openvsx'.
   /** @param {any} item @param {string} target @param {{ download?: (item: any, file: string) => Promise<void> }} [options] */
-  async stage(item, target, { download } = {}) {
+  async stageChecked(item, target, { download } = {}) {
     if (!TARGETS.includes(target)) throw new Error(t('Unsupported extension target.'));
     const dir = path.join(this.root, 'packages', target, crypto.randomUUID());
-    fs.mkdirSync(dir, { recursive: true });
+    await fs.promises.mkdir(dir, { recursive: true });
     const file = path.join(dir, `${item.id}-${item.version}.vsix`);
+    let checked;
+    let digest;
     try {
       if (item.kind === 'vsix') await fs.promises.copyFile(item.location, file);
       else if (item.kind === 'openvsx') {
         if (!download) throw new Error(t('Downloading from Open VSX is not available.'));
         await download(item, file);
       } else await folderVsix(item, file);
-      const checked = readVsix(file);
+      checked = await readVsix(file);
       if (checked.id !== item.id || checked.version !== item.version || checked.targetPlatform !== item.targetPlatform) throw new Error(t('The source changed while importing. Refresh and try again.'));
+      digest = await sha256(file);
     } catch (error) {
       // A failed pack can leave up to 2 GiB behind, and no record will ever point at it.
-      fs.rmSync(dir, { recursive: true, force: true });
+      await fs.promises.rm(dir, { recursive: true, force: true });
       throw error;
     }
     const source = item.snapshotSource || (item.kind === 'openvsx' ? { kind: 'openvsx', location: item.page, root: null } : { kind: item.kind, location: item.location, root: item.root || null });
     // The members of an Open VSX extension pack, which are updated and restored with it.
     const bundled = item.kind === 'openvsx' ? item.bundled || [] : item.bundled;
-    return { id: item.id, name: item.name, version: item.version, targetPlatform: item.targetPlatform, file, sha256: sha256(file), source, ...(bundled?.length ? { bundled } : {}) };
+    const record = { id: item.id, name: item.name, version: item.version, targetPlatform: item.targetPlatform, file, sha256: digest, source, ...(bundled?.length ? { bundled } : {}) };
+    return { record, checked };
   }
-  package(record) {
-    if (!inside(this.root, record.file) || sha256(record.file) !== record.sha256) throw new Error(t('An imported extension snapshot is missing or has changed.'));
+  async package(record) {
+    if (!inside(this.root, record.file) || await sha256(record.file) !== record.sha256) throw new Error(t('An imported extension snapshot is missing or has changed.'));
     return record.file;
   }
-  matchesInstalled(item, record) {
-    return samePayload(item.location, this.package(record));
+  async matchesInstalled(item, record) {
+    return samePayload(item.location, await this.package(record));
   }
   commit(target, records, previous) {
     const state = this.state();

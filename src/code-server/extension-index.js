@@ -3,6 +3,27 @@
 const fs = require('fs');
 const path = require('path');
 
+/** @typedef {string | { id: string, version: string, resolve: () => Promise<string> }} ExtensionSpec */
+
+// A bundled VSIX uses the same identity as a snapshot, encoded in its file name.
+function vsixIdentity(file) {
+  const match = /^(.+)-(\d+\.\d+\.\d+.*)\.vsix$/i.exec(file.split(/[\\/]/).pop());
+  return match ? { id: match[1].toLowerCase(), version: match[2] } : null;
+}
+
+// Verify every needed snapshot before the first install changes the active index.
+// The two managers have different rules for keeping an installed version.
+/** @param {ExtensionSpec[]} specs @param {(id: string, version?: string) => boolean | Promise<boolean>} keep */
+async function pendingExtensions(specs, keep) {
+  const pending = [];
+  for (const spec of specs) {
+    const item = typeof spec === 'string' ? vsixIdentity(spec) : spec;
+    if (await keep(item?.id ?? String(spec).toLowerCase(), item?.version)) continue;
+    pending.push(typeof spec === 'string' ? spec : await spec.resolve());
+  }
+  return pending;
+}
+
 function validRelativeLocation(location) {
   return typeof location === 'string' && Boolean(location) && !/^[\\/]|^[a-z]:/i.test(location) && !location.split(/[\\/]/).includes('..');
 }
@@ -36,4 +57,4 @@ function readExtensionIndexSync(root, options) {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   return parseExtensionIndex(text, options);
 }
-module.exports = { parseExtensionIndex, readExtensionIndex, readExtensionIndexSync, validRelativeLocation };
+module.exports = { pendingExtensions, vsixIdentity, parseExtensionIndex, readExtensionIndex, readExtensionIndexSync, validRelativeLocation };

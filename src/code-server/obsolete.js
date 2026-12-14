@@ -92,11 +92,15 @@ function holdVersions(dir, before) {
 }
 
 // Interrupted extraction can leave an entry even though there is no readable manifest.
+function matchesManifest(entry, pkg) {
+  return !!pkg && pkg.version === entry.version && `${pkg.publisher}.${pkg.name}`.toLowerCase() === idOf(entry);
+}
+
 function hasManifest(dir, entry) {
   if (!validRelativeLocation(entry.relativeLocation)) return false;
   try {
     const pkg = readJson(path.join(dir, entry.relativeLocation, 'package.json'), null);
-    return !!pkg && pkg.version === entry.version && `${pkg.publisher}.${pkg.name}`.toLowerCase() === idOf(entry);
+    return matchesManifest(entry, pkg);
   } catch { return false; }
 }
 
@@ -139,4 +143,4 @@ function releaseVersions(dir, held = null) {
   return releasing;
 }
 
-module.exports = { HELD, OBSOLETE, hasManifest, installWithRepair, holdVersions, readEntries, releaseVersions };
+module.exports = { HELD, OBSOLETE, matchesManifest, installWithRepair, holdVersions, readEntries, releaseVersions };

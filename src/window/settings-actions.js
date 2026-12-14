@@ -119,7 +119,14 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       ? { title: t('Import VSIX'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('VS Code extensions'), extensions: ['vsix'] }] }
       : { title: t('Select a VS Code extensions folder'), properties: ['openDirectory'] });
     if (picked.canceled) return { candidates: [] };
-    const items = kind === 'vsix' ? picked.filePaths.map(readVsix) : localExtensions(picked.filePaths[0]).map((item) => ({ ...item, root: picked.filePaths[0] }));
+    const items = [];
+    if (kind === 'vsix') {
+      // Read large archives one at a time.
+      for (const file of picked.filePaths) items.push(await readVsix(file));
+    } else {
+      const root = picked.filePaths[0];
+      for (const item of localExtensions(root)) items.push({ ...item, root });
+    }
     return { candidates: items.map(rememberCandidate) };
   }
 

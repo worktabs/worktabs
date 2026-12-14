@@ -7,8 +7,8 @@ const { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, 
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
   launchArgs, launchRuntime, stopSettings, waitReady } = require('./code-server-launch');
 const { InstanceManager } = require('./code-server-instances');
-const { hasManifest, installWithRepair } = require('./obsolete');
-const { readExtensionIndexSync } = require('./extension-index');
+const { matchesManifest, installWithRepair } = require('./obsolete');
+const { parseExtensionIndex, pendingExtensions } = require('./extension-index');
 
 // The node binary of an extracted code-server release, which every instance runs and which
 // says whether the release is there at all.
@@ -30,6 +30,18 @@ function killTree(pid) {
       // Already gone.
     }
   }
+}
+
+async function isInstalled(dir, entries, id, version) {
+  for (const entry of entries) {
+    if (!entry.validLocation || entry.id !== id) continue;
+    if (version !== undefined && entry.version !== version) continue;
+    try {
+      const file = path.join(dir, entry.relativeLocation, 'package.json');
+      if (matchesManifest(entry, JSON.parse(await fs.promises.readFile(file, 'utf8')))) return true;
+    } catch { /* A missing or unreadable manifest needs repair. */ }
+  }
+  return false;
 }
 
 class CodeServerManager extends InstanceManager {
@@ -72,23 +84,20 @@ class CodeServerManager extends InstanceManager {
     ];
   }
 
-  // Installs each extension that is not in extensionsDir yet: an id (from Open VSX), or the path
-  // of an <id>-<version>.vsix, which installs to a folder of the same name.
+  // Check only requested manifests. A snapshot may be hundreds of MiB.
+  /** @param {import('./extension-index').ExtensionSpec[]} extensions */
   async ensureExtensions(extensions) {
-    fs.mkdirSync(this.extensionsDir, { recursive: true });
+    await fs.promises.mkdir(this.extensionsDir, { recursive: true });
     // Leave temporary directories alone. An installer may still own them after a crash.
-    this.interruptedFolders = fs.readdirSync(this.extensionsDir, { withFileTypes: true })
+    this.interruptedFolders = (await fs.promises.readdir(this.extensionsDir, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory() && /^\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(entry.name))
       .map((entry) => entry.name);
-    const installed = readExtensionIndexSync(this.extensionsDir).entries.filter((entry) => hasManifest(this.extensionsDir, entry));
-    for (const extension of extensions) {
-      const isVsix = extension.toLowerCase().endsWith('.vsix');
-      const match = isVsix && /^(.+)-(\d+\.\d+\.\d+.*)\.vsix$/i.exec(path.basename(extension));
-      const present = isVsix
-        ? match && installed.some((item) => item.id === match[1].toLowerCase() && item.version === match[2])
-        : installed.some((item) => item.id === extension.toLowerCase());
-      if (!present) await this.installExtension(extension);
-    }
+    let text;
+    try { text = await fs.promises.readFile(path.join(this.extensionsDir, 'extensions.json'), 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const { entries } = parseExtensionIndex(text);
+    const pending = await pendingExtensions(extensions, (id, version) => isInstalled(this.extensionsDir, entries, id, version));
+    for (const spec of pending) await this.installExtension(spec);
   }
 
   // Installs an extension into extensionsDir: an id, <id>@<version> (also to go back to an

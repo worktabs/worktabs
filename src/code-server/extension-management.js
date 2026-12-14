@@ -61,7 +61,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const previous = [];
     for (const id of ids) {
       const recorded = extensionImports.records(target).find((entry) => entry.id === id);
-      if (recorded) { extensionImports.package(recorded); previous.push(recorded); continue; }
+      if (recorded) { await extensionImports.package(recorded); previous.push(recorded); continue; }
       const old = installed.find((entry) => entry.id === id);
       if (target === localTarget() && old) {
         // Pack the working files before installation, even for the first gallery upgrade.
@@ -75,9 +75,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // The IDs of the records that the tabs of `target` leave out: those of an agent that `agents`
   // leaves out, with the rest of its extension pack (Codex Audio comes with Codex, from VS Code
   // as a record of its own).
-  function leftOutIds(target) {
+  function leftOutIds(target, records = extensionImports.records(target)) {
     const left = new Set(leftOutExtensions(config.agents));
-    for (const record of extensionImports.records(target)) {
+    for (const record of records) {
       if (left.has(record.id)) for (const member of record.bundled || []) left.add(member);
     }
     return left;
@@ -86,10 +86,14 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   function extensionSpecs(target = localTarget()) {
     const records = extensionImports.records(target);
     const locked = new Set(records.map((record) => record.id));
-    const left = leftOutIds(target);
+    const left = leftOutIds(target, records);
     // Agent extensions and their pack members are installed only as target-specific snapshots.
     const configured = config.resolvedExtensions.filter((id) => !locked.has(id.toLowerCase()) && !agentFor([id]));
-    return [...configured, ...records.filter((record) => !left.has(record.id)).map((record) => extensionImports.package(record)), ...helperExtensions()];
+    // An installed extension needs only its identity. Verify the archive just before use.
+    const snapshots = records.filter((record) => !left.has(record.id)).map((record) => ({
+      id: record.id, version: record.version, resolve: () => extensionImports.package(record),
+    }));
+    return [...configured, ...snapshots, ...helperExtensions()];
   }
 
   // Whether an update item is for something the tabs run. One the tabs leave out is not offered:
@@ -376,15 +380,20 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // Downloads and stages `releases`, then checks them as an import batch is checked.
   async function stageReleases(releases, installed, target, vscode, report) {
     const records = [];
+    const checked = [];
     for (const item of releases) {
       const onProgress = progressReporter((size, progress) => report({
         status: 'preparing', progress,
         detail: t('Downloading {name} {version} from Open VSX… {progress}', { name: item.name, version: item.version, progress: size }),
       }), { now });
       report({ status: 'preparing', detail: t('Downloading {name} {version} from Open VSX…', { name: item.name, version: item.version }) });
-      records.push(await extensionImports.stage(item, target, { download: (release, file) => openVsx.download(release, file, { onProgress }) }));
+      const staged = await extensionImports.stageChecked(item, target, {
+        download: (release, file) => openVsx.download(release, file, { onProgress }),
+      });
+      records.push(staged.record);
+      checked.push(staged.checked);
     }
-    validateBatch(records.map((record) => readVsix(record.file)), { target, vscode, installed, protectedIds: PROTECTED_IDS });
+    validateBatch(checked, { target, vscode, installed, protectedIds: PROTECTED_IDS });
     report({ status: 'preparing', detail: t('Keeping the current versions…') });
     const previous = await stagePrevious(records.map((record) => record.id), installed, target);
     return { records, previous };
@@ -430,7 +439,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
           }
           await applyImportBatch({ records: changed, previous,
             install: async (record) => {
-              await servers.installExtension(extensionImports.package(record));
+              await servers.installExtension(await extensionImports.package(record));
               // Restoring a gallery install from a file makes it look like a VSIX to VS Code.
               // Keep its Open VSX source and verified package for the next check and repair.
               if (previous.includes(record) && record.source.kind === 'openvsx' &&
@@ -556,7 +565,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
         }
         // Reuse the verified package directly. Staging another import would rotate the
         // previous version and could change the source of a bundled extension.
-        const spec = current ? extensionImports.package(current) : `${id}@${version}`;
+        const spec = current ? await extensionImports.package(current) : `${id}@${version}`;
         await getServers().installExtension(spec);
         if (!installedFor(target).some((item) => item.id === id && item.version === version)) {
           throw new Error(t('Could not verify {name} {version} after repair.', { name, version }));
@@ -579,15 +588,24 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     if (!record?.previous) throw new Error(t('No previous version is available.'));
     if (expectedVersion && record.previous.version !== expectedVersion) throw new Error(t('The extension changed. Refresh the list and try again.'));
     const members = bundledIds(record).filter((member) => records.find((entry) => entry.id === member)?.previous);
-    const keys = [...members, id].map((each) => {
-      const previous = records.find((entry) => entry.id === each).previous;
-      /** @type {ReturnType<typeof readVsix> & { snapshotSource?: object, bundled?: string[] }} */
-      const candidate = readVsix(extensionImports.package(previous));
+    const candidates = [];
+    const restoring = [...members, id].map((each) => records.find((entry) => entry.id === each).previous);
+    for (const previous of restoring) {
+      /** @type {Awaited<ReturnType<typeof readVsix>> & { snapshotSource?: object, bundled?: string[] }} */
+      const candidate = await readVsix(await extensionImports.package(previous));
       candidate.snapshotSource = previous.source;
       candidate.bundled = previous.bundled;
-      return rememberCandidate(candidate).key;
-    });
-    return queueExtensionImports(keys, target);
+      candidates.push(candidate);
+    }
+    // A different update can finish while these archives are being read.
+    const current = extensionImports.records(target);
+    for (const previous of restoring) {
+      const latest = current.find((entry) => entry.id === previous.id)?.previous;
+      if (latest?.file !== previous.file || latest?.sha256 !== previous.sha256) {
+        throw new Error(t('The extension changed. Refresh the list and try again.'));
+      }
+    }
+    return queueExtensionImports(candidates.map((candidate) => rememberCandidate(candidate).key), target);
   }
 
   return { extensionSpecs, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
