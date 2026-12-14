@@ -320,10 +320,15 @@ async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, manag
   // tab, and updates wait for a tab where the extension runs unseen. Where Codex is left out, a
   // proxy that cannot be prepared does not hold up the tab.
   const enabled = Object.hasOwn(managed, 'chatgpt.openOnStartup');
-  const wrapper = await prepare({ files, extensionsDir, dir: files.join(userDataDir, 'codex'), ...wrapperOptions })
-    .catch((error) => { if (enabled) throw error; return null; });
-  const fingerprint = await writeLanguagePacks(files, userDataDir, extensionsDir);
-  await refreshExtensionScan(files, userDataDir, fingerprint);
+  // These write separate files. Even on failure, let both finish before a retry can start.
+  const [launcher, packs] = await Promise.allSettled([
+    prepare({ files, extensionsDir, dir: files.join(userDataDir, 'codex'), ...wrapperOptions }),
+    writeLanguagePacks(files, userDataDir, extensionsDir),
+  ]);
+  if (launcher.status === 'rejected' && enabled) throw launcher.reason;
+  if (packs.status === 'rejected') throw packs.reason;
+  await refreshExtensionScan(files, userDataDir, packs.value);
+  const wrapper = launcher.status === 'fulfilled' ? launcher.value : null;
   return writeSettings({ files, userDataDir, userDir, shareSettings,
     managed: { ...managed, 'chatgpt.cliExecutable': wrapper || undefined } });
 }

@@ -137,6 +137,36 @@ test('preparation shares managed settings, paths and Codex launchers across file
   }
 });
 
+test('language packs can finish while the Codex launcher is pending, but settings wait for both', async (t) => {
+  const root = tempDir(t);
+  const extensionsDir = path.join(root, 'extensions');
+  const userDataDir = path.join(root, 'tab');
+  await localFiles.write(path.join(extensionsDir, 'extensions.json'), '[]');
+  const launcher = deferred();
+  const start = prepareLaunch({ files: localFiles, extensionsDir, userDataDir, prepare: () => launcher.promise });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await localFiles.read(path.join(userDataDir, 'languagepacks.json')), '{}');
+  const settings = path.join(userDataDir, 'Machine', 'settings.json');
+  assert.equal(await localFiles.read(settings), null);
+  launcher.resolve('codex-wrap');
+  await start;
+  assert.equal(JSON.parse(await localFiles.read(settings))['chatgpt.cliExecutable'], 'codex-wrap');
+});
+
+test('a language pack error waits for the pending launcher before a retry can start', async () => {
+  const launcher = deferred();
+  const events = [];
+  const files = { join: path.join, read: async () => { throw new Error('index read failed'); } };
+  const start = prepareLaunch({ files, extensionsDir: 'extensions', userDataDir: 'tab',
+    prepare: async () => { await launcher.promise; events.push('launcher finished'); },
+  }).finally(() => events.push('launch finished'));
+  const failure = assert.rejects(start, /index read failed/);
+  await new Promise((resolve) => setImmediate(resolve));
+  launcher.resolve();
+  await failure;
+  assert.deepEqual(events, ['launcher finished', 'launch finished']);
+});
+
 test('folders outside git also receive the global editor settings on every launch', async (t) => {
   const userDataDir = tempDir(t);
   const file = path.join(userDataDir, 'User', 'settings.json');

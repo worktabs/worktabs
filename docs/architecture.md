@@ -64,7 +64,9 @@ The app starts one process per worktree (listening only on `127.0.0.1`).
 
 ## Code-server launch policy
 
-`src/code-server/code-server-launch.js` owns common arguments, random cookie authentication, locale, managed settings and agent launcher preparation, language packs, and readiness waiting. Local and WSL managers use injected transport and health dependencies for contract tests. A readiness reply is accepted only while its captured instance is still current. Startup failures and stops release the settings-sharing handle once; a late failure cannot stop a replacement instance. An exit during startup rejects the start, while an unexpected exit after readiness carries its start owner. Local process groups and WSL agent requests, distribution preparation, Linux extension selection, and preferred-port retry remain in their backends. The neutral module also holds the shared port and URL helpers; `code-server.js` keeps their existing exports.
+`src/code-server/code-server-launch.js` owns common arguments, random cookie authentication, locale, managed settings and agent launcher preparation, language packs, and readiness waiting. Local and WSL tabs prepare the Codex launcher and write the language pack list in parallel. Both tasks finish before Worktabs writes settings or reports a failure, so a retry cannot overlap an unfinished write.
+
+Local and WSL managers use injected transport and health dependencies for contract tests. A readiness reply is accepted only while its captured instance is still current. Startup failures and stops release the settings-sharing handle once; a late failure cannot stop a replacement instance. An exit during startup rejects the start, while an unexpected exit after readiness carries its start owner. Local process groups and WSL agent requests, distribution preparation, Linux extension selection, and preferred-port retry remain in their backends. The neutral module also holds the shared port and URL helpers; `code-server.js` keeps their existing exports.
 
 ## Sharing VS Code settings
 
