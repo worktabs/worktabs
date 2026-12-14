@@ -2,6 +2,37 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-14
+
+### Features
+- compare VS Code and Open VSX versions in Settings ([#179](https://github.com/worktabs/worktabs/pull/179))
+- compare live Claude Code and Codex activity in Harness ([#188](https://github.com/worktabs/worktabs/pull/188))
+- check visualizer releases weekly and prepare a review PR ([#178](https://github.com/worktabs/worktabs/pull/178))
+- let users disable the Visualizer and clean up unused versions ([#175](https://github.com/worktabs/worktabs/pull/175))
+- explain visualizer permissions and link to the pinned source ([#174](https://github.com/worktabs/worktabs/pull/174))
+- repair broken extensions without changing their source or version ([#177](https://github.com/worktabs/worktabs/pull/177))
+- group self-hosted repositories by owner and label local folders ([#168](https://github.com/worktabs/worktabs/pull/168))
+- credit external tools and link to their GitHub projects ([#171](https://github.com/worktabs/worktabs/pull/171))
+- show conversation details in the 3D office by default ([#166](https://github.com/worktabs/worktabs/pull/166))
+- view active agent sessions across open worktrees ([#162](https://github.com/worktabs/worktabs/pull/162))
+- hide or move VS Code editor actions across all tabs ([#163](https://github.com/worktabs/worktabs/pull/163))
+
+### Bug fixes
+- recover local extensions after an interrupted install ([#173](https://github.com/worktabs/worktabs/pull/173))
+- keep installed extensions when only their source changes ([#172](https://github.com/worktabs/worktabs/pull/172))
+- refresh cached extension lists after a repair ([#170](https://github.com/worktabs/worktabs/pull/170))
+- select the current conversation in Zoetrope ([#161](https://github.com/worktabs/worktabs/pull/161))
+- match Rungraph sessions across Windows path spellings ([#160](https://github.com/worktabs/worktabs/pull/160))
+
+### Refactoring
+- manage Claude Code and Codex with Open VSX snapshots ([#192](https://github.com/worktabs/worktabs/pull/192))
+- prepare the Codex launcher and language packs in parallel ([#190](https://github.com/worktabs/worktabs/pull/190))
+- retire the standalone Harness preview and isolate legacy counts ([#189](https://github.com/worktabs/worktabs/pull/189))
+
+### Documentation
+- show visible changes in the current conversation ([#167](https://github.com/worktabs/worktabs/pull/167))
+- guide agents through worktree setup and pull request reviews ([#165](https://github.com/worktabs/worktabs/pull/165))
+
 ## [0.18.0] - 2026-12-13
 
 ### Features
