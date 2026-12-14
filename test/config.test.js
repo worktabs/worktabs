@@ -19,6 +19,15 @@ function configFrom(t, user = {}) {
   return loadConfig(appDir, userDataDir, false);
 }
 
+test('turning off the Visualizer leaves Harness enabled', (t) => {
+  assert.equal(configFrom(t).visualizer, true);
+  const config = configFrom(t, { visualizer: false });
+  assert.equal(config.harnessRecord, true);
+  assert.equal(config.visualizer, false);
+  saveConfig(config);
+  assert.equal(JSON.parse(fs.readFileSync(config.file, 'utf8')).visualizer, false);
+});
+
 test('the VS Code dialog covers every default and accepts each choice with its original type', () => {
   assert.deepEqual(APPEARANCE_DEFAULTS, {
     'window.menuBarVisibility': 'classic',

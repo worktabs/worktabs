@@ -7,6 +7,7 @@ const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
 const { t } = require('../i18n');
 const { office, rungraph } = require('../tool-credits').toolCredits;
 const { sha256File } = require('../self-update/stage');
+const { cleanVersions, trackViewer } = require('./visualizer-cache');
 
 async function install(dir, asset, { download, extract }) {
   fs.mkdirSync(dir, { recursive: true });
@@ -39,6 +40,8 @@ function runBridge(manager, file, options, output, exit, launch = spawn) {
   const child = manager.wsl
     ? launch(manager.wsl.program, manager.wsl.wslArgs(manager.nodeExe, args), { windowsHide: true, env: WslDistro.env() })
     : launch(manager.nodeExe, args, { windowsHide: true, env: cleanEnv() });
+  const paths = manager.wsl ? path.posix : path;
+  trackViewer(child, options.exe ? paths.dirname(options.exe) : options.dir);
   let failed = false;
   child.stdout.setEncoding('utf8').on('data', output);
   child.stderr.resume();
@@ -67,6 +70,12 @@ const tools = {
 };
 
 async function prepareWeb(dataDir, manager, tool, ask, net) {
+  const dir = await ensureWeb(dataDir, manager, tool, ask, net);
+  if (dir) await cleanVersions(dataDir, manager, tool, tools[tool].name);
+  return dir;
+}
+
+async function ensureWeb(dataDir, manager, tool, ask, net) {
   if (!manager?.codeServerDir) throw new Error(t('Wait for code-server to start, then try again.'));
   const asset = tools[tool];
   const dir = path.join(dataDir, 'visualizers');

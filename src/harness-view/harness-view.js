@@ -349,8 +349,9 @@ $('harness').addEventListener('click', () => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ visible, open, graph, canGraph, repo, branch }) => {
-  $('code').hidden = $('harness').hidden = $('visualizer').hidden = !visible;
+window.host.onHeader(({ visible, open, graph, graphEnabled, canGraph, repo, branch }) => {
+  $('code').hidden = $('harness').hidden = !visible;
+  $('visualizer').hidden = !visible || !graphEnabled;
   showing = open && !graph;
   $('code').setAttribute('aria-pressed', String(!open));
   $('harness').setAttribute('aria-pressed', String(showing));

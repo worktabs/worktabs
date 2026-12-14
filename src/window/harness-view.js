@@ -37,7 +37,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   function header() {
     const tab = activeTab();
     const target = repo || tab?.repo || null;
-    return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), graph, canGraph: Boolean(tab?.repo && visualizer),
+    return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), graph, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer),
       repo: target, branch: tab?.branch || tab?.name || '' };
   }
 
