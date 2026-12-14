@@ -79,10 +79,34 @@ test('both web servers authenticate requests before serving data and exit on EOF
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'watcher.js'), 'exports.Watcher = class { start() { return this; } };');
+  fs.writeFileSync(path.join(src, 'scanner.js'), `
+    export const ADAPTERS = [{
+      async detect() {
+        const root = process.cwd();
+        return [
+          { project: root.toLowerCase(), projectFromCwd: true },
+          { project: root.toUpperCase(), projectFromCwd: true },
+          { project: root + '/src', projectFromCwd: true },
+          { project: root + '-other', projectFromCwd: true },
+          { project: root + '/../other', projectFromCwd: true },
+          { project: root, projectFromCwd: false },
+          { project: 'unknown', projectFromCwd: false },
+        ];
+      },
+      matchesProject(run, root) { return run.project === root; },
+    }];
+  `);
   const rungraph = `
     import { createServer } from 'node:http';
     export async function startServer({ project, preferredPort }) {
-      if (project !== process.cwd() || preferredPort !== 0) throw Error();
+      if (preferredPort !== 0) throw Error();
+      if (process.platform === 'win32') {
+        const { ADAPTERS } = await import('./scanner.js');
+        const runs = await ADAPTERS[0].detect();
+        const root = process.cwd();
+        const expected = [root.toLowerCase(), root.toUpperCase(), root + '/src', root];
+        if (project !== undefined || JSON.stringify(runs.map(r => r.project)) !== JSON.stringify(expected)) throw Error();
+      } else if (project !== process.cwd()) throw Error();
       const app = createServer((req, res) => res.end('rungraph'));
       await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
       return { port: app.address().port };
