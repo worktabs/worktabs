@@ -2,13 +2,13 @@
 // so a new session cannot steal focus or reset the position in a long list.
 function createSessionList(inspect) {
   const byId = (id) => document.getElementById(id);
-  const controls = byId('overview-controls');
   const panel = byId('overview');
   const list = byId('overview-list');
   const summary = byId('overview-summary');
   const error = byId('overview-error');
   const empty = byId('overview-empty');
-  const scope = /** @type {HTMLSelectElement} */ (byId('overview-scope'));
+  const scopes = byId('overview-scope').querySelectorAll('button');
+  let scope = scopes[0];
   const history = /** @type {HTMLInputElement} */ (byId('overview-inactive'));
   const labels = {
     idle: t('Idle'), working: t('Working'), waiting: t('Waiting for approval'), done: t('Done'), error: t('Error'),
@@ -86,13 +86,20 @@ function createSessionList(inspect) {
     error.textContent = '';
     draw();
   }
-  scope.addEventListener('change', filter);
+  for (const choice of scopes) {
+    choice.addEventListener('click', () => {
+      scope.setAttribute('aria-pressed', 'false');
+      scope = choice;
+      scope.setAttribute('aria-pressed', 'true');
+      filter();
+    });
+  }
   history.addEventListener('change', filter);
   return {
     update(data) { rows = data; draw(); },
     show(visible, message = '') {
       const restore = panel.hidden && visible && selected;
-      panel.hidden = controls.hidden = !visible;
+      panel.hidden = !visible;
       if (message || !visible) error.textContent = message;
       draw();
       if (restore) {

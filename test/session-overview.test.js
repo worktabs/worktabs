@@ -57,7 +57,7 @@ test('overview groups parent conversations by open worktree, repository and host
   assert.deepEqual(starts, []);
 });
 
-test('a detail follows its own host until Back, leaving the overview or closing its tab', async () => {
+test('a detail survives Code and Harness but stops on Back or when its own worktree closes', async () => {
   const { graph, cards, rows, tabs, starts, stops, sync } = setup();
   const request = inspect(cards()[3].key);
   await graph.command(request);
@@ -73,10 +73,11 @@ test('a detail follows its own host until Back, leaving the overview or closing 
   sync();
   await graph.command(request);
   starts[0].exit(true);
-  assert.deepEqual(stops, ['c', 'c']);
+  assert.equal(starts.length, 2);
+  assert.deepEqual(stops, ['c']);
   tabs.pop();
-  sync();
-  assert.deepEqual(stops, ['c', 'c', 'c']);
+  sync(false);
+  assert.deepEqual(stops, ['c', 'c']);
 });
 
 test('unavailable rows and changes during a download do not prevent opening another session', async () => {

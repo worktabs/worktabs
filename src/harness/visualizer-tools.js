@@ -82,15 +82,13 @@ function downloadPrompt(tool) {
   const detail = [
     t('This third-party tool runs with your account’s permissions.'),
     t('It runs outside the sandbox and can access other files.'),
-    ...scope[tool],
     tool === 'rungraph'
       ? t('Worktabs downloads the reviewed version from npm and verifies its SHA-256 checksum.')
       : t('Worktabs downloads the reviewed version from GitHub and verifies its SHA-256 checksum.'),
   ];
   return {
-    project: tool, type: 'question',
-    message: t('Download and run {tool}?', { tool: toolCredits[tool].name + ' ' + pins[tool].version }),
-    detail: detail.join(' '), buttons: [t('Download and run'), t('Cancel')], cancelId: 1,
+    project: tool, version: pins[tool].version, commit: pins[tool].commit,
+    scope: scope[tool].join(' '), detail: detail.join(' '),
   };
 }
 

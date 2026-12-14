@@ -987,9 +987,9 @@ function archiveSession(tabId, sessionId) {
 const visualizer = createVisualizer({
   shown: (tab) => seenConversations.shownIds(tab),
   conversations: (id) => sessions.conversations(id),
-  prepareWeb: (tab, tool) => prepareWeb(dataDir, codeServers.forFolder(tab.folder), tool, messageBox, require('./self-update/net')),
+  prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, codeServers.forFolder(tab.folder), tool, ask, require('./self-update/net')),
   startWeb: (tab, options, ready, exit) => startWeb(codeServers.forFolder(tab.folder), tab.folder, options, ready, exit),
-  prepare: (tab) => prepareZoetrope(dataDir, codeServers.forFolder(tab.folder), messageBox, require('./self-update/net')),
+  prepare: (tab, ask) => prepareZoetrope(dataDir, codeServers.forFolder(tab.folder), ask, require('./self-update/net')),
   start: (tab, exe, options, output, exit) => startZoetrope(codeServers.forFolder(tab.folder), exe, options, output, exit),
   send: (type, data) => {
     const page = harnessView?.webContents;
@@ -1064,9 +1064,9 @@ registerIpc(ipcMain, appIpcRoutes({
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
-  canOpenToolLink: (sender, id) => sender === harnessView?.webContents
+  canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().graph
-    : sender === dialogView?.webContents && (dialogs.current?.kind === 'settings' || dialogs.current?.project === id),
+    : sender === dialogView?.webContents && dialogs.current?.kind === 'settings',
   graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),

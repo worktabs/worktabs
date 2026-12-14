@@ -73,12 +73,88 @@ test('the web viewer only launches named tools for the current worktree', async 
   assert.match(events.at(-1)[1], /server stopped/);
 });
 
+test('only the active download card can grant consent, including the initial Office privacy choice', async () => {
+  const cards = [];
+  const starts = [];
+  const graph = createVisualizer({
+    conversations: () => [],
+    prepareWeb: async (_, tool, ask) => (await ask(downloadPrompt(tool))).response === 0 ? '/tools' : null,
+    startWeb: (_, options) => { starts.push(options); return { stop() {} }; },
+    send: (type, data) => { if (type === 'download') cards.push(data); },
+  });
+  const tab = { id: 'a' };
+  graph.sync(tab, true);
+  const first = graph.command({ type: 'web', tool: 'rungraph' });
+  assert.equal(cards[0].project, 'rungraph');
+  await graph.command({ type: 'stop' });
+  await first;
+  const second = graph.command({ type: 'web', tool: 'office', privacy: false });
+  assert.equal(cards[1].project, 'office');
+  const accept = (id, privacy) => graph.command({ type: 'download', id, privacy });
+  await accept(cards[0].id, true);
+  await accept(cards[1].id, 'yes');
+  assert.deepEqual(starts, []);
+  await accept(cards[1].id, true);
+  await second;
+  await accept(cards[1].id, false);
+  assert.deepEqual(starts, [{ tool: 'office', dir: '/tools', privacy: true }]);
+});
+
+test('leaving during a cache probe or a Zoetrope prompt cancels consent', async () => {
+  const cards = [];
+  const id = '019aaaaa-0000-0000-0000-123456789012';
+  const graph = createVisualizer({
+    conversations: () => [{ id }],
+    prepare: async (_, ask) => (await ask(downloadPrompt('zoetrope'))).response === 0 ? 'zoe' : null,
+    prepareWeb: async (_, tool, ask) => {
+      await Promise.resolve();
+      return (await ask(downloadPrompt(tool))).response === 0 ? '/tools' : null;
+    },
+    start: assert.fail, startWeb: assert.fail,
+    send: (type, data) => { if (type === 'download') cards.push(data); },
+  });
+  const tab = { id: 'a' };
+  graph.sync(tab, true);
+  const first = graph.command({ type: 'web', tool: 'office' });
+  graph.sync(tab, false);
+  await first;
+  assert.deepEqual(cards, []);
+  graph.sync(tab, true);
+  const second = graph.command({ type: 'start', key: 'claude:' + id, cols: 80, rows: 20, follow: true });
+  assert.equal(cards[0].project, 'zoetrope');
+  graph.sync({ id: 'b' }, true);
+  await graph.command({ type: 'download', id: cards[0].id, privacy: true });
+  await second;
+});
+
+test('returning during installation rechecks the cache after the previous launch finishes', async () => {
+  const events = [];
+  const install = Promise.withResolvers();
+  const graph = createVisualizer({
+    conversations: () => [],
+    prepareWeb: async (tab) => { events.push(tab.id); await install.promise; return '/tools'; },
+    startWeb: (tab) => { events.push('start ' + tab.id); return { stop() {} }; },
+    send() {},
+  });
+  const open = () => graph.command({ type: 'web', tool: 'rungraph' });
+  graph.sync({ id: 'a' }, true);
+  const first = open();
+  graph.sync({ id: 'b' }, true);
+  const second = open();
+  assert.deepEqual(events, ['a']);
+  install.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(events, ['a', 'b', 'start b']);
+});
+
 test('each download identifies the third-party tool and links to the exact source revision', () => {
   const { toolUrl } = require('../src/tool-credits');
   for (const [id, pin] of Object.entries(pins)) {
     const prompt = downloadPrompt(id);
     assert.equal(prompt.project, id);
-    assert.ok(prompt.message.includes(pin.version));
+    assert.equal(prompt.version, pin.version);
+    assert.equal(prompt.commit, pin.commit);
+    assert.match(prompt.scope, /transcripts|history/);
     assert.match(prompt.detail, /third-party tool runs with your account’s permissions/);
     assert.match(prompt.detail, /outside the sandbox/);
     assert.match(prompt.detail, /reviewed version.*SHA-256/);
@@ -100,9 +176,9 @@ test('web downloads require consent, reject an invalid archive and reuse cached 
     extract: assert.fail,
   });
   for (const tool of ['office', 'rungraph']) {
-    assert.equal(await prepare(tool, async ({ detail }) => {
+    assert.equal(await prepare(tool, async ({ scope, detail }) => {
       if (tool === 'office') {
-        assert.match(detail, /conversation history across all projects/);
+        assert.match(scope, /conversation history across all projects/);
         assert.match(detail, /account’s permissions/);
       }
       return { response: 1 };

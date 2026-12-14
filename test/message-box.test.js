@@ -45,13 +45,9 @@ test('dialogOptions finds the cancel button by its label, and drops what does no
   assert.equal(options.checkboxChecked, false);
 });
 
-test('the queue preserves the download project and the configured code-server version', async () => {
+test('the queue preserves the configured code-server version', async () => {
   const { queue } = recordedQueue();
-  const prompt = queue.open({ project: 'office', buttons: ['Download', 'Cancel'] });
   const settings = queue.open(settingsDialog({ codeServerVersion: '4.139.1' }));
-  assert.equal(queue.current.project, 'office');
-  queue.answer(queue.current.id, 1);
-  assert.equal((await prompt).response, 1);
   assert.equal(queue.current.codeServerVersion, '4.139.1');
   queue.answer(queue.current.id, 1);
   await settings;

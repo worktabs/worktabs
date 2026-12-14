@@ -63,7 +63,7 @@ test('the title bar opens Settings and the current harness', () => {
 });
 
 test('the Harness view opens for a repository named by a string, closes, and gives its data', () => {
-  const { call, calls } = setup();
+  const { call, calls, handlers } = setup();
   call('harness:open', 'C:\\repo');
   call('harness:open', { not: 'a path' });
   call('harness:close');
@@ -73,8 +73,11 @@ test('the Harness view opens for a repository named by a string, closes, and giv
   call('harness:file', 9, {});
   assert.deepEqual(calls.slice(-2), [['openHarnessFile', 'page', 8, 'CLAUDE.md'], ['openHarnessFile', 'page', 9, null]]);
   calls.length = 0;
-  call('visualizer:command', { type: 'show' });
-  assert.deepEqual(calls, [['graphCommand', 'page', { type: 'show' }]]);
+  const sender = { mainFrame: {} };
+  const command = handlers['visualizer:command'];
+  command({ sender, senderFrame: {} }, { type: 'download', id: 1, privacy: true });
+  command({ sender, senderFrame: sender.mainFrame }, { type: 'show' });
+  assert.deepEqual(calls, [['graphCommand', sender, { type: 'show' }]]);
 });
 
 test('the pull requests of the worktree rows need lists of strings', () => {

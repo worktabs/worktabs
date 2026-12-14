@@ -17,7 +17,7 @@ interface PageI18n {
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface HarnessHost {
-  openTool(id: string, action: 'repo' | 'sponsor'): Promise<void>;
+  openTool(id: string, action: 'repo' | 'source' | 'sponsor'): Promise<void>;
   platform: string;
   openSettings(): Promise<void>;
   revealNext(state: string): Promise<void>;
@@ -28,7 +28,7 @@ interface HarnessHost {
   open(repo: string): Promise<void>;
   close(): Promise<void>;
   openFile(revision: number, file: string): Promise<boolean>;
-  graph(message: { type: string, tool?: string, privacy?: boolean, key?: string, follow?: boolean, cols?: number, rows?: number, data?: string }): void;
+  graph(message: { type: string, id?: number, tool?: string, privacy?: boolean, key?: string, follow?: boolean, cols?: number, rows?: number, data?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
   onHeader(callback: (header: { visible: boolean, open: boolean, graph: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, branch: string }) => void): void;
   onShow(callback: (repo: string) => void): void;

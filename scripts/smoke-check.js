@@ -255,7 +255,17 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('Visualizer opens beside the sidebar', await waitFor('Visualizer', async () =>
     await inPage('harness', "document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
   check('Visualizer starts with all open worktrees', await inPage('harness',
-    "!document.getElementById('overview').hidden && document.getElementById('overview-scope').value === 'all'"));
+    "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'all'"));
+  // The fresh profile has no viewers. Switching cards must not approve a download.
+  await inPage('harness', "document.querySelector('#overview-scope [value=repo]').click()");
+  for (const [tool, name] of [['office', 'What’s My Agent Doing'], ['rungraph', 'Rungraph']]) {
+    await inPage('harness', `document.querySelector('#tools [value=${tool}]').click()`);
+    check(`${tool} opens its own download card`, await waitFor(tool, () => inPage('harness',
+      `!document.getElementById('download').hidden && document.getElementById('download-name').textContent === ${JSON.stringify(name)}`), 5000));
+  }
+  await inPage('harness', "document.getElementById('stop').click()");
+  check('Stop restores the session filter', await waitFor('overview', () => inPage('harness',
+    "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'repo'"), 5000));
   await inPage('harness', "document.getElementById('code').click()");
   check('Code closes Visualizer', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
   await call('harness', { repo });

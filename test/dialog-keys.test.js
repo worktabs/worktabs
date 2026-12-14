@@ -17,14 +17,6 @@ test('Enter presses the button with the focus, else the default one', () => {
   assert.equal(dialogKey(key('Enter', { ctrlKey: true }), { ...REMOVAL, focused: 1 }), null);
 });
 
-test('the project link takes focus and Enter without approving a download', () => {
-  const download = { controls: [-2, 0, 1], defaultId: 0, cancelId: 1, focused: 0 };
-  assert.equal(dialogKey(key('Enter'), download), null);
-  assert.deepEqual(dialogKey(key('Escape'), download), { answer: 1 });
-  assert.deepEqual(dialogKey(key('Tab'), download), { focus: 1 });
-  assert.deepEqual(dialogKey(key('Tab', { shiftKey: true }), download), { focus: 2 });
-});
-
 test('Esc presses the cancel button', () => {
   assert.deepEqual(dialogKey(key('Escape'), { controls: [0, 1], defaultId: 0, cancelId: 1, focused: 0 }), { answer: 1 });
   assert.deepEqual(dialogKey(key('Escape'), { controls: [0], defaultId: 0, cancelId: 0, focused: 0 }), { answer: 0 });

@@ -1,21 +1,146 @@
+#graph { container-type: inline-size; }
+
+#graph header {
+  padding: 0 14px;
+  gap: 0 12px;
+}
+
+#tools, #overview-scope { display: flex; }
+#tools { max-width: 100%; overflow-x: auto; }
+
+#graph :is(#tools, #overview-scope, #session-list) button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 0;
+}
+
+#graph #tools button {
+  padding: 9px 16px;
+  min-width: 120px;
+}
+
+#tools .icon { width: 19px; height: 19px; stroke-width: 1.7; }
+#tools strong { display: block; font-weight: 600; }
+#tools small { font-size: 11px; }
+
+#graph #tools [aria-pressed=true] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--accent) 12%, transparent));
+}
+
+#tools [aria-pressed=true] .icon { color: var(--accent); }
+#graph :is(#tools, #overview-scope, #session-list) button:hover { background: var(--row-hover); color: var(--text); }
+#graph :is(#tools, #overview-scope, #session-list) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+#tool-credit {
+  margin-left: auto;
+  padding: 5px 0;
+}
+
+#graph #stop { margin-left: 6px; }
+#office-mode:not([hidden]), #conversation:not([hidden]), #overview-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+#office-mode, #conversation {
+  border-bottom: 1px solid var(--border);
+  padding: 7px 16px;
+}
+
+#office-mode > span { color: var(--text-muted); font-size: 12px; }
+#office-mode label, #overview-controls label { display: flex; gap: 4px; align-items: center; }
+#overview-controls { margin-bottom: 16px; }
+#overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
+#graph #overview-scope [aria-pressed=true], #graph #session-list [aria-pressed=true] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
 #tool-scope {
+  flex: 1 1 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-#overview-controls:not([hidden]) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
+#change-session { anchor-name: --change-session; }
+#session-list {
+  position-anchor: --change-session;
+  inset: anchor(bottom) 14px auto auto;
+  margin: 4px 0 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  box-shadow: 0 6px 16px #0003;
+  width: min(420px, 100vw - var(--side) - 28px);
+  max-height: min(420px, 48vh);
+  overflow: auto;
 }
 
-#office-mode:not([hidden]),
-#overview-controls label {
+#graph #session-list button { width: 100%; white-space: normal; padding: 9px; }
+
+#download:not([hidden]) {
+  position: absolute;
+  inset: 0;
   display: flex;
-  align-items: center;
-  gap: 4px;
+  padding: 20px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--bg), #000 6%);
+}
+
+#download section {
+  margin: auto;
+  width: min(490px, 100%);
+  padding: clamp(14px, 4cqw, 28px);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px #0002;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+#download-heading { display: flex; gap: 14px; align-items: center; }
+#download-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+#download-icon svg { width: 25px; height: 25px; stroke-width: 1.6; }
+#download h2 { font-size: 20px; line-height: 1.4; margin: 0; }
+#download small { font-size: 13px; font-weight: 400; color: var(--text-muted); }
+#graph #download-source { padding: 0; background: transparent; color: var(--accent); font-size: 12px; text-align: left; }
+#graph #download-source:hover { text-decoration: underline; }
+#download-scope { margin: 18px 0; }
+#download-detail { border-top: 1px solid var(--border); padding-top: 14px; color: var(--text-muted); font-size: 12px; }
+#graph #download-start { width: 100%; margin-top: 20px; padding: 8px; font-weight: 600; }
+
+@container (max-width: 620px) {
+  #graph header { padding: 0 6px; }
+  #graph #tools button { min-width: 0; flex: 1; padding: 9px 6px; justify-content: center; }
+  #tools { width: 100%; }
+  #tools .icon { display: none; }
+  #graph #tools span { white-space: normal; }
+  #graph #tools small { font-size: 10px; }
 }
 
 #overview {

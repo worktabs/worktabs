@@ -41,39 +41,69 @@
     </nav>
     <section id="graph" hidden>
       <header>
-        <select id="tool" data-i18n-aria-label="Visualizer">
-          <option value="overview" data-i18n="Session overview"></option>
-          <option value="office">What’s My Agent Doing</option>
-          <option value="rungraph">Rungraph</option>
-          <option value="zoetrope">Zoetrope</option>
-        </select>
-        <div id="overview-controls" hidden>
-          <select id="overview-scope" data-i18n-aria-label="Session scope">
-            <option value="all" data-i18n="All open worktrees"></option>
-            <option value="repo" data-i18n="Current repository"></option>
-            <option value="worktree" data-i18n="Current worktree"></option>
-          </select>
-          <label><input id="overview-inactive" type="checkbox" /><span data-i18n="Include inactive sessions"></span></label>
+        <div id="tools" role="group" data-i18n-aria-label="Visualizer">
+          <button type="button" value="overview" aria-pressed="true">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+            <span><strong data-i18n="Sessions"></strong><small data-i18n="Overview"></small></span>
+          </button>
+          <button type="button" value="office" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
+            <span><strong>Office</strong><small data-i18n="This host · 24 hours"></small></span>
+          </button>
+          <button type="button" value="rungraph" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 6.5h6M6.5 9v8.5H15"/></svg>
+            <span><strong>Rungraph</strong><small data-i18n="Current worktree"></small></span>
+          </button>
+          <button type="button" value="zoetrope" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v16H2zM6 9l3 3-3 3m6 0h5"/></svg>
+            <span><strong>Zoetrope</strong><small data-i18n="One conversation"></small></span>
+          </button>
         </div>
-        <span id="tool-scope"></span>
-        <label id="office-mode" hidden><input id="office-private" type="checkbox" /><span data-i18n="Private mode"></span></label>
-        <button type="button" id="launch" data-i18n="Open"></button>
-        <select id="session" data-i18n-aria-label="Conversation"></select>
-        <button type="button" id="follow" data-i18n="Follow live"></button>
-        <button type="button" id="replay" data-i18n="Replay"></button>
-        <button type="button" id="stop" data-i18n="Stop viewing" hidden></button>
         <div id="tool-credit" hidden>
           <span id="tool-owner"></span>
           <button type="button" id="tool-star" data-i18n="☆ Star on GitHub ↗"></button>
           <button type="button" id="tool-sponsor" data-i18n="♡ Sponsor ↗" hidden></button>
+          <button type="button" id="stop" data-i18n="Stop viewing"></button>
         </div>
       </header>
+      <div id="office-mode" hidden>
+        <label><input id="office-private" type="checkbox" checked /><span data-i18n="Private mode"></span></label>
+        <span data-i18n="Private mode hides titles, prompts and replies in the office."></span>
+      </div>
+      <div id="conversation" hidden>
+        <span id="tool-scope" dir="auto"></span>
+        <button type="button" id="change-session" popovertarget="session-list" data-i18n="Change conversation"></button>
+        <div id="session-list" popover></div>
+        <button type="button" id="replay" data-i18n="Replay from start"></button>
+      </div>
       <div id="graph-stage">
         <div id="overview" hidden>
+          <div id="overview-controls">
+            <div id="overview-scope" role="group" data-i18n-aria-label="Session scope">
+              <button type="button" value="all" aria-pressed="true" data-i18n="All"></button>
+              <button type="button" value="repo" aria-pressed="false" data-i18n="Current repository"></button>
+              <button type="button" value="worktree" aria-pressed="false" data-i18n="Current worktree"></button>
+            </div>
+            <label><input id="overview-inactive" type="checkbox" /><span data-i18n="Include inactive sessions"></span></label>
+          </div>
           <div id="overview-summary" role="status"></div>
           <div id="overview-error" role="alert"></div>
           <div id="overview-empty"></div>
           <div id="overview-list"></div>
+        </div>
+        <div id="download" hidden>
+          <section aria-labelledby="download-name">
+            <div id="download-heading">
+              <div id="download-icon"></div>
+              <div>
+                <h2><span id="download-name"></span> <small id="download-version"></small></h2>
+                <button type="button" id="download-source"></button>
+              </div>
+            </div>
+            <p id="download-scope"></p>
+            <div id="download-detail"></div>
+            <button type="button" id="download-start" data-i18n="Download and start"></button>
+          </section>
         </div>
         <div id="terminal" hidden></div>
         <div id="graph-status" role="status"></div>

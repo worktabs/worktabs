@@ -563,22 +563,12 @@ nav button:disabled {
   min-height: 0;
 }
 
-#tool-scope {
-  flex: 1;
-  color: var(--text-muted);
-}
-
 #viewer {
   width: 100%;
   height: 100%;
   position: absolute;
   inset: 0;
   border: 0;
-}
-
-#session {
-  flex: 1 1 200px;
-  min-width: 0;
 }
 
 #graph-stage {
@@ -640,16 +630,14 @@ nav button:disabled {
 }
 
 #graph #tool-credit button,
-#graph #replay,
-#graph #stop {
+#graph #conversation button {
   color: var(--text);
   border-color: var(--border);
   background: transparent;
 }
 
 #graph #tool-credit button:hover,
-#graph #replay:enabled:hover,
-#graph #stop:enabled:hover {
+#graph #conversation button:enabled:hover {
   background: var(--row-hover);
 }
 
