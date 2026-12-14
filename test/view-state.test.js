@@ -23,7 +23,6 @@ function setup({ agents = ['claude'], win = true } = {}) {
     harnessView: { webContents: { isDestroyed: () => false, send: (...args) => header.push(args) } },
     win: win ? { isDestroyed: () => false, setTitle: (title) => sent.push(['title', title]) } : null,
     sidebar: { webContents: { isDestroyed: () => false, send: (channel) => sent.push([channel]) } },
-    emptyView: { setVisible: (on) => sent.push(['empty', on]) },
   };
   let scheduled = null;
   const state = createViewState({
@@ -74,7 +73,7 @@ test('pushes in a burst go once, with the title, and none without a window', () 
   state.push();
   run();
   assert.equal(pending(), false);
-  assert.deepEqual(sent, [['tabs:update'], ['title', 'Worktabs (Working 1)'], ['empty', false]]);
+  assert.deepEqual(sent, [['tabs:update'], ['title', 'Worktabs (Working 1)']]);
   const closed = setup({ win: false });
   closed.state.push();
   closed.run();

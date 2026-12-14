@@ -38,7 +38,7 @@ function setup(t, { width = 1200, header } = {}) {
     isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false,
     getContentBounds: () => ({ width, height: 800 }), getNormalBounds: () => ({ x: 1, y: 2, width, height: 800 }),
   };
-  const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog'), harnessView: view('harness') };
+  const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260, header });
   return { layout, bounds, file, widths };
@@ -51,6 +51,17 @@ test('the title bar keeps native controls on each platform and follows the tab t
   assert.equal(win.titleBarOverlay.symbolColor, overlayColors({ scheme: 'light' }, true).symbolColor);
   assert.notEqual(win.titleBarOverlay.symbolColor, overlayColors({ scheme: 'dark' }, false).symbolColor);
   assert.deepEqual(titleBarOptions('darwin', null, true), { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 11 } });
+});
+
+test('the header uses the area beside the sidebar when the last tab closes', (t) => {
+  let empty = { title: 'Worktabs' };
+  const { layout, bounds } = setup(t, { header: () => ({ open: false, empty }) });
+  layout.layout();
+  assert.equal(bounds.harness.height, 800);
+  assert.deepEqual(layout.contentBounds(), bounds.shown);
+  empty = null;
+  layout.layout();
+  assert.equal(bounds.harness.height, 36);
 });
 
 test('the side bar takes the configured width, and the tabs the rest', (t) => {
@@ -120,7 +131,7 @@ test('the views follow the window when it resizes, its content is laid out, or a
     getContentBounds: () => ({ width, height: 800 }),
   });
   const screen = new EventEmitter();
-  const views = { win, sidebar: view('sidebar'), emptyView: view('empty'), dialogView: view('dialog') };
+  const views = { win, sidebar: view('sidebar'), dialogView: view('dialog') };
   const layout = createWindowLayout({ file: path.join(os.tmpdir(), 'unused.json'), screen, views: () => views, tabs: new Map(), configured: () => 260 });
   // Fake timers: the passes after a display change run when the test says.
   let timers = [];
@@ -128,7 +139,7 @@ test('the views follow the window when it resizes, its content is laid out, or a
     setTimeout: (fn, delay) => { const timer = { fn, delay }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((other) => other !== timer); },
   });
-  const shownWidth = () => bounds.empty.width;
+  const shownWidth = () => layout.contentBounds().width;
 
   width = 1000;
   win.emit('resize');

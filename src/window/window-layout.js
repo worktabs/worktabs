@@ -51,9 +51,9 @@ function restoredWindowState(saved, screen) {
   };
 }
 
-// `views()`: { win, sidebar, emptyView, dialogView, harnessView }, once the window is made. `configured()`:
+// `views()`: { win, sidebar, dialogView, harnessView }, once the window is made. `configured()`:
 // the side bar's width in the settings.
-function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ open: false }) }) {
+function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ open: false, empty: null }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the configured one, which a double
@@ -89,20 +89,20 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     return fitSidebarWidth(drag ?? sidebarWidth ?? configured(), windowWidth);
   }
 
+  let content;
   let lastWidth;
   function layout(force = false) {
-    const { win, sidebar, emptyView, dialogView, harnessView } = views();
+    const { win, sidebar, dialogView, harnessView } = views();
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
-    const { open } = header();
+    const { open, empty } = header();
     const top = Math.min(height, HEADER_HEIGHT);
-    const content = { x: side, y: top, width: Math.max(0, width - side), height: height - top };
+    content = { x: side, y: top, width: Math.max(0, width - side), height: height - top };
     // While its edge is dragged, the side bar covers the workbench: see startResize.
     sidebar.setBounds({ x: 0, y: top, width: drag === null ? side : width, height: height - top });
-    emptyView.setBounds(content);
-    // The same page owns the view switch and the report. In Code it occupies only the header.
-    harnessView?.setBounds({ x: 0, y: 0, width, height: open ? height : top });
+    // Collapse to the header only when the workbench needs the space.
+    harnessView?.setBounds({ x: 0, y: 0, width, height: open || empty ? height : top });
     // The sidebar sits in front of the report. Its width also aligns the view switch.
     if (harnessView && (force === true || side !== lastWidth)) {
       lastWidth = side;
@@ -189,7 +189,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     return { sidebarWidth, configured: fitSidebarWidth(configured(), win.getContentBounds().width), dragging: drag !== null };
   }
 
-  return { restore, save, layout, follow, startResize, resize, endResize, resetWidth, snapshot };
+  return { restore, save, layout, contentBounds: () => content, follow, startResize, resize, endResize, resetWidth, snapshot };
 }
 
 module.exports = { HEADER_HEIGHT, titleBarOptions, overlayColors, DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState };

@@ -435,7 +435,15 @@ $('harness').addEventListener('click', () => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ visible, open, graph, graphEnabled, canGraph, repo, branch }) => {
+window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, repo, branch }) => {
+  $('empty').hidden = !empty;
+  if (empty) {
+    $('empty-title').textContent = empty.title;
+    $('empty-detail').textContent = empty.detail;
+    const bar = /** @type {HTMLProgressElement} */ ($('empty-progress'));
+    bar.hidden = !Number.isFinite(empty.progress);
+    if (!bar.hidden) bar.value = empty.progress;
+  }
   $('code').hidden = $('harness').hidden = !visible;
   $('visualizer').hidden = !visible || !graphEnabled;
   showing = open && !graph;

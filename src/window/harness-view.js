@@ -31,6 +31,13 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   let revision = 0;
   let snapshot = null;
   let graph = false;
+  let empty = null;
+
+  // Keep the latest startup message while a tab or a report covers it.
+  function showEmpty(title, detail = '', progress = null) {
+    empty = { title, detail, progress };
+    sync();
+  }
 
   const isOpen = () => graph || repo !== null;
 
@@ -38,7 +45,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const tab = activeTab();
     const target = repo || tab?.repo || null;
     return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), graph, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer),
-      repo: target, branch: tab?.branch || tab?.name || '' };
+      empty: !tab && !isOpen() ? empty : null, repo: target, branch: tab?.branch || tab?.name || '' };
   }
 
   // Branch and repository lookups can finish after activation. Only a change in the space the
@@ -48,8 +55,9 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     if (!win || !harnessView || harnessView.webContents.isDestroyed()) return;
     if (graph && !activeTab()?.repo) graph = false;
     const next = header();
-    if (force || previous?.open !== next.open) layout(force);
-    if (force || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open ||
+    const expanded = (state) => Boolean(state?.open || state?.empty);
+    if (force || !previous || expanded(previous) !== expanded(next)) layout(force);
+    if (force || previous?.empty !== next.empty || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open ||
         next.graph !== previous?.graph || next.canGraph !== previous?.canGraph) {
       harnessView.webContents.send('harness:header', next);
     }
@@ -156,7 +164,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, openCurrent, close, tabActivated, get, openFile, graphCommand, header, sync, sendTheme, current: () => repo, isOpen };
+  return { open, openCurrent, showEmpty, close, tabActivated, get, openFile, graphCommand, header, sync, sendTheme, current: () => repo, isOpen };
 }
 
 module.exports = { createHarnessView };

@@ -1,5 +1,5 @@
-// The pages shown where there is no VS Code to show: the window without tabs, and a tab that is
-// starting, suspended, or could not start. They take the side bar's colors (theme.js).
+// The page for a tab that is starting, suspended or failed to start. The header owns the
+// message shown when there are no tabs.
 const { t } = require('../i18n');
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

@@ -295,7 +295,6 @@ const cloning = new Set();
 const codeServers = createServerRegistry({ createWsl: createWslServers });
 let win;
 let sidebar;
-let emptyView;
 // Over everything else, where the app's dialogs show (see "Dialogs").
 let dialogView;
 // The title bar, which expands behind the sidebar to show the Harness report.
@@ -329,7 +328,7 @@ const stateView = createViewState({
   lifecycle, sessions, tabAgent, update: () => updateCoordinator.state, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
   harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
-  shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, emptyView, harnessView }),
+  shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
 });
 const viewState = stateView.viewState;
 
@@ -374,7 +373,7 @@ function clearPortStorage(ports) {
 const windowLayout = createWindowLayout({
   header: () => harness.header(),
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
-  views: () => ({ win, sidebar, emptyView, dialogView, harnessView }),
+  views: () => ({ win, sidebar, dialogView, harnessView }),
 });
 const layout = (force = false) => windowLayout.layout(force);
 
@@ -641,7 +640,7 @@ const probeInstance = createUpdateProbe({
     const view = new WebContentsView({ webPreferences: viewPreferences(WORKBENCH_VIEW) });
     view.setVisible(false);
     addView(view);
-    view.setBounds(emptyView.getBounds());
+    view.setBounds(windowLayout.contentBounds());
     // The probe has no tab, so normal tab registration ignores its helper.
     const registered = (id, endpoint) => {
       if (id === UPDATE_PROBE_ID) helpers.set(id, endpoint);
@@ -1033,7 +1032,7 @@ function controlHandlers() {
     layout: () => ({
       window: win.getContentBounds(),
       sidebar: sidebar.getBounds(),
-      empty: emptyView.getBounds(),
+      empty: windowLayout.contentBounds(),
       harness: harnessView.getBounds(),
       tabs: Object.fromEntries([...tabs.values()].map((tab) => [tab.id, tab.view.getBounds()])),
       ...windowLayout.snapshot(),
@@ -1161,7 +1160,6 @@ app.whenReady().then(async () => {
     if (restored.maximized) win.maximize();
     win.show();
   }
-  emptyView = new WebContentsView({ webPreferences: viewPreferences() });
   sidebar = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'sidebar', 'preload.js') }) });
   // Transparent: the tab shows through beyond the side bar while its edge is dragged.
   sidebar.setBackgroundColor('#00000000');
@@ -1173,7 +1171,6 @@ app.whenReady().then(async () => {
     partition: 'worktabs-header', preload: path.join(__dirname, 'harness-view', 'preload.js'),
   }) });
   visualizer.attach(harnessView.webContents);
-  win.contentView.addChildView(emptyView);
   win.contentView.addChildView(harnessView);
   win.contentView.addChildView(sidebar);
   win.contentView.addChildView(dialogView);
@@ -1211,8 +1208,7 @@ app.whenReady().then(async () => {
   harnessView.webContents.on('render-process-gone', () => {
     if (win) harnessView.webContents.loadFile(harnessPage);
   });
-  emptyView.webContents.loadURL(placeholderUrl('Worktabs', t('Getting ready…')));
-  layout();
+  harness.showEmpty('Worktabs', t('Getting ready…'));
   // Load the saved session before any sidebar action can save a new tab over it.
   tabStore.restore();
   tabsRestored = true;
@@ -1259,7 +1255,6 @@ app.whenReady().then(async () => {
     unfollow();
     for (const tab of tabs.values()) tab.view.webContents.close();
     sidebar.webContents.close();
-    emptyView.webContents.close();
     dialogView.webContents.close();
     harnessView.webContents.close();
     win = null;
@@ -1292,9 +1287,8 @@ app.whenReady().then(async () => {
   sessions.on('change', onSessionsChange);
   sessions.on('restore-failed', conversationOpening.restoreFailed);
 
-  const showEmpty = (title, detail, progress) => emptyView.webContents.loadURL(placeholderUrl(title, detail, progress));
   const servers = await prepareCodeServer({
-    config, show: showEmpty, startup,
+    config, show: harness.showEmpty, startup,
     ensureCodeServer: (options) => ensureCodeServer({ dataDir, ...options }),
     createServers: (codeServerDir) => {
       const manager = new CodeServerManager({
