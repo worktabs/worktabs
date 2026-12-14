@@ -12,6 +12,7 @@ class InstanceManager extends EventEmitter {
   constructor() {
     super();
     this.extensionInstalls = 0;
+    this.shuttingDown = false;
     this.instances = new Map(); // tabId -> instance
   }
 
@@ -44,6 +45,12 @@ class InstanceManager extends EventEmitter {
     if (this.isCurrent(tabId, instance)) this.instances.delete(tabId);
     this.endInstance(instance);
     stopSettings(instance);
+  }
+
+  // A launch preparing files may not own an instance yet. Never spawn after shutdown.
+  shutdown() {
+    this.shuttingDown = true;
+    this.stopAll();
   }
 
   stopAll() {

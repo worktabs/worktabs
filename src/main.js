@@ -1124,11 +1124,11 @@ function finishQuit(event) {
   const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
   usagePolling.stop();
-  for (const manager of codeServers.all()) manager.stopAll();
+  lifecycle.shutdown();
+  for (const manager of codeServers.all()) manager.shutdown();
   Promise.all([saved, userSettings.settled()]).catch(console.error).finally(() => {
     app.removeListener('will-quit', finishQuit);
-    selfUpdate.onQuit();
-    app.quit();
+    try { selfUpdate.onQuit(); } finally { app.quit(); }
   });
 }
 app.on('will-quit', finishQuit);

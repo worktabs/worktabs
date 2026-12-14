@@ -180,6 +180,7 @@ class CodeServerManager extends InstanceManager {
       const log = await fs.promises.open(path.join(this.dataDir, 'logs', `code-server-${tabId}.log`), 'a');
       let proc;
       try {
+        if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
         proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
           env: cleanEnv({ ...this.env, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
           stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',

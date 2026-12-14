@@ -667,3 +667,18 @@ test('legacy restore and a missing active folder select the first surviving tab'
   assert.equal(lifecycle.activeId, folder('a').toLowerCase());
   assert.deepEqual(starts.map(({ dir }) => dir), [folder('a')]);
 });
+
+test('shutdown cancels a gated start and keeps the tab for the next session', async () => {
+  const gate = new StartupGate();
+  const f = setup({ prepare: () => gate.wait() });
+  const tab = f.open('pending', { start: true });
+  const pending = f.lifecycle.start(tab);
+  await flush();
+  assert.equal(tab.preparing, true);
+  f.lifecycle.shutdown();
+  await pending;
+  await f.lifecycle.start(tab);
+  assert.equal(f.lifecycle.runs.size, 0);
+  assert.equal(f.starts.length, 0);
+  assert.deepEqual(f.lifecycle.order, [tab.id]);
+});

@@ -433,7 +433,7 @@ class WslCodeServerManager extends InstanceManager {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
-      if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+      if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
           '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port, tabId, locale: this.locale, folder: linuxFolder }),
