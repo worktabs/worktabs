@@ -2,10 +2,10 @@
 const crypto = require('crypto');
 const semver = require('semver');
 const { t } = require('../i18n');
-const { agentFor, leftOutExtensions } = require('../agents/agents');
+const { AGENTS, agentFor, leftOutExtensions } = require('../agents/agents');
 const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
-const { progressReporter } = require('../util');
+const { mapLimit, progressReporter } = require('../util');
 
 const PROTECTED_IDS = ['worktabs.worktabs-helper'];
 const EXTENSION_ID = /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/i;
@@ -24,6 +24,8 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
   validateBatch = imports.validateBatch, readVsix = imports.readVsix, applyImportBatch = imports.applyImportBatch }) {
   const extensionCandidates = new Map();
+  // A missing entry means not checked, null means no compatible release.
+  const releasesByTarget = new Map();
   // Staging runs before the update transaction, so its errors reach the dialog, and packing a
   // large folder takes a while. Nothing else may start an import in that gap.
   let staging = false;
@@ -95,13 +97,44 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return { key, id: item.id, name: item.name, version: item.version, targetPlatform: item.targetPlatform, source: item.kind === 'vsix' ? t('VSIX file') : t('VS Code'), location: item.location };
   }
 
-  function sourceLabel(id, record, current) {
-    if (record?.source.kind === 'openvsx') return t('Open VSX');
-    if (record?.source.kind === 'vscode') return t('VS Code');
-    if (record) return t('VSIX file');
-    // Not there yet: Worktabs takes it from Open VSX while Codex is enabled.
-    if (id === CODEX) return current ? t('Existing install / import updates') : t('Open VSX');
-    return t('Worktabs / Open VSX');
+  function configuredIds(records) {
+    return new Set([...config.resolvedExtensions.filter((id) => !id.endsWith('.vsix')).map((id) => id.toLowerCase()),
+      ...records.map((record) => record.id)]);
+  }
+
+  // Match the candidate key as well as the version. Different folders can have the
+  // same version for different platforms.
+  function desktopOffers(sources, target, vscode) {
+    const best = new Map();
+    for (const item of sources) {
+      if (item.kind !== 'vscode' || item.manifest?.contributes?.localizations?.length ||
+          !item.engine || !semver.satisfies(vscode, item.engine, { includePrerelease: true }) ||
+          !imports.supportsTarget(item.targetPlatform, target)) continue;
+      const before = best.get(item.id);
+      if (!before || semver.gt(item.version, before.version) ||
+          (item.version === before.version && item.targetPlatform === target)) best.set(item.id, item);
+    }
+    return best;
+  }
+
+  // Desktop imports do not record the members of the Codex pack.
+  function bundledIds(record) {
+    return record.bundled || (record.id === CODEX ? AGENTS.codex.pack : []);
+  }
+
+  function packMembers(records) {
+    const members = new Map();
+    for (const record of records) {
+      for (const id of bundledIds(record)) members.set(id, record);
+    }
+    return members;
+  }
+
+  // A snapshot of an existing installation was packed from a folder too.
+  // Only desktop imports have a VS Code extensions root.
+  function snapshotSource(snapshot) {
+    const source = snapshot?.source;
+    return source?.kind === 'vscode' && source.root === null ? 'existing' : source?.kind;
   }
 
   function extensionState(target = localTarget()) {
@@ -114,29 +147,54 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const desktop = discoverDesktop();
     const newerImports = extensionImports.localUpdates(target);
     const sources = [...desktop.filter((item) => !item.error), ...newerImports.map((item) => item.candidate)];
-    const candidates = [...new Map(sources.map((item) => [`${item.location}:${item.version}`, item])).values()].map(rememberCandidate);
-    const allIds = new Set([...config.resolvedExtensions.filter((id) => !id.endsWith('.vsix')).map((id) => id.toLowerCase()), ...records.map((record) => record.id)]);
-    const members = new Set(records.flatMap((record) => record.bundled || []));
+    const unique = [...new Map(sources.map((item) => [item.location, item])).values()];
+    // The pane can open before code-server has finished installing.
+    let vscode = '';
+    let versionError = '';
+    try {
+      if (getServers() && (unique.length || config.codeServerDir)) vscode = vscodeVersion();
+    } catch (error) {
+      versionError = error.message;
+    }
+    const desktopById = vscode ? desktopOffers(unique, target, vscode) : new Map();
+    const candidates = unique.map(rememberCandidate);
+    const byLocation = new Map(candidates.map((item) => [item.location, item]));
+    const allIds = configuredIds(records);
+    const packs = packMembers([...installed, ...records]);
+    for (const item of installed) if (packs.has(item.id)) allIds.add(item.id);
     for (const id of broken.keys()) allIds.add(id);
+    const versions = releasesByTarget.get(target);
     const rows = [...allIds].map((id) => {
       const record = records.find((item) => item.id === id);
       const current = installed.find((item) => item.id === id);
-      const newer = newerImports.find((item) => item.id === id);
-      // Open VSX can replace an import, and gives Codex, which the gallery install leaves out.
-      // The extensions Worktabs installs from the gallery are on Open VSX already. Update checks
-      // cover the Open VSX snapshots of this computer only, so a Linux one keeps the action, which
-      // takes its newest release. A pack member has neither action: it follows its pack, so that
-      // restoring the pack restores the member version that came with it.
-      const member = members.has(id);
       const damaged = !current && broken.has(id);
-      const openVsxAction = Boolean(openVsx) && !member && (record
-        ? record.source.kind !== 'openvsx' || !local || damaged
-        : id === CODEX || damaged);
       const repairable = damaged && canRepair(broken.get(id), record);
-      return { id, broken: damaged, repairable, name: record?.name || current?.name || id, version: record?.version || current?.version || broken.get(id)?.version || '', prepared: target !== localTarget(), source: sourceLabel(id, record, current), newer: newer?.to || '', previous: Boolean(record?.previous) && !member, imported: Boolean(record), openVsx: openVsxAction, location: record?.source.location || '' };
+      const version = record?.version || current?.version || broken.get(id)?.version || '';
+      const pack = packs.get(id);
+      const active = snapshotSource(record) || (!version ? '' : id === CODEX ? 'existing' : 'openvsx');
+      const managed = PROTECTED_IDS.includes(id) || id.startsWith('ms-ceintl.vscode-language-pack-') ||
+        current?.manifest?.contributes?.localizations?.length;
+      const candidate = desktopById.get(id);
+      const desktop = !pack && !managed && candidate ? byLocation.get(candidate.location) : null;
+      const gallery = local && !record && !damaged && active === 'openvsx';
+      const update = gallery && updateCoordinator.state.status === 'available'
+        ? updateCoordinator.state.items.find((item) => item.kind === 'extension' && item.id.toLowerCase() === id) : null;
+      const release = gallery ? update?.to || version : versions?.get(id);
+      const newer = (offered) => Boolean(semver.valid(offered) && semver.valid(version) && semver.gt(offered, version));
+      return {
+        id, name: record?.name || current?.name || desktop?.name || id, version, active, prepared: !local,
+        location: record?.source.location || '', broken: damaged, repairable,
+        pack: pack ? { id: pack.id, name: pack.id === CODEX ? 'Codex' : pack.name || pack.id, version: pack.version } : null,
+        previous: pack ? '' : record?.previous?.version || '',
+        previousSource: pack ? '' : snapshotSource(record?.previous) || '',
+        desktop, desktopNewer: active === 'vscode' && newer(desktop?.version),
+        release, releaseNewer: active === 'openvsx' && newer(release),
+        canTake: Boolean(!pack && !managed && !gallery && release && (active !== 'openvsx' || newer(release) || damaged)),
+      };
     });
-    const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscodeVersion() }) : config.codeServerVersion;
+    const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscode || '?' }) : config.codeServerVersion;
     const errors = [
+      ...(versionError ? [versionError] : []),
       ...interrupted.map((folder) => t('An interrupted install may have left {folder} in the extensions folder.', { folder })),
       ...desktop.filter((item) => item.error).map((item) => item.error),
       ...(checkError() ? [checkError()] : []),
@@ -200,13 +258,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // extension packs. A record they replace (an import) becomes the previous version. The releases
   // are looked up before the update begins, so that a missing one is told to the dialog; the
   // downloads run in the update's preparation, where the side bar shows them and tabs keep running.
-  async function useOpenVsx(ids, target = localTarget(), followUp = []) {
-    await takeFromOpenVsx(ids, target, followUp);
+  async function useOpenVsx(ids, target = localTarget(), followUp = [], expectedVersion = '') {
+    await takeFromOpenVsx(ids, target, followUp, expectedVersion);
     return { queued: true };
   }
 
   // useOpenVsx, resolving { done }: a promise of whether the batch succeeded.
-  async function takeFromOpenVsx(ids, target, followUp = []) {
+  async function takeFromOpenVsx(ids, target, followUp = [], expectedVersion = '') {
     if (!openVsx) throw new Error(t('Downloading from Open VSX is not available.'));
     const list = typeof ids === 'string' ? [ids] : ids;
     if (!Array.isArray(list) || !list.length || list.length > 20 || list.some((id) => typeof id !== 'string' || !EXTENSION_ID.test(id))) throw new Error(t('Invalid extension selection.'));
@@ -214,7 +272,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     // A pack member comes and goes with its pack (see rollbackExtension).
     const records = extensionImports.records(target);
     for (const id of list) {
-      const pack = records.find((entry) => (entry.bundled || []).includes(id.toLowerCase()));
+      const pack = packMembers(records).get(id.toLowerCase());
       if (pack) throw new Error(t('{name} comes with {pack}. Take {pack} from Open VSX instead.', { name: id, pack: pack.name }));
     }
     assertIdle();
@@ -223,6 +281,10 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     staging = true;
     try {
       releases = await resolveReleases(list.map((id) => id.toLowerCase()), target, vscode);
+      // A newer release can appear between the check and the click.
+      if (expectedVersion && releases.find((item) => item.id === list[0].toLowerCase())?.version !== expectedVersion) {
+        throw new Error(t('The Open VSX release changed. Check for updates again.'));
+      }
     } finally {
       staging = false;
     }
@@ -371,26 +433,41 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return succeeded;
   }
 
-  // Newer Open VSX releases of the extensions taken from there, as update items. The members of an
-  // extension pack come with the pack, so they are not asked about on their own. Nor are those the
-  // tabs leave out.
-  async function openVsxUpdates(target = localTarget()) {
+  // Only an explicit comparison in Settings looks up imports from other sources.
+  // They never become automatic updates from Open VSX.
+  async function openVsxUpdates(target = localTarget(), compare = false) {
+    const records = extensionImports.records(target);
     const left = leftOutIds(target);
-    const records = extensionImports.records(target).filter((record) => record.source?.kind === 'openvsx' && !left.has(record.id));
-    if (!openVsx || !records.length) return { updates: [], errors: [] };
-    const members = new Set(records.flatMap((record) => record.bundled || []));
-    const vscode = vscodeVersion();
+    const tracked = new Map(records.filter((record) => record.source?.kind === 'openvsx' && !left.has(record.id))
+      .map((record) => [record.id, record]));
+    const ids = compare ? configuredIds(records) : new Set(tracked.keys());
+    for (const member of packMembers(records).keys()) ids.delete(member);
+    // The local gallery check already covers configured extensions without snapshots.
+    if (compare && target === localTarget()) {
+      for (const { id } of localExtensions(config.resolvedExtensionsDir)) {
+        if (id !== CODEX && !records.some((record) => record.id === id)) ids.delete(id);
+      }
+    }
     const updates = [];
     const errors = [];
-    for (const record of records) {
-      if (members.has(record.id)) continue;
+    if (!openVsx || !ids.size) return { updates, errors };
+    const vscode = vscodeVersion();
+    const versions = releasesByTarget.get(target) || new Map();
+    releasesByTarget.set(target, versions);
+    await mapLimit([...ids], 4, async (id) => {
+      if (!EXTENSION_ID.test(id) || PROTECTED_IDS.includes(id)) return;
       try {
-        const latest = await openVsx.latestRelease(record.id, target, vscode);
-        if (latest && semver.valid(record.version) && semver.gt(latest.version, record.version)) {
-          updates.push({ kind: 'openvsx', id: record.id, name: record.name, from: record.version, to: latest.version, target });
+        const latest = await openVsx.latestRelease(id, target, vscode);
+        versions.set(id, latest?.version || null);
+        const record = tracked.get(id);
+        if (record && latest && semver.valid(record.version) && semver.gt(latest.version, record.version)) {
+          updates.push({ kind: 'openvsx', id, name: record.name, from: record.version, to: latest.version, target });
         }
-      } catch (error) { errors.push(error.message); }
-    }
+      } catch (error) {
+        versions.delete(id);
+        errors.push(error.message);
+      }
+    });
     return { updates, errors };
   }
 
@@ -453,13 +530,14 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
 
   // Puts back the previous snapshot of `id`, and of the members of its extension pack that have
   // one, keeping their recorded sources.
-  async function rollbackExtension(id, target) {
+  async function rollbackExtension(id, target, expectedVersion = '') {
     const records = extensionImports.records(target);
-    const pack = records.find((entry) => (entry.bundled || []).includes(id));
+    const pack = packMembers(records).get(id);
     if (pack) throw new Error(t('{name} comes with {pack}. Restore {pack} instead.', { name: records.find((entry) => entry.id === id)?.name || id, pack: pack.name }));
     const record = records.find((entry) => entry.id === id);
     if (!record?.previous) throw new Error(t('No previous version is available.'));
-    const members = (record.bundled || []).filter((member) => records.find((entry) => entry.id === member)?.previous);
+    if (expectedVersion && record.previous.version !== expectedVersion) throw new Error(t('The extension changed. Refresh the list and try again.'));
+    const members = bundledIds(record).filter((member) => records.find((entry) => entry.id === member)?.previous);
     const keys = [...members, id].map((each) => {
       const previous = records.find((entry) => entry.id === each).previous;
       /** @type {ReturnType<typeof readVsix> & { snapshotSource?: object, bundled?: string[] }} */

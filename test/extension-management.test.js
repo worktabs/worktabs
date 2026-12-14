@@ -437,7 +437,7 @@ test('extension state distinguishes active local installs, prepared snapshots, a
   });
   const local = service.extensionState();
   assert.equal(local.candidates.length, 1);
-  assert.equal(local.rows.find((item) => item.id === 'openai.chatgpt').source, 'Existing install / import updates');
+  assert.equal(local.rows.find((item) => item.id === 'openai.chatgpt').active, 'existing');
   assert.deepEqual(local.errors, ['source unavailable', 'update check failed']);
   records.push({ ...candidate(), file: 'snapshot/codex.vsix', source: { kind: 'vscode' } });
   const linux = service.extensionState('linux-x64');
@@ -604,34 +604,105 @@ test('Open VSX is not asked about the snapshots of an agent that agents leaves o
   assert.deepEqual(openVsx.asked.map(([, id]) => id), ['acme.same']);
 });
 
-test('restoring the previous version brings back the pack members too, with their recorded sources', async () => {
+for (const kind of ['openvsx', 'vscode']) test(`restoring Codex from ${kind} restores Audio too, with its recorded source`, async () => {
   const { service, records, scheduled, calls } = openVsxSetup({
     openVsx: fakeOpenVsx(),
     readVsix: (file) => ({ ...candidate(file.includes('audio') ? '1.0.0' : '2.0.0'), id: file.includes('audio') ? 'openai.codex-audio' : 'openai.chatgpt', kind: 'vsix', location: file }),
   });
   records.push(
-    { id: 'openai.chatgpt', version: '3.0.0', file: 'snapshot/codex-3.vsix', source: { kind: 'openvsx' }, bundled: ['openai.codex-audio'],
+    { id: 'openai.chatgpt', version: '3.0.0', file: 'snapshot/codex-3.vsix', source: { kind },
+      ...(kind === 'openvsx' ? { bundled: ['openai.codex-audio'] } : {}),
       previous: { id: 'openai.chatgpt', version: '2.0.0', file: 'snapshot/codex-2.vsix', source: { kind: 'vscode', location: 'desktop' } } },
-    { id: 'openai.codex-audio', version: '3.0.0', file: 'snapshot/audio-3.vsix', source: { kind: 'openvsx' },
+    { id: 'openai.codex-audio', version: '3.0.0', file: 'snapshot/audio-3.vsix', source: { kind },
       previous: { id: 'openai.codex-audio', version: '1.0.0', file: 'snapshot/audio-1.vsix', source: { kind: 'openvsx' } } },
   );
+  await assert.rejects(service.rollbackExtension('openai.codex-audio', 'win32-x64'), /comes with/);
   assert.deepEqual(await service.rollbackExtension('openai.chatgpt', 'win32-x64'), { queued: true });
   await scheduled.shift()();
   const [, , next] = calls.find(([kind]) => kind === 'commit');
   assert.deepEqual(next.map((record) => [record.id, record.version, record.source.kind]), [['openai.codex-audio', '1.0.0', 'openvsx'], ['openai.chatgpt', '2.0.0', 'vscode']]);
 });
 
-test('the extension table offers Open VSX for imports and for Codex, and names the Open VSX source', () => {
-  const { service, records } = setup({ openVsx: fakeOpenVsx() });
-  const rows = () => Object.fromEntries(service.extensionState().rows.map((row) => [row.id, [row.source, row.openVsx]]));
-  // Not there yet: taken from Open VSX while Codex is enabled (#50), or at once with the action.
-  assert.deepEqual(rows(), { 'anthropic.claude-code': ['Worktabs / Open VSX', false], 'openai.chatgpt': ['Open VSX', true] });
-  records.push({ id: 'openai.chatgpt', name: 'Codex', version: '1', source: { kind: 'openvsx', location: 'https://open-vsx.org/extension/openai/chatgpt' } },
-    { id: 'acme.tool', name: 'Tool', version: '1', source: { kind: 'vscode' } });
-  assert.deepEqual(rows(), { 'anthropic.claude-code': ['Worktabs / Open VSX', false], 'openai.chatgpt': ['Open VSX', false], 'acme.tool': ['VS Code', true] });
-  // Update checks cover this computer only, so a Linux snapshot from Open VSX keeps the action.
-  assert.equal(service.extensionState('linux-x64').rows.find((row) => row.id === 'openai.chatgpt').openVsx, true);
-  assert.equal(setup().service.extensionState().rows.some((row) => row.openVsx), false);
+test('settings can open before the VS Code engine version is readable', () => {
+  const { service } = setup({ discoverDesktop: () => [candidate()], vscodeVersion: () => { throw new Error('not ready'); } });
+  const data = service.extensionState();
+  assert.deepEqual(data.errors, ['not ready']);
+  assert.equal(data.rows.find((row) => row.id === 'openai.chatgpt').desktop, null);
+});
+
+test('compare the newest compatible VS Code build and use its precise import key', async () => {
+  const desktop = [
+    candidate('2.0.0'),
+    { ...candidate('3.0.0'), location: 'desktop/other', targetPlatform: 'linux-x64' },
+    { ...candidate('3.0.0'), location: 'insiders/codex' },
+    { ...candidate('4.0.0'), location: 'future/codex', engine: '^2.0.0' },
+  ];
+  const { service, records, scheduled, calls } = setup({ discoverDesktop: () => desktop });
+  records.push({ ...candidate('1.0.0'), file: 'snapshot/one.vsix', source: { kind: 'vscode' }, previous: { version: '0.8.0', source: { kind: 'openvsx' } } });
+  const row = (target) => service.extensionState(target).rows.find((item) => item.id === 'openai.chatgpt');
+  const local = row();
+  assert.equal(local.desktop.location, 'insiders/codex');
+  assert.equal(local.active, 'vscode');
+  assert.equal(local.desktopNewer, true);
+  assert.equal(local.previous, '0.8.0');
+  assert.equal(local.previousSource, 'openvsx');
+  assert.equal(row('linux-x64').desktop.location, 'desktop/other');
+  assert.equal(row('linux-arm64').desktop, null);
+  await service.queueExtensionImports([local.desktop.key]);
+  await scheduled.shift()();
+  assert.equal(calls.find(([kind]) => kind === 'commit')[2][0].source.location, 'insiders/codex');
+});
+
+test('a snapshot of an existing install does not claim to be a VS Code import', () => {
+  const { service, records } = setup();
+  records.push({ ...candidate(), source: { kind: 'vscode', root: 'desktop' },
+    previous: { version: '1.0.0', source: { kind: 'vscode', root: null } } });
+  const row = service.extensionState().rows.find((item) => item.id === 'openai.chatgpt');
+  assert.equal(row.active, 'vscode');
+  assert.equal(row.previousSource, 'existing');
+});
+
+test('an explicit comparison caches Open VSX per target without changing the update source', async () => {
+  const id = 'openai.chatgpt';
+  const latest = { [id]: release(id, '2.0.0') };
+  const openVsx = fakeOpenVsx({ latest });
+  const { service, records, scheduled } = openVsxSetup({ openVsx });
+  records.push({ ...candidate(), source: { kind: 'vscode' }, previous: { version: '1.0.0' } });
+  const row = (target) => service.extensionState(target).rows.find((item) => item.id === id);
+  assert.equal(row().release, undefined);
+  await service.openVsxUpdates();
+  assert.deepEqual(openVsx.asked, []);
+  assert.deepEqual(await service.openVsxUpdates('win32-x64', true), { updates: [], errors: [] });
+  assert.equal(row().release, '2.0.0');
+  assert.equal(row().canTake, true);
+  assert.equal(row('linux-x64').release, undefined);
+  assert.deepEqual(openVsx.asked, [['latest', 'anthropic.claude-code'], ['latest', id]]);
+  latest[id] = release(id, '3.0.0');
+  await service.openVsxUpdates('linux-x64', true);
+  assert.equal(row('linux-x64').release, '3.0.0');
+  assert.equal(row().release, '2.0.0');
+  await assert.rejects(service.useOpenVsx([id], 'win32-x64', [], '2.0.0'), /release changed/);
+  await assert.rejects(service.rollbackExtension(id, 'win32-x64', '0.1.0'), /extension changed/);
+  assert.equal(scheduled.length, 0);
+  delete latest[id];
+  await service.openVsxUpdates('win32-x64', true);
+  assert.equal(row().release, null);
+  assert.equal(row().canTake, false);
+});
+
+test('the gallery keeps its update route and prepared snapshots offer newer releases', async () => {
+  const id = 'openai.chatgpt';
+  const { service, records, coordinator } = setup({
+    localExtensions: () => [{ ...candidate(), id: 'anthropic.claude-code' }],
+    openVsx: fakeOpenVsx({ latest: { [id]: release(id, '3.0.0') } }),
+  });
+  coordinator.report({ status: 'available', items: [{ kind: 'extension', id: 'Anthropic.claude-code', to: '2.2.0' }] });
+  const gallery = service.extensionState().rows[0];
+  assert.deepEqual([gallery.active, gallery.release, gallery.releaseNewer, gallery.canTake], ['openvsx', '2.2.0', true, false]);
+  records.push({ ...candidate(), source: { kind: 'openvsx' } });
+  await service.openVsxUpdates('linux-x64');
+  const wsl = service.extensionState('linux-x64').rows.find((item) => item.id === id);
+  assert.deepEqual([wsl.prepared, wsl.release, wsl.releaseNewer, wsl.canTake], [true, '3.0.0', true, true]);
 });
 
 test('a pack member follows its pack: it has no actions of its own, and neither restoring nor taking it alone is allowed', async () => {
@@ -642,7 +713,8 @@ test('a pack member follows its pack: it has no actions of its own, and neither 
   );
   for (const target of ['win32-x64', 'linux-x64']) {
     const audio = service.extensionState(target).rows.find((row) => row.id === 'openai.codex-audio');
-    assert.deepEqual([audio.previous, audio.openVsx], [false, false]);
+    assert.deepEqual(audio.pack, { id: 'openai.chatgpt', name: 'Codex', version: '2' });
+    assert.deepEqual([audio.previous, audio.canTake, audio.desktop], ['', false, null]);
   }
   await assert.rejects(service.rollbackExtension('openai.codex-audio', 'win32-x64'), /Codex Audio comes with Codex\. Restore Codex instead/);
   await assert.rejects(service.useOpenVsx(['openai.codex-audio']), /comes with Codex\. Take Codex from Open VSX instead/);

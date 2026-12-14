@@ -120,9 +120,9 @@ function appIpcRoutes(app) {
       'extensions:browse': fromSettings(app.browseExtensionSource),
       'extensions:import': fromSettings((keys, target) => app.queueExtensionImports(keys, target)),
       // One extension, by ID; useOpenVsx checks the ID and the target.
-      'extensions:open-vsx': fromSettings((id, target) => {
-        if (typeof id !== 'string' || typeof target !== 'string') throw new Error(t('Invalid extension selection.'));
-        return app.useOpenVsx([id], target);
+      'extensions:open-vsx': fromSettings((id, target, version) => {
+        if (typeof id !== 'string' || typeof target !== 'string' || typeof version !== 'string' || !version) throw new Error(t('Invalid extension selection.'));
+        return app.useOpenVsx([id], target, [], version);
       }),
       'extensions:repair': fromSettings(app.repairExtension),
       'extensions:rollback': fromSettings(app.rollbackExtension),
@@ -131,7 +131,7 @@ function appIpcRoutes(app) {
         if (!/^[a-z0-9-]+\.[a-z0-9-]+$/i.test(id)) throw new Error(t('Invalid extension ID.'));
         return app.openExternal(`https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(id)}`);
       }),
-      'extensions:check': fromSettings(async (target) => { await app.checkForUpdates(); return app.extensionState(target); }),
+      'extensions:check': fromSettings(async (target) => { await app.checkForUpdates({ compareTarget: target }); return app.extensionState(target); }),
       'extensions:update': fromSettings(async () => {
         if (!app.updateAvailable()) throw new Error(t('No updates are available.'));
         app.queueUpdate();

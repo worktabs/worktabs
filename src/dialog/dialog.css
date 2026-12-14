@@ -593,21 +593,126 @@ body {
 .extension-update-row > span { flex: 1; }
 #extension-status:empty { min-height: 0; padding: 0; }
 .extension-table-wrap { overflow-x: auto; }
-.extension-table { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; }
-.extension-table th, .extension-table td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
-.extension-table th:first-child { width: 27%; }
-.extension-table th:last-child { width: 30%; }
-.extension-row-actions .button { margin: 2px; font-size: 12px; padding: 3px 6px; }
+.extension-table { border-collapse: collapse; width: 100%; min-width: 510px; font-size: 12px; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.extension-table th, .extension-table td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
+.extension-table th {
+  background: color-mix(in srgb, var(--dialog-text) 4%, transparent);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.extension-table th:first-child { width: 37%; }
+.extension-table th:last-child { width: 38px; }
+.extension-table .expanded td { border-bottom-color: transparent; }
+.extension-table .expanded, .extension-details, .extension-member {
+  background: color-mix(in srgb, var(--dialog-text) 2.5%, transparent);
+}
+.extension-table .extension-details td { vertical-align: top; padding-block: 0 9px; }
+.extension-details td:not(:first-child) > * { margin-left: 15px; }
+.extension-details td > * + * { margin-top: 5px; }
+.extension-table button:not(.button) {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  max-width: 100%;
+}
+.extension-table button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.extension-link { display: block; }
+.extension-link:hover, .extension-link:focus-visible { text-decoration: underline; }
+.extension-table button.extension-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.extension-name:hover::after, .extension-name:focus-visible::after { content: ' ↗'; color: var(--text-muted); font-size: 11px; }
+.extension-table button.extension-restore { font-size: 11px; }
+.extension-table button.extension-restore, .extension-muted { color: var(--text-muted); }
+.extension-table button.extension-restore:hover { color: var(--dialog-text); }
+.extension-table .extension-member button.extension-name { padding-inline-start: 12px; }
+.extension-current, .extension-table button.extension-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+}
+.extension-table button.extension-offer {
+  padding: 3px 5px;
+  border-radius: 4px;
+  margin-left: -5px;
+}
+.extension-current::before, .extension-offer::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--text-muted);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.extension-current::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--dialog-bg);
+}
+.extension-in-use {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.extension-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #218739;
+  margin-left: 2px;
+}
+:root[data-scheme='dark'] .extension-update-dot { background: #56c58c; }
+.extension-prepared {
+  font-size: 11px;
+  color: color-mix(in srgb, var(--accent) 50%, var(--dialog-text));
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+.extension-table button.extension-offer:hover { background: var(--button2-hover); }
+.extension-newer { color: color-mix(in srgb, var(--accent) 55%, var(--dialog-text)); }
+.extension-table button.extension-toggle {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+.extension-table button.extension-toggle:hover { background: var(--button2-hover); color: var(--dialog-text); }
+.extension-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.extension-toggle[aria-expanded='true']::before { transform: translateY(2px) rotate(225deg); }
+.extension-table .button {
+  display: block;
+  margin: 0;
+  padding: 1px 6px;
+  max-width: 100%;
+  white-space: normal;
+  font-size: 11px;
+  cursor: pointer;
+}
+.extension-table .extension-details .button { max-width: calc(100% - 15px); }
 .extension-candidates { border-top: 1px solid var(--input-border); }
 .extension-candidate { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .extension-candidate > span { overflow-wrap: anywhere; }
 .extension-version { color: var(--text-muted); }
-.extension-newer { color: var(--accent); }
 .extension-permission { font-size: 12px; margin: 10px 0; }
 @media (max-width: 540px) {
   .extension-candidate { grid-template-columns: 18px minmax(0, 1fr); }
   .extension-version { grid-column: 2; }
-  .extension-table th:last-child { width: 25%; }
 }
 
 .setting-group {
