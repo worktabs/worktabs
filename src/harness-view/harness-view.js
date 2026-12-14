@@ -262,9 +262,9 @@ function renderInsights() {
   if (claude && period.recorded.length) $('totals').textContent += ' · ' + t('Claude starts {count}', { count: num(view.totals.sessions) });
   const notice = [
     !a.days && t('No activity recorded for this selection.'),
-    a.excluded && t('Excluded {count} days containing legacy transcript estimates.', { count: num(a.excluded) }),
+    a.excluded && t('Days excluded due to legacy estimates: {count}.', { count: num(a.excluded) }),
     provider === 'all' && a.days && t('Recorded days · Claude Code {claude} · Codex {codex}', { claude: period.recorded.length, codex: a.codex.days }),
-    a.startsOnly && t('{count} starts on days with no turns or tool calls for that agent.', { count: num(a.startsOnly) }),
+    a.startsOnly && t('Starts on days with no turns or tool calls for that agent: {count}.', { count: num(a.startsOnly) }),
   ].filter(Boolean);
   $('notice').hidden = !notice.length;
   $('notice').textContent = notice.join(' ');
@@ -273,7 +273,7 @@ function renderInsights() {
     + metric(t('Calls per turn'), perTurn(a) ?? '—') + metric(t('Subagent starts'), count(a.agents))
     + metric(t('Skill events'), count(a.skills)) + metric(t('MCP calls'), count(a.mcp));
   $('agent-detail').hidden = !codex;
-  $('agent-detail').innerHTML = '<p>' + esc(t('Codex · {days} days with records · {tokens} reported tokens · AGENTS.md {size}', {
+  $('agent-detail').innerHTML = '<p>' + esc(t('Codex · recorded days {days} · reported tokens {tokens} · AGENTS.md {size}', {
     days: a.codex.days, tokens: a.tokens == null ? '—' : num(a.tokens),
     size: size.agents == null ? t('not found') : t('≈ {count} tokens', { count: tok(size.agents) }),
   })) + '</p><div class="sub">' + esc(t('Codex counts live turns, completed tool items and explicit skill events. Automatic instruction loads and implicit skill use are unknown.')) + '</div>'

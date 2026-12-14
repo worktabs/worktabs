@@ -83,3 +83,27 @@ test('the footprint excludes conditional files and counts shared or cyclic impor
   const edges = [[0, 2], [1, 2], [2, 0], [3, 5]].map(([from, to]) => ({ kind: 'import', from, to }));
   assert.deepEqual(footprint({ nodes, edges }), { claude: 36, agents: 8 });
 });
+
+test('old and new spawn messages count each child once, even without turnId', () => {
+  const counts = [];
+  const observer = new CodexObserver(() => {}, (event) => counts.push(event));
+  const send = (method, params) => observer.server({ method, params: { threadId: 'parent', ...params } });
+  const activity = (agentThreadId, kind = 'started', phase = 'completed') => send('item/' + phase, {
+    item: { id: 'call-' + kind, type: 'subAgentActivity', kind, agentThreadId },
+  });
+  activity('before');
+  send('turn/started', { turn: { id: 'one' } });
+  activity('child', 'started', 'started');
+  activity('child');
+  activity('other');
+  activity('parent');
+  activity('unknown', 'closed');
+  send('item/completed', { item: { id: 'legacy', type: 'collabAgentToolCall', tool: 'spawnAgent',
+    status: 'completed', receiverThreadIds: ['child', 'third'] } });
+  send('turn/completed', { turn: { id: 'one', status: 'completed' } });
+  activity('late');
+  send('turn/started', { turn: { id: 'two' } });
+  activity('child');
+  assert.equal(counts.filter((c) => c.kind === 'agents').length, 3);
+  assert.equal(counts.filter((c) => c.kind === 'tools').length, 1);
+});

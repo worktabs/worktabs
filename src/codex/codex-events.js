@@ -205,7 +205,24 @@ class CodexObserver {
       thread.counted = true;
       return;
     }
-    if (!thread.liveTurn || thread.liveTurn !== (p.turnId || p.turn?.id)) return;
+    // Some servers omit turnId on item events. The active thread still
+    // identifies their live turn. A restored snapshot has no liveTurn.
+    const turnId = p.turnId || p.turn?.id;
+    if (!thread.liveTurn || (turnId && thread.liveTurn !== turnId)) return;
+    if (method === 'item/started' || method === 'item/completed') {
+      const item = p.item;
+      const spawned = item?.type === 'subAgentActivity' && item.kind === 'started' ? [item.agentThreadId]
+        : method === 'item/completed' && item?.type === 'collabAgentToolCall' && item.tool === 'spawnAgent'
+          && item.status === 'completed' && Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [];
+      for (const child of spawned) {
+        if (typeof child !== 'string' || !child || child === thread.threadId || this.excluded.has(child) || this.ignored.has(child)) continue;
+        // A child can be reported by both protocols and again on a later turn.
+        thread.spawned ||= new Set();
+        if (thread.spawned.has(child)) continue;
+        thread.spawned.add(child);
+        send('agents', 'spawnAgent');
+      }
+    }
     if (method === 'turn/completed') {
       if (['completed', 'failed', 'interrupted'].includes(p.turn?.status)) send('turns');
     } else if (method === 'thread/tokenUsage/updated') {
@@ -227,7 +244,6 @@ class CodexObserver {
       if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
         'webSearch', 'imageView', 'imageGeneration'].includes(item.type)) send('tools', item.type);
       if (item.type === 'mcpToolCall' && typeof item.server === 'string' && /^[\w.-]{1,128}$/.test(item.server)) send('mcp', item.server);
-      if (item.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && item.status === 'completed') send('agents', 'spawnAgent');
       if (item.type === 'userMessage' && Array.isArray(item.content)) {
         for (const part of item.content) {
           if (part?.type === 'skill' && typeof part.name === 'string' && /^[\w.-]{1,128}$/.test(part.name)) send('skills', part.name);
