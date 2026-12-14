@@ -47,6 +47,33 @@ test('code-server is downloaded, the extensions installed, and the gate opened',
   ]);
 });
 
+test('repair rechecks prerequisites and lets new tab attempts through after a failed extension install', async () => {
+  let attempts = 0;
+  const { run, calls, startup, servers } = setup({
+    extensions: async () => { if (++attempts < 3) throw new Error('install ' + attempts); },
+  });
+  assert.equal(await run(), null);
+  const original = startup.wait();
+  await assert.rejects(original, /install 1/);
+  servers.checkInstall = () => 'code-server unavailable';
+  await assert.rejects(startup.retryAfterRepair(), /code-server unavailable/);
+  servers.checkInstall = () => null;
+  await assert.rejects(startup.retryAfterRepair(), /install 2/);
+  await assert.rejects(startup.wait(), /install 2/);
+  assert.equal(startup.status, 'failed');
+  assert.equal(await startup.retryAfterRepair(), true);
+  assert.equal(startup.status, 'ready');
+  await startup.wait();
+  await assert.rejects(original, /install 1/);
+  assert.equal(await startup.retryAfterRepair(), false);
+  assert.equal(attempts, 3);
+  assert.equal(calls.filter(([op]) => op === 'made').length, 1);
+  const settings = setup({ wrapper: 'missing wrapper' });
+  await settings.run();
+  assert.equal(await settings.startup.retryAfterRepair(), false);
+  await assert.rejects(settings.startup.wait(), /missing wrapper/);
+});
+
 test('the page without tabs shows how far the download and the extracting of code-server have gone', async () => {
   const { run, shown } = setup({
     ensure: async ({ onProgress, onExtract }) => {

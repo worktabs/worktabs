@@ -22,7 +22,7 @@ function parseExtensionIndex(text, { strict = false } = {}) {
     entries.push({ id: originalId?.toLowerCase() || null, originalId, identifier: entry.identifier,
       version: entry.version, relativeLocation: typeof entry.relativeLocation === 'string' ? entry.relativeLocation : '',
       validLocation: validRelativeLocation(entry.relativeLocation),
-      declaredTargetPlatform: entry.metadata?.targetPlatform, targetPlatform: entry.metadata?.targetPlatform || 'universal' });
+      source: entry.metadata?.source, declaredTargetPlatform: entry.metadata?.targetPlatform, targetPlatform: entry.metadata?.targetPlatform || 'universal' });
   }
   const byId = new Map(entries.filter((entry) => entry.id).map((entry) => [entry.id, entry]));
   return { available: text != null, entries, byId, versions: new Map([...byId].map(([id, entry]) => [id, entry.version])) };

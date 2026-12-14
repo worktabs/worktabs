@@ -668,7 +668,7 @@ const probeInstance = createUpdateProbe({
 // `busy`) | 'applying' | 'done' | 'failed'. items: the updates, [{ kind, id, name, from, to }].
 const {
   coordinator: updateCoordinator, setUpdate, checkForUpdates, checkLocalExtensionUpdates, startUpdate, cancelUpdate, dismissUpdate,
-  updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, rollbackExtension, pruneSnapshots,
+  updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
   ensureCodex, hasCodex,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
@@ -677,6 +677,10 @@ const {
     tab.view.webContents.loadURL(placeholderUrl(tab.name, t('Updating extensions')));
   },
   start: startServer, stopRisks, callHelper, helperExtensions, refreshResolvedExtensions, probe: probeInstance,
+  afterRepair: async () => {
+    // Let the repair release the update coordinator before the initial update check.
+    if (await startup.retryAfterRepair()) setImmediate(startBackgroundServices);
+  },
   messageBox, changed: pushState, log: logUpdate, find: findUpdates, conversations: (id) => sessions.conversations(id),
   // Chromium's network stack, so the system proxy settings apply to the downloads.
   openVsx: createOpenVsx({ fetch: (url, options) => net.fetch(url, options) }),
@@ -1089,7 +1093,7 @@ registerIpc(ipcMain, appIpcRoutes({
   suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
-  saveSettings, extensionState, browseExtensionSource, queueExtensionImports, useOpenVsx, rollbackExtension, openDesktopCode,
+  saveSettings, extensionState, browseExtensionSource, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(() => startUpdate().catch((error) => setUpdate({ status: 'failed', detail: error.message })), 0),
@@ -1322,7 +1326,10 @@ app.whenReady().then(async () => {
   });
   // Even when code-server could not start: a new version may be what fixes that.
   startSelfUpdates();
-  if (!servers) return;
+  if (servers) startBackgroundServices();
+});
+
+function startBackgroundServices() {
   // Codex comes from Open VSX in the background; only Codex tabs wait for it (codexReady).
   ensureCodex().catch((error) => logUpdate(`Codex not taken: ${error.message}`));
   usagePolling.refreshAll();
@@ -1345,4 +1352,4 @@ app.whenReady().then(async () => {
   scheduleCodexSetupWarnings(config);
   if (config.updateCheck) checkForUpdates().catch((error) => logUpdate(`check failed: ${error.message}`));
   if (config.updateCheck) setInterval(checkLocalExtensionUpdates, 60000);
-});
+}

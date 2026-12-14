@@ -76,6 +76,27 @@ test('extension UI shows sources and versions as text, and requires selection an
   assert.deepEqual(ui.calls[1], ['answer', 'settings-1', 1, false]);
 });
 
+test('Repair is available only on a broken row with a known source and uses the displayed version', async () => {
+  const requests = [];
+  const ui = setup({ repair: async (...args) => { requests.push(args); return { queued: true }; } });
+  const row = ui.data.rows[0];
+  const actions = () => ui.element('extension-installed').children[0].children[3].children;
+  ui.run('showExtensionManager()');
+  await tick();
+  assert.ok(!actions().some((button) => button.textContent === 'Repair'));
+  row.broken = true;
+  await ui.run('refreshExtensions()');
+  assert.ok(!actions().some((button) => button.textContent === 'Repair'));
+  row.repairable = true;
+  await ui.run('refreshExtensions()');
+  const button = actions()[0];
+  assert.equal(button.textContent, 'Repair');
+  assert.match(button.title, /1\.0\.0/);
+  await button.listeners.click();
+  assert.deepEqual(requests, [['acme.agent', 'win32-x64', '1.0.0']]);
+  assert.deepEqual(ui.calls, [['answer', 'settings-1', 1, false]]);
+});
+
 test('an import error stays visible without closing the settings dialog', async () => {
   const ui = setup({ import: async () => ({ error: 'Wrong platform' }) });
   ui.run('showExtensionManager()');

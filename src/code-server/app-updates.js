@@ -33,7 +33,7 @@ function codeServerProgress(version, report, now = Date.now) {
 // `openVsx`: the Open VSX client that downloads releases as snapshots (open-vsx.js).
 // `conversations(tabId)`: the tab's conversation rows (ConversationStore.conversations).
 function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServers, extensionImports,
-  pause, start, stopRisks, callHelper, helperExtensions, refreshResolvedExtensions, probe, messageBox,
+  pause, start, stopRisks, callHelper, helperExtensions, refreshResolvedExtensions, probe, afterRepair = async () => {}, messageBox,
   changed, log, find, openVsx = null, ensure = ensureCodeServer, removeOld = removeOldCodeServers,
   localExtensions = workingExtensions, target = localTarget, conversations = (_tabId) => [] }) {
   const coordinator = new UpdateCoordinator({
@@ -57,7 +57,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     config, extensionImports, updateCoordinator: coordinator, getServers: servers,
     helperExtensions,
     vscodeVersion: () => JSON.parse(fs.readFileSync(path.join(servers().codeServerDir, 'lib', 'vscode', 'package.json'), 'utf8')).version,
-    probeInstance: probe, refreshResolvedExtensions, setUpdate, startUpdate, checkError: () => checkError, log, openVsx,
+    probeInstance: probe, afterRepair, refreshResolvedExtensions, setUpdate, startUpdate, checkError: () => checkError, log, openVsx,
   });
 
   function setUpdate(next) {

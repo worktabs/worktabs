@@ -124,6 +124,7 @@ function appIpcRoutes(app) {
         if (typeof id !== 'string' || typeof target !== 'string') throw new Error(t('Invalid extension selection.'));
         return app.useOpenVsx([id], target);
       }),
+      'extensions:repair': fromSettings(app.repairExtension),
       'extensions:rollback': fromSettings(app.rollbackExtension),
       'extensions:open-code': fromSettings(app.openDesktopCode),
       'extensions:page': fromSettings((id) => {

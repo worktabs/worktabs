@@ -18,7 +18,7 @@ const IDLE_WAIT = 30 * 60 * 1000;
  *   sleep?: (ms: number) => Promise<any>, [key: string]: any }} options
  */
 function createExtensionManagement({ config, extensionImports, updateCoordinator, getServers,
-  helperExtensions, vscodeVersion, probeInstance, refreshResolvedExtensions, setUpdate, startUpdate,
+  helperExtensions, vscodeVersion, probeInstance, afterRepair = async () => {}, refreshResolvedExtensions, setUpdate, startUpdate,
   checkError = () => '', log = (_line) => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
   schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), localTarget = imports.localTarget,
   discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
@@ -132,7 +132,8 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       const openVsxAction = Boolean(openVsx) && !member && (record
         ? record.source.kind !== 'openvsx' || !local || damaged
         : id === CODEX || damaged);
-      return { id, broken: damaged, name: record?.name || current?.name || id, version: record?.version || current?.version || broken.get(id)?.version || '', prepared: target !== localTarget(), source: sourceLabel(id, record, current), newer: newer?.to || '', previous: Boolean(record?.previous) && !member, imported: Boolean(record), openVsx: openVsxAction, location: record?.source.location || '' };
+      const repairable = damaged && canRepair(broken.get(id), record);
+      return { id, broken: damaged, repairable, name: record?.name || current?.name || id, version: record?.version || current?.version || broken.get(id)?.version || '', prepared: target !== localTarget(), source: sourceLabel(id, record, current), newer: newer?.to || '', previous: Boolean(record?.previous) && !member, imported: Boolean(record), openVsx: openVsxAction, location: record?.source.location || '' };
     });
     const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscodeVersion() }) : config.codeServerVersion;
     const errors = [
@@ -393,6 +394,63 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return { updates, errors };
   }
 
+  // A gallery install can be repeated only if Worktabs knows the source and exact version.
+  // A snapshot always takes precedence, including when its file has gone missing.
+  function canRepair(entry, record) {
+    if (!entry?.validLocation || !EXTENSION_ID.test(entry.id) || PROTECTED_IDS.includes(entry.id) ||
+        typeof entry.version !== 'string' || !semver.valid(entry.version)) return false;
+    if (record) return record.version === entry.version;
+    return entry.source === 'gallery' && entry.id !== CODEX &&
+      config.resolvedExtensions.some((id) => id.toLowerCase() === entry.id);
+  }
+
+  // Read the inventory again after waiting for tabs. A stale click must never replace a
+  // working extension or switch to a different package.
+  function repairSource(id, target, version) {
+    if (typeof id !== 'string' || !EXTENSION_ID.test(id) || target !== localTarget()) {
+      throw new Error(t('Invalid extension selection.'));
+    }
+    if (!getServers() || getServers().extensionInstalls) throw new Error(t('Another update is in progress.'));
+    let broken;
+    const installed = localExtensions(config.resolvedExtensionsDir, (entry) => {
+      if (entry.id === id) broken = entry;
+    });
+    const record = extensionImports.records(target).find((item) => item.id === id);
+    if (installed.some((item) => item.id === id) || !canRepair(broken, record) || broken.version !== version) {
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    return record;
+  }
+
+  async function repairExtension(id, target, version) {
+    assertIdle();
+    const record = repairSource(id, target, version);
+    const name = record?.name || id;
+    const detail = t('Repairing {name} {version}…', { name, version });
+    const run = updateCoordinator.begin([{ kind: 'repair', id, name, from: t('Broken'), to: version }], detail);
+    schedule(() => updateCoordinator.execute(run, {
+      applying: detail,
+      failure: (error) => error.message,
+      apply: async () => {
+        const current = repairSource(id, target, version);
+        if (current?.file !== record?.file || current?.sha256 !== record?.sha256) {
+          throw new Error(t('The extension changed. Refresh the list and try again.'));
+        }
+        // Reuse the verified package directly. Staging another import would rotate the
+        // previous version and could change the source of a bundled extension.
+        const spec = current ? extensionImports.package(current) : `${id}@${version}`;
+        await getServers().installExtension(spec);
+        if (!installedFor(target).some((item) => item.id === id && item.version === version)) {
+          throw new Error(t('Could not verify {name} {version} after repair.', { name, version }));
+        }
+        await probeInstance([id]);
+        await afterRepair();
+        return { status: 'done', detail: t('Repaired {name} {version}.', { name, version }) };
+      },
+    }));
+    return { queued: true };
+  }
+
   // Puts back the previous snapshot of `id`, and of the members of its extension pack that have
   // one, keeping their recorded sources.
   async function rollbackExtension(id, target) {
@@ -413,7 +471,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(keys, target);
   }
 
-  return { extensionSpecs, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, rollbackExtension, pruneSnapshots, ensureCodex, hasCodex };
+  return { extensionSpecs, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureCodex, hasCodex };
 }
 
 module.exports = { createExtensionManagement };

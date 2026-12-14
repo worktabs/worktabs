@@ -55,7 +55,8 @@ class UpdateCoordinator {
   cancel() {
     if (this.state.status !== 'waiting') return;
     this.run = null;
-    this.report(this.state.items.some((item) => item.kind === 'import' && !item.candidate)
+    // A one-off repair must not reappear as an available gallery update.
+    this.report(this.state.items.some((item) => item.kind === 'repair' || (item.kind === 'import' && !item.candidate))
       ? { status: 'none' } : { status: 'available', items: this.state.items });
   }
 

@@ -41,21 +41,36 @@ async function prepareCodeServer({ config, show, startup, ensureCodeServer, crea
   const servers = createServers(codeServerDir);
   made(servers);
 
-  const problem = servers.checkInstall() || wrapper();
+  const check = () => servers.checkInstall() || wrapper();
+  const problem = check();
   if (problem) {
     startup.fail(new Error(t('{problem} (settings file: {file})', { problem, file: config.file })));
     show(t('Settings needed'), t('{problem} (settings file: {file})', { problem, file: config.file }));
     changed();
     return null;
   }
-  try {
+  async function install() {
     show('Worktabs', t('Checking the extensions…'));
-    await servers.ensureExtensions(specs());
-    startup.complete();
+    try {
+      await servers.ensureExtensions(specs());
+    } catch (error) {
+      show(t('Could not install the extensions'), error.message);
+      throw new Error(t('Could not install the extensions: {error}', { error: error.message }), { cause: error });
+    }
     show('Worktabs', t('Open a worktree from the side bar on the left.'));
+  }
+
+  try {
+    await install();
+    startup.complete();
   } catch (error) {
-    startup.fail(new Error(t('Could not install the extensions: {error}', { error: error.message })));
-    show(t('Could not install the extensions'), error.message);
+    startup.fail(error, async () => {
+      // The first failure may have left later extensions unchecked. Reuse the manager
+      // and control port, and read the current settings before reopening the gate.
+      const problem = check();
+      if (problem) throw new Error(problem);
+      await install();
+    });
     return null;
   }
   return servers;
