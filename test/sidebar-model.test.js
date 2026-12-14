@@ -21,9 +21,9 @@ test('groups wait for repository lookup and place non-git tabs in the nearest li
 test('sections order the groups under an owner by name, not by recent use, without mutating the catalog', () => {
   const repos = ['z', 'b', 'a', 'c'].map((name) => ({ name, path: `/${name}`, git: true }));
   const view = state({ repos, tabs: [{ id: 'z', folder: '/z', repo: '/z' }, { id: 'a', folder: '/a', repo: '/a' }, { id: 'out', folder: '/out', repo: null }], repoUsed: { '/c': 50 } });
-  const sections = model.sections(view, 'Other folders', 'No owner');
+  const sections = model.sections(view);
   // None of them has an owner: they share the row of those without one.
-  assert.deepEqual(sections.open.map((o) => [o.key, o.owner, o.none]), [['<none>', 'No owner', true]]);
+  assert.deepEqual(sections.open.map((o) => [o.key, o.owner, o.none]), [['<none>', 'Local', true]]);
   assert.deepEqual(sections.open[0].groups.map((g) => g.key), ['/a', '/z', '<other>']);
   assert.deepEqual(sections.other[0].groups.map((g) => g.key), ['/b', '/c']);
   assert.deepEqual(repos.map((r) => r.name), ['z', 'b', 'a', 'c']);
@@ -39,6 +39,7 @@ test('a repository\'s owner comes from its remote, else from its ghq folder, els
   assert.equal(model.ghqOwner('C:\\Users\\me\\src\\novel-writing'), null);
   assert.equal(model.ghqOwner('/github.com/o/r'), null, 'no root above the host');
 
+  assert.equal(model.ownerOf(state(), { git: false, path: '/ghq/example.com/team/notes' }), null);
   const novel = { path: 'C:\\project\\novel-writing', name: 'novel-writing', owner: 'project', git: true };
   const ghq = { path: 'C:\\ghq\\github.com\\acme\\tool', name: 'tool', owner: 'acme', git: true };
   const moved = { path: 'C:\\ghq\\github.com\\old\\renamed', name: 'renamed', owner: 'old', git: true };
@@ -124,7 +125,7 @@ test('the filter matches owners, which then show all their repositories, and fol
   // The row of those without an owner is not matched by its own name.
   view.repos.push({ path: 'C:\\work\\scratch', name: 'scratch', git: true });
   view.filter = 'no owner';
-  assert.deepEqual(model.shownOwnerGroups(view, model.sections(view, 'Other', 'No owner').other, new Set()), []);
+  assert.deepEqual(model.shownOwnerGroups(view, model.sections(view, 'Other', 'Local').other, new Set()), []);
 });
 
 test('groups expand when a tab first opens in them and collapse when their last tab closes', () => {

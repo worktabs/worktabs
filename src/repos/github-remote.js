@@ -59,12 +59,11 @@ function githubOf(parts, { hostname = null, hosts = [] } = {}) {
   return { url: `https://${at}/${owner}/${name}`, slug: `${owner}/${name}` };
 }
 
-// Whose the repository at the remote's parts is, on a service the app knows (`provider`, as
-// remoteOf tells it): { host (hostOf), owner: the path before the repository's name }, for the side
-// bar's owner rows. On GitLab that is the group with its subgroups; a Bitbucket Server's web
-// address has /scm/ before its project. null for another remote.
+// Unknown services may use paths with a different meaning. Only infer a single owner/name
+// pair there. GitLab supports subgroups and Bitbucket Server uses a leading /scm/.
 function ownerOf(parts, provider, hostname = null) {
-  if (!parts || !['github', 'gitlab', 'bitbucket'].includes(provider)) return null;
+  if (!parts) return null;
+  if (provider === 'other' && !/^[^/]+\/[^/]+$/.test(parts.path)) return null;
   const names = parts.path.split('/').filter(Boolean);
   if (provider === 'bitbucket' && names[0] === 'scm' && names.length > 2) names.shift();
   return names.length >= 2 ? { host: hostOf(parts, hostname), owner: names.slice(0, -1).join('/') } : null;

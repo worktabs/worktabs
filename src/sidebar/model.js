@@ -64,11 +64,9 @@ const sidebarModel = (() => {
     return names.length >= 4 && HOST_NAME.test(host) ? { host: host.toLowerCase(), owner: names[names.length - 2] } : null;
   }
 
-  // Whose a group is ({ host, owner }): its remote's owner (state.remoteOwners, from the main
-  // process), else its ghq folder's, while its remote is not read or when it is not on GitHub,
-  // GitLab, or Bitbucket; null for one with neither, and for the folders outside git.
+  // A git repository's remote takes precedence over its ghq folder.
   function ownerOf(state, group) {
-    if (group.other) return null;
+    if (group.other || group.git === false) return null;
     return (state.remoteOwners || {})[group.key] || ghqOwner(group.path);
   }
 
@@ -85,7 +83,7 @@ const sidebarModel = (() => {
   // its organizations (state.ownerTypes), else undefined; none: whether it is the last; groups }].
   // An owner's repositories in Windows and in WSL share its row. Under it, the repositories go by
   // name (they stay where they are), and the folders outside git last.
-  function byOwner(state, list, noOwnerName = 'No owner') {
+  function byOwner(state, list, noOwnerName = 'Local') {
     const owners = new Map();
     for (const group of list) {
       const found = ownerOf(state, group);
@@ -107,7 +105,7 @@ const sidebarModel = (() => {
 
   // The two sections of the tree, each under its owners' rows (byOwner): the groups with open tabs
   // ('open'), and the repositories without ('other').
-  function sections(state, otherName = 'Other folders', noOwnerName = 'No owner') {
+  function sections(state, otherName = 'Other folders', noOwnerName = 'Local') {
     const all = groups(state, otherName);
     return {
       open: byOwner(state, all.filter((g) => g.tabs.length), noOwnerName),
