@@ -2,7 +2,7 @@
 
 **English** | [日本語](ja/development.md)
 
-The source layout for agents is in [AGENTS.md](../AGENTS.md), and how it works is in [architecture.md](architecture.md).
+See the [source map](agents/layout.md) to find a module and [architecture](architecture.md) to understand how it works.
 
 ## Agent sessions
 
@@ -25,29 +25,28 @@ They need `node` and `git` in PATH, and stay silent when either fails. Codex doe
 
 | What needs to happen | Where it belongs |
 |---|---|
-| Every agent follows a rule on every task | Put the short rule in [AGENTS.md](../AGENTS.md). [CLAUDE.md](../CLAUDE.md) imports it for Claude Code. |
+| A rule applies across sessions | Keep the rule short in [AGENTS.md](../AGENTS.md). Link to details as needed. |
 | People and agents follow the same contribution policy | Keep it in [CONTRIBUTING.md](../.github/CONTRIBUTING.md). Link to it from the agent rule. Put fields the author fills in on each PR in the [PR template](../.github/pull_request_template.md). |
-| A task needs several steps or examples | Keep the shared procedure in `docs/`. A provider skill can point to it, as [sync-ja](../.claude/skills/sync-ja/SKILL.md) does for translations. |
+| A task needs several steps or examples | Keep the shared procedure in `docs/`. Link to it from the rule or skill that needs it. |
 | A check can run in code | Put the check in a script or test. Use a provider hook for immediate feedback and [CI](../.github/workflows/ci.yml) for checks that must run on every PR. |
 | A decision applies to one change | Record the scope and acceptance criteria in the issue. Put evidence, exceptions, and remaining checks in the PR. |
 
+Codex reads [AGENTS.md](../AGENTS.md) directly. Claude Code imports it through `@AGENTS.md` in [CLAUDE.md](../CLAUDE.md). Keep detailed references like the [source map](agents/layout.md) behind Markdown links so agents can open them on demand.
+
+For recurring tasks, keep the skill files short. Put the procedure in one shared document. When adding or changing a skill, check that both entry points lead to that document. Without skill support, open the document directly.
+
+| Task | Codex | Claude Code | Shared procedure |
+|---|---|---|---|
+| Track CI and both reviews on a PR | [`$pr-follow-up`](../.agents/skills/pr-follow-up/SKILL.md) | [`/pr-follow-up`](../.claude/skills/pr-follow-up/SKILL.md) | [Follow a pull request](agents/pull-requests.md) |
+| Update Japanese documents or UI when requested | [`$sync-ja`](../.agents/skills/sync-ja/SKILL.md) | [`/sync-ja`](../.claude/skills/sync-ja/SKILL.md) | [Translations](translations.md) |
+
 Keep personal preferences and machine paths in local settings. When changing a shared rule, update its source and check that any hooks or workflows still agree with it.
 
-### Following a pull request
+### JavaScript and page scripts
 
-The agent that opens a PR follows it through CI and both [Codex reviews](https://learn.chatgpt.com/docs/third-party/github). Start with the PR number and current head commit. Use the GitHub integration or run these commands in the task's worktree.
+Use JSDoc for shapes TypeScript cannot infer, especially options and dependencies passed from `main.js`. Assign class fields individually so TypeScript can see them. Avoid `Object.assign(this, options)`. Do not suppress errors with `@ts-ignore` or `@ts-nocheck`.
 
-```sh
-gh pr view <number> --json url,state,isDraft,headRefOid,statusCheckRollup,comments,reviews
-gh pr checks <number>
-```
-
-1. Check the conversation for automatic reviews and previous requests on this commit. Request any missing review as described in [AGENTS.md](../AGENTS.md#pull-request-follow-up). Keep the request links so a resumed session can avoid duplicates.
-2. Recheck at intervals while work is pending. Read the Codex summary and completion messages, the **Files changed** threads, and the check results. A request or a running review is still pending. Green CI alone says nothing about review findings.
-3. Match each result to the current head. If the head changes, check again for both reviews and CI on the new commit. Check earlier unresolved threads too. For a finding, verify it against the code and explain any disagreement or decision that needs the maintainer.
-4. If a check fails, inspect the logs. If a review never starts, check access and the trigger before retrying. If progress is blocked, report the PR link, commit, completed and pending checks, and what the next session should do. On resuming, read the live PR again.
-
-`AGENTS.md` guides an active session. GitHub can start reviews automatically. To check results after the session ends, arrange a separate [scheduled task](https://learn.chatgpt.com/docs/automations) when requested. Give it the repository and PR number, what to check and report, and when to stop. Stop when the checks and reviews finish, the PR closes, or the user cancels. Only promise background monitoring after confirming the task is active.
+The sidebar, dialog and Harness view each have a `jsconfig.json` and a `globals.d.ts` next to the page. Add each new page script to both `index.html` and `jsconfig.json` in load order. Declare shared and preload names in `globals.d.ts`. The check currently excludes `helper-extension/`, `scripts/` and `test/`.
 
 ## Run from source
 
@@ -93,7 +92,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - The release notes test (`test/release-notes.test.js`) has git-cliff (installed with npm) build `CHANGELOG.md` in a repository in a temporary folder, and checks the grouping in `cliff.toml` and extracting the release notes from it.
   - Sidebar renderer tests load the scripts listed in `src/sidebar/index.html` together, in page order, with a small DOM fixture. Their timers reject invalid browser receivers. A GitHub repository scenario covers pending CI reads, startup and agent badge changes, archive clicks, and returning archived conversations. These checks run in `npm test` and CI. The fixture does not check Chromium layout or native input; keep the local Electron checks below.
 - GitHub Actions tests on Ubuntu and Windows for each PR and each push to main, and runs `npm run pack` on Windows (`.github/workflows/ci.yml`).
-  - On Ubuntu it also runs `npm run typecheck`: TypeScript's checker (`tsc`) over the JavaScript and its JSDoc types, with `jsconfig.json` for the main process and one project for each page (`src/sidebar/jsconfig.json`, `src/dialog/jsconfig.json`).
+  - On Ubuntu it also runs `npm run typecheck`: TypeScript's checker (`tsc`) over the JavaScript and its JSDoc types, with `jsconfig.json` for the main process and one project for each page (`src/sidebar/jsconfig.json`, `src/dialog/jsconfig.json`, `src/harness-view/jsconfig.json`).
   - On Ubuntu the tests run as `npm run coverage`: Node's coverage of `src/` and `helper-extension/`, which fails the run when the lines, branches, or functions covered fall below the thresholds in `package.json`. Raise them when the coverage goes up; lower them only for a reason the PR gives.
   - On Ubuntu it also runs `npm audit --omit=dev --audit-level=high`: a high or critical advisory in the packages the app ships fails the run. The development tools' advisories do not, as they never reach a user's machine.
   - On Ubuntu it also runs the smoke check (`npm run smoke`, below). Electron's binary and the Linux build of code-server are cached (code-server by its version), so only the first run after a change of either downloads them. When the smoke check fails, the run keeps the app's and code-server's logs as the `smoke-logs` artifact.

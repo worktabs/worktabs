@@ -1,7 +1,5 @@
 # Worktabs
 
-Claude Code and Codex both use the shared agent guide in AGENTS.md.
-Keep durable repository guidance there so the agent instructions do not drift.
-Claude Code loads only `@` imports, not Markdown links, so the guide is imported here:
-
 @AGENTS.md
+
+Keep shared rules in AGENTS.md. Open the linked guides only for the task at hand.
