@@ -42,6 +42,14 @@ For recurring tasks, keep the skill files short. Put the procedure in one shared
 
 Keep personal preferences and machine paths in local settings. When changing a shared rule, update its source and check that any hooks or workflows still agree with it.
 
+### Showing UI changes
+
+When the user can see the change, include a screenshot of the result in the same conversation. Capture the changed state in the app or the actual renderer with sample data. Say which you used and what to look for. Include a before view when it helps explain the change.
+
+Use a disposable profile and examples free of private paths, conversations, accounts and secrets. Inspect the image before sharing. Embed it in the chat where supported, or link the local file. Keep captures out of git and public PRs unless requested.
+
+If a capture is unavailable, explain why and describe what you verified. For changes with no visible result, report the behavior and relevant test results.
+
 ### JavaScript and page scripts
 
 Use JSDoc for shapes TypeScript cannot infer, especially options and dependencies passed from `main.js`. Assign class fields individually so TypeScript can see them. Avoid `Object.assign(this, options)`. Do not suppress errors with `@ts-ignore` or `@ts-nocheck`.
