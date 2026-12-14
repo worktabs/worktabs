@@ -117,12 +117,15 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return best;
   }
 
-  // Older desktop imports did not record the members of the Codex pack.
+  // Desktop imports do not record the members of the Codex pack.
+  function bundledIds(record) {
+    return record.bundled || (record.id === CODEX ? AGENTS.codex.pack : []);
+  }
+
   function packMembers(records) {
     const members = new Map();
     for (const record of records) {
-      const bundled = record.bundled || (record.id === CODEX ? AGENTS.codex.pack : []);
-      for (const id of bundled) members.set(id, record);
+      for (const id of bundledIds(record)) members.set(id, record);
     }
     return members;
   }
@@ -526,7 +529,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const record = records.find((entry) => entry.id === id);
     if (!record?.previous) throw new Error(t('No previous version is available.'));
     if (expectedVersion && record.previous.version !== expectedVersion) throw new Error(t('The extension changed. Refresh the list and try again.'));
-    const members = (record.bundled || []).filter((member) => records.find((entry) => entry.id === member)?.previous);
+    const members = bundledIds(record).filter((member) => records.find((entry) => entry.id === member)?.previous);
     const keys = [...members, id].map((each) => {
       const previous = records.find((entry) => entry.id === each).previous;
       /** @type {ReturnType<typeof readVsix> & { snapshotSource?: object, bundled?: string[] }} */

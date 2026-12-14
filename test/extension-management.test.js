@@ -604,17 +604,19 @@ test('Open VSX is not asked about the snapshots of an agent that agents leaves o
   assert.deepEqual(openVsx.asked.map(([, id]) => id), ['acme.same']);
 });
 
-test('restoring the previous version brings back the pack members too, with their recorded sources', async () => {
+for (const kind of ['openvsx', 'vscode']) test(`restoring Codex from ${kind} restores Audio too, with its recorded source`, async () => {
   const { service, records, scheduled, calls } = openVsxSetup({
     openVsx: fakeOpenVsx(),
     readVsix: (file) => ({ ...candidate(file.includes('audio') ? '1.0.0' : '2.0.0'), id: file.includes('audio') ? 'openai.codex-audio' : 'openai.chatgpt', kind: 'vsix', location: file }),
   });
   records.push(
-    { id: 'openai.chatgpt', version: '3.0.0', file: 'snapshot/codex-3.vsix', source: { kind: 'openvsx' }, bundled: ['openai.codex-audio'],
+    { id: 'openai.chatgpt', version: '3.0.0', file: 'snapshot/codex-3.vsix', source: { kind },
+      ...(kind === 'openvsx' ? { bundled: ['openai.codex-audio'] } : {}),
       previous: { id: 'openai.chatgpt', version: '2.0.0', file: 'snapshot/codex-2.vsix', source: { kind: 'vscode', location: 'desktop' } } },
-    { id: 'openai.codex-audio', version: '3.0.0', file: 'snapshot/audio-3.vsix', source: { kind: 'openvsx' },
+    { id: 'openai.codex-audio', version: '3.0.0', file: 'snapshot/audio-3.vsix', source: { kind },
       previous: { id: 'openai.codex-audio', version: '1.0.0', file: 'snapshot/audio-1.vsix', source: { kind: 'openvsx' } } },
   );
+  await assert.rejects(service.rollbackExtension('openai.codex-audio', 'win32-x64'), /comes with/);
   assert.deepEqual(await service.rollbackExtension('openai.chatgpt', 'win32-x64'), { queued: true });
   await scheduled.shift()();
   const [, , next] = calls.find(([kind]) => kind === 'commit');
