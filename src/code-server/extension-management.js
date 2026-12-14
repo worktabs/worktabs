@@ -18,7 +18,7 @@ const IDLE_WAIT = 30 * 60 * 1000;
  *   sleep?: (ms: number) => Promise<any>, [key: string]: any }} options
  */
 function createExtensionManagement({ config, extensionImports, updateCoordinator, getServers,
-  helperExtensions, vscodeVersion, probeInstance, refreshResolvedExtensions, setUpdate, startUpdate,
+  helperExtensions, vscodeVersion, probeInstance, afterRepair = async () => {}, refreshResolvedExtensions, setUpdate, startUpdate,
   checkError = () => '', log = (_line) => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
   schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), localTarget = imports.localTarget,
   discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
@@ -444,6 +444,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
           throw new Error(t('Could not verify {name} {version} after repair.', { name, version }));
         }
         await probeInstance([id]);
+        await afterRepair();
         return { status: 'done', detail: t('Repaired {name} {version}.', { name, version }) };
       },
     }));

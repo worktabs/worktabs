@@ -71,9 +71,9 @@ test('a broken local row leaves healthy extensions and imports available', async
   assert.ok(calls.some(([op]) => op === 'commit'));
 });
 
-function repairSetup(t, source = 'vsix') {
+function repairSetup(t, source = 'vsix', overrides = {}) {
   const root = tempDir(t);
-  const context = setup({ localExtensions: undefined });
+  const context = setup({ localExtensions: undefined, ...overrides });
   context.config.resolvedExtensionsDir = root;
   const id = 'anthropic.claude-code';
   const version = '2.1.346';
@@ -106,6 +106,17 @@ test('repair uses the verified current snapshot without rotating the source or p
   assert.deepEqual(records, [record]);
   assert.equal(row().repairable, false);
   await assert.rejects(repair(), /extension changed/);
+});
+
+test('a failed startup recheck after the probe keeps the repair from reporting success', async (t) => {
+  const { repair, scheduled, calls, coordinator } = repairSetup(t, 'gallery', {
+    afterRepair: async () => { throw new Error('another extension is unavailable'); },
+  });
+  await repair();
+  await scheduled.shift()();
+  assert.ok(calls.some(([op]) => op === 'probe'));
+  assert.equal(coordinator.state.status, 'failed');
+  assert.match(coordinator.state.detail, /another extension/);
 });
 
 test('repair pins a configured gallery release and rejects stale or non-local requests', async (t) => {
