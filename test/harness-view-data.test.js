@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
 const { harnessViewData, harnessRepos, hookSince, recordedRepos, repoLabel } = require('../src/harness/harness-view-data');
+const { activity, aroundChange, buildHarness, skillUse } = require('../src/harness-view/model');
 const { createCommandRunner } = require('../src/commands');
 const { git, makeRepo, tempDir } = require('./support');
 
@@ -86,4 +87,38 @@ test('the view gets the record, the design read now, and the days the hooks were
   assert.equal(hook.command, command);
   const committed = git(repo, 'log', '-1', '--format=%cs').trim();
   assert.equal(data.hookSince[hook.id], committed);
+});
+
+test('the report excludes old and mixed Claude days once without changing saved counts or Codex', async (t) => {
+  const repo = tempDir(t);
+  const now = new Date(2026, 11, 14, 12).getTime();
+  const record = {
+    rebuilt: { until: new Date(2026, 11, 10, 11).toISOString() },
+    days: {
+      '2026-12-09': { sessions: 10, turns: 22 },
+      '2026-12-10': { sessions: 3, turns: 9, skills: { deploy: 4 }, agents: { review: 2 } },
+      '2026-12-12': { sessions: 1, turns: 2, tools: { Read: 3 }, skills: { deploy: 1 } },
+    },
+    codexDays: { '2026-12-10': { turns: 5 } },
+  };
+  const original = structuredClone(record);
+  const options = { repo, home: repo, record, runGit: async () => '' };
+  const data = await harnessViewData(options);
+  assert.deepEqual(data.excludedDays.sort(), ['2026-12-09', '2026-12-10']);
+  assert.equal(data.record.rebuilt, undefined);
+  const view = buildHarness(data, 7, now);
+  assert.deepEqual(view.period.recorded, ['2026-12-12']);
+  assert.deepEqual(view.totals, { sessions: 1, turns: 2, tools: 3 });
+  assert.equal(view.lanes.commands.length, 0);
+  assert.equal(skillUse(data.record, 'deploy', 30, now).count, 1);
+  assert.equal(activity(data.record, ['2026-12-10'], 'codex').turns, 5);
+  const comparison = aroundChange(data.record, '2026-12-11', now, 'all');
+  assert.equal(comparison.before.turns, 5);
+  assert.equal(comparison.after.turns, 2);
+  assert.deepEqual(record, original);
+
+  record.rebuilt.until = new Date(2026, 11, 10).toISOString();
+  assert.deepEqual((await harnessViewData(options)).excludedDays, ['2026-12-09']);
+  record.rebuilt.until = 'invalid';
+  assert.deepEqual((await harnessViewData(options)).excludedDays, []);
 });

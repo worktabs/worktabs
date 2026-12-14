@@ -1,17 +1,17 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { buildHarness, periodDays, estimatedDay, summed, skillUse } = require('../src/harness-view/model');
+const { buildHarness, periodDays, summed, skillUse } = require('../src/harness-view/model');
 
 // Noon on a local day, so the period does not depend on the time zone of the machine.
 const NOW = new Date(2026, 11, 12, 12).getTime();
 
-test('skill comparisons include typed uses, distinguish missing records and skip legacy days', () => {
-  const record = { rebuilt: { until: new Date(2026, 11, 1, 12).toISOString() }, days: {
+test('skill comparisons include typed uses and distinguish missing records', () => {
+  const record = { days: {
     '2026-11-12': { skills: { deploy: 20 } },
     '2026-12-01': { commands: { deploy: 1 }, skills: { deploy: 2 } },
   } };
   assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: null });
-  assert.deepEqual(skillUse(record, 'deploy', 30, NOW), { count: null });
+  assert.deepEqual(skillUse(record, 'deploy', 30, NOW), { count: 3 });
   record.days['2026-12-10'] = { sessions: 1 };
   assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: 0 });
   assert.deepEqual(buildHarness({ ...harness(), record: { days: {} } }, 30, NOW).findings, []);
@@ -21,16 +21,6 @@ test('the period is the days that end today, by the calendar', () => {
   assert.deepEqual(periodDays(3, NOW), ['2026-12-10', '2026-12-11', '2026-12-12']);
   assert.equal(periodDays(30, NOW)[0], '2026-11-13');
   assert.equal(periodDays(30, NOW).length, 30);
-});
-
-test('a day is estimated when it began before the record was rebuilt up to', () => {
-  const record = { rebuilt: { at: '', until: new Date(2026, 10, 28, 15).toISOString() } };
-  assert.equal(estimatedDay(record, '2026-11-27'), true);
-  // The day the record began partway through holds rebuilt counts before that time.
-  assert.equal(estimatedDay(record, '2026-11-28'), true);
-  assert.equal(estimatedDay(record, '2026-11-29'), false);
-  assert.equal(estimatedDay({}, '2026-11-27'), false);
-  assert.equal(estimatedDay({ rebuilt: { until: 'nonsense' } }, '2026-11-27'), false);
 });
 
 test('the sums take, for each file and day, the larger of the hook and the transcript counts', () => {
@@ -175,16 +165,6 @@ test('hooks compare their runs with how often they should have run, since they w
   assert.equal(cards['hook:Stop\tcommand hook'].unnamed, true);
   // Seen today and declared nowhere: likely a plugin's, on a card of its own.
   assert.equal(cards['hook:Stop\tplugin.sh'].scope, 'user');
-});
-
-test('old mixed days do not affect totals, skills or findings', () => {
-  const data = harness();
-  data.record.rebuilt = { until: new Date(2026, 11, 10, 14).toISOString() };
-  const view = buildHarness(data, 7, NOW);
-  assert.deepEqual(view.totals, { sessions: 2, turns: 4, tools: 10 });
-  assert.deepEqual(view.period.recorded, ['2026-12-12']);
-  assert.equal(view.findings.some((f) => f.type === 'subagents-reload'), false);
-  assert.ok(data.record.days['2026-12-10']);
 });
 
 test('the findings point at their cards', () => {

@@ -1,7 +1,6 @@
 // What the Harness view shows, built from a repository's record (harness-record.js) and its
 // design. Shared by the page and the unit tests.
 const harnessModel = (() => {
-  const DAY = 24 * 60 * 60 * 1000;
   // The tool events whose hooks run once per matching tool call.
   const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied'];
   // Claude Code sometimes writes these in place of a hook's command; which hook it was is lost.
@@ -35,20 +34,13 @@ const harnessModel = (() => {
     });
   }
 
-  // Whether a day's counts were rebuilt from transcripts rather than recorded: the record was
-  // rebuilt up to `until`, so a day that began before it holds rebuilt counts.
-  function estimatedDay(record, day) {
-    const until = record.rebuilt ? Date.parse(record.rebuilt.until) : NaN;
-    return Number.isFinite(until) && startOfDay(day) < until;
-  }
-
   // The record's days in `picked`, summed.
   function summed(record, picked) {
     const s = { days: [], toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, mcp: {},
       instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {}, rereads: {} };
     for (const d of picked) {
       const day = record.days?.[d];
-      if (!day || estimatedDay(record, d)) continue;
+      if (!day) continue;
       s.days.push(d);
       s.sessions += day.sessions || 0;
       s.turns += day.turns || 0;
@@ -95,7 +87,7 @@ const harnessModel = (() => {
     let count = null;
     for (const key of periodDays(days, now)) {
       const day = record.days?.[key];
-      if (!day || estimatedDay(record, key)) continue;
+      if (!day) continue;
       const uses = (day.skills?.[name] || 0) + (day.commands?.[name] || 0);
       count = (count || 0) + uses;
     }
@@ -272,12 +264,10 @@ const harnessModel = (() => {
   // A request, a denial and a question are independent signals. In particular
   // PermissionDenied need not have a corresponding PermissionRequest.
   function activity(record, picked, provider) {
-    const a = { days: 0, excluded: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
+    const a = { days: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
       tokens: null, ms: 0, timed: 0, timings: {}, approvals: {}, history: [], codex: { days: 0, tools: {}, mcp: {}, skills: {} } };
     for (const day of picked) {
-      const old = estimatedDay(record, day);
-      if (provider !== 'codex' && old && record.days?.[day]) a.excluded++;
-      const claude = provider !== 'codex' && !old && record.days?.[day];
+      const claude = provider !== 'codex' && record.days?.[day];
       const codex = provider !== 'claude' && record.codexDays?.[day];
       if (!claude && !codex) continue;
       a.days++;
@@ -330,6 +320,6 @@ const harnessModel = (() => {
     return { before: window(days.slice(i - width, i)), after: window(days.slice(i + 1, i + 1 + width)) };
   }
 
-  return { activity, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, estimatedDay, dayOf, startOfDay, hookKey, DAY };
+  return { activity, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, dayOf, startOfDay };
 })();
 if (typeof module === 'object') module.exports = harnessModel;

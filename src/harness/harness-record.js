@@ -105,7 +105,7 @@ function emptyRecord(repo) {
 
 class HarnessRecord {
   /**
-   * @param {{ dataDir: string|null, now?: () => number, home?: string, delay?: number,
+   * @param {{ dataDir: string, now?: () => number, home?: string, delay?: number,
    *   schedule?: (fn: () => void, ms: number) => any, cancel?: (timer: any) => void,
    *   readHead?: (file: string, limit: number) => Promise<string|null>,
    * }} options
@@ -129,7 +129,7 @@ class HarnessRecord {
     this.since = now();
     // By repository ID (repoIdFor), not by path: the side bar and the tabs may spell a folder
     // differently (case, slashes), and two entries for one file would write over each other.
-    /** @type {Map<string, { file: string|null, record: any, dirty: boolean }>} */
+    /** @type {Map<string, { file: string, record: any, dirty: boolean }>} */
     this.repos = new Map();
     this.timer = null;
   }
@@ -138,7 +138,7 @@ class HarnessRecord {
     const id = repoIdFor(repo);
     let entry = this.repos.get(id);
     if (!entry) {
-      const file = this.dataDir ? path.join(this.dataDir, 'repos', id, FILE) : null;
+      const file = path.join(this.dataDir, 'repos', id, FILE);
       entry = { file, record: this.load(file, repo), dirty: false };
       this.repos.set(id, entry);
     }
@@ -148,11 +148,6 @@ class HarnessRecord {
   // A repository's record as it stands, with the counts not written yet, for the Harness view.
   recordOf(repo) {
     return this.entryFor(repo).record;
-  }
-
-  // A repository's entry if it has been used, without loading it.
-  find(repo) {
-    return this.repos.get(repoIdFor(repo));
   }
 
   // The tab's repository, and today's counts in its record.
@@ -180,10 +175,8 @@ class HarnessRecord {
   load(file, repo) {
     let record = emptyRecord(repo);
     try {
-      if (file) {
-        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (saved?.version === VERSION && saved.days && typeof saved.days === 'object') record = { ...saved, repo };
-      }
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (saved?.version === VERSION && saved.days && typeof saved.days === 'object') record = { ...saved, repo };
     } catch {}
     // A count this version adds starts now; one an older version kept started no later.
     const counting = record.counting && typeof record.counting === 'object' ? { ...record.counting } : {};
@@ -387,7 +380,6 @@ class HarnessRecord {
       for (const days of [entry.record.days, entry.record.codexDays || {}]) {
         for (const day of Object.keys(days)) if (day < oldest) delete days[day];
       }
-      if (!entry.file) continue;
       try {
         fs.mkdirSync(path.dirname(entry.file), { recursive: true });
         fs.writeFileSync(entry.file, `${JSON.stringify(entry.record, null, 2)}\n`);
@@ -396,4 +388,4 @@ class HarnessRecord {
   }
 }
 
-module.exports = { HarnessRecord, KEEP_DAYS, COUNTERS, dayOf, shownPath, shownCommand, isHarnessFile };
+module.exports = { HarnessRecord, KEEP_DAYS, dayOf, shownPath, shownCommand, isHarnessFile };
