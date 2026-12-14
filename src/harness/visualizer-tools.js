@@ -74,7 +74,12 @@ async function prepareWeb(dataDir, manager, tool, ask, net) {
   if (manager.wsl && await manager.exists(remote + '/' + asset.entry)) return remote;
   if (!fs.existsSync(path.join(local, asset.entry))) {
     const scope = tool === 'office'
-      ? t('The office shows recent sessions across projects on this host in private mode. Worktabs downloads it from GitHub.')
+      ? [
+        t('Worktabs downloads the 3D office from GitHub and checks its SHA-256 checksum.'),
+        t('This third-party tool runs with your account’s permissions.'),
+        t('It can read conversation history across all projects on this host.'),
+        t('Private mode hides titles, prompts and replies in the office.'),
+      ].join(' ')
       : t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output. Worktabs downloads it from npm.');
     const { response } = await ask({
       type: 'question', message: t('Download and run {tool}?', { tool: asset.label }),
@@ -99,11 +104,11 @@ async function prepareWeb(dataDir, manager, tool, ask, net) {
   return remote;
 }
 
-function startWeb(manager, folder, tool, dir, ready, exit, launch = undefined) {
+function startWeb(manager, folder, { tool, dir, privacy = false }, ready, exit, launch = undefined) {
   const project = parseWslPath(folder)?.path || folder;
   let buffer = '';
   let waiting = true;
-  const child = runBridge(manager, 'visualizer-server.js', { tool, dir, project }, (data) => {
+  const child = runBridge(manager, 'visualizer-server.js', { tool, dir, project, privacy }, (data) => {
     if (!waiting) return;
     buffer += data;
     const match = buffer.match(/^WORKTABS_PORT (\d{1,5}) ([0-9a-f]{64})\r?\n/m);

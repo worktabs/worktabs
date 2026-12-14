@@ -341,7 +341,9 @@ Choose **View in Zoetrope** to follow one conversation on its own host. **Back t
 
 The other choices in the viewer menu open a tool directly.
 
-- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. Private mode hides prompts and replies. The office also has a 2D view.
+- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office. Choose **Open** to see sessions active in the last 24 hours across projects on this host. By default, the office shows titles, prompts, replies and tool activity. You can read conversation history and switch to a 2D view.
+
+  For screen sharing, select **Private mode** before opening the office or while it is running. Changing the mode restarts the office. Private mode hides titles, prompts and replies, limits tool details and blocks the history view. Project names, paths and errors may still be visible. The choice lasts until you close the window.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Choose **Open**, then pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
 - [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. The picker shows the sidebar status and starts with the conversation in view if it has a saved session ID. Otherwise it prefers a working conversation, then the most recent one. A manual choice stays selected while the picker is open. **Follow live** opens at the latest event. **Replay** starts at the beginning. The list skips temporary threads and shows subagents in their parent’s graph.
 

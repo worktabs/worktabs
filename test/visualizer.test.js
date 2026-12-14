@@ -13,8 +13,8 @@ test('the web viewer only launches named tools for the current worktree', async 
   const graph = createVisualizer({
     conversations: () => [],
     prepareWeb: async () => '/tools',
-    startWeb: (owner, tool, dir, ready, exit) => {
-      const viewer = { owner, tool, dir, ready, exit, stop: () => { viewer.stopped = true; } };
+    startWeb: (owner, { tool, dir, privacy }, ready, exit) => {
+      const viewer = { owner, tool, dir, privacy, ready, exit, stop: () => { viewer.stopped = true; } };
       viewers.push(viewer);
       return viewer;
     },
@@ -49,7 +49,26 @@ test('the web viewer only launches named tools for the current worktree', async 
   viewers[0].exit(true);
   viewers[0].ready('stale');
   assert.equal(events.at(-1)[0], 'opening');
+  assert.equal(viewers[1].privacy, false);
+  viewers[1].ready(url, 'office');
+  const mode = (privacy) => graph.command({ type: 'web', tool: 'office', privacy });
+  await mode('false');
+  await mode(false);
+  assert.equal(viewers.length, 2);
+  const switching = mode(true);
+  assert.ok(headers().cancel);
+  assert.ok(viewers[1].stopped);
+  await switching;
+  assert.equal(viewers[2].privacy, true);
+  viewers[1].ready(url, 'stale');
   viewers[1].exit(true);
+  assert.ok(headers().cancel);
+  viewers[2].ready(url, 'private');
+  assert.equal(headers().requestHeaders['X-Worktabs-Visualizer'], 'private');
+  await mode(false);
+  assert.ok(viewers[2].stopped);
+  assert.equal(viewers[3].privacy, false);
+  viewers[3].exit(true);
   assert.match(events.at(-1)[1], /server stopped/);
 });
 
@@ -64,7 +83,13 @@ test('web downloads require consent, reject an invalid archive and reuse cached 
     extract: assert.fail,
   });
   for (const tool of ['office', 'rungraph']) {
-    assert.equal(await prepare(tool, async () => ({ response: 1 })), null);
+    assert.equal(await prepare(tool, async ({ detail }) => {
+      if (tool === 'office') {
+        assert.match(detail, /conversation history across all projects/);
+        assert.match(detail, /account’s permissions/);
+      }
+      return { response: 1 };
+    }), null);
     await assert.rejects(prepare(tool, async () => ({ response: 0 })), /checksum/);
     assert.deepEqual(fs.readdirSync(path.join(dir, 'visualizers')), []);
   }
@@ -114,17 +139,21 @@ test('both web servers authenticate requests before serving data and exit on EOF
   `;
   const office = `
     exports.createServer = (_, options) => {
-      if (!options.privacy || options.hours !== 24) throw Error();
-      return require('http').createServer((req, res) => res.end('office'));
+      if (typeof options.privacy !== 'boolean' || options.hours !== 24) throw Error();
+      return require('http').createServer((req, res) => {
+        if (req.url === '/api/transcript' && options.privacy) res.statusCode = 403;
+        res.end('office');
+      });
     };
   `;
   let previous;
-  for (const tool of ['office', 'rungraph']) {
+  for (const options of [{ tool: 'office' }, { tool: 'office', privacy: true }, { tool: 'rungraph' }]) {
+    const { tool } = options;
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: tool === 'office' ? 'commonjs' : 'module' }));
     fs.writeFileSync(path.join(src, 'server.js'), tool === 'office' ? office : rungraph);
     const closed = Promise.withResolvers();
     const ready = Promise.withResolvers();
-    const viewer = startWeb({ nodeExe: process.execPath }, process.cwd(), tool, dir,
+    const viewer = startWeb({ nodeExe: process.execPath }, process.cwd(), { ...options, dir },
       (url, token) => ready.resolve({ url, token }), (failed) => {
         ready.reject(new Error('Server closed before it was ready'));
         closed.resolve(failed);
@@ -133,8 +162,8 @@ test('both web servers authenticate requests before serving data and exit on EOF
       const { url, token } = await ready.promise;
       assert.match(token, /^[0-9a-f]{64}$/);
       assert.ok(!url.includes(token));
-      const request = (headers = {}, method = 'GET') => new Promise((resolve, reject) => {
-        const req = require('node:http').request(url, { method, headers, agent: false }, (res) => {
+      const request = (headers = {}, method = 'GET', target = url) => new Promise((resolve, reject) => {
+        const req = require('node:http').request(target, { method, headers, agent: false }, (res) => {
           res.resume();
           resolve(res.statusCode);
         });
@@ -150,6 +179,11 @@ test('both web servers authenticate requests before serving data and exit on EOF
       assert.equal(await request(auth, 'POST'), 403);
       assert.equal(await request(auth), 200);
       assert.equal(await request({ ...auth, Origin: origin }, 'POST'), 200);
+      if (tool === 'office') {
+        const transcript = origin + '/api/transcript';
+        assert.equal(await request({}, 'GET', transcript), 403);
+        assert.equal(await request(auth, 'GET', transcript), options.privacy ? 403 : 200);
+      }
       previous = token;
     } finally {
       viewer.stop();

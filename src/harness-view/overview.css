@@ -11,6 +11,7 @@
   gap: 12px;
 }
 
+#office-mode:not([hidden]),
 #overview-controls label {
   display: flex;
   align-items: center;
