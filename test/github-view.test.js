@@ -122,7 +122,7 @@ test('GitHub follows the active tab even if a different report is open or record
     harness.open('/elsewhere');
     harness.githubCommand('show');
     assert.equal(harness.current(), null);
-    assert.equal(harness.header().browsing, true);
+    assert.equal(harness.header().mode, 'github');
     assert.equal(harness.isOpen(), true);
     assert.deepEqual(calls, [false, 'create', url, 'focus']);
     harness.close();
@@ -130,7 +130,7 @@ test('GitHub follows the active tab even if a different report is open or record
     assert.equal(github.view().getVisible(), false);
     harness.githubCommand('show');
     harness.tabActivated();
-    assert.equal(harness.header().browsing, false);
+    assert.equal(harness.header().mode, 'code');
     harness.githubCommand('show');
     remote = null;
     harness.sync();

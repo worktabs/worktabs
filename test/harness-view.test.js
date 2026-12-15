@@ -124,7 +124,7 @@ test('the header follows a late repository and host, and stays hidden when recor
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', distro: '', open: false, graph: false, graphEnabled: false, canGraph: false, browsing: false, canBrowse: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', distro: '', mode: 'code', graphEnabled: false, canGraph: false, canBrowse: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -200,7 +200,18 @@ test('without a visualizer, graph commands cannot replace Harness or start a dow
   assert.equal(harness.current(), '/repo');
   assert.equal(harness.header().visible, true);
   assert.equal(harness.header().graphEnabled, false);
-  assert.equal(harness.header().graph, false);
+  assert.equal(harness.header().mode, 'harness');
+});
+
+test('losing the viewer repository returns to Code and rejects late viewer commands', () => {
+  const { harness, active, log } = setup({ visualizer: { sync() {}, command: assert.fail } });
+  active.repo = '/repo';
+  harness.graphCommand({ type: 'show' });
+  active.repo = null;
+  harness.sync();
+  assert.equal(harness.header().mode, 'code');
+  assert.deepEqual(log.filter(([what]) => what === 'tab:visible'), [['tab:visible', false], ['tab:visible', true]]);
+  harness.graphCommand({ type: 'web', tool: 'office' });
 });
 
 test('Visualizer covers Code independently of the repository report and shows the local host', async () => {
@@ -211,13 +222,13 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', distro: '', browsing: false, canBrowse: false });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, mode: 'viewer', graphEnabled: true, canGraph: true, repo: '/repo', distro: '', canBrowse: false });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, [{ type: 'stop' }]);
   harness.open('/other');
-  assert.equal(harness.header().graph, false);
+  assert.equal(harness.header().mode, 'harness');
   assert.equal(harness.current(), '/other');
   harness.graphCommand({ type: 'show' });
   assert.equal(harness.header().repo, '/repo');

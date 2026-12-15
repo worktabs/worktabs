@@ -221,6 +221,8 @@ Windows has no API to add a tab to an existing File Explorer window. `claude-wra
 
 ## GitHub buttons
 
+The main process keeps one active page for Code, the agent viewers, the Harness report or GitHub. Only the report has its own repository selection. If a viewer loses its active repository, Worktabs shows Code again.
+
 The GitHub view in the title bar follows the active worktree, independently of the repository selected in Harness. The main process checks the repository address before creating a sandboxed WebContentsView with no preload. Its persistent partition keeps GitHub cookies separate from the workbenches and local pages. The local header owns the toolbar. It sends commands, never a URL to load. The remote page can navigate only within https://github.com in the main frame. The view rejects permission requests, downloads and new windows. A GitHub link that requests a new window opens in the same view.
 
 For an active repository outside the catalog, Worktabs keeps one remote lookup in memory. If Git fails to answer, the next header update after 15 seconds retries the lookup. A successful read with no remote stays cached.

@@ -469,7 +469,9 @@ window.githubBrowser.onState(({ address, back, forward, loading, blocked, failed
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphEnabled, canGraph, distro }) => {
+window.host.onHeader(({ empty, visible, mode, canBrowse, graphEnabled, canGraph, distro }) => {
+  const browsing = mode === 'github';
+  const graph = mode === 'viewer';
   $('empty').hidden = !empty;
   if (empty) {
     $('empty-title').textContent = empty.title;
@@ -483,8 +485,8 @@ window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphE
   $('github').hidden = !canBrowse;
   $('github').setAttribute('aria-pressed', String(browsing));
   $('github-bar').hidden = !browsing;
-  const showing = open && !graph && !browsing;
-  $('code').setAttribute('aria-pressed', String(!open));
+  const showing = mode === 'harness';
+  $('code').setAttribute('aria-pressed', String(mode === 'code'));
   $('agents').setAttribute('aria-pressed', String(showing || graph));
   const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));
   $('office-scope').textContent = t('{host} · 24 hours', { host });

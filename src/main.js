@@ -365,7 +365,7 @@ function clearPortStorage(ports) {
 // ---- Layout --------------------------------------------------------------------------------
 
 const windowLayout = createWindowLayout({
-  header: () => harness.header(),
+  header: () => ({ open: harness.isOpen(), empty: harness.header().empty }),
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
@@ -1080,7 +1080,7 @@ registerIpc(ipcMain, appIpcRoutes({
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
-    ? harness.header().graph
+    ? harness.header().mode === 'viewer'
     : appDialogs.fromSettingsDialog(sender),
   graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
   githubCommand: (sender, action) => sender === harnessView?.webContents && harness.githubCommand(action),
