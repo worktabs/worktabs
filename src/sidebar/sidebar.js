@@ -641,9 +641,12 @@ function followOpenTabs() {
   if (!state.tabsKnown) return;
   const open = new Set(state.tabs.map(groupKeyOf).filter((key) => key !== undefined));
   state.expanded = sidebarModel.followOpenTabs(state.expanded, state.openRepos, open);
+  // A restore may open many repositories at once. Ordinary updates need no lookup.
+  let byKey;
   for (const key of open) {
     if (state.openRepos && state.openRepos.has(key)) continue;
-    const group = groups().find((g) => g.key === key);
+    byKey ??= new Map(groups().map((group) => [group.key, group]));
+    const group = byKey.get(key);
     if (group && group.git) loadWorktrees(group);
     if (group && state.openRepos) unfoldOwner('open', group);
   }
@@ -739,30 +742,30 @@ window.host.onReloadWorktrees(async (paths) => {
   await loadExpandedWorktrees(paths);
   for (const group of expandedRepos(paths)) loadPulls(group, paths ? 'now' : 'stale');
 });
-// A worktree added in the dialog opens as a tab under its repository, which is shown.
-window.host.onWorktreeAdded((repo) => {
-  unfoldOpenSection();
-  if (!state.expanded.has(keyOf(repo))) {
-    state.expanded.add(keyOf(repo));
-    saveExpanded();
-  }
-  const group = groups().find((g) => g.key === keyOf(repo));
-  if (group) unfoldOwner('open', group);
-  if (group && group.git) loadWorktrees(group);
-  else render();
-});
-// A repository just cloned is one of the other repositories now: that section and its owner there
-// unfold, and the repository expands to show its primary, which is scrolled to.
+// The event may arrive before the catalog. Remember the key even in that case.
+/** @param {'open' | 'other'} section */
+function expandRepository(section, key, group) {
+  if (state.folded.delete(section)) saveFolded();
+  if (group) unfoldOwner(section, group);
+  if (state.expanded.has(key)) return false;
+  state.expanded.add(key);
+  saveExpanded();
+  return true;
+}
+
+// A clone or a new worktree needs a fresh read even if the repository was already open.
+/** @param {'open' | 'other'} section */
+function revealRepository(section, repo) {
+  const key = keyOf(repo);
+  const group = groups().find((g) => g.key === key);
+  expandRepository(section, key, group);
+  if (group && group.git) return loadWorktrees(group);
+  render();
+}
+
+window.host.onWorktreeAdded((repo) => revealRepository('open', repo));
 window.host.onCloned(async (repo) => {
-  if (state.folded.delete('other')) saveFolded();
-  if (!state.expanded.has(keyOf(repo))) {
-    state.expanded.add(keyOf(repo));
-    saveExpanded();
-  }
-  const group = groups().find((g) => g.key === keyOf(repo));
-  if (group) unfoldOwner('other', group);
-  if (group && group.git) await loadWorktrees(group);
-  else render();
+  await revealRepository('other', repo);
   renders.flush();
   const row = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.row.repo[data-repo]'))].find((r) => keyOf(r.dataset.repo) === keyOf(repo));
   if (row) row.scrollIntoView({ block: 'nearest' });
@@ -784,16 +787,9 @@ function clearFilter() {
 function endSearch(folderPath) {
   if (!filterEl.value && !state.filter) return;
   const group = groups().find((g) => foldersOf(g).some((folder) => keyOf(folder.path) === keyOf(folderPath)));
-  unfoldOpenSection();
   if (group) {
-    unfoldOwner('open', group);
-    if (!state.expanded.has(group.key)) {
-      state.expanded.add(group.key);
-      saveExpanded();
-      // As on an expand by hand (toggle): a folded repository's worktrees may not be read.
-      if (group.git) loadWorktrees(group);
-    }
-  }
+    if (expandRepository('open', group.key, group) && group.git) loadWorktrees(group);
+  } else unfoldOpenSection();
   clearFilter();
 }
 

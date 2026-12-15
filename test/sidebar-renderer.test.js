@@ -451,6 +451,46 @@ test('a click that goes to a tab clears the filter, and one that only expands a 
   assert.deepEqual(names(), ['dotfiles', 'tool']);
 });
 
+test('cloning and adding a worktree reveal only their own section and refresh expanded repositories', async (t) => {
+  const folder = (name) => path.join(path.parse(process.cwd()).root, 'ghq', 'github.com', 'acme', name);
+  const tool = folder('tool');
+  const api = folder('api');
+  const reads = [];
+  let added, cloned;
+  const host = new Proxy({
+    getState: async () => ({
+      tabs: [{ id: 'tab', folder: tool, repo: tool, branch: 'main', server: 'running', agent: null, conversations: [] }],
+      removing: [], repoUsed: {}, usage: [],
+    }),
+    getRepos: async () => ({ seq: 1, reading: false, repos: [tool, api].map((file) => ({
+      path: file, name: path.basename(file), owner: 'acme', git: true, sources: ['ghq'],
+    })) }),
+    getWorktrees: async (file) => {
+      reads.push(file);
+      return [{ path: file, branch: 'main', main: true }];
+    },
+    github: async () => null,
+    pullRequests: async () => ({ pulls: {}, heads: {} }),
+    onCloned: (callback) => { cloned = callback; },
+    onWorktreeAdded: (callback) => { added = callback; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document, window } = await loadSidebar({ host, localStorageValues: {
+    foldedSections: ['open', 'other'], openOwnersFolded: ['github.com/acme'], otherOwnersFolded: ['github.com/acme'],
+  } });
+  t.after(() => window.dispatchEvent({ type: 'beforeunload' }));
+  const shown = (section) => document.querySelectorAll(`#${section}-tree .row.worktree`).map((row) => row.dataset.folder);
+  assert.deepEqual(shown('open'), []);
+  assert.deepEqual(shown('other'), []);
+  reads.length = 0;
+  await cloned(api);
+  assert.deepEqual(shown('other'), [api]);
+  assert.deepEqual(shown('open'), []);
+  await added(tool);
+  assert.deepEqual(shown('open'), [tool]);
+  await cloned(api);
+  assert.deepEqual(reads, [api, tool, api]);
+});
+
 test('ending a search on an open tab unfolds the rows above it, which the filter had opened up', async (t) => {
   const tool = 'C:\\ghq\\github.com\\acme\\tool';
   const tab = { id: 'tab', folder: tool, repo: tool, branch: 'main', server: 'running', agent: null, conversations: [] };
