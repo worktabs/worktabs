@@ -73,7 +73,7 @@ const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
 const { installWrapper } = require('./agents/mac-claude-wrap');
-const { AGENTS, agentExtensions, effectiveBranchAgent, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
+const { AGENTS, effectiveBranchAgent, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
 const { createHarnessView } = require('./window/harness-view');
@@ -190,12 +190,7 @@ function managedSettings() {
   };
 }
 
-function extensionListForAgents(agents, extras = config.extensions) {
-  return [...new Set([...agentExtensions(agents), ...(Array.isArray(extras) ? extras.filter((id) => !isAgentExtension(id)) : [])])];
-}
-
 function refreshResolvedExtensions() {
-  config.extensions = extensionListForAgents(config.agents, config.extensions);
   const imported = extensionImports.records(localTarget()).map((record) => record.id).filter((id) => !isAgentExtension(id));
   config.resolvedExtensions = withLanguagePack([...new Set([...config.extensions, ...imported])], config.resolvedLocale);
 }
@@ -812,7 +807,7 @@ async function runningDistros() {
 // Settings, the repositories added by hand, and extensions picked by hand.
 const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
-  extensionSpecs, helperExtensions, extensionListForAgents, refreshResolvedExtensions, ensureAgent, log: logUpdate,
+  extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions,

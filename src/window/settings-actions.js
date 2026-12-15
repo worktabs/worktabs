@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { isDeepStrictEqual } = require('util');
 const { t } = require('../i18n');
-const { codexSetupWarnings, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
+const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
 const { normalizeCodexApproval } = require('../codex/codex-approval');
 const { APPEARANCE_DEFAULTS, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
@@ -15,7 +15,7 @@ const { codexChatFrames } = require('../conversations/chat-frames');
 const { normalizeFolder } = require('../wsl/wsl');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
-  extensionSpecs, helperExtensions, extensionListForAgents, refreshResolvedExtensions, usagePolling,
+  extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
@@ -65,7 +65,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     }
     // Changing the editor alone should not download extensions or check agent setup.
     if (!agentSetupPending) return { ok: true };
-    config.extensions = extensionListForAgents(agents);
+    config.extensions = extensionListForAgents(config.agents, config.extensions);
     refreshResolvedExtensions();
     // Updating the preference affects the next empty composer, not an explicit choice in one
     // already open. New webview frames get the current value at load.
