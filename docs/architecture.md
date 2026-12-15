@@ -398,6 +398,8 @@ The session overview uses the existing conversation store for all open tabs. It 
 
 The header, Settings and download cards share the project information in `src/tool-credits.js`. The pages send a tool ID and an action. The main process checks the sending frame and chooses the external URL from its own copy of the list.
 
+The Agents view puts Sessions, Office, Rungraph and Harness in one tab row. The header page remembers the selected tab when returning from Code. It keeps the viewer frame mounted behind the report. Without an active Git tab, only Harness is available.
+
 The title bar page hosts one viewer at a time. Selecting a tool starts it if installed. Otherwise the main process sends a download card with a request ID. Only a matching answer from the header's main frame can approve the download. Leaving the view cancels pending consent. A new launch of the same tool waits for any approved installation to finish. `src/window/visualizer.js` ties it to the active worktree tab. Switching to Code or Harness hides it. Switching worktrees, reloading the page or closing the window stops it. The main process validates requests from the header page and ignores late results from a previous viewer.
 
 `src/harness/visualizers.json` pins versions, source commits and archive hashes. Settings, source links and downloads use these pins. `src/harness/visualizer-tools.js` checks the SHA-256 of each pinned archive before extraction. For WSL, Worktabs copies the package into the distribution. Code-server's Node runs the bridge on the host of the worktree. The bridge exits when its input pipe closes.

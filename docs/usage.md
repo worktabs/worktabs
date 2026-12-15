@@ -197,10 +197,10 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for approval (orange) and working (blue). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Use **Code**, **Harness** and **Visualizer** to switch views when Harness is available.
+- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
-- **Worktabs settings > Open source** lists code-server and the three optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
+- **Worktabs settings > Open source** lists code-server and the two optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
 - The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
   - "＋": "Add repository…" (adds the git repository of the picked folder to the settings) and "Open folder…" (also opens folders not under git).
@@ -315,7 +315,7 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 
 ## Harness
 
-Choose **Harness** beside **Code** above the editor to see recorded Claude Code and Codex activity in this repository. The title bar switches views. Use the sidebar to identify the active worktree and the repository picker to check the report scope. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
+Choose **Agents**, then **Harness** above the editor to see recorded Claude Code and Codex activity in this repository. The title bar switches views. Use the sidebar to identify the active worktree and the repository picker to check the report scope. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
 
 For example, if a skill you wrote seems to go unused, choose the last 7 days and look under **Things to check**. Select the skill to compare uses over 7 and 30 days. A quiet week might just mean you had no matching tasks. Check its description against what you asked Claude to do. **Open SKILL.md in Code** takes you to the file.
 
@@ -339,7 +339,9 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 ## Visualizer
 
-In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` and `visualizer` are on (the defaults). To keep Harness and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. The three tabs show what each view covers. Selecting an installed tool starts it immediately.
+Choose **Agents** in the title bar. The view opens on **Sessions** in a Git worktree and remembers the last tab when you return from **Code**. The four tabs show their scope. **Harness** works without an open Git tab when a repository is listed. The other three tabs require an active Git worktree. Selecting an installed tool starts it immediately.
+
+To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
 
 **Sessions** starts with all working conversations and those waiting for approval across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
 

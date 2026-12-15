@@ -170,10 +170,10 @@ nav [hidden] { display: none; }
 @media (max-width: 370px) {
   #brand { min-width: calc(var(--lights) + 80px); }
   #brand img { display: none; }
-  #code, #harness, #visualizer { padding: 0 5px; }
+  #code, #agents { padding: 0 5px; }
 }
 @media (max-width: 720px) {
-  #code span, #harness span, #visualizer span { display: none; }
+  #code span, #agents span { display: none; }
 }
 
 nav button {
