@@ -395,10 +395,18 @@ class ExtensionImports {
   }
   localUpdates(target) {
     const updates = [];
+    // A desktop installation can supply many imports. Share even a failed
+    // scan for this check and retry from disk on the next one.
+    const sources = new Map();
     for (const record of this.records(target)) {
       if (record.source.kind !== 'vscode' || !record.source.root) continue;
       try {
-        const source = installedExtensions(record.source.root).find((item) => item.id === record.id && item.targetPlatform === record.targetPlatform);
+        const root = record.source.root;
+        if (!sources.has(root)) {
+          sources.set(root, []);
+          sources.set(root, installedExtensions(root));
+        }
+        const source = sources.get(root).find((item) => item.id === record.id && item.targetPlatform === record.targetPlatform);
         if (source && semver.gt(source.version, record.version)) updates.push({ kind: 'import', id: record.id, name: record.name, from: record.version, to: source.version, target, candidate: { ...source, root: record.source.root } });
       } catch { /* An unavailable source is not proof that the snapshot is current. */ }
     }
