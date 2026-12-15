@@ -19,7 +19,6 @@ function setup(overrides = {}) {
     config, saveConfig: (c, keys) => calls.push(['save', keys]), tabs: new Map([['t1', tab]]),
     servers: () => local, wslServers: new Map([['ubuntu', wsl]]), managedSettings: () => ({ managed: true }),
     extensionSpecs: () => ['spec'], helperExtensions: () => ['helper.vsix'],
-    extensionListForAgents: (agents) => agents.map((agent) => `${agent}.ext`),
     refreshResolvedExtensions: record('refreshResolved'), usagePolling: { refresh: record('usage') },
     pushState: record('push'), messageBox: record('messageBox'),
     showOpenDialog: async () => ({ canceled: false, filePaths: [path.resolve('picked')] }),
@@ -39,7 +38,7 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(await actions.saveSettings({ agents: ['claude', 'codex'], defaultAgent: 'codex', codexApprovalMode: 'auto' }), { ok: true });
   assert.deepEqual(config.agents, ['claude', 'codex']);
   assert.equal(config.defaultAgent, 'codex');
-  assert.deepEqual(config.extensions, ['claude.ext', 'codex.ext']);
+  assert.deepEqual(config.extensions, ['Anthropic.claude-code', 'OpenAI.chatgpt']);
   assert.deepEqual(calls.find((call) => call[0] === 'save'), ['save', ['agents', 'defaultAgent', 'branchAgent', 'codexApprovalMode']]);
   const told = calls.filter((call) => call[0] === 'frame');
   assert.equal(told.length, 1);
@@ -47,6 +46,14 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(local.managedSettings, { managed: true });
   assert.deepEqual(wsl.extensions, ['a.b', 'helper.vsix']);
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
+});
+
+test('switching agents replaces agent IDs once and keeps custom extensions', async () => {
+  const { actions, config, calls } = setup();
+  config.extensions = ['acme.tools', 'anthropic.claude-code', 'acme.tools'];
+  await actions.saveSettings({ agents: ['codex'], defaultAgent: 'codex' });
+  assert.deepEqual(config.extensions, ['OpenAI.chatgpt', 'acme.tools']);
+  assert.equal(calls.filter(([name]) => name === 'refreshResolved').length, 1);
 });
 
 test('background setup tries both agents even when one is unavailable', async () => {

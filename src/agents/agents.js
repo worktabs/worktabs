@@ -55,6 +55,12 @@ function agentExtensions(agents) {
   return normalizeAgents(agents).map((id) => AGENTS[id].extension);
 }
 
+// Changing agents replaces their entries but keeps the user's other extensions in order.
+function extensionListForAgents(agents, extensions) {
+  const extras = Array.isArray(extensions) ? extensions.filter((id) => !isAgentExtension(id)) : [];
+  return unique([...agentExtensions(agents), ...extras]);
+}
+
 function isAgentExtension(id) {
   const value = String(id || '').toLowerCase();
   return Object.values(AGENTS).some((agent) => agent.extension.toLowerCase() === value);
@@ -130,6 +136,7 @@ module.exports = {
   AGENTS,
   DEFAULT_AGENT,
   agentExtensions,
+  extensionListForAgents,
   agentFor,
   codexSetupWarnings,
   effectiveBranchAgent,

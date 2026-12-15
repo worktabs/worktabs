@@ -2,7 +2,7 @@
 // package.json during development, and from <userData>/config.json in the packaged app.
 const fs = require('fs');
 const path = require('path');
-const { agentExtensions, isAgentExtension, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
+const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
 
@@ -132,8 +132,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.branchAgent = normalizeBranchAgent(config.branchAgent, config.agents, config.defaultAgent);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
-  const extraExtensions = Array.isArray(config.extensions) ? config.extensions.filter((id) => !isAgentExtension(id)) : [];
-  config.extensions = [...new Set([...agentExtensions(config.agents), ...extraExtensions])];
+  config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
   config.resolvedExtensionsDir = config.extensionsDir || path.join(userDataDir, 'extensions');
