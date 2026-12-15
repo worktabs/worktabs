@@ -9,6 +9,7 @@
 // hooks of every settings file, not only the ones the app adds.
 //
 // Runs no Electron code, so the tests can load it.
+const { randomUUID } = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -103,6 +104,26 @@ function emptyRecord(repo) {
   return { version: VERSION, repo, days: {} };
 }
 
+// Write beside the record so replacing it never crosses a filesystem boundary.
+// Keep this synchronous for the last flush during will-quit.
+function saveRecord(file, record) {
+  const contents = `${JSON.stringify(record, null, 2)}\n`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${randomUUID()}.tmp`;
+  const fd = fs.openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, contents);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { fs.unlinkSync(temp); } catch {}
+    throw error;
+  }
+}
+
 class HarnessRecord {
   /**
    * @param {{ dataDir: string, now?: () => number, home?: string, delay?: number,
@@ -129,7 +150,7 @@ class HarnessRecord {
     this.since = now();
     // By repository ID (repoIdFor), not by path: the side bar and the tabs may spell a folder
     // differently (case, slashes), and two entries for one file would write over each other.
-    /** @type {Map<string, { file: string, record: any, dirty: boolean }>} */
+    /** @type {Map<string, { file: string, record: any, dirty: boolean, retry: boolean }>} */
     this.repos = new Map();
     this.timer = null;
   }
@@ -139,7 +160,7 @@ class HarnessRecord {
     let entry = this.repos.get(id);
     if (!entry) {
       const file = path.join(this.dataDir, 'repos', id, FILE);
-      entry = { file, record: this.load(file, repo), dirty: false };
+      entry = { file, record: this.load(file, repo), dirty: false, retry: false };
       this.repos.set(id, entry);
     }
     return entry;
@@ -361,29 +382,39 @@ class HarnessRecord {
 
   dirty(entry) {
     entry.dirty = true;
+    entry.retry = true;
+    this.scheduleFlush();
+  }
+
+  scheduleFlush() {
     if (this.timer) return;
     this.timer = this.schedule(() => {
       this.timer = null;
-      this.flush();
+      this.flush(true);
     }, this.delay);
     this.timer?.unref?.();
   }
 
   // Writes the records that changed, without the days that are too old to keep.
-  flush() {
+  flush(scheduled = false) {
     this.cancel(this.timer);
     this.timer = null;
     const oldest = dayOf(this.now() - (KEEP_DAYS - 1) * 24 * 60 * 60 * 1000);
     for (const entry of this.repos.values()) {
       if (!entry.dirty) continue;
-      entry.dirty = false;
       for (const days of [entry.record.days, entry.record.codexDays || {}]) {
         for (const day of Object.keys(days)) if (day < oldest) delete days[day];
       }
       try {
-        fs.mkdirSync(path.dirname(entry.file), { recursive: true });
-        fs.writeFileSync(entry.file, `${JSON.stringify(entry.record, null, 2)}\n`);
-      } catch {}
+        saveRecord(entry.file, entry.record);
+        entry.dirty = false;
+      } catch {
+        // Retry a transient failure once. Further changes or quit flush pending records again.
+        if (scheduled && entry.retry) {
+          entry.retry = false;
+          this.scheduleFlush();
+        }
+      }
     }
   }
 }
