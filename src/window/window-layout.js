@@ -115,7 +115,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     }
     // The hidden tabs follow once the drag ends: each is a VS Code to lay out again.
     for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(content);
-    dialogView.setBounds({ x: 0, y: 0, width, height });
+    dialogView?.setBounds({ x: 0, y: 0, width, height });
   }
 
   // The side bar's right edge drags (sidebar.js). The side bar and the tabs are separate views,

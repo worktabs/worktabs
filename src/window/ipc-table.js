@@ -10,7 +10,11 @@ function appIpcRoutes(app) {
   // The dialog that adds a worktree answers only for its repository while it is in front. Each
   // resolves { error } when it cannot be done.
   const notAdding = () => ({ error: t('The dialog that adds a worktree is closed') });
-  const whileAdding = (handler) => (repo, ...args) => (app.addingTo(repo) ? handler(repo, ...args) : notAdding());
+  // A dismissed page can still have requests in flight when a new dialog opens.
+  const fromDialog = (handler) => withEvent((event, ...args) => {
+    if (app.fromDialog(event.sender)) return handler(...args);
+  });
+  const whileAdding = (handler) => fromDialog((repo, ...args) => (app.addingTo(repo) ? handler(repo, ...args) : notAdding()));
   // The Extensions pane answers only from the Settings dialog while it is open; a failure
   // resolves { error }.
   const fromSettings = (handler) => withEvent(async (event, ...args) => {
@@ -114,9 +118,9 @@ function appIpcRoutes(app) {
         if (typeof key === 'string') app.showOwnerMenu(key);
       },
       // The dialog that asks where to clone. Each resolves { error } when it cannot be done.
-      'clone:check': (text) => app.cloneRequests.check(text),
-      'clone:browse': (text) => app.cloneRequests.browse(text),
-      'clone:start': (text) => app.cloneRequests.start(text),
+      'clone:check': fromDialog((text) => app.cloneRequests.check(text)),
+      'clone:browse': fromDialog((text) => app.cloneRequests.browse(text)),
+      'clone:start': fromDialog((text) => app.cloneRequests.start(text)),
 
       // ---- Settings and extensions
       'settings:check-app': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true }) : null),
@@ -175,12 +179,10 @@ function appIpcRoutes(app) {
       },
 
       // ---- The app's dialogs
-      'dialog:ready': () => app.dialogReady(),
-      'dialog:answer': (id, response, checkboxChecked) => {
-        app.answerDialog(id, response, checkboxChecked);
-      },
+      'dialog:ready': fromDialog(app.dialogReady),
+      'dialog:answer': fromDialog(app.answerDialog),
       // Ctrl+C with nothing selected copies the whole dialog, as Windows' own dialogs do.
-      'dialog:copy': () => app.copyDialog(),
+      'dialog:copy': fromDialog(app.copyDialog),
     },
   };
 }

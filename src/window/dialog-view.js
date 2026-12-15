@@ -1,16 +1,19 @@
 // The app's dialogs on the page laid over the whole window (src/dialog/), one at a time, and the
 // focus given back when they go. The window, its views and the focused contents are injected, so
 // fakes test it.
+const path = require('path');
 const { DialogQueue, canceled, dialogOptions } = require('./message-box');
 
-// `views()`: { win, sidebar, dialogView }, once the window is made (win is null once it has
+// `views()`: { win, sidebar }, once the window is made (win is null once it has
 // gone). `focused()`: the web contents with the keyboard focus. `activeTab()`: the tab in front.
 // `theme()`: the colors the dialogs take. `refreshSeen()`: a dialog covers the conversations in
 // view (seen-conversations.js). `covering()`: the contents of the page shown over the tab in front
 // (the Harness view), or null: it takes the focus back in the tab's place.
-function createDialogView({ views, focused, activeTab, theme, refreshSeen, covering = () => null }) {
+function createDialogView({ views, createView, layout, focused, activeTab, theme, refreshSeen, covering = () => null }) {
   // Where the focus was when the dialogs came up, to go back to.
   let focusBefore = null;
+  /** @type {import('electron').WebContentsView | null} */
+  let view = null;
   const dialogs = new DialogQueue({ show, hide });
 
   // Asks as dialog.showMessageBox(win, options) does, and resolves the same: { response,
@@ -21,14 +24,27 @@ function createDialogView({ views, focused, activeTab, theme, refreshSeen, cover
   }
 
   function show(dialog) {
-    const { win, dialogView } = views();
-    if (!dialogView.getVisible()) {
-      const contents = focused();
-      focusBefore = contents === dialogView.webContents ? null : contents;
-      dialogView.setVisible(true);
+    const { win } = views();
+    if (!win || win.isDestroyed()) return dialogs.cancelAll();
+    if (view) {
+      view.webContents.send('dialog:show', dialog, theme());
+    } else {
+      focusBefore = focused();
+      const current = createView();
+      view = current;
+      const page = current.webContents;
+      // Only the current page can cancel the queue. A previous load can reject
+      // after the user closes the window and a quit confirmation takes its place.
+      const failed = () => { if (current === view) dialogs.cancelAll(); };
+      page.once('preload-error', failed);
+      page.once('render-process-gone', failed);
+      page.once('destroyed', failed);
+      win.contentView.addChildView(view);
+      layout();
+      // The first dialog and current theme arrive in the dialog:ready reply.
+      page.loadFile(path.join(__dirname, '../dialog/index.html')).catch(failed);
     }
-    dialogView.webContents.send('dialog:show', dialog, theme());
-    dialogView.webContents.focus();
+    view.webContents.focus();
     refreshSeen();
     if (!win.isFocused()) win.flashFrame(true);
   }
@@ -37,9 +53,14 @@ function createDialogView({ views, focused, activeTab, theme, refreshSeen, cover
   // it, or another that came to the front meanwhile (a hidden one must not take the focus). A page
   // over the tab takes it in the tab's place.
   function hide() {
-    const { win, sidebar, dialogView } = views();
-    if (!win) return;
-    dialogView.setVisible(false);
+    const { win, sidebar } = views();
+    const old = view;
+    view = null;
+    if (!old) return;
+    if (win && !win.isDestroyed()) win.contentView.removeChildView(old);
+    const page = old.webContents;
+    if (page && !page.isDestroyed()) page.close();
+    if (!win || win.isDestroyed()) return;
     const tab = activeTab();
     const over = covering();
     const back = focusBefore === sidebar.webContents || (!tab && !over) ? sidebar.webContents : over || tab.view.webContents;
@@ -59,12 +80,16 @@ function createDialogView({ views, focused, activeTab, theme, refreshSeen, cover
     return current ? [current.message, current.detail].filter(Boolean).join('\n\n') : null;
   }
 
-  // Whether `sender` is the dialog page while it shows the settings dialog.
-  function fromSettingsDialog(sender) {
-    return sender === views().dialogView?.webContents && dialogs.current?.kind === 'settings';
+  function fromDialog(sender) {
+    return Boolean(sender) && sender === view?.webContents;
   }
 
-  return { dialogs, messageBox, forgetFocus, currentText, fromSettingsDialog };
+  // Whether `sender` is the dialog page while it shows the settings dialog.
+  function fromSettingsDialog(sender) {
+    return fromDialog(sender) && dialogs.current?.kind === 'settings';
+  }
+
+  return { view: () => view, fromDialog, dialogs, messageBox, forgetFocus, currentText, fromSettingsDialog };
 }
 
 module.exports = { createDialogView };

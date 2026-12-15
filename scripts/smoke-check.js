@@ -288,7 +288,7 @@ async function checks({ repo, ghqRepo, configFile }) {
   });
   check('the account\'s repository is listed as not cloned, cloned here', uncloned && uncloned.places.length === 1);
   await call('cloneDialog', { url: helloUrl });
-  check('the clone dialog opens', await waitFor('the clone dialog', async () => (await pageText('dialog')).includes('octocat/Hello-World')));
+  check('the clone dialog opens', await waitFor('the clone dialog', async () => (await pageText('dialog'))?.includes('octocat/Hello-World')));
   const dest = path.join(WORK, 'clones', 'Hello-World');
   check('the clone dialog refuses a relative path', (await inPage('dialog', "window.host.clone.check('relative')")).error === 'Enter a full path');
   const good = await inPage('dialog', `window.host.clone.check(${JSON.stringify(dest)})`);
@@ -298,17 +298,13 @@ async function checks({ repo, ghqRepo, configFile }) {
     log('skip: cloning (--offline)');
   } else {
     await call('eval', { id: 'dialog', js: `(() => { const el = document.getElementById('clone-dest'); el.value = ${JSON.stringify(dest)}; el.dispatchEvent(new Event('input')); document.getElementById('clone-start').click(); })()` });
-    check('Clone starts the clone and closes the dialog', await waitFor('the dialog closes', async () => !(await pageText('dialog')).includes('octocat/Hello-World')));
     check('the repository is cloned', await waitFor('cloned', () => fs.existsSync(path.join(dest, '.git')), 120000));
     check('the cloned repository joins the list', await waitFor('listed', async () => JSON.stringify((await inPage('sidebar', 'window.host.getRepos()')).repos).includes('Hello-World')));
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
     check('where it was cloned is kept', config.cloneRoot === path.dirname(dest) && config.repos.includes(dest));
     check('it is no longer marked as being cloned', (await call('state')).cloning.length === 0);
   }
-  // The page hides as the button is pressed; the main process hears the answer a frame later.
-  const closedReply = () => inPage('dialog', "window.host.clone.check('/x')");
-  const refused = await waitFor('refused', async () => (await closedReply()).error === 'The dialog that asks where to clone is closed', 5000);
-  check('the clone dialog\'s requests are refused once it is closed', refused, refused ? '' : JSON.stringify(await closedReply()));
+  check('the clone page is released', await waitFor('clone closed', async () => (await pageText('dialog')) === null));
 
   // ---- The side bar's IPC
   const state = await inPage('sidebar', 'window.host.getState()');
@@ -326,11 +322,12 @@ async function checks({ repo, ghqRepo, configFile }) {
 
   // ---- Dialogs
   const answer = call('dialog', { message: 'smoke message', buttons: ['OK', 'Cancel'] });
-  await waitFor('the message', async () => (await pageText('dialog')).includes('smoke message'));
+  await waitFor('the message', async () => (await pageText('dialog'))?.includes('smoke message'));
   await call('key', { id: 'dialog', keyCode: 'Escape' });
   check('a message box shows and Escape cancels it', (await answer).response === 1);
   await inPage('harness', "document.getElementById('settings').click()");
   check('the gear opens Settings', await waitFor('Settings', () => inPage('dialog', "!document.getElementById('settings').hidden")));
+  check('Settings refuses clone requests', (await inPage('dialog', "window.host.clone.check('/x')")).error === 'The dialog that asks where to clone is closed');
   const frames = await inPage('dialog', `['general', 'editor', 'extensions'].map(section => {
     document.getElementById('settings-' + section + '-tab').click();
     return ['settings', 'settings-general-tab', 'settings-cancel'].map(id => {
@@ -340,19 +337,18 @@ async function checks({ repo, ghqRepo, configFile }) {
   })`);
   check('the dialog, tabs and footer stay put', frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames[0])));
   await call('key', { id: 'dialog', keyCode: 'Escape' });
-  await waitFor('Settings closed', async () => (await inPage('dialog', 'window.host.extensions.list()')).error === 'Open Settings first.');
+  check('the Settings page is released', await waitFor('Settings closed', async () => (await pageText('dialog')) === null));
   inPage('sidebar', 'window.host.showExtensions()');
-  check('Settings opens', await waitFor('Settings', async () => !(await inPage('dialog', 'window.host.extensions.list()')).error));
+  check('Settings opens', await waitFor('Settings', () => inPage('dialog', "!document.getElementById('settings').hidden")));
   check('the shortcut selects Extensions and updates', await inPage('dialog', "!document.getElementById('settings-extensions').hidden"));
   const extensions = await inPage('dialog', 'window.host.extensions.list()');
   check('the Extensions pane lists the extensions', extensions && !extensions.error);
   check('the Extensions pane refuses a bad id', (await inPage('dialog', "window.host.extensions.page('bad id')")).error === 'Invalid extension ID.');
   await call('key', { id: 'dialog', keyCode: 'Escape' });
-  check('the Extensions pane is refused once Settings closes', await waitFor('refused', async () => (await inPage('dialog', 'window.host.extensions.list()')).error === 'Open Settings first.', 10000));
+  check('the Extensions page is released', await waitFor('Settings closed', async () => (await pageText('dialog')) === null));
   inPage('sidebar', `window.host.addWorktree(${JSON.stringify(repo)})`);
-  // Text only its form has: closing Settings leaves its form on the page until another dialog
-  // shows, and that one says "branch" too.
-  check('the add-worktree dialog opens', await waitFor('the dialog', async () => (await pageText('dialog')).includes('Suggest a branch name')));
+  check('the add-worktree dialog opens', await waitFor('the dialog', async () => (await pageText('dialog'))?.includes('Suggest a branch name')));
+  check('the add-worktree page refuses extension requests', (await inPage('dialog', 'window.host.extensions.list()')).error === 'Open Settings first.');
   const plan = await inPage('dialog', `window.host.worktree.plan(${JSON.stringify(repo)}, 'smoke-plan')`);
   check('it plans a new branch, with the files to copy', plan && plan.from === 'new' && plan.copies === 1);
   check('it reads a task', (await inPage('dialog', `window.host.worktree.task(${JSON.stringify(repo)}, 'do something')`)).kind === 'text');

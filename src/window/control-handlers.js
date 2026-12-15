@@ -118,6 +118,8 @@ function createControlHandlers({
     // Runs `js` in the page, or with another `target` in each of its VS Code webviews (`webviewFrame`
     // in their address: the agents' chat panels).
     eval: ({ id, js, target = 'main' }) => {
+      // Dialog checks poll until the last prompt closes and its page is gone.
+      if (id === 'dialog' && !views().dialog) return null;
       const contents = contentsOf(id);
       if (target === 'main') return contents.executeJavaScript(js, true);
       const frames = contents.mainFrame.framesInSubtree.filter((f) => f.url.includes(webviewFrame));
