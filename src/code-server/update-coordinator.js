@@ -5,13 +5,40 @@ class UpdateCoordinator {
     this.deps = deps;
     this.state = { status: 'none' };
     this.run = null;
+    this.staging = false;
     this.switchOwner = null;
     this.paused = new Set();
     this.blocked = new Set();
   }
 
   get busy() {
-    return Boolean(this.run);
+    return this.staging || Boolean(this.run) || ['preparing', 'waiting', 'applying'].includes(this.state.status);
+  }
+
+  // Reserve the update slot while Settings can still report an error directly.
+  // Only a successful preparation takes over the card. No tab waits for this slot.
+  async stage(prepare, detail) {
+    if (this.busy) throw new Error(this.deps.busyError());
+    this.staging = true;
+    let items;
+    try {
+      items = await prepare();
+    } finally {
+      this.staging = false;
+    }
+    return this.begin(items, detail);
+  }
+
+  // Follow-up batches run after the original click has returned. Keep failures
+  // on the card, unless another offer or a newer run already replaced it.
+  async applyOffer(start) {
+    const offer = this.state;
+    if (offer.status !== 'available' || this.busy) return;
+    try {
+      await start();
+    } catch (error) {
+      if (this.state === offer) this.report({ status: 'failed', items: offer.items, detail: error.message });
+    }
   }
 
   report(state) {

@@ -14,9 +14,6 @@ const { ensureCodeServer, removeOldCodeServers } = require('./install');
 const { runAt } = require('../commands');
 const { progressReporter, sleep } = require('../util');
 
-// While an update downloads, installs, or waits for the tabs, another cannot start.
-const UPDATE_BUSY = ['preparing', 'waiting', 'applying'];
-
 // The onProgress and onExtract of ensureCodeServer. Each hands on report(detail, progress) at most
 // once a second, `progress` being the part of the download or of the extracting done (null when
 // the download's size is not known).
@@ -74,7 +71,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
 
   // `manual`: asked for from the menu, which says so when there is nothing to update.
   async function checkForUpdates({ manual = false, compareTarget = '' } = {}) {
-    if (UPDATE_BUSY.includes(coordinator.state.status)) return;
+    if (coordinator.busy) return;
     const stateBefore = coordinator.state;
     let items = extensionImports.localUpdates(target());
     checkError = '';
@@ -112,7 +109,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
       for (const error of errors) log(`check failed: ${error}`);
       checkError = t('Could not check app-managed updates: {error}', { error: errors.join('\n') });
     }
-    if (coordinator.state !== stateBefore) return;
+    if (coordinator.busy || coordinator.state !== stateBefore) return;
     items = items.filter(management.offered);
     log(`check: ${items.map((i) => `${i.id} ${i.from} -> ${i.to}`).join(', ') || 'up to date'}`);
     if (items.length) setUpdate({ status: 'available', items });
@@ -125,7 +122,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   // Newer versions of the extensions imported by hand, found without asking any gallery. It also
   // drops what was offered for an agent that `agents` has left out since.
   function checkLocalExtensionUpdates() {
-    if (UPDATE_BUSY.includes(coordinator.state.status)) return;
+    if (coordinator.busy) return;
     try {
       const local = extensionImports.localUpdates(target());
       const remote = coordinator.state.status === 'available' ? coordinator.state.items.filter((item) => item.kind !== 'import') : [];
@@ -135,16 +132,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     } catch (error) { log(`local check failed: ${error.message}`); }
   }
 
-  // A source can change before the coordinator starts a run. Keep the card
-  // usable and never replace a newer offer or a running update with a late error.
-  async function applyOfferedUpdate() {
-    const offer = coordinator.state;
-    try {
-      await startUpdate();
-    } catch (error) {
-      if (coordinator.state === offer) setUpdate({ status: 'failed', items: offer.items || [], detail: error.message });
-    }
-  }
+  const applyOfferedUpdate = () => coordinator.applyOffer(startUpdate);
 
   // Applies the offered updates. The download comes first; the switch waits until no running tab
   // is busy, because the extensions folder is shared: installing a version marks the old one
@@ -260,4 +248,4 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   };
 }
 
-module.exports = { UPDATE_BUSY, codeServerProgress, createAppUpdates };
+module.exports = { codeServerProgress, createAppUpdates };

@@ -30,6 +30,21 @@ function setup(overrides = {}) {
   return { coordinator, deps, strategy, tabs, events, execute };
 }
 
+test('a late start failure cannot replace a new offer', async () => {
+  const { coordinator } = setup();
+  const pending = deferred();
+  coordinator.report({ status: 'available', items: [] });
+  const start = coordinator.applyOffer(async () => {
+    await pending.promise;
+    throw new Error('old offer');
+  });
+  const newer = { status: 'available', items: [{ id: 'other' }] };
+  coordinator.report(newer);
+  pending.resolve();
+  await start;
+  assert.equal(coordinator.state, newer);
+});
+
 test('a transaction prepares before pausing and always resumes before publishing success', async () => {
   const { coordinator, events, execute } = setup();
   assert.equal(await execute(), true);

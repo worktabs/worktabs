@@ -27,20 +27,16 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   const { extensionState, extensionSpecs, offered, leftOutIds, configuredIds, packMembers, bundledIds, galleryAgent, canRepair } =
     createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions, vscodeVersion,
       checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget });
-  // Staging runs before the update transaction, so its errors reach the dialog, and packing a
-  // large folder takes a while. Nothing else may start an import in that gap.
-  let staging = false;
-
   // Snapshots that no record keeps: those replaced twice, and those of a batch that failed. Only
   // while no batch stages or applies, as a staged snapshot has no record yet.
   function pruneSnapshots() {
-    if (staging || updateCoordinator.busy) return;
+    if (updateCoordinator.busy) return;
     const removed = extensionImports.prune();
     if (removed.length) log(`removed ${removed.length} unused snapshot(s)`);
   }
 
   function assertIdle() {
-    if (!getServers() || staging || updateCoordinator.busy || ['preparing', 'waiting', 'applying'].includes(updateCoordinator.state.status)) throw new Error(t('Another update is in progress.'));
+    if (!getServers() || updateCoordinator.busy) throw new Error(t('Another update is in progress.'));
   }
 
   // What a batch for `target` replaces: on this computer, the active extensions; for a Linux
@@ -72,6 +68,11 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return { key, id: item.id, name: item.name, version: item.version, targetPlatform: item.targetPlatform, source: item.kind === 'vsix' ? t('VSIX file') : t('VS Code'), location: item.location };
   }
 
+  function importItems(records, installed, target) {
+    return records.map((record) => ({ kind: 'import', id: record.id, name: record.name,
+      from: installed.find((item) => item.id === record.id)?.version || '', to: record.version, target }));
+  }
+
   async function queueExtensionImports(keys, target = localTarget(), followUp = []) {
     assertIdle();
     if (!Array.isArray(keys) || keys.length > 100) throw new Error(t('Invalid extension selection.'));
@@ -85,20 +86,14 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     validateBatch(candidates, { target, vscode, installed, protectedIds: PROTECTED_IDS });
     const records = [];
     let previous;
-    staging = true;
-    try {
+    const run = await updateCoordinator.stage(async () => {
       for (const item of candidates) records.push(await extensionImports.stage(item, target));
       previous = await stagePrevious(candidates.map((item) => item.id), installed, target);
-    } catch (error) {
-      // What was staged before the failure will never have a record.
-      staging = false;
+      return importItems(records, installed, target);
+    }, t('Preparing extension imports')).catch((error) => {
       pruneSnapshots();
       throw error;
-    } finally {
-      staging = false;
-    }
-    const items = records.map((record) => ({ kind: 'import', id: record.id, name: record.name, from: installed.find((item) => item.id === record.id)?.version || '', to: record.version, target }));
-    const run = updateCoordinator.begin(items, t('Preparing extension imports'));
+    });
     schedule(() => applyExtensionImports(run, async () => ({ records, previous }), target, followUp));
     return { queued: true };
   }
@@ -154,30 +149,26 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     }
     assertIdle();
     const vscode = vscodeVersion();
-    let releases;
-    staging = true;
-    try {
+    let releases, installed;
+    const run = await updateCoordinator.stage(async () => {
       releases = await resolveReleases(list.map((id) => id.toLowerCase()), target, vscode);
       // A newer release can appear between the check and the click.
       if (offers.some(({ id, to }) => releases.find((item) => item.id === id)?.version !== to)) {
         throw new Error(t('The Open VSX release changed. Check for updates again.'));
       }
-    } finally {
-      staging = false;
-    }
-    const installed = installedFor(target);
-    // A stale update card must not take ownership of an intervening desktop or VSIX import.
-    for (const { id, from } of offers) {
-      if (!from) continue;
-      const record = records.find((item) => item.id === id);
-      const current = installed.find((item) => item.id === id);
-      const tracked = record ? record.source.kind === 'openvsx' : current && galleryAgent(current);
-      if (!tracked || (record || current).version !== from) {
-        throw new Error(t('The extension changed. Refresh the list and try again.'));
+      installed = installedFor(target);
+      // A stale update card must not take ownership of an intervening desktop or VSIX import.
+      for (const { id, from } of offers) {
+        if (!from) continue;
+        const record = records.find((item) => item.id === id);
+        const current = installed.find((item) => item.id === id);
+        const tracked = record ? record.source.kind === 'openvsx' : current && galleryAgent(current);
+        if (!tracked || (record || current).version !== from) {
+          throw new Error(t('The extension changed. Refresh the list and try again.'));
+        }
       }
-    }
-    const items = releases.map((item) => ({ kind: 'import', id: item.id, name: item.name, from: installed.find((entry) => entry.id === item.id)?.version || '', to: item.version, target }));
-    const run = updateCoordinator.begin(items, t('Preparing the download from Open VSX'));
+      return importItems(releases, installed, target);
+    }, t('Preparing the download from Open VSX'));
     const done = new Promise((resolve, reject) => schedule(() => applyExtensionImports(run, (report) => stageReleases(releases, installed, target, vscode, report), target, followUp).then(resolve, reject)));
     return { done };
   }
@@ -189,8 +180,6 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   }
 
   const installs = new Map();
-  const otherUpdate = () => staging || updateCoordinator.busy || ['preparing', 'waiting', 'applying'].includes(updateCoordinator.state.status);
-
   // Tab starts and background setup share the same install. Serialize different agents
   // and targets with the other updates, and recheck the settings after waiting.
   async function ensureAgent(agent, target = localTarget(), { whenIdle = false } = {}) {
@@ -202,7 +191,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       const entry = { running: false, promise: null };
       entry.promise = (async () => {
         const deadline = now() + IDLE_WAIT;
-        while (otherUpdate()) {
+        while (updateCoordinator.busy) {
           if (now() > deadline) throw new Error(t('Another update is in progress.'));
           await sleep(2000);
         }
@@ -326,7 +315,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     pruneSnapshots();
     if (succeeded && followUp.length) {
       setUpdate({ status: 'available', items: followUp });
-      await startUpdate();
+      await updateCoordinator.applyOffer(startUpdate);
     }
     return succeeded;
   }
