@@ -99,7 +99,14 @@ test('an offered migration cannot overwrite a later import or install an unseen 
     installed: [{ id, version: '1.0.0', installSource: 'gallery' }], openVsx: { latestRelease: async () => latest } });
   await updates.checkForUpdates();
   latest.version = '3.0.0';
-  await assert.rejects(updates.startUpdate(), /release changed/);
+  const offer = updates.coordinator.state;
+  await updates.applyOfferedUpdate();
+  assert.equal(updates.coordinator.state.status, 'failed');
+  assert.match(updates.coordinator.state.detail, /release changed/);
+  assert.deepEqual(updates.coordinator.state.items, offer.items);
+  updates.dismissUpdate();
+  assert.equal(updates.coordinator.state.status, 'none');
+  updates.setUpdate(offer);
   latest.version = '2.0.0';
   records.push({ id, version: '1.0.0', source: { kind: 'vsix' } });
   await assert.rejects(updates.startUpdate(), /extension changed/);

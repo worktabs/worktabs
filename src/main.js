@@ -668,7 +668,7 @@ const probeInstance = createUpdateProbe({
 // status: 'none' | 'available' | 'preparing' (download) | 'waiting' (for the busy tabs named in
 // `busy`) | 'applying' | 'done' | 'failed'. items: the updates, [{ kind, id, name, from, to }].
 const {
-  coordinator: updateCoordinator, setUpdate, checkForUpdates, checkLocalExtensionUpdates, startUpdate, cancelUpdate, dismissUpdate,
+  coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
   ensureAgent, hasAgent,
 } = createAppUpdates({
@@ -1114,9 +1114,9 @@ registerIpc(ipcMain, appIpcRoutes({
   saveSettings, extensionState, browseExtensionSource, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
-  queueUpdate: () => setTimeout(() => startUpdate().catch((error) => setUpdate({ status: 'failed', detail: error.message })), 0),
+  queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
   repoInfo, openGithub, openNumbered, openChecks, pullRequests,
-  startUpdate, cancelUpdate, dismissUpdate, selfUpdate,
+  startUpdate: applyOfferedUpdate, cancelUpdate, dismissUpdate, selfUpdate,
   fromDialog: appDialogs.fromDialog,
   dialogReady: () => ({ dialog: dialogs.current, theme: theme.current() }),
   answerDialog: (id, response, checkboxChecked) => dialogs.answer(id, response, checkboxChecked),
