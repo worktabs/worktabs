@@ -390,6 +390,32 @@ test('dependencies must be active or included in the same import batch', () => {
   assert.throws(() => validateBatch([{ ...item, dependencies: [1] }], options), /Invalid extension dependencies/);
 });
 
+test('each update check scans a shared desktop root once and retries failed reads next time', (t) => {
+  const root = fixture(t);
+  const store = new ExtensionImports(path.join(root, 'store'));
+  const items = [folder(root, '2.0.0'), folder(root, '2.1.0', { name: 'second' })];
+  index(root, items);
+  store.write({ 'win32-x64': Object.fromEntries(items.map(({ id }) => [id, {
+    id, version: '1.0.0', targetPlatform: 'universal', source: { kind: 'vscode', root },
+  }])) });
+  const read = fs.readFileSync;
+  let scans = 0;
+  const file = path.join(root, 'extensions.json');
+  t.mock.method(fs, 'readFileSync', function (name, ...args) {
+    if (name === file) scans++;
+    return read(name, ...args);
+  });
+  const check = () => store.localUpdates('win32-x64').map((item) => item.id);
+  assert.deepEqual(check(), items.map((item) => item.id));
+  assert.equal(scans, 1);
+  fs.writeFileSync(file, 'broken');
+  assert.deepEqual(check(), []);
+  assert.equal(scans, 2);
+  index(root, [items[1]]);
+  assert.deepEqual(check(), [items[1].id]);
+  assert.equal(scans, 3);
+});
+
 test('local update checks keep sources and targets separate, with one previous snapshot', async (t) => {
   const root = fixture(t);
   const source = path.join(root, 'desktop');
