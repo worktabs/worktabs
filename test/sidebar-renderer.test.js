@@ -244,6 +244,25 @@ test('conversation providers and labels stay separate from state badges across u
   checkRows(conversations.map(() => 'working'));
 });
 
+test('a failure before an update starts leaves the tree and dismiss button usable', async () => {
+  let send;
+  let dismissed = false;
+  const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
+  const host = new Proxy({
+    getState: async () => state,
+    getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+    onUpdate: (callback) => { send = callback; },
+    dismissUpdate: () => { dismissed = true; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const tab = { id: 'a', name: 'sample', folder: '/sample', repo: null, server: 'running', conversations: [] };
+  send({ ...state, tabs: [tab], update: { status: 'failed', detail: 'Release changed' } });
+  assert.match(document.getElementById('update').textContent, /Release changed/);
+  assert.equal(document.querySelectorAll('.row.worktree.open').length, 1);
+  document.querySelector('#update button').click();
+  assert.equal(dismissed, true);
+});
+
 test('a burst of updates renders the tree once, with the latest state, in the next frame', async () => {
   let update;
   const tab = (id) => ({ id, name: id, folder: `C:\\work\\${id}`, repo: null, server: 'running', agent: null, provider: 'claude', conversations: [] });

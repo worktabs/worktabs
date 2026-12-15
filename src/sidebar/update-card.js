@@ -51,7 +51,7 @@ function createUpdateCard({ element, host, dom, t, listText, clock = Date.now })
       element.replaceChildren();
       return;
     }
-    const { status, items } = update;
+    const { status, items = [] } = update;
     const head = el('div', 'update-head');
     head.append(el('span', 'update-title', titles[status]));
     if (['available', 'done', 'failed'].includes(status)) {

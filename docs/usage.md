@@ -470,6 +470,7 @@ Use **Extensions and updates** in Worktabs settings or in the update card to see
 
 The app does not update code-server or the extensions (Claude Code and the language pack) on its own. When a new version exists, "Update available" appears at the top of the sidebar.
 
+- If an update cannot start, the card shows the reason. You can dismiss it and keep using the sidebar.
 - Press "Update", and the app first downloads code-server. Then it waits until no tab is working or waiting for approval and there are no unsaved edits, and updates. While it waits, "Cancel the update" cancels it. While it downloads and extracts code-server, the bar in the card fills as each goes. While it installs, the bar moves to show that it is still working, as the installer reports no percentage.
 - Before restarting tabs, the app starts one instance of the new version in the background and checks it: no login screen, the folder opens, the display is in the display language, and Claude Code starts. When code-server itself changes and Codex is installed, it also opens the Codex chat and checks that it starts within 60 seconds without VS Code stopping responding. If these checks fail, it goes back to the previous version.
 - Finally, running tabs restart with the new version. Suspended tabs start with the new version the next time you open them.

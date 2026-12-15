@@ -135,6 +135,17 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     } catch (error) { log(`local check failed: ${error.message}`); }
   }
 
+  // A source can change before the coordinator starts a run. Keep the card
+  // usable and never replace a newer offer or a running update with a late error.
+  async function applyOfferedUpdate() {
+    const offer = coordinator.state;
+    try {
+      await startUpdate();
+    } catch (error) {
+      if (coordinator.state === offer) setUpdate({ status: 'failed', items: offer.items || [], detail: error.message });
+    }
+  }
+
   // Applies the offered updates. The download comes first; the switch waits until no running tab
   // is busy, because the extensions folder is shared: installing a version marks the old one
   // obsolete, and the next code-server that serves a page deletes it, even while another tab
@@ -245,7 +256,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
 
   return {
     coordinator, ...management,
-    setUpdate, checkForUpdates, checkLocalExtensionUpdates, startUpdate, cancelUpdate, dismissUpdate, updateRisks,
+    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, startUpdate, cancelUpdate, dismissUpdate, updateRisks,
   };
 }
 
