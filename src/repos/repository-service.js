@@ -67,14 +67,18 @@ class RepositoryService {
       this.tabRemote = null;
       return cached;
     }
-    if (this.tabRemote?.key === key) return this.tabRemote.remote;
-    const entry = { key, remote: undefined };
+    // Header updates can be frequent. Share a pending or successful lookup,
+    // but allow a later update to retry when Git failed to answer.
+    if (this.tabRemote?.key === key && this.deps.now() < this.tabRemote.retryAt) return this.tabRemote.remote;
+    const entry = { key, remote: undefined, retryAt: Infinity };
     this.tabRemote = entry;
     this.deps.remotes([folder]).then((read) => {
       if (entry !== this.tabRemote) return;
       entry.remote = read.get(folder);
       if (entry.remote) this.deps.changed();
-    }).catch((error) => this.deps.log(`remote: ${oneLine(error.message)}`));
+    }).catch((error) => this.deps.log(`remote: ${oneLine(error.message)}`)).finally(() => {
+      if (!entry.remote) entry.retryAt = this.deps.now() + 15000;
+    });
     return undefined;
   }
 

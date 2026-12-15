@@ -58,6 +58,36 @@ test('active tabs outside the catalog can open GitHub without persisting stale l
   assert.equal(service.remoteForTab(b), undefined);
 });
 
+test('the same active tab retries a missing or rejected remote read after a short wait', async () => {
+  const path = folder('outside');
+  const found = remote('https://github.com/me/outside');
+  let now = 0;
+  let reads = 0;
+  const { service, messages, logs } = setup(null, {
+    now: () => now,
+    remotes: async () => {
+      reads++;
+      if (reads === 1) return new Map();
+      if (reads === 2) throw new Error('offline');
+      return new Map([[path, found]]);
+    },
+  });
+  for (const attempt of [1, 2]) {
+    assert.equal(service.remoteForTab(path), undefined);
+    await flush();
+    assert.equal(service.remoteForTab(path), undefined);
+    assert.equal(reads, attempt);
+    assert.equal(messages.length, 0);
+    now += 15000;
+  }
+  assert.equal(service.remoteForTab(path), undefined);
+  await flush();
+  assert.equal(service.remoteForTab(path), found);
+  assert.equal(reads, 3);
+  assert.equal(messages.length, 1);
+  assert.deepEqual(logs, ['remote: offline']);
+});
+
 test('catalog refreshes coalesce and explicit requests during a read schedule one follow-up', async () => {
   const first = deferred(), second = deferred();
   let reads = 0;
