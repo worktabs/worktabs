@@ -204,15 +204,27 @@ test('a staging size failure occurs before update ownership and leaves the exist
 });
 
 test('a second import cannot start while a large folder is still being packed', async () => {
-  const { service, importer, scheduled } = setup();
+  const { service, importer, scheduled, coordinator } = setup();
   const stage = importer.stage;
   let finish;
   importer.stage = (item, target) => new Promise((resolve) => { finish = () => resolve(stage(item, target)); });
   const first = service.queueExtensionImports([service.rememberCandidate(candidate()).key]);
   await assert.rejects(service.queueExtensionImports([service.rememberCandidate(candidate()).key]), /Another update is in progress/);
+  assert.equal(coordinator.busy, true);
+  assert.equal(coordinator.canStart({}), true);
+  assert.throws(() => coordinator.begin([], 'gallery'), /busy/);
   finish();
   assert.deepEqual(await first, { queued: true });
   assert.equal(scheduled.length, 1);
+});
+
+test('a later batch that fails before starting leaves its own error on the card', async () => {
+  const { service, scheduled, coordinator } = setup({ startUpdate: async () => { throw new Error('release changed'); } });
+  const items = [{ kind: 'openvsx', id: 'a.b' }];
+  await service.queueExtensionImports([service.rememberCandidate(candidate()).key], 'win32-x64', items);
+  await scheduled.shift()();
+  assert.deepEqual(coordinator.state, { status: 'failed', items, detail: 'release changed' });
+  assert.equal(coordinator.busy, false);
 });
 
 test('a failed packing releases the import for the next attempt', async () => {
