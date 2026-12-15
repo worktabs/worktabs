@@ -5,19 +5,14 @@ const os = require('os');
 const path = require('path');
 const { promisify, isDeepStrictEqual } = require('util');
 const zlib = require('zlib');
-const AdmZip = require('adm-zip');
+const { MAX_ARCHIVE_BYTES, MAX_BYTES, MAX_ENTRIES, withVsix, contents, manifestText } = require('./vsix-archive');
 const semver = require('semver');
 const { XMLParser, XMLBuilder } = require('fast-xml-parser');
 const { t } = require('../i18n');
+const { mapLimit } = require('../util');
 const { readExtensionIndexSync } = require('./extension-index');
 
 const TARGETS = ['win32-x64', 'win32-arm64', 'darwin-x64', 'darwin-arm64', 'linux-x64', 'linux-arm64'];
-// Agent extensions bundle native binaries for several platforms (the Codex extension is about
-// 1.4 GB unpacked), so this guards against archive bombs rather than budgeting a typical size.
-const MAX_BYTES = 4 * 1024 ** 3;
-// Archives are read whole, and Node cannot read a file of 2 GiB or more into one buffer.
-const MAX_ARCHIVE_BYTES = 2 * 1024 ** 3 - 1;
-const MAX_ENTRIES = 50000;
 // Files read and compressed ahead of the one being written. Compression runs in the thread
 // pool, and this bounds how much of the extension is in memory at once.
 const PACK_AHEAD = 4;
@@ -57,39 +52,14 @@ function readFolder(folder, target) {
   return { ...identity(manifest, target || manifest.__metadata?.targetPlatform || 'universal'), kind: 'vscode', location: folder };
 }
 
-function safeEntries(zip) {
-  let size = 0;
-  const names = new Set();
-  const entries = zip.getEntries();
-  if (entries.length > MAX_ENTRIES) throw new Error(t('The extension archive has too many files.'));
-  for (const entry of entries) {
-    const name = entry.entryName;
-    const parts = name.split('/');
-    const mode = (entry.header.attr >>> 16) & 0xf000;
-    if (!name || name.startsWith('/') || /[\\:\x00-\x1f]/.test(name) || parts.some((part, index) =>
-      (!part && index < parts.length - 1) || part === '..' || part === '.' || /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part)) || mode === 0xa000) {
-      throw new Error(t('The extension archive contains an unsafe path: {path}', { path: name }));
-    }
-    const key = name.toLowerCase();
-    if (names.has(key)) throw new Error(t('The extension archive contains duplicate paths.'));
-    names.add(key);
-    size += entry.header.size;
-    if (size > MAX_BYTES) throw new Error(t('The extension archive is too large.'));
-  }
-  return entries;
-}
-
-async function openVsix(file) {
-  if ((await fs.promises.stat(file)).size > MAX_ARCHIVE_BYTES) throw new Error(t('The extension archive is too large.'));
-  return new AdmZip(await fs.promises.readFile(file));
-}
-
-async function readVsix(file) {
-  const zip = await openVsix(file);
-  safeEntries(zip);
-  const content = zip.readAsText('extension/package.json');
+/** @param {string} file @param {AbortSignal} [signal] */
+async function readVsix(file, signal) {
+  const select = (name) => name === 'extension/package.json' || name === 'extension.vsixmanifest';
+  const { content, xml } = await withVsix(file, select, async (zip, entries) => ({
+    content: await manifestText(zip, entries.get('extension/package.json'), signal),
+    xml: await manifestText(zip, entries.get('extension.vsixmanifest'), signal),
+  }), signal);
   if (!content) throw new Error(t('The VSIX has no extension manifest.'));
-  const xml = zip.readAsText('extension.vsixmanifest');
   if (!xml || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error(t('Invalid VSIX metadata.'));
   const metadata = parser.parse(xml)?.PackageManifest?.Metadata;
   const target = metadata?.Identity?.['@_TargetPlatform'] || 'universal';
@@ -166,59 +136,54 @@ function validateBatch(items, { target, vscode, installed = [], protectedIds = [
   }
 }
 
-function walkFiles(root, prefix = '') {
-  const files = [];
-  for (const entry of fs.readdirSync(path.join(root, prefix), { withFileTypes: true })) {
-    const relative = path.join(prefix, entry.name);
-    const file = path.join(root, relative);
-    if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile())) throw new Error(t('The extension contains an unsupported file: {path}', { path: file }));
-    if (entry.isDirectory()) files.push(...walkFiles(root, relative));
-    else files.push({ file, relative: relative.split(path.sep).join('/'), stat: fs.statSync(file) });
-  }
-  return files;
+// A single extension can have thousands of files. Keep both traversal and stat
+// calls off the main thread, with only a few filesystem requests in flight.
+async function walkFiles(root) {
+  const entries = await fs.promises.readdir(root, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => !entry.isDirectory());
+  return mapLimit(files, 4, async (entry) => {
+    const file = path.join(entry.parentPath, entry.name);
+    if (!entry.isFile()) throw new Error(t('The extension contains an unsupported file: {path}', { path: file }));
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    return { file, relative, stat: await fs.promises.stat(file) };
+  });
 }
 
 // Compare the files code-server runs, even for a repackaged build with the same version.
 // VS Code writes .vsixmanifest and adds machine-specific metadata to package.json.
 async function samePayload(folder, file) {
-  const files = new Map(walkFiles(folder).map((item) => [item.relative, item]));
-  files.delete('.vsixmanifest');
-  const zip = await openVsix(file);
-  for (const entry of safeEntries(zip)) {
-    if (entry.isDirectory || !entry.entryName.startsWith('extension/')) continue;
-    const name = entry.entryName.slice('extension/'.length);
-    if (name === '.vsixmanifest') continue;
-    const item = files.get(name);
-    if (!item) return false;
-    files.delete(name);
-    if (name === 'package.json') {
-      const installed = json(item.file);
-      const staged = JSON.parse(zip.readAsText(entry));
-      delete installed.__metadata;
-      delete staged.__metadata;
-      if (!isDeepStrictEqual(installed, staged)) return false;
-      continue;
-    }
-    if (entry.header.size !== item.stat.size) return false;
-    // A single native binary can be hundreds of MB. Inflate in chunks, bounded by its declared size.
-    const data = entry.getCompressedData();
-    const hash = crypto.createHash('sha256');
-    if (entry.header.method === 0) hash.update(data);
-    else if (entry.header.method === 8) {
-      const stream = zlib.createInflateRaw({ chunkSize: 256 * 1024 });
-      stream.end(data);
-      let size = 0;
-      for await (const chunk of stream) {
-        size += chunk.length;
-        if (size > item.stat.size) throw new Error(t('The extension archive is too large.'));
-        hash.update(chunk);
+  const files = (await walkFiles(folder)).filter((item) => item.relative !== '.vsixmanifest');
+  const select = (name) => name.startsWith('extension/') && !name.endsWith('/') && name !== 'extension/.vsixmanifest';
+  return withVsix(file, select, async (zip, entries) => {
+    if (files.length !== entries.size) return false;
+    let matches = true;
+    async function compare() {
+      const buffer = Buffer.allocUnsafe(1024 * 1024);
+      while (matches && files.length) {
+        const item = files.pop();
+        const entry = entries.get(`extension/${item.relative}`);
+        if (!entry || !await sameFile(item, zip, entry, buffer)) matches = false;
       }
-    } else throw new Error(t('Invalid VSIX metadata.'));
-    const disk = crypto.createHash('sha256');
-    for await (const chunk of fs.createReadStream(item.file)) disk.update(chunk);
-    if (!hash.digest().equals(disk.digest())) return false;
+    }
+    // Let every in-flight read finish before closing the shared archive on error.
+    const results = await Promise.allSettled(Array.from({ length: Math.min(4, files.length) }, compare));
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+    return matches;
+  });
+}
+
+async function sameFile(item, zip, entry, buffer) {
+  if (item.relative === 'package.json') {
+    const installed = JSON.parse(await fs.promises.readFile(item.file, 'utf8'));
+    const staged = JSON.parse(await manifestText(zip, entry));
+    delete installed.__metadata;
+    delete staged.__metadata;
+    return isDeepStrictEqual(installed, staged);
   }
-  return !files.size;
+  if (entry.uncompressedSize !== item.stat.size) return false;
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of contents(zip, entry)) hash.update(chunk);
+  return hash.digest('hex') === await sha256(item.file, buffer);
 }
 
 function dosDateTime(date) {
@@ -289,7 +254,7 @@ async function writeVsix(destination, entries) {
 }
 
 async function folderVsix(item, destination) {
-  const files = walkFiles(item.location);
+  const files = await walkFiles(item.location);
   if (files.length + 2 > MAX_ENTRIES) throw new Error(t('The extension archive has too many files.'));
   if (files.reduce((size, { stat }) => size + stat.size, 0) > MAX_BYTES) throw new Error(t('The extension is too large.'));
   const xml = new XMLBuilder({ ignoreAttributes: false }).build({ PackageManifest: {
@@ -307,9 +272,8 @@ async function folderVsix(item, destination) {
 }
 
 // Snapshots run to hundreds of MB, so hash them in chunks rather than reading them whole.
-async function sha256(file) {
+async function sha256(file, buffer = Buffer.allocUnsafe(1024 * 1024)) {
   const hash = crypto.createHash('sha256');
-  const buffer = Buffer.alloc(1024 * 1024);
   const fd = await fs.promises.open(file, 'r');
   try {
     for (;;) {
@@ -467,4 +431,4 @@ async function applyImportBatch({ records, previous, install, uninstall, probe, 
   }
 }
 
-module.exports = { TARGETS, ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, workingExtensions, localTarget, idleWaitReason, readFolder, readVsix, safeEntries, supportsTarget, validateBatch };
+module.exports = { TARGETS, ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, workingExtensions, localTarget, idleWaitReason, readFolder, readVsix, supportsTarget, validateBatch };

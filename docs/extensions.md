@@ -46,7 +46,9 @@ Worktabs does not query or download from Microsoft Marketplace APIs. **No update
 2. Select discovered desktop extensions, another VS Code extensions folder, or VSIX files. Discovery reads active `extensions.json` entries, including VS Code Insiders and `VSCODE_EXTENSIONS`, not obsolete folders.
 3. Check the publisher's license and permission for code-server use. Confirm permission and press **Import selected**.
 
-Worktabs validates ID, version, archive paths, platform, VS Code engine requirement, and required extensions. Dependencies must already be installed or included in the same batch. Language packs and the helper cannot be replaced by imports. Complete payloads, including native binaries, are kept together. An import can be up to 4 GiB unpacked and 2 GiB as a VSIX. Packing a large desktop extension can take a minute or more; Codex is over 1 GB because it bundles Windows and Linux binaries.
+Worktabs validates ID, version, archive paths, platform, VS Code engine requirement, and required extensions. Dependencies must already be installed or included in the same batch. Language packs and the helper cannot be replaced by imports. Complete payloads, including native binaries, are kept together. A VSIX must be smaller than 2 GiB and may contain up to 50,000 entries and 4 GiB of unpacked data. Worktabs checks the directory of the archive and reads only `extension/package.json` and `extension.vsixmanifest` for metadata. Each manifest can be up to 16 MiB unpacked. When comparing an installed extension with a snapshot, Worktabs streams the files and ignores only the generated `.vsixmanifest` and the `__metadata` field in `package.json`.
+
+Packing a large desktop extension can take a minute or more; Codex is over 1 GB because it bundles Windows and Linux binaries.
 
 Copying is not permission to use an extension in another application. The [VS Code FAQ](https://code.visualstudio.com/docs/supporting/faq#extensions) describes Marketplace access restrictions and restrictions on Microsoft extensions. Check publisher terms too. Import support does not promise that every Marketplace extension is licensed or compatible with code-server.
 
