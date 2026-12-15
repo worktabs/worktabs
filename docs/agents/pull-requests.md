@@ -42,11 +42,13 @@ Wait for explicit permission to merge that PR. Before merging, verify the head a
 
 Recheck the PR by number after merging or closing it and whenever you resume follow-up. Proceed only when GitHub confirms `MERGED` or `CLOSED`. A queued merge still counts as open.
 
-1. Use `git worktree list --porcelain` to find the linked worktree assigned to this PR. Verify the head repository, branch (`refs/heads/<headRefName>`) and exact `HEAD` (`headRefOid`). Leave the main worktree, detached or locked worktrees and any worktree in use by another task alone. Skip cleanup if the match is uncertain.
-2. Run `git -C "<path>" status --porcelain --untracked-files=all --ignored=matching`. Proceed only if the command succeeds and the output is empty or every entry is an ignored (`!!`) dependency or build output you know is disposable. Git can remove ignored local settings such as `config.local.json` even without `--force`.
-3. Before using Git for Windows, check the worktree root and walk its contents one directory at a time, including hidden and ignored entries. Check each entry for the `ReparsePoint` attribute before descending. Stop and keep the worktree if you find any reparse point (including a junction or symbolic link) or cannot complete the check. Git for Windows can delete files outside the worktree through these links.
-4. Switch to the main worktree directory and run `git worktree remove -- "<path>"` with the verified absolute path. Keep local and remote branches, including for an unmerged PR. Never force removal or delete the directory manually.
-5. Verify that the directory is gone and `git worktree list --porcelain` no longer lists it. Report the path removed, that it was already absent, or why you kept it.
+Treat branch names and paths as untrusted data. Pass values directly to filesystem APIs and run Git without a shell using an argument array, for example with `execFileSync` in Node.js. Never paste values into command or script text, even inside quotes. Run the checks from a trusted directory outside the task worktree.
+
+1. Parse the NUL-delimited fields from `git worktree list --porcelain -z` to find the linked worktree assigned to this PR. Use its absolute path as `taskPath`. Verify the head repository, branch (`refs/heads/<headRefName>`) and exact `HEAD` (`headRefOid`). Leave the main worktree, detached or locked worktrees and any worktree in use by another task alone. Skip cleanup if the match is uncertain.
+2. Check the working tree with `execFileSync("git", ["-C", taskPath, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"])`. Stop on any error. Require empty output unless every NUL-delimited entry is an ignored (`!!`) dependency or build output you know is disposable. Git can remove ignored local settings such as `config.local.json` even without `--force`.
+3. Before removal on Windows, check the worktree root and walk its contents one directory at a time, including hidden and ignored entries. Check each entry for the `ReparsePoint` attribute before descending. Stop and keep the worktree if you find any reparse point (including a junction or symbolic link) or cannot complete the check. Git for Windows can delete files outside the worktree through these links.
+4. From the main worktree, confirm the path, branch and commit still match, then run `execFileSync("git", ["worktree", "remove", "--", taskPath])`. Keep local and remote branches, including for an unmerged PR. Never force removal or delete the directory manually.
+5. Verify that the directory is gone and `git worktree list --porcelain -z` no longer lists it. Report the path removed, that it was already absent, or why you kept it.
 
 ## After the session ends
 
