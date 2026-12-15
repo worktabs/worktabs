@@ -4,10 +4,10 @@
 const fs = require('fs');
 const { THEME_SCRIPT, savedTheme, sidebarTheme, windowBackground } = require('./theme');
 
-// `views()`: { win, dialogView }, once the window is made. `tabs`: the open tabs by id;
+// `views()`: { win, dialogView, harnessView, githubView }. `tabs`: the open tabs by id;
 // `activeId()`: the tab in front. `changed()`: the side bar is to be sent the new colors.
 // `sent(colors)`: the other pages that take them (the Harness view) are to be sent them.
-function createThemeState({ file, views, tabs, activeId, changed, sent = (_colors) => {} }) {
+function createThemeState({ file, views, tabs, activeId, changed, systemDark = () => false, sent = (_colors) => {} }) {
   // null until a tab's theme has been read, when the pages are light or dark as the system is.
   let theme = load();
 
@@ -19,12 +19,27 @@ function createThemeState({ file, views, tabs, activeId, changed, sent = (_color
     }
   }
 
+  function background() {
+    const dark = theme ? theme.scheme === 'dark' : systemDark();
+    return windowBackground(theme) || (dark ? '#1e1e1e' : '#ffffff');
+  }
+
+  // Each WebContentsView paints its own blank frame during navigation. The
+  // sidebar and dialogs must stay transparent so the views below show through.
+  function refreshBackground() {
+    const { win, harnessView, githubView } = views();
+    const color = background();
+    win?.setBackgroundColor(color);
+    harnessView?.setBackgroundColor(color);
+    githubView?.setBackgroundColor(color);
+    for (const tab of tabs.values()) tab.view?.setBackgroundColor(color);
+  }
+
   function set(next) {
     if (JSON.stringify(next) === JSON.stringify(theme)) return;
     theme = next;
-    const { win, dialogView } = views();
-    const background = windowBackground(theme);
-    if (background && win) win.setBackgroundColor(background);
+    refreshBackground();
+    const { dialogView } = views();
     if (dialogView && !dialogView.webContents.isDestroyed()) dialogView.webContents.send('dialog:theme', theme);
     sent(theme);
     fs.writeFileSync(file, `${JSON.stringify(theme, null, 2)}\n`);
@@ -45,7 +60,7 @@ function createThemeState({ file, views, tabs, activeId, changed, sent = (_color
     }
   }
 
-  return { current: () => theme, set, read };
+  return { current: () => theme, set, read, background, refreshBackground };
 }
 
 module.exports = { createThemeState };

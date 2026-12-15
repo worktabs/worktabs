@@ -127,6 +127,8 @@ Tabs of worktrees of the same repository (main worktree) share `settings.json`, 
 - Writing settings: the app passes settings changed in other tabs of the same repository through `/settings`. The helper extension writes each key with `WorkspaceConfiguration.update` (user settings) and returns the keys it could not write ([above](#sharing-vs-code-settings)).
 - Passing the theme colors to the sidebar and dialogs: VS Code writes every theme color as a CSS variable (such as `--vscode-sideBar-background`) on `.monaco-workbench` in the page, and adds the theme kind (`vs`, `vs-dark`, `hc-black`, `hc-light`) as a class. The app reads these from the tab's page (`src/window/theme.js`). It reads them when the helper extension reports to the app (when VS Code starts) and when the helper extension reports a theme change (`onDidChangeActiveColorTheme`, `/theme` on the hook receiver). The VS Code extension API cannot read the theme color values themselves.
 
+The window, workbenches, header and GitHub view use the active theme background while pages load or reload. Until a saved or active theme is available, they follow the system appearance. The sidebar and dialog views stay transparent where they cover other pages.
+
 ## Width of the right chat panel
 
 On a new port, VS Code shows the right side bar at 300 pixels. That is narrow for chat, so in a tab opened for the first time, the app sets the width of the chat panel (`src/conversations/secondary-sidebar.js`).
@@ -224,6 +226,8 @@ Windows has no API to add a tab to an existing File Explorer window. `claude-wra
 The main process keeps one active page for Code, the agent viewers, the Harness report or GitHub. Only the report has its own repository selection. If a viewer loses its active repository, Worktabs shows Code again.
 
 The GitHub view in the title bar follows the active worktree, independently of the repository selected in Harness. The main process checks the repository address before creating a sandboxed WebContentsView with no preload. Its persistent partition keeps GitHub cookies separate from the workbenches and local pages. The local header owns the toolbar. It sends commands, never a URL to load. The remote page can navigate only within https://github.com in the main frame. The view rejects permission requests, downloads and new windows. A GitHub link that requests a new window opens in the same view.
+
+Worktabs stops GitHub's social sign-in forms before they leave the login page. The user can open GitHub's security settings in the default browser to add a sign-in method. The toolbar opens the repository from sign-in pages so it never forwards the sign-in request to a different session.
 
 For an active repository outside the catalog, Worktabs keeps one remote lookup in memory. If Git fails to answer, the next header update after 15 seconds retries the lookup. A successful read with no remote stays cached.
 

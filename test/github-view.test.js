@@ -7,7 +7,7 @@ const { createHarnessView } = require('../src/window/harness-view');
 const url = 'https://github.com/worktabs/worktabs';
 const issue = url + '/issues/213';
 
-function setup() {
+function setup(messageBox = assert.fail) {
   const session = new EventEmitter();
   session.setPermissionRequestHandler = (handle) => { session.request = handle; };
   session.setPermissionCheckHandler = (handle) => { session.check = handle; };
@@ -34,6 +34,7 @@ function setup() {
     send: (state) => states.push(state),
     remove: () => calls.push('remove'),
     openExternal: async (value) => calls.push(['external', value]),
+    messageBox,
   });
   return { github, calls, states, session };
 }
@@ -102,6 +103,62 @@ test('navigation, redirects, popups and downloads cannot leave GitHub or launch 
   assert.equal(states.at(-1).failed, false);
   page.emit('did-fail-load', {}, -105, '', issue, true);
   assert.equal(states.at(-1).failed, true);
+});
+
+test('social sign-in keeps the login form and opens settings only on request', async () => {
+  for (const provider of ['google', 'apple']) {
+    let answer;
+    const prompts = [];
+    const { github, calls, states } = setup((options) => {
+      prompts.push(options);
+      return new Promise((resolve) => { answer = resolve; });
+    });
+    github.sync(url, true);
+    const page = github.view().webContents;
+    page.url = 'https://github.com/login?return_to=%2Fworktabs%2Fworktabs';
+    const target = 'https://github.com/sessions/social/' + provider + '/initiate';
+    let prevented = false;
+    page.emit('will-navigate', { isMainFrame: true, url: target, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.deepEqual(page.open({ url: target }), { action: 'deny' });
+    assert.equal(prompts.length, 1);
+    assert.equal(prompts[0].cancelId, 0);
+    assert.deepEqual(calls, ['create', url]);
+    answer({ response: 0 });
+    await Promise.resolve();
+    assert.deepEqual(calls, ['create', url, 'reload']);
+
+    const providerURL = provider === 'google' ? 'https://accounts.google.com/' : 'https://appleid.apple.com/';
+    assert.deepEqual(page.open({ url: providerURL }), { action: 'deny' });
+    assert.equal(prompts.length, 2);
+    answer({ response: 1 });
+    await Promise.resolve();
+    assert.deepEqual(calls.slice(3), ['reload', ['external', 'https://github.com/settings/security']]);
+    assert.equal(states.at(-1).blocked, false);
+    for (const path of ['/session', '/sessions/two-factor', '/login?passkey=true']) {
+      page.emit('will-navigate', { isMainFrame: true, url: 'https://github.com' + path, preventDefault: assert.fail });
+    }
+  }
+});
+
+test('opening a sign-in page externally goes to the repository and discards login state', () => {
+  const { github, calls } = setup();
+  github.sync(url, true);
+  const page = github.view().webContents;
+  for (const path of ['/login?return_to=https://evil.test', '/session', '/sessions/social/google/initiate', '/sessions/two-factor']) {
+    page.url = 'https://github.com' + path;
+    github.command('external');
+    assert.deepEqual(calls.at(-2), ['external', url]);
+  }
+});
+
+test('switching repositories while sign-in help is open drops the answer', async () => {
+  const { github, calls } = setup(async () => ({ response: 1 }));
+  github.sync(url, true);
+  github.view().webContents.open({ url: 'https://github.com/sessions/social/google/initiate' });
+  github.sync(url + '-other', true);
+  await Promise.resolve();
+  assert.deepEqual(calls, ['create', url, 'remove', 'close', 'create', url + '-other']);
 });
 
 test('GitHub follows the active tab even if a different report is open or recording is off', () => {

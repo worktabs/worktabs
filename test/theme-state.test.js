@@ -11,7 +11,7 @@ test.after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, for
 
 const READ = { kind: 'vs-dark', colors: { 'sideBar.background': '#181818', foreground: '#cccccc' } };
 
-function setup({ saved } = {}) {
+function setup({ saved, systemDark } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-theme-'));
   dirs.push(dir);
   const file = path.join(dir, 'theme.json');
@@ -21,16 +21,20 @@ function setup({ saved } = {}) {
   const dialogView = { webContents: { isDestroyed: () => false, send: (...args) => calls.push(args) } };
   const tabs = new Map();
   const state = { active: 't1' };
+  const views = { win, dialogView };
   const theme = createThemeState({
-    file, views: () => ({ win, dialogView }), tabs, activeId: () => state.active, changed: () => calls.push(['changed']),
+    file, views: () => views, tabs, systemDark, activeId: () => state.active, changed: () => calls.push(['changed']),
     sent: (colors) => calls.push(['sent', colors.scheme]),
   });
   const tab = (id, read = READ) => {
-    const made = { id, server: 'running', view: { webContents: { executeJavaScript: async () => read } } };
+    const made = { id, server: 'running', view: {
+      setBackgroundColor(color) { this.background = color; },
+      webContents: { executeJavaScript: async () => read },
+    } };
     tabs.set(id, made);
     return made;
   };
-  return { theme, calls, file, tab, tabs, state };
+  return { theme, calls, file, tab, tabs, state, views };
 }
 
 test('the theme starts as the last run saved it, or null', () => {
@@ -38,6 +42,32 @@ test('the theme starts as the last run saved it, or null', () => {
   assert.equal(setup({ saved: '{ not json' }).theme.current(), null);
   const saved = sidebarTheme(READ);
   assert.deepEqual(setup({ saved: JSON.stringify(saved) }).theme.current(), saved);
+  assert.equal(setup({ saved: JSON.stringify(saved) }).theme.background(), '#181818');
+});
+
+test('blank frames follow system changes until a theme supplies the colors for every opaque view', () => {
+  let dark = true;
+  const { theme, tab, views } = setup({ systemDark: () => dark });
+  const view = () => ({ setBackgroundColor(color) { this.background = color; } });
+  views.harnessView = view();
+  views.githubView = view();
+  const pages = [tab('t1').view, tab('t2').view, views.harnessView, views.githubView];
+  function check(color) {
+    assert.equal(theme.background(), color);
+    for (const page of pages) assert.equal(page.background, color);
+  }
+  theme.refreshBackground();
+  check('#1e1e1e');
+  dark = false;
+  theme.refreshBackground();
+  check('#ffffff');
+  theme.set(sidebarTheme(READ));
+  check('#181818');
+  theme.set(sidebarTheme({ kind: 'vs-dark', colors: { ...READ.colors, 'sideBar.background': '#181818cc' } }));
+  check('#1e1e1e');
+  dark = true;
+  theme.set(sidebarTheme({ kind: 'vs', colors: { ...READ.colors, 'sideBar.background': '#f3f3f3' } }));
+  check('#f3f3f3');
 });
 
 test('reading the tab in front sets the theme, saves it and tells the window and the dialog', async () => {

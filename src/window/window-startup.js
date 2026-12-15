@@ -4,7 +4,6 @@ const path = require('node:path');
 const { t } = require('../i18n');
 const { keepPage } = require('../util');
 const { attachAppIcons } = require('./app-icons');
-const { windowBackground } = require('./theme');
 const { titleBarOptions, overlayColors } = require('./window-layout');
 const { viewPreferences } = require('./web-preferences');
 
@@ -16,7 +15,7 @@ function createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, wi
     ...restored.bounds,
     ...titleBarOptions(platform, theme.current(), nativeTheme.shouldUseDarkColors),
     title: 'Worktabs',
-    backgroundColor: windowBackground(theme.current()) || (nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ffffff'),
+    backgroundColor: theme.background(),
     show: false,
     // On macOS, a click on the window behind another also clicks what it lands on, as on Windows
     // (where it cannot be turned off): a row of the side bar switches tabs at once. VS Code's own
@@ -24,14 +23,14 @@ function createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, wi
     acceptFirstMouse: true,
   });
   attachAppIcons({ app, nativeTheme, window: win, platform });
-  if (platform !== 'darwin') {
-    // Before a workbench provides colors the header follows the system.
-    const refreshControls = () => {
-      if (!theme.current() && !win.isDestroyed()) win.setTitleBarOverlay(overlayColors(null, nativeTheme.shouldUseDarkColors));
-    };
-    nativeTheme.on('updated', refreshControls);
-    win.once('closed', () => nativeTheme.removeListener('updated', refreshControls));
-  }
+  // Follow the system until a workbench provides colors.
+  const refreshAppearance = () => {
+    if (theme.current() || win.isDestroyed()) return;
+    theme.refreshBackground();
+    if (platform !== 'darwin') win.setTitleBarOverlay(overlayColors(null, nativeTheme.shouldUseDarkColors));
+  };
+  nativeTheme.on('updated', refreshAppearance);
+  win.once('closed', () => nativeTheme.removeListener('updated', refreshAppearance));
   if (!hidden) {
     // On Windows, maximize() also shows the window, hence not on a hidden run.
     if (restored.maximized) win.maximize();
@@ -43,6 +42,7 @@ function createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, wi
   const harnessView = new WebContentsView({ webPreferences: viewPreferences({
     partition: 'worktabs-header', nodeIntegrationInSubFrames: true, preload: path.join(__dirname, '..', 'harness-view', 'preload.js'),
   }) });
+  harnessView.setBackgroundColor(theme.background());
   visualizer.attach(harnessView.webContents);
   harnessView.webContents.on('preload-error', () => {
     visualizer.stop(t('Could not apply the viewer restrictions.'));
