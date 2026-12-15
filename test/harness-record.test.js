@@ -139,6 +139,88 @@ test('the worktrees of a repository share one record, and a later run adds to it
   assert.deepEqual(Object.keys(read().days), [dayOf(START), dayOf(START + DAY)]);
 });
 
+test('a partial write leaves the previous record intact and a quit flush saves both providers', (t) => {
+  const { record, clock, dataDir, read } = makeRecord(t);
+  const dir = path.join(dataDir, 'repos', repoIdFor(REPO));
+  const count = () => {
+    record.takeHook(TAB, hook('Stop'));
+    record.takeCodex(TAB, { kind: 'turns', value: 1 });
+  };
+  count();
+  record.flush();
+  const previous = read();
+  clock.now += KEEP_DAYS * DAY;
+  count();
+  const write = t.mock.method(fs, 'writeFileSync', (fd) => {
+    fs.writeSync(fd, '{');
+    throw new Error('disk full');
+  });
+  record.flush();
+  write.mock.restore();
+  assert.deepEqual(read(), previous);
+  assert.deepEqual(fs.readdirSync(dir), ['harness.json']);
+  record.flush();
+  const saved = read();
+  for (const days of [saved.days, saved.codexDays]) {
+    assert.deepEqual(Object.keys(days), [dayOf(clock.now)]);
+    assert.equal(days[dayOf(clock.now)].turns, 1);
+  }
+});
+
+test('a failed replacement gets one delayed retry and stays pending until it succeeds', (t) => {
+  const dataDir = tempDir(t);
+  const dir = path.join(dataDir, 'repos', repoIdFor(REPO));
+  const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'harness.json'), 'utf8'));
+  const timers = [];
+  const record = new HarnessRecord({ dataDir, now: () => START,
+    schedule: (fn) => { timers.push(fn); return fn; }, cancel: () => {} });
+  const next = () => {
+    assert.equal(timers.length, 1);
+    timers.shift()();
+  };
+  const count = () => record.takeCodex(TAB, { kind: 'turns', value: 1 });
+  count();
+  next();
+  count();
+  const rename = t.mock.method(fs, 'renameSync', () => { throw new Error('file busy'); });
+  next();
+  assert.equal(read().codexDays[dayOf(START)].turns, 1);
+  assert.deepEqual(fs.readdirSync(dir), ['harness.json']);
+  next();
+  assert.equal(timers.length, 0);
+  rename.mock.restore();
+  record.flush();
+  assert.equal(read().codexDays[dayOf(START)].turns, 2);
+  count();
+  const busy = t.mock.method(fs, 'renameSync', () => { throw new Error('file busy'); });
+  next();
+  busy.mock.restore();
+  next();
+  assert.equal(read().codexDays[dayOf(START)].turns, 3);
+  assert.equal(timers.length, 0);
+});
+
+test('a second repository gets its own retry even when it joins a pending retry', (t) => {
+  const dataDir = tempDir(t);
+  const timers = [];
+  const record = new HarnessRecord({ dataDir, now: () => START,
+    schedule: (fn) => { timers.push(fn); return fn; }, cancel: () => {} });
+  const repo = path.join(HOME, 'src', 'second');
+  const busy = t.mock.method(fs, 'renameSync', () => { throw new Error('file busy'); });
+  record.takeHook(TAB, hook('Stop'));
+  timers.shift()();
+  record.takeHook({ repo, folder: repo }, hook('Stop'));
+  timers.shift()();
+  busy.mock.restore();
+  assert.equal(timers.length, 1);
+  timers.shift()();
+  for (const key of [REPO, repo]) {
+    const file = path.join(dataDir, 'repos', repoIdFor(key), 'harness.json');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).days[dayOf(START)].turns, 1);
+  }
+  assert.equal(timers.length, 0);
+});
+
 test('days older than the kept period are dropped when written', (t) => {
   const { record, clock, read } = makeRecord(t);
   record.takeHook(TAB, hook('Stop'));
