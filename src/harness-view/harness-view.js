@@ -33,7 +33,8 @@ const bar = (part, whole) => (whole ? `<div class="bar"><i data-width="${Math.mi
 
 let data = null;
 let view = null;
-let selected = null;
+// The header outlives the report. Only these choices need to survive reopening it.
+let selection = { repo: null, folder: null, card: null, change: null };
 
 // ---- Cards
 
@@ -180,7 +181,7 @@ function comparison(card) {
 }
 
 function select(id, finding = null) {
-  selected = id;
+  selection.card = id;
   const card = cards().find((c) => c.id === id);
   const hint = finding || view.findings.find((f) => f.id === id);
   for (const element of document.querySelectorAll('.card[data-id], .finding')) {
@@ -230,7 +231,10 @@ const elapsed = (ms) => t('{count} ms', { count: num(Math.round(ms)) });
 const providerValue = () => /** @type {HTMLSelectElement} */ ($('provider')).value;
 
 function changeReport() {
-  const day = /** @type {HTMLSelectElement} */ ($('change')).value;
+  if (!data) return;
+  const picker = /** @type {HTMLSelectElement} */ ($('change'));
+  selection.change = picker.selectedOptions[0]?.textContent;
+  const day = picker.value;
   const comparison = harnessModel.aroundChange(data.record, day, data.now, providerValue());
   const out = $('change-results');
   if (!comparison) {
@@ -308,9 +312,8 @@ function renderInsights() {
     + (requests.length ? measures([t('Agent and tool'), ...columns], requests.map(([key, r]) => [key, r.requests, r.denials, r.questions]))
       + measures([t('Active date'), ...columns], a.history.map((r) => [date(r.day), r.requests, claude && period.recorded.includes(r.day) ? r.denials : null, r.questions])) : '');
   const picker = /** @type {HTMLSelectElement} */ ($('change'));
-  const last = picker.selectedOptions[0]?.textContent;
   picker.replaceChildren(...(data.changes || []).map((c) => new Option(date(c.day) + ' · ' + c.sha, c.day)));
-  const previous = [...picker.options].find((o) => o.textContent === last);
+  const previous = [...picker.options].find((o) => o.textContent === selection.change);
   if (previous) previous.selected = true;
   picker.hidden = !picker.options.length;
   changeReport();
@@ -364,6 +367,7 @@ function render() {
     since ? t('Load reasons, reads, and subagent loads are counted since {day}.', { day: since }) : '',
   ].filter(Boolean).join(' ');
 
+  const selected = selection.card;
   const keep = selected && cards().some((c) => c.id === selected) ? selected : null;
   const first = findings[0];
   if (keep) select(keep);
@@ -401,6 +405,19 @@ window.host.onCounts((counts) => {
 });
 let pending = 0;
 
+function closeReport() {
+  pending++;
+  $('loading').hidden = $('report').hidden = true;
+  if (!data) return;
+  data = view = null;
+  // Remove generated cards, their listeners and the inspector. Keep the static
+  // controls, including the period, provider and expanded sections.
+  for (const id of ['repo', 'totals', 'notice', 'metrics', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+    'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
+    $(id).replaceChildren();
+  }
+}
+
 async function load() {
   const request = ++pending;
   $('report').hidden = true;
@@ -412,7 +429,9 @@ async function load() {
     $('loading').textContent = t('Could not read the harness. Try opening it again.');
     return;
   }
-  if (data?.repo !== next.repo || data?.folder !== next.folder) selected = null;
+  if (selection.repo !== next.repo || selection.folder !== next.folder) {
+    selection = { repo: next.repo, folder: next.folder, card: null, change: null };
+  }
   data = next;
   fillRepos();
   render();
@@ -470,10 +489,7 @@ window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphE
   const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));
   $('office-scope').textContent = t('{host} · 24 hours', { host });
   $('office-scope').closest('button').title = t('All projects on {host} in the last 24 hours', { host });
-  if (!showing) {
-    pending++;
-    $('loading').hidden = $('report').hidden = true;
-  }
+  if (!showing) closeReport();
   showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });
 });
 window.host.onShow(() => load());
