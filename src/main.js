@@ -296,7 +296,8 @@ let harnessView;
 // The colors of the VS Code theme in the tab in front, which the side bar and the placeholder
 // pages take (see theme.js).
 const theme = createThemeState({
-  file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView: appDialogs.view() }), tabs,
+  file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView: appDialogs.view(), harnessView, githubView: github.view() }), tabs,
+  systemDark: () => nativeTheme.shouldUseDarkColors,
   activeId: () => lifecycle.activeId, changed: () => pushState(),
   sent: (colors) => {
     harness.sendTheme(colors);
@@ -373,6 +374,7 @@ const layout = (force = false) => windowLayout.layout(force);
 // Keep the title bar above every workbench and below the sidebar. Expanding its report
 // must never cover the sidebar or its resize handle.
 function addView(view) {
+  view.setBackgroundColor(theme.background());
   win.contentView.addChildView(view, win.contentView.children.indexOf(harnessView));
 }
 
@@ -985,6 +987,7 @@ function archiveSession(tabId, sessionId) {
 const github = createGithubView({
   create: (options) => {
     const view = new WebContentsView({ webPreferences: viewPreferences(options) });
+    view.setBackgroundColor(theme.background());
     win.contentView.addChildView(view, win.contentView.children.indexOf(sidebar));
     view.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, view.webContents));
     return view;

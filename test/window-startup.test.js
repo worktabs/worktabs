@@ -14,6 +14,7 @@ function setup(hidden = false) {
     }
     isDestroyed() { return this.closed; }
     setIcon() {}
+    setTitleBarOverlay() {}
     maximize() { events.push('maximize'); }
     show() { events.push('show'); }
   }
@@ -27,7 +28,7 @@ function setup(hidden = false) {
         setWindowOpenHandler() {},
       });
     }
-    setBackgroundColor() {}
+    setBackgroundColor(color) { this.background = color; }
   }
   const nativeTheme = new EventEmitter();
   const windowLayout = {
@@ -37,19 +38,32 @@ function setup(hidden = false) {
     save: () => events.push('save'),
   };
   const visualizer = { attach: () => events.push('attach'), sync: () => events.push('reset'), stop: () => events.push('stop') };
-  const views = createWindow({ BaseWindow, WebContentsView, app: {}, nativeTheme, theme: { current: () => null },
+  const theme = { current: () => null, background: () => '#181818', refreshBackground: () => events.push('background') };
+  const views = createWindow({ BaseWindow, WebContentsView, app: {}, nativeTheme, theme,
     windowLayout, visualizer, platform: 'win32', hidden });
-  return { ...views, events, nativeTheme, windowLayout, visualizer };
+  return { ...views, events, nativeTheme, windowLayout, visualizer, theme };
 }
 
 test('the window restores its size before showing and mounts the header below the sidebar', () => {
   const { win, events, sidebar, harnessView } = setup();
   assert.equal(win.options.width, 900);
   assert.equal(win.options.show, false);
+  assert.equal(win.options.backgroundColor, '#181818');
+  assert.equal(harnessView.background, '#181818');
+  assert.equal(sidebar.background, '#00000000');
   assert.deepEqual(events, ['maximize', 'show', 'attach', 'add harness-view', 'add sidebar']);
   assert.equal(harnessView.options.partition, 'worktabs-header');
   assert.equal(sidebar.options.sandbox, true);
   assert.deepEqual(setup(true).events, events.slice(2));
+});
+
+test('system appearance refreshes blank backgrounds only before a workbench theme is available', () => {
+  const { nativeTheme, events, theme } = setup();
+  events.length = 0;
+  nativeTheme.emit('updated');
+  theme.current = () => ({ scheme: 'dark' });
+  nativeTheme.emit('updated');
+  assert.deepEqual(events, ['background']);
 });
 
 test('page recovery refreshes the header without restoring the session twice', () => {
