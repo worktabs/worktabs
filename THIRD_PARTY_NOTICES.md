@@ -14,7 +14,7 @@ Electron contains Chromium, Node.js, and other open source components. On Window
 
 ### Extension import dependencies
 
-The installer also includes [adm-zip](https://github.com/cthackers/adm-zip) (MIT), [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) (MIT), and [node-semver](https://github.com/npm/node-semver) (ISC), with their runtime dependencies. Their license files are included with the packaged Node modules.
+The installer also includes [yauzl](https://github.com/thejoshwolfe/yauzl) (MIT), [adm-zip](https://github.com/cthackers/adm-zip) (MIT), [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) (MIT), and [node-semver](https://github.com/npm/node-semver) (ISC), with their runtime dependencies. Their license files are included with the packaged Node modules.
 
 ### Conversation provider marks
 

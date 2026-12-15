@@ -1,11 +1,13 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const test = require('node:test');
 const AdmZip = require('adm-zip');
-const { ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, readFolder, readVsix, safeEntries, validateBatch, idleWaitReason } = require('../src/code-server/extension-imports');
+const { language, setLanguage, messages } = require('../src/i18n');
+const { ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, readFolder, readVsix, validateBatch, idleWaitReason } = require('../src/code-server/extension-imports');
 const { CodeServerManager, localFiles } = require('../src/code-server/code-server');
 const { prepareCodex } = require('../src/codex/codex-launch');
 const { WslCodeServerManager } = require('../src/code-server/code-server-wsl');
@@ -238,13 +240,120 @@ test('snapshot validation catches a source replaced after selection', async (t) 
   await assert.rejects(store.stage(item, '../outside'), /Unsupported/);
 });
 
-test('archive paths reject traversal, Windows aliases, symlinks and case collisions', () => {
+// Write the names into the directory after packing. ZIP writers normalize unsafe paths.
+function directoryEntry(archive, name) {
+  const offset = archive.lastIndexOf(Buffer.from(name)) - 46;
+  assert.equal(archive.readUInt32LE(offset), 0x02014b50);
+  return offset;
+}
+
+test('archive paths reject traversal, Windows aliases, symlinks and case collisions', async (t) => {
+  const file = path.join(fixture(t), 'bad.vsix');
   for (const name of ['../a', '/a', 'extension/../a', 'extension\\a', 'extension/a:b', 'extension/CON.txt', 'extension/a.', 'extension/a ', 'extension//a']) {
-    assert.throws(() => safeEntries({ getEntries: () => [{ entryName: name, header: { attr: 0, size: 1 } }] }), /unsafe path/);
+    const zip = new AdmZip();
+    const original = 'x'.repeat(name.length);
+    zip.addFile(original, Buffer.from('x'));
+    const bytes = zip.toBuffer();
+    bytes.write(name, directoryEntry(bytes, original) + 46);
+    fs.writeFileSync(file, bytes);
+    await assert.rejects(readVsix(file), /unsafe path/);
   }
-  assert.throws(() => safeEntries({ getEntries: () => [{ entryName: 'extension/link', header: { attr: 0xa000 << 16, size: 1 } }] }), /unsafe/);
-  assert.throws(() => safeEntries({ getEntries: () => ['extension/A', 'extension/a'].map((entryName) => ({ entryName, header: { attr: 0, size: 1 } })) }), /duplicate/);
-  assert.throws(() => safeEntries({ getEntries: () => [{ entryName: 'extension/a', header: { attr: 0, size: 4 * 1024 ** 3 + 1 } }] }), /too large/);
+  const zip = new AdmZip();
+  zip.addFile('extension/link', Buffer.from('file'));
+  const bytes = zip.toBuffer();
+  bytes.writeUInt32LE(0xa0000000, directoryEntry(bytes, 'extension/link') + 38);
+  fs.writeFileSync(file, bytes);
+  await assert.rejects(readVsix(file), /unsafe path/);
+  const duplicate = new AdmZip();
+  duplicate.addFile('extension/a', Buffer.from('one'));
+  duplicate.addFile('extension/A', Buffer.from('two'));
+  duplicate.writeZip(file);
+  await assert.rejects(readVsix(file), /duplicate/);
+  const previous = language();
+  t.after(() => setLanguage(previous));
+  setLanguage('ja');
+  await assert.rejects(readVsix(file), { message: messages()['The extension archive contains duplicate paths.'] });
+});
+
+test('packing rejects a linked directory in an installed extension', async (t) => {
+  const root = fixture(t);
+  const item = folder(root);
+  const other = path.join(root, 'other');
+  fs.mkdirSync(other);
+  fs.symlinkSync(other, path.join(item.location, 'bin', 'linked'), 'junction');
+  const store = new ExtensionImports(path.join(root, 'store'));
+  await assert.rejects(store.stage(item, 'win32-x64'), /unsupported file/);
+});
+
+test('directory limits apply even to files that inspection never inflates', async (t) => {
+  const file = path.join(fixture(t), 'limits.vsix');
+  const zip = new AdmZip();
+  zip.addFile('extension/a', Buffer.from('first'));
+  zip.addFile('extension/b', Buffer.from('second'));
+  const bytes = zip.toBuffer();
+  bytes.writeUInt32LE(0xfffffffe, directoryEntry(bytes, 'extension/a') + 24);
+  fs.writeFileSync(file, bytes);
+  await assert.rejects(readVsix(file), /too large/);
+  const end = bytes.length - 22;
+  bytes.writeUInt16LE(50001, end + 8);
+  bytes.writeUInt16LE(50001, end + 10);
+  fs.writeFileSync(file, bytes);
+  await assert.rejects(readVsix(file), /too many files/);
+});
+
+test('inspection checks manifest size and CRC and rejects truncated input', async (t) => {
+  const root = fixture(t);
+  const { file } = await new ExtensionImports(path.join(root, 'store')).stage(folder(root), 'win32-x64');
+  const bytes = fs.readFileSync(file);
+  const offset = directoryEntry(bytes, 'extension/package.json');
+  const size = bytes.readUInt32LE(offset + 24);
+  bytes.writeUInt32LE(size - 1, offset + 24);
+  fs.writeFileSync(file, bytes);
+  await assert.rejects(readVsix(file), /too many bytes/);
+  bytes.writeUInt32LE(size, offset + 24);
+  bytes.writeUInt32LE(0, offset + 16);
+  fs.writeFileSync(file, bytes);
+  await assert.rejects(readVsix(file), /Invalid VSIX metadata/);
+  bytes.writeUInt32LE(17 * 1024 * 1024, offset + 24);
+  fs.writeFileSync(file, bytes);
+  await assert.rejects(readVsix(file), /too large/);
+  fs.writeFileSync(file, bytes.subarray(0, 12));
+  await assert.rejects(readVsix(file));
+});
+
+test('inspection closes the archive after cancellation, read failure and retry', async (t) => {
+  const root = fixture(t);
+  const { file } = await new ExtensionImports(path.join(root, 'store')).stage(folder(root), 'win32-x64');
+  const controller = new AbortController();
+  const open = fs.promises.open;
+  const handles = [];
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    const handle = await open(...args);
+    handles.push(handle);
+    if (handles.length === 1) controller.abort();
+    if (handles.length === 2) t.mock.method(handle, 'read', async () => { throw new Error('read interrupted'); });
+    return handle;
+  });
+  await assert.rejects(readVsix(file, controller.signal), { name: 'AbortError' });
+  await assert.rejects(readVsix(file), /read interrupted/);
+  assert.equal((await readVsix(file)).id, 'acme.agent');
+  assert.deepEqual(handles.map((handle) => handle.fd), [-1, -1, -1]);
+});
+
+test('metadata inspection skips the payload and comparison checks its contents', async (t) => {
+  const root = fixture(t);
+  const store = new ExtensionImports(path.join(root, 'store'));
+  const item = folder(root);
+  const binary = path.join(item.location, 'bin', 'agent');
+  fs.writeFileSync(binary, crypto.randomBytes(1024 * 1024));
+  const record = await store.stage(item, 'win32-x64');
+  assert.equal(await store.matchesInstalled(item, record), true);
+  const bytes = fs.readFileSync(record.file);
+  bytes[directoryEntry(bytes, 'extension/bin/agent') + 16] ^= 1;
+  fs.writeFileSync(record.file, bytes);
+  assert.equal((await readVsix(record.file)).id, item.id);
+  record.sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  await assert.rejects(store.matchesInstalled(item, record), /Invalid VSIX metadata/);
 });
 
 test('VSIX metadata must match the payload and cannot define XML entities', async (t) => {
