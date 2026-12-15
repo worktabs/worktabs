@@ -1,8 +1,8 @@
 const fs = require('fs');
 const { setTimeout: delay } = require('timers/promises');
 const path = require('path');
-const { spawn } = require('child_process');
-const { cleanEnv } = require('../code-server/code-server-launch');
+const { spawn, execFile } = require('child_process');
+const runNode = require('node:util').promisify(execFile);
 const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
 const { t } = require('../i18n');
 const { toolCredits } = require('../tool-credits');
@@ -35,12 +35,52 @@ async function install(dir, asset, { download, extract }) {
   }
 }
 
-function runBridge(manager, file, options, output, exit, launch = spawn) {
-  const script = fs.readFileSync(path.join(__dirname, file), 'utf8');
-  const args = ['-e', script, JSON.stringify(options)];
+// Do not inherit tokens or NODE_OPTIONS that could expand the permission grants.
+function viewerEnvironment() {
+  const env = {};
+  for (const key of ['HOME', 'USERPROFILE', 'SystemRoot', 'WINDIR', 'LANG', 'TZ']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  return env;
+}
+
+// Query code-server's Node, which may be a different version from Electron.
+// In WSL, resolve both roots in the distribution's login environment.
+async function viewerRuntime(manager) {
+  const probe = "process.allowedNodeEnvironmentFlags.has('--allow-net')";
+  const paths = manager.wsl ? path.posix : path;
+  const home = manager.wsl ? manager.home : require('node:os').homedir();
+  let claude = process.env.CLAUDE_CONFIG_DIR;
+  let codex = process.env.CODEX_HOME;
+  let needsNetworkFlag;
+  if (manager.wsl) {
+    const query = 'JSON.stringify([process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, ' + probe + '])';
+    [claude, codex, needsNetworkFlag] = JSON.parse(await manager.wsl.exec(manager.nodeExe, ['-p', query], { shellEnv: true }));
+  } else {
+    const { stdout } = await runNode(manager.nodeExe, ['-p', probe], { windowsHide: true, env: viewerEnvironment(), timeout: 5000 });
+    needsNetworkFlag = stdout.trim() === 'true';
+  }
+  const root = (custom, fallback) => custom ? paths.resolve(home, custom) : paths.join(home, fallback);
+  return { claude: root(claude, '.claude'), codex: root(codex, '.codex'), needsNetworkFlag };
+}
+
+function runBridge(manager, options, output, exit, launch = spawn) {
+  const script = fs.readFileSync(path.join(__dirname, 'visualizer-server.js'), 'utf8');
+  const paths = manager.wsl ? path.posix : path;
+  const { dir, tool, logs } = options;
+  const reads = [dir, paths.join(logs.claude, 'projects'), paths.join(logs.codex, 'sessions')];
+  if (tool === 'office') reads.push(paths.join(logs.codex, 'session_index.jsonl'));
+  if (reads.some(file => !paths.isAbsolute(file) || file.includes('*') || file.startsWith('\\\\') || file.startsWith('//'))) {
+    throw new Error(t('Cannot restrict access to the configured viewer or log folder.'));
+  }
+  // Newer Node versions require this flag even to bind a loopback listener.
+  // The bridge applies the same outbound restrictions on both versions.
+  const flags = logs.needsNetworkFlag ? ['--permission', '--allow-net'] : ['--permission'];
+  const args = [...flags, ...reads.map(file => '--allow-fs-read=' + file), '-e', script, JSON.stringify(options)];
   const child = manager.wsl
-    ? launch(manager.wsl.program, manager.wsl.wslArgs(manager.nodeExe, args), { windowsHide: true, env: WslDistro.env() })
-    : launch(manager.nodeExe, args, { windowsHide: true, env: cleanEnv() });
+    ? launch(manager.wsl.program, manager.wsl.wslArgs('/usr/bin/env', ['-i', 'HOME=' + manager.home, manager.nodeExe, ...args]),
+      { windowsHide: true, env: WslDistro.env() })
+    : launch(manager.nodeExe, args, { windowsHide: true, env: viewerEnvironment() });
   trackViewer(child, options.dir);
   let failed = false;
   child.stdout.setEncoding('utf8').on('data', output);
@@ -74,8 +114,8 @@ function downloadPrompt(tool) {
     rungraph: [t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output.')],
   };
   const detail = [
-    t('This third-party tool runs with your account’s permissions.'),
-    t('It runs outside the sandbox and can access other files.'),
+    t('The server can read its own files and Claude Code and Codex logs on this host.'),
+    t('Worktabs restricts writes, child processes and outgoing connections. These limits do not fully isolate the tool.'),
     tool === 'rungraph'
       ? t('Worktabs downloads the reviewed version from npm and verifies its SHA-256 checksum.')
       : t('Worktabs downloads the reviewed version from GitHub and verifies its SHA-256 checksum.'),
@@ -88,8 +128,9 @@ function downloadPrompt(tool) {
 
 async function prepareWeb(dataDir, manager, tool, ask, net) {
   const dir = await ensureWeb(dataDir, manager, tool, ask, net);
-  if (dir) await cleanVersions(dataDir, manager, tool, tools[tool].name);
-  return dir;
+  if (!dir) return null;
+  await cleanVersions(dataDir, manager, tool, tools[tool].name);
+  return { dir, logs: await viewerRuntime(manager) };
 }
 
 async function ensureWeb(dataDir, manager, tool, ask, net) {
@@ -119,11 +160,11 @@ async function ensureWeb(dataDir, manager, tool, ask, net) {
   return remote;
 }
 
-function startWeb(manager, folder, { tool, dir, privacy = false }, ready, exit, launch = undefined) {
+function startWeb(manager, folder, { tool, dir, logs, privacy = false }, ready, exit, launch = undefined) {
   const project = parseWslPath(folder)?.path || folder;
   let buffer = '';
   let waiting = true;
-  const child = runBridge(manager, 'visualizer-server.js', { tool, dir, project, privacy }, (data) => {
+  const child = runBridge(manager, { tool, dir, logs, project, privacy }, (data) => {
     if (!waiting) return;
     buffer += data;
     const match = buffer.match(/^WORKTABS_PORT (\d{1,5}) ([0-9a-f]{64})\r?\n/m);
@@ -146,4 +187,4 @@ function startWeb(manager, folder, { tool, dir, privacy = false }, ready, exit, 
   return { stop: () => { clearTimeout(timer); child.stop(); } };
 }
 
-module.exports = { downloadPrompt, install, prepareWeb, startWeb };
+module.exports = { downloadPrompt, install, prepareWeb, startWeb, viewerRuntime };
