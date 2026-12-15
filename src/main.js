@@ -997,6 +997,7 @@ const github = createGithubView({
   },
   send: (state) => harnessView.webContents.send('github:state', state),
   openExternal: (url) => shell.openExternal(url),
+  messageBox,
 });
 
 // The graph uses the active worktree's sessions, independently of the repository report.

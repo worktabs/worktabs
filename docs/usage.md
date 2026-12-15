@@ -374,7 +374,9 @@ Choose **GitHub** at the end of the view buttons in the title bar to browse the 
 
 Use the toolbar to go back or forward, reload, return to the repository, copy the address or open the page in your default browser. Choose **Code** to return to the editor. Worktabs keeps your page while you switch views within the same repository. Changing repositories clears the page and its history.
 
-The built-in browser stays on github.com and blocks downloads. For other sites, downloads or sign-in that requires another site, open the page in your default browser.
+Use a GitHub passkey or password to sign in here. If you usually sign in with Google or Apple, choose **Open GitHub settings in browser** when prompted. Add a passkey or password to the same account, then return to Worktabs and sign in. Signing in to GitHub in your default browser does not sign you in to Worktabs.
+
+The built-in browser stays on github.com and blocks downloads. For other sites or downloads, open the page in your default browser. On sign-in pages, **Open in browser** opens the repository.
 
 The sidebar and its menus still open GitHub pages in the default browser, including GitHub Enterprise ([supported hosts](architecture.md#github-buttons)).
 

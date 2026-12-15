@@ -227,6 +227,8 @@ The main process keeps one active page for Code, the agent viewers, the Harness 
 
 The GitHub view in the title bar follows the active worktree, independently of the repository selected in Harness. The main process checks the repository address before creating a sandboxed WebContentsView with no preload. Its persistent partition keeps GitHub cookies separate from the workbenches and local pages. The local header owns the toolbar. It sends commands, never a URL to load. The remote page can navigate only within https://github.com in the main frame. The view rejects permission requests, downloads and new windows. A GitHub link that requests a new window opens in the same view.
 
+Worktabs stops GitHub's social sign-in forms before they leave the login page. The user can open GitHub's security settings in the default browser to add a sign-in method. The toolbar opens the repository from sign-in pages so it never forwards the sign-in request to a different session.
+
 For an active repository outside the catalog, Worktabs keeps one remote lookup in memory. If Git fails to answer, the next header update after 15 seconds retries the lookup. A successful read with no remote stays cached.
 
 The URL is built from `git remote get-url` (origin, or the first remote if there is none) (`readRemote` in `src/repos/github.js`). These hosts are treated as GitHub:
