@@ -21,7 +21,7 @@ function sessionOverview(active, tabs, conversations) {
       const available = ['running', 'starting', 'sleeping', 'stopped'].includes(tab.server);
       const card = {
         key: JSON.stringify([tab.id, row.id]), repo: repo.split(/[\\/]/).pop(),
-        branch: tab.branch || tab.name || path.basename(tab.folder),
+        branch: tab.repo ? tab.branch || tab.name || path.basename(tab.folder) : '',
         host: wsl?.distro || '', sameRepo, current: tab === active,
         provider: row.agent || 'claude', title: (row.title || row.prompt || '').slice(0, 100),
         state, since: row.since, available, saved,

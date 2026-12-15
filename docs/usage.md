@@ -315,7 +315,7 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 
 ## Harness
 
-Choose **Harness** beside **Code** above the editor to see recorded Claude Code and Codex activity in this repository. The header shows the branch in Code and changes to "All worktrees" in Harness. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
+Choose **Harness** beside **Code** above the editor to see recorded Claude Code and Codex activity in this repository. The title bar switches views. Use the sidebar to identify the active worktree and the repository picker to check the report scope. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
 
 For example, if a skill you wrote seems to go unused, choose the last 7 days and look under **Things to check**. Select the skill to compare uses over 7 and 30 days. A quiet week might just mean you had no matching tasks. Check its description against what you asked Claude to do. **Open SKILL.md in Code** takes you to the file.
 
@@ -341,7 +341,7 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` and `visualizer` are on (the defaults). To keep Harness and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. The three tabs show what each view covers. Selecting an installed tool starts it immediately.
 
-**Sessions** starts with all working conversations and those waiting for approval across open worktrees. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
+**Sessions** starts with all working conversations and those waiting for approval across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
 
 Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled card explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
 
@@ -351,7 +351,7 @@ If the selected version is missing, a card in the center shows the version, perm
 
 These third-party tools use code-server’s Node. Worktabs limits file reads to the tool folder, Claude Code projects and Codex session logs. Office also reads the Codex session index. Worktabs honors `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. It restricts writes, new processes and outgoing connections. A tool that cannot start with these limits stays closed. These controls do not fully isolate the tools. Worktabs downloads the reviewed version from npm (Rungraph) or GitHub (office). It checks the archive’s SHA-256 before extraction. A matching checksum confirms the expected file. It cannot guarantee that the code is safe.
 
-- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office showing sessions active in the last 24 hours across projects on this host. **Private mode** starts on. Turn it off to see prompts, replies and history. You can change it on the download card screen or while the office is running. Changing the mode while running restarts the office. Private mode hides titles, prompts and replies, limits tool details and blocks the history view. Project names, paths and errors may still be visible. The choice lasts until you close the window.
+- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office showing sessions active in the last 24 hours across all projects on the host named under **Office**. This is Windows, the WSL distribution or this Mac. **Private mode** starts on. Turn it off to see prompts, replies and history. You can change it on the download card screen or while the office is running. Changing the mode while running restarts the office. Private mode hides titles, prompts and replies, limits tool details and blocks the history view. Project names, paths and errors may still be visible. The choice lasts until you close the window.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
 
 The viewer keeps running when you switch to **Code** or **Harness**. Choose **Stop viewing**, pick a different viewer or switch worktree tabs to stop it. **Stop viewing** returns to Sessions. The agents keep running.

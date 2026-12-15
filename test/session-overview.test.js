@@ -52,6 +52,18 @@ test('overview groups parent conversations by open worktree, repository and host
   assert.deepEqual(opened, []);
 });
 
+test('Open tabs includes folders outside Git without treating them as the current repository', () => {
+  const { cards, sync, tabs, rows } = setup();
+  tabs.push({ id: 'folder', folder: '/some/examples', name: 'examples', server: 'running' });
+  rows.folder = [{ id, state: 'working' }];
+  sync();
+  const card = cards().at(-1);
+  assert.equal(card.repo, 'examples');
+  assert.equal(card.branch, '');
+  assert.equal(card.sameRepo, false);
+  assert.equal(card.current, false);
+});
+
 test('Sessions uses the same store IDs as the sidebar across worktrees, WSL and suspended tabs', async () => {
   const { graph, cards, rows, tabs, opened, sync } = setup();
   tabs[1].server = 'sleeping';

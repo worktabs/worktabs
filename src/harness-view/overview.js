@@ -54,7 +54,7 @@ function createSessionList(reveal) {
     const visible = scoped.filter((row) => history.checked || ['working', 'waiting'].includes(row.state));
     empty.hidden = visible.length > 0;
     empty.textContent = scoped.length ? t('No active sessions. Include inactive sessions to see saved conversations.')
-      : t('No conversations in the open worktrees in this scope.');
+      : t('No conversations in the open tabs in this scope.');
     const keys = new Set(visible.map((row) => row.key));
     for (const [key, card] of cards) {
       if (!keys.has(key)) {
@@ -69,7 +69,8 @@ function createSessionList(reveal) {
       card.button.disabled = !row.available || !row.saved;
       card.state.textContent = labels[row.state] || labels.idle;
       card.title.textContent = row.title || t('New conversation');
-      card.location.textContent = t('{repo} / {branch}', row);
+      card.title.title = card.title.textContent;
+      card.location.textContent = card.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
       const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
       const host = row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
       card.agent.textContent = t('{agent} · {host}', { agent, host });

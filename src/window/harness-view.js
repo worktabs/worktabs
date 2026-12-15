@@ -45,10 +45,10 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const tab = activeTab();
     const target = repo || tab?.repo || null;
     return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), graph, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer),
-      empty: !tab && !isOpen() ? empty : null, repo: target, branch: tab?.branch || tab?.name || '' };
+      empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 
-  // Branch and repository lookups can finish after activation. Only a change in the space the
+  // Host and repository lookups can finish after activation. Only a change in the space the
   // page occupies needs a layout pass over all the workbenches.
   function sync(force = false) {
     const { win, harnessView } = views();
@@ -57,7 +57,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const next = header();
     const expanded = (state) => Boolean(state?.open || state?.empty);
     if (force || !previous || expanded(previous) !== expanded(next)) layout(force);
-    if (force || previous?.empty !== next.empty || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open ||
+    if (force || previous?.empty !== next.empty || previous?.visible !== next.visible || next.repo !== previous?.repo || next.distro !== previous?.distro || next.open !== previous?.open ||
         next.graph !== previous?.graph || next.canGraph !== previous?.canGraph) {
       harnessView.webContents.send('harness:header', next);
     }

@@ -29,7 +29,6 @@
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M6.5 5 11 8l-4.5 3Z"/></svg>
         <span data-i18n="Visualizer"></span>
       </button>
-      <span id="scope" dir="auto"></span>
       <button id="settings" type="button" aria-haspopup="dialog" data-i18n-title="Worktabs settings" data-i18n-aria-label="Worktabs settings">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M10 2h4l.4 2.2 1.5.6 1.9-1.2 2.6 2.6-1.2 1.9.6 1.5L22 10v4l-2.2.4-.6 1.5 1.2 1.9-2.6 2.6-1.9-1.2-1.5.6L14 22h-4l-.4-2.2-1.5-.6-1.9 1.2-2.6-2.6 1.2-1.9-.6-1.5L2 14v-4l2.2-.4.6-1.5-1.2-1.9 2.6-2.6 1.9 1.2 1.5-.6z"/>
@@ -51,7 +50,7 @@
           </button>
           <button type="button" value="office" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
-            <span><strong>Office</strong><small data-i18n="This host · 24 hours"></small></span>
+            <span><strong>Office</strong><small id="office-scope"></small></span>
           </button>
           <button type="button" value="rungraph" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 6.5h6M6.5 9v8.5H15"/></svg>
@@ -73,7 +72,7 @@
         <div id="overview" hidden>
           <div id="overview-controls">
             <div id="overview-scope" role="group" data-i18n-aria-label="Session scope">
-              <button type="button" value="all" aria-pressed="true" data-i18n="All"></button>
+              <button type="button" value="all" aria-pressed="true" data-i18n="Open tabs"></button>
               <button type="button" value="repo" aria-pressed="false" data-i18n="Current repository"></button>
               <button type="button" value="worktree" aria-pressed="false" data-i18n="Current worktree"></button>
             </div>
