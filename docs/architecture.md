@@ -394,16 +394,15 @@ The Harness view lays the two over each other in the app ([usage.md](usage.md#ha
 
 ### Visualizer
 
-The session overview uses the existing conversation store for all open tabs. It sends parent session summaries to the page without reading any transcript files. Opening a detail resolves the card back to a live tab and session in the main process. The viewer runs on that tab’s host. Closing the source tab stops its viewer even when the user is in Code or Harness.
+The session overview uses the existing conversation store for all open tabs. It sends parent session summaries to the page without reading any transcript files. Selecting a card resolves its key to a live tab and conversation in the main process. It opens the same chat panel as the sidebar, resuming the tab when needed.
 
 The header, Settings and download cards share the project information in `src/tool-credits.js`. The pages send a tool ID and an action. The main process checks the sending frame and chooses the external URL from its own copy of the list.
 
 The title bar page hosts one viewer at a time. Selecting a tool starts it if installed. Otherwise the main process sends a download card with a request ID. Only a matching answer from the header's main frame can approve the download. Leaving the view cancels pending consent. A new launch of the same tool waits for any approved installation to finish. `src/window/visualizer.js` ties it to the active worktree tab. Switching to Code or Harness hides it. Switching worktrees, reloading the page or closing the window stops it. The main process validates requests from the header page and ignores late results from a previous viewer.
 
-`src/harness/visualizers.json` pins versions, source commits, archive hashes and the Zoetrope executable hashes. Settings, source links and downloads use these pins. `src/harness/visualizer-tools.js` checks the SHA-256 of each pinned archive before extraction. For WSL, Worktabs copies the package or the Linux executable and its license into the distribution. Code-server's Node runs the bridge on the host of the worktree. The bridge exits when its input pipe closes.
+`src/harness/visualizers.json` pins versions, source commits and archive hashes. Settings, source links and downloads use these pins. `src/harness/visualizer-tools.js` checks the SHA-256 of each pinned archive before extraction. For WSL, Worktabs copies the package into the distribution. Code-server's Node runs the bridge on the host of the worktree. The bridge exits when its input pipe closes.
 
 - `visualizer-server.js` calls the upstream server entry points without opening a browser. Rungraph gets the worktree path as its project. On Windows the bridge filters Rungraph’s detected sessions with native path comparisons before listing or looking up a run. This handles drive letter case and subdirectories without editing the logs. What’s My Agent Doing gets a 24-hour window across projects. The Office tab starts in private mode by default. Changing it stops the old server and starts a new one with a fresh key. The page embeds the loopback server in a sandboxed frame. The bridge sends a random key and the port to the main process over its private pipe. Only requests from the header partition to that origin get the key. Both servers check the key, Host and Origin before serving requests.
-- `zoetrope.js` lists the current tab's saved conversations independently of the daily counts. The main process checks the selection before and after the download. `zoetrope-pty.js` checks the executable's SHA-256 and starts Zoetrope with code-server's copy of node-pty. The page displays it in xterm.js. Update both the archive and executable hashes when changing releases.
 
 ## Conversation state
 

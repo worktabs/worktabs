@@ -1,16 +1,10 @@
-const { graphSessions } = require('../harness/zoetrope');
 const { t } = require('../i18n');
-
-function sizeOf({ cols, rows }) {
-  return Number.isInteger(cols) && Number.isInteger(rows) && cols >= 2 && cols <= 1000 && rows >= 1 && rows <= 500;
-}
 
 // Keep one graph while switching views in the same worktree. A new worktree must never
 // inherit either the previous transcript or a pending launch.
-function createVisualizer({ shown = (_tab) => [], conversations, prepare, start, prepareWeb, startWeb, send }) {
+function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
   let owner = null;
   let visible = false;
-  let previous = '';
   let overview;
   let previousCards = '';
   let run = null;
@@ -37,7 +31,7 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
       if (run !== current) return null;
     }
     const confirm = (prompt) => ask(current, prompt);
-    const task = tool === 'zoetrope' ? prepare(target, confirm) : prepareWeb(target, tool, confirm);
+    const task = prepareWeb(target, tool, confirm);
     preparing.set(tool, task);
     try {
       return await task;
@@ -55,37 +49,19 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
     send('stopped', error);
   }
 
-  function sessions() {
-    return graphSessions(conversations(owner.id), shown(owner));
-  }
-
   function sync(tab, showing, list = undefined) {
     if (tab !== owner || (!showing && !run?.viewer)) stop();
     overview = list;
     owner = tab;
     visible = Boolean(tab && showing);
-    if (!visible) {
-      // A detail may belong to a different worktree that closes while in Code.
-      const detail = run?.detail;
-      if (detail && !overview?.(tab).some((entry) => matches(entry, detail))) stop();
-      previous = previousCards = '';
+    if (!visible || !overview) {
+      previousCards = '';
       return;
     }
-    if (overview) {
-      const entries = overview(tab);
-      const detail = run?.detail;
-      if (detail && !entries.some((entry) => matches(entry, detail))) stop();
-      const cards = entries.map((entry) => entry.card);
-      const serialized = JSON.stringify(cards);
-      if (serialized !== previousCards) send('overview', cards);
-      previousCards = serialized;
-    }
-    const choices = sessions();
-    const key = JSON.stringify(choices);
-    if (key !== previous) {
-      previous = key;
-      send('sessions', choices);
-    }
+    const cards = overview(tab).map((entry) => entry.card);
+    const serialized = JSON.stringify(cards);
+    if (serialized !== previousCards) send('overview', cards);
+    previousCards = serialized;
   }
 
   // Only the header has this in-memory partition. Keep the capability out of the
@@ -129,11 +105,6 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
     }
   }
 
-  function matches(entry, detail) {
-    return entry.tab === detail.tab && entry.card.key === detail.card.key &&
-      entry.session?.id === detail.session.id && entry.session.provider === detail.session.provider;
-  }
-
   async function command(message) {
     if (!visible || !message) return;
     if (message.type === 'web') return openWeb(message.tool, message.privacy);
@@ -145,43 +116,12 @@ function createVisualizer({ shown = (_tab) => [], conversations, prepare, start,
       run.pending = null;
       return;
     }
-    if (message.type === 'input') {
-      if (typeof message.data === 'string' && message.data.length <= 8192) run?.viewer?.send?.({ type: 'input', data: message.data });
-      return;
-    }
-    if (!sizeOf(message)) return;
-    const { cols, rows } = message;
-    if (message.type === 'resize') {
-      run?.viewer?.send?.({ type: 'resize', cols, rows });
-      return;
-    }
-    const inspect = message.type === 'inspect';
-    if ((!inspect && message.type !== 'start') || run || typeof message.follow !== 'boolean') return;
-    const { key, follow } = message;
-    const detail = inspect && overview?.(owner).find((entry) => entry.card.key === key);
-    const find = () => sessions().find((s) => `${s.provider}:${s.id}` === key);
-    const session = inspect ? detail?.session : find();
-    const missing = () => inspect ? t('This session is no longer available.') : t('Choose a conversation from this worktree.');
-    if (!session) return send('stopped', missing());
-    const target = inspect ? detail.tab : owner;
-    const current = run = { tool: 'zoetrope', viewer: null, detail };
-    send('opening');
-    try {
-      const exe = await prepareTool(current, target);
-      if (current !== run) return;
-      if (!exe) return stop();
-      if (inspect ? !overview(owner).some((entry) => matches(entry, detail)) : !find()) return stop(missing());
-      const { provider, id } = session;
-      current.viewer = start(target, exe, { provider, id, follow, cols, rows },
-        (text) => { if (run === current) send('output', text); },
-        (failed) => {
-          if (run !== current) return;
-          current.viewer = null;
-          stop(failed ? t('Zoetrope exited with an error. Check that the transcript is still available and code-server is ready.') : '');
-        });
-      send('started');
-    } catch (error) {
-      if (run === current) stop(t('Could not open Zoetrope. {error}', { error: error.message }));
+    if (message.type === 'reveal' && !run) {
+      // Recheck against live rows. An archived conversation or a closed tab
+      // must not activate a different chat after a stale card click.
+      const entry = overview?.(owner).find(({ card }) => card.key === message.key);
+      if (!entry?.card.available || !entry.card.saved) return send('stopped', t('This session is no longer available.'));
+      return revealSession(entry.tabId, entry.sessionId);
     }
   }
 

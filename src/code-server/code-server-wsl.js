@@ -10,6 +10,7 @@
 // ~/.worktabs/bin and runs with code-server's node. The agent also takes the hooks, which cannot
 // reach the app's endpoint on Windows.
 const { InstanceManager } = require('./code-server-instances');
+const { removeLegacyWslViewer } = require('../harness/visualizer-cache');
 const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
 const fs = require('fs');
 const path = require('path');
@@ -220,6 +221,7 @@ class WslCodeServerManager extends InstanceManager {
     const cli = `${dir}/lib/vscode/bin/remote-cli`;
     await this.wsl.exec('sh', ['-c', '[ -e "$1/code" ] || ln -s code-server "$1/code"', 'sh', cli]).catch(() => {});
     this.codeServerDir = dir;
+    void removeLegacyWslViewer(this);
     if (!this.customDir && this.wsl.agent.node === node) {
       const root = `${this.base}/code-server`;
       await this.wsl.exec('sh', ['-c', 'for d in "$1"/code-server-*-linux-*; do [ "$d" = "$2" ] || rm -rf "$d"; done', 'sh', root, dir]).catch(() => {});

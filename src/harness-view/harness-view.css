@@ -590,11 +590,6 @@ nav button:disabled {
   min-height: 0;
 }
 
-#terminal {
-  position: absolute;
-  inset: 10px 12px;
-}
-
 #graph-status:not(:empty) {
   position: absolute;
   inset: 0;
@@ -642,15 +637,13 @@ nav button:disabled {
   font-size: 12px;
 }
 
-#graph #tool-credit button,
-#graph #conversation button {
+#graph #tool-credit button {
   color: var(--text);
   border-color: var(--border);
   background: transparent;
 }
 
-#graph #tool-credit button:hover,
-#graph #conversation button:enabled:hover {
+#graph #tool-credit button:hover {
   background: var(--row-hover);
 }
 

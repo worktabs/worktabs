@@ -5,7 +5,6 @@ const toolCredits = {
   server: { name: 'code-server', repo: 'coder/code-server', license: 'MIT' },
   office: { name: 'What’s My Agent Doing', repo: 'Charonyuu/whatsmyagentdoing', license: 'MIT' },
   rungraph: { name: 'Rungraph', repo: 'fayzan123/rungraph', license: 'MIT' },
-  zoetrope: { name: 'Zoetrope', repo: 'furkankly/zoetrope', license: 'MIT' },
 };
 
 // Never pass a URL from a renderer to the shell.
