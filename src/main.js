@@ -24,7 +24,7 @@ const {
   webFrameMain,
 } = require('electron');
 
-const { attachAppIcons } = require('./window/app-icons');
+const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { gitMessage, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
 const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-server');
@@ -41,7 +41,7 @@ const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
 const { wireHooks } = require('./conversations/hook-events');
 const { createTabStore } = require('./tabs/tab-store');
-const { createWindowLayout, titleBarOptions, overlayColors } = require('./window/window-layout');
+const { createWindowLayout, overlayColors } = require('./window/window-layout');
 const { viewPreferences } = require('./window/web-preferences');
 const {
   approvedPulls,
@@ -106,7 +106,6 @@ const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
 const { createCloneCoordinator } = require('./repos/clone-coordinator');
 const { checkedTask, describeTask, firstPrompt, suggestBranch } = require('./repos/task');
-const { windowBackground } = require('./window/theme');
 const { findUpdates, getJson, startupExtensions } = require('./code-server/updates');
 const { createSelfUpdate } = require('./self-update/self-update');
 const { fetchReleases, newestRelease } = require('./self-update/releases');
@@ -1162,84 +1161,11 @@ app.whenReady().then(async () => {
   // notification. A click on one left from before the app started starts the app, and reaches
   // it only once it takes them (see handleActivation below).
   Notification.isSupported();
-  const restored = windowLayout.restore();
-  // Made hidden and maximized before it shows, so it does not flash at its normal size first.
-  win = new BaseWindow({
-    ...restored.bounds,
-    ...titleBarOptions(process.platform, theme.current(), nativeTheme.shouldUseDarkColors),
-    title: 'Worktabs',
-    backgroundColor: windowBackground(theme.current()) || (nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ffffff'),
-    show: false,
-    // On macOS, a click on the window behind another also clicks what it lands on, as on Windows
-    // (where it cannot be turned off): a row of the side bar switches tabs at once. VS Code's own
-    // window does the same by default (window.clickThroughInactive).
-    acceptFirstMouse: true,
-  });
-  attachAppIcons({ app, nativeTheme, window: win });
-  if (process.platform !== 'darwin') {
-    // Before a workbench provides colors the header follows the system.
-    const refreshControls = () => {
-      if (!theme.current() && win) win.setTitleBarOverlay(overlayColors(null, nativeTheme.shouldUseDarkColors));
-    };
-    nativeTheme.on('updated', refreshControls);
-    win.once('closed', () => nativeTheme.removeListener('updated', refreshControls));
-  }
-  if (!process.env.WORKTABS_HIDDEN) {
-    // On Windows, maximize() also shows the window, hence not on a hidden run.
-    if (restored.maximized) win.maximize();
-    win.show();
-  }
-  sidebar = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'sidebar', 'preload.js') }) });
-  // Transparent: the tab shows through beyond the side bar while its edge is dragged.
-  sidebar.setBackgroundColor('#00000000');
-  harnessView = new WebContentsView({ webPreferences: viewPreferences({
-    partition: 'worktabs-header', nodeIntegrationInSubFrames: true, preload: path.join(__dirname, 'harness-view', 'preload.js'),
-  }) });
-  visualizer.attach(harnessView.webContents);
-  harnessView.webContents.on('preload-error', () => {
-    visualizer.stop(t('Could not apply the viewer restrictions.'));
-  });
-  win.contentView.addChildView(harnessView);
-  win.contentView.addChildView(sidebar);
-  sidebar.webContents.loadFile(path.join(__dirname, 'sidebar', 'index.html'));
-  keepPage(sidebar.webContents);
-  sidebar.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, sidebar.webContents));
-  // A page gone or reloaded while its edge was dragged would never end the drag, and the side bar
-  // would stay over the tabs.
-  const endResize = () => windowLayout.endResize(null);
-  sidebar.webContents.on('did-start-loading', endResize);
-  sidebar.webContents.on('render-process-gone', endResize);
+  ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
+  loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
+  tabsRestored = true;
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).
   shellEnvReady.then(() => refreshRepos());
-  const harnessPage = path.join(__dirname, 'harness-view', 'index.html');
-  harnessView.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame) visualizer.sync(null, false);
-  });
-  harnessView.webContents.on('did-finish-load', () => {
-    harness.sync(true);
-    harnessView.webContents.send('header:counts', viewState().counts);
-  });
-  harnessView.webContents.loadFile(harnessPage);
-  keepPage(harnessView.webContents);
-  harnessView.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, harnessView.webContents));
-  harnessView.webContents.on('render-process-gone', () => {
-    if (win) harnessView.webContents.loadFile(harnessPage);
-  });
-  harness.showEmpty('Worktabs', t('Getting ready…'));
-  // Load the saved session before any sidebar action can save a new tab over it.
-  tabStore.restore();
-  tabsRestored = true;
-  const unfollow = windowLayout.follow();
-  // Saved a moment after moving or resizing stops, and again on close.
-  let saveTimer = null;
-  const saveSoon = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(windowLayout.save, 500);
-  };
-  win.on('resize', saveSoon);
-  win.on('move', saveSoon);
-  win.on('maximize', saveSoon);
-  win.on('unmaximize', saveSoon);
   win.on('focus', () => {
     win.flashFrame(false);
     seenConversations.refresh();
@@ -1262,15 +1188,10 @@ app.whenReady().then(async () => {
     close: () => win.close(),
     canceled: () => selfUpdate.quitCanceled(),
   });
-  win.on('close', (event) => {
-    clearTimeout(saveTimer);
-    windowLayout.save();
-    closeGuard.onClose(event);
-  });
+  followWindow(win, windowLayout, closeGuard);
   win.on('closed', () => {
     github.close();
     visualizer.stop();
-    unfollow();
     for (const tab of tabs.values()) tab.view.webContents.close();
     sidebar.webContents.close();
     dialogs.cancelAll();
