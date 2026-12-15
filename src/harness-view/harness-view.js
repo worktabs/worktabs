@@ -428,10 +428,29 @@ $('period').addEventListener('change', render);
 $('repo').addEventListener('change', () => window.host.open(/** @type {HTMLSelectElement} */ ($('repo')).value));
 $('refresh').addEventListener('click', load);
 $('code').addEventListener('click', () => window.host.close());
+const icons = createIcons({ document });
+$('github').prepend(icons.logo('github'));
+$('github').addEventListener('click', () => window.githubBrowser.command('show'));
+const browserButtons = $('github-bar').querySelectorAll('button');
+for (const button of browserButtons) {
+  if (button.value === 'reload') button.append(icons.icon('refresh'));
+  if (button.value === 'home') button.append(icons.icon('repo'));
+  button.addEventListener('click', () => window.githubBrowser.command(button.value));
+}
+window.githubBrowser.onState(({ address, back, forward, loading, blocked, failed }) => {
+  const field = /** @type {HTMLInputElement} */ ($('github-address'));
+  field.value = field.title = address;
+  for (const button of browserButtons) {
+    if (button.value === 'back') button.disabled = !back;
+    if (button.value === 'forward') button.disabled = !forward;
+  }
+  const status = $('github-status');
+  status.textContent = status.title = blocked ? t('Link or download blocked') : failed ? t('Could not open page') : loading ? t('Loading…') : '';
+});
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, distro }) => {
+window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphEnabled, canGraph, distro }) => {
   $('empty').hidden = !empty;
   if (empty) {
     $('empty-title').textContent = empty.title;
@@ -440,8 +459,12 @@ window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, dis
     bar.hidden = !Number.isFinite(empty.progress);
     if (!bar.hidden) bar.value = empty.progress;
   }
-  $('code').hidden = $('agents').hidden = !visible;
-  const showing = open && !graph;
+  $('code').hidden = !visible && !canBrowse;
+  $('agents').hidden = !visible;
+  $('github').hidden = !canBrowse;
+  $('github').setAttribute('aria-pressed', String(browsing));
+  $('github-bar').hidden = !browsing;
+  const showing = open && !graph && !browsing;
   $('code').setAttribute('aria-pressed', String(!open));
   $('agents').setAttribute('aria-pressed', String(showing || graph));
   const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));

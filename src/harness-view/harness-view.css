@@ -163,17 +163,17 @@ nav [hidden] { display: none; }
 @container (max-width: 340px) {
   #summary:has(#waiting:not([hidden])) button span { display: none; }
 }
-@media (max-width: 470px) {
+@media (max-width: 540px) {
   #brand { min-width: calc(var(--lights) + 112px); }
   #brand strong { display: none; }
 }
-@media (max-width: 370px) {
+@media (max-width: 450px) {
   #brand { min-width: calc(var(--lights) + 80px); }
   #brand img { display: none; }
-  #code, #agents { padding: 0 5px; }
+  nav button[aria-pressed] { padding: 0 5px; }
 }
-@media (max-width: 720px) {
-  #code span, #agents span { display: none; }
+@media (max-width: 800px) {
+  nav button[aria-pressed] span { display: none; }
 }
 
 nav button {
@@ -213,6 +213,40 @@ nav .icon {
 nav button:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -2px;
+}
+
+#github .fill { fill: currentColor; stroke: none; }
+
+#github-bar:not([hidden]) {
+  margin-left: var(--side);
+  display: flex;
+  align-items: center;
+  flex: 0 0 36px; /* Second row in window-layout.js */
+  gap: 3px;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--border);
+}
+
+#github-bar button { flex: none; cursor: pointer; }
+#github-bar button:disabled { opacity: 0.4; cursor: default; background: transparent; }
+#github-address {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--input-text);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+  padding: 3px 8px;
+  margin-left: 4px;
+}
+
+#github-status {
+  max-width: 30%;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #report {

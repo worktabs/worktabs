@@ -124,7 +124,7 @@ test('the header follows a late repository and host, and stays hidden when recor
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', distro: '', open: false, graph: false, graphEnabled: false, canGraph: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', distro: '', open: false, graph: false, graphEnabled: false, canGraph: false, browsing: false, canBrowse: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -211,7 +211,7 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', distro: '' });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', distro: '', browsing: false, canBrowse: false });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });

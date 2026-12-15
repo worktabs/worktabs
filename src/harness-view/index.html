@@ -25,6 +25,9 @@
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
         <span data-i18n="Agents"></span>
       </button>
+      <button id="github" hidden type="button" aria-pressed="false" data-i18n-aria-label="GitHub" data-i18n-title="Browse the active repository on GitHub">
+        <span data-i18n="GitHub"></span>
+      </button>
       <button id="settings" type="button" aria-haspopup="dialog" data-i18n-title="Worktabs settings" data-i18n-aria-label="Worktabs settings">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M10 2h4l.4 2.2 1.5.6 1.9-1.2 2.6 2.6-1.2 1.9.6 1.5L22 10v4l-2.2.4-.6 1.5 1.2 1.9-2.6 2.6-1.9-1.2-1.5.6L14 22h-4l-.4-2.2-1.5-.6-1.9 1.2-2.6-2.6 1.2-1.9-.6-1.5L2 14v-4l2.2-.4.6-1.5-1.2-1.9 2.6-2.6 1.9 1.2 1.5-.6z"/>
@@ -32,6 +35,21 @@
         </svg>
       </button>
     </nav>
+    <div id="github-bar" hidden role="group" data-i18n-aria-label="GitHub">
+      <button class="icon-button" type="button" value="back" disabled data-i18n-aria-label="Back" data-i18n-title="Back">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8H2m5-5L2 8l5 5"/></svg>
+      </button>
+      <button class="icon-button" type="button" value="forward" disabled data-i18n-aria-label="Forward" data-i18n-title="Forward">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M9 3l5 5-5 5"/></svg>
+      </button>
+      <button class="icon-button" type="button" value="reload" data-i18n-aria-label="Reload" data-i18n-title="Reload"></button>
+      <button class="icon-button" type="button" value="home" data-i18n-aria-label="Repository" data-i18n-title="Repository"></button>
+      <input id="github-address" readonly dir="ltr" data-i18n-aria-label="Page address" />
+      <span id="github-status" role="status"></span>
+      <button class="icon-button" type="button" value="external" data-i18n-aria-label="Open in browser" data-i18n-title="Open in browser">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3H2v11h11V9M8 8l6-6m-5 0h5v5"/></svg>
+      </button>
+    </div>
     <section id="empty" hidden>
       <strong id="empty-title"></strong>
       <span id="empty-detail"></span>
@@ -157,6 +175,7 @@
     <script src="../i18n/page.js"></script>
     <script src="../tool-credits.js"></script>
     <script src="../sidebar/page-theme.js"></script>
+    <script src="../sidebar/icons.js"></script>
     <script src="model.js"></script>
     <script src="overview.js"></script>
     <script src="visualizer.js"></script>

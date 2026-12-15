@@ -54,6 +54,14 @@ test('tool links only open known projects from a trusted main frame', async () =
   ]);
 });
 
+test('only a main frame can send a GitHub command for the header sender check', () => {
+  const { handlers, calls } = setup();
+  const sender = { mainFrame: {} };
+  handlers['github:command']({ sender, senderFrame: {} }, 'external');
+  handlers['github:command']({ sender, senderFrame: sender.mainFrame }, 'show');
+  assert.deepEqual(calls, [['githubCommand', sender, 'show']]);
+});
+
 test('the title bar opens Settings and the current harness', () => {
   const { call, calls } = setup();
   call('header:settings');

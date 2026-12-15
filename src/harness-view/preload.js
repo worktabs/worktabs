@@ -1,5 +1,12 @@
 // Bridge between the Harness view's page and the main process.
 const { contextBridge, ipcRenderer } = require('electron');
+// Only the local title bar may drive the browser, never an embedded viewer.
+if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld('githubBrowser', {
+    command: (action) => ipcRenderer.send('github:command', action),
+    onState: (callback) => ipcRenderer.on('github:state', (_event, state) => callback(state)),
+  });
+}
 
 // WebRTC does not use the HTTP request filter. Run before the viewer's page
 // scripts, and expose the desktop bridge only to the local header.

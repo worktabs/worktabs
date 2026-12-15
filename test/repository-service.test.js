@@ -31,6 +31,63 @@ function setup(saved = null, overrides = {}) {
 }
 const cache = (repos, remotes = {}) => ({ repos, remotes, worktrees: {}, owned: [] });
 
+test('active tabs outside the catalog can open GitHub without persisting stale lookups', async () => {
+  const first = deferred();
+  const a = folder('a'), b = folder('b');
+  const known = remote('https://github.com/me/known');
+  const other = remote('https://github.com/me/b');
+  const reads = [];
+  const { service, writes, messages } = setup(cache([repo('known')], { [folder('known').toLowerCase()]: known }), {
+    remotes: async ([path]) => {
+      reads.push(path);
+      return path === a ? first.promise : new Map([[b, other]]);
+    },
+  });
+  assert.equal(service.remoteForTab(folder('known')), known);
+  assert.equal(service.remoteForTab(a), undefined);
+  assert.equal(service.remoteForTab(a), undefined);
+  assert.equal(service.remoteForTab(b), undefined);
+  await flush();
+  first.resolve(new Map([[a, known]]));
+  await flush();
+  assert.equal(service.remoteForTab(b), other);
+  assert.deepEqual(reads, [a, b]);
+  assert.equal(messages.length, 1);
+  assert.equal(writes.length, 0);
+  service.invalidateRemotes();
+  assert.equal(service.remoteForTab(b), undefined);
+});
+
+test('the same active tab retries a missing or rejected remote read after a short wait', async () => {
+  const path = folder('outside');
+  const found = remote('https://github.com/me/outside');
+  let now = 0;
+  let reads = 0;
+  const { service, messages, logs } = setup(null, {
+    now: () => now,
+    remotes: async () => {
+      reads++;
+      if (reads === 1) return new Map();
+      if (reads === 2) throw new Error('offline');
+      return new Map([[path, found]]);
+    },
+  });
+  for (const attempt of [1, 2]) {
+    assert.equal(service.remoteForTab(path), undefined);
+    await flush();
+    assert.equal(service.remoteForTab(path), undefined);
+    assert.equal(reads, attempt);
+    assert.equal(messages.length, 0);
+    now += 15000;
+  }
+  assert.equal(service.remoteForTab(path), undefined);
+  await flush();
+  assert.equal(service.remoteForTab(path), found);
+  assert.equal(reads, 3);
+  assert.equal(messages.length, 1);
+  assert.deepEqual(logs, ['remote: offline']);
+});
+
 test('catalog refreshes coalesce and explicit requests during a read schedule one follow-up', async () => {
   const first = deferred(), second = deferred();
   let reads = 0;

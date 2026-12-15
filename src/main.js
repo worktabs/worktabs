@@ -34,6 +34,7 @@ const { loadConfig, saveConfig } = require('./config');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
 const { createGithubPages } = require('./repos/github-pages');
+const { createGithubView } = require('./window/github-view');
 const { createMenus, groupName } = require('./window/menus');
 const { createSettingsActions } = require('./window/settings-actions');
 const { registerIpc } = require('./window/ipc-routes');
@@ -373,7 +374,7 @@ function clearPortStorage(ports) {
 const windowLayout = createWindowLayout({
   header: () => harness.header(),
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
-  views: () => ({ win, sidebar, dialogView, harnessView }),
+  views: () => ({ win, sidebar, dialogView, harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
 
@@ -392,7 +393,7 @@ const appDialogs = createDialogView({
   views: () => ({ win, sidebar, dialogView }), focused: () => webContents.getFocusedWebContents(),
   activeTab: () => tabs.get(lifecycle.activeId), theme: () => theme.current(),
   refreshSeen: () => seenConversations.refresh(),
-  covering: () => (harness.isOpen() ? harnessView.webContents : null),
+  covering: () => github.view()?.getVisible() ? github.view().webContents : (harness.isOpen() ? harnessView.webContents : null),
 });
 const dialogs = appDialogs.dialogs;
 
@@ -980,7 +981,21 @@ function archiveSession(tabId, sessionId) {
   }
 }
 
-// ---- Harness -------------------------------------------------------------------------------
+// ---- Title bar views -----------------------------------------------------------------------
+
+const github = createGithubView({
+  create: (options) => {
+    const view = new WebContentsView({ webPreferences: viewPreferences(options) });
+    win.contentView.addChildView(view, win.contentView.children.indexOf(sidebar));
+    view.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, view.webContents));
+    return view;
+  },
+  remove: (view) => {
+    if (!win.isDestroyed()) win.contentView.removeChildView(view);
+  },
+  send: (state) => harnessView.webContents.send('github:state', state),
+  openExternal: (url) => shell.openExternal(url),
+});
 
 // The graph uses the active worktree's sessions, independently of the repository report.
 const visualizer = createVisualizer({
@@ -995,6 +1010,7 @@ const visualizer = createVisualizer({
 // A repository's harness as designed (its files) over what its sessions used (harness-record.js),
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
+  github, remote: (repo) => repositories.remoteForTab(repo),
   enabled: Boolean(harnessRecord), layout, callHelper,
   visualizer: config.visualizer === true ? visualizer : undefined,
   overview: (active) => sessionOverview(active, tabs.values(), (id) => sessions.conversations(id)),
@@ -1067,6 +1083,7 @@ registerIpc(ipcMain, appIpcRoutes({
     ? harness.header().graph
     : sender === dialogView?.webContents && dialogs.current?.kind === 'settings',
   graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
+  githubCommand: (sender, action) => sender === harnessView?.webContents && harness.githubCommand(action),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
@@ -1265,6 +1282,7 @@ app.whenReady().then(async () => {
     closeGuard.onClose(event);
   });
   win.on('closed', () => {
+    github.close();
     visualizer.stop();
     unfollow();
     for (const tab of tabs.values()) tab.view.webContents.close();

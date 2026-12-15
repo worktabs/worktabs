@@ -197,7 +197,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for approval (orange) and working (blue). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor.
+- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor. [**GitHub**](#github-pages) opens the active repository in Worktabs.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
 - **Worktabs settings > Open source** lists code-server and the two optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
@@ -321,7 +321,7 @@ For example, if a skill you wrote seems to go unused, choose the last 7 days and
 
 The inventory shows the files of the current worktree and the user's settings. When the tab has the worktree root open, you can open its instruction files, skills, commands, agents and settings from the details. User files and files outside the worktree stay read-only here.
 
-Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The view switch is hidden when recording is off or no repository is available.
+Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The **Agents** button is hidden when recording is off or no repository is available.
 
 - Choose a repository, agent and the last 7 or 30 days. The summary covers days with observations. Starts with no turns or tools on that agent's day are flagged separately. A dash means no measurement. A zero means no matching events in the available record.
 - Codex counts live turns, completed tool items, successful subagent spawns, MCP calls and explicit skill events. Claude skill events count Skill tool calls. Claude inventory cards also include typed skill commands. The size of AGENTS.md describes the current file. Automatic Codex loads and implicit skill use are unknown. Reported Codex token increments can be incomplete.
@@ -370,7 +370,13 @@ When a viewer is ready, Worktabs removes unused versions of that tool from its l
 
 ## GitHub pages
 
-GitHub pages open in the default browser (only when the remote is GitHub; which hosts count as GitHub is in [architecture.md](architecture.md#github-buttons)).
+Choose **GitHub** at the end of the view buttons in the title bar to browse the active worktree’s repository in Worktabs. The button appears when Worktabs finds a github.com remote, even with Harness recording off. Sign in separately in this view. Worktabs remembers the sign-in across restarts.
+
+Use the toolbar to go back or forward, reload, return to the repository, copy the address or open the page in your default browser. Choose **Code** to return to the editor. Worktabs keeps your page while you switch views within the same repository. Changing repositories clears the page and its history.
+
+The built-in browser stays on github.com and blocks downloads. For other sites, downloads or sign-in that requires another site, open the page in your default browser.
+
+The sidebar and its menus still open GitHub pages in the default browser, including GitHub Enterprise ([supported hosts](architecture.md#github-buttons)).
 
 - Hover over the icon at the left of a repository row (the GitHub logo) for a moment, and buttons for the repository, Issues, Pull requests, and Actions appear right below it. This works in both "Open repositories" and "Other repositories", and also when the row is collapsed.
   - The buttons appear on top of the row below, so other rows do not move. No row is set aside for buttons in each repository, so the list stays compact.

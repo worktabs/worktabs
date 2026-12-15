@@ -5,6 +5,7 @@
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const createPageTheme: typeof import('../sidebar/page-theme.js').createPageTheme;
+declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
 declare const harnessModel: typeof import('./model.js');
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
@@ -28,12 +29,16 @@ interface HarnessHost {
   openFile(revision: number, file: string): Promise<boolean>;
   graph(message: { type: string, id?: number, tool?: string, privacy?: boolean, key?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
-  onHeader(callback: (header: { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, open: boolean, graph: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
+  onHeader(callback: (header: { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, open: boolean, browsing: boolean, canBrowse: boolean, graph: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }
 
 interface Window {
+  githubBrowser: {
+    command(action: string): void;
+    onState(callback: (state: { address: string, back: boolean, forward: boolean, loading: boolean, blocked: boolean, failed: boolean }) => void): void;
+  };
   i18n?: PageI18n;
   host: HarnessHost;
 }

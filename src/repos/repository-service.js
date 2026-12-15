@@ -31,6 +31,7 @@ class RepositoryService {
     this.worktrees = new Map(Object.entries(saved?.worktrees || {}));
     this.worktreesRead = new Set();
     this.remotes = new Map(Object.entries(saved?.remotes || {}));
+    this.tabRemote = null;
     this.owned = saved?.owned || [];
     this.ghqDistros = new Map();
     this.savedJson = saved ? JSON.stringify(saved) : '';
@@ -54,6 +55,31 @@ class RepositoryService {
 
   invalidateRemotes() {
     this.remotesStale = true;
+    this.tabRemote = null;
+  }
+
+  // A tab can be opened outside the catalog. Keep just the active lookup in
+  // memory so a late answer cannot replace the next repository or enter repos.json.
+  remoteForTab(folder) {
+    const key = folder.toLowerCase();
+    const cached = this.remotes.get(key);
+    if (cached) {
+      this.tabRemote = null;
+      return cached;
+    }
+    // Header updates can be frequent. Share a pending or successful lookup,
+    // but allow a later update to retry when Git failed to answer.
+    if (this.tabRemote?.key === key && this.deps.now() < this.tabRemote.retryAt) return this.tabRemote.remote;
+    const entry = { key, remote: undefined, retryAt: Infinity };
+    this.tabRemote = entry;
+    this.deps.remotes([folder]).then((read) => {
+      if (entry !== this.tabRemote) return;
+      entry.remote = read.get(folder);
+      if (entry.remote) this.deps.changed();
+    }).catch((error) => this.deps.log(`remote: ${oneLine(error.message)}`)).finally(() => {
+      if (!entry.remote) entry.retryAt = this.deps.now() + 15000;
+    });
+    return undefined;
   }
 
   message() {
