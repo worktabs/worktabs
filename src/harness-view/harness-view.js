@@ -399,7 +399,6 @@ window.host.onCounts((counts) => {
     button.querySelector('b').textContent = String(count);
   }
 });
-let showing = false;
 let pending = 0;
 
 async function load() {
@@ -429,9 +428,6 @@ $('period').addEventListener('change', render);
 $('repo').addEventListener('change', () => window.host.open(/** @type {HTMLSelectElement} */ ($('repo')).value));
 $('refresh').addEventListener('click', load);
 $('code').addEventListener('click', () => window.host.close());
-$('harness').addEventListener('click', () => {
-  if (!showing) window.host.openCurrent();
-});
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
@@ -444,13 +440,10 @@ window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, dis
     bar.hidden = !Number.isFinite(empty.progress);
     if (!bar.hidden) bar.value = empty.progress;
   }
-  $('code').hidden = $('harness').hidden = !visible;
-  $('visualizer').hidden = !visible || !graphEnabled;
-  showing = open && !graph;
+  $('code').hidden = $('agents').hidden = !visible;
+  const showing = open && !graph;
   $('code').setAttribute('aria-pressed', String(!open));
-  $('harness').setAttribute('aria-pressed', String(showing));
-  $('visualizer').setAttribute('aria-pressed', String(graph));
-  /** @type {HTMLButtonElement} */ ($('visualizer')).disabled = !canGraph;
+  $('agents').setAttribute('aria-pressed', String(showing || graph));
   const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));
   $('office-scope').textContent = t('{host} · 24 hours', { host });
   $('office-scope').closest('button').title = t('All projects on {host} in the last 24 hours', { host });
@@ -458,7 +451,7 @@ window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, dis
     pending++;
     $('loading').hidden = $('report').hidden = true;
   }
-  showVisualizer(graph);
+  showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });
 });
 window.host.onShow(() => load());
 window.host.onTheme((theme) => applyTheme(theme));

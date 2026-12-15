@@ -1,5 +1,5 @@
 // The tools own their visualizations. Host their loopback pages.
-const showVisualizer = (() => {
+const showAgents = (() => {
   const byId = (id) => document.getElementById(id);
   const button = (id) => /** @type {HTMLButtonElement} */ (byId(id));
   const graph = byId('graph');
@@ -8,7 +8,6 @@ const showVisualizer = (() => {
   const overview = createSessionList((key) => window.host.graph({ type: 'reveal', key }));
   const viewer = document.createElement('iframe');
   viewer.id = 'viewer';
-  viewer.title = t('Visualizer');
   viewer.sandbox.add('allow-scripts', 'allow-same-origin');
   viewer.referrerPolicy = 'no-referrer';
   const privacy = /** @type {HTMLInputElement} */ (byId('office-private'));
@@ -29,7 +28,20 @@ const showVisualizer = (() => {
     sponsor.onclick = () => window.host.openTool(id, 'sponsor');
   }
 
+  // The report and the viewer can coexist. Only the active worktree owns a
+  // running viewer, so a stop from the main process resets its tab to Sessions.
   let tool = 'overview';
+  let viewing = false;
+  let reporting = false;
+  let preferReport = false;
+  let canView = false;
+  let requested = '';
+
+  function markTabs() {
+    const current = reporting ? 'harness' : tool;
+    for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.value === current));
+  }
+
   let busy = false;
   /** @type {(() => void) | null} */
   let next = null;
@@ -53,16 +65,16 @@ const showVisualizer = (() => {
     }
     tool = id;
     const listing = id === 'overview';
-    for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.value === id));
+    markTabs();
     credit(id);
-    overview.watch(listing && !graph.hidden);
+    overview.watch(listing && viewing);
     overview.show(listing, error);
     byId('office-mode').hidden = id !== 'office';
     privacy.disabled = true;
     stop.textContent = t('Stop viewing');
     status.textContent = '';
     if (listing) {
-      if (!graph.hidden && document.activeElement === document.body) tabs[0].focus();
+      if (viewing && document.activeElement === document.body) tabs[0].focus();
       return;
     }
     busy = true;
@@ -95,10 +107,22 @@ const showVisualizer = (() => {
     download.hidden = false;
   }
 
-  button('visualizer').addEventListener('click', () => window.host.graph({ type: 'show' }));
+  button('agents').onclick = () => {
+    if (reporting || viewing) return;
+    if (preferReport || !canView) window.host.openCurrent();
+    else window.host.graph({ type: 'show' });
+  };
   for (const tab of tabs) {
     tab.onclick = () => {
-      if (tab.value !== tool || next) select(tab.value);
+      if (tab.value === 'harness') {
+        if (!reporting) window.host.openCurrent();
+      } else if (!viewing) {
+        // The main process accepts viewer commands only after showing the graph.
+        requested = tab.value;
+        window.host.graph({ type: 'show' });
+      } else if (tab.value !== tool || next) {
+        select(tab.value);
+      }
     };
   }
   privacy.onchange = () => {
@@ -112,7 +136,7 @@ const showVisualizer = (() => {
       next = null;
       busy = false;
       clearViewer();
-      if (resume && !graph.hidden) resume();
+      if (resume && viewing) resume();
       else select('overview', data);
     } else if (next || !busy) {
       return;
@@ -120,21 +144,34 @@ const showVisualizer = (() => {
       showDownload(data);
     } else if (type === 'web') {
       privacy.disabled = false;
+      viewer.title = toolCredits[tool].name;
       viewer.src = data;
       status.before(viewer);
       status.textContent = '';
     }
   });
   select('overview');
-  return (visible) => {
-    const entering = visible && graph.hidden;
-    graph.hidden = !visible;
-    if (!visible) {
-      next = null;
-      if (!busy && tool !== 'overview') select('overview');
-    } else if (entering) {
-      [...tabs].find((tab) => tab.value === tool).focus();
+  return ({ visible, report, enabled, available }) => {
+    const entering = (visible && !viewing) || (report && !reporting);
+    viewing = visible;
+    reporting = report;
+    canView = available;
+    graph.hidden = !visible && !report;
+    graph.classList.toggle('report-mode', report);
+    // A fallback report without a Git tab should not replace a chosen tab.
+    if (available && (visible || report)) preferReport = report;
+    for (const tab of tabs) {
+      if (tab.value === 'harness') continue;
+      tab.hidden = !enabled;
+      tab.disabled = !available;
+      if (!available) tab.title = t('Open a Git worktree to use this tab.');
+      else if (tab.value !== 'office') tab.removeAttribute('title');
     }
+    if (visible && requested && (requested !== tool || next)) select(requested);
+    requested = '';
+    if (!visible) next = null;
+    markTabs();
+    if (entering) [...tabs].find(tab => tab.getAttribute('aria-pressed') === 'true').focus();
     overview.watch(visible && tool === 'overview');
   };
 })();

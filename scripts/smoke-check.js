@@ -231,6 +231,9 @@ async function checks({ repo, ghqRepo, configFile }) {
   const bar = initial.harness;
   check('the title bar spans the window above the sidebar', bar.width === initial.window.width && bar.height === initial.sidebar.y);
   check('the view switch sits above the workbench', bar.x === 0 && bar.height === 36 && bar.height === (await call('layout')).tabs[id].y);
+  await inPage('harness', "document.getElementById('agents').click()");
+  check('Agents starts with Sessions', await waitFor('Sessions', () => inPage('harness',
+    "!document.getElementById('graph').hidden && document.querySelector('#tools [aria-pressed=true]').value === 'overview'"), 5000));
   await call('eval', { id: 'harness', js: "document.getElementById('harness').click()" });
   const isOpen = async () => (await call('state')).harness.open === repo;
   check('the header opens the Harness view', await waitFor('open', isOpen, 5000));
@@ -251,10 +254,13 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
   check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
-  await inPage('harness', "document.getElementById('visualizer').click()");
-  check('Visualizer opens beside the sidebar', await waitFor('Visualizer', async () =>
-    await inPage('harness', "document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
-  check('Visualizer starts with all open tabs', await inPage('harness',
+  await inPage('harness', "document.getElementById('agents').click()");
+  check('Agents remembers Harness', await waitFor('Harness', async () => await isOpen() &&
+    await inPage('harness', "document.getElementById('harness').getAttribute('aria-pressed') === 'true'"), 5000));
+  await inPage('harness', "document.querySelector('#tools [value=overview]').click()");
+  check('Sessions opens beside the sidebar', await waitFor('Sessions', async () =>
+    await inPage('harness', "document.querySelector('#tools [aria-pressed=true]').value === 'overview' && document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
+  check('Sessions starts with all open tabs', await inPage('harness',
     "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'all'"));
   check('Office labels the host while the title bar only switches views', await inPage('harness',
     "!document.getElementById('scope') && document.getElementById('office-scope').textContent === 'This host · 24 hours'"));
@@ -269,7 +275,7 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('Stop restores the session filter', await waitFor('overview', () => inPage('harness',
     "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'repo'"), 5000));
   await inPage('harness', "document.getElementById('code').click()");
-  check('Code closes Visualizer', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
+  check('Code closes Agents', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
   await call('harness', { repo });
   await call('key', { id: 'harness', keyCode: 'Escape' });
   check('Escape closes it and the tab comes back', await waitFor('closed', async () => (await call('state')).harness.open === null, 5000));
