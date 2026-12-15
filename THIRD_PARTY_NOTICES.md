@@ -16,10 +16,6 @@ Electron contains Chromium, Node.js, and other open source components. On Window
 
 The installer also includes [adm-zip](https://github.com/cthackers/adm-zip) (MIT), [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) (MIT), and [node-semver](https://github.com/npm/node-semver) (ISC), with their runtime dependencies. Their license files are included with the packaged Node modules.
 
-### Zoetrope terminal
-
-The Zoetrope view uses [xterm.js](https://github.com/xtermjs/xterm.js) and its FitAddon (MIT). Their license files are included with the packaged Node modules.
-
 ### Conversation provider marks
 
 The sidebar uses the Claude starburst and OpenAI knot only to identify Claude Code and Codex conversations. These marks belong to Anthropic and OpenAI, respectively, and are not covered by Worktabs' MIT License. Worktabs is not affiliated with or endorsed by either company.
@@ -42,7 +38,6 @@ Worktabs does not ship the following. It downloads them on the user's machine wh
 | code-server | GitHub releases of [coder/code-server](https://github.com/coder/code-server) | MIT |
 | What’s My Agent Doing (optional) | [Charonyuu/whatsmyagentdoing](https://github.com/Charonyuu/whatsmyagentdoing) on GitHub | MIT |
 | Rungraph (optional) | [rungraph](https://www.npmjs.com/package/rungraph) on npm | MIT |
-| Zoetrope (optional) | GitHub releases of [furkankly/zoetrope](https://github.com/furkankly/zoetrope) | MIT |
 | Claude Code extension (`anthropic.claude-code`) | [Open VSX](https://open-vsx.org/extension/Anthropic/claude-code) | Anthropic's license ([terms](https://www.anthropic.com/legal/commercial-terms)) |
 | Japanese language pack (`MS-CEINTL.vscode-language-pack-ja`) | [Open VSX](https://open-vsx.org/extension/MS-CEINTL/vscode-language-pack-ja) | MIT |
 

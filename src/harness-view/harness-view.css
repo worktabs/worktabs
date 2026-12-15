@@ -174,7 +174,6 @@ nav [hidden] { display: none; }
 }
 @media (max-width: 800px) {
   nav button[aria-pressed] span { display: none; }
-  #scope { display: none; }
 }
 
 nav button {
@@ -245,16 +244,6 @@ nav button:focus-visible {
 #github-status {
   max-width: 30%;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-#scope {
-  min-width: 0;
-  margin: auto 40px auto 14px;
-  color: var(--text-muted);
-  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -624,11 +613,6 @@ nav button:disabled {
   min-height: 0;
 }
 
-#terminal {
-  position: absolute;
-  inset: 10px 12px;
-}
-
 #graph-status:not(:empty) {
   position: absolute;
   inset: 0;
@@ -676,15 +660,13 @@ nav button:disabled {
   font-size: 12px;
 }
 
-#graph #tool-credit button,
-#graph #conversation button {
+#graph #tool-credit button {
   color: var(--text);
   border-color: var(--border);
   background: transparent;
 }
 
-#graph #tool-credit button:hover,
-#graph #conversation button:enabled:hover {
+#graph #tool-credit button:hover {
   background: var(--row-hover);
 }
 

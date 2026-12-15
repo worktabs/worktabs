@@ -118,18 +118,23 @@ test('the empty window keeps the latest startup message across reports and reloa
   assert.equal(active.header().empty, null);
 });
 
-test('the header follows a late repository and branch, and stays hidden when recording is off', () => {
+test('the header follows a late repository and host, and stays hidden when recording is off', () => {
   const { harness, active, log } = setup();
   assert.equal(harness.header().visible, false);
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', branch: 'topic', open: false, graph: false, graphEnabled: false, canGraph: false, browsing: false, canBrowse: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', distro: '', open: false, graph: false, graphEnabled: false, canGraph: false, browsing: false, canBrowse: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
   harness.sync();
-  assert.equal(log.at(-1)[2].branch, 'main');
+  assert.equal(log.length, 1);
+  for (const distro of ['Ubuntu', 'Debian']) {
+    active.folder = '//wsl.localhost/' + distro + '/home/test/repo';
+    harness.sync();
+    assert.equal(log.at(-1)[2].distro, distro);
+  }
   harness.open('/other');
   harness.sync(true);
   assert.deepEqual(log.at(-1), ['harness:send', 'harness:show', '/other']);
@@ -198,7 +203,7 @@ test('without a visualizer, graph commands cannot replace Harness or start a dow
   assert.equal(harness.header().graph, false);
 });
 
-test('Visualizer covers Code independently of the repository report and keeps the branch scope', async () => {
+test('Visualizer covers Code independently of the repository report and shows the local host', async () => {
   const commands = [];
   const visualizer = { sync: () => {}, command: (msg) => commands.push(msg) };
   const { harness, active, log } = setup({ visualizer, load: assert.fail });
@@ -206,7 +211,7 @@ test('Visualizer covers Code independently of the repository report and keeps th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', branch: 'topic', browsing: false, canBrowse: false });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, open: true, graph: true, graphEnabled: true, canGraph: true, repo: '/repo', distro: '', browsing: false, canBrowse: false });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });

@@ -46,11 +46,10 @@ test('tool links only open known projects from a trusted main frame', async () =
   await open(event, 'server', 'file:///etc');
   await open(event, 'office', 'sponsor');
   assert.deepEqual(calls, []);
-  for (const id of ['office', 'rungraph', 'zoetrope', 'server']) await open(event, id, 'repo');
+  for (const id of ['office', 'rungraph', 'server']) await open(event, id, 'repo');
   assert.deepEqual(calls, [
     ['openExternal', 'https://github.com/Charonyuu/whatsmyagentdoing'],
     ['openExternal', 'https://github.com/fayzan123/rungraph'],
-    ['openExternal', 'https://github.com/furkankly/zoetrope'],
     ['openExternal', 'https://github.com/coder/code-server'],
   ]);
 });

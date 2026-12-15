@@ -315,7 +315,7 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 
 ## Harness
 
-Choose **Harness** beside **Code** above the editor to see recorded Claude Code and Codex activity in this repository. The header shows the branch in Code and changes to "All worktrees" in Harness. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
+Choose **Harness** beside **Code** above the editor to see recorded Claude Code and Codex activity in this repository. The title bar switches views. Use the sidebar to identify the active worktree and the repository picker to check the report scope. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
 
 For example, if a skill you wrote seems to go unused, choose the last 7 days and look under **Things to check**. Select the skill to compare uses over 7 and 30 days. A quiet week might just mean you had no matching tasks. Check its description against what you asked Claude to do. **Open SKILL.md in Code** takes you to the file.
 
@@ -339,21 +339,20 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 ## Visualizer
 
-In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` and `visualizer` are on (the defaults). To keep Harness and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. The four tabs show what each view covers. Selecting an installed tool starts it immediately.
+In a Git worktree tab, choose **Visualizer** next to **Code** and **Harness** in the title bar. The switch is available when `harnessRecord` and `visualizer` are on (the defaults). To keep Harness and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. The three tabs show what each view covers. Selecting an installed tool starts it immediately.
 
-**Sessions** starts with all working conversations and those waiting for approval across open worktrees. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
+**Sessions** starts with all working conversations and those waiting for approval across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
 
-Choose **View in Zoetrope** to follow one conversation on its own host. **Back to overview** returns to the same list and filters. Closing the conversation’s worktree stops its viewer. The list uses the sidebar’s activity data and starts no viewer until you choose a session. A sleeping worktree or a session without a saved ID can still appear in the list.
+Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled card explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
 
 The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
 
 If the selected version is missing, a card in the center shows the version, permissions and a link to the exact source commit. Choose **Download and start** to continue. You can inspect the source or switch tabs without approving the download.
 
-These are third-party tools. They run outside the sandbox with your account’s permissions and can access files beyond the session logs. Rungraph and the office use code-server’s Node. Zoetrope runs as a native program. Worktabs downloads the reviewed version from npm (Rungraph) or GitHub (office and Zoetrope). It checks the archive’s SHA-256 before extraction and Zoetrope’s executable before launch. A matching checksum confirms the expected file. It cannot guarantee that the code is safe.
+These third-party tools use code-server’s Node. Worktabs limits file reads to the tool folder, Claude Code projects and Codex session logs. Office also reads the Codex session index. Worktabs honors `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. It restricts writes, new processes and outgoing connections. A tool that cannot start with these limits stays closed. These controls do not fully isolate the tools. Worktabs downloads the reviewed version from npm (Rungraph) or GitHub (office). It checks the archive’s SHA-256 before extraction. A matching checksum confirms the expected file. It cannot guarantee that the code is safe.
 
-- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office showing sessions active in the last 24 hours across projects on this host. **Private mode** starts on. Turn it off to see prompts, replies and history. You can change it on the download card screen or while the office is running. Changing the mode while running restarts the office. Private mode hides titles, prompts and replies, limits tool details and blocks the history view. Project names, paths and errors may still be visible. The choice lasts until you close the window.
+- [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) opens a 3D office showing sessions active in the last 24 hours across all projects on the host named under **Office**. This is Windows, the WSL distribution or this Mac. **Private mode** starts on. Turn it off to see prompts, replies and history. You can change it on the download card screen or while the office is running. Changing the mode while running restarts the office. Private mode hides titles, prompts and replies, limits tool details and blocks the history view. Project names, paths and errors may still be visible. The choice lasts until you close the window.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
-- [Zoetrope](https://github.com/furkankly/zoetrope) shows one saved Claude Code or Codex conversation from this worktree. It follows the conversation in view if it has a saved session ID. Otherwise it prefers a working conversation, then the most recent one. **Change conversation** shows a list with sidebar status. The selected conversation stays in view as other sessions change. Choose **Replay from start** or **Return to live** to change playback. The list skips temporary threads and shows subagents in their parent’s graph.
 
 The viewer keeps running when you switch to **Code** or **Harness**. Choose **Stop viewing**, pick a different viewer or switch worktree tabs to stop it. **Stop viewing** returns to Sessions. The agents keep running.
 
@@ -361,7 +360,9 @@ On Windows, Rungraph matches both drive letter cases and both path separators wh
 
 The viewers read existing local logs. These can include prompts, file contents and tool output. A conversation can remain in the sidebar after its transcript is gone. Rungraph and the office each serve their page on a local port while running. Worktabs authenticates requests from the viewer with a new key each time it starts.
 
-Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` and Zoetrope under `zoetrope` in its data folder. For WSL it also installs the tools under `~/.worktabs` in the distribution and reads the sessions there. The web tools need WSL localhost forwarding.
+Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` in its data folder. For WSL it also installs the tools under `~/.worktabs` in the distribution and reads the sessions there. The web tools need WSL localhost forwarding.
+
+Worktabs removes the old Zoetrope cache on startup and in each WSL distribution when it is next used. Graph replay is no longer available.
 
 When a viewer is ready, Worktabs removes unused versions of that tool from its local cache and, for a WSL tab, in that distribution. Running viewers keep their files. Cleanup is retried on a later launch.
 

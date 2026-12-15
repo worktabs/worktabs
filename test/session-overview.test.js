@@ -4,7 +4,7 @@ const { sessionOverview } = require('../src/window/session-overview');
 const { createVisualizer } = require('../src/window/visualizer');
 
 const id = '019aaaaa-0000-0000-0000-123456789012';
-const inspect = (key) => ({ type: 'inspect', key, follow: true, cols: 100, rows: 30 });
+const reveal = (key) => ({ type: 'reveal', key });
 
 function setup() {
   const a = { id: 'a', repo: '/repo', folder: '/repo', branch: 'main', server: 'running' };
@@ -20,24 +20,19 @@ function setup() {
   const conversations = (key) => rows[key];
   const list = (active) => sessionOverview(active, tabs, conversations);
   const sent = [];
-  const starts = [];
-  const stops = [];
+  const opened = [];
   const graph = createVisualizer({
-    conversations, prepare: async (tab) => tab.folder,
-    start: (tab, exe, options, output, exit) => {
-      starts.push({ tab, exe, options, output, exit });
-      return { stop: () => stops.push(tab.id) };
-    },
+    revealSession: (tab, row) => opened.push([tab, row]),
     send: (...args) => sent.push(args),
   });
   const sync = (visible = true) => graph.sync(a, visible, list);
   const cards = () => sent.filter(([type]) => type === 'overview').at(-1)[1];
   sync();
-  return { graph, sync, cards, sent, starts, stops, rows, tabs };
+  return { graph, sync, cards, sent, opened, rows, tabs };
 }
 
 test('overview groups parent conversations by open worktree, repository and host', () => {
-  const { cards, rows, sync, sent, starts } = setup();
+  const { cards, rows, sync, sent, opened } = setup();
   const all = cards();
   assert.equal(all.length, 4);
   assert.equal(new Set(all.map(row => row.key)).size, 4);
@@ -54,50 +49,43 @@ test('overview groups parent conversations by open worktree, repository and host
   sync();
   assert.equal(cards()[3].state, 'idle');
   assert.equal(cards()[3].key, all[3].key);
-  assert.deepEqual(starts, []);
+  assert.deepEqual(opened, []);
 });
 
-test('a detail survives Code and Harness but stops on Back or when its own worktree closes', async () => {
-  const { graph, cards, rows, tabs, starts, stops, sync } = setup();
-  const request = inspect(cards()[3].key);
-  await graph.command(request);
-  assert.equal(starts[0].tab, tabs[2]);
-  assert.equal(starts[0].options.id, id);
-  rows.a[0].state = 'done';
-  rows.c[0].state = 'idle';
+test('Open tabs includes folders outside Git without treating them as the current repository', () => {
+  const { cards, sync, tabs, rows } = setup();
+  tabs.push({ id: 'folder', folder: '/some/examples', name: 'examples', server: 'running' });
+  rows.folder = [{ id, state: 'working' }];
   sync();
-  assert.deepEqual(stops, []);
-  await graph.command({ type: 'stop' });
-  await graph.command(request);
-  sync(false);
-  sync();
-  await graph.command(request);
-  starts[0].exit(true);
-  assert.equal(starts.length, 2);
-  assert.deepEqual(stops, ['c']);
-  tabs.pop();
-  sync(false);
-  assert.deepEqual(stops, ['c', 'c']);
+  const card = cards().at(-1);
+  assert.equal(card.repo, 'examples');
+  assert.equal(card.branch, '');
+  assert.equal(card.sameRepo, false);
+  assert.equal(card.current, false);
 });
 
-test('unavailable rows and changes during a download do not prevent opening another session', async () => {
-  const { graph, cards, rows, tabs, starts, sync, sent } = setup();
-  tabs[2].server = 'sleeping';
+test('Sessions uses the same store IDs as the sidebar across worktrees, WSL and suspended tabs', async () => {
+  const { graph, cards, rows, tabs, opened, sync } = setup();
+  tabs[1].server = 'sleeping';
+  rows.c.push({ id: 'second', agent: 'codex', threadId: id, state: 'idle' });
+  sync();
+  for (const card of cards()) await graph.command(reveal(card.key));
+  assert.deepEqual(opened, [['a', id], ['a', 'codex-row'], ['b', id], ['c', id], ['c', 'second']]);
+});
+
+test('unavailable, stale and hidden cards cannot activate a tab', async () => {
+  const { graph, cards, rows, tabs, opened, sync, sent } = setup();
+  tabs[2].server = 'error';
   rows.a[1].ephemeral = true;
   sync();
   assert.equal(cards()[3].available, false);
   assert.equal(cards()[1].saved, false);
-  for (const key of ['other', cards()[1].key, cards()[3].key]) {
-    await graph.command(inspect(key));
+  rows.b.length = 0;
+  for (const key of ['other', ...cards().slice(1).map(c => c.key)]) {
+    await graph.command(reveal(key));
     assert.equal(sent.at(-1)[0], 'stopped');
   }
-  const pending = graph.command(inspect(cards()[2].key));
-  tabs[1] = { ...tabs[1] };
-  await pending;
-  assert.equal(starts.length, 0);
-  await graph.command(inspect(cards()[0].key));
-  starts[0].exit(true);
-  assert.match(sent.at(-1)[1], /transcript/);
-  await graph.command(inspect(cards()[2].key));
-  assert.equal(starts[1].tab, tabs[1]);
+  sync(false);
+  await graph.command(reveal(cards()[0].key));
+  assert.deepEqual(opened, []);
 });

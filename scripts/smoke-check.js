@@ -254,8 +254,10 @@ async function checks({ repo, ghqRepo, configFile }) {
   await inPage('harness', "document.getElementById('visualizer').click()");
   check('Visualizer opens beside the sidebar', await waitFor('Visualizer', async () =>
     await inPage('harness', "document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
-  check('Visualizer starts with all open worktrees', await inPage('harness',
+  check('Visualizer starts with all open tabs', await inPage('harness',
     "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'all'"));
+  check('Office labels the host while the title bar only switches views', await inPage('harness',
+    "!document.getElementById('scope') && document.getElementById('office-scope').textContent === 'This host · 24 hours'"));
   // The fresh profile has no viewers. Switching cards must not approve a download.
   await inPage('harness', "document.querySelector('#overview-scope [value=repo]').click()");
   for (const [tool, name] of [['office', 'What’s My Agent Doing'], ['rungraph', 'Rungraph']]) {

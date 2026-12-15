@@ -2,10 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- xterm.js sets character widths in a style element and per-cell contrast in style attributes. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; frame-src http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; frame-src http://127.0.0.1:*; style-src 'self'; script-src 'self'" />
     <title>harness</title>
-    <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
     <link rel="stylesheet" href="harness-view.css" />
     <link rel="stylesheet" href="overview.css" />
   </head>
@@ -34,7 +32,6 @@
       <button id="github" hidden type="button" aria-pressed="false" data-i18n-aria-label="GitHub" data-i18n-title="Browse the active repository on GitHub">
         <span data-i18n="GitHub"></span>
       </button>
-      <span id="scope" dir="auto"></span>
       <button id="settings" type="button" aria-haspopup="dialog" data-i18n-title="Worktabs settings" data-i18n-aria-label="Worktabs settings">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M10 2h4l.4 2.2 1.5.6 1.9-1.2 2.6 2.6-1.2 1.9.6 1.5L22 10v4l-2.2.4-.6 1.5 1.2 1.9-2.6 2.6-1.9-1.2-1.5.6L14 22h-4l-.4-2.2-1.5-.6-1.9 1.2-2.6-2.6 1.2-1.9-.6-1.5L2 14v-4l2.2-.4.6-1.5-1.2-1.9 2.6-2.6 1.9 1.2 1.5-.6z"/>
@@ -71,15 +68,11 @@
           </button>
           <button type="button" value="office" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
-            <span><strong>Office</strong><small data-i18n="This host · 24 hours"></small></span>
+            <span><strong>Office</strong><small id="office-scope"></small></span>
           </button>
           <button type="button" value="rungraph" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 6.5h6M6.5 9v8.5H15"/></svg>
             <span><strong>Rungraph</strong><small data-i18n="Current worktree"></small></span>
-          </button>
-          <button type="button" value="zoetrope" aria-pressed="false">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v16H2zM6 9l3 3-3 3m6 0h5"/></svg>
-            <span><strong>Zoetrope</strong><small data-i18n="One conversation"></small></span>
           </button>
         </div>
         <div id="tool-credit" hidden>
@@ -93,17 +86,11 @@
         <label><input id="office-private" type="checkbox" checked /><span data-i18n="Private mode"></span></label>
         <span data-i18n="Private mode hides titles, prompts and replies in the office."></span>
       </div>
-      <div id="conversation" hidden>
-        <span id="tool-scope" dir="auto"></span>
-        <button type="button" id="change-session" popovertarget="session-list" data-i18n="Change conversation"></button>
-        <div id="session-list" popover></div>
-        <button type="button" id="replay" data-i18n="Replay from start"></button>
-      </div>
       <div id="graph-stage">
         <div id="overview" hidden>
           <div id="overview-controls">
             <div id="overview-scope" role="group" data-i18n-aria-label="Session scope">
-              <button type="button" value="all" aria-pressed="true" data-i18n="All"></button>
+              <button type="button" value="all" aria-pressed="true" data-i18n="Open tabs"></button>
               <button type="button" value="repo" aria-pressed="false" data-i18n="Current repository"></button>
               <button type="button" value="worktree" aria-pressed="false" data-i18n="Current worktree"></button>
             </div>
@@ -128,7 +115,6 @@
             <button type="button" id="download-start" data-i18n="Download and start"></button>
           </section>
         </div>
-        <div id="terminal" hidden></div>
         <div id="graph-status" role="status"></div>
       </div>
     </section>
@@ -191,8 +177,6 @@
     <script src="../sidebar/page-theme.js"></script>
     <script src="../sidebar/icons.js"></script>
     <script src="model.js"></script>
-    <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
-    <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
     <script src="overview.js"></script>
     <script src="visualizer.js"></script>
     <script src="harness-view.js"></script>

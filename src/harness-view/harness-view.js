@@ -454,7 +454,7 @@ $('harness').addEventListener('click', () => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphEnabled, canGraph, repo, branch }) => {
+window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphEnabled, canGraph, distro }) => {
   $('empty').hidden = !empty;
   if (empty) {
     $('empty-title').textContent = empty.title;
@@ -474,11 +474,9 @@ window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphE
   $('harness').setAttribute('aria-pressed', String(showing));
   $('visualizer').setAttribute('aria-pressed', String(graph));
   /** @type {HTMLButtonElement} */ ($('visualizer')).disabled = !canGraph;
-  const name = repo?.split(/[\\/]/).filter(Boolean).pop();
-  const scope = $('scope');
-  scope.hidden = browsing;
-  scope.textContent = name ? `${name} / ${showing ? t('All worktrees') : branch}` : '';
-  scope.title = repo ? `${repo} · ${showing ? t('All worktrees') : branch}` : '';
+  const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));
+  $('office-scope').textContent = t('{host} · 24 hours', { host });
+  $('office-scope').closest('button').title = t('All projects on {host} in the last 24 hours', { host });
   if (!showing) {
     pending++;
     $('loading').hidden = $('report').hidden = true;
