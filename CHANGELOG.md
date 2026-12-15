@@ -2,6 +2,23 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.21.1] - 2026-12-15
+
+### Bug fixes
+- preserve harness records across failed writes ([#246](https://github.com/worktabs/worktabs/pull/246))
+- keep the sidebar working when an update fails to start ([#238](https://github.com/worktabs/worktabs/pull/238))
+
+### Performance
+- read each extension source once per update check ([#239](https://github.com/worktabs/worktabs/pull/239))
+
+### Refactoring
+- centralize sidebar expansion state ([#245](https://github.com/worktabs/worktabs/pull/245))
+- extract window creation and startup from main ([#244](https://github.com/worktabs/worktabs/pull/244))
+- separate the title bar from the Harness report ([#243](https://github.com/worktabs/worktabs/pull/243))
+- centralize navigation between Code, Agents and GitHub ([#242](https://github.com/worktabs/worktabs/pull/242))
+- coordinate extension staging and updates ([#241](https://github.com/worktabs/worktabs/pull/241))
+- centralize extension selection and inventory ([#240](https://github.com/worktabs/worktabs/pull/240))
+
 ## [0.21.0] - 2026-12-15
 
 ### Features
