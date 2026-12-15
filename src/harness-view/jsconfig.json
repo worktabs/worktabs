@@ -17,6 +17,7 @@
     "model.js",
     "overview.js",
     "visualizer.js",
+    "header.js",
     "harness-view.js"
   ],
   "exclude": []
