@@ -1,27 +1,42 @@
 // Bridge between the Harness view's page and the main process.
 const { contextBridge, ipcRenderer } = require('electron');
 
-// The UI language and its table, there before the page's scripts run (src/i18n/page.js).
-contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
+// WebRTC does not use the HTTP request filter. Run before the viewer's page
+// scripts, and expose the desktop bridge only to the local header.
+if (!process.isMainFrame) {
+  try {
+    contextBridge.executeInMainWorld({ func: () => {
+      for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
+        Object.defineProperty(globalThis, name, { value: undefined, writable: false, configurable: false });
+      }
+    } });
+  } catch (error) {
+    window.stop();
+    throw error;
+  }
+} else {
+  // The UI language and its table, there before the page's scripts run (src/i18n/page.js).
+  contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
 
-contextBridge.exposeInMainWorld('host', {
-  openTool: (id, action) => ipcRenderer.invoke('tools:open', id, action),
-  // What to draw ({ repo, label, record, design, hookSince, repos, theme, now }), or null while
-  // the view is closed.
-  platform: process.platform,
-  openSettings: () => ipcRenderer.invoke('header:settings'),
-  revealNext: (state) => ipcRenderer.invoke('sessions:next', state),
-  onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
-  onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),
-  openCurrent: () => ipcRenderer.invoke('harness:current'),
-  get: () => ipcRenderer.invoke('harness:get'),
-  // Shows another repository's harness in the view.
-  open: (repo) => ipcRenderer.invoke('harness:open', repo),
-  close: () => ipcRenderer.invoke('harness:close'),
-  openFile: (revision, file) => ipcRenderer.invoke('harness:file', revision, file),
-  graph: (message) => ipcRenderer.send('visualizer:command', message),
-  onGraph: (callback) => ipcRenderer.on('visualizer:event', (_event, type, data) => callback(type, data)),
-  onHeader: (callback) => ipcRenderer.on('harness:header', (_event, header) => callback(header)),
-  onShow: (callback) => ipcRenderer.on('harness:show', (_event, repo) => callback(repo)),
-  onTheme: (callback) => ipcRenderer.on('harness:theme', (_event, theme) => callback(theme)),
-});
+  contextBridge.exposeInMainWorld('host', {
+    openTool: (id, action) => ipcRenderer.invoke('tools:open', id, action),
+    // What to draw ({ repo, label, record, design, hookSince, repos, theme, now }), or null while
+    // the view is closed.
+    platform: process.platform,
+    openSettings: () => ipcRenderer.invoke('header:settings'),
+    revealNext: (state) => ipcRenderer.invoke('sessions:next', state),
+    onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
+    onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),
+    openCurrent: () => ipcRenderer.invoke('harness:current'),
+    get: () => ipcRenderer.invoke('harness:get'),
+    // Shows another repository's harness in the view.
+    open: (repo) => ipcRenderer.invoke('harness:open', repo),
+    close: () => ipcRenderer.invoke('harness:close'),
+    openFile: (revision, file) => ipcRenderer.invoke('harness:file', revision, file),
+    graph: (message) => ipcRenderer.send('visualizer:command', message),
+    onGraph: (callback) => ipcRenderer.on('visualizer:event', (_event, type, data) => callback(type, data)),
+    onHeader: (callback) => ipcRenderer.on('harness:header', (_event, header) => callback(header)),
+    onShow: (callback) => ipcRenderer.on('harness:show', (_event, repo) => callback(repo)),
+    onTheme: (callback) => ipcRenderer.on('harness:theme', (_event, theme) => callback(theme)),
+  });
+}

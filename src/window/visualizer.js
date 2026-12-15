@@ -69,9 +69,13 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
   /** @param {import('electron').WebContents} page */
   function attach(page) {
     const id = page.id;
-    page.session.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    const filter = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
+    const allowed = (details, access) => access && details.webContentsId === id && new URL(details.url).origin === access.origin;
+    page.session.webRequest.onBeforeRequest(filter, (details, callback) =>
+      callback({ cancel: !allowed(details, run?.access) }));
+    page.session.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
       const access = run?.access;
-      if (!access || details.webContentsId !== id || new URL(details.url).origin !== access.origin) {
+      if (!allowed(details, access)) {
         return callback({ cancel: true });
       }
       return callback({ requestHeaders: { ...details.requestHeaders, 'X-Worktabs-Visualizer': access.token } });
@@ -86,10 +90,10 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
     const current = run = { tool, privacy, viewer: null, access: null };
     send('opening');
     try {
-      const dir = await prepareTool(current, owner);
+      const prepared = await prepareTool(current, owner);
       if (current !== run) return;
-      if (!dir) return stop();
-      current.viewer = startWeb(owner, { tool, dir, privacy: current.privacy },
+      if (!prepared) return stop();
+      current.viewer = startWeb(owner, { tool, ...prepared, privacy: current.privacy },
         (url, token) => {
           if (run !== current) return;
           current.access = { origin: new URL(url).origin, token };
@@ -98,7 +102,7 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
         (failed) => {
           if (run !== current) return;
           current.viewer = null;
-          stop(failed ? t('The visualizer server stopped. Check that code-server is ready.') : '');
+          stop(failed ? t('The visualizer server stopped. Check that code-server is ready and supports the required permissions.') : '');
         });
     } catch (error) {
       if (run === current) stop(t('Could not open the visualizer. {error}', { error: error.message }));

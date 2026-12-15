@@ -1179,9 +1179,12 @@ app.whenReady().then(async () => {
   dialogView.setBackgroundColor('#00000000');
   dialogView.setVisible(false);
   harnessView = new WebContentsView({ webPreferences: viewPreferences({
-    partition: 'worktabs-header', preload: path.join(__dirname, 'harness-view', 'preload.js'),
+    partition: 'worktabs-header', nodeIntegrationInSubFrames: true, preload: path.join(__dirname, 'harness-view', 'preload.js'),
   }) });
   visualizer.attach(harnessView.webContents);
+  harnessView.webContents.on('preload-error', () => {
+    visualizer.stop(t('Could not apply the viewer restrictions.'));
+  });
   win.contentView.addChildView(harnessView);
   win.contentView.addChildView(sidebar);
   win.contentView.addChildView(dialogView);

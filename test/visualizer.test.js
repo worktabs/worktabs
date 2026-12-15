@@ -5,14 +5,14 @@ const test = require('node:test');
 const { tempDir } = require('./support');
 const { createVisualizer } = require('../src/window/visualizer');
 const pins = require('../src/harness/visualizers.json');
-const { downloadPrompt, install, prepareWeb, startWeb } = require('../src/harness/visualizer-tools');
+const { downloadPrompt, install, prepareWeb, startWeb, viewerRuntime } = require('../src/harness/visualizer-tools');
 
 test('the web viewer only launches named tools for the current worktree', async () => {
   const events = [];
   const viewers = [];
   const tab = { id: 'a' };
   const graph = createVisualizer({
-    prepareWeb: async () => '/tools',
+    prepareWeb: async () => ({ dir: '/tools' }),
     startWeb: (owner, { tool, dir, privacy }, ready, exit) => {
       const viewer = { owner, tool, dir, privacy, ready, exit, stop: () => { viewer.stopped = true; } };
       viewers.push(viewer);
@@ -32,13 +32,18 @@ test('the web viewer only launches named tools for the current worktree', async 
   await open('office');
   assert.equal(viewers.length, 1);
   assert.equal(viewers[0].owner.id, 'b');
-  let intercept;
-  graph.attach({ id: 4, session: { webRequest: { onBeforeSendHeaders: (_, fn) => { intercept = fn; } } } });
+  let intercept, before;
+  graph.attach({ id: 4, session: { webRequest: { onBeforeRequest: (filter, fn) => {
+    assert.ok(filter.urls.includes('ws://*/*') && filter.urls.includes('wss://*/*'));
+    before = target => fn({ url: target, webContentsId: 4 }, result => result.cancel);
+  }, onBeforeSendHeaders: (_, fn) => { intercept = fn; } } } });
   const url = 'http://127.0.0.1:4321/';
   const headers = (target = url, id = 4) => intercept({ webContentsId: id, url: target, requestHeaders: {} }, (res) => res);
   assert.ok(headers().cancel);
   viewers[0].ready(url, 'secret');
   assert.deepEqual(events.at(-1), ['web', url]);
+  assert.equal(before(url), false);
+  for (const scheme of ['ws:', 'wss:', 'https:']) assert.equal(before(url.replace('http:', scheme)), true);
   assert.equal(headers(url + 'api').requestHeaders['X-Worktabs-Visualizer'], 'secret');
   assert.ok(headers('http://127.0.0.1:4322/').cancel);
   assert.ok(headers(url, 5).cancel);
@@ -76,7 +81,7 @@ test('only the active download card can grant consent, including the initial Off
   const cards = [];
   const starts = [];
   const graph = createVisualizer({
-    prepareWeb: async (_, tool, ask) => (await ask(downloadPrompt(tool))).response === 0 ? '/tools' : null,
+    prepareWeb: async (_, tool, ask) => (await ask(downloadPrompt(tool))).response === 0 ? { dir: '/tools' } : null,
     startWeb: (_, options) => { starts.push(options); return { stop() {} }; },
     send: (type, data) => { if (type === 'download') cards.push(data); },
   });
@@ -103,7 +108,7 @@ test('leaving during a cache probe or a download prompt cancels consent', async 
   const graph = createVisualizer({
     prepareWeb: async (_, tool, ask) => {
       await Promise.resolve();
-      return (await ask(downloadPrompt(tool))).response === 0 ? '/tools' : null;
+      return (await ask(downloadPrompt(tool))).response === 0 ? { dir: '/tools' } : null;
     },
     startWeb: assert.fail,
     send: (type, data) => { if (type === 'download') cards.push(data); },
@@ -127,7 +132,7 @@ test('returning during installation rechecks the cache after the previous launch
   const events = [];
   const install = Promise.withResolvers();
   const graph = createVisualizer({
-    prepareWeb: async (tab) => { events.push(tab.id); await install.promise; return '/tools'; },
+    prepareWeb: async (tab) => { events.push(tab.id); await install.promise; return { dir: '/tools' }; },
     startWeb: (tab) => { events.push('start ' + tab.id); return { stop() {} }; },
     send() {},
   });
@@ -150,8 +155,8 @@ test('each download identifies the third-party tool and links to the exact sourc
     assert.equal(prompt.version, pin.version);
     assert.equal(prompt.commit, pin.commit);
     assert.match(prompt.scope, /transcripts|history/);
-    assert.match(prompt.detail, /third-party tool runs with your account’s permissions/);
-    assert.match(prompt.detail, /outside the sandbox/);
+    assert.match(prompt.detail, /outgoing connections/);
+    assert.match(prompt.detail, /do not fully isolate/);
     assert.match(prompt.detail, /reviewed version.*SHA-256/);
     assert.match(pin.commit, /^[0-9a-f]{40}$/);
     assert.equal(toolUrl(id, 'source'), toolUrl(id, 'repo') + '/tree/' + pin.commit);
@@ -188,7 +193,7 @@ test('install checks the archive before extraction and publishes only a complete
 
 test('web downloads require consent, reject an invalid archive and reuse cached tools', async (t) => {
   const dir = tempDir(t);
-  const manager = { codeServerDir: '/server' };
+  const manager = { codeServerDir: '/server', nodeExe: process.execPath };
   const prepare = (tool, ask) => prepareWeb(dir, manager, tool, ask, {
     download: async (url, file) => {
       assert.match(url, /^https:\/\/(registry.npmjs.org|codeload.github.com)\//);
@@ -200,7 +205,7 @@ test('web downloads require consent, reject an invalid archive and reuse cached 
     assert.equal(await prepare(tool, async ({ scope, detail }) => {
       if (tool === 'office') {
         assert.match(scope, /conversation history across all projects/);
-        assert.match(detail, /account’s permissions/);
+        assert.match(detail, /Claude Code and Codex logs/);
       }
       return { response: 1 };
     }), null);
@@ -210,7 +215,75 @@ test('web downloads require consent, reject an invalid archive and reuse cached 
   const cached = path.join(dir, 'visualizers', 'rungraph-' + pins.rungraph.version);
   fs.mkdirSync(path.join(cached, 'src'), { recursive: true });
   fs.writeFileSync(path.join(cached, 'src/server.js'), '');
-  assert.equal(await prepare('rungraph', assert.fail), cached);
+  assert.equal((await prepare('rungraph', assert.fail)).dir, cached);
+});
+
+test('viewer log roots come from the target distribution and reject wildcard grants', async () => {
+  const runtime = await viewerRuntime({ home: '/home/test', nodeExe: '/server/node', wsl: {
+    exec: async (node, args, options) => {
+      assert.equal(node, '/server/node');
+      assert.equal(args[0], '-p');
+      assert.ok(options.shellEnv);
+      return JSON.stringify(['/data/claude', '/data/codex', false]);
+    },
+  } });
+  assert.deepEqual(runtime, { claude: '/data/claude', codex: '/data/codex', needsNetworkFlag: false });
+  const manager = { wsl: {} };
+  const options = { tool: 'office', dir: '/tools/office', logs: { ...runtime, codex: '/data/*' } };
+  assert.throws(() => startWeb(manager, '/project', options, assert.fail, assert.fail, assert.fail), /restrict/);
+});
+
+test('viewer fixtures can only read granted files and serve on loopback', async t => {
+  const dir = tempDir(t);
+  const outside = tempDir(t);
+  const logs = { claude: path.join(outside, 'custom claude'), codex: path.join(outside, 'custom codex'),
+    needsNetworkFlag: process.allowedNodeEnvironmentFlags.has('--allow-net') };
+  const src = path.join(dir, 'src');
+  fs.mkdirSync(src);
+  for (const folder of [path.join(logs.claude, 'projects'), path.join(logs.codex, 'sessions')]) {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'log'), 'allowed');
+  }
+  const other = path.join(outside, 'unrelated');
+  fs.writeFileSync(other, 'unchanged');
+  fs.writeFileSync(path.join(src, 'watcher.js'), 'exports.Watcher = class { start() { return this; } };');
+  fs.writeFileSync(path.join(src, 'server.js'), `
+    const fs = require('node:fs');
+    const assert = require('node:assert/strict');
+    const path = require('node:path');
+    const other = ${JSON.stringify(other)};
+    const env = process.env;
+    assert.equal(fs.readFileSync(path.join(env.CODEX_HOME, 'sessions', 'log'), 'utf8'), 'allowed');
+    assert.equal(fs.readFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'projects', 'log'), 'utf8'), 'allowed');
+    const denied = { code: 'ERR_ACCESS_DENIED' };
+    assert.throws(() => fs.readFileSync(other), denied);
+    assert.throws(() => fs.writeFileSync(__dirname + '/new', 'blocked'), denied);
+    assert.throws(() => require('node:child_process').spawn(process.execPath, ['-v']), denied);
+    assert.throws(() => new (require('node:worker_threads').Worker)('', { eval: true }), denied);
+    const network = /network access denied/;
+    assert.throws(() => require('node:net').connect(1, '127.0.0.1'), network);
+    assert.throws(() => require('node:tls').connect(1, '127.0.0.1'), network);
+    assert.throws(() => require('node:dgram').createSocket('udp4'), network);
+    assert.throws(() => require('node:dns').lookup('test.invalid', () => {}), network);
+    assert.throws(() => new (require('node:dns').promises.Resolver)().resolve4('test.invalid'), network);
+    assert.throws(() => require('node:net').createServer().listen(0, '0.0.0.0'), network);
+    assert.equal(typeof WebSocket, 'undefined');
+    exports.createServer = () => require('node:http').createServer(async (_, res) => {
+      await assert.rejects(fetch('http://127.0.0.1:1'), network);
+      res.end('checked');
+    });
+  `);
+  const ready = Promise.withResolvers();
+  const viewer = startWeb({ nodeExe: process.execPath }, outside, { tool: 'office', dir, logs },
+    (url, token) => ready.resolve({ url, token }), () => ready.reject(new Error('Restricted fixture failed')));
+  try {
+    const { url, token } = await ready.promise;
+    const response = await fetch(url, { headers: { 'X-Worktabs-Visualizer': token } });
+    assert.match(response.headers.get('Content-Security-Policy'), /connect-src 'self' blob:/);
+    assert.equal(await response.text(), 'checked');
+  } finally {
+    viewer.stop();
+  }
 });
 
 test('both web servers authenticate requests before serving data and exit on EOF', { timeout: 15000 }, async (t) => {
@@ -267,7 +340,7 @@ test('both web servers authenticate requests before serving data and exit on EOF
     fs.writeFileSync(path.join(src, 'server.js'), tool === 'office' ? office : rungraph);
     const closed = Promise.withResolvers();
     const ready = Promise.withResolvers();
-    const viewer = startWeb({ nodeExe: process.execPath }, process.cwd(), { ...options, dir },
+    const viewer = startWeb({ nodeExe: process.execPath }, process.cwd(), { ...options, dir, logs: { claude: path.join(dir, 'claude'), codex: path.join(dir, 'codex'), needsNetworkFlag: process.allowedNodeEnvironmentFlags.has('--allow-net') } },
       (url, token) => ready.resolve({ url, token }), (failed) => {
         ready.reject(new Error('Server closed before it was ready'));
         closed.resolve(failed);
