@@ -174,7 +174,6 @@ nav [hidden] { display: none; }
 }
 @media (max-width: 720px) {
   #code span, #harness span, #visualizer span { display: none; }
-  #scope { display: none; }
 }
 
 nav button {
@@ -214,16 +213,6 @@ nav .icon {
 nav button:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -2px;
-}
-
-#scope {
-  min-width: 0;
-  margin: auto 40px auto 14px;
-  color: var(--text-muted);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 #report {

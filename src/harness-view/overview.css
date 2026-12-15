@@ -27,7 +27,15 @@
 
 #tools .icon { width: 19px; height: 19px; stroke-width: 1.7; }
 #tools strong { display: block; font-weight: 600; }
-#tools small { font-size: 11px; }
+#tools span { min-width: 0; }
+#tools small {
+  display: block;
+  font-size: 11px;
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 #graph #tools [aria-pressed=true] {
   color: var(--text);
@@ -115,8 +123,21 @@
   #graph #tools button { min-width: 0; flex: 1; padding: 9px 6px; justify-content: center; }
   #tools { width: 100%; }
   #tools .icon { display: none; }
-  #graph #tools span { white-space: normal; }
+  #graph #tools span { max-width: 100%; }
   #graph #tools small { font-size: 10px; }
+  #graph #overview { padding: 12px; }
+  #graph #overview-scope button { padding: 5px 7px; font-size: 12px; }
+}
+
+@container (max-width: 390px) {
+  #overview-scope { flex-wrap: nowrap; width: 100%; }
+  #graph #overview-scope button {
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+    flex: 1;
+    padding: 5px 3px;
+  }
 }
 
 #overview {
@@ -178,6 +199,7 @@
 
 #overview-list .subject, #overview-list .location {
   grid-column: 1 / -1;
+  overflow-wrap: anywhere;
 }
 
 #overview-list .subject {
@@ -193,6 +215,7 @@
 #overview-list .location, #overview-list .elapsed, #overview-list .agent,
 #overview-empty, #overview-controls { color: var(--text-muted); }
 #overview-list .elapsed { font-variant-numeric: tabular-nums; }
-#overview-list .agent, #overview-list .action { font-size: 12px; margin-top: 10px; }
+#overview-list .agent, #overview-list .action { font-size: 12px; margin-top: 10px; overflow-wrap: anywhere; }
+#overview-list .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #overview-list .action { text-align: right; }
 #overview-list button:enabled .action { color: var(--accent); }
