@@ -196,7 +196,7 @@ test('without a visualizer, graph commands cannot replace Harness or start a dow
   const { harness, active } = setup();
   Object.assign(active, { repo: '/repo', folder: '/repo' });
   harness.openCurrent();
-  for (const type of ['show', 'web', 'start', 'inspect']) harness.graphCommand({ type, tool: 'office' });
+  for (const type of ['show', 'web', 'download', 'reveal']) harness.graphCommand({ type, tool: 'office' });
   assert.equal(harness.current(), '/repo');
   assert.equal(harness.header().visible, true);
   assert.equal(harness.header().graphEnabled, false);

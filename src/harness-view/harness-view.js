@@ -399,7 +399,6 @@ window.host.onCounts((counts) => {
     button.querySelector('b').textContent = String(count);
   }
 });
-let showing = false;
 let pending = 0;
 
 async function load() {
@@ -448,9 +447,6 @@ window.githubBrowser.onState(({ address, back, forward, loading, blocked, failed
   const status = $('github-status');
   status.textContent = status.title = blocked ? t('Link or download blocked') : failed ? t('Could not open page') : loading ? t('Loading…') : '';
 });
-$('harness').addEventListener('click', () => {
-  if (!showing) window.host.openCurrent();
-});
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
@@ -464,16 +460,13 @@ window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphE
     if (!bar.hidden) bar.value = empty.progress;
   }
   $('code').hidden = !visible && !canBrowse;
-  $('harness').hidden = !visible;
+  $('agents').hidden = !visible;
   $('github').hidden = !canBrowse;
   $('github').setAttribute('aria-pressed', String(browsing));
   $('github-bar').hidden = !browsing;
-  $('visualizer').hidden = !visible || !graphEnabled;
-  showing = open && !graph && !browsing;
+  const showing = open && !graph && !browsing;
   $('code').setAttribute('aria-pressed', String(!open));
-  $('harness').setAttribute('aria-pressed', String(showing));
-  $('visualizer').setAttribute('aria-pressed', String(graph));
-  /** @type {HTMLButtonElement} */ ($('visualizer')).disabled = !canGraph;
+  $('agents').setAttribute('aria-pressed', String(showing || graph));
   const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));
   $('office-scope').textContent = t('{host} · 24 hours', { host });
   $('office-scope').closest('button').title = t('All projects on {host} in the last 24 hours', { host });
@@ -481,7 +474,7 @@ window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphE
     pending++;
     $('loading').hidden = $('report').hidden = true;
   }
-  showVisualizer(graph);
+  showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });
 });
 window.host.onShow(() => load());
 window.host.onTheme((theme) => applyTheme(theme));
