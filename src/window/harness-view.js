@@ -1,5 +1,6 @@
-// The header stays above the workbench. Its page expands for Harness or Visualizer.
+// The header stays above the workbench. GitHub has its own view above the expanded page.
 const path = require('path');
+const { githubHome } = require('./github-view');
 const { parseWslPath } = require('../wsl/wsl');
 
 // Only paths from the design just read, never an arbitrary path supplied by the page.
@@ -20,17 +21,20 @@ function sourceFiles(design) {
  *   enabled?: boolean, fallbackRepo?: () => string | null, layout?: (force: boolean) => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
  *   overview?: (tab: any) => ReturnType<typeof import('./session-overview').sessionOverview>,
  *   visualizer?: ReturnType<typeof import('./visualizer').createVisualizer>,
+ *   github?: ReturnType<typeof import('./github-view').createGithubView>,
+ *   remote?: (repo: string) => { url: string | null } | undefined,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview }) {
+function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote }) {
   // The repository shown, or null while the view is closed.
   let repo = null;
   let previous = null;
   let revision = 0;
   let snapshot = null;
   let graph = false;
+  let browsing = false;
   let empty = null;
 
   // Keep the latest startup message while a tab or a report covers it.
@@ -39,12 +43,17 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     sync();
   }
 
-  const isOpen = () => graph || repo !== null;
+  const isOpen = () => browsing || graph || repo !== null;
+  const home = () => {
+    const folder = activeTab()?.repo;
+    return folder && github ? githubHome(remote?.(folder)) : null;
+  };
 
-  function header() {
+  function header(url = home()) {
     const tab = activeTab();
     const target = repo || tab?.repo || null;
-    return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), graph, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer),
+    return { visible: enabled && Boolean(target || fallbackRepo()), open: isOpen(), browsing, canBrowse: Boolean(url),
+      graph, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer),
       empty: !tab && !isOpen() ? empty : null, repo: target, branch: tab?.branch || tab?.name || '' };
   }
 
@@ -54,11 +63,18 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const { win, harnessView } = views();
     if (!win || !harnessView || harnessView.webContents.isDestroyed()) return;
     if (graph && !activeTab()?.repo) graph = false;
-    const next = header();
+    const url = home();
+    if (browsing && !url) {
+      browsing = false;
+      activeTab()?.view.setVisible(true);
+    }
+    const oldView = github?.view();
+    github?.sync(url, browsing, force);
+    const next = header(url);
     const expanded = (state) => Boolean(state?.open || state?.empty);
-    if (force || !previous || expanded(previous) !== expanded(next)) layout(force);
+    if (force || !previous || oldView !== github?.view() || expanded(previous) !== expanded(next)) layout(force);
     if (force || previous?.empty !== next.empty || previous?.visible !== next.visible || next.repo !== previous?.repo || next.branch !== previous?.branch || next.open !== previous?.open ||
-        next.graph !== previous?.graph || next.canGraph !== previous?.canGraph) {
+        next.browsing !== previous?.browsing || next.canBrowse !== previous?.canBrowse || next.graph !== previous?.graph || next.canGraph !== previous?.canGraph) {
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
@@ -74,12 +90,14 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     open(header().repo || fallbackRepo());
   }
 
-  function show(next, showGraph) {
+  function show(next, mode) {
     const { win, harnessView } = views();
-    if (!enabled || !win || !harnessView || typeof next !== 'string' || !next) return;
+    if (!win || !harnessView || typeof next !== 'string' || !next) return;
+    if (mode === 'github' ? !home() : !enabled) return;
     const wasOpen = isOpen();
-    graph = showGraph;
-    repo = graph ? null : next;
+    browsing = mode === 'github';
+    graph = mode === 'graph';
+    repo = mode === 'harness' ? next : null;
     revision++;
     snapshot = null;
     if (!wasOpen) {
@@ -87,18 +105,24 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       activeTab()?.view.setVisible(false);
     }
     sync();
-    if (!graph) harnessView.webContents.send('harness:show', repo);
-    harnessView.webContents.focus();
+    if (repo) harnessView.webContents.send('harness:show', repo);
+    if (browsing) github.view().webContents.focus();
+    else harnessView.webContents.focus();
     changed();
   }
 
   function open(next) {
-    show(next, false);
+    show(next, 'harness');
+  }
+
+  function githubCommand(action) {
+    if (action === 'show') return show(activeTab()?.repo, 'github');
+    if (browsing) github.command(action);
   }
 
   function graphCommand(message) {
     if (!visualizer) return;
-    if (message?.type === 'show') return show(activeTab()?.repo, true);
+    if (message?.type === 'show') return show(activeTab()?.repo, 'graph');
     if (graph) return visualizer.command(message);
   }
 
@@ -123,6 +147,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   // A tab chosen while the view is open takes its place: the lifecycle shows the tab itself.
   function tabActivated() {
     if (!isOpen()) return;
+    browsing = false;
     graph = false;
     repo = null;
     revision++;
@@ -164,7 +189,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, openCurrent, showEmpty, close, tabActivated, get, openFile, graphCommand, header, sync, sendTheme, current: () => repo, isOpen };
+  return { open, openCurrent, showEmpty, close, tabActivated, get, openFile, graphCommand, githubCommand, header, sync, sendTheme, current: () => repo, isOpen };
 }
 
 module.exports = { createHarnessView };

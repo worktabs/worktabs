@@ -92,7 +92,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
   let content;
   let lastWidth;
   function layout(force = false) {
-    const { win, sidebar, dialogView, harnessView } = views();
+    const { win, sidebar, dialogView, harnessView, githubView } = views();
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
@@ -103,6 +103,11 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     sidebar.setBounds({ x: 0, y: top, width: drag === null ? side : width, height: height - top });
     // Collapse to the header only when the workbench needs the space.
     harnessView?.setBounds({ x: 0, y: 0, width, height: open || empty ? height : top });
+    // The GitHub toolbar occupies a second header row, outside the remote page.
+    if (githubView) {
+      const y = Math.min(height, HEADER_HEIGHT * 2);
+      githubView.setBounds({ ...content, y, height: height - y });
+    }
     // The sidebar sits in front of the report. Its width also aligns the view switch.
     if (harnessView && (force === true || side !== lastWidth)) {
       lastWidth = side;

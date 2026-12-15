@@ -25,6 +25,9 @@ function appIpcRoutes(app) {
     },
     on: {
       'sidebar:resize': (width) => app.resizeSidebar(width),
+      'github:command': withEvent((event, action) => {
+        if (event.senderFrame && event.senderFrame === event.sender.mainFrame) return app.githubCommand(event.sender, action);
+      }),
       'visualizer:command': withEvent((event, message) => {
         // Embedded tools must never be able to accept a download.
         if (event.senderFrame && event.senderFrame === event.sender.mainFrame) return app.graphCommand(event.sender, message);

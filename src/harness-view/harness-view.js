@@ -429,13 +429,32 @@ $('period').addEventListener('change', render);
 $('repo').addEventListener('change', () => window.host.open(/** @type {HTMLSelectElement} */ ($('repo')).value));
 $('refresh').addEventListener('click', load);
 $('code').addEventListener('click', () => window.host.close());
+const icons = createIcons({ document });
+$('github').prepend(icons.logo('github'));
+$('github').addEventListener('click', () => window.host.github('show'));
+const browserButtons = $('github-bar').querySelectorAll('button');
+for (const button of browserButtons) {
+  if (button.value === 'reload') button.append(icons.icon('refresh'));
+  if (button.value === 'home') button.append(icons.icon('repo'));
+  button.addEventListener('click', () => window.host.github(button.value));
+}
+window.host.onGithub(({ address, back, forward, loading, blocked, failed }) => {
+  const field = /** @type {HTMLInputElement} */ ($('github-address'));
+  field.value = field.title = address;
+  for (const button of browserButtons) {
+    if (button.value === 'back') button.disabled = !back;
+    if (button.value === 'forward') button.disabled = !forward;
+  }
+  const status = $('github-status');
+  status.textContent = status.title = blocked ? t('Link or download blocked') : failed ? t('Could not open page') : loading ? t('Loading…') : '';
+});
 $('harness').addEventListener('click', () => {
   if (!showing) window.host.openCurrent();
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
 });
-window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, repo, branch }) => {
+window.host.onHeader(({ empty, visible, open, browsing, canBrowse, graph, graphEnabled, canGraph, repo, branch }) => {
   $('empty').hidden = !empty;
   if (empty) {
     $('empty-title').textContent = empty.title;
@@ -444,15 +463,20 @@ window.host.onHeader(({ empty, visible, open, graph, graphEnabled, canGraph, rep
     bar.hidden = !Number.isFinite(empty.progress);
     if (!bar.hidden) bar.value = empty.progress;
   }
-  $('code').hidden = $('harness').hidden = !visible;
+  $('code').hidden = !visible && !canBrowse;
+  $('harness').hidden = !visible;
+  $('github').hidden = !canBrowse;
+  $('github').setAttribute('aria-pressed', String(browsing));
+  $('github-bar').hidden = !browsing;
   $('visualizer').hidden = !visible || !graphEnabled;
-  showing = open && !graph;
+  showing = open && !graph && !browsing;
   $('code').setAttribute('aria-pressed', String(!open));
   $('harness').setAttribute('aria-pressed', String(showing));
   $('visualizer').setAttribute('aria-pressed', String(graph));
   /** @type {HTMLButtonElement} */ ($('visualizer')).disabled = !canGraph;
   const name = repo?.split(/[\\/]/).filter(Boolean).pop();
   const scope = $('scope');
+  scope.hidden = browsing;
   scope.textContent = name ? `${name} / ${showing ? t('All worktrees') : branch}` : '';
   scope.title = repo ? `${repo} · ${showing ? t('All worktrees') : branch}` : '';
   if (!showing) {

@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('host', {
   onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
   onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),
   openCurrent: () => ipcRenderer.invoke('harness:current'),
+  github: (action) => ipcRenderer.send('github:command', action),
+  onGithub: (callback) => ipcRenderer.on('github:state', (_event, state) => callback(state)),
   get: () => ipcRenderer.invoke('harness:get'),
   // Shows another repository's harness in the view.
   open: (repo) => ipcRenderer.invoke('harness:open', repo),

@@ -38,7 +38,7 @@ function setup(t, { width = 1200, header } = {}) {
     isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false,
     getContentBounds: () => ({ width, height: 800 }), getNormalBounds: () => ({ x: 1, y: 2, width, height: 800 }),
   };
-  const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness') };
+  const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness'), githubView: view('github') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260, header });
   return { layout, bounds, file, widths };
@@ -69,6 +69,7 @@ test('the side bar takes the configured width, and the tabs the rest', (t) => {
   layout.layout();
   assert.deepEqual(bounds.sidebar, { x: 0, y: 36, width: 260, height: 764 });
   assert.deepEqual(bounds.shown, { x: 260, y: 36, width: 940, height: 764 });
+  assert.deepEqual(bounds.github, { x: 260, y: 72, width: 940, height: 728 });
   assert.equal(bounds.harness.height, 36, 'the menu remains available without a repository');
   assert.deepEqual(bounds.dialog, { x: 0, y: 0, width: 1200, height: 800 });
 });
@@ -82,6 +83,7 @@ test('only the header occupies space above Code, also during a resize', (t) => {
   state.open = true;
   layout.startResize();
   layout.resize(375);
+  assert.deepEqual(bounds.github, { x: 375, y: 72, width: 825, height: 728 });
   assert.deepEqual(bounds.harness, { x: 0, y: 0, width: 1200, height: 800 });
   assert.equal(bounds.shown.y, 36);
   assert.deepEqual(widths, [['header:width', 260], ['header:width', 375]]);
