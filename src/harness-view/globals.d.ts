@@ -31,14 +31,16 @@ interface HarnessHost {
   openFile(revision: number, file: string): Promise<boolean>;
   graph(message: { type: string, id?: number, tool?: string, privacy?: boolean, key?: string, follow?: boolean, cols?: number, rows?: number, data?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
-  github(action: string): void;
-  onGithub(callback: (state: { address: string, back: boolean, forward: boolean, loading: boolean, blocked: boolean, failed: boolean }) => void): void;
   onHeader(callback: (header: { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, open: boolean, browsing: boolean, canBrowse: boolean, graph: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, branch: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }
 
 interface Window {
+  githubBrowser: {
+    command(action: string): void;
+    onState(callback: (state: { address: string, back: boolean, forward: boolean, loading: boolean, blocked: boolean, failed: boolean }) => void): void;
+  };
   i18n?: PageI18n;
   host: HarnessHost;
 }

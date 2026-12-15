@@ -431,14 +431,14 @@ $('refresh').addEventListener('click', load);
 $('code').addEventListener('click', () => window.host.close());
 const icons = createIcons({ document });
 $('github').prepend(icons.logo('github'));
-$('github').addEventListener('click', () => window.host.github('show'));
+$('github').addEventListener('click', () => window.githubBrowser.command('show'));
 const browserButtons = $('github-bar').querySelectorAll('button');
 for (const button of browserButtons) {
   if (button.value === 'reload') button.append(icons.icon('refresh'));
   if (button.value === 'home') button.append(icons.icon('repo'));
-  button.addEventListener('click', () => window.host.github(button.value));
+  button.addEventListener('click', () => window.githubBrowser.command(button.value));
 }
-window.host.onGithub(({ address, back, forward, loading, blocked, failed }) => {
+window.githubBrowser.onState(({ address, back, forward, loading, blocked, failed }) => {
   const field = /** @type {HTMLInputElement} */ ($('github-address'));
   field.value = field.title = address;
   for (const button of browserButtons) {

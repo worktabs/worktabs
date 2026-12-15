@@ -1,5 +1,12 @@
 // Bridge between the Harness view's page and the main process.
 const { contextBridge, ipcRenderer } = require('electron');
+// Only the local title bar may drive the browser, never an embedded viewer.
+if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld('githubBrowser', {
+    command: (action) => ipcRenderer.send('github:command', action),
+    onState: (callback) => ipcRenderer.on('github:state', (_event, state) => callback(state)),
+  });
+}
 
 // The UI language and its table, there before the page's scripts run (src/i18n/page.js).
 contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
@@ -14,8 +21,6 @@ contextBridge.exposeInMainWorld('host', {
   onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
   onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),
   openCurrent: () => ipcRenderer.invoke('harness:current'),
-  github: (action) => ipcRenderer.send('github:command', action),
-  onGithub: (callback) => ipcRenderer.on('github:state', (_event, state) => callback(state)),
   get: () => ipcRenderer.invoke('harness:get'),
   // Shows another repository's harness in the view.
   open: (repo) => ipcRenderer.invoke('harness:open', repo),
