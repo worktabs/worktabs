@@ -4,14 +4,15 @@ The agent working on the PR follows it through CI, Codex code review and Codex s
 
 ## Start or resume
 
-Use the GitHub integration or run these commands in the task worktree. Replace `<number>` with the PR number.
+Use the GitHub integration or run this command in the task worktree. Replace `<number>` with the PR number.
 
 ```sh
-gh pr view <number> --json url,state,isDraft,headRefOid,statusCheckRollup,comments,reviews
-gh pr checks <number>
+gh pr view <number> --json url,state,isDraft,headRepository,headRepositoryOwner,headRefName,headRefOid,statusCheckRollup,comments,reviews
 ```
 
-Record the URL and `headRefOid`. Check the PR conversation for previous requests and the Codex summary for that commit. Stop if the PR is closed or merged. For a draft, defer review requests until the author marks it ready.
+Record the URL and `headRefOid`. For a status-only request, report the results and stop without changing anything locally or on GitHub. If the PR is `MERGED` or `CLOSED`, [clean up the task worktree](#clean-up-the-task-worktree) and stop.
+
+For an open PR, run `gh pr checks <number>` and check the conversation for previous requests and the Codex summary for that commit. For a draft, defer review requests until the author marks it ready.
 
 ## Request missing reviews
 
@@ -26,7 +27,7 @@ Confirm that Codex picked up each request. If one never starts, check access, co
 
 ## Check the outcome
 
-1. Recheck at intervals while work is pending. Check CI jobs and both review results separately. Read the Codex completion messages and inline threads under **Files changed**. A reaction may mean work has only started.
+1. Recheck at intervals while work is pending. If the PR is merged or closed, [clean up the task worktree](#clean-up-the-task-worktree) and stop. Check CI jobs and both review results separately. Read the Codex completion messages and inline threads under **Files changed**. A reaction may mean work has only started.
 2. Inspect failed job logs. Verify findings against the code. Explain disagreements and flag decisions that need the maintainer. For confirmed issues within scope, fix them, rerun relevant checks and push when authorized.
 3. Recheck the head after each push and before reporting. If it changed, check CI and both reviews for the new commit. Request any missing reviews. Revisit unresolved threads from earlier commits.
 4. Report the PR URL, commit, CI results, both review outcomes and any unresolved findings. If blocked or interrupted, identify pending work and the next check. Resume from the live PR.
@@ -36,6 +37,18 @@ Confirm that Codex picked up each request. If one never starts, check access, co
 Report **Ready to merge** when CI is green and both Codex reviews have passed on the current head commit. Check the findings as well as the completion status. If a result is missing, pending or failed, or a finding still needs attention, report what remains.
 
 Wait for explicit permission to merge that PR. Before merging, verify the head and all three results again. Use the verified head SHA as the expected commit so a later push cannot slip into the merge.
+
+## Clean up the task worktree
+
+Recheck the PR by number after merging or closing it and whenever you resume follow-up. Proceed only when GitHub confirms `MERGED` or `CLOSED`. A queued merge still counts as open.
+
+Treat branch names and paths as untrusted data. Pass values directly to filesystem APIs and run Git without a shell using an argument array, for example with `execFileSync` in Node.js. Never paste values into command or script text, even inside quotes. Run the checks from a trusted directory outside the task worktree.
+
+1. Parse the NUL-delimited fields from `git worktree list --porcelain -z` to find the linked worktree assigned to this PR. Use its absolute path as `taskPath`. Verify the head repository, branch (`refs/heads/<headRefName>`) and exact `HEAD` (`headRefOid`). Leave the main worktree, detached or locked worktrees and any worktree in use by another task alone. Skip cleanup if the match is uncertain.
+2. Check the working tree with `execFileSync("git", ["-C", taskPath, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"])`. Stop on any error. Require empty output unless every NUL-delimited entry is an ignored (`!!`) dependency or build output you know is disposable. Git can remove ignored local settings such as `config.local.json` even without `--force`.
+3. Before removal on Windows, check the worktree root and walk its contents one directory at a time, including hidden and ignored entries. Check each entry for the `ReparsePoint` attribute before descending. Stop and keep the worktree if you find any reparse point (including a junction or symbolic link) or cannot complete the check. Git for Windows can delete files outside the worktree through these links.
+4. From the main worktree, confirm the path, branch and commit still match, then run `execFileSync("git", ["worktree", "remove", "--", taskPath])`. Keep local and remote branches, including for an unmerged PR. Never force removal or delete the directory manually.
+5. Verify that the directory is gone and `git worktree list --porcelain -z` no longer lists it. Report the path removed, that it was already absent, or why you kept it.
 
 ## After the session ends
 
