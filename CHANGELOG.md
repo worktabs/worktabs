@@ -2,6 +2,23 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] - 2026-12-15
+
+### Features
+- browse the active GitHub repository in Worktabs ([#220](https://github.com/worktabs/worktabs/pull/220))
+- combine Sessions, Office, Rungraph and Harness under Agents ([#223](https://github.com/worktabs/worktabs/pull/223))
+- show session and Office scope in the viewer tabs ([#222](https://github.com/worktabs/worktabs/pull/222))
+- restrict file and network access for Office and Rungraph ([#219](https://github.com/worktabs/worktabs/pull/219))
+- open conversations from Sessions and remove Zoetrope ([#218](https://github.com/worktabs/worktabs/pull/218))
+
+### Performance
+- release Harness report data when leaving the report ([#226](https://github.com/worktabs/worktabs/pull/226))
+- release the dialog view when the last prompt closes ([#225](https://github.com/worktabs/worktabs/pull/225))
+- inspect VSIX manifests and compare files without loading the whole archive ([#221](https://github.com/worktabs/worktabs/pull/221))
+
+### Documentation
+- remove the local task worktree after a PR is merged or closed ([#224](https://github.com/worktabs/worktabs/pull/224))
+
 ## [0.20.0] - 2026-12-14
 
 ### Features
