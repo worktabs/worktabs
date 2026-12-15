@@ -5,14 +5,13 @@ const test = require('node:test');
 const { tempDir } = require('./support');
 const { createVisualizer } = require('../src/window/visualizer');
 const pins = require('../src/harness/visualizers.json');
-const { downloadPrompt, prepareWeb, startWeb } = require('../src/harness/visualizer-tools');
+const { downloadPrompt, install, prepareWeb, startWeb } = require('../src/harness/visualizer-tools');
 
 test('the web viewer only launches named tools for the current worktree', async () => {
   const events = [];
   const viewers = [];
   const tab = { id: 'a' };
   const graph = createVisualizer({
-    conversations: () => [],
     prepareWeb: async () => '/tools',
     startWeb: (owner, { tool, dir, privacy }, ready, exit) => {
       const viewer = { owner, tool, dir, privacy, ready, exit, stop: () => { viewer.stopped = true; } };
@@ -77,7 +76,6 @@ test('only the active download card can grant consent, including the initial Off
   const cards = [];
   const starts = [];
   const graph = createVisualizer({
-    conversations: () => [],
     prepareWeb: async (_, tool, ask) => (await ask(downloadPrompt(tool))).response === 0 ? '/tools' : null,
     startWeb: (_, options) => { starts.push(options); return { stop() {} }; },
     send: (type, data) => { if (type === 'download') cards.push(data); },
@@ -100,17 +98,14 @@ test('only the active download card can grant consent, including the initial Off
   assert.deepEqual(starts, [{ tool: 'office', dir: '/tools', privacy: true }]);
 });
 
-test('leaving during a cache probe or a Zoetrope prompt cancels consent', async () => {
+test('leaving during a cache probe or a download prompt cancels consent', async () => {
   const cards = [];
-  const id = '019aaaaa-0000-0000-0000-123456789012';
   const graph = createVisualizer({
-    conversations: () => [{ id }],
-    prepare: async (_, ask) => (await ask(downloadPrompt('zoetrope'))).response === 0 ? 'zoe' : null,
     prepareWeb: async (_, tool, ask) => {
       await Promise.resolve();
       return (await ask(downloadPrompt(tool))).response === 0 ? '/tools' : null;
     },
-    start: assert.fail, startWeb: assert.fail,
+    startWeb: assert.fail,
     send: (type, data) => { if (type === 'download') cards.push(data); },
   });
   const tab = { id: 'a' };
@@ -120,8 +115,9 @@ test('leaving during a cache probe or a Zoetrope prompt cancels consent', async 
   await first;
   assert.deepEqual(cards, []);
   graph.sync(tab, true);
-  const second = graph.command({ type: 'start', key: 'claude:' + id, cols: 80, rows: 20, follow: true });
-  assert.equal(cards[0].project, 'zoetrope');
+  const second = graph.command({ type: 'web', tool: 'rungraph' });
+  await Promise.resolve();
+  assert.equal(cards[0].project, 'rungraph');
   graph.sync({ id: 'b' }, true);
   await graph.command({ type: 'download', id: cards[0].id, privacy: true });
   await second;
@@ -131,7 +127,6 @@ test('returning during installation rechecks the cache after the previous launch
   const events = [];
   const install = Promise.withResolvers();
   const graph = createVisualizer({
-    conversations: () => [],
     prepareWeb: async (tab) => { events.push(tab.id); await install.promise; return '/tools'; },
     startWeb: (tab) => { events.push('start ' + tab.id); return { stop() {} }; },
     send() {},
@@ -163,6 +158,32 @@ test('each download identifies the third-party tool and links to the exact sourc
   }
   assert.equal(toolUrl('server', 'source'), null);
   assert.equal(toolUrl('__proto__', 'source'), null);
+});
+
+test('install checks the archive before extraction and publishes only a complete directory', async (t) => {
+  const dir = tempDir(t);
+  const asset = { name: 'rungraph', entry: 'server.js', url: 'https://example.org/tool.tgz', hash: 'wrong' };
+  const hash = require('node:crypto').createHash('sha256').update('fixture').digest('hex');
+  let extracts = 0;
+  const net = {
+    download: async (url, file, update) => {
+      assert.equal(url, asset.url);
+      update(1, 1);
+      fs.writeFileSync(file, 'fixture');
+    },
+    extract: async (_, dest) => {
+      extracts++;
+      fs.mkdirSync(path.join(dest, asset.name));
+      if (extracts > 1) fs.writeFileSync(path.join(dest, asset.name, asset.entry), 'script');
+    },
+  };
+  await assert.rejects(install(dir, asset, net), /checksum/);
+  assert.equal(extracts, 0);
+  await assert.rejects(install(dir, { ...asset, hash }, net), /ENOENT/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  await install(dir, { ...asset, hash }, net);
+  assert.deepEqual(fs.readdirSync(dir), [asset.name]);
+  assert.equal(fs.readFileSync(path.join(dir, asset.name, asset.entry), 'utf8'), 'script');
 });
 
 test('web downloads require consent, reject an invalid archive and reuse cached tools', async (t) => {

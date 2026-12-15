@@ -19,7 +19,7 @@ async function install(dir, asset, { download, extract }) {
     if (await sha256File(archive) !== asset.hash) throw new Error(t('The visualizer download failed its checksum check.'));
     await extract(archive, temp);
     const source = path.join(temp, asset.root || asset.name);
-    fs.accessSync(path.join(source, asset.entry || asset.exe));
+    fs.accessSync(path.join(source, asset.entry));
     // On Windows a scanner can still hold a file open just after tar exits.
     for (let attempt = 0; ; attempt++) {
       try {
@@ -41,19 +41,14 @@ function runBridge(manager, file, options, output, exit, launch = spawn) {
   const child = manager.wsl
     ? launch(manager.wsl.program, manager.wsl.wslArgs(manager.nodeExe, args), { windowsHide: true, env: WslDistro.env() })
     : launch(manager.nodeExe, args, { windowsHide: true, env: cleanEnv() });
-  const paths = manager.wsl ? path.posix : path;
-  trackViewer(child, options.exe ? paths.dirname(options.exe) : options.dir);
+  trackViewer(child, options.dir);
   let failed = false;
   child.stdout.setEncoding('utf8').on('data', output);
   child.stderr.resume();
   child.on('error', () => { failed = true; });
   child.on('close', (code) => exit(failed || code !== 0));
-  // A final write can race a quit from the keyboard.
   child.stdin.on('error', () => {});
-  return {
-    send: (message) => child.stdin.write(JSON.stringify(message) + '\n'),
-    stop: () => child.stdin.end(),
-  };
+  return { stop: () => child.stdin.end() };
 }
 
 const { office, rungraph } = pins;
@@ -77,7 +72,6 @@ function downloadPrompt(tool) {
       t('Private mode hides titles, prompts and replies in the office.'),
     ],
     rungraph: [t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output.')],
-    zoetrope: [t('Zoetrope reads local Claude Code and Codex transcripts, which can include prompts and tool output.'), t('It adds no hooks.')],
   };
   const detail = [
     t('This third-party tool runs with your account’s permissions.'),
@@ -152,4 +146,4 @@ function startWeb(manager, folder, { tool, dir, privacy = false }, ready, exit, 
   return { stop: () => { clearTimeout(timer); child.stop(); } };
 }
 
-module.exports = { downloadPrompt, install, runBridge, prepareWeb, startWeb };
+module.exports = { downloadPrompt, install, prepareWeb, startWeb };

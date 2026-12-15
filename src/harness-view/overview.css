@@ -8,7 +8,7 @@
 #tools, #overview-scope { display: flex; }
 #tools { max-width: 100%; overflow-x: auto; }
 
-#graph :is(#tools, #overview-scope, #session-list) button {
+#graph :is(#tools, #overview-scope) button {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -36,8 +36,8 @@
 }
 
 #tools [aria-pressed=true] .icon { color: var(--accent); }
-#graph :is(#tools, #overview-scope, #session-list) button:hover { background: var(--row-hover); color: var(--text); }
-#graph :is(#tools, #overview-scope, #session-list) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#graph :is(#tools, #overview-scope) button:hover { background: var(--row-hover); color: var(--text); }
+#graph :is(#tools, #overview-scope) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 #tool-credit {
   margin-left: auto;
@@ -45,14 +45,14 @@
 }
 
 #graph #stop { margin-left: 6px; }
-#office-mode:not([hidden]), #conversation:not([hidden]), #overview-controls {
+#office-mode:not([hidden]), #overview-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 12px;
 }
 
-#office-mode, #conversation {
+#office-mode {
   border-bottom: 1px solid var(--border);
   padding: 7px 16px;
 }
@@ -61,35 +61,11 @@
 #office-mode label, #overview-controls label { display: flex; gap: 4px; align-items: center; }
 #overview-controls { margin-bottom: 16px; }
 #overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
-#graph #overview-scope [aria-pressed=true], #graph #session-list [aria-pressed=true] {
+#graph #overview-scope [aria-pressed=true] {
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   box-shadow: inset 0 -2px var(--accent);
 }
-
-#tool-scope {
-  flex: 1 1 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#change-session { anchor-name: --change-session; }
-#session-list {
-  position-anchor: --change-session;
-  inset: anchor(bottom) 14px auto auto;
-  margin: 4px 0 0;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  box-shadow: 0 6px 16px #0003;
-  width: min(420px, 100vw - var(--side) - 28px);
-  max-height: min(420px, 48vh);
-  overflow: auto;
-}
-
-#graph #session-list button { width: 100%; white-space: normal; padding: 9px; }
 
 #download:not([hidden]) {
   position: absolute;

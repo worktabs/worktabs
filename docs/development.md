@@ -248,11 +248,11 @@ Logs are in `logs\` in the data folder ([config.md](config.md#logs)).
 
 ## Visualizer updates
 
-`src/harness/visualizers.json` pins the three viewers. Run `node scripts/visualizer-updates.js` to check for newer stable releases. Add `--verify` to download the current files and verify their hashes too. Add `--write` to update the JSON after all downloads succeed. The script needs Node, the locked npm dependencies and tar. It reads Zoetrope's executables from the archives without running them.
+`src/harness/visualizers.json` pins both viewers. Run `node scripts/visualizer-updates.js` to check for newer stable releases. Add `--verify` to download the current files and verify their hashes too. Add `--write` to update the JSON after all downloads succeed. The script needs Node and the locked npm dependencies.
 
-The **Visualizer updates** workflow runs every Monday at 04:23 UTC or on request from main. It checks npm for Rungraph and GitHub Releases for the office and Zoetrope. It updates the dedicated `chore/visualizer-updates` branch and opens or updates one PR. Keep unrelated changes off that branch. If organization policy prevents Actions from creating PRs, use the comparison link in the run summary to open the PR. Subsequent runs can update it.
+The **Visualizer updates** workflow runs every Monday at 04:23 UTC or on request from main. It checks npm for Rungraph and GitHub Releases for the office. It updates the dedicated `chore/visualizer-updates` branch and opens or updates one PR. Keep unrelated changes off that branch. If organization policy prevents Actions from creating PRs, use the comparison link in the run summary to open the PR. Subsequent runs can update it.
 
-Read the upstream comparisons, check the release artifacts and test the adapters before merging. In particular, check the Windows path filter for Rungraph, the office privacy options and the Zoetrope CLI. The workflow never approves or merges a PR.
+Read the upstream comparisons, check the release artifacts and test the adapters before merging. In particular, check the Windows path filter for Rungraph and the office privacy options. The workflow never approves or merges a PR.
 
 ## Releases
 

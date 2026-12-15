@@ -1,6 +1,6 @@
 // One card per parent conversation. Keep the same button while the row changes
 // so a new session cannot steal focus or reset the position in a long list.
-function createSessionList(inspect) {
+function createSessionList(reveal) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('overview');
   const list = byId('overview-list');
@@ -15,7 +15,6 @@ function createSessionList(inspect) {
   };
   const cards = new Map();
   let rows = [];
-  let selected = '';
   let clock;
 
   function tick() {
@@ -40,10 +39,7 @@ function createSessionList(inspect) {
       button, row: null, state: field('activity'), elapsed: field('elapsed'), title: field('subject'),
       location: field('location'), agent: field('agent'), action: field('action'),
     };
-    button.addEventListener('click', () => {
-      selected = key;
-      inspect(key, card.title.textContent);
-    });
+    button.addEventListener('click', () => reveal(key));
     list.append(button);
     cards.set(key, card);
     return card;
@@ -77,7 +73,7 @@ function createSessionList(inspect) {
       const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
       const host = row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
       card.agent.textContent = t('{agent} · {host}', { agent, host });
-      card.action.textContent = !row.available ? t('Worktree offline') : !row.saved ? t('No saved session') : t('View in Zoetrope');
+      card.action.textContent = !row.available ? t('Tab failed to start') : !row.saved ? t('No saved session') : t('Open conversation');
     }
     tick();
   }
@@ -98,16 +94,9 @@ function createSessionList(inspect) {
   return {
     update(data) { rows = data; draw(); },
     show(visible, message = '') {
-      const restore = panel.hidden && visible && selected;
       panel.hidden = !visible;
       if (message || !visible) error.textContent = message;
       draw();
-      if (restore) {
-        const button = cards.get(selected)?.button;
-        if (button && !button.disabled) button.focus({ preventScroll: true });
-        else scope.focus();
-        selected = '';
-      }
     },
     watch(on) {
       clearInterval(clock);

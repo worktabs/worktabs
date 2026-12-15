@@ -1,5 +1,4 @@
 const path = require('path');
-const { graphSessions } = require('../harness/zoetrope');
 const { parseWslPath } = require('../wsl/wsl');
 
 // Use the sidebar's live rows. Looking at the overview must not start a sleeping
@@ -15,19 +14,19 @@ function sessionOverview(active, tabs, conversations) {
     ));
     for (const row of conversations(tab.id)) {
       if (row.subagent) continue;
-      const [session] = graphSessions([row]);
+      // Use the sidebar's row ID for navigation, including Codex rows whose
+      // thread ID differs from the key in the conversation store.
+      const saved = !!row.id && !row.ephemeral && (row.agent !== 'codex' || !!row.threadId);
       const state = row.state === 'done' && !row.unread ? 'idle' : row.state || 'idle';
-      const available = tab.server === 'running';
+      const available = ['running', 'starting', 'sleeping', 'stopped'].includes(tab.server);
       const card = {
         key: JSON.stringify([tab.id, row.id]), repo: repo.split(/[\\/]/).pop(),
         branch: tab.branch || tab.name || path.basename(tab.folder),
         host: wsl?.distro || '', sameRepo, current: tab === active,
         provider: row.agent || 'claude', title: (row.title || row.prompt || '').slice(0, 100),
-        state, since: row.since, available, saved: Boolean(session),
+        state, since: row.since, available, saved,
       };
-      // Only the card crosses IPC. Resolve its key back to the live tab and
-      // provider ID in the main process, including after any download.
-      entries.push({ card, tab, session: available ? session : null });
+      entries.push({ card, tabId: tab.id, sessionId: row.id });
     }
   }
   return entries;

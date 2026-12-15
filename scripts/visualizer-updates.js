@@ -2,8 +2,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { execFileSync } = require('node:child_process');
-const AdmZip = require('adm-zip');
 const semver = require('semver');
 const { toolCredits } = require('../src/tool-credits');
 
@@ -49,36 +47,9 @@ async function latest(id, get) {
   return { version, commit: sha };
 }
 
-// Read the expected member only, without writing upstream paths to disk.
-function executable(archive, name, windows) {
-  let data;
-  if (windows) {
-    const entries = new AdmZip(archive).getEntries().filter(e => e.entryName === name + '/zoe.exe');
-    if (entries.length !== 1 || entries[0].header.size > maxBytes) throw new Error('Invalid Zoetrope zip');
-    data = entries[0].getData();
-  } else {
-    data = execFileSync('tar', ['-xzOf', '-', name + '/zoe'], {
-      input: archive, maxBuffer: maxBytes, timeout: 30000, windowsHide: true,
-    });
-  }
-  if (!data.length) throw new Error('Missing Zoetrope executable');
-  return hash(data);
-}
-
-async function pinRelease(id, current, source, get) {
+async function pinRelease(id, source, get) {
   const repo = toolCredits[id].repo;
   const { version, commit } = source;
-  if (id === 'zoetrope') {
-    const platforms = {};
-    for (const [platform, { target }] of Object.entries(current.platforms)) {
-      const windows = platform === 'win32-x64';
-      const name = 'zoetrope-' + version + '-' + target;
-      const asset = name + (windows ? '.zip' : '.tar.gz');
-      const data = await get(`https://github.com/${repo}/releases/download/v${version}/${asset}`);
-      platforms[platform] = { target, archive: hash(data), executable: executable(data, name, windows) };
-    }
-    return { version, commit, platforms };
-  }
   const url = id === 'office'
     ? `https://codeload.github.com/${repo}/tar.gz/${commit}`
     : `https://registry.npmjs.org/rungraph/-/rungraph-${version}.tgz`;
@@ -92,12 +63,12 @@ async function check(pins, get = download, verify = false) {
     const source = await latest(id, get);
     if (source.version === pin.version && source.commit !== pin.commit) throw new Error('Source changed for pinned ' + id);
     if (verify) {
-      const actual = await pinRelease(id, pin, pin, get);
+      const actual = await pinRelease(id, pin, get);
       if (JSON.stringify(actual) !== JSON.stringify(pin)) throw new Error('Checksum mismatch for ' + id);
     }
     if (!semver.gt(source.version, pin.version)) continue;
     const { repo, name } = toolCredits[id];
-    next[id] = await pinRelease(id, pin, source, get);
+    next[id] = await pinRelease(id, source, get);
     const url = `https://github.com/${repo}/compare/${pin.commit}...${source.commit}`;
     changes.push(`- [${name} ${pin.version} → ${source.version}](${url})`);
   }
@@ -125,4 +96,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
-module.exports = { check, executable };
+module.exports = { check };

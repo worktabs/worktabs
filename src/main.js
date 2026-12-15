@@ -63,7 +63,7 @@ const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
-const { prepareZoetrope, startZoetrope } = require('./harness/zoetrope');
+const { removeLegacyViewer } = require('./harness/visualizer-cache');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { createVisualizer } = require('./window/visualizer');
 const { sessionOverview } = require('./window/session-overview');
@@ -984,12 +984,9 @@ function archiveSession(tabId, sessionId) {
 
 // The graph uses the active worktree's sessions, independently of the repository report.
 const visualizer = createVisualizer({
-  shown: (tab) => seenConversations.shownIds(tab),
-  conversations: (id) => sessions.conversations(id),
+  revealSession,
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, codeServers.forFolder(tab.folder), tool, ask, require('./self-update/net')),
   startWeb: (tab, options, ready, exit) => startWeb(codeServers.forFolder(tab.folder), tab.folder, options, ready, exit),
-  prepare: (tab, ask) => prepareZoetrope(dataDir, codeServers.forFolder(tab.folder), ask, require('./self-update/net')),
-  start: (tab, exe, options, output, exit) => startZoetrope(codeServers.forFolder(tab.folder), exe, options, output, exit),
   send: (type, data) => {
     const page = harnessView?.webContents;
     if (page && !page.isDestroyed()) page.send('visualizer:event', type, data);
@@ -1133,6 +1130,7 @@ function finishQuit(event) {
 app.on('will-quit', finishQuit);
 
 app.whenReady().then(async () => {
+  void removeLegacyViewer(dataDir);
   // The system's languages can be asked for only now, and every menu, dialog and page after this
   // is in the language picked here.
   setLanguage(resolveLanguage(config.locale, app.getPreferredSystemLanguages()));

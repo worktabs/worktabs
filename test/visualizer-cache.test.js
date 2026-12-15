@@ -4,9 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { tempDir } = require('./support');
-const { cleanVersions, trackViewer } = require('../src/harness/visualizer-cache');
+const { cleanVersions, trackViewer, removeLegacyViewer, removeLegacyWslViewer } = require('../src/harness/visualizer-cache');
 const { prepareWeb } = require('../src/harness/visualizer-tools');
-const { prepareZoetrope, releaseFor } = require('../src/harness/zoetrope');
 
 function fixture(root, name, exe = 'src/server.js') {
   const dir = path.join(root, exe === 'src/server.js' ? 'visualizers' : 'zoetrope', name);
@@ -61,36 +60,33 @@ test('declining a download leaves previous versions alone', async t => {
   assert.ok(fs.existsSync(old));
 });
 
-test('a WSL cache hit cleans both caches and keeps other targets of the current release', async t => {
+test('remove only the legacy viewer cache, without following directory links', async t => {
   const root = tempDir(t);
-  const base = tempDir(t);
-  const keep = releaseFor('linux', 'x64');
-  const old = 'zoetrope-0.0.1-x86_64-unknown-linux-musl';
-  const local = fixture(root, old, 'zoe');
-  const remote = fixture(base, old, 'zoe');
-  const running = fixture(base, 'zoetrope-0.0.2-x86_64-unknown-linux-musl', 'zoe');
-  const current = fixture(base, keep.name, 'zoe');
-  const windows = fixture(root, releaseFor('win32', 'x64').name, 'zoe.exe');
-  const manager = { base, codeServerDir: '/server', nodeExe: '/server/node', arch: 'amd64', exists: async () => true,
-    wsl: { exec: async (node, [flag, script, data]) => {
-      assert.equal(node, '/server/node');
-      assert.equal(flag, '-e');
-      const args = JSON.parse(data);
-      assert.deepEqual(args, [base, 'zoetrope', keep.name, [], true]);
-      // Exercise the serialized script with a fixture in place of a WSL distribution.
-      await require('node:vm').runInNewContext(script, {
-        require: name => name === 'fs' ? { promises: {
-          ...fs.promises, readdir: dir => dir === '/proc' ? ['42'] : fs.promises.readdir(dir),
-          readFile: file => file === '/proc/42/cmdline' ? 'node\\0' + running + '/zoe' : assert.fail(),
-        } } : require(name),
-        process: { argv: ['node', data] },
-      });
-    } },
-  };
-  await prepareZoetrope(root, manager, assert.fail, {});
-  assert.ok(!fs.existsSync(local));
-  assert.ok(!fs.existsSync(remote));
-  assert.ok(fs.existsSync(running));
+  const current = fixture(root, 'rungraph-0.8.1');
+  const old = fixture(root, 'old', 'zoe.exe');
+  await removeLegacyViewer(root);
+  assert.ok(!fs.existsSync(path.dirname(old)));
   assert.ok(fs.existsSync(current));
-  assert.ok(fs.existsSync(windows));
+  fs.symlinkSync(current, path.join(root, 'zoetrope'), 'junction');
+  await removeLegacyViewer(root);
+  assert.ok(fs.lstatSync(path.join(root, 'zoetrope')).isSymbolicLink());
+  assert.ok(fs.existsSync(current));
+});
+
+test('only clean a distribution through its running agent', async t => {
+  const base = tempDir(t);
+  const remote = fixture(base, 'old', 'zoe');
+  const wsl = { agent: null, request: async ({ op, command, args }) => {
+    assert.equal(op, 'exec');
+    assert.equal(command, '/server/node');
+    const [flag, script, dir] = args;
+    assert.equal(flag, '-e');
+    await require('node:vm').runInNewContext(script, { require, process: { argv: ['node', dir] } });
+  } };
+  const manager = { base, nodeExe: '/server/node', wsl };
+  await removeLegacyWslViewer(manager);
+  assert.ok(fs.existsSync(remote));
+  wsl.agent = {};
+  await removeLegacyWslViewer(manager);
+  assert.ok(!fs.existsSync(path.dirname(remote)));
 });
