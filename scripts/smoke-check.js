@@ -247,16 +247,23 @@ async function checks({ repo, ghqRepo, configFile }) {
     const switched = document.getElementById('claude-report').hidden && !document.getElementById('agent-detail').hidden;
     select('claude');
     const back = !document.getElementById('claude-report').hidden && document.getElementById('agent-detail').hidden;
-    select('all');
+    const period = document.getElementById('period');
+    period.value = '7';
+    period.dispatchEvent(new Event('change'));
+    document.getElementById('costs').open = true;
     return switched && back && document.querySelectorAll('#metrics b').length >= 4;
   })()`));
   check('the report begins beside the sidebar', await inPage('harness', "document.getElementById('report').getBoundingClientRect().left") === expanded.sidebar.width);
   check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
   check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
+  check('Code releases generated report content', await waitFor('report released', () => inPage('harness',
+    "document.getElementById('report').hidden && ['repo', 'metrics', 'lanes', 'inspector', 'findings'].every(id => !document.getElementById(id).hasChildNodes())"), 5000));
   await inPage('harness', "document.getElementById('agents').click()");
   check('Agents remembers Harness', await waitFor('Harness', async () => await isOpen() &&
     await inPage('harness', "document.getElementById('harness').getAttribute('aria-pressed') === 'true'"), 5000));
+  check('reopening Harness restores the filters and expanded section', await waitFor('report reloaded', () => inPage('harness',
+    "!document.getElementById('report').hidden && document.getElementById('provider').value === 'claude' && document.getElementById('period').value === '7' && document.getElementById('costs').open && document.querySelectorAll('#metrics b').length >= 4"), 10000));
   await inPage('harness', "document.querySelector('#tools [value=overview]').click()");
   check('Sessions opens beside the sidebar', await waitFor('Sessions', async () =>
     await inPage('harness', "document.querySelector('#tools [aria-pressed=true]').value === 'overview' && document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));

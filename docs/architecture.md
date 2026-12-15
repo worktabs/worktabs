@@ -395,6 +395,7 @@ The Harness view lays the two over each other in the app ([usage.md](usage.md#ha
 - The main process sends the page the record as it stands, with the counts not written yet (`HarnessRecord.recordOf`, which finds the record however the folder is spelled), the design read from the files then (`src/harness/harness-view-data.js`), the day each repository hook was added (the first commit that put its command in its settings file, else the day the file last changed; for a WSL repository, git runs in the distribution), and the repositories with a record, for its picker.
 - `src/harness-view/model.js` builds the cards and the findings from these, and the page puts them into words. A file's loads each day are the larger of the `InstructionsLoaded` count and the transcript's list (auto memory has no `InstructionsLoaded`). A hook "should have run" once per tool call its matcher covers, per turn for Stop, and per start for SessionStart, from the day it was added.
 - The page draws in the colors of the tab in front, as the dialogs do (`harness:theme`).
+- Leaving the report discards its data and generated elements. The header stays alive with the period, provider and expanded sections. Reopening reads fresh data and restores the selected card and commit if they still exist in the same repository and worktree.
 
 ### Visualizer
 
