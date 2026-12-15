@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { EventEmitter } = require('node:events');
 const { createDialogView } = require('../src/window/dialog-view');
 
 function contents(name, calls) {
@@ -10,16 +11,24 @@ function setup({ focusedName = 'sidebar', windowFocused = true, active = true, h
   const calls = [];
   const sidebar = { webContents: contents('sidebar', calls) };
   const tab = { view: { webContents: contents('tab', calls) } };
-  let visible = false;
-  const dialogView = {
-    webContents: contents('dialog', calls),
-    getVisible: () => visible,
-    setVisible: (on) => { visible = on; calls.push(['visible', on]); },
+  const pages = [];
+  function createView() {
+    const load = Promise.withResolvers();
+    const page = Object.assign(new EventEmitter(), contents('dialog', calls), {
+      loadFile: () => load.promise, isDestroyed: () => false,
+      close: () => { calls.push(['close']); page.emit('destroyed'); },
+    });
+    pages.push({ page, load });
+    return { webContents: page };
+  }
+  const win = {
+    isFocused: () => windowFocused, flashFrame: (on) => calls.push(['flash', on]),
+    isDestroyed: () => false,
+    contentView: { addChildView: () => calls.push(['add']), removeChildView: () => calls.push(['remove']) },
   };
-  const win = { isFocused: () => windowFocused, flashFrame: (on) => calls.push(['flash', on]) };
-  const state = { win, sidebar, dialogView, focused: focusedName === 'tab' ? tab.view.webContents : sidebar.webContents };
+  const state = { win, sidebar, focused: focusedName === 'tab' ? tab.view.webContents : sidebar.webContents };
   const view = createDialogView({
-    views: () => ({ win: state.win, sidebar, dialogView }),
+    views: () => ({ win: state.win, sidebar }), createView, layout: () => calls.push(['layout']),
     focused: () => state.focused,
     activeTab: () => (active ? tab : undefined),
     theme: () => ({ scheme: 'dark' }),
@@ -28,73 +37,126 @@ function setup({ focusedName = 'sidebar', windowFocused = true, active = true, h
   });
   state.harness = contents('harness', calls);
   if (focusedName === 'harness') state.focused = state.harness;
-  return { view, calls, dialogView, state };
+  return { view, calls, pages, state };
 }
 
-test('a dialog shows on the dialog page with the theme, and the focus goes back to the side bar that had it', async () => {
-  const { view, calls, dialogView } = setup({ windowFocused: false });
+test('the first prompt uses the ready reply and queued prompts share the page and focus', async () => {
+  const { view, calls, pages } = setup({ windowFocused: false });
+  assert.equal(view.view(), null);
   const answer = view.messageBox({ message: 'Hello', buttons: ['OK', 'Cancel'] });
-  const [channel, dialog, theme] = dialogView.webContents.sent[0];
-  assert.equal(channel, 'dialog:show');
-  assert.equal(dialog.message, 'Hello');
-  assert.deepEqual(theme, { scheme: 'dark' });
-  assert.deepEqual(calls.slice(0, 4), [['visible', true], ['focus', 'dialog'], ['seen'], ['flash', true]]);
-  view.dialogs.answer(dialog.id, 0, false);
+  const next = view.messageBox({ message: 'Next' });
+  const page = view.view().webContents;
+  assert.deepEqual(page.sent, []);
+  assert.deepEqual(calls, [['add'], ['layout'], ['focus', 'dialog'], ['seen'], ['flash', true]]);
+  const first = view.dialogs.current.id;
+  assert.equal(view.dialogs.answer(first, 0, false), true);
+  assert.equal(view.dialogs.answer(first, 1), false);
   assert.deepEqual(await answer, { response: 0, checkboxChecked: false });
-  assert.deepEqual(calls.slice(-3), [['visible', false], ['focus', 'sidebar'], ['seen']]);
+  const [channel, dialog, theme] = page.sent[0];
+  assert.equal(channel, 'dialog:show');
+  assert.equal(dialog.message, 'Next');
+  assert.deepEqual(theme, { scheme: 'dark' });
+  assert.equal(pages.length, 1);
+  view.dialogs.answer(dialog.id, 0);
+  await next;
+  assert.equal(view.view(), null);
+  assert.deepEqual(calls.slice(-4), [['remove'], ['close'], ['focus', 'sidebar'], ['seen']]);
+});
+
+test('late events from a canceled load cannot affect a new dialog', async () => {
+  const { view, pages } = setup();
+  const pending = view.messageBox({ buttons: ['OK', 'Cancel'], cancelId: 1 });
+  const old = view.dialogs.current.id;
+  view.dialogs.cancelAll();
+  const next = view.dialogs.open({ kind: 'settings' });
+  pages[0].load.reject(new Error('aborted'));
+  pages[0].page.emit('render-process-gone');
+  assert.equal((await pending).response, 1);
+  assert.equal(view.fromSettingsDialog(pages[0].page), false);
+  assert.equal(view.fromSettingsDialog(pages[1].page), true);
+  assert.equal(view.dialogs.answer(old, 0), false);
+  assert.equal(view.dialogs.answer(view.dialogs.current.id, 0), true);
+  assert.equal((await next).response, 0);
+});
+
+test('a failed page cancels every prompt once and a later request retries', async () => {
+  const { view, pages, calls } = setup();
+  for (const failure of ['load', 'preload-error', 'render-process-gone', 'destroyed']) {
+    const answers = [view.messageBox({ buttons: ['OK', 'Cancel'], cancelId: 1 }), view.dialogs.open({ kind: 'settings' })];
+    const { load, page } = pages.at(-1);
+    if (failure === 'load') load.reject(new Error('load failed'));
+    else {
+      if (failure === 'destroyed') view.view().webContents = undefined;
+      page.emit(failure);
+    }
+    assert.deepEqual((await Promise.all(answers)).map(a => a.response), [1, 1]);
+    assert.equal(view.view(), null);
+  }
+  assert.equal(calls.filter(([op]) => op === 'remove').length, 4);
+});
+
+test('closing the window during load releases the page without returning focus', async () => {
+  const { view, state, calls, pages } = setup();
+  const answer = view.dialogs.open({ kind: 'settings' });
+  state.win.isDestroyed = () => true;
+  view.dialogs.cancelAll();
+  pages[0].load.reject(new Error('aborted'));
+  assert.equal((await answer).response, 1);
+  assert.deepEqual(calls.at(-1), ['close']);
+  assert.equal(view.view(), null);
 });
 
 test('the focus goes to the tab in front unless the side bar had it', async () => {
-  const { view, calls, dialogView } = setup({ focusedName: 'tab' });
+  const { view, calls } = setup({ focusedName: 'tab' });
   view.messageBox({ message: 'One' });
-  view.dialogs.answer(dialogView.webContents.sent[0][1].id, 0);
+  view.dialogs.answer(view.dialogs.current.id, 0);
   assert.deepEqual(calls.at(-2), ['focus', 'tab']);
 
   const opened = setup({ focusedName: 'sidebar' });
   opened.view.messageBox({ message: 'Two' });
   // A dialog that opened a tab hands the focus to it.
   opened.view.forgetFocus();
-  opened.view.dialogs.answer(opened.dialogView.webContents.sent[0][1].id, 0);
+  opened.view.dialogs.answer(opened.view.dialogs.current.id, 0);
   assert.deepEqual(opened.calls.at(-2), ['focus', 'tab']);
 
   const empty = setup({ focusedName: 'tab', active: false });
   empty.view.messageBox({ message: 'Three' });
-  empty.view.dialogs.answer(empty.dialogView.webContents.sent[0][1].id, 0);
+  empty.view.dialogs.answer(empty.view.dialogs.current.id, 0);
   assert.deepEqual(empty.calls.at(-2), ['focus', 'sidebar']);
 });
 
 test('the Harness view over the tab takes the focus back in its place', () => {
-  const { view, calls, dialogView } = setup({ focusedName: 'harness', harness: true });
+  const { view, calls } = setup({ focusedName: 'harness', harness: true });
   view.messageBox({ message: 'Quit?' });
-  view.dialogs.answer(dialogView.webContents.sent[0][1].id, 1);
+  view.dialogs.answer(view.dialogs.current.id, 1);
   assert.deepEqual(calls.at(-2), ['focus', 'harness']);
   // With no tab under it too.
   const alone = setup({ focusedName: 'harness', harness: true, active: false });
   alone.view.messageBox({ message: 'Quit?' });
-  alone.view.dialogs.answer(alone.dialogView.webContents.sent[0][1].id, 1);
+  alone.view.dialogs.answer(alone.view.dialogs.current.id, 1);
   assert.deepEqual(alone.calls.at(-2), ['focus', 'harness']);
   // The side bar keeps the focus it had.
   const side = setup({ focusedName: 'sidebar', harness: true });
   side.view.messageBox({ message: 'Quit?' });
-  side.view.dialogs.answer(side.dialogView.webContents.sent[0][1].id, 1);
+  side.view.dialogs.answer(side.view.dialogs.current.id, 1);
   assert.deepEqual(side.calls.at(-2), ['focus', 'sidebar']);
 });
 
 test('without a window a dialog is canceled at once', async () => {
-  const { view, state, dialogView } = setup();
+  const { view, state, pages } = setup();
   state.win = null;
   assert.deepEqual(await view.messageBox({ buttons: ['Yes', 'No'], cancelId: 1 }), { response: 1, checkboxChecked: false });
-  assert.equal(dialogView.webContents.sent.length, 0);
+  assert.equal(pages.length, 0);
 });
 
 test('the text of the dialog in front, and whether a sender is the settings dialog', () => {
-  const { view, dialogView } = setup();
+  const { view } = setup();
   assert.equal(view.currentText(), null);
   view.messageBox({ message: 'Message', detail: 'Detail' });
   assert.equal(view.currentText(), 'Message\n\nDetail');
-  assert.equal(view.fromSettingsDialog(dialogView.webContents), false);
+  assert.equal(view.fromSettingsDialog(view.view().webContents), false);
   view.dialogs.cancelAll();
   view.messageBox({ kind: 'settings', agents: ['claude'] });
-  assert.equal(view.fromSettingsDialog(dialogView.webContents), true);
+  assert.equal(view.fromSettingsDialog(view.view().webContents), true);
   assert.equal(view.fromSettingsDialog({}), false);
 });

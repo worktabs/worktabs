@@ -296,15 +296,13 @@ const cloning = new Set();
 const codeServers = createServerRegistry({ createWsl: createWslServers });
 let win;
 let sidebar;
-// Over everything else, where the app's dialogs show (see "Dialogs").
-let dialogView;
 // The title bar, which expands behind the sidebar to show the Harness report.
 let harnessView;
 
 // The colors of the VS Code theme in the tab in front, which the side bar and the placeholder
 // pages take (see theme.js).
 const theme = createThemeState({
-  file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView }), tabs,
+  file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView: appDialogs.view() }), tabs,
   activeId: () => lifecycle.activeId, changed: () => pushState(),
   sent: (colors) => {
     harness.sendTheme(colors);
@@ -374,7 +372,7 @@ function clearPortStorage(ports) {
 const windowLayout = createWindowLayout({
   header: () => harness.header(),
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
-  views: () => ({ win, sidebar, dialogView, harnessView, githubView: github.view() }),
+  views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
 
@@ -390,7 +388,14 @@ function addView(view) {
 // (src/dialog/): Electron's are Windows' task dialogs, white whatever the theme. One at a time;
 // the others wait.
 const appDialogs = createDialogView({
-  views: () => ({ win, sidebar, dialogView }), focused: () => webContents.getFocusedWebContents(),
+  views: () => ({ win, sidebar }), layout,
+  createView: () => {
+    const view = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'dialog', 'preload.js') }) });
+    view.setBackgroundColor('#00000000');
+    keepPage(view.webContents);
+    return view;
+  },
+  focused: () => webContents.getFocusedWebContents(),
   activeTab: () => tabs.get(lifecycle.activeId), theme: () => theme.current(),
   refreshSeen: () => seenConversations.refresh(),
   covering: () => github.view()?.getVisible() ? github.view().webContents : (harness.isOpen() ? harnessView.webContents : null),
@@ -1037,7 +1042,7 @@ const harness = createHarnessView({
 function controlHandlers() {
   return createControlHandlers({
     tabs,
-    views: () => ({ sidebar: sidebar.webContents, dialog: dialogView.webContents, harness: harnessView.webContents }),
+    views: () => ({ sidebar: sidebar.webContents, dialog: appDialogs.view()?.webContents, harness: harnessView.webContents }),
     focusedContents: () => webContents.getFocusedWebContents(),
     viewState, sessionsSnapshot: () => sessions.snapshot(), sessions, language,
     openTab, activateTab, closeTab,
@@ -1081,7 +1086,7 @@ registerIpc(ipcMain, appIpcRoutes({
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().graph
-    : sender === dialogView?.webContents && dialogs.current?.kind === 'settings',
+    : appDialogs.fromSettingsDialog(sender),
   graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
   githubCommand: (sender, action) => sender === harnessView?.webContents && harness.githubCommand(action),
   resizeSidebar: (width) => windowLayout.resize(width),
@@ -1112,6 +1117,7 @@ registerIpc(ipcMain, appIpcRoutes({
   queueUpdate: () => setTimeout(() => startUpdate().catch((error) => setUpdate({ status: 'failed', detail: error.message })), 0),
   repoInfo, openGithub, openNumbered, openChecks, pullRequests,
   startUpdate, cancelUpdate, dismissUpdate, selfUpdate,
+  fromDialog: appDialogs.fromDialog,
   dialogReady: () => ({ dialog: dialogs.current, theme: theme.current() }),
   answerDialog: (id, response, checkboxChecked) => dialogs.answer(id, response, checkboxChecked),
   copyDialog: () => {
@@ -1191,10 +1197,6 @@ app.whenReady().then(async () => {
   sidebar = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'sidebar', 'preload.js') }) });
   // Transparent: the tab shows through beyond the side bar while its edge is dragged.
   sidebar.setBackgroundColor('#00000000');
-  // Transparent: the window shows through around the dialog, dimmed by the page.
-  dialogView = new WebContentsView({ webPreferences: viewPreferences({ preload: path.join(__dirname, 'dialog', 'preload.js') }) });
-  dialogView.setBackgroundColor('#00000000');
-  dialogView.setVisible(false);
   harnessView = new WebContentsView({ webPreferences: viewPreferences({
     partition: 'worktabs-header', nodeIntegrationInSubFrames: true, preload: path.join(__dirname, 'harness-view', 'preload.js'),
   }) });
@@ -1204,7 +1206,6 @@ app.whenReady().then(async () => {
   });
   win.contentView.addChildView(harnessView);
   win.contentView.addChildView(sidebar);
-  win.contentView.addChildView(dialogView);
   sidebar.webContents.loadFile(path.join(__dirname, 'sidebar', 'index.html'));
   keepPage(sidebar.webContents);
   sidebar.webContents.on('before-input-event', (event, input) => handleHostKeys(event, input, sidebar.webContents));
@@ -1215,16 +1216,6 @@ app.whenReady().then(async () => {
   sidebar.webContents.on('render-process-gone', endResize);
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).
   shellEnvReady.then(() => refreshRepos());
-  const dialogPage = path.join(__dirname, 'dialog', 'index.html');
-  dialogView.webContents.loadFile(dialogPage);
-  // A dialog the page can no longer answer would hold up what asked and cover the window: the
-  // page stays (keepPage), and one that crashes cancels.
-  keepPage(dialogView.webContents);
-  dialogView.webContents.on('render-process-gone', () => {
-    if (!win) return;
-    dialogs.cancelAll();
-    dialogView.webContents.loadFile(dialogPage);
-  });
   const harnessPage = path.join(__dirname, 'harness-view', 'index.html');
   harnessView.webContents.on('did-start-navigation', (details) => {
     if (details.isMainFrame) visualizer.sync(null, false);
@@ -1287,7 +1278,7 @@ app.whenReady().then(async () => {
     unfollow();
     for (const tab of tabs.values()) tab.view.webContents.close();
     sidebar.webContents.close();
-    dialogView.webContents.close();
+    dialogs.cancelAll();
     harnessView.webContents.close();
     win = null;
     app.quit();

@@ -6,7 +6,7 @@ const { registerIpc } = require('../src/window/ipc-routes');
 // The channels as a page calls them: through registerIpc, with an event.
 function setup(overrides = {}) {
   const calls = [];
-  const app = new Proxy({ addingTo: () => true, fromSettingsDialog: () => true, groupName: (repo) => repo || 'Other folders', ...overrides }, {
+  const app = new Proxy({ addingTo: () => true, fromDialog: () => true, fromSettingsDialog: () => true, groupName: (repo) => repo || 'Other folders', ...overrides }, {
     get: (target, name) => (name in target ? target[name] : (...args) => {
       calls.push([name, ...args]);
       return `${String(name)} done`;
@@ -140,4 +140,16 @@ test('a worktree list that cannot be read resolves what git said', async () => {
   const reading = setup({ listWorktrees: async () => [{ path: '/src/app' }] });
   assert.deepEqual(await reading.call('repos:worktrees', '/src/app'), [{ path: '/src/app' }]);
   assert.deepEqual(reading.calls, [['rememberWorktrees', '/src/app', [{ path: '/src/app' }]]]);
+});
+
+test('only the current dialog page can read, copy or answer a prompt', () => {
+  const { handlers, calls } = setup({ fromDialog: sender => sender === 'current' });
+  handlers['clone:start']({ sender: 'old' }, 'dest');
+  handlers['worktree:create']({ sender: 'old' }, '/src/app', 'branch');
+  for (const sender of ['old', 'current']) {
+    handlers['dialog:ready']({ sender });
+    handlers['dialog:copy']({ sender });
+    handlers['dialog:answer']({ sender }, 7, 1, true);
+  }
+  assert.deepEqual(calls, [['dialogReady'], ['copyDialog'], ['answerDialog', 7, 1, true]]);
 });

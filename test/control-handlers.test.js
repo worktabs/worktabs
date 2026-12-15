@@ -137,3 +137,8 @@ test('shot writes the page\'s picture into the screenshot folder', async () => {
   assert.match(path.basename(file), /^shot-t1-\d+\.png$/);
   assert.deepEqual(calls, [['write', file, 'png of t1']]);
 });
+
+test('dialog polling returns null when the last prompt has closed', () => {
+  const { handlers } = setup({ views: () => ({}) });
+  assert.equal(handlers.eval({ id: 'dialog', js: 'document.title' }), null);
+});
