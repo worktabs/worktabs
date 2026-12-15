@@ -44,8 +44,9 @@ Recheck the PR by number after merging or closing it and whenever you resume fol
 
 1. Use `git worktree list --porcelain` to find the linked worktree assigned to this PR. Verify the head repository, branch (`refs/heads/<headRefName>`) and exact `HEAD` (`headRefOid`). Leave the main worktree, detached or locked worktrees and any worktree in use by another task alone. Skip cleanup if the match is uncertain.
 2. Run `git -C "<path>" status --porcelain --untracked-files=all --ignored=matching`. Proceed only if the command succeeds and the output is empty or every entry is an ignored (`!!`) dependency or build output you know is disposable. Git can remove ignored local settings such as `config.local.json` even without `--force`.
-3. Switch to the main worktree directory and run `git worktree remove -- "<path>"` with the verified absolute path. Keep local and remote branches, including for an unmerged PR. Never force removal or delete the directory manually.
-4. Verify removal with `git worktree list --porcelain`. Report the path removed, that it was already absent, or why you kept it.
+3. Before using Git for Windows, check the worktree root and walk its contents one directory at a time, including hidden and ignored entries. Check each entry for the `ReparsePoint` attribute before descending. Stop and keep the worktree if you find any reparse point (including a junction or symbolic link) or cannot complete the check. Git for Windows can delete files outside the worktree through these links.
+4. Switch to the main worktree directory and run `git worktree remove -- "<path>"` with the verified absolute path. Keep local and remote branches, including for an unmerged PR. Never force removal or delete the directory manually.
+5. Verify that the directory is gone and `git worktree list --porcelain` no longer lists it. Report the path removed, that it was already absent, or why you kept it.
 
 ## After the session ends
 
