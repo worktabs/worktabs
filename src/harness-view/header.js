@@ -14,7 +14,8 @@ function showTeamScope({ sources, unavailable }) {
   }
   list.dataset.scopeId = scopeId;
   list.textContent = label;
-  host.textContent = sources.length === 1 ? t('{host} · 24 hours', { host: label })
+  const single = window.host.platform === 'win32' ? 'Windows' : t('This host');
+  host.textContent = sources.length === 1 ? t('{host} · 24 hours', { host: single })
     : t('{count} environments · 24 hours', { count: sources.length });
   host.closest('button').title = [t('All projects on {host} in the last 24 hours', { host: label }),
     status.textContent].filter(Boolean).join('\n');

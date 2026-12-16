@@ -46,6 +46,11 @@ test('the header follows page changes and leaves report data alone while it is o
   context.showTeamScope({ sources, unavailable: [] });
   assert.equal(get('team-unavailable').hidden, true);
   assert.equal(get('office-private').checked, false);
+  host.platform = 'darwin';
+  context.showTeamScope({ sources: ['macOS'], unavailable: [] });
+  assert.equal(get('office-scope').textContent, 'This host · 24 hours');
+  assert.match(get('office-scope').title, /macOS/);
+  host.platform = 'win32';
   events.length = 0;
   for (const width of [180, 260, 600]) {
     resize(width);
