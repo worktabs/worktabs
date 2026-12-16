@@ -323,10 +323,17 @@ class TabLifecycle {
   restore(saved, present) {
     // Leave saves disabled if any step throws. Cleanup can still close partially restored tabs.
     this.restoreIncomplete = true;
-    const gone = this.ports.load(saved, present);
+    // Share both hits and misses between port cleanup and tab creation.
+    // Exact paths preserve case-sensitive lookups. The next restore checks again.
+    const presence = new Map();
+    const exists = (folder) => {
+      if (!presence.has(folder)) presence.set(folder, present(folder));
+      return presence.get(folder);
+    };
+    const gone = this.ports.load(saved, exists);
     for (const entry of saved.tabs || []) {
       const folder = typeof entry === 'string' ? entry : entry.folder;
-      if (!present(folder)) continue;
+      if (!exists(folder)) continue;
       const id = this.open(folder, { activate: false, start: false, provider: entry.provider });
       this.deps.restoreMetadata(this.tabs.get(id), entry);
     }

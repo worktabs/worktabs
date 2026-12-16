@@ -7,6 +7,7 @@ const { createTabStore } = require('../src/tabs/tab-store');
 const test = require('node:test');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { TabLifecycle } = require('../src/tabs/tab-lifecycle');
+const { parseWslPath } = require('../src/wsl/wsl');
 const { StartupGate } = require('../src/tabs/startup-gate');
 
 function deferred() {
@@ -709,6 +710,47 @@ test('empty sessions and missing folders publish only the surviving tabs', async
     assert.deepEqual(writes[0].tabs.map((tab) => tab.folder), count ? [folder('0')] : []);
     assert.equal(writes[0].active, count ? folder('0') : null);
   }
+});
+
+test('one restore checks each exact path once and keeps port ownership without probing WSL', () => {
+  const { lifecycle, events } = setup({ canStart: () => false, resolveFolder: (dir) => dir });
+  const a = folder('a'), missing = folder('missing'), closed = folder('closed');
+  const wsl = '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo';
+  const checks = [];
+  const local = [];
+  lifecycle.restore({
+    tabs: [{ folder: a, port: 4100 }, { folder: missing, port: 4101 }, { folder: wsl, port: 4102 }],
+    active: missing,
+    ports: { [closed]: 4103, [folder('old')]: 4100 },
+  }, (dir) => {
+    checks.push(dir);
+    if (parseWslPath(dir)) return true;
+    local.push(dir);
+    return dir === a || dir === closed;
+  });
+  assert.deepEqual(checks, [closed, folder('old'), a, missing, wsl]);
+  assert.deepEqual(local, [closed, folder('old'), a, missing]);
+  assert.deepEqual(lifecycle.snapshot().tabs.map(({ folder, port }) => [folder, port]), [[a, 4100], [wsl, 4102]]);
+  assert.deepEqual(lifecycle.snapshot().ports, { [closed]: 4103 });
+  assert.equal(lifecycle.snapshot().active, a);
+  assert.deepEqual(events.filter(([name]) => name === 'clearStorage'), [['clearStorage', [4101]]]);
+});
+
+test('a later restore checks again and distinguishes paths with different casing', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-presence-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const next = path.join(dir, 'new');
+  const upper = path.join(dir, 'NEW');
+  const saved = { tabs: [{ folder: next, port: 4200 }], ports: { [upper]: 4201 } };
+  const { lifecycle } = setup({ canStart: () => false });
+  // Simulate case-sensitive storage even on a case-insensitive host.
+  const present = (name) => name !== upper && fs.existsSync(name);
+  lifecycle.restore(saved, present);
+  assert.deepEqual(lifecycle.order, []);
+  fs.mkdirSync(next);
+  lifecycle.restore(saved, present);
+  assert.equal(lifecycle.activeId, next.toLowerCase());
+  assert.equal(lifecycle.ports.port(lifecycle.activeId), 4200);
 });
 
 test('restore keeps background tabs lazy, metadata and ports, and clears absent folders', async () => {
