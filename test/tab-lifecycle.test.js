@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { ChatWidths } = require('../src/conversations/secondary-sidebar');
+const { createTabStore } = require('../src/tabs/tab-store');
 const test = require('node:test');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { TabLifecycle } = require('../src/tabs/tab-lifecycle');
@@ -633,6 +637,78 @@ test('extension switching blocks starts until the caller resumes them', async ()
   assert.equal(tab.server, 'stopped');
   await lifecycle.start(tab);
   assert.equal(starts.length, 2);
+});
+
+function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-restore-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'tabs.json');
+  const tabs = Array.from({ length: count }, (_, i) => ({
+    folder: folder(String(i)), provider: 'codex', port: 4100 + i,
+    conversations: [{ agent: 'codex', threadId: `thread-${i}`, title: 'Saved' }],
+  }));
+  const repo = folder('primary').toLowerCase();
+  const saved = { tabs, active: tabs.at(-1)?.folder || null, ports: { [folder('closed')]: 4900 },
+    chatWidths: { [repo]: 420 }, repoUsed: { [repo]: 123 } };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const { lifecycle, deps } = setup({ canStart: () => false });
+  const writes = [];
+  const store = createTabStore({ file, lifecycle, chatWidths: new ChatWidths(), present,
+    write: async (name, text) => {
+      writes.push(JSON.parse(text));
+      fs.writeFileSync(name, text);
+    } });
+  deps.save = store.save;
+  const restore = deps.restoreMetadata;
+  let restored = 0;
+  deps.restoreMetadata = (tab, entry) => {
+    if (++restored === failAt) throw new Error('metadata failed');
+    restore(tab, entry);
+  };
+  return { lifecycle, store, saved, writes, disk: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+}
+
+test('restoring 60 tabs publishes one complete session before normal saves resume', async (t) => {
+  const { lifecycle, store, saved, writes } = restoreFixture(t);
+  store.restore();
+  await flush();
+  assert.equal(writes.length, 1);
+  const [snapshot] = writes;
+  assert.deepEqual(snapshot.tabs.map(({ folder, port, provider, conversations }) =>
+    [folder, port, provider, conversations[0].threadId]), saved.tabs.map((tab) =>
+    [tab.folder, tab.port, tab.provider, tab.conversations[0].threadId]));
+  assert.equal(snapshot.active, saved.active);
+  assert.deepEqual(snapshot.ports, saved.ports);
+  assert.deepEqual(snapshot.chatWidths, saved.chatWidths);
+  assert.deepEqual(snapshot.repoUsed, saved.repoUsed);
+  lifecycle.activate(lifecycle.order[0]);
+  await flush();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].active, saved.tabs[0].folder);
+});
+
+test('a failure on tab four keeps the previous session through cleanup and quit', async (t) => {
+  const { lifecycle, store, saved, writes, disk } = restoreFixture(t, { failAt: 4 });
+  assert.throws(() => store.restore(), /metadata failed/);
+  await flush();
+  assert.equal(lifecycle.order.length, 4);
+  assert.equal(writes.length, 0);
+  await lifecycle.close(lifecycle.order[0], { force: true });
+  lifecycle.shutdown();
+  await store.save();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(disk(), saved);
+});
+
+test('empty sessions and missing folders publish only the surviving tabs', async (t) => {
+  for (const count of [0, 2]) {
+    const { store, writes } = restoreFixture(t, { count, present: (dir) => dir !== folder('1') });
+    store.restore();
+    await flush();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].tabs.map((tab) => tab.folder), count ? [folder('0')] : []);
+    assert.equal(writes[0].active, count ? folder('0') : null);
+  }
 });
 
 test('restore keeps background tabs lazy, metadata and ports, and clears absent folders', async () => {

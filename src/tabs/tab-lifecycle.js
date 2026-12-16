@@ -13,6 +13,7 @@ class TabLifecycle {
     this.ports = new TabPorts({ idOf: deps.idOf, isOpen: (id) => this.tabs.has(id) });
     this.runs = new Map();
     this.starts = new Map();
+    this.restoreIncomplete = false;
     this.quitting = false;
     this.closingTogether = false;
   }
@@ -26,7 +27,7 @@ class TabLifecycle {
   }
 
   notify(save = false) {
-    if (save) this.deps.save();
+    if (save && !this.restoreIncomplete) this.deps.save();
     this.deps.changed();
   }
 
@@ -320,7 +321,9 @@ class TabLifecycle {
   }
 
   restore(saved, present) {
-    this.deps.clearStorage(this.ports.load(saved, present));
+    // Leave saves disabled if any step throws. Cleanup can still close partially restored tabs.
+    this.restoreIncomplete = true;
+    const gone = this.ports.load(saved, present);
     for (const entry of saved.tabs || []) {
       const folder = typeof entry === 'string' ? entry : entry.folder;
       if (!present(folder)) continue;
@@ -330,7 +333,9 @@ class TabLifecycle {
     const active = saved.active && this.tabs.get(this.deps.idOf(saved.active));
     const id = active?.id || this.order[0];
     if (id) this.activate(id);
-    // Metadata is restored after open(), so save even when there is no active tab.
+    this.deps.clearStorage(gone);
+    this.restoreIncomplete = false;
+    // Publish once even if all saved folders disappeared.
     this.deps.save();
   }
 }

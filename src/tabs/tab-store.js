@@ -40,6 +40,8 @@ function createTabStore({ file, lifecycle, chatWidths, present, now = Date.now, 
   // Capture each snapshot now. Only one writer may replace tabs.json at a time.
   let pending = Promise.resolve();
   function save() {
+    // Direct saves from conversation timers and quit bypass lifecycle notifications.
+    if (lifecycle.restoreIncomplete) return pending;
     const used = [...repoUsed].sort((a, b) => b[1] - a[1]).slice(0, REPO_USED_LIMIT);
     const data = {
       ...lifecycle.snapshot(),
