@@ -813,6 +813,19 @@ nav button:disabled {
   }
 }
 
+.token-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(162px, 100%), 1fr));
+  gap: 10px;
+}
+
+.token-values b {
+  display: block;
+  font-size: 16px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 #metrics {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

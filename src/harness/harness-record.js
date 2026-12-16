@@ -191,7 +191,7 @@ class HarnessRecord {
     if (day) bump((day.skillReads ||= {}), key);
   }
 
-  takeCodex(tab, { kind, name, value, file = null }) {
+  takeCodex(tab, { kind, name, value, file = null, parts = null, turnTokens = null }) {
     if (kind === 'skillReads' && value === 1) return this.skillRead(tab, name, 'codexDays');
     const scalar = ['sessions', 'turns', 'tokens'].includes(kind);
     if (!Number.isSafeInteger(value) || value <= 0 || (kind !== 'tokens' && value !== 1)) return;
@@ -201,6 +201,21 @@ class HarnessRecord {
     if (!day) return;
     if (scalar) bump(day, kind, value);
     else bump((day[kind] ||= {}), name);
+    if (kind === 'tokens' && parts) {
+      const { cached, other, output } = parts;
+      if ([cached, other, output].every((n) => Number.isSafeInteger(n) && n >= 0) && cached + other + output === value) {
+        const breakdown = (day.tokenParts ||= {});
+        bump(breakdown, 'cached', cached);
+        bump(breakdown, 'other', other);
+        bump(breakdown, 'output', output);
+      }
+    }
+    // Keep live increments visible immediately. The completion supplies a
+    // separate cross-check for unfinished turns, missing updates and midnight.
+    if (kind === 'turns' && Number.isSafeInteger(turnTokens) && turnTokens > 0) {
+      bump(day, 'coveredTurns', 1);
+      bump(day, 'coveredTokens', turnTokens);
+    }
     // A subset of the name total. Older events carry no file.
     const key = kind === 'skills' && this.skillKey(tab, file);
     if (key) bump(((day.skillFiles ||= {})[name] ||= {}), key);

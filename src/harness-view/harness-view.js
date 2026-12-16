@@ -305,6 +305,23 @@ function skillSignals(coverage) {
     + ' ' + esc(Number.isFinite(start) ? t('Read tracking since {time}', { time: counterDate.format(start) }) : t('Read coverage unknown')) + '</p>';
 }
 
+function tokenDetail({ total, turns, perTurn, classified, parts }) {
+  if (total === null) return esc(t('No token updates were recorded.'));
+  const rate = parts?.hitRate == null ? '—' : new Intl.NumberFormat(pageLanguage, { style: 'percent', maximumFractionDigits: 2 }).format(parts.hitRate);
+  const values = metric(t('Cached input'), parts ? num(parts.cached) : '—')
+    + metric(t('Other input'), parts ? num(parts.other) : '—')
+    + metric(t('Output'), parts ? num(parts.output) : '—')
+    + metric(t('Total tokens'), num(total)) + metric(t('Input cache hit rate'), rate)
+    + metric(t('Tokens per Codex turn'), perTurn === null ? '—' : num(perTurn));
+  const notes = [
+    !parts && t('The total has no recorded breakdown.'),
+    parts && classified !== total && t('Only {count} of {total} tokens have a breakdown. The hit rate covers that input only.', { count: num(classified), total: num(total) }),
+    parts && t('The hit rate divides cached input by all measured input. Output includes reasoning.'),
+    perTurn === null ? t('Token updates and completed Codex turns do not have matching coverage.') : t('Measured over {count} Codex turns.', { count: num(turns) }),
+  ];
+  return '<div class="token-values">' + values + '</div><p>' + esc(notes.filter(Boolean).join(' ')) + '</p>';
+}
+
 function renderInsights() {
   const provider = providerValue();
   const { period } = view;
@@ -343,6 +360,8 @@ function renderInsights() {
       return entries.length ? '<p><b>' + esc([t('Tools'), t('MCP servers'), t('Skills')][i]) + '</b> · '
         + entries.map(([key, n]) => esc(key) + ' × ' + num(n)).join(' · ') + '</p>' : '';
     }).join('');
+  $('codex-tokens').hidden = !codex;
+  $('token-body').innerHTML = codex ? tokenDetail(a.codex.usage) : '';
   $('skill-evidence').innerHTML = skillSignals(a.coverage);
   const costs = $('costs');
   costs.hidden = !claude;
@@ -449,7 +468,7 @@ function closeReport() {
   data = view = null;
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
-  for (const id of ['repo', 'totals', 'notice', 'coverage', 'metrics', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+  for (const id of ['repo', 'totals', 'notice', 'coverage', 'metrics', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
     'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }
