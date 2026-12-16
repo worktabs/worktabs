@@ -207,6 +207,7 @@ const sidebarModel = (() => {
   }
 
   function conversationBadge(conversation) {
+    if (conversation.display) return conversation.display.state;
     if (conversation.state === 'done') return conversation.unread ? 'done' : 'idle';
     return conversation.state;
   }
@@ -289,14 +290,15 @@ const sidebarModel = (() => {
           group.cards.push(card);
         } else card.children.push(nameOf(conversation));
         card.search.push(nameOf(conversation), conversation.prompt, conversation.agent);
+        if (depth && card.conversation.display) continue;
         const state = conversationBadge(conversation) || 'idle';
         const rank = sessionStates.indexOf(state);
-        const since = conversation.since || 0;
+        const since = conversation.display?.since ?? conversation.since ?? 0;
         // A child's outstanding request should also surface its parent.
         if (rank < card.rank || (rank === card.rank && (state === 'waiting' ? since < card.since : since > card.since))) {
           Object.assign(card, { rank, since, state });
         }
-        group.recent = Math.max(group.recent, since);
+        group.recent = Math.max(group.recent, since, conversation.display?.progress ?? 0);
         group.rank = Math.min(group.rank, Math.max(1, rank));
       }
     }

@@ -1,6 +1,7 @@
 // Conversation state and provider ownership, without timers, files, or process probes.
 const { EventEmitter } = require('events');
 const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate } = require('./live-activity');
+const { nestConversations } = require('../sidebar/model');
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -19,6 +20,25 @@ function activitySnapshot(session) {
     currentState: ['working', 'waiting'].includes(session.state) ? session.state : 'idle',
     lastOutcome: session.lastOutcome ? { ...session.lastOutcome } : null,
     pendingRequests: [...(session.requests?.values() || [])].map(({ id, kind }) => ({ id, kind })),
+  };
+}
+
+// Project onto a small set of UI fields. Provider IDs, tool arguments and
+// individual requests stay out of summaries. Commands still use the store.
+function displayActivity(session, now) {
+  const work = describeActivity(session);
+  const signal = estimate(session, now);
+  const requests = [...(session.requests?.values() || [])];
+  const state = session.state === 'done' && !session.unread ? 'idle' : session.state;
+  return {
+    state, since: session.since, kind: work?.kind,
+    progress: work ? Math.max(work.lastProgressAt, signal?.observedAt ?? 0) : null,
+    possibleStall: !!signal?.possibleStall,
+    approvals: requests.filter((r) => r.kind === 'approval').length,
+    questions: requests.filter((r) => r.kind === 'question').length,
+    children: session.children?.size || 0,
+    outcome: session.lastOutcome?.status, outcomeAt: session.lastOutcome?.at,
+    unread: session.unread,
   };
 }
 
@@ -392,6 +412,47 @@ class ConversationStore extends EventEmitter {
             agentNickname: session.agentNickname, agentRole: session.agentRole, agentPath: session.agentPath } : {}),
           ...(session.ephemeral ? { ephemeral: true } : {}) } : {}),
       }));
+  }
+
+  // A parent remains the navigation target. A pending child takes priority
+  // over incidental parent activity, even when the parent already finished.
+  displayRows(tabId) {
+    const now = this.now();
+    const rows = this.conversations(tabId).map((row) => ({
+      ...row, display: displayActivity(this.sessions.get(row.id), now),
+    }));
+    let parent;
+    for (const { conversation, depth } of nestConversations(rows)) {
+      const current = conversation.display;
+      if (!depth) {
+        parent = current;
+        continue;
+      }
+      if (current.state === 'error' && !['waiting', 'working', 'error'].includes(parent.state)) {
+        parent.state = 'error';
+        parent.since = current.since;
+        parent.unread = current.unread;
+      }
+      if (current.state !== 'working' && current.state !== 'waiting') continue;
+      parent.children++;
+      parent.approvals += current.approvals;
+      parent.questions += current.questions;
+      if (current.state === 'waiting') {
+        parent.since = parent.state === 'waiting' ? Math.min(parent.since, current.since) : current.since;
+        parent.state = 'waiting';
+        parent.possibleStall = false;
+      } else if (parent.state !== 'waiting') {
+        if (parent.state !== 'working') {
+          parent.since = current.since;
+          parent.state = 'working';
+          parent.kind = 'general';
+          parent.possibleStall = current.possibleStall;
+        }
+        parent.progress = Math.max(parent.progress ?? 0, current.progress ?? 0);
+        parent.possibleStall &&= current.possibleStall;
+      }
+    }
+    return rows;
   }
 
   // The tab's rows for tabs.json, in the order they started. Store only navigation metadata,

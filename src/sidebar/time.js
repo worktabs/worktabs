@@ -66,4 +66,38 @@ function windowPace(resetsAt, minutes, now) {
   return Math.round((1 - left / length) * 1000) / 10;
 }
 
-if (typeof module === 'object') module.exports = { elapsedText, sinceText, timeText, windowPace };
+// All three views use the same words and clock. Silence is an estimate,
+// never a request or a failed result.
+function activityText(display, now) {
+  const { state, since, questions, approvals, children, progress, possibleStall, outcome, unread } = display;
+  let label = t('Idle');
+  const extra = [];
+  let elapsed = elapsedText(state, since, now);
+  if (state === 'waiting') {
+    label = questions && approvals ? t('Approval and question') : questions ? t('Question') : t('Approval');
+    if (questions + approvals > 1) extra.push(t('Pending decisions: {count}', { count: questions + approvals }));
+  } else if (state === 'working') {
+    const kinds = {
+      command: t('Running command'), edit: t('Editing'), mcp: t('Using MCP'), tool: t('Using tool'), reply: t('Writing reply'),
+    };
+    label = possibleStall ? t('Possible stall') : kinds[display.kind] || t('Working');
+    if (Number.isFinite(progress)) {
+      const age = elapsedText('working', progress, now);
+      extra.push(age ? t('Last progress {age} ago', { age }) : t('Recent progress'));
+    }
+  } else if (state === 'error') {
+    label = unread ? t('Error · unread') : t('Error');
+  } else if (state === 'done') {
+    label = t('Done · unread');
+  } else if (outcome === 'interrupted') {
+    label = t('Interrupted');
+  } else if (outcome === 'completed') {
+    label = t('Completed · read');
+  } else if (outcome === 'failed') label = t('Last turn failed');
+  if (state === 'idle' && outcome) elapsed = elapsedText('done', display.outcomeAt, now);
+  if (children) extra.unshift(t('Active subagents: {count}', { count: children }));
+  if (!elapsed && ['waiting', 'working'].includes(state) && Number.isFinite(since) && since <= now) elapsed = t('<1 min');
+  return { label, elapsed, detail: extra.join(' · ') };
+}
+
+if (typeof module === 'object') module.exports = { activityText, elapsedText, sinceText, timeText, windowPace };

@@ -194,7 +194,15 @@
 #overview-list button:enabled:hover { background: var(--row-hover); }
 #overview-list button:focus-visible { outline: 2px solid var(--accent); }
 
+#overview-list .progress {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 #overview-list .activity {
+  overflow-wrap: anywhere;
   font-weight: 600;
   color: var(--status, var(--state-idle));
 }
