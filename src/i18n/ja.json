@@ -4,6 +4,8 @@
   "Role: {role}": "役割: {role}",
   "Agent: {agent}": "エージェント: {agent}",
   "Last prompt: {prompt}": "最後に送ったプロンプト: {prompt}",
+  "Limit reached": "上限に到達",
+  "Usage warning": "使用量の警告",
   "Waiting for usage": "使用量の取得待ち",
   "Usage unavailable": "使用量を取得できません",
   "Stale usage": "使用量の更新待ち（古い値）",
