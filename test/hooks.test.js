@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
 const { HookServer, SessionTracker, hookSettings, nextConversation, nextState } = require('../src/conversations/hooks');
+const { sessionRisks } = require('../src/conversations/session-risks');
 const { tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 
@@ -101,8 +102,125 @@ test('a resumed session counts as a conversation from its start', (t) => {
   assert.equal(tracker.conversations('tab1').length, 1);
 });
 
-// A background subagent still runs after the main agent's turn ends.
-test.todo('Stop leaves a session working while a background subagent runs');
+test('Stop leaves a session working until its last distinct child finishes', () => {
+  const tracker = makeTracker();
+  const states = recordStates(tracker);
+  const send = (event, agent_id) => tracker.handle('tab1', hook(event, { agent_id }));
+  const risks = () => sessionRisks(tracker.conversations('tab1'));
+  send('UserPromptSubmit');
+  send('SubagentStart', 'a');
+  send('SubagentStart', 'a');
+  send('SubagentStart', 'b');
+  send('Stop');
+  send('Stop');
+  send('PostToolUse', 'b');
+  send('SubagentStop', 'a');
+  send('SubagentStop', 'a');
+  send('SubagentStart', 'a');
+  send('SubagentStop', 'unknown');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  assert.equal(tracker.archive('tab1', 's1'), false);
+  assert.match(risks()[0], /Claude is working/);
+  assert.deepEqual(states, [['s1', 'working']]);
+  send('SubagentStop', 'b');
+  send('SubagentStop', 'b');
+  assert.equal(tracker.tabState('tab1'), 'done');
+  assert.deepEqual(risks(), []);
+  assert.deepEqual(states, [['s1', 'working'], ['s1', 'done']]);
+});
+
+test('returning a background result before or after SubagentStop does not restart a stopped parent', () => {
+  for (const first of [true, false]) {
+    const tracker = makeTracker();
+    const states = recordStates(tracker);
+    const send = (event, data) => tracker.handle('tab1', hook(event, data));
+    send('UserPromptSubmit', { transcript_path: '/parent' });
+    send('SubagentStart', { agent_id: 'a' });
+    send('Stop');
+    send('PostToolUse', { agent_id: 'a', transcript_path: '/child' });
+    if (first) send('SubagentStop', { agent_id: 'a' });
+    send('PreToolUse', { tool_name: 'SubagentHandback' });
+    send('PostToolUse', { tool_name: 'SubagentHandback' });
+    if (!first) send('SubagentStop', { agent_id: 'a' });
+    assert.equal(tracker.sessions.get('s1').transcript, '/parent');
+    assert.deepEqual(states, [['s1', 'working'], ['s1', 'done']]);
+  }
+});
+
+test('a child finishing first does not complete its parent and a failed parent waits for children', () => {
+  const tracker = makeTracker();
+  const send = (event, agent_id) => tracker.handle('tab1', hook(event, { agent_id }));
+  send('UserPromptSubmit');
+  send('SubagentStart', 'a');
+  send('SubagentStop', 'a');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  send('Stop');
+  assert.equal(tracker.tabState('tab1'), 'done');
+  send('UserPromptSubmit');
+  send('SubagentStart', 'b');
+  send('StopFailure');
+  send('PostToolUseFailure', 'b');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  send('SubagentStop', 'b');
+  assert.equal(tracker.tabState('tab1'), 'error');
+});
+
+test('a new prompt supersedes the old outcome without losing a running child', () => {
+  const tracker = makeTracker();
+  const send = (event, agent_id) => tracker.handle('tab1', hook(event, { agent_id }));
+  send('UserPromptSubmit');
+  send('SubagentStart', 'a');
+  send('StopFailure');
+  send('UserPromptSubmit');
+  send('SubagentStop', 'a');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  send('SubagentStart', 'b');
+  send('Stop');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  send('SubagentStop', 'b');
+  assert.equal(tracker.tabState('tab1'), 'done');
+});
+
+test('parent and child approvals survive unrelated activity and parent completion', () => {
+  const tracker = makeTracker();
+  const send = (event, agent_id) => tracker.handle('tab1', hook(event, { agent_id }));
+  send('UserPromptSubmit');
+  send('PermissionRequest');
+  send('SubagentStart', 'a');
+  send('PostToolUse', 'a');
+  assert.equal(tracker.tabState('tab1'), 'waiting');
+  send('PostToolUse');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  send('PermissionRequest', 'a');
+  send('SubagentStart', 'b');
+  send('Stop');
+  send('SubagentStop', 'b');
+  assert.equal(tracker.tabState('tab1'), 'waiting');
+  assert.match(sessionRisks(tracker.conversations('tab1'))[0], /waiting for approval/);
+  send('PermissionDenied', 'a');
+  assert.equal(tracker.tabState('tab1'), 'working');
+  send('SubagentStop', 'a');
+  assert.equal(tracker.tabState('tab1'), 'done');
+});
+
+test('ending a session discards child state and late completions cannot revive it', () => {
+  for (const end of ['SessionEnd', 'process', 'suspend', 'close']) {
+    const tracker = makeTracker();
+    const send = (event) => tracker.handle('tab1', hook(event, { agent_id: event.startsWith('Subagent') ? 'a' : undefined }), '101');
+    send('UserPromptSubmit');
+    send('SubagentStart');
+    send('Stop');
+    if (end === 'SessionEnd') send(end);
+    else if (end === 'process') tracker.endProc('101');
+    else tracker.clearTab('tab1', { keepRows: end === 'suspend' });
+    send('SubagentStop');
+    assert.equal(tracker.tabState('tab1'), end === 'close' ? null : 'idle');
+    assert.equal(tracker.procs.has('101'), false);
+    send('UserPromptSubmit');
+    send('Stop');
+    assert.equal(tracker.tabState('tab1'), 'done');
+  }
+});
 
 test('inState lists the conversations in a state, tab by tab in the given order', (t) => {
   const tracker = makeTracker(t);
