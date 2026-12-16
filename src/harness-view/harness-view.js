@@ -10,7 +10,6 @@ const DATE = new Intl.DateTimeFormat(pageLanguage, { month: 'numeric', day: 'num
 const date = (day) => DATE.format(new Date(harnessModel.startOfDay(day)));
 // Token counts, short: 5.5k.
 const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-const seconds = (ms) => (ms / 1000).toFixed(1);
 
 const SCOPES = {
   repo: t('Repository'), local: t('Local'), user: t('User'), memory: t('Memory'),
@@ -77,7 +76,7 @@ function hookLine(c) {
   else lines.push(t('No run evidence'));
   if (c.blocked) lines.push(t('Blocks {count}', { count: num(c.blocked) }));
   if (c.failed) lines.push(t('Errors {count}', { count: num(c.failed) }));
-  if (c.ms) lines.push(t('{seconds} s', { seconds: seconds(c.ms) }));
+  if (c.timing.recorded !== null) lines.push(timingLine(c.timing));
   return esc(lines.join(' · '));
 }
 
@@ -154,7 +153,7 @@ function inspector(c) {
         [t('Result records'), '—', c.observations === null ? '—' : num(c.observations)],
         [t('Blocked'), '—', num(c.blocked)],
         [t('Errors'), '—', num(c.failed)],
-        [t('Duration'), '—', c.ms ? esc(t('{seconds} s', { seconds: seconds(c.ms) })) : '—'],
+        ...timingFields().map(([label, read]) => [label, '—', esc(read(c.timing))]),
       ])
       + `<div class="help">${esc([why, note].filter(Boolean).join(' '))}</div>`;
   }
@@ -236,7 +235,24 @@ function measures(labels, rows) {
     + rows.map((row) => cells('td', row)).join('') + '</tbody></table></div>';
 }
 
-const elapsed = (ms) => t('{count} ms', { count: num(Math.round(ms)) });
+const elapsed = (ms) => ms === null ? '—' : t('{count} ms', { count: num(ms) });
+
+function timingLine(timing) {
+  const duration = t('Recorded time {time}', { time: elapsed(timing.recorded) });
+  const samples = timing.samples ? t('Timed runs {count}', { count: num(timing.samples) }) : t('Sample count unknown');
+  return duration + ' · ' + samples + (timing.partial && timing.samples ? ' · ' + t('Partial coverage') : '');
+}
+
+/** @returns {Array<[string, (v: {recorded: number|null, measured: number, samples: number, partial: boolean}) => string]>} */
+function timingFields() {
+  return [
+    [t('Recorded time'), (v) => elapsed(v.recorded)],
+    [t('Timed runs'), (v) => v.samples ? num(v.samples) : '—'],
+    [t('Time with known samples'), (v) => v.samples ? elapsed(v.measured) : '—'],
+    [t('Mean per timed run'), (v) => v.samples ? elapsed(v.measured / v.samples) : '—'],
+    [t('Timing coverage'), (v) => !v.samples ? t('Unknown') : v.partial ? t('Partial coverage') : t('All recorded runs')],
+  ];
+}
 const providerValue = () => /** @type {HTMLSelectElement} */ ($('provider')).value;
 
 const agentName = (row) => row.agent === 'claude' ? 'Claude Code' : 'Codex';
@@ -280,7 +296,8 @@ function changeReport() {
       ];
     }),
     pair(t('Skill events'), (a) => a.skills),
-    pair(t('Mean hook time'), (a) => a.timed ? elapsed(a.ms / a.timed) : null),
+    ...(providerValue() === 'codex' ? [] : timingFields().map(([label, read]) =>
+      pair(t('Claude hooks · {label}', { label }), (a) => read(a.timing.total)))),
   ]) + (comparison.limited ? '<p><b>' + esc(t('Too little evidence to compare. Each selected agent needs at least two active days on each side with both counters running from midnight.')) + '</b></p>' : '')
     + '<p>' + esc(t('Up to seven full days on each side, across all worktrees. The change day and today are excluded. Workloads and recording coverage may differ.')) + '</p>';
 }
@@ -386,16 +403,20 @@ function renderInsights() {
   costs.hidden = !claude;
   const reload = view.lanes.context.filter((c) => c.subagents);
   const known = reload.reduce((total, c) => total + c.subagents * (c.node?.tokens || 0), 0);
-  $('cost-title').textContent = t('Claude Code · startup ≈ {startup} tokens · timed hooks {time}', {
-    startup: tok(size.claude), time: a.timed ? elapsed(a.ms) : '—',
+  $('cost-title').textContent = t('Claude Code · startup ≈ {startup} tokens · hooks · {timing}', {
+    startup: tok(size.claude), timing: timingLine(a.timing.total),
   });
+  const fields = timingFields();
+  const hookRows = Object.entries(a.timing.hooks).sort(([, x], [, y]) => y.timing.recorded - x.timing.recorded)
+    .map(([key, entry]) => {
+      const hook = view.lanes.hooks.find((c) => c.key === key);
+      const label = hook ? hook.event + ' · ' + hookLabel(hook) : key;
+      return [label, ...fields.map(([, read]) => read(entry.timing))];
+    });
   $('cost-body').innerHTML = '<p>' + esc(t('Startup includes current root files, unconditional rules and imports. Subagent loads with known file sizes account for about {count} tokens.', { count: tok(known) }))
-    + ' ' + esc(t('Estimates use current file sizes. Hook times sum measured runs and may overlap. A dash means unavailable.')) + '</p>'
-    + (a.timed ? measures([t('Hook'), t('Timed runs'), t('Total'), t('Mean')], Object.entries(a.timings)
-      .sort(([, x], [, y]) => y.ms - x.ms).map(([key, timing]) => {
-        const hook = view.lanes.hooks.find((c) => c.event + '\t' + c.command === key);
-        return [key.split('\t')[0] + ' · ' + (hook?.app ? 'Worktabs' : hook?.name || t('Other hook')), timing.n, elapsed(timing.ms), elapsed(timing.ms / timing.n)];
-      })) : '');
+    + ' ' + esc(t('Recorded time includes older totals and may overlap across hooks. Only durations with known sample counts contribute to the mean. A dash means unavailable.')) + '</p>'
+    + (hookRows.length ? measures([t('Hook'), ...fields.map(([label]) => label)],
+      [[t('All hooks'), ...fields.map(([, read]) => read(a.timing.total))], ...hookRows]) : '');
   const requests = Object.entries(a.approvals);
   $('approval-title').textContent = t('Approval requests {requests} · denials {denials} · questions {questions}', {
     requests: count(a.history.reduce((v, h) => v + h.requests, 0)),
