@@ -5,9 +5,11 @@ const { closeTabPage, createTabViews } = require('../src/tabs/tab-view');
 const { CHAT_FOCUS_GUARD, WEBVIEW_FRAME, pageFocusScript } = require('../src/conversations/chat-frames');
 const { CHAT_IME_RESYNC } = require('../src/conversations/chat-ime');
 const { codexApprovalScript } = require('../src/codex/codex-approval');
-const { codexOnboardingScript } = require('../src/agents/agent-onboarding');
+const path = require('node:path');
+const { tempDir } = require('./support');
+const { codexOnboardingScript, createCodexGuidance } = require('../src/agents/agent-onboarding');
 
-function setup({ open = true, frame = null, frames = [] } = {}) {
+function setup({ open = true, guidance = { seen: () => false, remember() {} }, frame = null, frames = [] } = {}) {
   const calls = [];
   const loaded = [];
   const contents = new EventEmitter();
@@ -17,6 +19,7 @@ function setup({ open = true, frame = null, frames = [] } = {}) {
   contents.mainFrame = { framesInSubtree: frames };
   contents.setWindowOpenHandler = (handler) => { contents.openHandler = handler; };
   const createTabView = createTabViews({
+    guidance,
     makeView: () => ({ webContents: contents }),
     frameOf: (processId, routingId) => { calls.push(['frame', processId, routingId]); return frame; },
     folderFromUrl: (url) => (url.includes('folder=') ? '/src/other' : null),
@@ -111,18 +114,26 @@ test('the Claude chats are told when the page gets and loses the focus, which th
   assert.doesNotThrow(() => contents.emit('focus'));
 });
 
-test('a Codex chat frame gets the approval mode and the IME resync, and in a linked worktree the onboarding too', () => {
-  const scripts = [];
-  const { createTabView, contents } = setup({ frame: chatFrame('openai.chatgpt', scripts) });
-  createTabView({ id: 't1' });
-  contents.emit('did-frame-finish-load', {}, false, 1, 2);
-  assert.deepEqual(scripts, [codexApprovalScript('manual'), CHAT_IME_RESYNC]);
-
-  const linked = [];
-  const worktree = setup({ frame: chatFrame('openai.chatgpt', linked) });
-  worktree.createTabView({ id: 't2', linkedWorktree: true });
-  worktree.contents.emit('did-frame-finish-load', {}, false, 1, 2);
-  assert.deepEqual(linked, [codexOnboardingScript(), codexApprovalScript('manual'), CHAT_IME_RESYNC]);
+test('primary and linked Codex frames share only completed guidance across restarts in either order', async (t) => {
+  for (const firstLinked of [false, true]) {
+    const file = path.join(tempDir(t), 'guidance.json');
+    async function visit(linkedWorktree, seen, results, open = true) {
+      const scripts = [];
+      const frame = chatFrame('openai.chatgpt', scripts);
+      frame.executeJavaScript = async (script) => results[scripts.push(script) - 1];
+      const { createTabView, contents } = setup({ frame, open, guidance: createCodexGuidance(file) });
+      createTabView({ id: 't1', linkedWorktree });
+      contents.emit('did-frame-finish-load', {}, false, 1, 2);
+      assert.deepEqual(scripts, [codexOnboardingScript('intro', seen[0]), codexOnboardingScript('banner', seen[1]),
+        codexApprovalScript('manual'), CHAT_IME_RESYNC]);
+      await Promise.resolve();
+    }
+    await visit(firstLinked, [false, false], [true, true], false);
+    await visit(firstLinked, [false, false], [true, 'true']);
+    await visit(!firstLinked, [true, false], [false, true]);
+    await visit(true, [true, true], []);
+    await visit(false, [true, true], []);
+  }
 });
 
 test('a page process that ends shows on its open tab only', () => {

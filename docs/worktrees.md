@@ -4,9 +4,9 @@
 
 You add and remove worktrees from the sidebar. Worktrees made outside the app, with `git worktree`, Orca, and so on, show up in the list as they are and open the same way.
 
-Linked worktree tabs skip the agents' introductory guidance. Claude uses `claudeCode.hideOnboarding`; Codex uses its walkthrough's completion callback to return to chat, including when a completed walkthrough reappears. Primary keeps its own onboarding and Claude preference. The rule also applies to subfolders of a linked worktree and works without opening primary first. Reopening a panel or restarting Worktabs applies it again.
+Claude skips introductory guidance in linked worktrees, including subfolders and tabs opened before the primary worktree. Worktabs sets `claudeCode.hideOnboarding` to `true` when a linked tab starts. This setting stays per tab. The primary worktree keeps its own preference.
 
-`claudeCode.hideOnboarding` stays per tab and is not shared with the repository's other tabs. Worktabs sets it to `true` when a linked tab starts. Authentication and permissions still use the agent's normal flow. Codex integration depends on recognizing the extension's internal walkthrough; an unsupported version keeps its original UI ([limitations.md](limitations.md#codex-extension)).
+Codex can show its optional introduction and app download banner in any worktree. When you advance past the last explanatory slide or dismiss the banner, Worktabs remembers that choice separately for each prompt. Later Codex panels in the same Worktabs profile can skip those slides or dismiss the banner, even after a restart. Already open panels keep their current state. Sign-in, final notices and permissions remain yours to handle. Unrecognized versions keep their original controls ([limitations.md](limitations.md#codex-extension)).
 
 ## Adding
 
