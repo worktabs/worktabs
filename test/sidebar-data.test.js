@@ -74,6 +74,21 @@ test('worktree reads deduplicate, retain cached rows through failures, and accep
   assert.deepEqual(f.state.worktrees.get('/repo'), { status: 'ready', items: [] });
 });
 
+test('a failed initial read retains rows restored during loading until a successful empty read', async () => {
+  const f = fixture();
+  const read = f.data.worktrees(group);
+  const saved = [{ path: '/repo-topic' }];
+  f.state.savedWorktrees.set('/repo', saved);
+  f.requests[0].reject(new Error('offline'));
+  await read;
+  assert.deepEqual(f.state.worktrees.get('/repo').items, saved);
+  const empty = f.data.worktrees(group);
+  f.requests[1].resolve([]);
+  await empty;
+  assert.deepEqual(f.state.worktrees.get('/repo').items, []);
+  assert.equal(f.state.savedWorktrees.has('/repo'), false);
+});
+
 test('worktree entries removed during a read and replies after disposal cannot repopulate the view', async () => {
   const f = fixture(); const old = f.data.worktrees(group); f.state.worktrees.delete('/repo');
   const next = f.data.worktrees(group); f.requests[0].resolve([{ path: '/old' }]); await old;

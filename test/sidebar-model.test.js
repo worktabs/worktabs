@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const model = require('../src/sidebar/model');
-const state = (extra = {}) => ({ repos: [], tabs: [], filter: '', repoUsed: {}, worktrees: new Map(), savedWorktrees: new Map(), expanded: new Set(), uncloned: [], ownersToggled: new Set(), ...extra });
+const state = (extra = {}) => ({ repos: [], filter: '', repoUsed: {}, worktrees: new Map(), savedWorktrees: new Map(), expanded: new Set(), uncloned: [], ownersToggled: new Set(), ...extra, ...model.tabSnapshot(extra.tabs || []) });
 
 test('groups wait for repository lookup and place non-git tabs in the nearest listed folder', () => {
   const view = state({ repos: [{ path: '/a', name: 'A', git: false }, { path: '/a/b', name: 'B', git: false }], tabs: [
@@ -143,6 +143,30 @@ test('groups expand when a tab first opens in them and collapse when their last 
   expanded = model.followOpenTabs(expanded, new Set(['/open', '/new']), new Set(['/open', '/other']));
   assert.deepEqual(keys(expanded), ['/browsed', '/other']);
   assert.deepEqual(keys(before), ['/browsed', '/new'], 'the given set is not changed');
+});
+
+test('a folder lookup preserves first matches, saved ordering and paths outside Git', () => {
+  const repo = '\\\\wsl.localhost\\Ubuntu\\home\\me\\Project';
+  const linked = repo + '-topic';
+  const extra = repo + '-extra';
+  const tabs = [
+    { id: 'first', repo, folder: linked.toUpperCase(), branch: 'live' },
+    { id: 'second', repo, folder: linked, branch: 'older' },
+    { id: 'extra', repo, folder: extra },
+    { id: 'loose', repo: null, folder: '/Loose' },
+    { id: 'nested', repo: null, folder: '/loose/nested' },
+  ];
+  const saved = [{ path: repo, main: true }, { path: linked, branch: 'saved' }];
+  const view = state({ tabs, repos: [{ git: false, path: '/loose' }], savedWorktrees: new Map([[model.keyOf(repo), saved]]) });
+  const rows = () => model.groups(view).flatMap((group) => model.foldersOf(view, group))
+    .map((row) => [row.path, row.tab?.id]);
+  assert.deepEqual(rows(), [
+    ['/loose', 'loose'], ['/loose/nested', 'nested'], [repo, undefined], [linked, 'first'], [extra, 'extra'],
+  ]);
+  Object.assign(view, model.tabSnapshot(tabs.slice(1)));
+  assert.deepEqual(rows().slice(-3), [[repo, undefined], [linked, 'second'], [extra, 'extra']]);
+  Object.assign(view, model.tabSnapshot([tabs[2]]));
+  assert.deepEqual(rows().slice(-3), [[repo, undefined], [linked, undefined], [extra, 'extra']]);
 });
 
 test('folder rows merge saved or live worktrees with open tabs and use the live branch', () => {

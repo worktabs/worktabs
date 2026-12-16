@@ -16,8 +16,14 @@ const sidebarModel = (() => {
   // repositories on each render shares this one.
   const NAMES = new Intl.Collator('ja', { sensitivity: 'base' });
   const URGENCY = ['waiting', 'error', 'stopped', 'working', 'starting', 'done', 'idle', 'sleeping'];
-  function tabForFolder(state, folder) {
-    return state.tabs.find((tab) => keyOf(tab.folder) === keyOf(folder));
+  // Use the same first match as a scan in tab order, even before Git has identified a tab's repo.
+  function tabSnapshot(tabs) {
+    const tabsByFolder = new Map();
+    for (const tab of tabs) {
+      const key = keyOf(tab.folder);
+      if (!tabsByFolder.has(key)) tabsByFolder.set(key, tab);
+    }
+    return { tabs, tabsByFolder };
   }
 
   function matches(state, ...texts) {
@@ -134,7 +140,7 @@ const sidebarModel = (() => {
     let listed = [];
     if (group.git) listed = state.worktrees.get(group.key)?.items || state.savedWorktrees.get(group.key) || [];
     else if (!group.other) listed = [{ path: group.path, branch: null, main: false }];
-    const folders = listed.map((folder) => ({ ...folder, repo, tab: tabForFolder(state, folder.path) }));
+    const folders = listed.map((folder) => ({ ...folder, repo, tab: state.tabsByFolder.get(keyOf(folder.path)) }));
     for (const tab of group.tabs) {
       if (folders.some((folder) => keyOf(folder.path) === keyOf(tab.folder))) continue;
       folders.push({ path: tab.folder, branch: tab.branch, main: Boolean(tab.repo) && keyOf(tab.folder) === keyOf(tab.repo), repo, tab });
@@ -256,6 +262,6 @@ const sidebarModel = (() => {
   function mostUrgent(tabs) {
     return tabs.map(badgeOf).sort((a, b) => URGENCY.indexOf(a) - URGENCY.indexOf(b))[0];
   }
-  return { tabForFolder, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  return { tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

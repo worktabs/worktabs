@@ -9,7 +9,7 @@ const NOW = 100 * HOUR;
 
 function setup(extra = {}) {
   const state = {
-    repos: [], tabs: [], worktrees: new Map(), savedWorktrees: new Map(),
+    repos: [], ...model.tabSnapshot(extra.tabs || []), worktrees: new Map(), savedWorktrees: new Map(),
     github: new Map([['/r', { defaultBranch: 'main' }]]), pulls: new Map(), approved: {}, ...extra,
   };
   return { state, select: createPullSelectors({ state, model, checks, clock: () => NOW }) };

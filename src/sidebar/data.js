@@ -4,7 +4,7 @@
 /**
  * The parts of the side bar's state (sidebar.js) this reads and fills in, by repository key.
  * @typedef {object} SidebarDataState
- * @property {Map<string, { status: string, items: any[], error?: string, read?: Promise<void> }>} worktrees
+ * @property {Map<string, { status: string, items?: any[], error?: string, read?: Promise<void> }>} worktrees
  * @property {Map<string, any[]>} savedWorktrees
  * @property {Map<string, any>} github
  * @property {Map<string, PullsEntry>} pulls
@@ -71,14 +71,16 @@ const SidebarData = (() => {
       const key = repo.path.toLowerCase();
       const current = this.state.worktrees.get(key);
       if (current?.status === 'loading') return current.read;
-      const entry = { status: 'loading', items: current?.items || this.state.savedWorktrees.get(key) || [] };
+      // The saved rows can arrive after the tabs. Leave the list unknown until
+      // then, since an empty array means a successful read found no worktrees.
+      const entry = { status: 'loading', items: current?.items ?? this.state.savedWorktrees.get(key) };
       this.state.worktrees.set(key, entry);
       entry.read = (async () => {
         const result = await this.host.getWorktrees(repo.path).catch((error) => ({ error: String(error.message || error) }));
         if (this.disposed || this.state.worktrees.get(key) !== entry) return;
         this.state.worktrees.set(key, Array.isArray(result)
           ? { status: 'ready', items: result }
-          : { status: 'error', items: entry.items, error: result.error });
+          : { status: 'error', items: entry.items ?? this.state.savedWorktrees.get(key), error: result.error });
         this.state.savedWorktrees.delete(key);
         this.changed();
       })();
