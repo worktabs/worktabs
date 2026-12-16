@@ -4,6 +4,8 @@
 
 Repositories inside WSL (`\\wsl.localhost\<distro>\...`) also open as tabs. It works like the VS Code WSL extension: the app window stays on Windows, and code-server (the Linux build) runs inside WSL. WSL also needs git inside it.
 
+To use SSH for this distribution or one on another PC, see [SSH repositories](ssh.md).
+
 ## Opening them
 
 - If you manage repositories with ghq in WSL, they appear in the list without any settings. For each installed distro (`wsl.exe -l -q`, which does not start WSL), the app reads `ghq list` inside it. Distros without ghq and Docker Desktop's distros show nothing.

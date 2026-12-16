@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { repoIdFor } = require('../code-server/settings-sync');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath, wslDistro } = require('../wsl/wsl');
 
 const FILE = 'harness.json';
 const KEEP_DAYS = 30;
@@ -45,7 +45,7 @@ function bump(map, key, by = 1) {
 // \\wsl.localhost folder, while its transcript names Linux paths: those are compared with the
 // folder's Linux path, and the home is the distribution user's (/home/<user> or /root).
 function shownPath(file, folder, home = os.homedir(), platform = process.platform) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
   if (wsl && file.startsWith('/')) {
     const rel = path.posix.relative(wsl.path, file);
     if (rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel)) return rel;
@@ -88,6 +88,11 @@ function isHarnessFile(key) {
 async function readHead(file, limit) {
   let handle;
   try {
+    const remote = parseLinuxPath(file);
+    if (remote?.distro.startsWith('ssh:')) {
+      const reply = await wslDistro(remote.distro).request({ op: 'readRange', path: remote.path, start: 0, end: limit }, 5000);
+      return Buffer.from(reply.data, 'base64').toString('utf8');
+    }
     handle = await fs.promises.open(file, 'r');
     const buffer = Buffer.alloc(limit);
     const { bytesRead } = await handle.read(buffer, 0, limit, 0);

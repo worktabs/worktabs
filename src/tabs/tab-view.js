@@ -14,8 +14,8 @@ function switchingKey(input) {
   return input.type === 'keyDown' && (['Enter', 'Escape'].includes(input.key) || input.control || input.alt || input.meta);
 }
 
-// `makeView()`: a new WebContentsView. `frameOf(processId, routingId)`: webFrameMain.fromId.
-// `folderFromUrl(url)`: the folder a code-server address opens, or null. `hostKeys(event, input,
+// `makeView(tab)`: a new WebContentsView. `frameOf(processId, routingId)`: webFrameMain.fromId.
+// `folderFromUrl(url, tab)`: the folder a code-server address opens, or null. `hostKeys(event, input,
 // contents)`: the keys the app keeps (host-keys.js). `current(tab)`: whether the tab is still
 // open (TabLifecycle). `approvalMode()`: the Codex approval mode in the settings. `chatLoaded(tab,
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `input(tab)`: a
@@ -23,14 +23,14 @@ function switchingKey(input) {
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded,
   input = (_tab) => {} }) {
   return function createTabView(tab) {
-    const view = makeView();
+    const view = makeView(tab);
     const contents = view.webContents;
     contents.setWindowOpenHandler(({ url }) => {
       // "Open in new window" requests from VS Code (the Claude extension's Create Worktree
       // opens the new worktree this way, and so does `code <folder>` in its terminal) become
       // tabs; other links open in the browser, a link to localhost as it read rather than through
       // code-server's proxy (unproxiedUrl).
-      const folder = folderFromUrl(url);
+      const folder = folderFromUrl(url, tab);
       if (folder) openTab(folder);
       else if (/^https?:/i.test(url)) openExternal(unproxiedUrl(url, contents.getURL()) || url);
       return { action: 'deny' };

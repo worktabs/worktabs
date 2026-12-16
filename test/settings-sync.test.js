@@ -403,3 +403,15 @@ test('a tab whose settings cannot be shared starts with its own', async (t) => {
   await env.setSettings('tb', { 'editor.fontSize': 11 });
   assert.equal(env.settings('ta')['editor.fontSize'], undefined);
 });
+
+test('shared settings accept only single file names from a remote directory', async (t) => {
+  const sync = new SettingsSync({ dir: tempDir(t) });
+  const files = {
+    join: path.posix.join,
+    list: async (dir) => dir.endsWith('/snippets')
+      ? ['ok.json', 'extra/sub.json', 'other\\sub.json', 'file:stream.json']
+      : ['ok.md', 'other\\sub.md'],
+  };
+  const names = await sync.sharedNames(files, '/home/dev/User');
+  assert.deepEqual(names.filter((file) => file.includes('/')), ['snippets/ok.json', 'prompts/ok.md']);
+});

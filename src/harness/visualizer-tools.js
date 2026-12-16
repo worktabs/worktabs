@@ -139,6 +139,7 @@ function downloadPrompt(tool) {
 }
 
 async function prepareWeb(dataDir, manager, tool, ask, net) {
+  if (manager?.host) throw new Error(t('Visualizers are unavailable over SSH.'));
   const dir = await ensureWeb(dataDir, manager, tool, ask, net);
   if (!dir) return null;
   await cleanVersions(dataDir, manager, tool, tools[tool].name);

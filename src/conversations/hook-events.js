@@ -2,19 +2,20 @@
 // handed to the conversation store, the usage trackers, and the app. Paths from a tab in WSL are
 // Linux paths: they are read here through \\wsl.localhost.
 const path = require('path');
-const { parseWslPath, windowsPath } = require('../wsl/wsl');
+const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
 const { RECORD_ONLY_EVENTS } = require('./hooks');
 
 // A Linux path from a tab in WSL as the app reads it; any other path as it is.
 function localPath(folder, target) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
+  if (wsl?.distro.startsWith('ssh:') && (typeof target !== 'string' || !target.startsWith('/') || /[\\\x00-\x1f]/.test(target))) return '';
   return wsl && typeof target === 'string' && target.startsWith('/') ? windowsPath(wsl.distro, target) : target;
 }
 
 // The app reads the transcript, and compares the working folder with the tabs' folders, through
 // \\wsl.localhost.
 function localHookInput(folder, input) {
-  if (!parseWslPath(folder)) return input;
+  if (!parseLinuxPath(folder)) return input;
   const local = { ...input };
   for (const key of ['transcript_path', 'cwd', 'agent_transcript_path']) if (key in local) local[key] = localPath(folder, local[key]);
   return local;

@@ -3,6 +3,7 @@
 const { replaceFileSync } = require('../replace-file');
 const fs = require('fs');
 const path = require('path');
+const { parseSshPath, sshHost } = require('../wsl/ssh');
 const { run } = require('../commands');
 const { oneLine } = require('../util');
 const { listDistros, normalizeFolder, windowsPath, wslDistro } = require('../wsl/wsl');
@@ -22,7 +23,7 @@ function isLinkedWorktree(folder) {
 // have no worktrees and open as plain folders. A stat instead of asking git, since ghq may list
 // hundreds of repositories.
 function isGitFolder(folder) {
-  return fs.existsSync(path.join(folder, '.git'));
+  return Boolean(parseSshPath(folder)) || fs.existsSync(path.join(folder, '.git'));
 }
 
 // Repositories under the ghq root (`ghq list --full-path`), of any version control system:
@@ -111,6 +112,9 @@ async function repoCatalog(config, previous = [], list = {}) {
     for (const name of found.names || []) if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
   }
   const reads = [...names.values()].map((name) => ({ source: `wsl:${name}`, read: () => wslGhq(name) }));
+  for (const source of new Set(sources)) {
+    if (/^ssh:/i.test(source)) reads.push({ source, read: () => wslGhq('ssh:' + sshHost(source)) });
+  }
   if (sources.includes('ghq')) reads.unshift({ source: 'ghq', read: () => ghq() });
   const listed = await Promise.all(
     reads.map(async ({ source, read }) => {
@@ -132,7 +136,13 @@ async function repoCatalog(config, previous = [], list = {}) {
   };
   for (const { source, repos } of listed) for (const repo of repos || []) addEntry(entries, repo, source);
   for (const repo of previous) for (const source of repo.sources.filter(kept)) addEntry(entries, repo, source);
-  for (const repo of config.repos) addEntry(entries, { path: normalizeFolder(repo) }, 'config');
+  for (const repo of config.repos) {
+    try {
+      addEntry(entries, { path: normalizeFolder(repo) }, 'config');
+    } catch (error) {
+      problems.push({ source: 'config', message: oneLine(error) });
+    }
+  }
   return { repos: [...entries.values()], problems, ghq: listed.filter((read) => read.ghq).map(({ source }) => source) };
 }
 

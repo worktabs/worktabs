@@ -245,7 +245,8 @@ function groups() {
 // (switching tabs does not reorder them), and the folders outside git last, under the row of
 // those without an owner.
 function sections() {
-  return sidebarModel.sections(state, t('Other folders'), t('Local'));
+  const remote = state.repos.some((repo) => repo.path.startsWith('ssh://')) || state.tabs.some((tab) => tab.folder?.startsWith('ssh://'));
+  return sidebarModel.sections(state, t('Other folders'), remote ? t('No owner') : t('Local'));
 }
 
 // Reads a repository's worktrees. The rows it had (at start, those of the last run) stay until

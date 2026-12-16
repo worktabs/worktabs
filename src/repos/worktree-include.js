@@ -2,7 +2,9 @@
 // names among the ignored ones. worktrees.js exports these too.
 const fs = require('fs');
 const path = require('path');
-const { runGit } = require('../commands');
+const { t } = require('../i18n');
+const { parseSshPath } = require('../wsl/ssh');
+const { runGit, runAt, hostPath } = require('../commands');
 
 // ---- Files for a new worktree (.worktreeinclude) -------------------------------------------
 
@@ -19,6 +21,10 @@ function includePatterns(repo) {
   } catch {
     return [];
   }
+  return patternsFrom(text);
+}
+
+function patternsFrom(text) {
   // Notepad may start the file with a byte order mark.
   return text
     .replace(/^\uFEFF/, '')
@@ -100,7 +106,9 @@ async function ignoredOf(repo, paths) {
 // Folders ignored as a whole (node_modules) are listed by git as the folder alone, and only
 // searched for the patterns that reach them, so a large one costs nothing unless named.
 async function includedFiles(repo) {
-  const patterns = includePatterns(repo);
+  const patterns = parseSshPath(repo)
+    ? patternsFrom(await runAt(repo, 'sh', ['-c', 'if [ -f "$1" ]; then cat "$1"; fi', 'sh', path.posix.join(hostPath(repo), '.worktreeinclude')]))
+    : includePatterns(repo);
   if (!patterns.length) return [];
   const ignored = (await runGit(repo, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']))
     .split('\0')
@@ -151,6 +159,7 @@ function linkOnTheWay(folder, file) {
 // Copies the files (relative, with /) from the main worktree into the new one. Resolves the ones
 // that could not be copied, as { file, message }; a file the new worktree has already stays.
 function copyFiles(repo, folder, files) {
+  if (parseSshPath(repo)) return copyRemote(repo, folder, files);
   const failed = [];
   for (const file of files) {
     const target = path.join(folder, ...file.split('/'));
@@ -161,6 +170,36 @@ function copyFiles(repo, folder, files) {
       fs.copyFileSync(path.join(repo, ...file.split('/')), target, fs.constants.COPYFILE_EXCL);
     } catch (error) {
       failed.push({ file, message: error.message });
+    }
+  }
+  return failed;
+}
+
+// Keep ignored files on the host. Check each ancestor for links before
+// creating it, and use cp -n so a tracked destination is never replaced.
+async function copyRemote(repo, folder, files) {
+  const failed = [];
+  const script = [
+    'set -eu', 'src=$1', 'dest=$2', 'shift 2',
+    'while [ "$#" -gt 1 ]; do',
+    '  dest="$dest/$1"; shift',
+    '  [ ! -L "$dest" ] || exit 1',
+    '  [ -d "$dest" ] || mkdir "$dest"',
+    'done',
+    'dest="$dest/$1"',
+    '[ ! -L "$dest" ] && [ ! -e "$dest" ] || exit 1',
+    'cp -n -- "$src" "$dest"',
+  ].join('\n');
+  for (const file of files) {
+    const parts = file.split('/');
+    if (parts.some((part) => !part || part === '.' || part === '..')) {
+      failed.push({ file, message: t('Invalid file path') });
+      continue;
+    }
+    try {
+      await runAt(repo, 'sh', ['-c', script, 'sh', path.posix.join(hostPath(repo), file), hostPath(folder), ...parts]);
+    } catch (error) {
+      failed.push({ file, message: error.stderr || t('Could not copy the file on the SSH host.') });
     }
   }
   return failed;

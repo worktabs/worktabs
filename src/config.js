@@ -10,9 +10,9 @@ const { editorOverrides } = require('./code-server/editor-defaults');
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (`ghq list`),
   // "wsl:<distribution>" (`ghq list` in that WSL distribution), and "wsl" (`ghq list` in each
-  // distribution installed; none without WSL).
+  // distribution installed; none without WSL), or "ssh:<alias>" (ghq on a trusted SSH host).
   repoSources: ['ghq', 'wsl'],
-  // Repositories added by hand ("Add repository" in the side bar menu).
+  // Repositories added by hand, including ssh://alias/absolute/path entries.
   repos: [],
   // Extracted code-server release directory (contains lib/node.exe). Empty: the app downloads
   // codeServerVersion into <userData>/code-server on first start.

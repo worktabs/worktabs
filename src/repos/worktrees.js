@@ -4,7 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseSshPath } = require('../wsl/ssh');
+const { parseLinuxPath } = require('../wsl/wsl');
 const { run, runAt, runGit, hostPath, localPath, gitMessage } = require('../commands');
 const { samePath, sleep } = require('../util');
 const {
@@ -64,7 +65,7 @@ async function repoRoot(folder) {
 // comes to the front, and starting git is slow on Windows and slower in WSL, so a worktree's own
 // HEAD file is read where it can be; git answers the rest (a folder inside a worktree, say).
 async function currentBranch(folder) {
-  const read = await headBranch(folder).catch(() => undefined);
+  const read = parseSshPath(folder) ? undefined : await headBranch(folder).catch(() => undefined);
   if (read !== undefined) return read;
   try {
     return (await runGit(folder, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() || null;
@@ -80,7 +81,7 @@ async function headBranch(folder) {
   if ((await fs.promises.stat(gitDir)).isFile()) {
     const link = /^gitdir:[ \t]*(.+?)[ \t]*$/m.exec(await fs.promises.readFile(gitDir, 'utf8'));
     if (!link) return undefined;
-    gitDir = parseWslPath(folder) && link[1].startsWith('/') ? localPath(folder, link[1]) : path.resolve(folder, link[1]);
+    gitDir = parseLinuxPath(folder) && link[1].startsWith('/') ? localPath(folder, link[1]) : path.resolve(folder, link[1]);
   }
   const head = (await fs.promises.readFile(path.join(gitDir, 'HEAD'), 'utf8')).trim();
   const ref = /^ref: refs\/heads\/(.+)$/.exec(head);
@@ -128,7 +129,11 @@ async function succeeds(folder, args) {
 // Where a new worktree goes: next to the repository, named <repository>-<branch> with the
 // branch's slashes as dashes (worktabs-feat-x), where `git worktree add ../hotfix` would put it.
 function worktreeFolder(repo, branch) {
-  return path.join(path.dirname(repo), `${path.basename(repo)}-${branch.replace(/\//g, '-')}`);
+  const remote = parseSshPath(repo);
+  const paths = remote ? path.posix : path;
+  const root = remote?.path || repo;
+  const folder = paths.join(paths.dirname(root), `${paths.basename(root)}-${branch.replace(/\//g, '-')}`);
+  return remote ? localPath(repo, folder) : folder;
 }
 
 // What adding a worktree for the branch `name` would do: { branch, folder, from, base, copies,
@@ -169,7 +174,13 @@ async function planCheckout(repo, name, pull = null) {
     return { error: t('{name} cannot be a branch name', { name: wanted }) };
   }
   const folder = worktreeFolder(repo, branch);
-  if (fs.existsSync(folder)) return { error: t('{folder} already exists', { folder: path.basename(folder) }) };
+  const exists = parseSshPath(folder)
+    ? await runAt(folder, 'test', ['-e', hostPath(folder)]).then(() => true, (error) => {
+      if (error.code !== 1) throw error;
+      return false;
+    })
+    : fs.existsSync(folder);
+  if (exists) return { error: t('{folder} already exists', { folder: path.basename(folder) }) };
   const holder = (await gitWorktrees(repo)).find((worktree) => worktree.branch === branch);
   if (holder) return { error: t('{branch} is in use in {folder}', { branch, folder: path.basename(holder.path) }) };
   if (await succeeds(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])) {
@@ -257,7 +268,7 @@ async function addWorktree(repo, name, pull = null) {
   } catch (error) {
     return { ...added, copied: [], failed: [{ file: '.worktreeinclude', message: gitMessage(error) }] };
   }
-  const failed = copyFiles(repo, plan.folder, files);
+  const failed = await copyFiles(repo, plan.folder, files);
   const missed = new Set(failed.map((f) => f.file));
   return { ...added, copied: files.filter((file) => !missed.has(file)), failed };
 }
@@ -378,10 +389,14 @@ async function ignoredOnlyHere(folder, repo) {
   // of other folders show one by one (traditional would show a folder that holds only ignored
   // files as the folder).
   const out = await runGit(folder, ['status', '--porcelain', '-z', '--ignored=matching']);
+  // Without a local filesystem comparison, warn about all remote ignored
+  // paths, including whole directories.
+  const remote = parseSshPath(folder);
   const files = out
     .split('\0')
-    .filter((entry) => entry.startsWith('!! ') && !entry.endsWith('/'))
+    .filter((entry) => entry.startsWith('!! ') && (remote || !entry.endsWith('/')))
     .map((entry) => entry.slice(3));
+  if (remote) return files.sort();
   const lost = [];
   // A few at a time: through \\wsl.localhost, each file is a round trip.
   for (let i = 0; i < files.length; i += 16) {
@@ -415,7 +430,7 @@ async function unsharedCommits(folder, branch, head = 'HEAD') {
 // there: a folder that git does not take for a worktree is not deleted on the row's word.
 async function removableWorktree(folder, repo = null) {
   let main = await mainWorktree(folder);
-  const missing = !main && typeof repo === 'string' && !fs.existsSync(folder);
+  const missing = !main && !parseSshPath(folder) && typeof repo === 'string' && !fs.existsSync(folder);
   if (missing) main = repo;
   if (!main || samePath(main, folder)) return null;
   const worktree = (await gitWorktrees(main).catch(() => [])).find((w) => !w.main && samePath(w.path, folder));
@@ -456,7 +471,16 @@ async function removeWorktree(repo, folder, { attempts = 10 } = {}) {
   if (samePath(repo, folder)) throw new Error(t('The main worktree cannot be removed'));
   // Only a folder git knows as a worktree of `repo` is ever deleted.
   if (!(await listed())) throw new Error(t('{folder} is not a worktree of {repo}', { folder, repo: path.basename(repo) }));
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
+  // Never run local deletion or a recursive fallback on an SSH path.
+  if (parseSshPath(repo) || parseSshPath(folder)) {
+    if (!parseSshPath(repo) || !parseSshPath(folder) ||
+        !(await gitWorktrees(repo)).some((tree) => !tree.main && tree.path === folder)) {
+      throw new Error(t('Select a linked worktree on the same SSH host.'));
+    }
+    await runGit(repo, ['worktree', 'remove', hostPath(folder)], 5 * 60 * 1000);
+    return;
+  }
   // Git for Windows deletes what a junction points to instead of the junction: removing a
   // worktree whose node_modules linked to the main worktree's emptied that one. So the links go
   // first, as links (fs.rmSync below does not follow them either). The git in WSL removes links

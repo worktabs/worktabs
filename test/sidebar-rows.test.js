@@ -212,4 +212,7 @@ test('a repository row leaves its owner to the owner row above it', () => {
   const wsl = rows.renderGroup({ ...group, path: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\acme\\repo' }, true, true);
   assert.equal(wsl.querySelector('.tag').textContent, 'WSL', 'the WSL tag stays on the repository row');
   assert.equal(wsl.querySelector('.detail'), null);
+  const ssh = rows.renderGroup({ ...group, path: 'ssh://dev/home/me/repo' }, true, true);
+  assert.equal(ssh.querySelector('.tag').textContent, 'SSH · dev');
+  assert.equal(ssh.querySelector('.tag').title, 'SSH: dev');
 });

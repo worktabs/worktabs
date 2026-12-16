@@ -56,12 +56,18 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     return labels;
   }
 
+  function hostOf(folder) {
+    const ssh = /^ssh:\/\/([^/]+)\//i.exec(folder)?.[1];
+    if (ssh) return { label: 'SSH', detail: t('SSH · {host}', { host: ssh }) };
+    const distro = WSL_PATH.exec(folder)?.[1];
+    return distro ? { label: 'WSL', detail: t('WSL · {distro}', { distro }) } : null;
+  }
+
   function showCard(button, card) {
     const { tab, conversation, title, children, state, since, branch } = card;
     const now = Date.now();
     const agent = conversation.agent || 'claude';
-    const distro = WSL_PATH.exec(tab.folder)?.[1];
-    const host = distro ? 'WSL · ' + distro : '';
+    const host = hostOf(tab.folder);
     const provider = AGENT_LABELS[agent];
     button.classList.toggle('active', !!(tab.active && conversation.shown));
     button.setAttribute('aria-current', String(button.classList.contains('active')));
@@ -69,12 +75,12 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     line.append(agentIcon(agent), el('span', 'session-name', title));
     if (children.length) line.append(el('span', 'session-children', '+' + children.length));
     const meta = el('span', 'session-line session-meta');
-    if (host) meta.append(el('span', 'session-wsl', 'WSL'));
+    if (host) meta.append(el('span', 'session-wsl', host.label));
     meta.append(el('span', 'session-name', branch));
     const display = conversation.display || { state, since };
     const text = activityText(display, now);
     button.replaceChildren(line, meta, activityLine(display, now, true));
-    button.title = [title, provider, branch, host, tab.folder, text.label, sinceText(state, since, now), text.detail,
+    button.title = [title, provider, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
   }
@@ -135,11 +141,11 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       if (!cards.length) continue;
       const idle = cards.filter((card) => card.state === 'idle');
       const mixed = idle.length && idle.length < cards.length;
-      const distro = WSL_PATH.exec(group.path)?.[1];
+      const host = hostOf(group.path);
       const owner = sidebarModel.basename(sidebarModel.dirname(group.path));
-      const detail = [distro ? 'WSL · ' + distro : t('Local'), owner].filter(Boolean).join(' · ');
+      const detail = [host?.detail || t('Local'), owner].filter(Boolean).join(' · ');
       if (!disclosure('repo' + group.key, 'session-group', group.name, cards,
-        !!filtering || idle.length !== cards.length, group.path, group.duplicate ? detail : '')) continue;
+        !!filtering || idle.length !== cards.length, group.path, group.duplicate ? detail : host?.label === 'SSH' ? host.detail : '')) continue;
       let showIdle = true;
       for (const card of cards) {
         if (mixed && card === idle[0]) {

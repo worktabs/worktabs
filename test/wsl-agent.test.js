@@ -103,7 +103,58 @@ test('the agent runs commands, and reads and writes files', linux, async (t) => 
   assert.deepEqual([missing.ok, missing.code], [false, 'ENOENT']);
 });
 
+test('SSH agent keeps new settings and their directories private', linux, async (t) => {
+  const agent = startAgent(t);
+  await agent.request({ op: 'init', token: 'test', privateState: true });
+  const user = path.join(tempDir(t), 'instances', 'tab', 'User');
+  const file = path.join(user, 'settings.json');
+  const result = await agent.request({ op: 'write', path: file, data: Buffer.from('{}').toString('base64') });
+  assert.equal(result.ok, true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(user).mode & 0o777, 0o700);
+  const folder = path.join(user, 'snippets');
+  assert.equal((await agent.request({ op: 'watch', folders: [folder], name: 'test' })).ok, true);
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+});
+
+test('SSH tabs get separate sockets under a private directory for the life of the agent', linux, async (t) => {
+  const agent = startAgent(t);
+  const { socket } = await agent.request({ op: 'editorSocket' });
+  const second = await agent.request({ op: 'editorSocket' });
+  assert.notEqual(second.socket, socket);
+  assert.match(socket, /^\/tmp\/worktabs-[a-zA-Z0-9]{6}\/[a-f0-9]{32}\.sock$/);
+  const dir = path.dirname(socket);
+  assert.equal(path.dirname(second.socket), dir);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(dir).uid, process.getuid());
+  agent.proc.stdin.end();
+  assert.equal(await agent.exited, 0);
+  assert.equal(fs.existsSync(dir), false);
+});
+
 // These need no /proc, so they run everywhere.
+test('the remote agent reads transcript ranges and calls the helper on its own loopback', async (t) => {
+  const agent = startAgent(t);
+  const file = path.join(tempDir(t), 'chat');
+  fs.writeFileSync(file, 'one two');
+  assert.equal((await agent.request({ op: 'stat', path: file })).size, 7);
+  const range = await agent.request({ op: 'readRange', path: file, start: 4, end: 20 });
+  assert.equal(Buffer.from(range.data, 'base64').toString(), 'two');
+  assert.equal((await agent.request({ op: 'readRange', path: file, start: -1, end: 1 })).ok, false);
+  const server = require('node:http').createServer((req, res) => {
+    assert.equal(req.headers['x-helper-token'], 'test');
+    assert.equal(req.url, '/settings');
+    res.end('done');
+  });
+  t.after(() => server.close());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const call = { op: 'helper', port: server.address().port, route: '/settings', token: 'test', body: {}, timeout: 4000 };
+  const result = await agent.request(call);
+  assert.equal(result.success, true);
+  assert.equal(result.text, 'done');
+  assert.equal((await agent.request({ ...call, route: '//elsewhere' })).ok, false);
+});
+
 test('the agent lists, stats and removes files, and watches folders', async (t) => {
   const agent = startAgent(t);
   const user = path.join(tempDir(t), 'User');

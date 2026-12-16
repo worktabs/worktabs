@@ -142,7 +142,8 @@ function createSessionList(reveal) {
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
     line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
     const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
-    const host = row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
+    const host = row.host?.startsWith('ssh:') ? t('SSH · {host}', { host: row.host.slice(4) })
+      : row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
     const identity = t('{agent} · {host}', { agent, host });
     if (line.agent.textContent !== identity) line.agent.replaceChildren(agentIcon(row.provider), identity);
     line.button.disabled = !row.available || !row.saved;
