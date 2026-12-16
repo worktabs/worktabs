@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
+const { tempDir } = require('./support');
+const { loadConfig, saveConfig } = require('../src/config');
 const test = require('node:test');
 const { createSettingsActions } = require('../src/window/settings-actions');
 const { APPEARANCE_DEFAULTS } = require('../src/code-server/editor-defaults');
@@ -118,6 +121,39 @@ test('a failed save leaves editor settings unchanged', async () => {
   config.editorSettings = {};
   await assert.rejects(actions.saveSettings({ ...config, editorSettings: { 'window.menuBarVisibility': 'hidden' } }), /write failed/);
   assert.deepEqual(config.editorSettings, {});
+});
+
+test('retrying a failed addition persists the repository once and preserves other settings', async (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'config.json');
+  const original = { repos: [path.join(dir, 'existing')], custom: { keep: true } };
+  fs.writeFileSync(file, JSON.stringify(original));
+  const previous = process.env.WORKTABS_CONFIG;
+  process.env.WORKTABS_CONFIG = file;
+  t.after(() => {
+    if (previous === undefined) delete process.env.WORKTABS_CONFIG;
+    else process.env.WORKTABS_CONFIG = previous;
+  });
+  const config = loadConfig(dir, dir, true);
+  const folder = path.join(dir, 'picked');
+  let attempts = 0;
+  const { actions, calls } = setup({
+    config, repoRoot: async () => folder,
+    messageBox: async () => ({ response: 0 }),
+    saveConfig: (next, keys) => {
+      if (++attempts === 1) throw new Error('disk full');
+      saveConfig(next, keys);
+    },
+  });
+  await actions.addRepository();
+  assert.deepEqual(config.repos, original.repos);
+  assert.equal(calls.some(([name]) => name === 'addRepo' || name === 'refreshRepos'), false);
+  await actions.addRepository();
+  await actions.addRepository();
+  assert.equal(attempts, 2);
+  const repos = [...original.repos, folder];
+  assert.deepEqual(loadConfig(dir, dir, true).repos, repos);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...original, repos });
 });
 
 test('a repository is added once, and a folder outside git is refused', async () => {

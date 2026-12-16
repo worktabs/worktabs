@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
+const { saveConfig } = require('../src/config');
+const { makeRepo, tempDir } = require('./support');
 const test = require('node:test');
 const { createCloneCoordinator } = require('../src/repos/clone-coordinator');
 const { repoKey } = require('../src/repos/clone');
@@ -90,6 +93,66 @@ test('a clone with ghq that the list does not read is added to config.repos', as
   assert.deepEqual(config.repos, [folder]);
   assert.ok(calls.some((call) => call[0] === 'save' && call[1][0] === 'repos'));
   assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
+});
+
+test('a completed clone retries only the settings write, including after another repository is added', async (t) => {
+  const dir = tempDir(t);
+  const folder = path.join(dir, 'hello');
+  const other = path.join(dir, 'other');
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ locale: 'ja' }));
+  let attempts = 0, clones = 0;
+  const { coordinator, config, calls, cloning } = setup({
+    hasGhq: async () => true,
+    cloneRepo: async () => { clones++; return makeRepo(dir, 'hello'); },
+    saveConfig: (next, keys) => {
+      assert.deepEqual(keys, ['repos']);
+      if (++attempts === 1) throw new Error('disk full');
+      assert.deepEqual(next.repos, [other, folder]);
+      saveConfig(next, keys);
+    },
+    messageBox: async (options) => {
+      assert.match(options.message, /cloned/);
+      assert.ok(options.detail.includes(folder));
+      assert.deepEqual(config.repos, []);
+      assert.equal(calls.some(([name]) => name === 'add' || name === 'cloned'), false);
+      config.repos.push(other);
+      return { response: 1 };
+    },
+  }, { config: { repoSources: [], file } });
+  await coordinator.startClone(repo, { distro: null });
+  await settle();
+  assert.equal(clones, 1);
+  assert.equal(attempts, 2);
+  assert.equal(cloning.size, 0);
+  assert.deepEqual(config.repos, [other, folder]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { locale: 'ja', repos: [other, folder] });
+  assert.equal(calls.filter(([name]) => name === 'add').length, 1);
+  assert.equal(fs.readFileSync(path.join(folder, 'README.md'), 'utf8'), 'hello\n');
+});
+
+test('canceling a save leaves the clone on disk and clears the busy state', async (t) => {
+  const dir = tempDir(t);
+  const folder = path.join(dir, 'hello');
+  const { coordinator, config, calls, cloning, dialogs } = setup({
+    cloneRepo: async () => makeRepo(dir, 'hello'),
+    saveConfig: (_next, keys) => { if (keys.includes('repos')) throw new Error('disk full'); },
+  });
+  dialogs.open({ kind: 'clone', url: repo.url });
+  assert.deepEqual(coordinator.dialogRequests.start(folder), {});
+  await settle();
+  assert.equal(cloning.size, 0);
+  assert.deepEqual(config.repos, []);
+  assert.equal(calls.some(([name]) => name === 'add' || name === 'cloned'), false);
+  assert.equal(fs.existsSync(path.join(folder, '.git')), true);
+});
+
+test('a failed destination save leaves the previous root in place and the clone dialog usable', () => {
+  const { coordinator, config, dialogs } = setup({ saveConfig: () => { throw new Error('disk full'); } });
+  dialogs.open({ kind: 'clone', url: repo.url });
+  assert.match(coordinator.dialogRequests.start(path.join(root, 'hello')).error, /disk full/);
+  assert.equal(config.cloneRoot, '');
+  assert.equal(coordinator.isCloning(repo), false);
 });
 
 test('startClone without ghq asks where in the dialog, from where the listed repositories are', async () => {
