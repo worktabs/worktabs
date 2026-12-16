@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { hookSample } = require('./support/harness-activity');
 const { buildHarness, periodDays, summed, skillUse } = require('../src/harness-view/model');
 
 // Noon on a local day, so the period does not depend on the time zone of the machine.
@@ -159,7 +160,29 @@ test('an MCP server used but not in .mcp.json has a card of its own', () => {
   assert.deepEqual([chrome.kind, chrome.style, chrome.used], ['mcp', 'undeclared', 3]);
 });
 
-test('hooks compare their runs with how often they should have run, since they were added', () => {
+test('potential matches and silent results do not raise findings or imply execution', () => {
+  const data = hookSample();
+  const report = () => buildHarness(data, 7, NOW);
+  const [start, post, stop] = report().lanes.hooks;
+  assert.deepEqual([start.expected.n, start.observations, start.executions], [6, 0, null]);
+  assert.deepEqual([post.expected.n, post.observations, post.executions], [629, 0, null]);
+  assert.deepEqual([stop.expected.n, stop.observations, stop.executions], [48, null, 48]);
+  assert.deepEqual(report().findings, []);
+  const day = data.record.days['2026-12-12'];
+  day.hooks['PostToolUse\tchecks.js'] = { runs: 2, results: { hook_success: 2 } };
+  assert.deepEqual(report().findings, []);
+  assert.equal(report().lanes.hooks[1].observations, 2);
+  day.hooks['PostToolUse\tchecks.js'].results = { hook_blocking_error: 1, hook_non_blocking_error: 1 };
+  assert.deepEqual(report().findings.map((f) => [f.event, f.blocked, f.failed]), [['PostToolUse', 1, 1]]);
+  assert.equal(report().lanes.hooks[2].blocked, 0);
+  data.record.days['2026-12-12'] = { sessions: 1, hooks: {
+    'SessionStart\tsession-start.sh': { runs: 1, results: { hook_non_blocking_error: 1 } },
+  } };
+  assert.deepEqual(report().findings.map((f) => f.event), ['SessionStart']);
+  assert.equal(report().lanes.hooks[2].executions, null);
+});
+
+test('hooks count possible matches since they were added', () => {
   const cards = byId(buildHarness(harness(), 7, NOW));
   const stop = cards['hook:Stop\tnode check.js\trepo\t'];
   assert.deepEqual([stop.runs, stop.blocked, stop.expected.n, stop.expected.complete], [5, 1, 6, true]);
@@ -181,7 +204,9 @@ test('the findings point at their cards', () => {
   assert.deepEqual(view.findings[0], { kind: 'warn', type: 'subagents-reload', id: null, agents: 2, loads: 1, tokens: 2000 });
   assert.ok(types.includes('link-not-import'));
   assert.ok(types.includes('loaded-and-read'));
-  assert.deepEqual(view.findings.find((f) => f.type === 'hook-spoke'), { kind: 'info', type: 'hook-spoke', id: 'hook:PostToolUse\tnode fmt.js\trepo\tEdit|Write', name: 'fmt.js', runs: 1, expected: 6 });
+  assert.deepEqual(view.findings.filter((f) => f.type === 'hook-problem'), [
+    { kind: 'warn', type: 'hook-problem', id: 'hook:Stop\tnode check.js\trepo\t', event: 'Stop', name: 'check.js', blocked: 1, failed: 0 },
+  ]);
   const cards = byId(view);
   for (const finding of view.findings) if (finding.id) assert.ok(cards[finding.id], finding.id);
 });

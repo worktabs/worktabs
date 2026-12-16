@@ -198,8 +198,27 @@ const harnessModel = (() => {
       if (!designed.has(`skill:${name}`)) lanes.skills.push({ id: `skill:${name}`, lane: 'skills', kind: 'skill', name, node: null, scope: 'builtin', style: 'undeclared', used: n, viaTool: n, typed: 0, mentions: [] });
     }
 
-    // Hooks: how often each should have run, and how often the transcript shows it spoke.
+    // Matcher counts describe possible events. Only Stop summaries enumerate
+    // executions, including silent ones. Other attachments are partial evidence.
     const declaredHooks = new Set();
+    const reported = new Set();
+    function addHook(card, key, obs) {
+      const blocked = obs.results.hook_blocking_error || 0;
+      const failed = sum(['hook_non_blocking_error', 'hook_error', 'hook_failed', 'hook_failure'].map((name) => obs.results[name] || 0));
+      const stop = card.event === 'Stop';
+      lanes.hooks.push({
+        ...card, runs: obs.runs, ms: obs.ms, blocked, failed, warn: Boolean(blocked || failed),
+        executions: stop && obs.runs ? obs.runs : null,
+        observations: stop ? null : obs.runs,
+      });
+      // Aggregates are keyed by event and command. Repeated declarations
+      // share the evidence, so a block produces just one finding.
+      if ((blocked || failed) && !reported.has(key)) {
+        reported.add(key);
+        findings.push({ kind: 'warn', type: 'hook-problem', id: card.id, event: card.event,
+          name: card.name || card.command, blocked, failed });
+      }
+    }
     for (const n of nodes.filter((x) => x.lane === 'hooks')) {
       const key = hookKey(n);
       declaredHooks.add(key);
@@ -230,23 +249,20 @@ const harnessModel = (() => {
       } else if (n.event === 'SessionStart') {
         expected = { n: tally.sessions, parts: [['sessions', tally.sessions]], per: 'sessions', since, complete: false };
       }
-      const blocked = obs.results.hook_blocking_error || 0;
-      // One command can be declared twice (two matchers, or two settings files): a card for each.
-      lanes.hooks.push({
+      addHook({
         id: `${n.id}\t${n.scope}\t${n.matcher || ''}`, lane: 'hooks', event: n.event, name: n.name, matcher: n.matcher || '', command: n.command, node: n, scope: n.scope,
-        style: expected && !expected.n && !obs.runs ? 'unused' : 'used', runs: obs.runs, ms: obs.ms, blocked, expected,
-      });
-      if (expected && !expected.complete && expected.n) findings.push({ kind: 'info', type: obs.runs ? 'hook-spoke' : 'hook-silent', id: `${n.id}\t${n.scope}\t${n.matcher || ''}`, name: n.name, runs: obs.runs, expected: expected.n });
+        style: obs.runs ? 'used' : 'unknown', expected,
+      }, key, obs);
     }
     for (const [key, v] of Object.entries(s.hooks)) {
       if (declaredHooks.has(key)) continue;
       const [event, command] = key.split('\t');
       const app = APP_HOOK.test(command);
       const unnamed = UNNAMED.test(command);
-      lanes.hooks.push({
+      addHook({
         id: `hook:${key}`, lane: 'hooks', event, command, node: null, scope: app ? 'worktabs' : unnamed ? 'unknown' : 'user', style: 'undeclared',
-        app, unnamed, runs: v.runs, ms: v.ms, blocked: v.results.hook_blocking_error || 0, expected: null,
-      });
+        app, unnamed, expected: null,
+      }, key, v);
     }
     const counts = {};
     for (const [lane, cards] of Object.entries(lanes)) {
@@ -256,7 +272,7 @@ const harnessModel = (() => {
     return {
       period: { days, from: picked[0], to: picked.at(-1), recorded: s.days },
       totals: { sessions: s.sessions, turns: s.turns, tools },
-      lanes, counts, findings: s.turns || tools ? findings : [],
+      lanes, counts, findings: s.turns || tools ? findings : findings.filter((f) => f.type === 'hook-problem'),
       counting: record.counting || {},
     };
   }
