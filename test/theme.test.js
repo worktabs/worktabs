@@ -10,10 +10,14 @@ test('activity text and quota marks remain legible on light and dark surfaces', 
     const c = Number.parseInt(channel, 16) / 255;
     return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   }, 0);
+  const surfaces = type => require('../helper-extension/package.json').contributes.themes
+    .map(item => require(path.join(__dirname, '..', 'helper-extension', item.path)))
+    .filter(theme => theme.type === type)
+    .flatMap(({ colors }) => [colors['sideBar.background'], colors['list.hoverBackground'], colors['list.inactiveSelectionBackground']]);
   const [light, dark] = css.split(":root[data-scheme='dark']");
   for (const [rules, backgrounds] of [
-    [light, ['#ffffff', '#f3f3f3', '#dae4f5', '#eee0cf']],
-    [dark, ['#000000', '#181818', '#37373d', '#29334b']],
+    [light, ['#ffffff', '#f3f3f3', '#dae4f5', '#eee0cf', ...surfaces('light')]],
+    [dark, ['#000000', '#181818', '#37373d', '#29334b', ...surfaces('dark')]],
   ]) {
     const palette = Object.fromEntries([...rules.matchAll(/--([\w-]+): (#[\da-f]{6});/g)].map(([, key, value]) => [key, value]));
     for (const name of ['state-idle', 'state-working', 'state-waiting', 'state-done', 'state-error',

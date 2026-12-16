@@ -17,8 +17,8 @@ test('every string the manifest names is there in English and Japanese', () => {
 test('the file manager item reads Finder on macOS and Explorer elsewhere', () => {
   const items = manifest.contributes.menus['explorer/context'];
   const when = (command) => items.find((item) => item.command === command)?.when;
-  assert.equal(when('worktabs.revealInExplorer'), '!isMac');
-  assert.equal(when('worktabs.revealInFinder'), 'isMac');
+  assert.equal(when('worktabs.revealInExplorer'), 'isWorkspaceTrusted && !isMac');
+  assert.equal(when('worktabs.revealInFinder'), 'isWorkspaceTrusted && isMac');
 });
 
 test('every command the manifest adds is registered and kept out of the command palette', () => {
@@ -27,5 +27,99 @@ test('every command the manifest adds is registered and kept out of the command 
   for (const { command } of manifest.contributes.commands) {
     assert.ok(source.includes(`registerCommand('${command}'`), command);
     assert.equal(palette.find((item) => item.command === command)?.when, 'false', command);
+  }
+});
+
+function contrast(a, b) {
+  function luminance(hex) {
+    const [r, g, blue] = hex.slice(1).match(/../g).map(pair => {
+      const c = parseInt(pair, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * blue;
+  }
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+test('each bundled theme supplies workbench, syntax, terminal and Worktabs colors', () => {
+  const { COLORS, sidebarTheme } = require('../src/window/theme');
+  const themes = manifest.contributes.themes;
+  const labels = ['Carbon', 'Fjord', 'Paper'].flatMap(family =>
+    ['Dark', 'Light'].map(scheme => 'Worktabs ' + family + ' ' + scheme));
+  assert.deepEqual(themes.map(t => t.label).sort(), labels.sort());
+  assert.equal(new Set(themes.map(t => t.path)).size, 6);
+  for (const { label, uiTheme, path: file } of themes) {
+    const theme = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const dark = label.endsWith(' Dark');
+    assert.equal(theme.name, label);
+    assert.equal(theme.type, dark ? 'dark' : 'light');
+    assert.equal(uiTheme, dark ? 'vs-dark' : 'vs');
+    const { colors, tokenColors } = theme;
+    // Standard themes leave high-contrast outlines to VS Code.
+    for (const key of COLORS.filter(key => !key.startsWith('contrast') && key !== 'button.border')) {
+      assert.ok(colors[key], label + ' ' + key);
+    }
+    for (const color of Object.values(colors)) assert.match(color, /^#[0-9A-F]{6}([0-9A-F]{2})?$/i);
+    const { scheme, vars } = sidebarTheme({ kind: uiTheme, colors });
+    assert.equal(scheme, theme.type);
+    assert.equal(vars['--bg'], colors['sideBar.background']);
+    assert.equal(vars['--row-active'], colors['list.inactiveSelectionBackground']);
+    assert.equal(vars['--dialog-bg'], colors['editorWidget.background']);
+    assert.equal(vars['--accent'], colors.focusBorder);
+    for (const bg of ['--bg', '--row-active', '--row-hover', '--dialog-bg']) {
+      for (const fg of ['--text', '--text-muted', '--accent']) {
+        assert.ok(contrast(vars[fg], vars[bg]) >= 4.5, [label, fg, bg].join(' '));
+      }
+    }
+    for (const [fg, bg] of [
+      ['activityBar.foreground', 'activityBar.background'], ['activityBar.inactiveForeground', 'activityBar.background'],
+      ['titleBar.activeForeground', 'titleBar.activeBackground'], ['button.foreground', 'button.background'],
+      ['terminal.foreground', 'terminal.background'], ['tab.activeForeground', 'tab.activeBackground'],
+      ['menu.selectionForeground', 'menu.selectionBackground'], ['editorWarning.foreground', 'editor.background'],
+    ]) assert.ok(contrast(colors[fg], colors[bg]) >= 4.5, label + ' ' + fg);
+    assert.ok(colors['diffEditor.removedTextBackground'] && colors['diffEditor.insertedTextBackground']);
+    const scopes = tokenColors.flatMap(token => token.scope);
+    for (const scope of ['comment', 'keyword', 'string', 'constant', 'entity.name.function']) assert.ok(scopes.includes(scope));
+    for (const { settings } of tokenColors) {
+      assert.ok(contrast(settings.foreground, colors['editor.background']) >= 4.5, label);
+      assert.equal(settings.fontStyle, undefined);
+    }
+  }
+});
+
+test('Restricted Mode contributes themes but starts commands and the helper server only on trust', () => {
+  const vm = require('node:vm');
+  assert.equal(manifest.capabilities.untrustedWorkspaces.supported, 'limited');
+  for (const trusted of [true, false]) {
+    const commands = [];
+    let grant, servers = 0;
+    const vscode = {
+      commands: { registerCommand: name => commands.push(name) },
+      workspace: {
+        isTrusted: trusted,
+        onDidGrantWorkspaceTrust(fn) {
+          grant = fn;
+          return { dispose() { grant = null; } };
+        },
+      },
+      window: { onDidChangeActiveColorTheme() {} },
+    };
+    const http = { createServer: () => ({ listen() { servers++; } }) };
+    const context = {
+      module: {}, process: { env: { WORKTABS_HOOK_URL: 'fixture' } },
+      require: name => name === 'vscode' ? vscode : name === 'http' ? http : name === 'crypto' ? require('node:crypto') : {},
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(dir, 'extension.js'), 'utf8'), context);
+    context.module.exports.activate({ subscriptions: [] });
+    if (!trusted) {
+      assert.deepEqual(commands, []);
+      assert.equal(servers, 0);
+      vscode.workspace.isTrusted = true;
+      grant();
+    }
+    assert.ok(!grant);
+    assert.equal(servers, 1);
+    assert.deepEqual(commands, manifest.contributes.commands.map(entry => entry.command));
   }
 });

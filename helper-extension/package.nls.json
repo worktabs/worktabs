@@ -1,4 +1,5 @@
 {
+  "restrictedMode": "Color themes are available. Commands and the Worktabs helper server require workspace trust.",
   "displayName": "Worktabs Helper",
   "description": "Desktop-only commands that VS Code Web lacks, and the way Worktabs brings Claude conversations to the front, for code-server running on this machine.",
   "revealInExplorer": "Reveal in File Explorer",
