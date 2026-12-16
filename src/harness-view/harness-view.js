@@ -220,7 +220,10 @@ function metric(title, value) {
 }
 
 function measures(labels, rows) {
-  const cells = (tag, row) => '<tr>' + row.map((v) => '<' + tag + '>' + esc(v ?? '—') + '</' + tag + '>').join('') + '</tr>';
+  const cells = (tag, row) => '<tr>' + row.map((v, i) => {
+    const label = tag === 'td' && i ? ' data-label="' + esc(labels[i]) + '"' : '';
+    return '<' + tag + label + '>' + esc(v ?? '—') + '</' + tag + '>';
+  }).join('') + '</tr>';
   return '<div class="measurements"><table><thead>' + cells('th', labels) + '</thead><tbody>'
     + rows.map((row) => cells('td', row)).join('') + '</tbody></table></div>';
 }
@@ -229,12 +232,16 @@ const perTurn = (a) => a.turns ? (a.tools / a.turns).toFixed(1) : null;
 const elapsed = (ms) => t('{count} ms', { count: num(Math.round(ms)) });
 const providerValue = () => /** @type {HTMLSelectElement} */ ($('provider')).value;
 
+const agentName = (row) => row.agent === 'claude' ? 'Claude Code' : 'Codex';
+const counterDate = new Intl.DateTimeFormat(pageLanguage, { dateStyle: 'short', timeStyle: 'short' });
+const counterStart = (row) => row.start === null ? t('Unknown') : counterDate.format(row.start);
+
 function changeReport() {
   if (!data) return;
   const picker = /** @type {HTMLSelectElement} */ ($('change'));
   selection.change = picker.selectedOptions[0]?.textContent;
   const day = picker.value;
-  const comparison = harnessModel.aroundChange(data.record, day, data.now, providerValue());
+  const comparison = harnessModel.aroundChange(data.record, day, data.now, providerValue(), data.excludedDays);
   const out = $('change-results');
   if (!comparison) {
     out.textContent = !data.changes ? t('Git history is unavailable.') : !day ? t('No recent harness commits.')
@@ -242,36 +249,53 @@ function changeReport() {
     return;
   }
   const { before, after } = comparison;
+  const excluded = [before, after].map((side) => side.coverage.find((r) => r.agent === 'claude')?.excluded.length || 0);
   const range = (a) => date(a.from) + ' – ' + date(a.to);
   const pair = (name, read) => [name, ...[before, after].map((a) => a.days ? read(a) : null)];
   out.innerHTML = measures([t('Recorded activity'), t('Before · {range}', { range: range(before) }), t('After · {range}', { range: range(after) })], [
-    [t('Days with records'), before.days, after.days],
+    [t('Selected days'), before.selected, after.selected],
+    [t('Recorded days'), before.days, after.days],
+    [t('Active days'), before.active, after.active],
+    ...before.coverage.map((row, i) => [agentName(row) + ' · ' + t('Recorded / active days'), ...[row, after.coverage[i]].map((r) =>
+      t('{recorded} / {active}', { recorded: r.days, active: r.active }))]),
+    ...before.coverage.flatMap((row, i) => {
+      const pair = [row, after.coverage[i]];
+      return pair.some((r) => r.active !== r.comparable)
+        ? [[agentName(row) + ' · ' + t('Active days with counters since midnight'), ...pair.map((r) => r.comparable)]] : [];
+    }),
+    ...(excluded.some(Boolean) ? [[t('Excluded Claude Code days'), ...excluded]] : []),
     pair(t('Turns'), (a) => a.turns),
     pair(t('Tool calls per turn'), perTurn),
     pair(t('Skill events'), (a) => a.skills),
     pair(t('Mean hook time'), (a) => a.timed ? elapsed(a.ms / a.timed) : null),
-  ]) + '<p>' + esc(t('Up to seven full days on each side, across all worktrees. The change day and today are excluded. Workloads and recording coverage may differ.')) + '</p>';
+  ]) + (comparison.limited ? '<p><b>' + esc(t('Too little evidence to compare. Each selected agent needs at least two active days on each side with both counters running from midnight.')) + '</b></p>' : '')
+    + '<p>' + esc(t('Up to seven full days on each side, across all worktrees. The change day and today are excluded. Workloads and recording coverage may differ.')) + '</p>';
 }
 
 function renderInsights() {
   const provider = providerValue();
   const { period } = view;
-  const a = harnessModel.activity(data.record, harnessModel.periodDays(period.days, data.now), provider);
+  const a = harnessModel.activity(data.record, harnessModel.periodDays(period.days, data.now), provider, data.excludedDays);
   const size = harnessModel.footprint(data.design);
   const claude = provider !== 'codex';
   const codex = provider !== 'claude';
   $('totals').textContent = date(period.from) + ' – ' + date(period.to) + ' · '
-    + t('{n} of {days} days with records', { n: num(a.days), days: period.days });
-  if (claude && period.recorded.length) $('totals').textContent += ' · ' + t('Claude starts {count}', { count: num(view.totals.sessions) });
-  const excluded = claude ? data.excludedDays.filter((day) => day >= period.from && day <= period.to).length : 0;
+    + t('{n} of {days} days with records', { n: num(a.days), days: period.days }) + ' · ' + t('Active days {count}', { count: num(a.active) });
+  $('coverage').innerHTML = measures([t('Agent'), t('Recorded days'), t('Active days'), t('Session starts'), t('Turn and tool counters since')],
+    a.coverage.map((row) => [agentName(row), row.days, row.active, row.days ? num(row.sessions) : null, counterStart(row)]))
+    + '<p>' + esc(t('Active days include a turn or tool call. Missing dates tell us nothing about activity.'))
+    + (provider === 'all' ? ' ' + esc(t('Overlapping dates count once.')) : '') + '</p>';
   const notice = [
     !a.days && t('No activity recorded for this selection.'),
-    excluded && t('Days excluded due to legacy estimates: {count}.', { count: num(excluded) }),
-    provider === 'all' && a.days && t('Recorded days · Claude Code {claude} · Codex {codex}', { claude: period.recorded.length, codex: a.codex.days }),
-    a.startsOnly && t('Starts on days with no turns or tool calls for that agent: {count}.', { count: num(a.startsOnly) }),
+    ...a.coverage.map((row) => row.start === null ? t('{agent} · counter start unknown', { agent: agentName(row) })
+      : row.start > harnessModel.startOfDay(period.from) && t('{agent} · partial coverage', { agent: agentName(row) })),
+    ...a.coverage.map((row) => row.excluded.length && t('Claude Code days excluded for legacy estimates · {count}', { count: row.excluded.length })),
+    ...a.coverage.map((row) => row.startsOnly && t('{agent} starts on dates without turns or tool calls · {count}', {
+      agent: agentName(row), count: num(row.startsOnly),
+    })),
   ].filter(Boolean);
   $('notice').hidden = !notice.length;
-  $('notice').textContent = notice.join(' ');
+  $('notice').textContent = notice.join(' · ');
   const count = (n) => a.days ? num(n) : '—';
   $('metrics').innerHTML = metric(t('Turns'), count(a.turns)) + metric(t('Tool calls'), count(a.tools))
     + metric(t('Calls per turn'), perTurn(a) ?? '—') + metric(t('Subagent starts'), count(a.agents))
@@ -391,7 +415,7 @@ function closeReport() {
   data = view = null;
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
-  for (const id of ['repo', 'totals', 'notice', 'metrics', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+  for (const id of ['repo', 'totals', 'notice', 'coverage', 'metrics', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
     'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }

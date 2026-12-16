@@ -6,7 +6,8 @@ const { wireHooks } = require('../src/conversations/hook-events');
 const { EventEmitter } = require('events');
 const { tempDir } = require('./support');
 const { HarnessRecord } = require('../src/harness/harness-record');
-const { activity, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
+const { overlappingActivity } = require('./support/harness-activity');
+const { activity, periodDays, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
 
 const now = new Date(2026, 11, 14, 12).getTime();
 const today = dayOf(now);
@@ -46,6 +47,47 @@ test('only projected live Codex counters reach the local harness', (t) => {
     sessions: 1, turns: 1, tokens: 20, tools: { mcpToolCall: 1, collabAgentToolCall: 1 }, agents: { spawnAgent: 1 },
     skills: { review: 1 }, mcp: { server: 1 }, permissions: { commandExecution: 1 }, questions: { tool: 1 },
   });
+});
+
+test('coverage counts dates once and keeps starts separate from turns and tools', () => {
+  const { record, now, excludedDays } = overlappingActivity();
+  const picked = periodDays(30, now);
+  const report = (provider) => activity(record, picked, provider, excludedDays);
+  const all = report('all');
+  assert.deepEqual([all.selected, all.days, all.active, all.startsOnly], [30, 6, 4, 6]);
+  for (const row of all.coverage) {
+    const single = report(row.agent);
+    assert.deepEqual(single.coverage, [row]);
+    assert.deepEqual([single.days, single.active], [row.days, row.active]);
+  }
+  const [claude, codex] = all.coverage;
+  assert.deepEqual([claude.days, claude.active, claude.comparable, claude.excluded], [6, 3, 3, excludedDays]);
+  assert.deepEqual([codex.days, codex.active, codex.comparable, codex.excluded], [2, 2, 1, []]);
+  assert.equal(codex.start, Date.parse(record.counting.codex));
+  assert.deepEqual(activity(record, periodDays(7, now), 'claude', excludedDays).coverage[0].excluded, []);
+  assert.equal(activity(record, ['2026-12-14'], 'all').days, 0);
+});
+
+test('comparisons need repeated active dates on both sides for every selected provider', () => {
+  const { record, now, excludedDays } = overlappingActivity();
+  const compare = (agent) => aroundChange(record, '2026-12-10', now, agent, excludedDays);
+  const { before, after } = compare('all');
+  assert.deepEqual([before.selected, before.days, before.active, before.coverage[0].excluded], [3, 2, 1, excludedDays]);
+  assert.deepEqual([after.days, after.active, after.coverage[1].comparable], [3, 3, 1]);
+  assert.equal(compare('claude').limited, true);
+  record.days['2026-12-08'].turns = 1;
+  assert.equal(compare('claude').limited, false);
+  assert.equal(compare('all').limited, true);
+  assert.equal(compare('codex').limited, true);
+  record.counting.tools = new Date(2026, 11, 8, 0, 1).toISOString();
+  assert.equal(compare('claude').limited, true);
+  assert.equal(compare('claude').before.coverage[0].comparable, 1);
+  delete record.counting.turns;
+  assert.equal(compare('claude').before.coverage[0].start, null);
+  assert.equal(compare('claude').before.active, 2);
+  const edge = aroundChange(record, '2026-12-12', now, 'claude');
+  assert.equal(edge.limited, true);
+  assert.deepEqual([edge.before.selected, edge.after.selected], [1, 1]);
 });
 
 test('missing days, questions, missing timings and provider counts remain distinct', () => {

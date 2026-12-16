@@ -776,6 +776,43 @@ nav button:disabled {
   margin-bottom: 18px;
   overflow-wrap: anywhere;
 }
+#coverage {
+  padding: 0 14px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* Keep each value beside its label when the sidebar leaves room for just one column. */
+@container (max-width: 540px) {
+  :is(#coverage, #change-results) .measurements thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+
+  :is(#coverage, #change-results) .measurements td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 8px;
+    padding: 3px 0;
+    text-align: left;
+    border: none;
+  }
+
+  :is(#coverage, #change-results) .measurements td:first-child {
+    font-weight: 600;
+    border-top: 1px solid var(--border);
+    padding-top: 6px;
+  }
+
+  :is(#coverage, #change-results) td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+  }
+}
+
 #metrics {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
