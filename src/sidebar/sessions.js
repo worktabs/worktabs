@@ -1,7 +1,7 @@
 // Sessions uses the same tab snapshots and reveal action as Explorer. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIcon, loadStored, store, conversationName, text }) {
-  const { LABELS, WAITING_SHORT, WSL_PATH, AGENT_LABELS } = text;
+function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIcon, activityLine, loadStored, store, conversationName, text }) {
+  const { LABELS, WSL_PATH, AGENT_LABELS } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
   const counts = document.getElementById('session-counts');
@@ -77,13 +77,10 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     const meta = el('span', 'session-line session-meta');
     if (host) meta.append(el('span', 'session-wsl', host.label));
     meta.append(el('span', 'session-name', branch));
-    const elapsed = el('span', 'elapsed', elapsedText(state, since, now));
-    elapsed.dataset.state = state;
-    elapsed.dataset.since = String(since);
-    const activity = el('span', 'session-line session-activity');
-    activity.append(el('span', 'dot ' + state), el('span', 'session-name', state === 'waiting' ? WAITING_SHORT : LABELS[state]), elapsed);
-    button.replaceChildren(line, meta, activity);
-    button.title = [title, provider, branch, host?.detail, tab.folder, LABELS[state], sinceText(state, since, now),
+    const display = conversation.display || { state, since };
+    const text = activityText(display, now);
+    button.replaceChildren(line, meta, activityLine(display, now, true));
+    button.title = [title, provider, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
   }

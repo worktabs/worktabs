@@ -14,6 +14,7 @@
     "../tool-credits.js",
     "../sidebar/page-theme.js",
     "../sidebar/icons.js",
+    "../sidebar/time.js",
     "model.js",
     "overview.js",
     "visualizer.js",

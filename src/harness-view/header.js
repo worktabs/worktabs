@@ -15,10 +15,10 @@ function attachHeader(closeReport) {
       const count = counts[state];
       button.hidden = !count;
       if (!count) continue;
-      const label = state === 'waiting' ? t('Waiting for approval {count}', { count }) : t('Working {count}', { count });
+      const label = state === 'waiting' ? t('Waiting for input {count}', { count }) : t('Working {count}', { count });
       button.setAttribute('aria-label', label);
       button.title = label + '\n' + (state === 'waiting'
-        ? t('Click to go through the conversations waiting for approval')
+        ? t('Click to go through the conversations waiting for input')
         : t('Click to go through the working conversations'));
       button.querySelector('b').textContent = String(count);
     }

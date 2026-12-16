@@ -4,8 +4,8 @@ const { createViewState, windowTitle } = require('../src/window/view-state');
 
 test('windowTitle counts the conversations waiting and working', () => {
   assert.equal(windowTitle({ waiting: 0, working: 0 }), 'Worktabs');
-  assert.equal(windowTitle({ waiting: 2, working: 0 }), 'Worktabs (Waiting for approval 2)');
-  assert.equal(windowTitle({ waiting: 1, working: 3 }), 'Worktabs (Waiting for approval 1, Working 3)');
+  assert.equal(windowTitle({ waiting: 2, working: 0 }), 'Worktabs (Waiting for input 2)');
+  assert.equal(windowTitle({ waiting: 1, working: 3 }), 'Worktabs (Waiting for input 1, Working 3)');
 });
 
 function setup({ agents = ['claude'], win = true } = {}) {
@@ -14,7 +14,7 @@ function setup({ agents = ['claude'], win = true } = {}) {
   const sessions = {
     tabState: () => 'working',
     hasUnread: () => true,
-    conversations: () => [{ id: 's1' }, { id: 's2', agent: 'codex' }],
+    displayRows: () => [{ id: 's1' }, { id: 's2', agent: 'codex' }],
     inState: (state) => (state === 'working' ? [{ id: 's1' }] : []),
   };
   const sent = [];

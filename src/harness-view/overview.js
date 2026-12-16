@@ -20,7 +20,16 @@ function createSessionList(reveal) {
 
   function tick() {
     if (panel.hidden) return;
-    for (const { row, elapsed } of cards.values()) {
+    const now = Date.now();
+    for (const { row, elapsed, state, detail } of cards.values()) {
+      if (row.display) {
+        const text = activityText(row.display, now);
+        state.textContent = text.label;
+        elapsed.textContent = text.elapsed;
+        detail.textContent = text.detail;
+        detail.hidden = !text.detail;
+        continue;
+      }
       const seconds = Math.floor((Date.now() - row.since) / 1000);
       elapsed.textContent = !Number.isFinite(seconds) || seconds < 0 ? ''
         : seconds < 60 ? t('{s}s', { s: seconds }) : t('{m}m', { m: Math.floor(seconds / 60) });
@@ -37,7 +46,7 @@ function createSessionList(reveal) {
       return span;
     };
     const card = {
-      button, row: null, state: field('activity'), elapsed: field('elapsed'), title: field('subject'),
+      button, row: null, state: field('activity'), elapsed: field('elapsed'), detail: field('progress'), title: field('subject'),
       location: field('location'), agent: field('agent'), action: field('action'),
     };
     button.addEventListener('click', () => reveal(key));
@@ -46,13 +55,27 @@ function createSessionList(reveal) {
     return card;
   }
 
-  function draw() {
+  // Do not slide a different open button under the pointer when a turn
+  // ends. Refresh its label immediately, then apply the filter on exit.
+  let hovering = false;
+  list.addEventListener('pointerover', (event) => {
+    hovering = !!(/** @type {HTMLElement} */ (event.target)).closest('button');
+  });
+  list.addEventListener('pointerleave', () => {
+    hovering = false;
+    draw();
+  });
+  list.addEventListener('focusout', () => requestAnimationFrame(() => draw()));
+
+  function draw(force = false) {
     if (panel.hidden) return;
     const scoped = rows.filter((row) => scope.value === 'all' || (scope.value === 'repo' ? row.sameRepo : row.current));
     const working = scoped.filter((row) => row.state === 'working').length;
     const waiting = scoped.filter((row) => row.state === 'waiting').length;
-    summary.textContent = t('{working} working · {waiting} waiting for approval', { working, waiting });
-    const visible = scoped.filter((row) => history.checked || ['working', 'waiting'].includes(row.state));
+    summary.textContent = t('{working} working · {waiting} waiting for input', { working, waiting });
+    const hold = !force && (hovering || list.contains(document.activeElement));
+    const visible = scoped.filter((row) => history.checked || ['working', 'waiting'].includes(row.state) ||
+      (hold && cards.has(row.key)));
     empty.hidden = visible.length > 0;
     empty.textContent = scoped.length ? t('No active sessions. Include inactive sessions to see saved conversations.')
       : t('No conversations in the open tabs in this scope.');
@@ -68,7 +91,10 @@ function createSessionList(reveal) {
       card.row = row;
       card.button.dataset.state = row.state;
       card.button.disabled = !row.available || !row.saved;
-      card.state.textContent = labels[row.state] || labels.idle;
+      if (!row.display) {
+        card.state.textContent = labels[row.state] || labels.idle;
+        card.detail.hidden = true;
+      }
       card.title.textContent = row.title || t('New conversation');
       card.title.title = card.title.textContent;
       card.location.textContent = card.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
@@ -84,7 +110,7 @@ function createSessionList(reveal) {
 
   function filter() {
     error.textContent = '';
-    draw();
+    draw(true);
   }
   for (const choice of scopes) {
     choice.addEventListener('click', () => {
@@ -100,7 +126,8 @@ function createSessionList(reveal) {
     show(visible, message = '') {
       panel.hidden = !visible;
       if (message || !visible) error.textContent = message;
-      draw();
+      hovering = false;
+      draw(true);
     },
     watch(on) {
       clearInterval(clock);

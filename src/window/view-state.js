@@ -7,7 +7,7 @@ const { coalesce } = require('../util');
 // The window's title for the conversations { waiting, working }.
 function windowTitle(counts) {
   const parts = [];
-  if (counts.waiting) parts.push(t('Waiting for approval {count}', { count: counts.waiting }));
+  if (counts.waiting) parts.push(t('Waiting for input {count}', { count: counts.waiting }));
   if (counts.working) parts.push(t('Working {count}', { count: counts.working }));
   // ', ' separates the counts (a middle dot in Japanese).
   return parts.length ? t('Worktabs ({counts})', { counts: parts.join(t(', ')) }) : 'Worktabs';
@@ -44,7 +44,7 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
           agent: sessions.tabState(id),
           provider: tabAgent(tab),
           unread: sessions.hasUnread(id),
-          conversations: sessions.conversations(id).map((conversation) => ({
+          conversations: sessions.displayRows(id).map((conversation) => ({
             ...conversation, agent: conversation.agent || 'claude', shown: inView.includes(conversation.id),
           })),
           active: id === lifecycle.activeId,

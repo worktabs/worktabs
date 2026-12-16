@@ -6,7 +6,7 @@ const LABELS = {
   sleeping: t('Suspended'),
   stopped: t('Stopped'),
   error: t('Error'),
-  waiting: t('Waiting for approval'),
+  waiting: t('Waiting for input'),
   working: t('Working'),
   done: t('Done'),
   idle: t('Idle'),
@@ -373,10 +373,29 @@ function movedTo(tab, conversation) {
 }
 
 
-// The times on the conversation rows move on with the clock. Only their text changes: the rows
-// are made again only when the main process sends an update.
+// The clock updates these labels in place. A detached row must not keep
+// its activity or a timer alive.
+const activityClocks = new WeakMap();
+function activityLine(display, now, showMark = false) {
+  const line = el('span', 'activity-readout');
+  const { label, detail, elapsed } = activityText(display, now);
+  if (showMark) line.append(el('span', 'dot ' + display.state));
+  const name = el('span', 'activity-name', label);
+  const time = el('span', 'activity-time', elapsed);
+  const more = el('span', 'activity-detail', detail);
+  more.hidden = !detail;
+  line.append(name, time, more);
+  activityClocks.set(line, (at) => {
+    const next = activityText(display, at);
+    if (next.elapsed !== time.textContent) time.textContent = next.elapsed;
+    if (next.detail !== more.textContent) more.textContent = next.detail;
+  });
+  return line;
+}
+
 function tickElapsed() {
   const now = Date.now();
+  for (const line of document.querySelectorAll('.activity-readout')) activityClocks.get(line)?.(now);
   for (const span of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.elapsed'))) {
     const text = elapsedText(span.dataset.state, Number(span.dataset.since), now);
     if (span.textContent !== text) span.textContent = text;
@@ -634,7 +653,7 @@ function renderRefresh() {
 const renders = pressHold(renderNow);
 // Row actions stay in the page; renderers do not start reads or own interaction timers.
 const { renderOwner, renderGroup, renderFolder, renderConversation, visibilityMark } = createSidebarRows({
-  state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton },
+  state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton, activityLine },
   select: { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
     movedTo, pullChecks, checkLabel, checksLines, sinceText, elapsedText, keyOf },
@@ -655,8 +674,8 @@ window.addEventListener('beforeunload', () => data.dispose());
 // A tree read can request another frame while this one is rendering.
 let pending = new Set();
 const sidebarSessions = createSidebarSessions({
-  state, filterEl, githubBar, render, el, agentIcon, loadStored, store, conversationName,
-  text: { LABELS, WAITING_SHORT, WSL_PATH, AGENT_LABELS },
+  state, filterEl, githubBar, render, el, agentIcon, activityLine, loadStored, store, conversationName,
+  text: { LABELS, WSL_PATH, AGENT_LABELS },
 });
 
 function render() {

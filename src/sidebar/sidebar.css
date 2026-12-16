@@ -360,7 +360,46 @@ body {
   font-weight: 400;
 }
 
-.session-meta, .session-activity, .session-path, .session-children {
+.conversation-content {
+  flex: 1;
+  min-width: 0;
+  padding-block: 3px;
+}
+
+.conversation-content .name {
+  display: block;
+}
+
+.activity-readout {
+  display: flex;
+  align-items: center;
+  gap: 1px 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.activity-name, .activity-detail {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.activity-detail {
+  flex-basis: 100%;
+}
+
+.activity-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-detail, .activity-time {
+  color: var(--text-muted);
+}
+
+.session-meta, .session-path, .session-children {
   font-size: 11px;
   font-weight: 400;
 }

@@ -14,6 +14,8 @@ Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers
 
 Click a count to filter by state and click it again to clear it. Search includes idle conversations. Idle sections and idle-only repositories start collapsed. Click a heading to change that. Clearing the filters restores your choices.
 
+Explorer, Sessions and Activity use the same conversation state and timing. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The time next to the label measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The conversation still counts as working. Opening a result clears the unread mark and keeps the last outcome.
+
 **Explorer** shows a tree of owners → repositories → worktrees → conversations.
 
 When another window is in front, one click on a row brings the Worktabs window to the front and also does what the row does (such as switching tabs). The same holds on macOS, and one click also works in the VS Code of a tab ([architecture.md](architecture.md#rebuilding-the-sidebar)).
@@ -359,7 +361,7 @@ Choose **Agents** in the title bar. The view opens on **Activity** in a Git work
 
 To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
 
-**Activity** starts with all working conversations and those waiting for approval across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
+**Activity** starts with all working conversations and those waiting for input across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
 
 Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled card explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
 
