@@ -207,6 +207,13 @@ class Element {
     return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
   }
 
+  remove() {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.children;
+    siblings.splice(siblings.indexOf(this), 1);
+    this.parentNode = null;
+  }
+
   scrollIntoView() {}
 
   setPointerCapture() {}

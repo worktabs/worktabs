@@ -7,6 +7,7 @@ declare const translator: typeof import('../i18n/translate.js').translator;
 declare const createPageTheme: typeof import('../sidebar/page-theme.js').createPageTheme;
 declare const activityText: typeof import('../sidebar/time.js').activityText;
 declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
+declare const activityAxis: typeof import('./timeline.js');
 declare const harnessModel: typeof import('./model.js');
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
