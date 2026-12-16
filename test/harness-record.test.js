@@ -4,11 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
 const { ConversationStore } = require('../src/conversations/conversation-store');
+const { CodexObserver } = require('../src/codex/codex-events');
 const { ClaudeObserver } = require('../src/conversations/claude-observer');
 const { wireHooks } = require('../src/conversations/hook-events');
 const { HarnessRecord, KEEP_DAYS, dayOf, shownPath } = require('../src/harness/harness-record');
 const { repoIdFor } = require('../src/code-server/settings-sync');
-const { tempDir } = require('./support');
+const { tempDir, git, makeRepo } = require('./support');
 
 const DAY = 24 * 60 * 60 * 1000;
 const START = new Date(2026, 10, 29, 9, 0).getTime();
@@ -27,6 +28,81 @@ function makeRecord(t, { now = START } = {}) {
 
 const hook = (event, fields = {}) => ({ session_id: 's1', hook_event_name: event, ...fields });
 const attachment = (value, time = START + 1000) => ({ type: 'attachment', timestamp: new Date(time).toISOString(), attachment: value });
+
+test('successful skill reads stay scoped to the tab repository and distinct from calls', (t) => {
+  const { record, read } = makeRecord(t);
+  const relative = '.claude/skills/review/SKILL.md';
+  const file = path.join(TAB.folder, relative);
+  const tool = { tool_name: 'Read', tool_input: { file_path: file }, tool_use_id: 'private-id', tool_response: 'private-output' };
+  record.takeHook(TAB, hook('PreToolUse', tool));
+  record.takeHook(TAB, hook('PostToolUseFailure', tool));
+  assert.equal(record.recordOf(REPO).days[dayOf(START)].skillReads, undefined);
+  for (let i = 0; i < 2; i++) {
+    record.takeHook(TAB, hook('PostToolUse', tool));
+    record.takeHook(TAB, hook('PreToolUse', { tool_name: 'Skill', tool_input: { skill: 'review' }, tool_use_id: 'call' }));
+  }
+  record.takeHook(TAB, hook('PostToolUse', { ...tool, tool_use_id: 'user', tool_input: { file_path: path.join(HOME, relative) } }));
+  const other = path.join(HOME, 'src', 'other');
+  record.takeHook({ repo: other, folder: other }, hook('PostToolUse', { ...tool, tool_input: { file_path: path.join(other, relative) } }));
+  const observer = new CodexObserver(() => {}, (message) => {
+    assert.doesNotMatch(JSON.stringify(message), /private-/);
+    record.takeCodex(TAB, message);
+  });
+  const push = (method, params) => observer.server({ method, params: { threadId: 'private-thread', turnId: 'turn', ...params } });
+  const action = { type: 'read', path: '.agents/skills/review/SKILL.md' };
+  const item = (id, extra = {}) => push('item/completed', { item: { id, type: 'commandExecution', status: 'completed',
+    command: 'private-command', cwd: TAB.folder, exitCode: 0, aggregatedOutput: 'private-content', commandActions: [action], ...extra } });
+  item('before');
+  push('turn/started', { turn: { id: 'turn' } });
+  item('1');
+  item('1');
+  item('failed', { status: 'failed' });
+  item('error', { exitCode: 1 });
+  item('empty', { aggregatedOutput: '' });
+  item('listing', { commandActions: [{ ...action, type: 'listFiles' }] });
+  item('mention', { commandActions: [{ ...action, type: 'unknown' }] });
+  item('pipeline', { commandActions: [action, action] });
+  item('other', { cwd: other });
+  push('item/completed', { item: { id: 'explicit', type: 'userMessage', content: [{ type: 'skill', name: 'review' }] } });
+  push('turn/completed', { turn: { id: 'turn', status: 'completed' } });
+  item('late');
+  record.flush();
+  const saved = read();
+  assert.doesNotMatch(JSON.stringify(saved), /private-/);
+  assert.deepEqual(saved.days[dayOf(START)].skillReads, { [relative]: 1, ['~/' + relative]: 1 });
+  assert.deepEqual(saved.days[dayOf(START)].skills, { review: 1 });
+  assert.deepEqual(saved.codexDays[dayOf(START)].skillReads, { [action.path]: 1 });
+  assert.deepEqual(saved.codexDays[dayOf(START)].skills, { review: 1 });
+});
+
+test('Codex can identify a skill definition without double counting a linked worktree call', (t) => {
+  const dir = tempDir(t);
+  const repo = makeRepo(dir);
+  const folder = path.join(dir, 'linked');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature', folder);
+  const { record } = makeRecord(t);
+  const key = '.agents/skills/example/SKILL.md';
+  const observer = new CodexObserver(() => {}, (event) => record.takeCodex({ repo, folder }, event));
+  const send = (method, params) => observer.server({ method, params: { threadId: 't', ...params } });
+  send('turn/started', { turn: { id: 'current' } });
+  const item = { type: 'userMessage', id: 'start', content: [{ type: 'skill', name: 'example', path: path.join(folder, key) }] };
+  send('item/completed', { item });
+  send('item/completed', { item });
+  record.takeCodex({ repo, folder: repo }, { kind: 'skills', name: 'example', value: 1 });
+  const day = record.recordOf(repo).codexDays[dayOf(START)];
+  assert.deepEqual(day.skills, { example: 2 });
+  assert.deepEqual(day.skillFiles, { example: { [key]: 1 } });
+});
+
+test('WSL skill reads use the Linux path of the linked worktree', (t) => {
+  const { record, read } = makeRecord(t);
+  const tab = { ...TAB, folder: '\\\\wsl.localhost\\Ubuntu\\home\\me\\feature' };
+  const key = '.agents/skills/review/SKILL.md';
+  record.takeCodex(tab, { kind: 'skillReads', name: '/home/me/feature/' + key, value: 1 });
+  record.takeCodex(tab, { kind: 'skillReads', name: '/home/me/other/' + key, value: 1 });
+  record.flush();
+  assert.deepEqual(read().codexDays[dayOf(START)].skillReads, { [key]: 1 });
+});
 
 test('hooks count sessions, turns, tools, skills, subagents, MCP servers, commands and permissions', (t) => {
   const { record, read } = makeRecord(t);

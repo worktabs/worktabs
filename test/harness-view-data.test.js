@@ -110,7 +110,7 @@ test('the report excludes old and mixed Claude days once without changing saved 
   assert.deepEqual(view.period.recorded, ['2026-12-12']);
   assert.deepEqual(view.totals, { sessions: 1, turns: 2, tools: 3 });
   assert.equal(view.lanes.commands.length, 0);
-  assert.equal(skillUse(data.record, 'deploy', 30, now).count, 1);
+  assert.equal(skillUse(data.record, { name: 'deploy' }, 30, now).count, 1);
   assert.equal(activity(data.record, ['2026-12-10'], 'codex').turns, 5);
   const comparison = aroundChange(data.record, '2026-12-11', now, 'all');
   assert.equal(comparison.before.turns, 5);

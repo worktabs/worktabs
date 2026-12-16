@@ -18,7 +18,7 @@ const NESTED_FOLDERS = 2000;
 /**
  * @typedef {{ id: string, lane: 'context'|'commands'|'skills'|'hooks', scope: 'repo'|'local'|'user',
  *   name: string, file?: string, key?: string, how?: string, bytes?: number, tokens?: number, paths?: string[],
- *   kind?: string, description?: string, event?: string, matcher?: string, command?: string, type?: string }} DesignNode
+ *   available?: number, kind?: string, description?: string, event?: string, matcher?: string, command?: string, type?: string }} DesignNode
  * @typedef {{ from: string, to: string, kind: 'import'|'link'|'mention', line?: number }} DesignEdge
  */
 
@@ -150,7 +150,10 @@ async function readDesign(folder, { home }) {
       if (text === null) continue;
       const fields = frontMatter(text);
       const name = fields.name || e.name;
-      nodes.push({ id: `skill:${name}`, lane: 'skills', scope, name, file: `.claude/skills/${e.name}/SKILL.md`, description: fields.description || '' });
+      // A checkout or edit can only shorten the period we use for absence findings.
+      const stat = await fs.promises.stat(path.join(dir, 'skills', e.name, 'SKILL.md')).catch(() => null);
+      const available = stat ? Math.max(stat.birthtimeMs, stat.mtimeMs) : undefined;
+      nodes.push({ id: `skill:${name}`, lane: 'skills', scope, name, available, file: `.claude/skills/${e.name}/SKILL.md`, description: fields.description || '' });
     }
     for (const e of await entries(path.join(dir, 'agents'))) {
       if (!e.name.endsWith('.md')) continue;

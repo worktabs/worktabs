@@ -116,7 +116,34 @@ test('no repeat or unused finding from uncorrelated totals or a start alone', ()
   const record = { days: { [today]: { sessions: 2 } } };
   assert.deepEqual(buildHarness({ design, record }, 7, now).findings, []);
   record.days[today] = { turns: 1, reads: { 'CLAUDE.md': 1 }, instructions: { 'CLAUDE.md': { sessions: 2 } } };
-  assert.deepEqual(buildHarness({ design, record }, 7, now).findings.map((f) => f.type), ['skill-unused']);
+  assert.deepEqual(buildHarness({ design, record }, 7, now).findings, []);
+});
+
+test('only active Claude dates after skill availability support an absence finding', () => {
+  const { record, now } = overlappingActivity();
+  const file = '.claude/skills/review/SKILL.md';
+  const node = { id: 'skill:review', lane: 'skills', scope: 'repo', name: 'review', file, available: new Date(2026, 11, 13, 12).getTime() };
+  const design = { nodes: [node], edges: [] };
+  record.days['2026-12-14'] = { sessions: 2, reads: { [file]: 4 } };
+  record.codexDays['2026-12-13'].skillReads = { '.agents/skills/review/SKILL.md': 22 };
+  record.codexDays['2026-12-13'].skills = { review: 2 };
+  const report = (days) => buildHarness({ design, record }, days, now);
+  for (const days of [7, 30]) {
+    assert.deepEqual(report(days).findings, []);
+    assert.equal(report(days).lanes.skills[0].used, null);
+  }
+  record.days['2026-12-14'].tools = { Read: 1 };
+  record.days['2026-12-14'].skillReads = { [file]: 1, ['~/' + file]: 3 };
+  for (const days of [7, 30]) {
+    assert.deepEqual(report(days).findings.map((f) => [f.type, f.reads]), [['skill-unobserved', 1]]);
+    const a = activity(record, periodDays(days, now), 'all');
+    assert.deepEqual(a.coverage.map((r) => r.invocations), [{}, { review: 2 }]);
+    assert.deepEqual(a.coverage.map((r) => r.reads), [record.days['2026-12-14'].skillReads, record.codexDays['2026-12-13'].skillReads]);
+  }
+  record.days['2026-12-14'].commands = { review: 1 };
+  assert.deepEqual(report(7).findings, []);
+  design.nodes.push({ ...node, scope: 'user' });
+  assert.deepEqual(report(7).lanes.skills.map((c) => [c.used, c.evidence.reads]), [[null, 1], [null, 3]]);
 });
 
 test('the footprint excludes conditional files and counts shared or cyclic imports once', () => {

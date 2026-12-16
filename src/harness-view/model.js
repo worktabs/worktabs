@@ -81,17 +81,25 @@ const harnessModel = (() => {
   // the design's id is `hook:<event>\t<command>`.
   const hookKey = (node) => node.id.slice('hook:'.length);
 
-  // The comparison always ends today, even if the selected period has no uses. A period with
-  // no record at all is different from one where the skill was never used.
-  function skillUse(record, name, days, now) {
-    let count = null;
+  // Claude identifies calls by name, reads by file. Only infer a missing call
+  // after a full date boundary for both this definition and the live counters.
+  function skillUse(record, node, days, now, ambiguous = false) {
+    const file = (node.scope === 'user' ? '~/' : '') + node.file;
+    const since = Math.max(node.available, Date.parse(record.counting?.tools), Date.parse(record.counting?.turns));
+    let eligible = false;
+    let viaTool = 0;
+    let typed = 0;
+    let reads = 0;
     for (const key of periodDays(days, now)) {
       const day = record.days?.[key];
       if (!day) continue;
-      const uses = (day.skills?.[name] || 0) + (day.commands?.[name] || 0);
-      count = (count || 0) + uses;
+      reads += day.skillReads?.[file] || 0;
+      viaTool += day.skills?.[node.name] || 0;
+      typed += day.commands?.[node.name] || 0;
+      if (startOfDay(key) >= since && (day.turns || Object.keys(day.tools || {}).some((tool) => tool !== HANDBACK && day.tools[tool]))) eligible = true;
     }
-    return { count };
+    const count = ambiguous ? null : viaTool + typed || (eligible ? 0 : null);
+    return { count, viaTool, typed, reads, file };
   }
 
   /**
@@ -165,17 +173,20 @@ const harnessModel = (() => {
 
     // Skills and MCP servers. A skill typed as /name does not go through the Skill tool. A
     // repository's skill and the user's skill of the same name are separate cards.
-    for (const n of nodes.filter((x) => x.lane === 'skills')) {
+    const skills = nodes.filter((x) => x.lane === 'skills');
+    for (const n of skills) {
       // A server's tools are named mcp__<server>__<tool>, with what a tool name cannot hold made _.
       const mcpName = n.name.replace(/[^\w-]/g, '_');
-      const used = n.kind === 'mcp' ? s.mcp[n.name] || s.mcp[mcpName] || 0 : (s.skills[n.name] || 0) + (s.commands[n.name] || 0);
+      const ambiguous = skills.some((other) => other !== n && other.kind !== 'mcp' && other.name === n.name);
+      const evidence = n.kind === 'mcp' ? null : skillUse(record, n, days, now, ambiguous);
+      const used = evidence ? evidence.count : s.mcp[n.name] || s.mcp[mcpName] || 0;
       const mentions = edges.filter((e) => e.kind === 'mention' && e.to === n.id).map((e) => ({ file: e.from.slice(4), line: e.line }));
       const id = definitionId(`${n.id}\t${n.scope}`, n);
       lanes.skills.push({
-        id, lane: 'skills', kind: n.kind || 'skill', name: n.name, node: n, scope: n.scope, style: used ? 'used' : 'unused', used,
-        viaTool: s.skills[n.name] || 0, typed: s.commands[n.name] || 0, mentions,
+        id, lane: 'skills', kind: n.kind || 'skill', name: n.name, node: n, scope: n.scope, style: used === null ? 'unknown' : used ? 'used' : 'unused', used,
+        evidence, ambiguous, mentions,
       });
-      if (!used && n.kind !== 'mcp') findings.push({ kind: 'info', type: 'skill-unused', id, name: n.name });
+      if (evidence?.count === 0) findings.push({ kind: 'info', type: 'skill-unobserved', id, name: n.name, reads: evidence.reads });
     }
     // Servers used that the repository's .mcp.json does not declare: the user's, a plugin's, or
     // one taken out since. The record names a server as its tools are named.
@@ -269,7 +280,7 @@ const harnessModel = (() => {
       const start = Math.max(...counters.map((key) => Date.parse(record.counting?.[key])));
       const excluded = agent === 'claude' ? excludedDays.filter((day) => picked.includes(day)) : [];
       return { agent, start: Number.isFinite(start) ? start : null, excluded,
-        days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0 };
+        days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0, invocations: {}, reads: {}, skillFiles: {} };
     });
   }
 
@@ -291,6 +302,11 @@ const harnessModel = (() => {
         if (!source) continue;
         row.days++;
         row.sessions += source.sessions || 0;
+        for (const [name, n] of Object.entries(source.skills || {})) add(row.invocations, name, n);
+        for (const [name, files] of Object.entries(source.skillFiles || {})) {
+          for (const [file, n] of Object.entries(files)) add((row.skillFiles[name] ||= {}), file, n);
+        }
+        for (const [file, n] of Object.entries(source.skillReads || {})) add(row.reads, file, n);
         const calls = sum(Object.values(source.tools || {})) - (source.tools?.[HANDBACK] || 0);
         a.sessions += source.sessions || 0;
         if (source.turns || calls) {

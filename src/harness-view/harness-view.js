@@ -53,10 +53,14 @@ function commandCard(c) {
   return `<div class="t"><span class="mono">${esc(name)}</span>${chip(c.scope)}</div><div class="m">${esc(kind)} · <b>${num(c.used)}</b></div>`;
 }
 
+function skillCounts(count, reads) {
+  return t('Calls by name {count} · reads {reads}', { count: count === null ? '—' : num(count), reads: reads ? num(reads) : '—' });
+}
+
 function skillCard(c) {
   const used = c.kind === 'mcp'
     ? t('MCP server · calls {count}', { count: `<b>${num(c.used)}</b>` })
-    : t('Used {count}', { count: `<b>${num(c.used)}</b>` });
+    : esc(skillCounts(c.used, c.evidence?.reads));
   const named = c.mentions.length ? `<br>${t('Named in {files}', { files: esc(c.mentions.map((m) => `${m.file}:${m.line}`).join(', ')) })}` : '';
   return `<div class="t"><span class="mono">${esc(c.name)}</span>${chip(c.scope)}</div><div class="m">${used}${named}</div>`;
 }
@@ -101,8 +105,9 @@ function findingText(f) {
       return [t('{file} was read after loading', { file: f.key }), t('Reads after a load in the same session: {count}', { count: num(f.reads) })];
     case 'subagents-reload':
       return [t('Subagents load the instructions again'), t('Subagents: {agents}. Instruction files loaded by them: {loads}, about {tokens} tokens in all.', { agents: num(f.agents), loads: num(f.loads), tokens: tok(f.tokens) })];
-    case 'skill-unused':
-      return [t('{name} was not used in this period', { name: f.name }), t('Check it against requests that match its description before calling it unused.')];
+    case 'skill-unobserved':
+      return [t('Claude Code · no explicit invocation observed for {name}', { name: f.name }),
+        t('Confirmed file reads {count}. A read alone does not show that the skill ran.', { count: f.reads ? num(f.reads) : '—' })];
     case 'hook-silent':
       return [t('{name} never spoke', { name: f.name }), t('A hook that succeeds silently leaves no trace, so this counts what it said, not how often it ran.')];
     case 'hook-spoke':
@@ -155,10 +160,14 @@ function inspector(c) {
       + (e && !e.complete ? `<div class="help">${esc(t('The transcript keeps a hook run only when the hook printed something or blocked. "Should run" counts the events its matcher covers, so it is an upper bound.'))}</div>` : '');
   }
   if (c.lane === 'skills') {
-    const how = c.kind === 'mcp' ? t('(tool calls)') : c.node ? t('(Skill tool {tool}, typed {typed})', { tool: num(c.viaTool), typed: num(c.typed) }) : '';
+    const how = c.kind === 'mcp' ? t('(tool calls)') : c.node && c.used !== null
+      ? t('(Skill tool {tool}, typed {typed})', { tool: num(c.evidence.viaTool), typed: num(c.evidence.typed) }) : '';
+    const calls = c.ambiguous && c.evidence ? t('Several definitions share this name. Calls cannot be assigned to one file.')
+      : c.used === null ? t('Insufficient evidence') : num(c.used);
     return `<h3><span class="mono">${esc(c.name)}</span>${chip(c.scope)}</h3>`
       + `<div class="sub">${esc(c.node?.description || (c.node ? '' : t('Not declared in this repository')))}</div>`
-      + table([[t('Used'), c.mentions.length ? esc(t('Named in {files}', { files: c.mentions.map((m) => `${m.file}:${m.line}`).join(', ') })) : '—', `<b>${num(c.used)}</b> ${esc(how)}`]]);
+      + table([[c.kind === 'mcp' ? t('Used') : t('Calls by name'), c.mentions.length ? esc(t('Named in {files}', { files: c.mentions.map((m) => `${m.file}:${m.line}`).join(', ') })) : '—', `<b>${esc(calls)}</b> ${esc(how)}`],
+        ...(c.evidence ? [[t('Confirmed reads'), esc(c.evidence.file), c.evidence.reads ? num(c.evidence.reads) : '—']] : [])]);
   }
   return `<h3><span class="mono">${esc(c.name)}</span>${chip(c.scope)}</h3><div class="sub">${esc(c.node?.description || '')}</div>`
     + table([[t('Used'), esc(c.node ? (c.kind === 'agent' ? '.claude/agents' : '.claude/commands') : t('Built in')), `<b>${num(c.used)}</b>`]]);
@@ -174,8 +183,8 @@ function comparison(card) {
   if (card?.kind !== 'skill' || !card.node) return '';
   const periods = [[7, t('Last 7 days')], [30, t('Last 30 days')]];
   return '<div class="comparison">' + periods.map(([days, label]) => {
-    const result = harnessModel.skillUse(data.record, card.name, Number(days), data.now);
-    return `<span>${esc(label)} <b>${result.count === null ? esc(t('No records')) : num(result.count)}</b></span>`;
+    const result = harnessModel.skillUse(data.record, card.node, Number(days), data.now, card.ambiguous);
+    return `<span>${esc(label)} <b>${esc(skillCounts(result.count, result.reads))}</b></span>`;
   }).join('') + '</div>';
 }
 
@@ -272,6 +281,30 @@ function changeReport() {
     + '<p>' + esc(t('Up to seven full days on each side, across all worktrees. The change day and today are excluded. Workloads and recording coverage may differ.')) + '</p>';
 }
 
+function skillSignals(coverage) {
+  const rows = [];
+  for (const row of coverage) {
+    const append = (signal, name, count) => rows.push([agentName(row), signal, name, num(count)]);
+    for (const [name, n] of Object.entries(row.invocations)) {
+      let remaining = Number(n);
+      for (const [file, count] of Object.entries(row.skillFiles[name] || {})) {
+        append(t('Explicit calls'), name + ' · ' + file, count);
+        remaining -= Number(count);
+      }
+      if (remaining > 0) append(t('Calls by name'), name, remaining);
+    }
+    if (row.agent === 'claude') {
+      const typed = new Map(view.lanes.skills.filter((c) => c.evidence?.typed).map((c) => [c.name, c.evidence.typed]));
+      for (const [name, n] of typed) append(t('Matching slash commands'), name, n);
+    }
+    for (const [file, n] of Object.entries(row.reads)) append(t('Confirmed reads'), file, n);
+  }
+  const start = Date.parse(data.record.counting?.skillReads);
+  return (rows.length ? measures([t('Agent'), t('Signal'), t('Skill name or file'), t('Count')], rows) : esc(t('No records')))
+    + '<p>' + esc(t('Calls use the reported name. Reads identify the file and never add to calls. Only successful Claude Read events and single Codex reads with output are visible.'))
+    + ' ' + esc(Number.isFinite(start) ? t('Read tracking since {time}', { time: counterDate.format(start) }) : t('Read coverage unknown')) + '</p>';
+}
+
 function renderInsights() {
   const provider = providerValue();
   const { period } = view;
@@ -310,6 +343,7 @@ function renderInsights() {
       return entries.length ? '<p><b>' + esc([t('Tools'), t('MCP servers'), t('Skills')][i]) + '</b> · '
         + entries.map(([key, n]) => esc(key) + ' × ' + num(n)).join(' · ') + '</p>' : '';
     }).join('');
+  $('skill-evidence').innerHTML = skillSignals(a.coverage);
   const costs = $('costs');
   costs.hidden = !claude;
   const reload = view.lanes.context.filter((c) => c.subagents);
@@ -415,7 +449,7 @@ function closeReport() {
   data = view = null;
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
-  for (const id of ['repo', 'totals', 'notice', 'coverage', 'metrics', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+  for (const id of ['repo', 'totals', 'notice', 'coverage', 'metrics', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
     'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }
