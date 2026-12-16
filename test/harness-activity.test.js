@@ -253,6 +253,10 @@ test('missing days, questions, missing timings and provider counts remain distin
   }, codexDays: { [days[2]]: { tools: { mcpToolCall: 2 }, turns: 2, permissions: { fileChange: 1 }, mcp: { github: 2 } } } };
   const all = activity(record, days, 'all');
   assert.deepEqual([all.days, all.startsOnly, all.turns, all.tools, all.timing.total.samples, all.timing.total.measured], [2, 3, 5, 6, 2, 20]);
+  assert.deepEqual(all.coverage.map((row) => row.requests), [2, 1]);
+  assert.equal(all.approvals['Claude Code · Bash'].requests, 2);
+  assert.equal(all.approvals['Claude Code · AskUserQuestion'].requests, 0);
+  assert.equal(all.approvals['Codex · fileChange'].requests, 1);
   assert.deepEqual(all.history, [{ day: days[2], requests: 3, questions: 2, denials: 1 }]);
   assert.equal(all.approvals['Codex · fileChange'].denials, null);
   assert.equal(activity(record, days, 'claude').tools, 4);

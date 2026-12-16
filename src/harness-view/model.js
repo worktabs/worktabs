@@ -323,7 +323,7 @@ const harnessModel = (() => {
       const excluded = agent === 'claude' ? excludedDays.filter((day) => picked.includes(day)) : [];
       return { agent, start: Number.isFinite(start) ? start : null, excluded,
         days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0, turns: 0, tools: 0,
-        agents: 0, skills: 0, mcp: 0, invocations: {}, reads: {}, skillFiles: {} };
+        agents: 0, skills: 0, mcp: 0, requests: 0, invocations: {}, reads: {}, skillFiles: {} };
     });
   }
 
@@ -388,9 +388,10 @@ const harnessModel = (() => {
           for (const [tool, count] of Object.entries(source[field] || {})) {
             const kind = field === 'permissions' ? (tool === 'AskUserQuestion' ? 'questions' : 'requests') : field;
             const id = (source === codex ? 'Codex' : 'Claude Code') + ' · ' + tool;
-            const row = (a.approvals[id] ||= { requests: 0, denials: source === codex ? null : 0, questions: 0 });
+            const byTool = (a.approvals[id] ||= { requests: 0, denials: source === codex ? null : 0, questions: 0 });
+            if (kind === 'requests') row.requests += count;
             daily[kind] += count;
-            row[kind] += count;
+            byTool[kind] += count;
           }
         }
       }
@@ -428,6 +429,15 @@ const harnessModel = (() => {
     return { before, after, limited };
   }
 
-  return { activity, callsPerTurn, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, dayOf, startOfDay };
+  // Findings can share a file, and the subagent summary has no card.
+  // Keep the exact observation across refreshes even when the list changes order.
+  function reportItem(view, id, type) {
+    const card = Object.values(view.lanes).flat().find((c) => c.id === id);
+    const finding = type && view.findings.find((f) => f.id === id && f.type === type);
+    if (finding) return { card, finding };
+    return card ? { card, finding: null } : null;
+  }
+
+  return { reportItem, activity, callsPerTurn, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, dayOf, startOfDay };
 })();
 if (typeof module === 'object') module.exports = harnessModel;
