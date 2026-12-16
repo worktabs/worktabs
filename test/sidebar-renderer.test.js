@@ -244,6 +244,36 @@ test('conversation providers and labels stay separate from state badges across u
   checkRows(conversations.map(() => 'working'));
 });
 
+test('the conversation card shows progress and sends actions for the current selection', async () => {
+  let update;
+  const responses = [];
+  const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
+  const host = new Proxy({
+    getState: async () => state,
+    getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+    onUpdate: (callback) => { update = callback; },
+    respondToReveal: (...args) => responses.push(args),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const card = document.getElementById('reveal');
+  const retry = document.getElementById('reveal-retry');
+  assert.equal(card.hidden, true);
+  update({ ...state, reveal: { id: 'first', starting: true } });
+  assert.equal(card.hidden, false);
+  assert.match(card.textContent, /Starting the tab/);
+  assert.equal(retry.hidden, true);
+  update({ ...state, reveal: { id: 'second', stalled: true } });
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.textContent, 'Reload and retry');
+  retry.onclick();
+  update({ ...state, reveal: { id: 'third', stalled: true, paused: true, ready: true } });
+  assert.equal(retry.textContent, 'Retry');
+  document.getElementById('reveal-cancel').onclick();
+  assert.deepEqual(responses, [['second', 'retry'], ['third', 'cancel']]);
+  update(state);
+  assert.equal(card.hidden, true);
+});
+
 test('a failure before an update starts leaves the tree and dismiss button usable', async () => {
   let send;
   let dismissed = false;

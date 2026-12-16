@@ -1,75 +1,193 @@
-// Pending navigation and helper registration are independent of Electron frame execution.
+// A slow extension host can start long after the workbench. Only a user action may reload it.
+const { randomUUID } = require('node:crypto');
 const { t } = require('../i18n');
 const { confirmCodexThread } = require('./conversation-navigation');
 
+const STALL_MS = 90000;
+const LIMIT_MS = 600000;
+
 function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, activateTab,
   callHelper, readTheme, startFirstConversation, showAgentChat, read, focused, messageBox,
-  pushState, refreshSeen, schedule = setTimeout, cancel = clearTimeout,
+  pushState, refreshSeen, reload, log = (_record) => {}, now = () => performance.now(),
+  schedule = setTimeout, cancel = clearTimeout,
   pause = () => new Promise((resolve) => setTimeout(resolve, 250)) }) {
-  async function revealSession(tabId, sessionId) {
-    if (!tabs.has(tabId)) return;
-    const tab = tabs.get(tabId);
-    activateTab(tabId);
-    const request = Symbol('reveal');
-    tab.revealRequest = request;
+  function current(tab, request) {
+    return tabs.get(tab.id) === tab && activeId() === tab.id && tab.revealRequest === request &&
+      runFor(tab.id) === request.run;
+  }
+
+  function clearWait(tab) {
+    cancel(tab.revealTimer);
+    tab.revealTimer = null;
+    tab.pendingReveal = null;
+    tab.revealStatus = null;
+    pushState();
+  }
+
+  function cancelPending(tab, reason = 'cancelled') {
+    if (tab.pendingReveal) {
+      tab.revealRequest.trace(reason);
+      clearWait(tab);
+    }
+    tab.revealRequest = null;
     tab.revealedThread = null;
-    const conversation = sessions.conversations(tabId).find((c) => c.id === sessionId);
-    if (!conversation) return;
-    if (!helpers.has(tabId) && ['starting', 'running'].includes(tab.server)) {
-      // A restored row can be clicked before the extension host is ready. Only the latest click
-      // is kept; registering the helper finishes it in this same tab.
-      tab.pendingReveal = sessionId;
-      cancel(tab.revealTimer);
-      tab.revealTimer = schedule(() => {
-        if (tabs.get(tabId) !== tab || activeId() !== tabId || tab.pendingReveal !== sessionId) return;
-        tab.pendingReveal = null;
-        messageBox({ type: 'warning', message: t('The conversation could not be opened.'),
-          detail: t('The tab did not register its helper extension in time. Reload the tab and try again.') });
-      }, 30000);
+  }
+
+  // A progress callback extends the quiet period, never the absolute deadline. Ignore
+  // already queued callbacks even when the user picked the same conversation twice.
+  function watch(tab, request) {
+    cancel(tab.revealTimer);
+    const remaining = request.deadline - now();
+    const delay = request.stalled ? remaining : Math.min(STALL_MS, remaining);
+    const timer = tab.revealTimer = schedule(() => {
+      if (!current(tab, request) || tab.revealTimer !== timer) return;
+      request.stalled = true;
+      request.paused = now() >= request.deadline;
+      request.trace(request.paused ? 'timeout' : 'stalled');
+      if (!request.paused) watch(tab, request);
+      publish(tab, request);
+    }, Math.max(0, delay));
+  }
+
+  function publish(tab, request) {
+    tab.revealStatus = {
+      id: request.id, stalled: request.stalled, paused: request.paused,
+      starting: tab.server === 'starting', ready: helpers.has(tab.id),
+    };
+    pushState();
+  }
+
+  function progress(tab, milestone) {
+    const request = tab.revealRequest;
+    if (!tab.pendingReveal || !current(tab, request)) return;
+    if (request.paused) {
+      if (milestone === 'running') publish(tab, request);
       return;
     }
+    if (request.milestone !== milestone) request.trace(milestone);
+    request.milestone = milestone;
+    const changed = request.stalled || milestone === 'running';
+    request.stalled = false;
+    watch(tab, request);
+    if (changed) publish(tab, request);
+  }
+
+  async function respond(id, action) {
+    const tab = tabs.get(activeId());
+    const request = tab?.revealRequest;
+    if (!tab?.pendingReveal || request.id !== id || !current(tab, request)) return;
+    if (action === 'cancel') return cancelPending(tab);
+    if (action !== 'retry' || !request.stalled || request.retrying) return;
+    if (!sessions.conversations(tab.id).some((c) => c.id === tab.pendingReveal)) return cancelPending(tab, 'removed');
+    request.retrying = true;
+    const stillWaiting = () => current(tab, request) && tab.pendingReveal && request.stalled && !helpers.has(tab.id);
+    if (tab.server === 'running' && !helpers.has(tab.id)) {
+      // The helper may register while the user considers unsaved changes.
+      const reloaded = await reload(tab, stillWaiting);
+      if (!reloaded && !helpers.has(tab.id)) {
+        request.retrying = false;
+        return;
+      }
+    }
+    if (!current(tab, request) || !tab.pendingReveal) return;
+    const sessionId = tab.pendingReveal;
+    cancelPending(tab, 'retry');
+    return revealSession(tab.id, sessionId);
+  }
+
+  async function revealSession(tabId, sessionId) {
+    const tab = tabs.get(tabId);
+    const conversation = tab && sessions.conversations(tabId).find((c) => c.id === sessionId);
+    if (!conversation) return;
+    if (tab.revealRequest && tab.revealRequest.opening === sessionId && current(tab, tab.revealRequest)) return;
+    activateTab(tabId);
+    cancelPending(tab, 'superseded');
+    const start = now();
+    const id = randomUUID();
+    const trace = (event) => log({ id, event, elapsedMs: Math.round(now() - start) });
+    const request = tab.revealRequest = {
+      id, trace, run: runFor(tabId), deadline: start + LIMIT_MS, stalled: false, paused: false,
+    };
+    trace('selected');
+    if (!['starting', 'running'].includes(tab.server)) {
+      trace('unavailable');
+      await messageBox({ type: 'warning', message: t('The conversation could not be opened.'),
+        detail: t('Start the tab and select the conversation again.') });
+      return;
+    }
+    trace(tab.server);
+    if (!helpers.has(tabId)) {
+      tab.pendingReveal = sessionId;
+      watch(tab, request);
+      publish(tab, request);
+      return;
+    }
+    return open(tab, request, conversation);
+  }
+
+  async function open(tab, request, conversation) {
+    request.opening = conversation.id;
+    try {
+      await dispatch(tab, request, conversation);
+    } finally {
+      request.opening = null;
+    }
+  }
+
+  async function dispatch(tab, request, conversation) {
+    const tabId = tab.id;
+    const sessionId = conversation.id;
     const codex = conversation.agent === 'codex';
+    const valid = () => current(tab, request) && tab.server === 'running' &&
+      (!codex || tab.revealedThread === sessionId);
+    tab.revealedThread = codex ? sessionId : null;
     if (codex && conversation.ephemeral) {
+      request.trace('temporary');
       await callHelper(tabId, '/show-chat', { agent: 'codex' });
-      await messageBox({ type: 'warning', message: t('The Codex conversation could not be restored.'),
+      if (valid()) await messageBox({ type: 'warning', message: t('The Codex conversation could not be restored.'),
         detail: t('This is a temporary Codex thread without saved history. Return to the panel that created it.') });
       return;
     }
-    tab.revealedThread = codex ? sessionId : null;
-    const run = runFor(tabId);
-    const current = () => tabs.get(tabId) === tab && runFor(tabId) === run &&
-      activeId() === tabId && tab.revealRequest === request && tab.revealedThread === sessionId && tab.server === 'running';
+    request.trace('reveal');
     const answer = await callHelper(tabId, '/reveal', {
       sessionId: conversation.threadId || sessionId, agent: conversation.agent || 'claude',
     }, { result: true });
-    const opened = codex && answer?.opened ? await confirmCodexThread({ threadId: conversation.threadId, current,
+    const opened = codex && answer?.opened ? await confirmCodexThread({ threadId: conversation.threadId, current: valid,
       read: () => read(tab, conversation.threadId), pause,
     }) : answer?.opened;
-    if (opened && (!codex || current()) && tabs.get(tabId) === tab && activeId() === tabId && focused()) {
-      if (sessions.markSeen(tabId, sessionId)) pushState();
+    if (!valid()) return request.trace('stale');
+    request.trace(opened ? 'opened' : 'failed');
+    // Claude can acknowledge the command before its panel switches. SeenConversations
+    // checks the actual visible session. Codex has already confirmed its thread above.
+    if (opened && focused()) {
+      if (codex && sessions.markSeen(tabId, sessionId)) pushState();
       refreshSeen();
     }
-    if (codex && !opened && current()) {
+    if (codex && !opened) {
       await callHelper(tabId, '/show-chat', { agent: 'codex' });
-      await messageBox({ type: 'warning', message: t('The Codex conversation could not be opened.'),
+      if (valid()) await messageBox({ type: 'warning', message: t('The Codex conversation could not be opened.'),
         detail: answer?.reason === 'missing-extension'
           ? t('The Codex extension is not installed in this tab. Import it in Settings, then try again.')
           : t('Worktabs tried to open the Codex chat sidebar. Select the conversation from its history, or update the Codex extension and try again.') });
     }
   }
 
-
   function helperRegistered(tabId, endpoint) {
     const tab = tabs.get(tabId);
     if (tab?.server !== 'running') return;
+    const previous = helpers.get(tabId);
+    if (previous && previous.port === endpoint.port && previous.token === endpoint.token) return;
     helpers.set(tabId, endpoint);
     readTheme(tab);
     if (tab.pendingReveal) {
-      cancel(tab.revealTimer);
-      const sessionId = tab.pendingReveal;
-      tab.pendingReveal = null;
-      revealSession(tabId, sessionId);
-      return;
+      const request = tab.revealRequest;
+      if (!current(tab, request)) return cancelPending(tab);
+      request.trace('registered');
+      if (request.paused) return publish(tab, request);
+      const conversation = sessions.conversations(tabId).find((c) => c.id === tab.pendingReveal);
+      clearWait(tab);
+      if (!conversation) return request.trace('removed');
+      return open(tab, request, conversation);
     }
     // A worktree just added from the side bar starts with a new Claude conversation, with the
     // prompt of its task in the input if it has one; the secondary side bar is left to that. Any
@@ -84,7 +202,6 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     }
   }
 
-
   function restoreFailed(tabId, sessionId) {
     const tab = tabs.get(tabId);
     if (activeId() !== tabId || tab?.revealedThread !== sessionId) return;
@@ -94,12 +211,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       detail: t('The saved thread may have been archived, deleted, or moved to another Codex home. Select an available conversation from the Codex chat history.') });
   }
 
-  function cancelPending(tab) {
-    cancel(tab.revealTimer);
-    tab.pendingReveal = null;
-  }
-
-  return { revealSession, helperRegistered, restoreFailed, cancelPending };
+  return { progress, respond, revealSession, helperRegistered, restoreFailed, cancelPending };
 }
 
 module.exports = { createConversationOpening };

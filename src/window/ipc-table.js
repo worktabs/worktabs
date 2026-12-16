@@ -70,6 +70,7 @@ function appIpcRoutes(app) {
         if (state === 'waiting' || state === 'working') app.revealNext(state);
       },
       'sessions:reveal': (tabId, sessionId) => app.revealSession(tabId, sessionId),
+      'sessions:respond': (id, action) => app.respondToReveal(id, action),
       'sessions:archive': (tabId, sessionId) => app.archiveSession(tabId, sessionId),
 
       // ---- Repositories and worktrees

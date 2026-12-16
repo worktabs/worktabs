@@ -290,6 +290,10 @@ function makeDocument() {
   const body = document.body;
   add(body, 'section', 'app-update');
   add(body, 'section', 'update');
+  const reveal = add(body, 'section', 'reveal');
+  add(reveal, 'div', 'reveal-detail');
+  add(reveal, 'button', 'reveal-retry');
+  add(reveal, 'button', 'reveal-cancel');
   const filterBox = add(body, 'div');
   add(filterBox, 'input', 'filter');
   add(filterBox, 'button', 'refresh');

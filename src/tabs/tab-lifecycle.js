@@ -135,6 +135,7 @@ class TabLifecycle {
         this.runs.delete(tab.id);
         run.cancel();
         tab.server = 'stopped';
+        this.cancelReveal(tab, 'deferred');
         this.notify();
         return;
       }
@@ -148,16 +149,20 @@ class TabLifecycle {
         avoid: this.ports.reserved(tab.id),
         owner: run,
         onProgress: (detail, progress) => {
-          if (this.currentRun(run)) this.deps.placeholder(tab, 'starting', detail, progress);
+          if (!this.currentRun(run)) return;
+          this.deps.revealProgress?.(tab, 'progress');
+          this.deps.placeholder(tab, 'starting', detail, progress);
         },
       });
       if (!this.currentRun(run)) return;
       run.ready = true;
+      this.deps.revealProgress?.(tab, 'connecting');
       if (run.exit) throw new Error(this.deps.exitError(run.exit.code));
       this.deps.clearStorage(this.ports.use(tab.id, tab.folder, result.port));
       await this.deps.connect(tab, result);
       if (!this.currentRun(run)) return;
       tab.server = 'running';
+      this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
       this.deps.navigate(tab, manager.folderUrl(result.port, tab.folder));
       this.notify();
@@ -165,7 +170,7 @@ class TabLifecycle {
       if (!this.currentRun(run)) return;
       this.runs.delete(tab.id);
       run.cancel();
-      this.cleanup(tab, true);
+      this.cleanup(tab, true, 'startup-failed');
       // A gate that may pass next time (`retryable`: an agent could not come from Open VSX) leaves the
       // tab stopped, which selecting it starts again; other failures are errors.
       tab.server = run.gated && error.retryable ? 'stopped' : 'error';
@@ -188,7 +193,7 @@ class TabLifecycle {
     if (!run.ready) { run.exit = { code }; return; }
     this.runs.delete(id);
     run.cancel();
-    this.cleanup(run.tab, true);
+    this.cleanup(run.tab, true, 'exited');
     run.tab.server = 'stopped';
     run.tab.error = this.deps.exitError(code);
     this.notify();
@@ -204,14 +209,14 @@ class TabLifecycle {
     this.cleanup(tab, keepRows);
   }
 
-  cancelReveal(tab) {
-    if (this.deps.cancelReveal) return this.deps.cancelReveal(tab);
+  cancelReveal(tab, reason = 'cancelled') {
+    if (this.deps.cancelReveal) return this.deps.cancelReveal(tab, reason);
     clearTimeout(tab.revealTimer);
     tab.pendingReveal = null;
   }
 
-  cleanup(tab, keepRows) {
-    this.cancelReveal(tab);
+  cleanup(tab, keepRows, reason = 'cancelled') {
+    this.cancelReveal(tab, reason);
     this.deps.cleanup(tab, { keepRows });
   }
 
@@ -297,11 +302,12 @@ class TabLifecycle {
     return this.start(tab);
   }
 
-  async reload(tab) {
-    if (!(await this.approved(tab, 'reload', false))) return;
+  async reload(tab, needed = () => true) {
+    if (!(await this.approved(tab, 'reload', false)) || !needed()) return false;
     tab.error = null;
     this.deps.reload(tab);
     this.notify();
+    return true;
   }
 
   snapshot() {

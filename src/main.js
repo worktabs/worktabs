@@ -473,7 +473,8 @@ function tabDependencies() {
     log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'tabs.log'), `${new Date().toISOString()} ${line}\n`),
     exitError: (code) => t('code-server ended (code {code}). Select the tab to restart it.', { code }),
     cleanup: clearTabRuntime,
-    cancelReveal: (tab) => conversationOpening.cancelPending(tab),
+    cancelReveal: (tab, reason) => conversationOpening.cancelPending(tab, reason),
+    revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
       for (const other of tabs.values()) other.view.setVisible(other === tab);
@@ -946,11 +947,12 @@ const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatP
 });
 
 // Switches to the tab and brings one of its conversations to the front. The helper
-// extension in the tab's VS Code does the latter; until it has registered (or with an older
-// helper), the tab is only switched to.
+// extension in the tab's VS Code does the latter once it registers.
 const conversationOpening = createConversationOpening({
   tabs, helpers, sessions, activeId: () => lifecycle.activeId, runFor: (id) => lifecycle.runs.get(id),
   activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
+  reload: (tab, needed) => lifecycle.reload(tab, needed),
+  log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),
   focused: () => Boolean(win?.isFocused()), messageBox, pushState, refreshSeen: () => seenConversations.refresh(),
   read: async (tab, threadId) => {
     const frames = await visibleCodexFrames(tab.view.webContents);
@@ -1076,6 +1078,7 @@ function controlHandlers() {
 
 registerIpc(ipcMain, appIpcRoutes({
   uiLanguage: () => ({ language: language(), messages: messages() }),
+  respondToReveal: conversationOpening.respond,
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
   canCheckApp: () => selfTarget.checkable,

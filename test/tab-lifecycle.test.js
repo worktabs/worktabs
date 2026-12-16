@@ -682,3 +682,28 @@ test('shutdown cancels a gated start and keeps the tab for the next session', as
   assert.equal(f.starts.length, 0);
   assert.deepEqual(f.lifecycle.order, [tab.id]);
 });
+
+test('startup publishes reveal milestones and immediately cancels a failed start', async () => {
+  const events = [];
+  const { lifecycle, manager, open } = setup({
+    revealProgress: (_tab, event) => events.push(event),
+    cancelReveal: (_tab, reason) => events.push(reason),
+  });
+  manager.start = async (_id, _dir, _port, options) => {
+    options.onProgress('Preparing');
+    return { port: 4000 };
+  };
+  await lifecycle.start(open('success'));
+  assert.deepEqual(events, ['progress', 'connecting', 'running']);
+  manager.start = async () => { throw new Error('startup failed'); };
+  await lifecycle.start(open('failed'));
+  assert.equal(events.at(-1), 'startup-failed');
+});
+
+test('a helper that registers during reload confirmation prevents the reload', async () => {
+  const { lifecycle, events, open } = setup();
+  const tab = open('late');
+  await lifecycle.start(tab);
+  assert.equal(await lifecycle.reload(tab, () => false), false);
+  assert.equal(events.some(([event]) => event === 'reload'), false);
+});
