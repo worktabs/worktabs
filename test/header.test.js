@@ -26,11 +26,27 @@ test('the header follows page changes and leaves report data alone while it is o
     window: { host, githubBrowser: { onState() {} } },
     document: { body: get('body'), getElementById: get, addEventListener(name, fn) { if (name === 'keydown') keydown = fn; } },
     createPageTheme: () => () => {}, createIcons: () => ({ logo() {} }),
-    t: (text) => text, showAgents: ({ report }) => events.push(report ? 'report' : 'other'),
+    t: (text, args) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]), showAgents: ({ report }) => events.push(report ? 'report' : 'other'),
   });
   const file = path.join(__dirname, '../src/harness-view/header.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), context);
   context.attachHeader(() => events.push('release'));
+  assert.equal(get('office-scope').textContent, 'Windows · 24 hours');
+  const sources = ['Windows', 'WSL · Ubuntu'];
+  get('office-private').checked = false;
+  context.showTeamScope({ sources, unavailable: [] });
+  assert.equal(get('office-scope').textContent, '2 environments · 24 hours');
+  assert.match(get('office-scope').title, /Windows, WSL · Ubuntu/);
+  assert.equal(get('office-private').checked, true);
+  get('office-private').checked = false;
+  context.showTeamScope({ sources, unavailable: sources.slice(1) });
+  assert.match(get('team-unavailable').textContent, /Unavailable: WSL · Ubuntu/);
+  header({ mode: 'viewer', distro: 'Fedora', visible: true });
+  assert.equal(get('team-hosts').textContent, sources.join(', '));
+  context.showTeamScope({ sources, unavailable: [] });
+  assert.equal(get('team-unavailable').hidden, true);
+  assert.equal(get('office-private').checked, false);
+  events.length = 0;
   for (const width of [180, 260, 600]) {
     resize(width);
     assert.equal(get('body').style['--side'], width + 'px');

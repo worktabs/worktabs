@@ -28,8 +28,7 @@ const showAgents = (() => {
     sponsor.onclick = () => window.host.openTool(id, 'sponsor');
   }
 
-  // The report and the viewer can coexist. Only the active worktree owns a
-  // running viewer, so a stop from the main process resets its tab to Activity.
+  // Team continues across worktrees. Stopping either viewer returns to Activity.
   let tool = 'overview';
   let viewing = false;
   let reporting = false;
@@ -79,7 +78,7 @@ const showAgents = (() => {
     }
     busy = true;
     status.textContent = t('Opening visualizer…');
-    window.host.graph({ type: 'web', tool, privacy: id === 'office' && privacy.checked });
+    window.host.graph({ type: 'web', tool, scopeId: byId('team-hosts').dataset.scopeId, privacy: id === 'office' && privacy.checked });
   }
 
   function showDownload(prompt) {
@@ -130,6 +129,7 @@ const showAgents = (() => {
   };
   stop.onclick = () => select('overview');
   window.host.onGraph((type, data) => {
+    if (type === 'team-scope') return showTeamScope(data);
     if (type === 'overview') return overview.update(data);
     if (type === 'stopped') {
       const resume = next;

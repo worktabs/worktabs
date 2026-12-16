@@ -1,7 +1,30 @@
+// Scope belongs to the Team reader set, independent of the active tab.
+function showTeamScope({ sources, unavailable }) {
+  const host = document.getElementById('office-scope');
+  const label = sources.join(', ');
+  const status = document.getElementById('team-unavailable');
+  status.hidden = !unavailable.length;
+  status.textContent = status.hidden ? '' : t('Unavailable: {hosts}', { hosts: unavailable.join(', ') });
+  const list = document.getElementById('team-hosts');
+  const scopeId = JSON.stringify(sources);
+  if (list.dataset.scopeId !== scopeId) {
+    // Expanding the set of readers requires a new explicit privacy choice.
+    const privacy = /** @type {HTMLInputElement} */ (document.getElementById('office-private'));
+    privacy.checked = true;
+  }
+  list.dataset.scopeId = scopeId;
+  list.textContent = label;
+  host.textContent = sources.length === 1 ? t('{host} · 24 hours', { host: label })
+    : t('{count} environments · 24 hours', { count: sources.length });
+  host.closest('button').title = [t('All projects on {host} in the last 24 hours', { host: label }),
+    status.textContent].filter(Boolean).join('\n');
+}
+
 // The header stays mounted across workbench, agent and browser switches.
 /** @param {() => void} closeReport */
 function attachHeader(closeReport) {
   const $ = (id) => document.getElementById(id);
+  showTeamScope({ sources: [window.host.platform === 'win32' ? 'Windows' : t('This host')], unavailable: [] });
   const applyTheme = createPageTheme({ document, window });
   // The same page spans the window even when the report is closed.
   document.body.dataset.platform = window.host.platform;
@@ -48,7 +71,7 @@ function attachHeader(closeReport) {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
   });
-  window.host.onHeader(({ empty, visible, mode, canBrowse, graphEnabled, canGraph, distro }) => {
+  window.host.onHeader(({ empty, visible, mode, canBrowse, graphEnabled, canGraph }) => {
     const browsing = mode === 'github';
     const graph = mode === 'viewer';
     $('empty').hidden = !empty;
@@ -67,9 +90,6 @@ function attachHeader(closeReport) {
     const showing = mode === 'harness';
     $('code').setAttribute('aria-pressed', String(mode === 'code'));
     $('agents').setAttribute('aria-pressed', String(showing || graph));
-    const host = distro || (window.host.platform === 'win32' ? 'Windows' : t('This host'));
-    $('office-scope').textContent = t('{host} · 24 hours', { host });
-    $('office-scope').closest('button').title = t('All projects on {host} in the last 24 hours', { host });
     if (!showing) closeReport();
     showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });
   });

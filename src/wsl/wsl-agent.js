@@ -241,11 +241,13 @@ function baseEnv() {
 
 // Starts a process (a code-server) in a process group of its own, with its output passed on
 // as 'output' events and its end as an 'exit' event.
-function start({ name, command, args = [], env = {} }) {
+function start({ name, command, args = [], env = {}, reader = false }) {
   if (instances.has(name)) throw new Error(`${name} is running`);
-  const child = spawn(command, args, { env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true, stdio: [reader ? 'pipe' : 'ignore', 'pipe', reader ? 'ignore' : 'pipe'] });
   instances.set(name, child);
+  child.stdin?.on('error', () => {});
   for (const stream of [child.stdout, child.stderr]) {
+    if (!stream) continue;
     stream.setEncoding('utf8');
     stream.on('data', (text) => send({ event: 'output', name, text }));
   }
@@ -326,6 +328,14 @@ const OPS = {
   watch,
   unwatch,
   start,
+  // Only the Team reader has a writable input pipe. The viewer can
+  // request a transcript by provider key, never a file path.
+  readerInput({ name, request }) {
+    const input = instances.get(name)?.stdin;
+    if (!input?.writable) throw new Error('Reader unavailable');
+    input.write(JSON.stringify(request) + '\n');
+    return {};
+  },
   stop,
 };
 

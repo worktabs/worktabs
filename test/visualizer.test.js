@@ -54,30 +54,72 @@ test('the web viewer only launches named tools for the current worktree', async 
   viewers[0].exit(true);
   viewers[0].ready('stale');
   assert.equal(events.at(-1)[0], 'opening');
-  assert.equal(viewers[1].privacy, false);
+  assert.equal(viewers[1].privacy, true);
   viewers[1].ready(url, 'office');
   const mode = (privacy) => graph.command({ type: 'web', tool: 'office', privacy });
   await mode('false');
-  await mode(false);
+  await mode(true);
   assert.equal(viewers.length, 2);
-  const switching = mode(true);
+  const switching = mode(false);
   assert.ok(headers().cancel);
   assert.ok(viewers[1].stopped);
   await switching;
-  assert.equal(viewers[2].privacy, true);
+  assert.equal(viewers[2].privacy, false);
   viewers[1].ready(url, 'stale');
   viewers[1].exit(true);
   assert.ok(headers().cancel);
   viewers[2].ready(url, 'private');
   assert.equal(headers().requestHeaders['X-Worktabs-Visualizer'], 'private');
-  await mode(false);
+  await mode(true);
   assert.ok(viewers[2].stopped);
-  assert.equal(viewers[3].privacy, false);
+  assert.equal(viewers[3].privacy, true);
   viewers[3].exit(true);
   assert.match(events.at(-1)[1], /server stopped/);
 });
 
-test('only the active download card can grant consent, including the initial Office privacy choice', async () => {
+test('Team keeps the same room across worktrees, scopes privacy and discards old callbacks', async () => {
+  const events = [];
+  const viewers = [];
+  let sources = ['Windows'];
+  const graph = createVisualizer({
+    teamSources: () => sources,
+    prepareWeb: async () => ({}),
+    startWeb: (_, opts, ready, exit, report) => {
+      const viewer = { ...opts, report, stop: () => { viewer.stopped = true; } };
+      viewers.push(viewer);
+      ready('http://127.0.0.1:4321/', 'key');
+      return viewer;
+    },
+    send: (...args) => events.push(args),
+  });
+  const open = (scopeId) => graph.command({ type: 'web', tool: 'office', privacy: false, scopeId });
+  const ubuntu = { repo: 'ubuntu' };
+  graph.sync({ repo: 'win' }, true);
+  await open(JSON.stringify(sources));
+  sources = ['Windows', 'WSL · Ubuntu'];
+  graph.sync(ubuntu, false);
+  graph.sync(ubuntu, true);
+  assert.equal(viewers[0].stopped, undefined);
+  assert.equal(viewers[0].privacy, false);
+  assert.deepEqual(viewers[0].sources, ['Windows']);
+  await graph.command({ type: 'stop' });
+  assert.ok(viewers[0].stopped);
+  await open(JSON.stringify(['Windows']));
+  assert.equal(viewers[1].privacy, true);
+  await open(JSON.stringify(sources));
+  assert.equal(viewers[2].privacy, false);
+  viewers[2].report(['WSL · Ubuntu']);
+  viewers[1].report([]);
+  assert.deepEqual(events.at(-1), ['team-scope', { sources, unavailable: ['WSL · Ubuntu'] }]);
+  graph.sync(null, false);
+  assert.ok(viewers[2].stopped);
+  graph.sync(ubuntu, true);
+  await graph.command({ type: 'web', tool: 'rungraph' });
+  graph.sync({ repo: 'win' }, true);
+  assert.ok(viewers[3].stopped);
+});
+
+test('only the active download card can grant consent, including the initial Team privacy choice', async () => {
   const cards = [];
   const starts = [];
   const graph = createVisualizer({

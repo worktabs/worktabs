@@ -41,7 +41,7 @@ In this example, `acme` has `api-server` on Windows and `web-app` in WSL under t
 - See each Claude Code and Codex conversation of an open worktree on a row of its own. Click it to bring that conversation to the front. Archive a finished one to take its row off the list.
 - Close all the tabs of a repository at once with the button that shows when you hover over its row.
 - Switch from Code to Harness above the editor to check what Claude Code loaded and ran across the repository. Open a file from the findings to edit it ([usage.md, "Harness"](usage.md#harness)).
-- Choose [Visualizer](usage.md#visualizer) beside Harness to see a live office, explore a run or replay a conversation.
+- Open [Agents](usage.md#visualizer) to compare recent activity, see your team across environments or explore a run.
 - Hover over a repository's icon for buttons to its pages on GitHub (the repository, Issues, Pull requests, and Actions).
 - Tell private and internal GitHub repositories by the lock or building next to their names (mobile-app here).
 - Right-click a row for more, such as restarting or suspending the tab, opening the folder in File Explorer, and copying its path.

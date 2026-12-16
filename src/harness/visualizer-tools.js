@@ -64,8 +64,12 @@ async function viewerRuntime(manager) {
   return { claude: root(claude, '.claude'), codex: root(codex, '.codex'), needsNetworkFlag };
 }
 
-function runBridge(manager, options, output, exit, launch = spawn) {
-  const script = fs.readFileSync(path.join(__dirname, 'visualizer-server.js'), 'utf8');
+// Both bridges run from -e because code-server's Node cannot load the
+// desktop application's asar. Keep exactly the same permission checks.
+function bridgeArgs(manager, options) {
+  const script = fs.readFileSync(path.join(__dirname, 'visualizer-server.js'), 'utf8')
+    .replace("require('./team')", () => !options.local && !options.reader ? 'null' : '(() => { const module = {};\n' +
+      fs.readFileSync(path.join(__dirname, 'team.js'), 'utf8') + '\nreturn module.exports; })()');
   const paths = manager.wsl ? path.posix : path;
   const { dir, tool, logs } = options;
   const reads = [dir, paths.join(logs.claude, 'projects'), paths.join(logs.codex, 'sessions')];
@@ -76,7 +80,11 @@ function runBridge(manager, options, output, exit, launch = spawn) {
   // Newer Node versions require this flag even to bind a loopback listener.
   // The bridge applies the same outbound restrictions on both versions.
   const flags = logs.needsNetworkFlag ? ['--permission', '--allow-net'] : ['--permission'];
-  const args = [...flags, ...reads.map(file => '--allow-fs-read=' + file), '-e', script, JSON.stringify(options)];
+  return [...flags, ...reads.map(file => '--allow-fs-read=' + file), '-e', script, JSON.stringify(options)];
+}
+
+function runBridge(manager, options, output, exit, launch = spawn) {
+  const args = bridgeArgs(manager, options);
   const child = manager.wsl
     ? launch(manager.wsl.program, manager.wsl.wslArgs('/usr/bin/env', ['-i', 'HOME=' + manager.home, manager.nodeExe, ...args]),
       { windowsHide: true, env: WslDistro.env() })
@@ -88,7 +96,10 @@ function runBridge(manager, options, output, exit, launch = spawn) {
   child.on('error', () => { failed = true; });
   child.on('close', (code) => exit(failed || code !== 0));
   child.stdin.on('error', () => {});
-  return { stop: () => child.stdin.end() };
+  return {
+    stop: () => child.stdin.end(),
+    send: (message) => { if (child.stdin.writable) child.stdin.write(JSON.stringify(message) + '\n'); },
+  };
 }
 
 const { office, rungraph } = pins;
@@ -108,13 +119,14 @@ const tools = {
 function downloadPrompt(tool) {
   const scope = {
     office: [
-      t('It can read conversation history across all projects on this host.'),
-      t('Private mode hides titles, prompts and replies in the office.'),
+      t('It can read conversation history across all projects in the listed environments.'),
+      t('Private mode hides titles, prompts and replies in Team.'),
     ],
     rungraph: [t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output.')],
   };
   const detail = [
-    t('The server can read its own files and Claude Code and Codex logs on this host.'),
+    tool === 'office' ? t('Each reader can read its own files and Claude Code and Codex logs in its environment.')
+      : t('The server can read its own files and Claude Code and Codex logs on this host.'),
     t('Worktabs restricts writes, child processes and outgoing connections. These limits do not fully isolate the tool.'),
     tool === 'rungraph'
       ? t('Worktabs downloads the reviewed version from npm and verifies its SHA-256 checksum.')
@@ -160,11 +172,13 @@ async function ensureWeb(dataDir, manager, tool, ask, net) {
   return remote;
 }
 
-function startWeb(manager, folder, { tool, dir, logs, privacy = false }, ready, exit, launch = undefined) {
+function startWeb(manager, folder, { tool, dir, logs, privacy = false, local = undefined, question = undefined }, ready, exit, launch = undefined) {
   const project = parseWslPath(folder)?.path || folder;
   let buffer = '';
   let waiting = true;
-  const child = runBridge(manager, { tool, dir, logs, project, privacy }, (data) => {
+  const consume = teamLines(question);
+  const child = runBridge(manager, { tool, dir, logs, project, privacy, local }, (data) => {
+    if (question) consume(data);
     if (!waiting) return;
     buffer += data;
     const match = buffer.match(/^WORKTABS_PORT (\d{1,5}) ([0-9a-f]{64})\r?\n/m);
@@ -184,7 +198,22 @@ function startWeb(manager, folder, { tool, dir, logs, privacy = false }, ready, 
     child.stop();
     exit(true);
   }, 30000);
-  return { stop: () => { clearTimeout(timer); child.stop(); } };
+  return { send: child.send, stop: () => { clearTimeout(timer); child.stop(); } };
 }
 
-module.exports = { downloadPrompt, install, prepareWeb, startWeb, viewerRuntime };
+function teamLines(receive) {
+  let buffer = '';
+  return (text) => {
+    buffer += text;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('WORKTABS_TEAM ')) continue;
+      let message;
+      try { message = JSON.parse(line.slice('WORKTABS_TEAM '.length)); } catch { continue; }
+      if (message && typeof message === 'object') receive(message);
+    }
+  };
+}
+
+module.exports = { bridgeArgs, teamLines, downloadPrompt, install, prepareWeb, startWeb, viewerRuntime };

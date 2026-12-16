@@ -66,6 +66,7 @@ const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
 const { removeLegacyViewer } = require('./harness/visualizer-cache');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
+const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
 const { sessionOverview } = require('./window/session-overview');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
@@ -1005,8 +1006,12 @@ const github = createGithubView({
 // The graph uses the active worktree's sessions, independently of the repository report.
 const visualizer = createVisualizer({
   revealSession,
-  prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, codeServers.forFolder(tab.folder), tool, ask, require('./self-update/net')),
-  startWeb: (tab, options, ready, exit) => startWeb(codeServers.forFolder(tab.folder), tab.folder, options, ready, exit),
+  teamSources: () => teamSources(codeServers),
+  prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),
+    tool, ask, require('./self-update/net')),
+  startWeb: (tab, options, ready, exit, report) => options.tool === 'office'
+    ? startTeam(codeServers, options, ready, exit, report)
+    : startWeb(codeServers.forFolder(tab.folder), tab.folder, options, ready, exit),
   send: (type, data) => {
     const page = harnessView?.webContents;
     if (page && !page.isDestroyed()) page.send('visualizer:event', type, data);

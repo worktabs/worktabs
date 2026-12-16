@@ -1,8 +1,18 @@
 const { t } = require('../i18n');
 
-// Keep one graph while switching views in the same worktree. A new worktree must never
-// inherit either the previous transcript or a pending launch.
-function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
+// Team belongs to the window. Rungraph and pending launches still belong
+// to one worktree, including the download confirmation.
+function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSources = () => [] }) {
+  let lastScope = '';
+  function scope() {
+    const sources = run?.sources || teamSources();
+    const unavailable = run?.unavailable || [];
+    const key = JSON.stringify([sources, unavailable]);
+    if (sources.length && lastScope !== key) send('team-scope', { sources, unavailable });
+    lastScope = key;
+    return sources;
+  }
+
   let owner = null;
   let visible = false;
   let overview;
@@ -49,8 +59,11 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
     send('stopped', error);
   }
 
-  function sync(tab, showing, list = undefined) {
-    if (tab !== owner || (!showing && !run?.viewer)) stop();
+  function sync(tab, showing, list = undefined, force = false) {
+    if (force) lastScope = '';
+    const team = run?.tool === 'office' && run.viewer && tab?.repo;
+    if ((tab !== owner && !team) || (!showing && !run?.viewer)) stop();
+    scope();
     overview = list;
     owner = tab;
     visible = Boolean(tab && showing);
@@ -82,18 +95,22 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
     });
   }
 
-  async function openWeb(tool, privacy = false) {
+  async function openWeb(tool, privacy = true, scopeId = '') {
     if ((tool !== 'office' && tool !== 'rungraph') || typeof privacy !== 'boolean') return;
     // The office applies privacy at startup. Revoke the previous server's access first.
     if (tool === 'office' && run?.tool === 'office' && run.access && run.privacy !== privacy) stop();
     if (run) return;
-    const current = run = { tool, privacy, viewer: null, access: null };
+    const sources = tool === 'office' ? scope() : null;
+    // The last click may predate a connection change. Never reveal a
+    // history from a scope the page has not displayed.
+    if (sources?.length && scopeId !== JSON.stringify(sources)) privacy = true;
+    const current = run = { tool, privacy, viewer: null, access: null, sources, unavailable: [] };
     send('opening');
     try {
       const prepared = await prepareTool(current, owner);
       if (current !== run) return;
       if (!prepared) return stop();
-      current.viewer = startWeb(owner, { tool, ...prepared, privacy: current.privacy },
+      current.viewer = startWeb(owner, { tool, ...prepared, privacy: current.privacy, ...(sources?.length ? { sources } : {}) },
         (url, token) => {
           if (run !== current) return;
           current.access = { origin: new URL(url).origin, token };
@@ -103,6 +120,11 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
           if (run !== current) return;
           current.viewer = null;
           stop(failed ? t('The visualizer server stopped. Check that code-server is ready and supports the required permissions.') : '');
+        },
+        (unavailable) => {
+          if (current !== run) return;
+          current.unavailable = unavailable;
+          scope();
         });
     } catch (error) {
       if (run === current) stop(t('Could not open the visualizer. {error}', { error: error.message }));
@@ -111,7 +133,7 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send }) {
 
   async function command(message) {
     if (!visible || !message) return;
-    if (message.type === 'web') return openWeb(message.tool, message.privacy);
+    if (message.type === 'web') return openWeb(message.tool, message.privacy, message.scopeId);
     if (message.type === 'stop') return stop();
     if (message.type === 'download') {
       if (!run?.pending || message.id !== run.pending.id || typeof message.privacy !== 'boolean') return;
