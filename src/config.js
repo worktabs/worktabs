@@ -141,14 +141,28 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   return config;
 }
 
+// Resolve the containing directory at each hop. A linked settings file can
+// name a new file, so realpath on the entire path would fail on first save.
+function settingsTarget(file) {
+  const seen = new Set();
+  while (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    const link = path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+    if (seen.has(link)) throw new Error('Circular settings link');
+    seen.add(link);
+    const target = fs.readlinkSync(link);
+    if (target.endsWith(path.sep) || target.endsWith('/')) throw new Error('Settings must name a file');
+    const dest = path.isAbsolute(target) ? target : path.dirname(link) + path.sep + target;
+    file = path.join(fs.realpathSync.native(path.dirname(dest)), path.basename(dest));
+  }
+  return file;
+}
+
 // Writes settings back to the config file (creating it if needed): the user-editable ones, or
 // only `keys`. codeServerVersion is written only by an update, so that until then a newer app
 // brings its own tested version.
 function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};
-  // WORKTABS_CONFIG can point to a symlink. Update its target and retain the link.
-  const file = fs.lstatSync(config.file, { throwIfNoEntry: false })?.isSymbolicLink()
-    ? fs.realpathSync(config.file) : config.file;
+  const file = settingsTarget(config.file);
   if (fs.existsSync(file)) current = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const key of keys) current[key] = config[key];
   fs.mkdirSync(path.dirname(file), { recursive: true });

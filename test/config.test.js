@@ -34,6 +34,27 @@ test('a failed settings replacement keeps unrelated values and a retry uses the 
   assert.equal(fs.readFileSync(config.file, 'utf8'), `${JSON.stringify({ ...latest, locale: 'ja' }, null, 2)}\n`);
 });
 
+test('a first save creates the missing target of a chain of settings links', { skip: process.platform === 'win32' }, (t) => {
+  const config = configFrom(t);
+  const dir = path.join(path.dirname(config.file), 'settings');
+  fs.mkdirSync(dir);
+  const link = path.join(dir, 'link');
+  fs.symlinkSync('new.json', link);
+  fs.symlinkSync(link, config.file);
+  config.locale = 'ja';
+  saveConfig(config, ['locale']);
+  assert.ok(fs.lstatSync(config.file).isSymbolicLink());
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'new.json'), 'utf8')), { locale: 'ja' });
+});
+
+test('a circular settings link is left alone', { skip: process.platform === 'win32' }, (t) => {
+  const config = configFrom(t);
+  fs.symlinkSync(path.basename(config.file), config.file);
+  assert.throws(() => saveConfig(config), /Circular settings link/);
+  assert.ok(fs.lstatSync(config.file).isSymbolicLink());
+});
+
 test('saving through a linked config keeps the link', { skip: process.platform === 'win32' }, (t) => {
   const config = configFrom(t);
   const target = path.join(path.dirname(config.file), 'shared.json');
