@@ -280,7 +280,8 @@ const harnessModel = (() => {
       const start = Math.max(...counters.map((key) => Date.parse(record.counting?.[key])));
       const excluded = agent === 'claude' ? excludedDays.filter((day) => picked.includes(day)) : [];
       return { agent, start: Number.isFinite(start) ? start : null, excluded,
-        days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0, invocations: {}, reads: {}, skillFiles: {} };
+        days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0, turns: 0, tools: 0,
+        agents: 0, skills: 0, mcp: 0, invocations: {}, reads: {}, skillFiles: {} };
     });
   }
 
@@ -331,18 +332,16 @@ const harnessModel = (() => {
         }
         for (const [file, n] of Object.entries(source.skillReads || {})) add(row.reads, file, n);
         const calls = sum(Object.values(source.tools || {})) - (source.tools?.[HANDBACK] || 0);
-        a.sessions += source.sessions || 0;
         if (source.turns || calls) {
           active = true;
           row.active++;
           if (row.start !== null && row.start <= startOfDay(day)) row.comparable++;
         } else if (source.sessions) {
           row.startsOnly += source.sessions;
-          a.startsOnly += source.sessions;
         }
-        a.turns += source.turns || 0;
-        a.tools += calls;
-        for (const key of ['agents', 'skills', 'mcp']) a[key] += sum(Object.values(source[key] || {}));
+        row.turns += source.turns || 0;
+        row.tools += calls;
+        for (const key of ['agents', 'skills', 'mcp']) row[key] += sum(Object.values(source[key] || {}));
         for (const field of ['permissions', 'denials', 'questions']) {
           for (const [tool, count] of Object.entries(source[field] || {})) {
             const kind = field === 'permissions' ? (tool === 'AskUserQuestion' ? 'questions' : 'requests') : field;
@@ -369,7 +368,14 @@ const harnessModel = (() => {
       }
       if (daily.requests || daily.denials || daily.questions) a.history.push(daily);
     }
+    for (const key of ['sessions', 'startsOnly', 'turns', 'tools', 'agents', 'skills', 'mcp']) {
+      a[key] = sum(coverage.map((row) => row[key]));
+    }
     return a;
+  }
+
+  function callsPerTurn(row) {
+    return row.turns ? (row.tools / row.turns).toFixed(1) : null;
   }
 
   // Compare at most a week on either side. The commit day may contain
@@ -387,6 +393,6 @@ const harnessModel = (() => {
     return { before, after, limited };
   }
 
-  return { activity, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, dayOf, startOfDay };
+  return { activity, callsPerTurn, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, dayOf, startOfDay };
 })();
 if (typeof module === 'object') module.exports = harnessModel;

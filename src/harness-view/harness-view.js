@@ -237,7 +237,6 @@ function measures(labels, rows) {
     + rows.map((row) => cells('td', row)).join('') + '</tbody></table></div>';
 }
 
-const perTurn = (a) => a.turns ? (a.tools / a.turns).toFixed(1) : null;
 const elapsed = (ms) => t('{count} ms', { count: num(Math.round(ms)) });
 const providerValue = () => /** @type {HTMLSelectElement} */ ($('provider')).value;
 
@@ -273,8 +272,14 @@ function changeReport() {
         ? [[agentName(row) + ' · ' + t('Active days with counters since midnight'), ...pair.map((r) => r.comparable)]] : [];
     }),
     ...(excluded.some(Boolean) ? [[t('Excluded Claude Code days'), ...excluded]] : []),
-    pair(t('Turns'), (a) => a.turns),
-    pair(t('Tool calls per turn'), perTurn),
+    ...before.coverage.flatMap((row, i) => {
+      const sides = [row, after.coverage[i]];
+      return [
+        [agentName(row) + ' · ' + t('Turns'), ...sides.map((r) => r.days ? num(r.turns) : null)],
+        [agentName(row) + ' · ' + t('Tool calls'), ...sides.map((r) => r.days ? num(r.tools) : null)],
+        [agentName(row) + ' · ' + t('Calls per turn'), ...sides.map(harnessModel.callsPerTurn)],
+      ];
+    }),
     pair(t('Skill events'), (a) => a.skills),
     pair(t('Mean hook time'), (a) => a.timed ? elapsed(a.ms / a.timed) : null),
   ]) + (comparison.limited ? '<p><b>' + esc(t('Too little evidence to compare. Each selected agent needs at least two active days on each side with both counters running from midnight.')) + '</b></p>' : '')
@@ -322,6 +327,27 @@ function tokenDetail({ total, turns, perTurn, classified, parts }) {
   return '<div class="token-values">' + values + '</div><p>' + esc(notes.filter(Boolean).join(' ')) + '</p>';
 }
 
+function providerComparison(a) {
+  const rows = a.coverage;
+  const line = (label, read) => [label, ...rows.map(read)];
+  const count = (label, key) => line(label, (r) => r.days ? num(r[key]) : null);
+  const totals = rows.length > 1 && a.days ? '<p><b>' + esc(t('Combined · {turns} turns · {calls} tool calls', {
+    turns: num(a.turns), calls: num(a.tools),
+  })) + '</b></p>' : '';
+  const notes = [
+    ...rows.map((r) => r.agent === 'claude' ? t('Claude Code counts tool starts.') : t('Codex counts completed tool items.')),
+    t('Tool calls include MCP calls. Each rate uses that agent’s turns. A dash means no records or no denominator.'),
+    t('Active days include a turn or tool call. Missing dates tell us nothing about activity.'),
+    rows.length > 1 && t('Overlapping dates count once.'),
+  ];
+  return measures([t('Recorded activity'), ...rows.map(agentName)], [
+    line(t('Recorded days'), (r) => r.days), line(t('Active days'), (r) => r.active),
+    count(t('Turns'), 'turns'), count(t('Tool calls'), 'tools'), line(t('Calls per turn'), harnessModel.callsPerTurn),
+    count(t('MCP calls'), 'mcp'), count(t('Skill events'), 'skills'), count(t('Subagent starts'), 'agents'),
+    count(t('Session starts'), 'sessions'), line(t('Turn and tool counters since'), counterStart),
+  ]) + totals + '<p>' + esc(notes.filter(Boolean).join(' ')) + '</p>';
+}
+
 function renderInsights() {
   const provider = providerValue();
   const { period } = view;
@@ -331,10 +357,7 @@ function renderInsights() {
   const codex = provider !== 'claude';
   $('totals').textContent = date(period.from) + ' – ' + date(period.to) + ' · '
     + t('{n} of {days} days with records', { n: num(a.days), days: period.days }) + ' · ' + t('Active days {count}', { count: num(a.active) });
-  $('coverage').innerHTML = measures([t('Agent'), t('Recorded days'), t('Active days'), t('Session starts'), t('Turn and tool counters since')],
-    a.coverage.map((row) => [agentName(row), row.days, row.active, row.days ? num(row.sessions) : null, counterStart(row)]))
-    + '<p>' + esc(t('Active days include a turn or tool call. Missing dates tell us nothing about activity.'))
-    + (provider === 'all' ? ' ' + esc(t('Overlapping dates count once.')) : '') + '</p>';
+  $('coverage').innerHTML = providerComparison(a);
   const notice = [
     !a.days && t('No activity recorded for this selection.'),
     ...a.coverage.map((row) => row.start === null ? t('{agent} · counter start unknown', { agent: agentName(row) })
@@ -347,9 +370,6 @@ function renderInsights() {
   $('notice').hidden = !notice.length;
   $('notice').textContent = notice.join(' · ');
   const count = (n) => a.days ? num(n) : '—';
-  $('metrics').innerHTML = metric(t('Turns'), count(a.turns)) + metric(t('Tool calls'), count(a.tools))
-    + metric(t('Calls per turn'), perTurn(a) ?? '—') + metric(t('Subagent starts'), count(a.agents))
-    + metric(t('Skill events'), count(a.skills)) + metric(t('MCP calls'), count(a.mcp));
   $('agent-detail').hidden = !codex;
   $('agent-detail').innerHTML = '<p>' + esc(t('Codex · recorded days {days} · reported tokens {tokens} · AGENTS.md {size}', {
     days: a.codex.days, tokens: a.tokens == null ? '—' : num(a.tokens),
@@ -468,7 +488,7 @@ function closeReport() {
   data = view = null;
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
-  for (const id of ['repo', 'totals', 'notice', 'coverage', 'metrics', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+  for (const id of ['repo', 'totals', 'notice', 'coverage', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
     'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }
