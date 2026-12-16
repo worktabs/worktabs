@@ -61,6 +61,10 @@ test('conversation rows keep provider labels and prevent archive clicks from rev
   assert.match(waiting.getAttribute('aria-label'), /Agent: Codex/);
   assert.equal(waiting.classList.contains('attention'), true);
   assert.equal(waiting.querySelector('button.archive'), null);
+  assert.equal(waiting.children[0], waiting.querySelector('.codex'));
+  assert.equal(waiting.children.at(-1), waiting.querySelector('.dot.waiting'));
+  waiting.dispatchEvent({ type: 'contextmenu', preventDefault() {} });
+  assert.deepEqual(calls.splice(0), [['showTabMenu', 'tab']]);
   waiting.click();
   assert.deepEqual(calls, [['endSearch', tab.folder], ['revealSession', 'tab', 'thread']]);
   calls.length = 0;

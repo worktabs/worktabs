@@ -117,6 +117,8 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   const footer = document.getElementById('usage');
   assert.equal(footer.hidden, false);
   assert.deepEqual(footer.querySelectorAll('.usage-heading').map((e) => e.textContent), ['Claude · Used', 'Codex · Used']);
+  assert.ok(footer.querySelector('.usage-heading .agent-icon.claude'));
+  assert.ok(footer.querySelector('.usage-heading .agent-icon.codex'));
   assert.deepEqual(footer.querySelectorAll('.usage-percent').map((e) => e.textContent), ['84%', '80%', '100%', '—']);
   assert.equal(footer.querySelectorAll('.usage-percent')[3].getAttribute('aria-label'), 'Unknown');
   assert.equal(footer.querySelectorAll('.usage-row.warn').length, 2);
@@ -277,7 +279,9 @@ test('conversation providers and labels stay separate from state badges across u
       assert.ok(mark.classList.contains(agent));
       assert.equal(mark.getAttribute('aria-hidden'), 'true');
       assert.equal(mark.getAttribute('viewBox'), '0 0 24 24');
-      const shape = mark.querySelector('path.fill').getAttribute('d');
+      const shape = agent === 'claude' ? mark.querySelector('path.fill').getAttribute('d')
+        : mark.querySelector('image').getAttribute('href');
+      if (agent === 'codex') assert.equal(shape, '../assets/codex.svg');
       if (providerPaths.has(agent)) assert.equal(shape, providerPaths.get(agent));
       else providerPaths.set(agent, shape);
       assert.ok(badge.classList.contains(expectedStates[index]));

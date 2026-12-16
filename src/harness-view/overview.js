@@ -13,6 +13,7 @@ function createSessionList(reveal) {
   const labels = {
     idle: t('Idle'), working: t('Working'), waiting: t('Waiting for approval'), done: t('Done'), error: t('Error'),
   };
+  const { agentIcon } = createIcons({ document });
   const cards = new Map();
   let rows = [];
   let clock;
@@ -73,7 +74,8 @@ function createSessionList(reveal) {
       card.location.textContent = card.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
       const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
       const host = row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
-      card.agent.textContent = t('{agent} · {host}', { agent, host });
+      const identity = t('{agent} · {host}', { agent, host });
+      if (card.agent.textContent !== identity) card.agent.replaceChildren(agentIcon(row.provider), identity);
       card.action.textContent = !row.available ? t('Tab failed to start') : !row.saved ? t('No saved session') : t('Open conversation');
     }
     tick();

@@ -13,28 +13,30 @@
       <div id="brand">
         <img src="../assets/icon.png" alt="" width="19" height="19" draggable="false" />
         <strong>Worktabs</strong>
+      </div>
+      <div id="navigation">
+        <button id="code" hidden type="button" data-i18n-aria-label="Code" data-i18n-title="Code" aria-pressed="true">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3-5 5 5 5m4-10 5 5-5 5" /></svg>
+          <span data-i18n="Code"></span>
+        </button>
+        <button id="agents" hidden type="button" data-i18n-aria-label="Agents" aria-pressed="false" data-i18n-title="Agent activity and Harness reports">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
+          <span data-i18n="Agents"></span>
+        </button>
+        <button id="github" hidden type="button" aria-pressed="false" data-i18n-aria-label="GitHub" data-i18n-title="Browse the active repository on GitHub">
+          <span data-i18n="GitHub"></span>
+        </button>
         <div id="summary" aria-live="polite">
           <button id="waiting" type="button" hidden><span data-i18n="Waiting for approval"></span><b></b></button>
           <button id="working" type="button" hidden><span data-i18n="Working"></span><b></b></button>
         </div>
+        <button id="settings" type="button" aria-haspopup="dialog" data-i18n-title="Worktabs settings" data-i18n-aria-label="Worktabs settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 2h4l.4 2.2 1.5.6 1.9-1.2 2.6 2.6-1.2 1.9.6 1.5L22 10v4l-2.2.4-.6 1.5 1.2 1.9-2.6 2.6-1.9-1.2-1.5.6L14 22h-4l-.4-2.2-1.5-.6-1.9 1.2-2.6-2.6 1.2-1.9-.6-1.5L2 14v-4l2.2-.4.6-1.5-1.2-1.9 2.6-2.6 1.9 1.2 1.5-.6z"/>
+            <circle cx="12" cy="12" r="3.4"/>
+          </svg>
+        </button>
       </div>
-      <button id="code" hidden type="button" data-i18n-aria-label="Code" data-i18n-title="Code" aria-pressed="true">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3-5 5 5 5m4-10 5 5-5 5" /></svg>
-        <span data-i18n="Code"></span>
-      </button>
-      <button id="agents" hidden type="button" data-i18n-aria-label="Agents" aria-pressed="false" data-i18n-title="Agent activity and Harness reports">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
-        <span data-i18n="Agents"></span>
-      </button>
-      <button id="github" hidden type="button" aria-pressed="false" data-i18n-aria-label="GitHub" data-i18n-title="Browse the active repository on GitHub">
-        <span data-i18n="GitHub"></span>
-      </button>
-      <button id="settings" type="button" aria-haspopup="dialog" data-i18n-title="Worktabs settings" data-i18n-aria-label="Worktabs settings">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M10 2h4l.4 2.2 1.5.6 1.9-1.2 2.6 2.6-1.2 1.9.6 1.5L22 10v4l-2.2.4-.6 1.5 1.2 1.9-2.6 2.6-1.9-1.2-1.5.6L14 22h-4l-.4-2.2-1.5-.6-1.9 1.2-2.6-2.6 1.2-1.9-.6-1.5L2 14v-4l2.2-.4.6-1.5-1.2-1.9 2.6-2.6 1.9 1.2 1.5-.6z"/>
-          <circle cx="12" cy="12" r="3.4"/>
-        </svg>
-      </button>
     </nav>
     <div id="github-bar" hidden role="group" data-i18n-aria-label="GitHub">
       <button class="icon-button" type="button" value="back" disabled data-i18n-aria-label="Back" data-i18n-title="Back">

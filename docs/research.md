@@ -91,4 +91,4 @@ The research targeted Windows only and a top tab bar. The app later moved to a l
 
 Worktabs first kept Claude and Anthropic marks out of the app. That decision was revisited for conversation rows: generic symbols did not let users recognize which agent owned a conversation.
 
-Conversation rows now use the Claude starburst and the OpenAI knot used by the Codex extension, only to identify the provider. They are separate from the state badge. The marks are not used as Worktabs' app icon or logo and do not imply affiliation or endorsement. Their original paths come from the official extensions; ownership and sources are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The tooltip and accessible label also spell out Claude Code or Codex.
+Conversation rows use the Claude starburst and the Codex app icon to identify the provider. They are separate from the state badge. The marks are not used as Worktabs' app icon or logo and do not imply affiliation or endorsement. Ownership, sources and licensing are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The tooltip and accessible label also spell out Claude Code or Codex.

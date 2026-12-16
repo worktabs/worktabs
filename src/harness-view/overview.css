@@ -26,8 +26,9 @@
 }
 
 #graph #tools button {
-  padding: 9px 16px;
-  min-width: 120px;
+  min-height: var(--control-height);
+  padding: var(--control-padding) 12px;
+  min-width: 112px;
 }
 
 #tools .icon { width: 19px; height: 19px; stroke-width: 1.7; }
@@ -224,5 +225,6 @@
 #overview-list .elapsed { font-variant-numeric: tabular-nums; }
 #overview-list .agent, #overview-list .action { font-size: 12px; margin-top: 10px; overflow-wrap: anywhere; }
 #overview-list .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#overview-list .agent { display: flex; align-items: center; gap: 6px; }
 #overview-list .action { text-align: right; }
 #overview-list button:enabled .action { color: var(--accent); }

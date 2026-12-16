@@ -8,15 +8,18 @@ test('the header follows page changes and leaves report data alone while it is o
   const elements = new Map();
   function get(id) {
     if (!elements.has(id)) elements.set(id, {
-      dataset: {}, prepend() {}, addEventListener() {}, querySelectorAll: () => [],
+      dataset: {}, prepend() {}, addEventListener(type, fn) { this[type] = fn; }, querySelectorAll: () => [],
+      querySelector() { return this.count ??= {}; },
+      style: { setProperty(key, value) { this[key] = value; } },
       setAttribute(name, value) { this[name] = value; }, closest() { return this; },
     });
     return elements.get(id);
   }
-  let header, keydown;
+  let header, keydown, resize, counts;
   const events = [];
   const host = {
-    platform: 'win32', onWidth() {}, onCounts() {}, onTheme() {},
+    platform: 'win32', onWidth(fn) { resize = fn; }, onCounts(fn) { counts = fn; }, onTheme() {},
+    revealNext(state) { events.push(state); }, openSettings() { events.push('settings'); },
     onHeader(fn) { header = fn; }, close() { events.push('close'); },
   };
   const context = vm.createContext({
@@ -28,6 +31,18 @@ test('the header follows page changes and leaves report data alone while it is o
   const file = path.join(__dirname, '../src/harness-view/header.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), context);
   context.attachHeader(() => events.push('release'));
+  for (const width of [180, 260, 600]) {
+    resize(width);
+    assert.equal(get('body').style['--side'], width + 'px');
+  }
+  counts({ waiting: 2, working: 5 });
+  assert.equal(get('waiting').count.textContent, '2');
+  assert.equal(get('working').count.textContent, '5');
+  for (const id of ['waiting', 'working', 'settings']) get(id).click();
+  assert.deepEqual(events.splice(0), ['waiting', 'working', 'settings']);
+  counts({ waiting: 0, working: 2 });
+  assert.equal(get('waiting').hidden, true);
+  assert.equal(get('working').hidden, false);
   header({ mode: 'harness', visible: true });
   assert.equal(get('agents')['aria-pressed'], 'true');
   header({ mode: 'github', canBrowse: true });

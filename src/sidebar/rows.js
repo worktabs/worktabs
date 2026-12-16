@@ -166,7 +166,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     // The branch, unless the name already says it: a worktree the side bar adds is named after its
     // branch, slashes as dashes (worktreeFolder in worktrees.js). The row keeps its width for the
     // name and the pull request.
-    if (branch && branch.replace(/\//g, '-') !== name) row.append(el('span', 'detail', branch));
+    if (branch && branch.replace(/\//g, '-') !== name) row.append(el('span', 'detail branch', branch));
     if (folder.issue) row.append(numberButton(folder, 'issue'));
     // The branch's pull request, when it has one. The one it was made from shows by its number
     // until its state is read, or when it cannot be (without gh); once read, a number the
@@ -352,13 +352,13 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     row.setAttribute('aria-label', row.title);
     // The conversation a chat in view shows (SeenConversations in the main process).
     row.setAttribute('aria-selected', String(Boolean(conversation.shown)));
-    row.append(el('span', `dot ${badge}`), agentIcon(conversation.agent));
+    row.append(agentIcon(conversation.agent));
     // A short tag, so the name keeps the room; the tooltip spells it out.
     if (conversation.subagent && name !== t('Subagent')) row.append(el('span', 'tag', t('Sub')));
     row.append(el('span', 'name', name));
     if (moved) row.append(el('span', 'detail moved', `→ ${moved}`));
     if (badge === 'waiting') row.append(el('span', 'state', WAITING_SHORT));
-    row.append(elapsedSpan(conversation, now));
+    row.append(elapsedSpan(conversation, now), el('span', `dot ${badge}`));
     if (conversation.state !== 'working' && conversation.state !== 'waiting') {
       row.append(rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tab.id, conversation.id)));
     }
