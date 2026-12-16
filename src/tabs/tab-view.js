@@ -20,7 +20,7 @@ function switchingKey(input) {
 // open (TabLifecycle). `approvalMode()`: the Codex approval mode in the settings. `chatLoaded(tab,
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `input(tab)`: a
 // click or a key that may switch the conversation in view (SeenConversations reads it again).
-function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded,
+function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
   input = (_tab) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
@@ -72,7 +72,12 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
         frame.executeJavaScript(CHAT_FOCUS_GUARD).catch(() => {});
       }
       if (frame && isCodexChatFrame(frame)) {
-        if (tab.linkedWorktree) frame.executeJavaScript(codexOnboardingScript()).catch(() => {});
+        for (const kind of ['intro', 'banner']) {
+          const script = codexOnboardingScript(kind, guidance.seen(kind));
+          frame.executeJavaScript(script).then((completed) => {
+            if (completed === true && current(tab) && isCodexChatFrame(frame)) guidance.remember(kind);
+          }).catch(() => {}); // The panel may have closed before the user chose anything.
+        }
         frame.executeJavaScript(codexApprovalScript(approvalMode())).catch(() => {});
       }
       const agent = frame && chatAgent(frame);

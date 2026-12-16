@@ -4,11 +4,12 @@ const { mountReact } = require('./fixtures/react-tree');
 const { reactAncestors, reactElementProps, webviewReactScript } = require('../src/conversations/webview-react');
 const { conversationProbe } = require('../src/conversations/seen-conversations');
 const { pickerProbe, pickerSnapshot, applyCodexApproval } = require('../src/codex/codex-approval');
-const { onboardingProbe, codexOnboardingSnapshot } = require('../src/agents/agent-onboarding');
+const { onboardingProbe } = require('../src/agents/agent-onboarding');
 const element = (props) => ({ props });
 const documentOf = (node) => ({ querySelectorAll: () => [node] });
 const picker = (select) => ({ triggerButton: element({ id: 'composer.permissionsDropdown.default.shortLabel' }), children: [element({ disabled: false, onClick: select, children: element({ id: 'composer.permissionsDropdown.guardianApproval.optionLabel' }) })] });
-const onboarding = (complete) => [{ children: element({ id: 'codex.legal.step.intro.title' }) }, { initialStep: 0, hasCloudAccess: true, onAccept: complete }];
+const { slide } = require('./fixtures/codex-guidance');
+const onboarding = (action) => slide('intro', action);
 
 test('shared mounted discovery ignores alternate props for identity, selection and onboarding callbacks', async () => {
   const trigger = { checkVisibility: () => true }; let selected = 0;
@@ -22,7 +23,7 @@ test('shared mounted discovery ignores alternate props for identity, selection a
   assert.deepEqual(await applyCodexApproval(pickerSnapshot(trigger), 'auto-review'), { reason: 'existing-conversation' });
   let completed = 0; const intro = {};
   mountReact(intro, onboarding(() => completed++), { alternateProps: onboarding(() => assert.fail('alternate completion')) });
-  await codexOnboardingSnapshot(documentOf(intro)).complete(); assert.equal(completed, 1);
+  await onboardingProbe(intro, 'intro', '26.1209.41427').action(); assert.equal(completed, 1);
 });
 
 test('detached and replaced DOM nodes cannot supply semantic snapshots from their old tree', () => {
@@ -34,7 +35,7 @@ test('detached and replaced DOM nodes cannot supply semantic snapshots from thei
   assert.equal(pickerProbe(replacement).snapshot.conversationId, 'new');
   replacement.isConnected = false;
   assert.deepEqual(pickerProbe(replacement), { available: false, reason: 'detached-node' });
-  assert.equal(onboardingProbe(documentOf(replacement)).available, false);
+  assert.equal(onboardingProbe(replacement, 'intro', '26.1209.41427'), null);
 });
 
 test('deep official-style provider trees keep mounted conversation, permission and onboarding context', async () => {
@@ -55,7 +56,7 @@ test('deep official-style provider trees keep mounted conversation, permission a
   let completed = 0;
   mountReact(intro, [...onboarding(() => completed++), ...providers],
     { alternateProps: [...onboarding(() => assert.fail('alternate completion')), ...providers] });
-  await codexOnboardingSnapshot(documentOf(intro)).complete();
+  await onboardingProbe(intro, 'intro', '26.1209.41427').action();
   assert.equal(completed, 1);
   const excessive = {};
   mountReact(excessive, Array.from({ length: 600 }, () => ({})));
@@ -110,7 +111,7 @@ test('element-prop traversal bounds cycles, width, depth and unavailable getters
 test('unknown feature shapes remain unavailable even when React discovery succeeds', () => {
   const node = { checkVisibility: () => true }; mountReact(node, [{ id: 'unrelated' }]);
   assert.deepEqual(pickerProbe(node), { available: false, reason: 'unknown-picker' });
-  assert.deepEqual(onboardingProbe(documentOf(node)), { available: false, reason: 'unknown-onboarding' });
+  assert.deepEqual(onboardingProbe(node, 'intro', '26.1209.41427'), null);
   assert.deepEqual(conversationProbe('claude', documentOf(node)), { available: false, reason: 'unknown-conversation' });
   const bad = picker(() => assert.fail('malformed props must not select')); bad.children.push(bad.children);
   mountReact(node, [bad, { conversationId: null, hostId: 'local' }]);

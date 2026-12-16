@@ -30,7 +30,7 @@ The macOS official run checked:
 - Two distinct saved threads, exact content on repeated row clicks, and no conversation editor tabs.
 - Content after suspension/resume and Worktabs restart, persisted Codex provider choice, and a Worktabs-hidden row remaining hidden.
 - Issue, PR review, and Japanese free-text tasks as editable drafts without sending a turn. The previous verification draft was cleared before each separate task case.
-- Automatic linked-worktree onboarding and an editable task draft in that worktree.
+- Automatic linked-worktree onboarding under the previous policy and an editable task draft in that worktree. The shared guidance flags still need a fresh signed-in run.
 - Switching between the installed Claude Code and Codex panels while retaining the Codex draft.
 - Archive through the official Codex menu, the resulting `thread/archive` request, and removal of that Worktabs row.
 - A nonexistent thread showing the restoration warning and history fallback while retaining its saved Worktabs row.
@@ -49,7 +49,7 @@ The Japanese Electron settings screen was checked for 28 text/accessibility labe
 
 Use this checklist for the remaining live-turn and deferred platform checks. The navigation, draft, and archive items above have macOS evidence, but a passed item does not mark an entire signed-in cell complete. Repeat the full checklist when completing a cell. Run Claude-only cells as a regression check; Codex-specific steps apply to Codex-only and both-agent cells.
 
-- [ ] Open a primary and a linked worktree. Confirm provider selection, primary onboarding, linked-worktree onboarding, and agent switching. In both-agent mode, keep separate rows and badges for each provider.
+- [ ] Open a primary and a linked worktree. Confirm provider selection, each shared guidance choice after a restart, final notice handling, and agent switching. In both-agent mode, keep separate rows and badges for each provider.
 - [ ] Open two Codex threads in one tab. Confirm titles, latest prompts, cwd, elapsed state, and distinct thread content when clicking each row. No conversation editor tab should open.
 - [ ] Run a turn, request approval or user input, finish, fail, and interrupt. Check counters, working/waiting state, unread results, stop warnings, next-waiting navigation, and notification clicks. A click must show the exact requesting thread.
 - [ ] Create worktrees for an issue, a PR review, and free text. Check the editable initial draft and unchanged Claude behavior. Nothing should be sent without the user. Keep an existing draft intact; check the warning and Copy task recovery when input is unavailable.
@@ -74,4 +74,4 @@ For each real failure test, record the displayed message and recovery outcome, w
 
 ## Release-note scope
 
-Codex integration includes provider settings, state badges, thread navigation metadata, usage, approval preferences, and editable first-task drafts. Claude and Codex can be enabled together. Codex requires a compatible user-provided extension and sign-in in each runtime. Navigation, composer, onboarding, and permission integrations depend on the installed extension version. Official macOS navigation, restoration, task drafts, linked-worktree onboarding, archive handling, and panel switching are verified without model turns. Live-turn behavior, the full Claude authentication regression, Windows, and WSL remain pending; Windows and WSL are deferred by the maintainer. Do not describe this as complete support across those environments yet.
+Codex integration includes provider settings, state badges, thread navigation metadata, usage, approval preferences, and editable first-task drafts. Claude and Codex can be enabled together. Codex requires a compatible user-provided extension and sign-in in each runtime. Navigation, composer, onboarding, and permission integrations depend on the installed extension version. Official macOS navigation, restoration, task drafts, archive handling, and panel switching are verified without model turns. Live-turn behavior, the full Claude authentication regression, Windows, and WSL remain pending; Windows and WSL are deferred by the maintainer. Do not describe this as complete support across those environments yet.

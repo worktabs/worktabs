@@ -118,7 +118,7 @@ const { readSwapResult, swapCommand, swapScript } = require('./self-update/swap'
 const { ExtensionImports, installedExtensions: localExtensions, localTarget, readVsix } = require('./code-server/extension-imports');
 const { UsageTracker } = require('./agents/usage');
 const { CodexUsageTracker } = require('./codex/codex-usage');
-const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings } = require('./agents/agent-onboarding');
+const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings, createCodexGuidance } = require('./agents/agent-onboarding');
 const { codexNavigationScript } = require('./conversations/conversation-navigation');
 const { createConversationOpening } = require('./conversations/conversation-opening');
 const { REFRESH_EVERY } = require('./agents/usage-refresh');
@@ -433,6 +433,7 @@ function messageBox(options) {
 // ---- Tabs ----------------------------------------------------------------------------------
 
 const createTabView = createTabViews({
+  guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
   makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
     ...WORKBENCH_VIEW, partition: workbenchSession(tab.folder).partition,
   }) }),

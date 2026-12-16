@@ -204,7 +204,7 @@ Unit tests share mounted and alternate React fixtures across visibility, approva
 
 - [ ] On Windows, repeat visibility, history, approval selection and confirmation in local and WSL tabs. Check restricted or unsupported approval shapes and confirm that the extension's automatic reviewer still applies. Replace or reopen the chat panel during setup.
 - [ ] On macOS, repeat the local checks, including panel replacement and a Worktabs restart. Unknown extension shapes must preserve unread marks and the extension's current mode.
-- [ ] On both platforms, open a linked worktree before and after its primary worktree. Only the linked worktree skips the known onboarding walkthrough, through its completion callback. The primary worktree's onboarding remains independent; unrelated authentication pages stay usable.
+- [ ] In a fresh Worktabs profile, advance the Codex introduction and leave the download banner open. Open another worktree. Check that the slides advance and the banner stays until you dismiss it. Close the first tab, restart and open two fresh worktrees. Repeat with linked first and primary first, including WSL. Confirm that sign-in, final notices, permissions and unsupported versions stay interactive.
 
 These scripts drive the running app through the development control port and check it (Windows only; the control port itself also opens on macOS).
 
