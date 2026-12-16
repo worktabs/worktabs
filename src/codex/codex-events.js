@@ -1,5 +1,27 @@
 // Observes the extension's app-server protocol without making requests or approval decisions.
 const { CodexQuotaObserver } = require('./codex-quota');
+// The wrapper ships separately from the app. Never send a raw item or delta
+// to describe activity, even when the protocol adds new item types.
+const ACTIVITY = new Map([
+  ['agentMessage', 'reply'], ['commandExecution', 'command'], ['fileChange', 'edit'], ['mcpToolCall', 'mcp'],
+  ['dynamicToolCall', 'tool'], ['collabAgentToolCall', 'tool'], ['webSearch', 'tool'],
+  ['imageView', 'tool'], ['imageGeneration', 'tool'],
+]);
+const PROGRESS = new Map([
+  ['item/agentMessage/delta', 'reply'], ['item/commandExecution/outputDelta', 'command'],
+  ['item/fileChange/outputDelta', 'edit'], ['item/fileChange/patchUpdated', 'edit'],
+  ['item/mcpToolCall/progress', 'mcp'],
+]);
+
+function activityEvent(thread, method, item) {
+  const kind = ACTIVITY.get(item?.type);
+  if (!kind || typeof item.id !== 'string' || !item.id) return {};
+  const start = method === 'item/started';
+  if (start) (thread.pulses ??= new Map()).set(item.id, { kind });
+  else thread.pulses?.delete(item.id);
+  return { activityEvent: { phase: start ? 'start' : 'finish', id: item.id, kind } };
+}
+
 const WAITING_REQUESTS = new Set([
   'item/commandExecution/requestApproval', 'item/fileChange/requestApproval',
   'item/permissions/requestApproval', 'item/tool/requestUserInput',
@@ -125,6 +147,22 @@ class CodexObserver {
       return;
     }
     const known = this.threads.get(id);
+    if (PROGRESS.has(method)) {
+      if (!known?.started || known.terminal || !p.turnId || p.turnId !== known.turnId ||
+        typeof p.itemId !== 'string' || !p.itemId) return;
+      const payload = method === 'item/mcpToolCall/progress' ? p.message : p.delta;
+      if (method === 'item/fileChange/patchUpdated' ? !Array.isArray(p.changes) || !p.changes.length :
+        typeof payload !== 'string' || !payload) return;
+      // One pulse per second per item is enough to distinguish silence from
+      // streaming. Leave the unmodified extension stream at its original rate.
+      const now = Date.now();
+      const pulse = known.pulses?.get(p.itemId);
+      if (!pulse || pulse.kind !== PROGRESS.get(method)) return;
+      if (pulse.last != null && now >= pulse.last && now - pulse.last < 1000) return;
+      pulse.last = now;
+      this.onEvent({ type: 'codex-progress', threadId: id, turnId: p.turnId, itemId: p.itemId, kind: PROGRESS.get(method) });
+      return;
+    }
     if (method === 'thread/tokenUsage/updated') {
       if (known && !known.terminal && known.liveTurn && known.liveTurn === p.turnId) {
         this.measure(known, method, p, message.id);
@@ -146,6 +184,7 @@ class CodexObserver {
     if (method === 'turn/started') {
       if (!p.turn?.id) return;
       if (thread.turnId !== p.turn.id) {
+        thread.pulses?.clear();
         if (thread.turnId) thread.retired.add(thread.turnId);
         this.clearCollaborations(id);
         thread.pending.clear();
@@ -214,7 +253,10 @@ class CodexObserver {
       if (method === 'item/completed' && p.item?.id) {
         for (const [requestId, { itemId }] of thread.pending) if (itemId === p.item.id) thread.pending.delete(requestId);
       }
-      if (!thread.terminal && thread.state !== 'idle') thread.state = this.waiting(thread) ? 'waiting' : 'working';
+      if (!thread.terminal && thread.state !== 'idle') {
+        thread.state = this.waiting(thread) ? 'waiting' : 'working';
+        return this.emit(thread, activityEvent(thread, method, p.item));
+      }
     }
     this.emit(thread, method === 'turn/started' ? { started: true } : {});
   }
@@ -427,6 +469,7 @@ class CodexObserver {
   }
 
   emit(thread, extra = {}) {
+    if (thread.terminal) thread.pulses?.clear();
     const { threadId, turnId, state, conversation, title, prompt, promptSource, cwd, ephemeral,
       subagent, parentThreadId, agentNickname, agentRole, agentPath } = thread;
     this.onEvent({ threadId, turnId, state, pending: decisions(thread), conversation, title, prompt, promptSource, cwd, ephemeral,

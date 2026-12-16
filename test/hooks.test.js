@@ -314,8 +314,8 @@ test('Claude rows are saved without runtime state, come back idle and archived a
   tracker.handle('tab1', hook('SessionStart', { session_id: 'blank', source: 'startup' }), '103');
   const saved = JSON.parse(JSON.stringify(tracker.history('tab1')));
   assert.deepEqual(saved, [
-    { agent: 'claude', sessionId: 'named', title: 'Mine', aiTitle: 'AI title', prompt: 'Fix it', cwd: '/repo', archived: false },
-    { agent: 'claude', sessionId: 'hidden', title: null, aiTitle: null, prompt: null, cwd: null, archived: true },
+    { agent: 'claude', sessionId: 'named', title: 'Mine', aiTitle: 'AI title', cwd: '/repo', archived: false },
+    { agent: 'claude', sessionId: 'hidden', title: null, aiTitle: null, cwd: null, archived: true },
   ]);
 
   const restored = makeTracker(t);
@@ -324,7 +324,7 @@ test('Claude rows are saved without runtime state, come back idle and archived a
   // A session is one tab's at a time.
   restored.restoreHistory('tab2', saved);
   assert.deepEqual(restored.conversations('tab1').map((c) => [c.id, c.title, c.prompt, c.state, c.unread, c.cwd]),
-    [['named', 'Mine', 'Fix it', 'idle', false, '/repo']]);
+    [['named', 'Mine', null, 'idle', false, '/repo']]);
   assert.deepEqual(restored.conversations('tab2'), []);
   assert.equal(restored.sessions.get('hidden').archived, true);
   assert.equal(restored.sessions.get('named').transcript, null);

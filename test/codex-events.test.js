@@ -402,7 +402,8 @@ test('Codex navigation metadata survives JSON persistence without reviving busy 
   assert.deepEqual([claude.id, claude.state, claude.agent], ['claude', 'idle', undefined]);
   assert.equal(row.id, 'codex:tab:thread');
   assert.equal(row.title, 'Saved conversation');
-  assert.equal(row.prompt, 'Latest task');
+  assert.equal(row.prompt, null);
+  assert.doesNotMatch(JSON.stringify(saved), /Latest task|Hidden task/);
   assert.equal(row.cwd, '/repo');
   assert.equal(row.turnId, 'turn-1');
   assert.equal(row.state, 'idle');

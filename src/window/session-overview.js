@@ -23,7 +23,7 @@ function sessionOverview(active, tabs, conversations) {
         key: JSON.stringify([tab.id, row.id]), repo: repo.split(/[\\/]/).pop(),
         branch: tab.repo ? tab.branch || tab.name || path.basename(tab.folder) : '',
         host: wsl?.distro || '', sameRepo, current: tab === active,
-        provider: row.agent || 'claude', title: (row.title || row.prompt || '').slice(0, 100),
+        provider: row.agent || 'claude', title: (row.title || row.prompt || row.savedLabel || '').slice(0, 100),
         state, since: row.since, available, saved,
       };
       entries.push({ card, tabId: tab.id, sessionId: row.id });

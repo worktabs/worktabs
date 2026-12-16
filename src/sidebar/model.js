@@ -216,7 +216,7 @@ const sidebarModel = (() => {
       return conversation.agentNickname || conversation.title || conversation.agentRole
         || conversation.agentPath?.split('/').filter(Boolean).at(-1) || newName;
     }
-    return conversation.title || conversation.prompt || newName;
+    return conversation.title || conversation.prompt || conversation.savedLabel || newName;
   }
 
   // A tab's conversations with each subagent right after its parent, and how deep it sits. A child
