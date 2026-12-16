@@ -43,7 +43,7 @@ function contextCard(c) {
   if (c.subagents) lines.push(t('subagents {count}', { count: `<b>${num(c.subagents)}</b>` }));
   const from = c.importedFrom ? t('{how} from {file}', { how: esc(how), file: esc(c.importedFrom) }) : esc(how);
   return `<div class="t"><span class="mono">${esc(fileLabel(c.key))}</span>${chip(c.scope)}</div>`
-    + `<div class="m">${c.node ? `${tok(c.node.tokens)} tok · ` : ''}${from}<br>${lines.join(' · ')}</div>${bar(c.loaded, c.sessions)}`;
+    + `<div class="m">${c.node ? `${esc(t('≈ {count} tokens', { count: tok(c.node.tokens) }))} · ` : ''}${from}<br>${lines.join(' · ')}</div>${bar(c.loaded, c.sessions)}`;
 }
 
 function commandCard(c) {
@@ -134,7 +134,7 @@ function inspector(c) {
       + table([
         [t('Loaded'), how, `<b>${num(c.loaded)}</b>${reasons ? `<br>${reasons}` : ''}${from ? `<br>${t('From {files}', { files: from })}` : ''}`],
         [t('Read'), esc(t('Loaded, so no need')), c.reads ? t('By agents {count}', { count: `<b>${num(c.reads)}</b>` }) : '0'],
-        [t('Subagents'), esc(t('Each subagent loads it again')), c.subagents ? `<b>${num(c.subagents)}</b>${c.node ? ` ≈ ${tok(c.subagents * c.node.tokens)} tok` : ''}` : '0'],
+        [t('Subagents'), esc(t('Each subagent loads it again')), c.subagents ? `<b>${num(c.subagents)}</b>${c.node ? ` ${esc(t('≈ {count} tokens', { count: tok(c.subagents * c.node.tokens) }))}` : ''}` : '0'],
       ])
       + `<div class="help">${esc(t('"Loaded" counts Claude Code\'s InstructionsLoaded hook, which says why, or the files the transcript lists, which every session has: each day the larger. "Read" counts Read calls on the file.'))}</div>`;
   }
@@ -360,8 +360,22 @@ function providerComparison(a) {
     line(t('Recorded days'), (r) => r.days), line(t('Active days'), (r) => r.active),
     count(t('Turns'), 'turns'), count(t('Tool calls'), 'tools'), line(t('Calls per turn'), harnessModel.callsPerTurn),
     count(t('MCP calls'), 'mcp'), count(t('Skill events'), 'skills'), count(t('Subagent starts'), 'agents'),
-    count(t('Session starts'), 'sessions'), line(t('Turn and tool counters since'), counterStart),
+    count(t('Session starts'), 'sessions'),
   ]) + totals + '<p>' + esc(notes.filter(Boolean).join(' ')) + '</p>';
+}
+
+function recordingDetails(rows) {
+  const notes = [];
+  for (const row of rows) {
+    if (row.excluded.length) notes.push(t('Excluded Claude Code dates · {dates}', {
+      dates: row.excluded.map(date).join(', '),
+    }));
+    if (row.startsOnly) notes.push(t('{agent} starts on dates without turns or tool calls · {count}', {
+      agent: agentName(row), count: num(row.startsOnly),
+    }));
+  }
+  return measures([t('Agent'), t('Turn and tool counters since')], rows.map((row) => [agentName(row), counterStart(row)]))
+    + notes.map((note) => '<p>' + esc(note) + '</p>').join('');
 }
 
 function renderInsights() {
@@ -376,15 +390,13 @@ function renderInsights() {
   $('coverage').innerHTML = providerComparison(a);
   const notice = [
     !a.days && t('No activity recorded for this selection.'),
-    ...a.coverage.map((row) => row.start === null ? t('{agent} · counter start unknown', { agent: agentName(row) })
+    ...a.coverage.filter((row) => row.days).map((row) => row.start === null ? t('{agent} · counter start unknown', { agent: agentName(row) })
       : row.start > harnessModel.startOfDay(period.from) && t('{agent} · partial coverage', { agent: agentName(row) })),
     ...a.coverage.map((row) => row.excluded.length && t('Claude Code days excluded for legacy estimates · {count}', { count: row.excluded.length })),
-    ...a.coverage.map((row) => row.startsOnly && t('{agent} starts on dates without turns or tool calls · {count}', {
-      agent: agentName(row), count: num(row.startsOnly),
-    })),
   ].filter(Boolean);
   $('notice').hidden = !notice.length;
   $('notice').textContent = notice.join(' · ');
+  $('recording-body').innerHTML = recordingDetails(a.coverage);
   const count = (n) => a.days ? num(n) : '—';
   $('agent-detail').hidden = !codex;
   $('agent-detail').innerHTML = '<p>' + esc(t('Codex · recorded days {days} · reported tokens {tokens} · AGENTS.md {size}', {
@@ -508,7 +520,7 @@ function closeReport() {
   data = view = null;
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
-  for (const id of ['repo', 'totals', 'notice', 'coverage', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+  for (const id of ['repo', 'totals', 'notice', 'recording-body', 'coverage', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
     'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }
