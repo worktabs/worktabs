@@ -82,6 +82,15 @@ test('settings and extension management keep Japanese labels, accessibility text
   }
 });
 
+test('Harness labels, notices and accessible names have Japanese translations', () => {
+  const root = path.resolve(__dirname, '../src/harness-view');
+  const labels = [
+    ...uiStringsInHtml(fs.readFileSync(path.join(root, 'index.html'), 'utf8')),
+    ...uiStringsIn(fs.readFileSync(path.join(root, 'harness-view.js'), 'utf8')),
+  ];
+  assert.deepEqual(labels.filter(({ text }) => !Object.hasOwn(TRANSLATIONS.ja, text)), []);
+});
+
 test('extension validation errors follow the Japanese UI language', (ctx) => {
   ctx.after(() => setLanguage('en'));
   setLanguage('ja');
