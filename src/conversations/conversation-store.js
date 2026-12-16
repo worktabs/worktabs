@@ -2,6 +2,7 @@
 const { EventEmitter } = require('events');
 const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate } = require('./live-activity');
 const { nestConversations } = require('../sidebar/model');
+const { ActivityHistory } = require('./activity-history');
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -93,6 +94,7 @@ class ConversationStore extends EventEmitter {
     this.procs = new Map(); // procId -> the sessionId it runs now
     this.codexProcs = new Map(); // app-server procId -> all the threads it holds
     this.seq = 0;
+    this.timeline = new ActivityHistory();
   }
 
   handle(tabId, input, procId = null) {
@@ -131,6 +133,8 @@ class ConversationStore extends EventEmitter {
       session = { tabId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
       this.sessions.set(id, session);
     }
+    const moved = session.tabId !== tabId;
+    if (moved) this.timeline.forget(session.seq);
     session.tabId = tabId;
     if (procId) {
       session.procs.add(procId);
@@ -160,7 +164,7 @@ class ConversationStore extends EventEmitter {
         session.archived = false;
       }
       this.setState(id, session, state, now);
-    }
+    } else if (moved && state) this.timeline.observe(session.seq, state, now);
     session.at = now;
     this.emit('change', tabId);
   }
@@ -174,6 +178,7 @@ class ConversationStore extends EventEmitter {
     if (!['working', 'waiting'].includes(state)) session.work = null;
     session.state = state;
     session.since = now;
+    if (!session.archived) this.timeline.observe(session.seq, state, now);
     this.emit('state', session.tabId, id, state);
   }
 
@@ -207,6 +212,7 @@ class ConversationStore extends EventEmitter {
     if (input.ended) {
       if (input.reason === 'archived' || input.reason === 'deleted') {
         // These are persisted Codex operations, unlike closing a loaded thread or hiding a row.
+        if (previous) this.timeline.forget(previous.seq);
         this.sessions.delete(id);
         for (const [holder, ids] of this.codexProcs) {
           ids.delete(id);
@@ -286,6 +292,7 @@ class ConversationStore extends EventEmitter {
       return true;
     }
     this.release(session);
+    this.timeline.forget(session.seq);
     this.sessions.delete(sessionId);
     return true;
   }
@@ -308,6 +315,7 @@ class ConversationStore extends EventEmitter {
     session.owner = null;
     session.state = 'idle';
     session.since = this.now();
+    this.timeline.observe(session.seq, 'idle', session.since);
     session.unread = false;
     session.transcript = null;
   }
@@ -363,6 +371,7 @@ class ConversationStore extends EventEmitter {
       const keep = keepRows && this.resumable(session);
       if (!keep) {
         this.release(session);
+        this.timeline.forget(session.seq);
         this.sessions.delete(id);
       }
       for (const procId of session.procs) this.procs.delete(procId);
@@ -416,11 +425,15 @@ class ConversationStore extends EventEmitter {
 
   // A parent remains the navigation target. A pending child takes priority
   // over incidental parent activity, even when the parent already finished.
-  displayRows(tabId) {
+  displayRows(tabId, { timeline = false } = {}) {
     const now = this.now();
-    const rows = this.conversations(tabId).map((row) => ({
-      ...row, display: displayActivity(this.sessions.get(row.id), now),
-    }));
+    const rows = this.conversations(tabId).map((row) => {
+      const session = this.sessions.get(row.id);
+      return {
+        ...row, display: displayActivity(session, now),
+        ...(timeline ? { timeline: this.timeline.read(session.seq, now) } : {}),
+      };
+    });
     let parent;
     for (const { conversation, depth } of nestConversations(rows)) {
       const current = conversation.display;
@@ -537,6 +550,7 @@ class ConversationStore extends EventEmitter {
     if (!session || session.tabId !== tabId || session.archived) return false;
     if (session.state === 'working' || session.state === 'waiting') return false;
     session.archived = true;
+    this.timeline.forget(session.seq);
     session.unread = false;
     const parents = new Set(session.threadId ? [session.threadId] : []);
     for (let added = true; added;) {
@@ -544,6 +558,7 @@ class ConversationStore extends EventEmitter {
       for (const [id, child] of this.sessions) {
         if (child.tabId !== tabId || !child.subagent || child.archived || !parents.has(child.parentThreadId)) continue;
         child.archived = true;
+        this.timeline.forget(child.seq);
         child.unread = false;
         if (child.state === 'working' || child.state === 'waiting') this.setState(id, child, 'idle');
         if (child.threadId) parents.add(child.threadId);
