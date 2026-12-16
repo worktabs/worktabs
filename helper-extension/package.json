@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.9.14",
+  "version": "0.9.15",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -21,7 +21,45 @@
     "workspace"
   ],
   "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "%restrictedMode%"
+    }
+  },
   "contributes": {
+    "themes": [
+      {
+        "label": "Worktabs Carbon Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/carbon-dark.json"
+      },
+      {
+        "label": "Worktabs Carbon Light",
+        "uiTheme": "vs",
+        "path": "./themes/carbon-light.json"
+      },
+      {
+        "label": "Worktabs Fjord Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/fjord-dark.json"
+      },
+      {
+        "label": "Worktabs Fjord Light",
+        "uiTheme": "vs",
+        "path": "./themes/fjord-light.json"
+      },
+      {
+        "label": "Worktabs Paper Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/paper-dark.json"
+      },
+      {
+        "label": "Worktabs Paper Light",
+        "uiTheme": "vs",
+        "path": "./themes/paper-light.json"
+      }
+    ],
     "commands": [
       {
         "command": "worktabs.revealInExplorer",
@@ -36,12 +74,12 @@
       "explorer/context": [
         {
           "command": "worktabs.revealInExplorer",
-          "when": "!isMac",
+          "when": "isWorkspaceTrusted && !isMac",
           "group": "navigation@20"
         },
         {
           "command": "worktabs.revealInFinder",
-          "when": "isMac",
+          "when": "isWorkspaceTrusted && isMac",
           "group": "navigation@20"
         }
       ],

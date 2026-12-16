@@ -11,13 +11,23 @@ const { openHarnessFile } = require('./harness-file');
 const { codexActive, revealCodexThread, newCodexConversation } = require('./codex');
 
 function activate(context) {
+  // Theme files work in Restricted Mode. Do not expose commands or
+  // start the local server until VS Code grants workspace trust.
+  context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => postToApp('/theme', {})));
+  if (vscode.workspace.isTrusted) return activateTrusted(context);
+  const listener = vscode.workspace.onDidGrantWorkspaceTrust(() => {
+    listener.dispose();
+    activateTrusted(context);
+  });
+  context.subscriptions.push(listener);
+}
+
+function activateTrusted(context) {
   context.subscriptions.push(
     // One command under two names, as desktop VS Code names it: the menu shows the one for the
     // OS of the window (isMac), which is where the file manager opens.
     vscode.commands.registerCommand('worktabs.revealInExplorer', revealInFileManager),
     vscode.commands.registerCommand('worktabs.revealInFinder', revealInFileManager),
-    // The app's side bar takes the colors of the theme; it reads them from this window's page.
-    vscode.window.onDidChangeActiveColorTheme(() => postToApp('/theme', {})),
   );
   startBridge(context);
 }

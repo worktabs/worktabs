@@ -234,6 +234,8 @@ Drag the right edge of the sidebar to change its width. Hover there for a moment
 
 ### Colors
 
+In a tab, run **Preferences: Color Theme** and search for **Worktabs** to try Carbon, Fjord or Paper. Each has a dark and a light version. The helper installs them without changing your selected theme, fonts or syntax overrides. In Restricted Mode you can still choose a theme. The helper commands and local server stay off until you trust the workspace.
+
 The sidebar's colors follow the VS Code theme of the tab in front (background, text, borders, selected row, input field, count badges). They change when you switch tabs and when you change the theme in VS Code. The screen shown while a tab gets ready uses the same colors.
 
 - Worktabs uses light and dark sets of colors for state marks, the WSL tag and usage bars. The selected worktree keeps the theme's leading edge when a conversation needs approval.
