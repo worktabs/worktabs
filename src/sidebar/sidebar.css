@@ -1169,12 +1169,24 @@ main [role='tree'] {
   container-type: inline-size;
 }
 
+.usage-provider {
+  display: grid;
+  grid-template-columns: 4em minmax(12px, 1fr) 4em 8em;
+  column-gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+.usage-provider > * {
+  grid-column: 1 / -1;
+}
+
 .usage-provider + .usage-provider {
   margin-top: 6px;
 }
 
 .usage-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-weight: 600;
@@ -1184,11 +1196,6 @@ main [role='tree'] {
   margin-top: 3px;
 }
 
-.usage-heading,
-.usage-bucket,
-.usage-status {
-  overflow-wrap: anywhere;
-}
 .usage-reset,
 .usage-status {
   color: var(--text-muted);
@@ -1196,18 +1203,12 @@ main [role='tree'] {
 
 .usage-row {
   display: grid;
-  grid-template-columns: minmax(0, 4.5em) minmax(12px, 1fr) 3em minmax(0, 8.5em);
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 6px;
   min-height: 18px;
-  white-space: nowrap;
 }
 
 .usage-label {
-  min-width: 0;
-  max-width: 70px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--text-muted);
 }
 
@@ -1218,6 +1219,10 @@ main [role='tree'] {
   border-radius: 2px;
   /* A track that shows on any theme's ground. */
   background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.usage-bar:empty {
+  visibility: hidden;
 }
 
 .usage-fill {
@@ -1244,19 +1249,38 @@ main [role='tree'] {
 }
 
 .usage-reset {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 @container (max-width: 210px) {
-  .usage-row {
-    grid-template-columns: minmax(0, 3.8em) minmax(8px, 1fr) 2.8em minmax(0, 8.5em);
-    gap: 4px;
-    font-size: 10px;
+  .usage-provider {
+    grid-template-columns: 4em minmax(12px, 1fr) 4em;
   }
+
+  .usage-reset:not(:empty) {
+    grid-column: 1 / -1;
+  }
+}
+
+.usage-provider [tabindex]:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Show the same receipt and reset details as the pointer tooltip, inside the scroll area. */
+.usage-provider [tabindex]:focus-visible::after {
+  content: attr(title);
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  white-space: pre-line;
+  font-weight: normal;
+  padding: 3px 0;
+}
+
+.usage-row:is(.warn, .over) .usage-percent::before {
+  content: "! ";
+  font-weight: 700;
 }
 
 .usage-row.warn .usage-fill {
@@ -1274,6 +1298,23 @@ main [role='tree'] {
 .usage-row.over .usage-percent {
   font-weight: 700;
   color: var(--quota-limit);
+}
+
+@media (forced-colors: active) {
+  .usage-bar {
+    forced-color-adjust: none;
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+
+  .usage-row .usage-bar .usage-fill {
+    background: CanvasText;
+  }
+
+  .usage-pace {
+    background: CanvasText;
+    box-shadow: 0 0 0 1px Canvas;
+  }
 }
 
 @keyframes spin {

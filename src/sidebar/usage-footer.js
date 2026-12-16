@@ -7,6 +7,20 @@ function createUsageFooter({ element, dom, t }) {
 
   // `usage` is the state's { usage, claudeUsage, codexUsage }.
   function render({ usage, claudeUsage, codexUsage }) {
+    // A refresh can reorder buckets while the user is reading a window's details.
+    const active = element.ownerDocument.activeElement;
+    const focusedKey = element.contains(active) && active.dataset.usageKey;
+    let restore;
+    function describe(node, key, title, label) {
+      if (!title) return;
+      node.title = title;
+      node.tabIndex = 0;
+      node.dataset.usageKey = key;
+      node.setAttribute('role', 'group');
+      node.setAttribute('aria-label', [label, title].join('\n'));
+      if (key === focusedKey) restore = node;
+    }
+
     const providers = [];
     if (claudeUsage) providers.push({ name: t('Claude'), ...claudeUsage, agent: 'claude' });
     else if (usage.length) providers.push({ name: t('Claude'), windows: usage, agent: 'claude' });
@@ -17,6 +31,7 @@ function createUsageFooter({ element, dom, t }) {
       group.title = provider.title || '';
       const heading = el('div', 'usage-heading');
       heading.append(agentIcon(provider.agent), t('{provider} · Used', { provider: provider.name }));
+      describe(heading, provider.agent, provider.title, provider.name);
       group.append(heading);
       if (provider.status) group.append(el('div', 'usage-status', provider.status));
       const multipleBuckets = new Set(provider.windows.map((window) => window.bucket).filter(Boolean)).size > 1;
@@ -27,12 +42,13 @@ function createUsageFooter({ element, dom, t }) {
           group.append(el('div', 'usage-bucket', bucket));
         }
         const row = el('div', `usage-row ${window.level}`);
-        row.title = window.title;
+        const warning = window.level === 'over' ? t('Limit reached') : window.level === 'warn' ? t('Usage warning') : '';
+        describe(row, `${provider.agent}:${window.key}`, window.title, [provider.name, window.label, warning].filter(Boolean).join(' '));
         const bar = el('span', 'usage-bar');
         bar.setAttribute('aria-hidden', 'true');
         if (Number.isFinite(window.percent)) {
           const fill = el('span', 'usage-fill');
-          fill.style.width = `${Math.min(window.percent, 100)}%`;
+          fill.style.width = `${Math.max(0, Math.min(window.percent, 100))}%`;
           bar.append(fill);
           // A line where an even pace to the reset would be now: a fill short of it leaves room,
           // a fill past it reaches the limit before the reset.
@@ -52,6 +68,7 @@ function createUsageFooter({ element, dom, t }) {
       }
       return group;
     }));
+    restore?.focus();
   }
 
   return { render };

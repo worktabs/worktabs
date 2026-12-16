@@ -138,6 +138,13 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   assert.match(footer.querySelector('.usage-row').title, /84% used/);
   assert.match(footer.querySelector('.usage-row').title, /Received/);
 
+  const warning = footer.querySelector('.usage-row.warn');
+  assert.equal(warning.tabIndex, 0);
+  assert.ok(warning.getAttribute('aria-label').includes(warning.title));
+  assert.match(warning.getAttribute('aria-label'), /Usage warning/);
+  assert.match(footer.querySelector('.usage-row.over').getAttribute('aria-label'), /Limit reached/);
+  assert.equal(footer.querySelectorAll('.usage-heading')[1].tabIndex, 0);
+
   const weekOnly = new CodexUsageTracker();
   weekOnly.take('tab', '1', { type: 'codex-usage', at: now, receivedAt: now, seq: 1, accountKey: null, complete: true,
     buckets: quotaBuckets({ rateLimits: { primary: { usedPercent: 13, windowDurationMins: 10080, resetsAt }, secondary: null } }),
@@ -162,9 +169,12 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   assert.match(footer.textContent, /Stale usage/);
   assert.match(footer.querySelector('.usage-provider').title, /Last refresh attempt.*\nNext refresh/);
   assert.match(footer.querySelector('.usage-row').title, /Usage unavailable/);
+  footer.querySelectorAll('.usage-row')[1].focus();
   codex.refresh.active = true;
   update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
   assert.match(footer.textContent, /Refreshing usage/);
+  assert.equal(document.activeElement, footer.querySelectorAll('.usage-row')[1]);
+  assert.match(document.activeElement.getAttribute('aria-label'), /Refreshing usage/);
   update({ ...state, usage: [], codexUsage: { windows: [], status: 'Usage unavailable with API key', received: '' } });
   assert.match(footer.textContent, /Codex · UsedUsage unavailable with API key/);
   assert.equal(footer.querySelectorAll('.usage-percent').length, 0);
@@ -190,6 +200,25 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   // It has no reset time, so no even pace either.
   assert.equal(footer.querySelectorAll('.usage-pace').length, 0);
   assert.match(footer.querySelector('.usage-row').title, /^Monthly spend: \$85\.00 of \$100\.00 used\nReceived /);
+});
+
+test('usage rows distinguish zero from unknown and keep unrounded thresholds and uncapped totals', async () => {
+  const now = Date.now();
+  const resetsAt = Math.floor(now / 1000) + 9000;
+  const usage = usageView({ five_hour: { utilization: 0, resetsAt }, seven_day: { utilization: 0.799, resetsAt } }, now);
+  usage.push(...spendView({ used: 123000, limit: 10000, places: 2, currency: 'USD', reached: true, at: now }, now));
+  const host = new Proxy({
+    getState: async () => ({ tabs: [], repoUsed: {}, usage }),
+    getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const footer = document.getElementById('usage');
+  assert.deepEqual(footer.querySelectorAll('.usage-percent').map((e) => e.textContent), ['0%', '80%', '1230%']);
+  assert.deepEqual(footer.querySelectorAll('.usage-fill').map((e) => e.style.width), ['0%', '80%', '100%']);
+  assert.equal(footer.querySelectorAll('.usage-row.ok').length, 2);
+  assert.equal(footer.querySelectorAll('.usage-row.warn').length, 0);
+  assert.equal(footer.querySelector('.usage-row.over .usage-pace'), null);
+  assert.equal(footer.querySelector('.usage-pace').style.left, '50%');
 });
 
 test('saved worktree rows pick up opened and removed tabs on every snapshot', async () => {
