@@ -41,7 +41,9 @@ function contextCard(c) {
   const lines = [t('Loaded {count}', { count: `<b>${num(c.loaded)}</b>` })];
   if (c.reads) lines.push(t('read by agents {count}', { count: `<b>${num(c.reads)}</b>` }));
   if (c.subagents) lines.push(t('subagents {count}', { count: `<b>${num(c.subagents)}</b>` }));
-  const from = c.importedFrom ? t('{how} from {file}', { how: esc(how), file: esc(c.importedFrom) }) : esc(how);
+  const imports = view.instructions.get(c.id).parents.filter((e) => e.imported);
+  const from = imports.length > 1 ? esc(t('Imported by {count} files', { count: num(imports.length) }))
+    : c.importedFrom ? t('{how} from {file}', { how: esc(how), file: esc(c.importedFrom) }) : esc(how);
   return `<div class="t"><span class="mono">${esc(fileLabel(c.key))}</span>${chip(c.scope)}</div>`
     + `<div class="m">${c.node ? `${esc(t('≈ {count} tokens', { count: tok(c.node.tokens) }))} · ` : ''}${from}<br>${lines.join(' · ')}</div>${bar(c.loaded, c.sessions)}`;
 }
@@ -97,9 +99,9 @@ const LANES = [
 function findingText(f) {
   switch (f.type) {
     case 'link-not-import':
-      return [t('{file} is not loaded', { file: f.key }), t('{from} links to it, but a link is not an @import.', { from: f.from })];
+      return [t('No recorded load for {file}', { file: f.key }), t('{from} links to it, but a link is not an @import.', { from: f.from })];
     case 'read-not-loaded':
-      return [t('Agents read {file} on their own', { file: f.key }), t('Read by agents: {reads}. Never loaded. Importing it would load it every time ({tokens} tokens).', { reads: num(f.reads), tokens: tok(f.tokens) })];
+      return [t('Agents read {file} on their own', { file: f.key }), t('Read by agents: {reads}. No load was recorded. Importing it would load it every time ({tokens} tokens).', { reads: num(f.reads), tokens: tok(f.tokens) })];
     case 'loaded-and-read':
       return [t('{file} was read after loading', { file: f.key }), t('Reads after a load in the same session: {count}', { count: num(f.reads) })];
     case 'subagents-reload':
@@ -127,13 +129,12 @@ function inspector(c) {
   if (c.lane === 'context') {
     const reasons = Object.entries(c.reasons).map(([r, n]) => `${esc(REASONS[r] || r)} ${num(n)}`).join(', ');
     const from = Object.entries(c.from).map(([f, n]) => `${esc(f)} ${num(n)}`).join(', ');
-    const how = esc(HOW[c.how] || c.how) + (c.importedFrom ? ` · ${esc(t('from {file}', { file: c.importedFrom }))}` : '')
-      + (c.linkedFrom ? `<br>${esc(t('Linked, not imported, from {file}', { file: c.linkedFrom }))}` : '');
+    const how = c.node ? esc(HOW[c.how] || c.how) : '—';
     return `<h3><span class="mono">${esc(c.key)}</span>${chip(c.scope)}</h3>`
       + `<div class="sub">${c.node ? esc(t('{bytes} bytes ≈ {tokens} tokens', { bytes: num(c.node.bytes), tokens: tok(c.node.tokens) })) + (c.node.paths ? ` · ${esc(c.node.paths.join(', '))}` : '') : esc(t('Not declared in this repository'))}</div>`
       + table([
         [t('Loaded'), how, `<b>${num(c.loaded)}</b>${reasons ? `<br>${reasons}` : ''}${from ? `<br>${t('From {files}', { files: from })}` : ''}`],
-        [t('Read'), esc(t('Loaded, so no need')), c.reads ? t('By agents {count}', { count: `<b>${num(c.reads)}</b>` }) : '0'],
+        [t('Read'), '—', c.reads ? t('By agents {count}', { count: `<b>${num(c.reads)}</b>` }) : '0'],
         [t('Subagents'), esc(t('Each subagent loads it again')), c.subagents ? `<b>${num(c.subagents)}</b>${c.node ? ` ${esc(t('≈ {count} tokens', { count: tok(c.subagents * c.node.tokens) }))}` : ''}` : '0'],
       ])
       + `<div class="help">${esc(t('"Loaded" counts Claude Code\'s InstructionsLoaded hook, which says why, or the files the transcript lists, which every session has: each day the larger. "Read" counts Read calls on the file.'))}</div>`;
@@ -184,6 +185,10 @@ function comparison(card) {
 
 /** @type {HTMLElement | null} */
 let trigger = null;
+let fromMap = false;
+const { drawMap, relationshipText } = createInstructionMap({
+  $, num, esc, chip, open: (id) => select(id, null, true, true),
+});
 
 // Keep a single inspector so resizing preserves open-file errors and focus.
 function placeDetail() {
@@ -191,11 +196,12 @@ function placeDetail() {
   const side = $('report').clientWidth >= 860;
   const panel = $('inspector');
   $('claude-report').classList.toggle('beside', side);
-  if (side ? panel.parentElement === $('claude-report') : trigger.nextElementSibling === panel) return;
+  const anchor = trigger.closest('#instruction-map') || trigger;
+  if (side ? panel.parentElement === $('claude-report') : anchor.nextElementSibling === panel) return;
   const focused = /** @type {HTMLElement} */ (document.activeElement);
   const restore = panel.contains(focused);
   if (side) $('claude-report').append(panel);
-  else trigger.after(panel);
+  else anchor.after(panel);
   if (restore) focused.focus({ preventScroll: true });
 }
 
@@ -217,6 +223,7 @@ $('close-detail').addEventListener('click', () => {
   const previous = trigger;
   selection.card = selection.finding = null;
   clearDetail();
+  fromMap = false;
   previous?.focus();
 });
 
@@ -226,13 +233,17 @@ function revealDetail() {
   trigger.scrollIntoView({ block: 'nearest' });
 }
 
-function select(id, type = null, focus = false) {
-  const item = harnessModel.reportItem(view, id, type);
-  selection.card = item?.card?.id ?? null;
+function select(id, type = null, focus = false, map = false) {
+  const file = view.instructions.get(id);
+  // A parent path can survive the file or have no current design node.
+  // Keep its evidence selectable without manufacturing a source action.
+  const item = harnessModel.reportItem(view, id, type) || (map && file ? { card: null, finding: null } : null);
+  fromMap = Boolean(map && file);
+  selection.card = fromMap ? id : item?.card?.id ?? null;
   selection.finding = item?.finding?.type ?? null;
   if (!item) return;
   const { card, finding } = item;
-  const hint = finding && card ? null : finding || view.findings.find((f) => f.id === id);
+  const hint = fromMap || (finding && card) ? null : finding || view.findings.find((f) => f.id === id);
   const index = finding && String(view.findings.indexOf(finding));
   for (const button of document.querySelectorAll('.card[data-id], .finding')) {
     const element = /** @type {HTMLElement} */ (button);
@@ -241,12 +252,16 @@ function select(id, type = null, focus = false) {
     element.setAttribute('aria-pressed', String(active));
     if (active) trigger = element;
   }
+  if (file) drawMap(view.instructions, id);
+  if (fromMap) trigger = $('map-file');
   $('inspector').hidden = false;
   placeDetail();
   const detail = $('detail');
   const [title, body] = hint ? findingText(hint) : ['', ''];
   detail.innerHTML = (hint ? `<h3>${esc(title)}</h3><div class="explanation">${esc(body)}</div>` : '')
-    + comparison(card) + (card ? inspector(card) : '');
+    + comparison(card) + (file && (!card || !view.period.recorded.length)
+      ? '<h3>' + esc(file.key) + chip(file.scope) + '</h3>' : card ? inspector(card) : '')
+    + (file ? relationshipText(file) : '');
   addSourceAction(detail, card);
   $('inspector').scrollTop = 0;
   if (focus) {
@@ -553,8 +568,12 @@ function render() {
     since ? t('Load reasons, reads, and subagent loads are counted since {day}.', { day: since }) : '',
   ].filter(Boolean).join(' ');
 
-  if (!period.recorded.length) selection.card = selection.finding = null;
-  else if (providerValue() !== 'codex') select(selection.card, selection.finding);
+  if (providerValue() === 'codex' || (!period.recorded.length && !fromMap)) {
+    selection.card = selection.finding = null;
+    fromMap = false;
+  }
+  if (!view.instructions.has(selection.card)) drawMap(providerValue() === 'codex' ? null : view.instructions, null);
+  if (providerValue() !== 'codex') select(selection.card, selection.finding, false, fromMap);
 }
 
 function fillRepos() {
@@ -577,7 +596,7 @@ function closeReport() {
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
   for (const id of ['repo', 'totals', 'notice', 'recording-body', 'coverage', 'breakdown', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
-    'approval-body', 'change', 'change-results', 'findings', 'source', 'lanes', 'foot']) {
+    'approval-body', 'change', 'change-results', 'findings', 'source', 'instruction-map', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }
 }
@@ -594,6 +613,7 @@ async function load() {
     return;
   }
   if (selection.repo !== next.repo || selection.folder !== next.folder) {
+    fromMap = false;
     selection = { repo: next.repo, folder: next.folder, card: null, finding: null, change: null };
   }
   data = next;

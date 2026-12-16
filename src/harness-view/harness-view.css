@@ -373,6 +373,81 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+#instruction-map {
+  margin: 12px 0 18px;
+  border-block: 1px solid var(--border);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+#instruction-map h3, #instruction-map p { font-size: 12px; margin: 4px 0; }
+#instruction-map p, .relations span:not(.chip), .relations section { color: var(--text-muted); }
+.relations { display: grid; gap: 10px; margin: 10px 0; }
+.relations section { display: grid; gap: 6px; padding-left: 14px; }
+.relations:not(.diagram) section {
+  max-height: 34vh;
+  overflow: auto;
+  align-content: start;
+}
+.relations button {
+  position: relative;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 7px 9px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.relations button > span:not(.chip) { display: block; margin-top: 3px; font-size: 12px; }
+#map-file { border-color: var(--accent); }
+#map-file .chip { display: inline-block; margin-left: 6px; }
+.relations button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  border-color: var(--accent);
+}
+
+.map-description { margin-top: 12px; }
+.map-description b { display: block; margin-top: 8px; }
+.relations svg, .map-key { display: none; }
+
+@container (min-width: 630px) {
+  .relations.diagram {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 42px;
+    align-items: center;
+  }
+  .diagram section { padding: 0; }
+  .map-key { display: block; }
+  .diagram svg {
+    display: block;
+    position: absolute;
+    top: -1px;
+    left: -1px;
+    pointer-events: none;
+    overflow: visible;
+    fill: none;
+    stroke: var(--text-muted);
+    opacity: .65;
+  }
+  .diagram .neighbor:not(.declared, .observed) svg { stroke-dasharray: 4 3; }
+  .diagram .observed svg { stroke: var(--ok); }
+  .diagram .neighbor:is(:hover, :focus-visible) svg, .diagram:has(#map-file:is(:hover, :focus-visible)) svg {
+    stroke: var(--accent);
+    opacity: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .diagram svg, .diagram .observed svg { stroke: CanvasText; opacity: 1; }
+  .diagram .neighbor:is(:hover, :focus-visible) svg { stroke: Highlight; }
+  #map-file { border-color: Highlight; }
+}
+
 .lanes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

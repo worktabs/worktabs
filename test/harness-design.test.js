@@ -40,6 +40,19 @@ function makeHarness(t) {
   return { repo, home };
 }
 
+test('a diamond of imports keeps both sources, a back edge and same-named files', async (t) => {
+  const dir = tempDir(t);
+  const repo = path.join(dir, 'repo');
+  write(path.join(repo, 'CLAUDE.md'), '@a/rules.md\n@b/rules.md');
+  for (const folder of ['a', 'b']) write(path.join(repo, folder, 'rules.md'), '@../common.md');
+  write(path.join(repo, 'common.md'), '@CLAUDE.md');
+  const { nodes, edges } = await readDesign(repo, { home: path.join(dir, 'home') });
+  assert.equal(nodes.length, 4);
+  assert.equal(edges.length, 5);
+  assert.deepEqual(edges.filter((e) => e.to === 'ctx:common.md').map((e) => e.from).sort(), ['ctx:a/rules.md', 'ctx:b/rules.md']);
+  assert.ok(edges.some((e) => e.from === 'ctx:common.md' && e.to === 'ctx:CLAUDE.md'));
+});
+
 test('the design lists the instruction files, with imports, links, rules, and nested files', async (t) => {
   const { repo, home } = makeHarness(t);
   const { nodes, edges } = await readDesign(repo, { home });

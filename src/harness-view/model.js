@@ -86,7 +86,9 @@ const harnessModel = (() => {
       // How often each file loaded, each day the larger of two counts: InstructionsLoaded, which
       // says why but is not sent for every file (auto memory) nor by an older Claude Code, and the
       // transcript's list, which every session has.
-      const fromHook = Object.fromEntries(Object.entries(day.loads || {}).map(([key, v]) => [key, sum(Object.values(v.reasons || {}))]));
+      const fromHook = Object.fromEntries(Object.entries(day.loads || {}).map(([key, v]) => [
+        key, Math.max(sum(Object.values(v.reasons || {})), sum(Object.values(v.from || {}))),
+      ]));
       const fromTranscript = Object.fromEntries(Object.entries(day.instructions || {}).map(([key, v]) => [key, v.sessions || 0]));
       for (const key of new Set([...Object.keys(fromHook), ...Object.keys(fromTranscript)])) add(s.loaded, key, Math.max(fromHook[key] || 0, fromTranscript[key] || 0));
       for (const [key, v] of Object.entries(day.subagentLoads || {})) {
@@ -298,6 +300,7 @@ const harnessModel = (() => {
     return {
       period: { days, from: picked[0], to: picked.at(-1), recorded: s.days },
       totals: { sessions: s.sessions, turns: s.turns, tools },
+      instructions: instructionMap(lanes.context, edges, s.days.length > 0),
       lanes, counts, findings: s.turns || tools ? findings : findings.filter((f) => f.type === 'hook-problem'),
       counting: record.counting || {},
     };
@@ -427,6 +430,45 @@ const harnessModel = (() => {
     // A single active date on either side gives no evidence of repeatability.
     const limited = [before, after].some((side) => side.coverage.some((row) => row.comparable < 2));
     return { before, after, limited };
+  }
+
+  // Keep directed pairs instead of walking a tree. Shared files and cycles
+  // have one entry per path, and a repeated import cannot multiply a count.
+  function instructionMap(cards, edges, recorded) {
+    const files = new Map();
+    const pairs = new Map();
+    function file(id, card = null) {
+      if (!files.has(id)) files.set(id, {
+        id, key: id.slice(4), scope: card?.scope || (id.startsWith('ctx:~/') ? 'user' : 'unknown'),
+        current: Boolean(card?.node), loaded: recorded && card ? card.loaded : null,
+        parents: [], children: [], unassigned: null,
+      });
+      return files.get(id);
+    }
+    function pair(from, to) {
+      const key = JSON.stringify([from, to]);
+      if (!pairs.has(key)) {
+        const edge = { from, to, imported: false, linked: false, loads: null };
+        pairs.set(key, edge);
+        file(from).children.push(edge);
+        file(to).parents.push(edge);
+      }
+      return pairs.get(key);
+    }
+    for (const card of cards) file(card.id, card);
+    for (const edge of edges) {
+      if (edge.kind === 'import') pair(edge.from, edge.to).imported = true;
+      if (edge.kind === 'link') pair(edge.from, edge.to).linked = true;
+    }
+    for (const card of cards) {
+      for (const [source, count] of Object.entries(card.from)) {
+        if (Number.isSafeInteger(count) && count > 0) pair('ctx:' + source, card.id).loads = count;
+      }
+    }
+    for (const entry of files.values()) {
+      if (entry.loaded !== null) entry.unassigned = Math.max(0, entry.loaded - sum(entry.parents.map((e) => e.loads || 0)));
+    }
+    return files;
   }
 
   // Findings can share a file, and the subagent summary has no card.

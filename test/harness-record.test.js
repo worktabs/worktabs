@@ -492,6 +492,18 @@ for (const [name, end] of [
   });
 }
 
+test('only named parents contribute to per-path instruction load counts', (t) => {
+  const { record, read } = makeRecord(t);
+  const file = path.join(TAB.folder, 'docs', 'usage.md');
+  for (const parent of [path.join(TAB.folder, 'CLAUDE.md'), path.join(TAB.folder, 'docs', 'dev.md'), undefined]) {
+    record.takeHook(TAB, hook('InstructionsLoaded', { file_path: file, load_reason: 'include', parent_file_path: parent }));
+  }
+  record.flush();
+  const entry = read().days[dayOf(START)].loads['docs/usage.md'];
+  assert.equal(entry.reasons.include, 3);
+  assert.deepEqual(entry.from, { 'CLAUDE.md': 1, 'docs/dev.md': 1 });
+});
+
 test('InstructionsLoaded counts each file by why it was loaded, and which file imported it', (t) => {
   const { record, read } = makeRecord(t);
   const at = (name) => path.join(TAB.folder, name);
