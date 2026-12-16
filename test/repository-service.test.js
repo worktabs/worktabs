@@ -144,10 +144,84 @@ test('failed catalog sources retain prior entries; a successful empty read clear
 test('cache writes deduplicate and preserve worktrees read in this run outside the listed catalog', () => {
   const { service, writes } = setup(cache([repo('a')]));
   service.remember(folder('other'), []);
+  assert.equal(writes.length, 0);
+  service.flush();
   assert.equal(writes.length, 1);
   service.save();
   assert.equal(writes.length, 1);
   assert.deepEqual(writes[0].worktrees[folder('other').toLowerCase()], []);
+});
+
+test('a burst keeps current worktrees in memory and saves the latest lists once without moving the deadline', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { service, writes } = setup(cache([repo('a'), repo('b')]));
+  const a = folder('a'), b = folder('b');
+  const latest = [{ path: a, branch: 'latest' }];
+  service.remember(a, []);
+  assert.deepEqual(service.worktrees.get(a.toLowerCase()), []);
+  t.mock.timers.tick(90);
+  service.remember(b, []);
+  service.remember(a, latest);
+  assert.equal(service.worktrees.get(a.toLowerCase()), latest);
+  assert.deepEqual(writes, []);
+  t.mock.timers.tick(10);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].worktrees, { [a.toLowerCase()]: latest, [b.toLowerCase()]: [] });
+  service.remember(a, [{ ...latest[0] }]);
+  service.remember(b, []);
+  t.mock.timers.tick(100);
+  service.flush();
+  assert.equal(writes.length, 1);
+});
+
+test('a slow WSL catalog keeps completed lists available and a later metadata save includes pending worktrees', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const slow = deferred();
+  const a = repo('a');
+  const wsl = { ...repo('wsl'), path: '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo' };
+  const url = 'https://github.com/me/a';
+  const owned = [{ host: 'github.com', owner: 'me', name: 'a', url }];
+  const { service, config, writes } = setup(cache([a, wsl]), {
+    catalog: () => slow.promise,
+    remotes: async () => new Map([[a.path, remote(url)]]),
+    owned: async () => owned,
+  });
+  config.unclonedRepos = true;
+  const read = service.refresh();
+  service.remember(a.path, []);
+  t.mock.timers.tick(100);
+  assert.equal(writes.length, 1);
+  const items = [{ path: wsl.path, branch: 'main' }];
+  service.remember(wsl.path, items);
+  slow.resolve({ repos: [a, wsl], ghq: ['wsl:Ubuntu'], problems: [] });
+  await read;
+  await service.visibilityRead;
+  const snapshot = writes.at(-1);
+  assert.deepEqual(snapshot.worktrees[wsl.path.toLowerCase()], items);
+  assert.equal(snapshot.remotes[a.path.toLowerCase()].url, url);
+  assert.deepEqual(snapshot.owned, owned);
+  t.mock.timers.tick(100);
+  assert.equal(writes.at(-1), snapshot);
+  service.remember(a.path, [{ path: a.path, branch: 'quit' }]);
+  service.flush();
+  assert.deepEqual(writes.at(-1), { ...snapshot, worktrees: {
+    ...snapshot.worktrees, [a.path.toLowerCase()]: [{ path: a.path, branch: 'quit' }],
+  } });
+});
+
+test('a failed batch can be retried at quit even when the log also fails', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { service, deps, writes } = setup(cache([repo('a')]));
+  const write = deps.write;
+  deps.write = deps.log = () => { throw new Error('disk full'); };
+  service.remember(folder('a'), []);
+  t.mock.timers.tick(100);
+  assert.equal(writes.length, 0);
+  deps.write = write;
+  service.flush();
+  assert.equal(writes.length, 1);
+  service.flush();
+  assert.equal(writes.length, 1);
 });
 
 test('a global catalog failure retains the startup cache and reports the problem', async () => {

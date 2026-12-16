@@ -610,6 +610,25 @@ const OWNED = {
   pushedAt: 1786282322000,
 };
 
+test('a partial write or failed rename leaves the previous repository cache usable', (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'repos.json');
+  const previous = { repos: [listed(path.resolve('/repos/a'), 'ghq')], worktrees: {}, remotes: {}, owned: [] };
+  worktrees.writeRepoCache(file, previous);
+  for (const method of ['writeFileSync', 'renameSync']) {
+    const fail = t.mock.method(fs, method, (fd) => {
+      if (method === 'writeFileSync') fs.writeSync(fd, '{');
+      throw new Error('interrupted');
+    });
+    assert.throws(() => worktrees.writeRepoCache(file, { repos: [], worktrees: {} }), /interrupted/);
+    fail.mock.restore();
+    assert.deepEqual(worktrees.readRepoCache(file), previous);
+    assert.deepEqual(fs.readdirSync(dir), ['repos.json']);
+  }
+  worktrees.writeRepoCache(file, { repos: [], worktrees: {} });
+  assert.deepEqual(worktrees.readRepoCache(file).repos, []);
+});
+
 test('readRepoCache reads what writeRepoCache wrote, and null for a missing or broken file', (t) => {
   const dir = tempDir(t);
   const file = path.join(dir, 'repos.json');

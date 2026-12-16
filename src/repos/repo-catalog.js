@@ -1,5 +1,6 @@
 // The repositories the side bar lists (ghq, ghq in WSL, and the configured ones), and the lists
 // kept for the next start (repos.json). worktrees.js exports these too.
+const { randomUUID } = require('node:crypto');
 const fs = require('fs');
 const path = require('path');
 const { run } = require('../commands');
@@ -217,7 +218,22 @@ function readRepoCache(file) {
 }
 
 function writeRepoCache(file, { repos, worktrees, remotes = {}, owned = [] }) {
-  fs.writeFileSync(file, `${JSON.stringify({ repos, worktrees, remotes, owned }, null, 2)}\n`);
+  const contents = `${JSON.stringify({ repos, worktrees, remotes, owned }, null, 2)}\n`;
+  // A partial batch must leave the last usable cache in place.
+  const temp = `${file}.${randomUUID()}.tmp`;
+  const mode = fs.statSync(file, { throwIfNoEntry: false })?.mode ?? 0o600;
+  const fd = fs.openSync(temp, 'wx', mode & 0o777);
+  try {
+    try {
+      fs.writeFileSync(fd, contents);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { fs.unlinkSync(temp); } catch {}
+    throw error;
+  }
 }
 
 module.exports = {

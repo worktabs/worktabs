@@ -34,6 +34,8 @@ class RepositoryService {
     this.tabRemote = null;
     this.owned = saved?.owned || [];
     this.ghqDistros = new Map();
+    this.saveTimer = null;
+    this.saveFailed = false;
     this.savedJson = saved ? JSON.stringify(saved) : '';
     this.remotesStale = false;
     this.visibilityRead = null;
@@ -156,10 +158,20 @@ class RepositoryService {
     const key = repo.toLowerCase();
     this.worktreesRead.add(key);
     this.worktrees.set(key, items);
-    this.save();
+    // Start the window with the first answer. A slow source or a steady stream
+    // of refreshes must not keep completed worktrees off disk indefinitely.
+    this.saveTimer ??= setTimeout(() => this.save(), 100);
+  }
+
+  flush() {
+    if (this.saveTimer !== null || this.saveFailed) this.save();
   }
 
   save() {
+    // Catalog and visibility changes also save the current worktrees.
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.saveFailed = false;
     const listed = new Set((this.list || []).map((repo) => repo.path.toLowerCase()));
     for (const key of this.worktrees.keys()) if (!listed.has(key) && !this.worktreesRead.has(key)) this.worktrees.delete(key);
     for (const key of this.remotes.keys()) if (!listed.has(key)) this.remotes.delete(key);
@@ -170,7 +182,9 @@ class RepositoryService {
       this.deps.write(cache);
       this.savedJson = json;
     } catch (error) {
-      this.deps.log(`repos.json: ${error.message}`);
+      this.saveFailed = true;
+      // The log can be on the same full disk. A timer or quit handler has no caller to catch it.
+      try { this.deps.log(`repos.json: ${error.message}`); } catch {}
     }
   }
 

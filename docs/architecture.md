@@ -14,6 +14,8 @@ The header renderer also draws the startup message and progress while there are 
 
 Repository discovery and GitHub metadata are coordinated by `src/repos/repository-service.js`. It owns `repos.json` snapshots and numbered sidebar messages. Catalog requests coalesce; an explicit refresh or an addition during a read schedules one more read. Clone additions appear immediately and survive an older catalog result. Failed sources keep their previous entries; successful empty sources clear them. Removed catalog entries lose cached remotes and unread worktrees.
 
+Worktree results update memory immediately. The first result starts a 100 ms window for saving the latest lists together. Later results do not extend it. A catalog or visibility save includes pending worktrees. A superseded read cannot replace a newer list. Worktabs skips unchanged snapshots and replaces `repos.json` only after writing a complete temporary file. At quit it flushes pending or failed writes after the session and settings settle.
+
 Visibility reads run one at a time, with one follow-up when requested meanwhile. Owned repository results are published after remote and renamed-address matching. A failed GitHub host keeps its last owned result. Approved-PR refreshes combine follow-up requests so an explicit `all` read is not lost. Periodic reads query only running WSL distributions and keep sleeping distributions' marks. Explicit catalog and `all` reads may start WSL. Menus (`src/window/menus.js`), clone dialogs, and IPC (`src/window/ipc-table.js`) call the service; `main.js` keeps their Electron concerns.
 
 ## Tab lifecycle

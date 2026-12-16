@@ -7,6 +7,7 @@ const { checkedTask } = require('../repos/task');
 const { stringList, stringOrNull, withEvent } = require('./ipc-routes');
 
 function appIpcRoutes(app) {
+  const worktreeReads = new Map();
   // The dialog that adds a worktree answers only for its repository while it is in front. Each
   // resolves { error } when it cannot be done.
   const notAdding = () => ({ error: t('The dialog that adds a worktree is closed') });
@@ -81,14 +82,21 @@ function appIpcRoutes(app) {
       // Resolves { error } with what git said: a rejection reaches the side bar as Electron's
       // "Error invoking remote method ..." with git's whole output. A list that could not be read
       // leaves the last one for the next start: WSL may only have been slow to start.
-      'repos:worktrees': (repo) =>
-        app.listWorktrees(repo).then(
-          (items) => {
-            app.rememberWorktrees(repo, items);
-            return items;
-          },
-          (error) => ({ error: app.gitMessage(error) }),
-        ),
+      'repos:worktrees': async (repo) => {
+        // The sidebar can discard a superseded read before git replies. Do the same for the cache.
+        const key = repo.toLowerCase();
+        const read = app.listWorktrees(repo);
+        worktreeReads.set(key, read);
+        try {
+          const items = await read;
+          if (worktreeReads.get(key) === read) app.rememberWorktrees(repo, items);
+          return items;
+        } catch (error) {
+          return { error: app.gitMessage(error) };
+        } finally {
+          if (worktreeReads.get(key) === read) worktreeReads.delete(key);
+        }
+      },
       // A worktree row names its repository too: removableWorktree checks it against git's list.
       'worktrees:menu': (folder, repo) => app.showWorktreeMenu(folder, stringOrNull(repo)),
       // The trash button of a worktree row: the same as "Remove worktree…" in its menu.
