@@ -165,9 +165,9 @@ class WslDistro extends EventEmitter {
   // Writes a file of the distribution (creating its folder) through wsl.exe, from a stream or
   // a buffer: for the agent itself, before it runs, and for files too large for one request to
   // the agent (a VSIX).
-  writeDirect(file, data, mode = '644') {
+  writeDirect(file, data, mode = this.host ? '600' : '644') {
     const input = Buffer.isBuffer(data) || typeof data === 'string' ? Readable.from([Buffer.from(data)]) : data;
-    const script = 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"';
+    const script = (this.host ? 'umask 077; ' : '') + 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"';
     return this.execDirect('sh', ['-c', script, 'sh', file, mode], { input, timeout: 5 * 60 * 1000 });
   }
 
@@ -200,7 +200,7 @@ class WslDistro extends EventEmitter {
     };
     proc.on('exit', (code) => gone(`code ${code}${agent.stderr ? `: ${agent.stderr.trim()}` : ''}`));
     proc.on('error', (error) => gone(error.message));
-    const { hookPort } = await this.request({ op: 'init', token }, this.host ? 30000 : 0).catch((error) => {
+    const { hookPort } = await this.request({ op: 'init', token, privateState: !!this.host }, this.host ? 30000 : 0).catch((error) => {
       if (this.host) proc.kill();
       throw error;
     });
@@ -290,7 +290,7 @@ class WslDistro extends EventEmitter {
   }
 
   // Writes a file (text or a buffer) through the agent, creating its folder.
-  async writeFile(file, data, mode = 0o644) {
+  async writeFile(file, data, mode = this.host ? 0o600 : 0o644) {
     await this.request({ op: 'write', path: file, data: Buffer.from(data).toString('base64'), mode });
   }
 

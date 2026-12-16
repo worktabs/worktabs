@@ -52,7 +52,7 @@ Choose **Worktabs settings** → **Open settings file**. Merge the entries you n
 
 ## Open and reconnect
 
-Expand the repository and select a worktree. On first use Worktabs transfers the Linux code-server build, helper and selected extensions over SSH. This may take several minutes. The installation and tab settings live under `~/.worktabs/ssh/<alias>` on the host. Each tab forwards a client loopback port to a private Unix socket on the host. Worktabs checks the signed-in editor page before opening the tab. No shared drive or public code-server endpoint is needed.
+Expand the repository and select a worktree. On first use Worktabs transfers the Linux code-server build, helper and selected extensions over SSH. This may take several minutes. The installation and tab settings live under `~/.worktabs/ssh/<alias>` on the host. On connection Worktabs makes this directory private and removes group and other access from existing tab settings. Each tab forwards a client loopback port to a private Unix socket on the host. Worktabs checks the signed-in editor page before opening the tab. No shared drive or public code-server endpoint is needed.
 
 If the connection drops, restore connectivity and choose **Restart** in the tab menu. A lost connection can end terminals and agent processes. Refresh the repository list to retry ghq discovery.
 

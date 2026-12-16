@@ -63,6 +63,22 @@ function sshOptions(host) {
     '-o', 'ConnectTimeout=12', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3'];
 }
 
+// Restrict the SSH subtree before the first upload, including profiles
+// created by older builds. Leave the direct WSL tree and project files alone.
+// Never follow links out of a profile or chmod a file shared by hard link.
+async function prepareSshState(wsl, base) {
+  const script = `umask 077
+root=$(dirname "$1")
+for dir in "$root" "$1" "$1/instances"; do
+  test ! -L "$dir"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+done
+find "$1" -maxdepth 1 -type f -links 1 -perm /077 -exec chmod go-rwx {} +
+find "$1/instances" -type d -perm /077 -exec chmod go-rwx {} + -o -type f -links 1 -perm /077 -exec chmod go-rwx {} +`;
+  await wsl.execDirect('sh', ['-ec', script, 'sh', base], { timeout: 60000 });
+}
+
 // Wait for a remote acknowledgement before probing the HTTP endpoint. In
 // particular, a failed bind must never send a tab cookie to an unrelated port.
 function forward(host, port, socket, lost, launch = spawn) {
@@ -109,4 +125,4 @@ function forward(host, port, socket, lost, launch = spawn) {
   return { started, stop };
 }
 
-module.exports = { configureSsh, configuredFolder, parseSshPath, sshPath, sshHost, sshOptions, forward };
+module.exports = { prepareSshState, configureSsh, configuredFolder, parseSshPath, sshPath, sshHost, sshOptions, forward };

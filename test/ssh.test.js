@@ -6,7 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { makeRepo, tempDir } = require('./support');
-const { parseSshPath, configureSsh, configuredFolder, forward } = require('../src/wsl/ssh');
+const { prepareSshState, parseSshPath, configureSsh, configuredFolder, forward } = require('../src/wsl/ssh');
 const { normalizeFolder, parseWslPath, wslDistro, WslDistro } = require('../src/wsl/wsl');
 const { createCommandRunner } = require('../src/commands');
 const { createServerRegistry } = require('../src/code-server/server-registry');
@@ -18,6 +18,37 @@ const { createHelperClient } = require('../src/tabs/helper-client');
 const folder = 'ssh://dev/home/me/project';
 const socket = '/tmp/worktabs-Abc123/0123456789abcdef0123456789abcdef.sock';
 const config = { repos: [folder], repoSources: ['ssh:lab'] };
+
+test('SSH setup restricts new and existing state without changing linked project files',
+  { skip: process.platform !== 'linux' }, async (t) => {
+    const home = tempDir(t);
+    const base = path.join(home, 'dev home', '.worktabs', 'ssh', 'lab');
+    const wsl = { execDirect: (command, args) => execFileSync(command, args) };
+    const permissions = (file) => fs.statSync(file).mode & 0o777;
+    await prepareSshState(wsl, base);
+    assert.equal(permissions(base), 0o700);
+    assert.equal(permissions(path.dirname(base)), 0o700);
+    const user = path.join(base, 'instances', 'tab', 'User');
+    const settings = path.join(user, 'mcp.json');
+    const project = path.join(home, 'project');
+    fs.mkdirSync(user, { recursive: true });
+    fs.writeFileSync(settings, '{}');
+    fs.writeFileSync(project, 'untouched');
+    fs.chmodSync(project, 0o644);
+    fs.symlinkSync(project, path.join(user, 'symlink'));
+    fs.linkSync(project, path.join(user, 'hardlink'));
+    fs.chmodSync(base, 0o755);
+    fs.chmodSync(user, 0o755);
+    fs.chmodSync(settings, 0o644);
+    await prepareSshState(wsl, base);
+    assert.equal(permissions(base), 0o700);
+    assert.equal(permissions(user), 0o700);
+    assert.equal(permissions(settings), 0o600);
+    assert.equal(permissions(project), 0o644);
+    const linked = path.join(path.dirname(base), 'linked');
+    fs.symlinkSync(home, linked);
+    await assert.rejects(prepareSshState(wsl, linked));
+  });
 
 test('SSH paths preserve remote drives, case, spaces and host identity', async () => {
   const remote = 'ssh://dev/mnt/c/My Projects/Repo #1';

@@ -9,7 +9,7 @@
 // The work in the distribution goes through its agent (wsl-agent.js), which the app writes into
 // ~/.worktabs/bin and runs with code-server's node. The agent also takes the hooks, which cannot
 // reach the app's endpoint on Windows.
-const { forward, sshHost } = require('../wsl/ssh');
+const { forward, prepareSshState, sshHost } = require('../wsl/ssh');
 const { InstanceManager } = require('./code-server-instances');
 const { removeLegacyWslViewer } = require('../harness/visualizer-cache');
 const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
@@ -210,6 +210,7 @@ class WslCodeServerManager extends InstanceManager {
       this.home = home;
       this.arch = ARCHS[machine];
     }
+    if (this.host) await prepareSshState(this.wsl, this.base);
     const dir = this.wantedDir();
     if (!(await this.exists(`${dir}/lib/node`))) {
       if (this.customDir) throw new Error(t('code-server is not found in WSL {distro}: {dir} (wslCodeServerDir)', { distro: this.distro, dir }));

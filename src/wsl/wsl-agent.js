@@ -175,7 +175,8 @@ function readFile({ path: file }) {
 
 // Writes whole or not at all: to a temporary file first, then renamed over the file.
 function writeFile({ path: file, data, mode = 0o644 }) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (privateState) mode &= 0o700;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: privateState ? 0o700 : 0o777 });
   const temporary = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, Buffer.from(data, 'base64'), { mode });
   fs.chmodSync(temporary, mode);
@@ -211,7 +212,7 @@ function watch({ name, folders }) {
   const watchers = [];
   try {
     for (const folder of folders) {
-      fs.mkdirSync(folder, { recursive: true });
+      fs.mkdirSync(folder, { recursive: true, mode: privateState ? 0o700 : 0o777 });
       const watcher = fs.watch(folder, (_event, file) => send({ event: 'change', name, folder, file: file || '' }));
       watcher.on('error', () => {});
       watchers.push(watcher);
@@ -278,7 +279,11 @@ let server = null;
 // The claude processes that sent hooks, watched so the app hears when one ends.
 const watched = new Set();
 
-function listen({ token: given }) {
+// Only restrict Worktabs writes. A process-wide umask would also change
+// permissions in the user's repositories and interactive terminals.
+let privateState = false;
+function listen({ token: given, privateState: restricted = false }) {
+  privateState = restricted;
   token = given;
   if (server) return { hookPort: server.address().port };
   server = http.createServer((req, res) => {

@@ -103,6 +103,20 @@ test('the agent runs commands, and reads and writes files', linux, async (t) => 
   assert.deepEqual([missing.ok, missing.code], [false, 'ENOENT']);
 });
 
+test('SSH agent keeps new settings and their directories private', linux, async (t) => {
+  const agent = startAgent(t);
+  await agent.request({ op: 'init', token: 'test', privateState: true });
+  const user = path.join(tempDir(t), 'instances', 'tab', 'User');
+  const file = path.join(user, 'settings.json');
+  const result = await agent.request({ op: 'write', path: file, data: Buffer.from('{}').toString('base64') });
+  assert.equal(result.ok, true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(user).mode & 0o777, 0o700);
+  const folder = path.join(user, 'snippets');
+  assert.equal((await agent.request({ op: 'watch', folders: [folder], name: 'test' })).ok, true);
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+});
+
 test('SSH tabs get separate sockets under a private directory for the life of the agent', linux, async (t) => {
   const agent = startAgent(t);
   const { socket } = await agent.request({ op: 'editorSocket' });
