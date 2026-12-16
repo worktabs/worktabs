@@ -202,7 +202,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 ### Top bar
 
-- To the right of "Worktabs", badges show the number of conversations waiting for approval (orange) and working (blue). A badge with 0 is hidden.
+- To the right of "Worktabs", badges show the number of conversations waiting for approval (magenta pause) and working (blue diamond). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
 - Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor. [**GitHub**](#github-pages) opens the active repository in Worktabs.
@@ -226,7 +226,7 @@ Drag the right edge of the sidebar to change its width. Hover there for a moment
 
 The sidebar's colors follow the VS Code theme of the tab in front (background, text, borders, selected row, input field, count badges). They change when you switch tabs and when you change the theme in VS Code. The screen shown while a tab gets ready uses the same colors.
 
-- The colors of the state dots, the "Waiting for approval" text, the WSL mark, and the subscription usage bars are set by the app regardless of the theme (one set for light themes and one for dark). In dark themes, the working and waiting-for-approval dots glow a little (not when animation effects are turned off in the OS).
+- Worktabs uses light and dark sets of colors for state marks, the WSL tag and usage bars. The selected worktree keeps the theme's leading edge when a conversation needs approval.
 - The last theme matched is kept in `theme.json` in the data folder, and the next start shows those colors first. If no theme has ever been read, the colors follow the OS light or dark mode.
 
 ## Confirmation and warning dialogs
@@ -243,10 +243,10 @@ Dialogs such as the confirmation for closing or exiting and for deleting a workt
 | Display | State |
 |---|---|
 | Gray dot | Idle |
-| Blue spinner | Working |
-| Blinking orange + "Waiting for approval" | Needs an answer to a permission check or a question |
-| Green dot | Done (you have not seen that conversation's result yet) |
-| Red dot | Error, or code-server stopped |
+| Blue diamond | Working |
+| Magenta pause + "Waiting for approval" | Needs an answer to a permission check or a question |
+| Green check | Done (you have not seen that conversation's result yet) |
+| Red cross | Error, or code-server stopped |
 | Hollow circle | Suspended |
 
 Opening a tab or returning to the window clears unread only for the conversation shown in a visible chat panel or editor. Other conversations stay unread, including another agent's result in the same tab. Switching the panel's agent or conversation clears that conversation's unread mark within a few seconds. If the panel is hidden, still loading, or its conversation cannot be identified, unread marks stay. Clicking a conversation row clears only that row when its conversation can be opened.
@@ -432,14 +432,14 @@ A worktree row shows the PR icon and number of its branch. The color is the PR s
 
 The bottom of the sidebar labels each provider separately. Both Claude and Codex percentages mean **used**, rather than remaining. Each window fits on one row: period, bar, percentage, and reset time marked with ↻. Both providers use the same labels for 5-hour and weekly windows. Received times are in the hover details, not the normal display. At narrow widths, long reset times are shortened with an ellipsis; hover for the full date and time.
 
-- The bar is orange, and turns red from 80%.
+- The bar shows stripes from 80% and turns red at the limit.
 - A thin vertical line across the bar shows how much of the window has passed: where the usage would be now if it went up evenly and reached 100% at the reset. In a 5-hour window, 2.5 hours in, the line is in the middle. A bar that stops before the line leaves room to use more; a bar past it reaches the limit before the reset at this pace. The line moves every minute.
 - Hover over a row to see the reset date and time, where the line is (such as "Even pace: 50% by now"), and when the value was received.
 - Worktabs reads usage at startup and every 5 minutes, even without an active conversation. Responses in a Worktabs tab also update it immediately. The background read uses the installed extension's CLI and the account signed in on this computer; it sends no message to a model.
 - Values are not yet received from Claude in WSL tabs (the WSL wrapper replaces itself with claude, so it cannot see the output). Usage is per account, so if you use Claude in a Windows tab, that value shows.
 - Accounts with a monthly spend limit, such as Claude Enterprise accounts, also get a **Month** row: how much of the limit has been spent, with the amounts (such as "$0.09 / $100") where a window's reset time goes. Hover over it for the exact amounts. The limit's reset time is not reported, so none is shown, and its bar has no line for the even pace. Pro and Max accounts with extra usage turned on may get the row too.
   - The Month row comes only from the background read, so it can be up to 5 minutes old. Responses in a tab do not change it.
-  - Its bar turns red from 80%, as a window's does, and also when the account reports that the limit is reached.
+  - Its bar shows stripes from 80% and turns red when usage or the account reports a reached limit.
 - The last value is kept in `usage.json` in the data folder. Values older than 15 minutes become unknown; expired limits are removed. The Claude section stays visible while enabled, with "Waiting for refresh" or "Usage unavailable" when no current value is available.
 - Some accounts, such as Claude Enterprise accounts, have no 5-hour or weekly limit. When a read works but reports neither those windows nor a monthly spend limit, the section says "No 5-hour or weekly limit". "Usage unavailable" is only for reads that failed.
 - Background reads use Claude's experimental usage control API. Incompatible versions, API-key accounts, missing authentication or network failures show unavailable usage and retry on the next refresh. If the API changes the fields of the monthly spend limit, the Month row goes away rather than showing a wrong value.
@@ -449,7 +449,7 @@ The bottom of the sidebar labels each provider separately. Both Claude and Codex
 When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs reads quota at startup and every 5 minutes through a short-lived connection to the installed CLI's app-server, using the account signed in on this computer. No conversation or model turn is started. The extension's notifications and read responses also update usage on Windows, macOS, and WSL; account changes trigger another background read. Sign in with ChatGPT to receive values.
 
 - Only reported windows are shown; absent optional windows do not create empty "Secondary" rows. Window labels use the reported duration, such as "15 min", "5 hours", or "Week". Missing durations use "Primary" or "Secondary". Bucket names appear only when multiple buckets need to be distinguished.
-- Percentages show usage. The bar turns red from 80%; a full limit has a bold percentage. Reset times appear on the same row. Hover for each window's full reset date and received time.
+- Percentages show usage. Stripes appear from 80%. At the limit the bar turns red and the percentage becomes bold. Reset times appear on the same row. Hover for each window's full reset date and received time.
 - A window with a reported duration gets the same line for the even pace as Claude's windows ([Claude usage](#claude-usage)). A window without one, or with an unknown value, gets no line.
 - Quotas are account-wide. Tabs report snapshots of the same quota; their percentages are never added together. Older requests cannot replace newer observations. A notification updates its bucket; a full read replaces the bucket list.
 - Before data arrives, the footer says "Waiting for usage". Unknown values show a dash rather than 0%, with their status on the same row. After a reset, they say "Waiting for refresh" until another report arrives. After 15 minutes without an update, the percentage becomes unknown and says "Stale usage".

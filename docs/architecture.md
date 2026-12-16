@@ -129,6 +129,18 @@ Tabs of worktrees of the same repository (main worktree) share `settings.json`, 
 
 The window, workbenches, header and GitHub view use the active theme background while pages load or reload. Until a saved or active theme is available, they follow the system appearance. The sidebar and dialog views stay transparent where they cover other pages.
 
+### Visual cues
+
+The sidebar, Agents view and dialogs load `src/ui.css` before their page styles. Compact buttons use a 28 px target. Tree rows stay at 26 px and conversation rows at 24 px to preserve the number of visible rows.
+
+| Source | Meaning | Cue |
+| --- | --- | --- |
+| Active editor | Surface, text, muted text and separators | Panel background, text hierarchy and 1 px borders |
+| Active editor | Selection and keyboard focus | Row fill and leading edge for selection, outline for focus |
+| Worktabs light and dark colors | Working, waiting, done, error and idle | Diamond, pause, check, cross and dot |
+| Worktabs light and dark colors | Usage, warning, limit and elapsed time | Solid fill, stripes, bold percentage and thin pace line |
+| Provider, WSL and GitHub | Identity, pull requests and checks | Separate icons, tags and check results |
+
 ## Width of the right chat panel
 
 On a new port, VS Code shows the right side bar at 300 pixels. That is narrow for chat, so in a tab opened for the first time, the app sets the width of the chat panel (`src/conversations/secondary-sidebar.js`).

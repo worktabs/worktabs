@@ -115,26 +115,15 @@ nav [hidden] { display: none; }
 #brand img { flex: none; }
 [data-scheme="light"] #brand img { content: url("../assets/icon-light.png"); }
 #summary button, #settings {
-  height: 28px;
-  padding: 0 7px;
-  border-radius: 5px;
+  height: var(--control-height);
+  padding: 0 var(--control-padding);
+  border-radius: var(--control-radius);
   color: var(--text);
 }
 
 #summary button { font-size: 12px; font-variant-numeric: tabular-nums; }
 #summary b { font-weight: 600; }
-#summary button::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--status);
-}
-
-#working { --status: #0058b8; }
-#waiting { --status: #a34700; }
-[data-scheme="dark"] #working { --status: #4da6ff; }
-[data-scheme="dark"] #waiting { --status: #ffa53d; }
+#summary button::before { content: ""; }
 
 #settings { align-self: center; margin: 0 7px 0 auto; }
 #settings .icon { width: 18px; height: 18px; stroke-width: 1.9; }

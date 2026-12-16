@@ -45,6 +45,19 @@ test('the theme starts as the last run saved it, or null', () => {
   assert.equal(setup({ saved: JSON.stringify(saved) }).theme.background(), '#181818');
 });
 
+test('a restored window picks up new selection colors even within the same scheme', async () => {
+  const saved = sidebarTheme(READ);
+  const { theme, tab, file } = setup({ saved: JSON.stringify(saved) });
+  await theme.read(tab('t1', { kind: 'vs-dark', colors: {} }));
+  assert.deepEqual(theme.current(), saved);
+  const colors = { ...READ.colors, 'sideBar.background': '#191d26', 'list.inactiveSelectionBackground': '#29334b' };
+  await theme.read(tab('t1', { kind: 'vs-dark', colors }));
+  const restored = setup({ saved: fs.readFileSync(file, 'utf8') }).theme.current();
+  assert.equal(restored.vars['--row-active'], '#29334b');
+  assert.equal(restored.vars['--bg'], '#191d26');
+  assert.equal(restored.scheme, saved.scheme);
+});
+
 test('blank frames follow system changes until a theme supplies the colors for every opaque view', () => {
   let dark = true;
   const { theme, tab, views } = setup({ systemDark: () => dark });

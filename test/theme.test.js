@@ -1,6 +1,32 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const { COLORS, THEME_SCRIPT, savedTheme, sidebarTheme, windowBackground } = require('../src/window/theme');
+
+test('activity text and quota marks remain legible on light and dark surfaces', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.css'), 'utf8');
+  const luminance = (hex) => hex.slice(1).match(/../g).reduce((sum, channel, i) => {
+    const c = Number.parseInt(channel, 16) / 255;
+    return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  const [light, dark] = css.split(":root[data-scheme='dark']");
+  for (const [rules, backgrounds] of [
+    [light, ['#ffffff', '#f3f3f3', '#dae4f5', '#eee0cf']],
+    [dark, ['#000000', '#181818', '#37373d', '#29334b']],
+  ]) {
+    const palette = Object.fromEntries([...rules.matchAll(/--([\w-]+): (#[\da-f]{6});/g)].map(([, key, value]) => [key, value]));
+    for (const name of ['state-idle', 'state-working', 'state-waiting', 'state-done', 'state-error',
+      'quota-fill', 'quota-warning', 'quota-limit']) {
+      const mark = luminance(palette[name]);
+      for (const bg of backgrounds) {
+        const surface = luminance(bg);
+        const ratio = (Math.max(mark, surface) + 0.05) / (Math.min(mark, surface) + 0.05);
+        assert.ok(ratio >= (name === 'quota-fill' ? 3 : 4.5), `${name} on ${bg} has contrast ${ratio}`);
+      }
+    }
+  }
+});
 
 // Colors of VS Code's Dark Modern, as the workbench writes them.
 const DARK_MODERN = {
