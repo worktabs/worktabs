@@ -262,6 +262,51 @@ const sidebarModel = (() => {
   function mostUrgent(tabs) {
     return tabs.map(badgeOf).sort((a, b) => URGENCY.indexOf(a) - URGENCY.indexOf(b))[0];
   }
-  return { tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  // Use the checkout path, not the display name. WSL and case-sensitive
+  // volumes can have distinct repositories differing only in case.
+  const sessionStates = ['waiting', 'error', 'done', 'working', 'idle'];
+  function sessionGroups(tabs, nameOf = conversationName) {
+    const groups = new Map();
+    const names = new Map();
+    for (const tab of tabs) {
+      if (!tab.conversations?.length) continue;
+      const path = tab.repo || tab.folder;
+      const key = JSON.stringify([!!tab.repo, /^[a-z]:/i.test(path) ? pathKey(path) : path]);
+      let group = groups.get(key);
+      if (!group) {
+        const name = basename(path);
+        group = { key, path, name, cards: [], recent: 0, rank: Infinity };
+        groups.set(key, group);
+        names.set(name, (names.get(name) || 0) + 1);
+      }
+      let card;
+      for (const { conversation, depth } of nestConversations(tab.conversations)) {
+        if (!depth) {
+          const branch = tab.branch || tab.name || basename(tab.folder);
+          card = { key: JSON.stringify([tab.id, conversation.id]), tab, branch, conversation,
+            title: nameOf(conversation), children: [], rank: Infinity, since: 0,
+            search: [path, tab.folder, branch] };
+          group.cards.push(card);
+        } else card.children.push(nameOf(conversation));
+        card.search.push(nameOf(conversation), conversation.prompt, conversation.agent);
+        const state = conversationBadge(conversation) || 'idle';
+        const rank = sessionStates.indexOf(state);
+        const since = conversation.since || 0;
+        // A child's outstanding request should also surface its parent.
+        if (rank < card.rank || (rank === card.rank && (state === 'waiting' ? since < card.since : since > card.since))) {
+          Object.assign(card, { rank, since, state });
+        }
+        group.recent = Math.max(group.recent, since);
+        group.rank = Math.min(group.rank, Math.max(1, rank));
+      }
+    }
+    for (const group of groups.values()) {
+      group.duplicate = names.get(group.name) > 1;
+      group.cards.sort((a, b) => a.rank - b.rank || (a.state === 'waiting' ? a.since - b.since : b.since - a.since));
+    }
+    return [...groups.values()].sort((a, b) => a.rank - b.rank || b.recent - a.recent);
+  }
+
+  return { sessionGroups, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

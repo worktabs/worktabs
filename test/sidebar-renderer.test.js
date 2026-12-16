@@ -962,3 +962,102 @@ test('the open repositories section renders worktree and agent rows when unfolde
   assert.deepEqual(closed.map(([path, ids]) => [path, [...ids]]), [[repo, ['tab-1']]]);
 
 });
+
+test('Sessions separates checkouts, keeps children with parents and sorts by urgency and time', () => {
+  const { sessionGroups } = require('../src/sidebar/model');
+  const repo = path.win32.join('C:\\', 'src', 'demo');
+  const wsl = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'test', 'demo');
+  const row = (id, state, since) => ({ id, threadId: id, state, since, unread: state === 'done' });
+  const tab = (id, folder, repo, ...conversations) => ({ id, folder, repo, conversations });
+  const groups = sessionGroups([
+    tab('w', wsl, wsl, row('done', 'done', 21)),
+    tab('x', wsl.toUpperCase(), wsl.toUpperCase(), row('work', 'working', 50)),
+    tab('a', repo, repo, row('r', 'idle', 1), row('wait', 'waiting', 3), row('e1', 'error', 10),
+      row('old', 'working', 5), row('d', 'done', 17), row('d2', 'done', 16)),
+    tab('b', repo + '-fix', repo.toUpperCase(), row('parent', 'idle', 0),
+      { ...row('child', 'waiting', 2), subagent: true, parentThreadId: 'parent' },
+      row('e2', 'error', 11), row('new', 'working', 9), { ...row('read', 'done', 15), unread: false }),
+    tab('c', repo, null, row('loose', 'idle', 100)),
+    tab('d', path.join('other', 'demo'), null, row('failure', 'error', 18)),
+  ]);
+  assert.deepEqual(groups.map((group) => group.cards[0].conversation.id), ['failure', 'parent', 'done', 'work', 'loose']);
+  assert.equal(groups[1].duplicate, true);
+  assert.equal(groups[1].cards[0].state, 'waiting');
+  assert.deepEqual(groups[1].cards.map((card) => card.conversation.id),
+    ['parent', 'wait', 'e2', 'e1', 'd', 'd2', 'new', 'old', 'read', 'r']);
+});
+
+test('Sessions filters across repositories and preserves search, folds, scroll and the exact reveal target', async () => {
+  const local = path.join('home', 'one', 'demo');
+  const wsl = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'two', 'demo');
+  const tab = (id, folder, branch, title, state = 'waiting') => ({
+    id, folder, branch, repo: folder, server: 'running',
+    conversations: [{ id: 'same', title, state, since: 1, agent: 'codex' }],
+  });
+  const tabs = [tab('a', local, 'feature', 'First'), tab('b', wsl, 'fix', 'Second'),
+    tab('c', path.join('home', 'three'), 'main', 'Archive', 'idle')];
+  tabs[0].conversations.push({ id: 'old', title: 'Saved', state: 'idle' });
+  const revealed = [];
+  let update;
+  const snapshot = () => ({ tabs: structuredClone(tabs), repoUsed: {}, removing: [] });
+  const host = new Proxy({
+    getState: async () => snapshot(), getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+    getWorktrees: async () => [], github: async () => null, revealSession: (...ids) => revealed.push(ids),
+    onUpdate: (callback) => { update = callback; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document, localStorage } = await loadSidebar({ host });
+  const byId = (id) => document.getElementById(id);
+  const list = byId('session-list');
+  const search = (value) => {
+    byId('filter').value = value;
+    byId('filter').dispatchEvent({ type: 'input' });
+  };
+  const cards = () => list.querySelectorAll('.session-card');
+  const headings = () => list.querySelectorAll('.session-group');
+  search('feature');
+  byId('sessions-view').click();
+  assert.equal(byId('repos').hidden, true);
+  assert.equal(localStorage.getItem('showSessions'), 'true');
+  assert.equal(byId('filter').value, '');
+  assert.equal(headings().length, 3);
+  assert.equal(cards().length, 2);
+  const waiting = byId('session-counts').querySelector('button');
+  waiting.click();
+  assert.equal(headings().length, 2);
+  assert.match(cards()[0].textContent, /feature/);
+  assert.match(cards()[1].textContent, /WSLfix/);
+  cards()[0].click();
+  cards()[1].click();
+  assert.deepEqual(revealed, [['a', 'same'], ['b', 'same']]);
+  waiting.click();
+  headings()[0].click();
+  search('saved');
+  assert.match(cards()[0].textContent, /Saved/);
+  search('archive');
+  assert.match(cards()[0].textContent, /Archive/);
+  search('');
+  assert.equal(cards().length, 1);
+  headings()[0].click();
+  list.querySelector('.session-idle').click();
+  assert.equal(cards().length, 3);
+  list.scrollTop = 24;
+  byId('explorer-view').click();
+  assert.equal(byId('filter').value, 'feature');
+  byId('sessions-view').click();
+  const first = cards()[0];
+  first.focus();
+  first.dispatchEvent({ type: 'pointerover' });
+  tabs[0].conversations[0].state = 'working';
+  update(snapshot());
+  assert.equal(cards()[0], first);
+  assert.match(first.textContent, /Working/);
+  list.dispatchEvent({ type: 'pointerleave' });
+  assert.equal(cards()[1], first);
+  assert.equal(document.activeElement, first);
+  assert.equal(list.scrollTop, 24);
+  const restored = await loadSidebar({ host, localStorageValues: {
+    showSessions: true, sessionGroups: JSON.parse(localStorage.getItem('sessionGroups')),
+  } });
+  assert.equal(restored.document.getElementById('repos').hidden, true);
+  assert.equal(restored.document.querySelectorAll('.session-card').length, 3);
+});

@@ -653,6 +653,10 @@ window.addEventListener('beforeunload', () => data.dispose());
 // Keep changes queued together through a press or a burst of IPC messages.
 // A tree read can request another frame while this one is rendering.
 let pending = new Set();
+const sidebarSessions = createSidebarSessions({
+  state, filterEl, githubBar, render, el, agentIcon, loadStored, store, conversationName,
+  text: { LABELS, WAITING_SHORT, WSL_PATH, AGENT_LABELS },
+});
 
 function render() {
   pending.add('tree');
@@ -665,7 +669,13 @@ function renderNow() {
   if (parts.has('appUpdate')) appUpdateCard.render(state.appUpdate);
   if (parts.has('update')) updateCard.render(state.update);
   if (parts.has('usage')) usageFooter.render(state);
-  if (parts.has('tree')) renderTree();
+  if (parts.has('tree')) {
+    if (sidebarSessions.visible()) {
+      checksUntil = Infinity;
+      visibleRepos.clear();
+      sidebarSessions.update();
+    } else renderTree();
+  }
   githubBar.place();
 }
 
@@ -874,11 +884,17 @@ function endSearch(folderPath) {
 }
 
 filterEl.addEventListener('input', () => {
+  if (sidebarSessions.visible()) return sidebarSessions.search(filterEl.value);
   state.filter = filterEl.value.trim();
   render();
 });
 filterEl.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') clearFilter();
+  if (event.key !== 'Escape') return;
+  if (sidebarSessions.visible()) {
+    event.preventDefault();
+    filterEl.value = '';
+    sidebarSessions.search('');
+  } else clearFilter();
 });
 for (const [id, name, onClick] of /** @type {Array<[string, string, () => void]>} */ ([
   ['refresh', 'refresh', () => refresh()],

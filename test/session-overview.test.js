@@ -64,7 +64,7 @@ test('Open tabs includes folders outside Git without treating them as the curren
   assert.equal(card.current, false);
 });
 
-test('Sessions uses the same store IDs as the sidebar across worktrees, WSL and suspended tabs', async () => {
+test('Activity uses the same store IDs as the sidebar across worktrees, WSL and suspended tabs', async () => {
   const { graph, cards, rows, tabs, opened, sync } = setup();
   tabs[1].server = 'sleeping';
   rows.c.push({ id: 'second', agent: 'codex', threadId: id, state: 'idle' });

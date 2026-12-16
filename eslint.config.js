@@ -6,7 +6,7 @@ const globals = require('globals');
 const PAGE_SHARED = ['t', 'translator', 'toolCredits'];
 const SIDEBAR_SHARED = [
   'sidebarModel', 'SidebarData', 'elapsedText', 'sinceText', 'listText', 'recentChecks', 'ownChecks',
-  'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'createSidebarRows', 'createGithubBar',
+  'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'createSidebarSessions', 'createSidebarRows', 'createGithubBar',
   'createUpdateCard', 'createAppUpdateCard', 'createUsageFooter', 'attachSidebarResize', 'createPageTheme', 'createIcons',
   'createPullSelectors', 'createUnclonedSection',
 ];

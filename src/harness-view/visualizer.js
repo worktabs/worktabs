@@ -29,7 +29,7 @@ const showAgents = (() => {
   }
 
   // The report and the viewer can coexist. Only the active worktree owns a
-  // running viewer, so a stop from the main process resets its tab to Sessions.
+  // running viewer, so a stop from the main process resets its tab to Activity.
   let tool = 'overview';
   let viewing = false;
   let reporting = false;

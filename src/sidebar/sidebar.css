@@ -253,6 +253,158 @@ body {
   margin-top: 8px;
 }
 
+/* Sessions shares only the filter input with Explorer. Keep its counts
+   reachable while the list scrolls, even at the narrowest width. */
+#sidebar-views, #session-counts {
+  display: flex;
+  flex: none;
+  padding: 0 5px;
+  gap: 2px;
+}
+
+#sidebar-views {
+  padding-top: 4px;
+}
+
+#sidebar-views button, #sessions button {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  border: none;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+#sidebar-views button, #session-counts button {
+  flex: 1 1 auto;
+  min-height: var(--control-height);
+  text-align: center;
+  font-size: 12px;
+  border-radius: var(--control-radius);
+}
+
+#session-counts button {
+  flex: 1;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+#sidebar-views button:hover, #sessions button:hover {
+  background: var(--row-hover);
+}
+
+#sidebar-views button[aria-pressed=true], #sessions button[aria-pressed=true], #sessions .active {
+  background: var(--row-active);
+  color: var(--active-text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+#sidebar-views button:focus-visible, #sessions button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#sessions {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+#session-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0 12px;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+#session-list button {
+  width: 100%;
+  display: grid;
+  gap: 3px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--border);
+}
+
+#session-list .session-group, #session-list .session-idle {
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--section-bg);
+  color: var(--section-text);
+}
+
+.session-line, .session-marks, .session-count {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.session-count {
+  justify-content: center;
+  gap: 2px;
+}
+
+.session-name, .session-path {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.session-marks {
+  flex-wrap: wrap;
+  font-weight: 400;
+}
+
+.session-meta, .session-activity, .session-path, .session-children {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.session-meta, .session-path, .session-children, .session-empty {
+  color: var(--text-muted);
+}
+
+.session-idle {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+@media (min-width: 240px) {
+  .session-group {
+    grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
+  }
+
+  .session-path {
+    grid-column: 1 / -1;
+  }
+}
+
+.session-empty {
+  margin: 12px;
+}
+
+.session-wsl {
+  background: var(--wsl-bg);
+  color: var(--wsl);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+#sessions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-width: 210px) {
+  #sidebar-views button, #session-counts button {
+    font-size: 11px;
+  }
+}
+
 .filter {
   flex: none;
   display: flex;
