@@ -102,6 +102,12 @@
           <div id="overview-summary" role="status"></div>
           <div id="overview-error" role="alert"></div>
           <div id="overview-empty"></div>
+          <p id="overview-legend" data-i18n="Last 30 minutes · Solid bars show work, stripes show waits. Blank time has no observed interval."></p>
+          <div id="overview-axis" hidden>
+            <span data-i18n="Conversation / worktree"></span>
+            <span id="overview-ticks" aria-hidden="true"></span>
+            <span data-i18n="State / elapsed"></span>
+          </div>
           <div id="overview-list"></div>
         </div>
         <div id="download" hidden>
@@ -181,6 +187,7 @@
     <script src="../sidebar/icons.js"></script>
     <script src="../sidebar/time.js"></script>
     <script src="model.js"></script>
+    <script src="timeline.js"></script>
     <script src="overview.js"></script>
     <script src="visualizer.js"></script>
     <script src="header.js"></script>

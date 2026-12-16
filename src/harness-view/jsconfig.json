@@ -16,6 +16,7 @@
     "../sidebar/icons.js",
     "../sidebar/time.js",
     "model.js",
+    "timeline.js",
     "overview.js",
     "visualizer.js",
     "header.js",
