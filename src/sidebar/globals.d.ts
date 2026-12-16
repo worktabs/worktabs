@@ -15,6 +15,7 @@ declare const sidebarModel: typeof import('./model.js');
 declare const SidebarData: typeof import('./data.js').SidebarData;
 declare const createIcons: typeof import('./icons.js').createIcons;
 declare const createPullSelectors: typeof import('./pulls.js').createPullSelectors;
+declare const createSidebarSessions: typeof import('./sessions.js').createSidebarSessions;
 declare const createSidebarRows: typeof import('./rows.js').createSidebarRows;
 declare const createUnclonedSection: typeof import('./uncloned.js').createUnclonedSection;
 declare const createGithubBar: typeof import('./github-bar.js').createGithubBar;

@@ -18,6 +18,10 @@
         <button type="button" class="text-button" id="reveal-cancel" data-i18n="Cancel"></button>
       </div>
     </section>
+    <div id="sidebar-views">
+      <button id="explorer-view" type="button" data-i18n="Explorer" aria-controls="repos" aria-pressed="true"></button>
+      <button id="sessions-view" type="button" data-i18n="Sessions" aria-controls="sessions" aria-pressed="false"></button>
+    </div>
     <div class="filter">
       <input id="filter" type="search" data-i18n-placeholder="Filter" data-i18n-aria-label="Filter repositories, worktrees, and conversations" autocomplete="off" />
       <div class="actions" role="toolbar" data-i18n-aria-label="Sidebar actions">
@@ -51,6 +55,10 @@
         <div id="uncloned-tree" role="tree" aria-labelledby="uncloned-head"></div>
       </section>
     </main>
+    <section id="sessions" hidden data-i18n-aria-label="Sessions">
+      <div id="session-counts"></div>
+      <div id="session-list"></div>
+    </section>
     <div id="gh-bar" role="toolbar" hidden></div>
     <footer id="usage" hidden data-i18n-aria-label="Subscription usage"></footer>
     <div id="edge" class="edge" role="separator" aria-orientation="vertical" data-i18n-aria-label="Sidebar width" data-i18n-title="Drag to change the width; double-click for the default width"></div>
@@ -72,6 +80,7 @@
     <script src="usage-footer.js"></script>
     <script src="resize.js"></script>
     <script src="page-theme.js"></script>
+    <script src="sessions.js"></script>
     <script src="sidebar.js"></script>
   </body>
 </html>

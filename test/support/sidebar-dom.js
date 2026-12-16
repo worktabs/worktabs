@@ -298,6 +298,12 @@ function makeDocument() {
   add(reveal, 'div', 'reveal-detail');
   add(reveal, 'button', 'reveal-retry');
   add(reveal, 'button', 'reveal-cancel');
+  add(body, 'button', 'explorer-view');
+  add(body, 'button', 'sessions-view');
+  const sessions = add(body, 'section', 'sessions');
+  sessions.hidden = true;
+  add(sessions, 'div', 'session-counts');
+  add(sessions, 'div', 'session-list');
   const filterBox = add(body, 'div');
   add(filterBox, 'input', 'filter');
   add(filterBox, 'button', 'refresh');

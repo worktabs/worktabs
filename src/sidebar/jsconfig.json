@@ -27,6 +27,7 @@
     "usage-footer.js",
     "resize.js",
     "page-theme.js",
+    "sessions.js",
     "sidebar.js"
   ],
   "exclude": []

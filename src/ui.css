@@ -27,28 +27,28 @@
 
 /* The sidebar uses real elements, the header and overview use generated marks.
    Keep the silhouettes distinct even when the editor accent matches a state. */
-#repos .dot.working, #summary #working, #overview-list [data-state="working"] {
+:is(#repos, #sessions) .dot.working, #summary #working, #overview-list [data-state="working"] {
   --status: var(--state-working);
   --shape: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 
-#repos .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
+:is(#repos, #sessions) .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
   --status: var(--state-waiting);
   --shape: polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%);
 }
 
-#repos .dot.done, #overview-list [data-state="done"] {
+:is(#repos, #sessions) .dot.done, #overview-list [data-state="done"] {
   --status: var(--state-done);
   --shape: polygon(0 50%, 15% 35%, 37% 57%, 85% 9%, 100% 24%, 37% 87%);
 }
 
-#repos .dot:is(.error, .stopped), #overview-list [data-state="error"] {
+:is(#repos, #sessions) .dot:is(.error, .stopped), #overview-list [data-state="error"] {
   --status: var(--state-error);
   --shape: polygon(15% 0, 50% 35%, 85% 0, 100% 15%, 65% 50%, 100% 85%,
     85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%);
 }
 
-:where(#repos) .dot, #summary button::before, #overview-list .activity::before {
+:where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
   flex: none;
   width: 10px;
   height: 10px;
@@ -57,7 +57,7 @@
 }
 
 @media (forced-colors: active) {
-  :where(#repos) .dot, #summary button::before, #overview-list .activity::before {
+  :where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
     forced-color-adjust: none;
     background: CanvasText;
   }
