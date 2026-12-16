@@ -374,7 +374,11 @@ class SettingsSync {
   async sharedNames(files, dir) {
     const names = [...SHARED_FILES];
     for (const [folder, pattern] of Object.entries(SHARED_FOLDERS)) {
-      for (const name of await files.list(files.join(dir, folder))) if (pattern.test(name)) names.push(`${folder}/${name}`);
+      // Lists can come from Linux over SSH. A single name there can
+      // contain a Windows separator or stream name on the local machine.
+      for (const name of await files.list(files.join(dir, folder))) {
+        if (typeof name === 'string' && !/[\\/:\0]/.test(name) && pattern.test(name)) names.push(`${folder}/${name}`);
+      }
     }
     return names;
   }

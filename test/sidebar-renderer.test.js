@@ -987,6 +987,27 @@ test('Sessions separates checkouts, keeps children with parents and sorts by urg
     ['parent', 'wait', 'e2', 'e1', 'd', 'd2', 'new', 'old', 'read', 'r']);
 });
 
+test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
+  const tabs = ['ssh://wsl-here/home/dev/app', 'ssh://lab/home/dev/app', 'ssh://build/home/dev/docs'].map((folder, i) => ({
+    id: String(i), folder, repo: folder, branch: 'main', server: 'running',
+    conversations: [{ id: 'thread', title: 'Review', state: 'working', since: 1, agent: 'codex' }],
+  }));
+  const host = new Proxy({
+    getState: async () => ({ tabs, repoUsed: {}, removing: [] }),
+    getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+    getWorktrees: async () => [], github: async () => null,
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  document.getElementById('sessions-view').click();
+  const list = document.getElementById('session-list');
+  const paths = list.querySelectorAll('.session-path').map((node) => node.textContent);
+  assert.deepEqual(paths, ['SSH · wsl-here · dev', 'SSH · lab · dev', 'SSH · build']);
+  for (const card of list.querySelectorAll('.session-card')) {
+    assert.match(card.title, /SSH · /);
+    assert.match(card.textContent, /SSHmain/);
+  }
+});
+
 test('Sessions filters across repositories and preserves search, folds, scroll and the exact reveal target', async () => {
   const local = path.join('home', 'one', 'demo');
   const wsl = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'two', 'demo');
