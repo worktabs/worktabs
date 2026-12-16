@@ -293,6 +293,17 @@ select {
   padding: 2px 6px;
 }
 
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 10px 14px 0;
+}
+
+#repo { flex: 1 1 200px; min-width: 0; }
+#report header { gap: 8px; }
+
 .totals {
   color: var(--text-muted);
 }
@@ -302,10 +313,6 @@ select {
 .inspector b {
   color: var(--text);
   font-weight: 600;
-}
-
-.spacer {
-  flex: 1;
 }
 
 .icon-button {
@@ -364,7 +371,6 @@ h2 {
   font-size: 12px;
   color: var(--text-muted);
   overflow-wrap: anywhere;
-  margin-bottom: 8px;
 }
 
 .lanes {
@@ -539,23 +545,45 @@ h2 {
   border-style: dashed;
 }
 
-.review-body {
+#claude-report.beside {
   display: grid;
-  grid-template-columns: minmax(190px, 32%) minmax(0, 1fr);
-  margin-bottom: 18px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 38%);
+  gap: 16px;
+  align-items: start;
 }
 
-.findings,
-.inspector {
-  max-height: clamp(240px, 42vh, 450px);
-  overflow: auto;
-  overflow-wrap: anywhere;
+#inventory { min-width: 0; container-type: inline-size; }
+#review { margin-bottom: 18px; }
+.findings { border-top: 1px solid var(--border); }
+.finding .m { display: block; }
+.finding > span:last-child { color: var(--accent); white-space: nowrap; }
+.finding.warn b::before { content: "⚠ "; color: var(--warning-icon); }
+#report button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+#close-detail {
+  display: block;
+  margin: 0 0 8px auto;
+  padding: 3px 6px;
+  font: inherit;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+#close-detail:hover { background: var(--row-hover); }
+
+@media (forced-colors: active) {
+  #report .selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  #report button:focus-visible { outline: 2px dotted ButtonText; outline-offset: -4px; }
 }
 
 .finding {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  overflow-wrap: anywhere;
   width: 100%;
   padding: 10px 12px;
   background: transparent;
@@ -684,8 +712,19 @@ nav button:disabled {
 
 .inspector {
   min-width: 0;
-  padding: 12px 14px;
-  border-left: 1px solid var(--border);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  max-height: 46vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.beside > .inspector {
+  position: sticky;
+  top: 8px;
+  max-height: calc(100vh - 116px);
 }
 
 .inspector h3 {
@@ -750,18 +789,8 @@ nav button:disabled {
 }
 
 @container (max-width: 580px) {
-  .lanes,
-  .review-body {
+  .lanes {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .findings {
-    max-height: 125px;
-  }
-
-  .inspector {
-    border-top: 1px solid var(--border);
-    border-left: 0;
   }
 
   .inspector table {
@@ -769,7 +798,6 @@ nav button:disabled {
   }
 }
 
-#report header { flex-wrap: wrap; }
 #insights {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -787,14 +815,14 @@ nav button:disabled {
 
 /* Keep each value beside its label when the sidebar leaves room for just one column. */
 @container (max-width: 540px) {
-  #insights .measurements thead {
+  #insights details .measurements thead {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
     overflow: hidden;
   }
 
-  #insights .measurements td {
+  #insights details .measurements td {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -804,13 +832,13 @@ nav button:disabled {
     border: none;
   }
 
-  #insights .measurements td:first-child {
+  #insights details .measurements td:first-child {
     font-weight: 600;
     border-top: 1px solid var(--border);
     padding-top: 6px;
   }
 
-  #insights td[data-label]::before {
+  #insights details td[data-label]::before {
     content: attr(data-label);
     color: var(--text-muted);
   }
@@ -828,6 +856,11 @@ nav button:disabled {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+
+#more > details { margin: 0 -14px; }
+#coverage .measurements :is(td, th) { padding: 3px 4px; }
+#coverage table { table-layout: fixed; }
+#coverage th:first-child { width: 42%; }
 
 #agent-detail, #insights details {
   padding: 8px 14px;

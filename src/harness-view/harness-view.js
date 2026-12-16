@@ -32,7 +32,7 @@ const bar = (part, whole) => (whole ? `<div class="bar"><i data-width="${Math.mi
 let data = null;
 let view = null;
 // The header outlives the report. Only these choices need to survive reopening it.
-let selection = { repo: null, folder: null, card: null, change: null };
+let selection = { repo: null, folder: null, card: null, finding: null, change: null };
 
 // ---- Cards
 
@@ -105,7 +105,7 @@ function findingText(f) {
     case 'subagents-reload':
       return [t('Subagents load the instructions again'), t('Subagents: {agents}. Instruction files loaded by them: {loads}, about {tokens} tokens in all.', { agents: num(f.agents), loads: num(f.loads), tokens: tok(f.tokens) })];
     case 'skill-unobserved':
-      return [t('Claude Code · no explicit invocation observed for {name}', { name: f.name }),
+      return [t('{name} · no explicit invocation in the last {days} days', { name: f.name, days: view.period.days }),
         t('Confirmed file reads {count}. A read alone does not show that the skill ran.', { count: f.reads ? num(f.reads) : '—' })];
     case 'hook-problem':
       return [t('{event} · {name} · blocks {blocked} · errors {failed}', { event: f.event, name: f.name, blocked: num(f.blocked), failed: num(f.failed) }),
@@ -173,10 +173,6 @@ function inspector(c) {
 
 // ---- Drawing
 
-function cards() {
-  return Object.values(view.lanes).flat();
-}
-
 function comparison(card) {
   if (card?.kind !== 'skill' || !card.node) return '';
   const periods = [[7, t('Last 7 days')], [30, t('Last 30 days')]];
@@ -186,21 +182,80 @@ function comparison(card) {
   }).join('') + '</div>';
 }
 
-function select(id, finding = null) {
-  selection.card = id;
-  const card = cards().find((c) => c.id === id);
-  const hint = finding || view.findings.find((f) => f.id === id);
-  for (const element of document.querySelectorAll('.card[data-id], .finding')) {
-    const { dataset } = /** @type {HTMLElement} */ (element);
-    const active = dataset.i !== undefined ? view.findings[Number(dataset.i)] === hint : dataset.id === id;
+/** @type {HTMLElement | null} */
+let trigger = null;
+
+// Keep a single inspector so resizing preserves open-file errors and focus.
+function placeDetail() {
+  if (!trigger || !$('report').clientWidth) return;
+  const side = $('report').clientWidth >= 860;
+  const panel = $('inspector');
+  $('claude-report').classList.toggle('beside', side);
+  if (side ? panel.parentElement === $('claude-report') : trigger.nextElementSibling === panel) return;
+  const focused = /** @type {HTMLElement} */ (document.activeElement);
+  const restore = panel.contains(focused);
+  if (side) $('claude-report').append(panel);
+  else trigger.after(panel);
+  if (restore) focused.focus({ preventScroll: true });
+}
+
+new ResizeObserver(placeDetail).observe($('report'));
+
+function clearDetail() {
+  trigger = null;
+  $('claude-report').classList.remove('beside');
+  $('inspector').hidden = true;
+  $('claude-report').append($('inspector'));
+  $('detail').replaceChildren();
+  for (const button of document.querySelectorAll('.card.selected, .finding.selected')) {
+    button.classList.remove('selected');
+    button.setAttribute('aria-pressed', 'false');
+  }
+}
+
+$('close-detail').addEventListener('click', () => {
+  const previous = trigger;
+  selection.card = selection.finding = null;
+  clearDetail();
+  previous?.focus();
+});
+
+function revealDetail() {
+  if (!trigger) return;
+  $('inspector').scrollIntoView({ block: 'nearest' });
+  trigger.scrollIntoView({ block: 'nearest' });
+}
+
+function select(id, type = null, focus = false) {
+  const item = harnessModel.reportItem(view, id, type);
+  selection.card = item?.card?.id ?? null;
+  selection.finding = item?.finding?.type ?? null;
+  if (!item) return;
+  const { card, finding } = item;
+  const hint = finding && card ? null : finding || view.findings.find((f) => f.id === id);
+  const index = finding && String(view.findings.indexOf(finding));
+  for (const button of document.querySelectorAll('.card[data-id], .finding')) {
+    const element = /** @type {HTMLElement} */ (button);
+    const active = finding ? element.dataset.i === index : element.dataset.id === id;
     element.classList.toggle('selected', active);
     element.setAttribute('aria-pressed', String(active));
+    if (active) trigger = element;
   }
-  const detail = $('inspector');
+  $('inspector').hidden = false;
+  placeDetail();
+  const detail = $('detail');
   const [title, body] = hint ? findingText(hint) : ['', ''];
   detail.innerHTML = (hint ? `<h3>${esc(title)}</h3><div class="explanation">${esc(body)}</div>` : '')
     + comparison(card) + (card ? inspector(card) : '');
-  detail.scrollTop = 0;
+  addSourceAction(detail, card);
+  $('inspector').scrollTop = 0;
+  if (focus) {
+    $('close-detail').focus({ preventScroll: true });
+    revealDetail();
+  }
+}
+
+function addSourceAction(detail, card) {
   const file = card?.node?.file || card?.node?.key;
   if (!file || card.scope === 'user' || !data.files.includes(file)) return;
   const button = document.createElement('button');
@@ -347,6 +402,9 @@ function providerComparison(a) {
   const rows = a.coverage;
   const line = (label, read) => [label, ...rows.map(read)];
   const count = (label, key) => line(label, (r) => r.days ? num(r[key]) : null);
+  $('breakdown').innerHTML = measures([t('Recorded activity'), ...rows.map(agentName)], [
+    count(t('MCP calls'), 'mcp'), count(t('Skill events'), 'skills'), count(t('Subagent starts'), 'agents'),
+  ]);
   const totals = rows.length > 1 && a.days ? '<p><b>' + esc(t('Combined · {turns} turns · {calls} tool calls', {
     turns: num(a.turns), calls: num(a.tools),
   })) + '</b></p>' : '';
@@ -359,8 +417,7 @@ function providerComparison(a) {
   return measures([t('Recorded activity'), ...rows.map(agentName)], [
     line(t('Recorded days'), (r) => r.days), line(t('Active days'), (r) => r.active),
     count(t('Turns'), 'turns'), count(t('Tool calls'), 'tools'), line(t('Calls per turn'), harnessModel.callsPerTurn),
-    count(t('MCP calls'), 'mcp'), count(t('Skill events'), 'skills'), count(t('Subagent starts'), 'agents'),
-    count(t('Session starts'), 'sessions'),
+    count(t('Session starts'), 'sessions'), count(t('Approval requests'), 'requests'),
   ]) + totals + '<p>' + esc(notes.filter(Boolean).join(' ')) + '</p>';
 }
 
@@ -454,6 +511,7 @@ function render() {
   const { period, lanes, counts, findings } = view;
   renderInsights();
 
+  clearDetail();
   const lanesElement = $('lanes');
   $('review').hidden = $('legend').hidden = !period.recorded.length;
   $('source').textContent = t('Files in {folder}', { folder: data.folder });
@@ -463,7 +521,7 @@ function render() {
     lanesElement.innerHTML = LANES.map(([lane, title, draw]) => {
       const list = lanes[lane];
       const items = list.length
-        ? list.map((c) => `<button type="button" class="card ${c.style}" data-id="${esc(c.id)}">${c.warn ? '<span class="warn" aria-hidden="true">⚠</span>' : ''}${draw(c)}</button>`).join('')
+        ? list.map((c) => `<button type="button" class="card ${c.style}" aria-pressed="false" aria-controls="inspector" data-id="${esc(c.id)}">${c.warn ? '<span class="warn" aria-hidden="true">⚠</span>' : ''}${draw(c)}</button>`).join('')
         : `<div class="card none">${esc(t('None'))}</div>`;
       return `<section class="lane"><h2>${esc(title)}<span>${counts[lane].designed} + ${counts[lane].undeclared}</span></h2>${items}</section>`;
     }).join('');
@@ -473,19 +531,19 @@ function render() {
   }
   for (const element of document.querySelectorAll('.card[data-id]')) {
     element.addEventListener('click', () => {
-      select(/** @type {HTMLElement} */ (element).dataset.id);
-      $('inspector').scrollIntoView({ block: 'nearest' });
+      select(/** @type {HTMLElement} */ (element).dataset.id, null, true);
     });
   }
 
   $('findings').innerHTML = findings.map((f, i) => {
-    const [title] = findingText(f);
-    return `<button type="button" class="finding ${f.kind}" data-i="${i}">${esc(title)}</button>`;
+    const [title, body] = findingText(f);
+    return `<button type="button" class="finding ${f.kind}" data-i="${i}" aria-pressed="false" aria-controls="inspector">`
+      + `<span><b>${esc(title)}</b><span class="m">${esc(body)}</span></span><span>${esc(t('Details'))} ›</span></button>`;
   }).join('') || `<div class="sub">${esc(t('No findings for this period.'))}</div>`;
   for (const element of document.querySelectorAll('.finding')) {
     element.addEventListener('click', () => {
       const f = findings[Number(/** @type {HTMLElement} */ (element).dataset.i)];
-      select(f.id, f);
+      select(f.id, f.type, true);
     });
   }
 
@@ -495,13 +553,8 @@ function render() {
     since ? t('Load reasons, reads, and subagent loads are counted since {day}.', { day: since }) : '',
   ].filter(Boolean).join(' ');
 
-  const selected = selection.card;
-  const keep = selected && cards().some((c) => c.id === selected) ? selected : null;
-  const first = findings[0];
-  if (keep) select(keep);
-  else if (first) select(first.id, first);
-  else select(cards()[0]?.id || null);
-  $('findings').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+  if (!period.recorded.length) selection.card = selection.finding = null;
+  else if (providerValue() !== 'codex') select(selection.card, selection.finding);
 }
 
 function fillRepos() {
@@ -509,6 +562,7 @@ function fillRepos() {
   const repos = data.repos.some((r) => r.repo === data.repo) ? data.repos : [{ repo: data.repo, label: data.label }, ...data.repos];
   picker.innerHTML = repos.map((r) => `<option value="${esc(r.repo)}">${esc(r.label)}</option>`).join('');
   picker.value = data.repo;
+  picker.title = data.label;
 }
 
 let pending = 0;
@@ -517,11 +571,13 @@ function closeReport() {
   pending++;
   $('loading').hidden = $('report').hidden = true;
   if (!data) return;
+  clearDetail();
   data = view = null;
+  $('repo').removeAttribute('title');
   // Remove generated cards, their listeners and the inspector. Keep the static
   // controls, including the period, provider and expanded sections.
-  for (const id of ['repo', 'totals', 'notice', 'recording-body', 'coverage', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
-    'approval-body', 'change', 'change-results', 'findings', 'inspector', 'source', 'lanes', 'foot']) {
+  for (const id of ['repo', 'totals', 'notice', 'recording-body', 'coverage', 'breakdown', 'token-body', 'skill-evidence', 'agent-detail', 'cost-title', 'cost-body', 'approval-title',
+    'approval-body', 'change', 'change-results', 'findings', 'source', 'lanes', 'foot']) {
     $(id).replaceChildren();
   }
 }
@@ -538,7 +594,7 @@ async function load() {
     return;
   }
   if (selection.repo !== next.repo || selection.folder !== next.folder) {
-    selection = { repo: next.repo, folder: next.folder, card: null, change: null };
+    selection = { repo: next.repo, folder: next.folder, card: null, finding: null, change: null };
   }
   data = next;
   fillRepos();
@@ -546,7 +602,8 @@ async function load() {
   $('loading').hidden = true;
   $('report').hidden = false;
   $('report').scrollTop = 0;
-  $('findings').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+  placeDetail();
+  revealDetail();
 }
 
 $('change').addEventListener('change', changeReport);

@@ -143,45 +143,54 @@
           <option value="7" data-i18n="Last 7 days"></option>
           <option value="30" data-i18n="Last 30 days" selected></option>
         </select>
-        <span id="totals" class="totals"></span>
-        <span class="spacer"></span>
         <button id="refresh" class="icon-button" type="button" data-i18n-title="Read again" data-i18n-aria-label="Read again">
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.7 9.7A5 5 0 1 1 12.35 5.5M12.6 2.6v3.1H9.5" /></svg>
         </button>
       </header>
+      <div class="scope">
+        <strong data-i18n="All worktrees in this repository"></strong>
+        <span id="totals" class="totals"></span>
+        <span id="source" dir="auto"></span>
+      </div>
       <div id="notice" class="notice" hidden></div>
       <main id="canvas">
         <section id="insights">
           <details id="recording"><summary data-i18n="Recording details"></summary><div id="recording-body"></div></details>
           <div id="coverage"></div>
-          <div id="agent-detail"></div>
-          <details id="codex-tokens"><summary data-i18n="Codex tokens"></summary><div id="token-body"></div></details>
-          <details><summary data-i18n="Skill evidence"></summary><div id="skill-evidence"></div></details>
-          <details id="costs"><summary id="cost-title"></summary><div id="cost-body"></div></details>
-          <details><summary id="approval-title"></summary><div id="approval-body"></div></details>
-          <details>
-            <summary data-i18n="Compare activity before and after a harness change"></summary>
-            <select id="change" data-i18n-aria-label="Harness commit"></select>
-            <div id="change-results"></div>
+          <details id="more">
+            <summary data-i18n="More measurements"></summary>
+            <div id="breakdown"></div>
+            <div id="agent-detail"></div>
+            <details id="codex-tokens"><summary data-i18n="Codex tokens"></summary><div id="token-body"></div></details>
+            <details><summary data-i18n="Skill evidence"></summary><div id="skill-evidence"></div></details>
+            <details id="costs"><summary id="cost-title"></summary><div id="cost-body"></div></details>
+            <details><summary id="approval-title"></summary><div id="approval-body"></div></details>
+            <details>
+              <summary data-i18n="Compare activity before and after a harness change"></summary>
+              <select id="change" data-i18n-aria-label="Harness commit"></select>
+              <div id="change-results"></div>
+            </details>
           </details>
         </section>
         <div id="claude-report">
-        <section id="review">
-          <h2 data-i18n="Claude Code · Things to check"></h2>
-          <div class="review-body">
-            <div id="findings" class="findings"></div>
-            <aside id="inspector" class="inspector" aria-live="polite"></aside>
+          <div id="inventory">
+            <section id="review">
+              <h2 data-i18n="Claude Code · Things to check"></h2>
+              <div id="findings" class="findings"></div>
+            </section>
+            <h2 data-i18n="Claude Code inventory"></h2>
+            <div id="lanes" class="lanes"></div>
+            <div id="legend" class="legend">
+              <span><i></i><span data-i18n="Designed and used"></span></span>
+              <span><i class="faint"></i><span data-i18n="Designed, not used"></span></span>
+              <span><i class="dashed"></i><span data-i18n="Used, not designed here"></span></span>
+            </div>
+            <p id="foot" class="foot"></p>
           </div>
-        </section>
-        <h2 data-i18n="Claude Code inventory"></h2>
-        <div id="source" dir="auto"></div>
-        <div id="lanes" class="lanes"></div>
-        <div id="legend" class="legend">
-          <span><i></i><span data-i18n="Designed and used"></span></span>
-          <span><i class="faint"></i><span data-i18n="Designed, not used"></span></span>
-          <span><i class="dashed"></i><span data-i18n="Used, not designed here"></span></span>
-        </div>
-        <p id="foot" class="foot"></p>
+          <aside id="inspector" class="inspector" data-i18n-aria-label="Details" hidden>
+            <button id="close-detail" type="button" data-i18n="Close details"></button>
+            <div id="detail" aria-live="polite"></div>
+          </aside>
         </div>
       </main>
     </section>

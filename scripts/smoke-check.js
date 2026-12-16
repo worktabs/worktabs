@@ -252,6 +252,7 @@ async function checks({ repo, ghqRepo, configFile }) {
     const period = document.getElementById('period');
     period.value = '7';
     period.dispatchEvent(new Event('change'));
+    document.getElementById('more').open = true;
     document.getElementById('costs').open = true;
     return combined && switched && back && document.querySelectorAll('#coverage tbody tr').length >= 4;
   })()`));
@@ -260,12 +261,12 @@ async function checks({ repo, ghqRepo, configFile }) {
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
   check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
   check('Code releases generated report content', await waitFor('report released', () => inPage('harness',
-    "document.getElementById('report').hidden && ['repo', 'coverage', 'agent-detail', 'token-body', 'skill-evidence', 'lanes', 'inspector', 'findings'].every(id => !document.getElementById(id).hasChildNodes())"), 5000));
+    "document.getElementById('report').hidden && ['repo', 'coverage', 'recording-body', 'breakdown', 'agent-detail', 'token-body', 'skill-evidence', 'lanes', 'detail', 'findings'].every(id => !document.getElementById(id).hasChildNodes())"), 5000));
   await inPage('harness', "document.getElementById('agents').click()");
   check('Agents remembers Harness', await waitFor('Harness', async () => await isOpen() &&
     await inPage('harness', "document.getElementById('harness').getAttribute('aria-pressed') === 'true'"), 5000));
   check('reopening Harness restores the filters and expanded section', await waitFor('report reloaded', () => inPage('harness',
-    "!document.getElementById('report').hidden && document.getElementById('provider').value === 'claude' && document.getElementById('period').value === '7' && document.getElementById('costs').open && document.querySelector('#coverage th:last-child')?.textContent === 'Claude Code' && document.querySelectorAll('#coverage tbody tr').length >= 4"), 10000));
+    "!document.getElementById('report').hidden && document.getElementById('provider').value === 'claude' && document.getElementById('period').value === '7' && document.getElementById('more').open && document.getElementById('costs').open && document.querySelector('#coverage th:last-child')?.textContent === 'Claude Code' && document.querySelectorAll('#coverage tbody tr').length >= 4"), 10000));
   await inPage('harness', "document.querySelector('#tools [value=overview]').click()");
   check('Sessions opens beside the sidebar', await waitFor('Sessions', async () =>
     await inPage('harness', "document.querySelector('#tools [aria-pressed=true]').value === 'overview' && document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));

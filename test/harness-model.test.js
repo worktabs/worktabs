@@ -1,10 +1,27 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { hookSample } = require('./support/harness-activity');
-const { buildHarness, periodDays, summed, skillUse } = require('../src/harness-view/model');
+const { reportItem, buildHarness, periodDays, summed, skillUse } = require('../src/harness-view/model');
 
 // Noon on a local day, so the period does not depend on the time zone of the machine.
 const NOW = new Date(2026, 11, 12, 12).getTime();
+
+test('selection follows a finding and its file through refresh and clears removed subjects', () => {
+  const card = { id: 'ctx:docs/usage.md' };
+  const link = { id: card.id, type: 'link-not-import' };
+  const read = { id: card.id, type: 'read-not-loaded' };
+  const summary = { id: null, type: 'subagents-reload' };
+  const view = { lanes: { context: [card] }, findings: [link, read, summary] };
+  assert.deepEqual(reportItem(view, card.id, read.type), { card, finding: read });
+  assert.equal(reportItem(view, null, summary.type).finding, summary);
+  view.findings.reverse();
+  assert.equal(reportItem(view, card.id, link.type).finding, link);
+  view.findings = [];
+  assert.equal(reportItem(view, null, summary.type), null);
+  assert.deepEqual(reportItem(view, card.id, read.type), { card, finding: null });
+  view.lanes.context = [];
+  assert.equal(reportItem(view, card.id, read.type), null);
+});
 
 test('skill comparisons include typed uses and distinguish missing records', () => {
   const record = { days: {
