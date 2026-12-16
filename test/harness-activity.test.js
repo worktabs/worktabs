@@ -7,7 +7,7 @@ const { EventEmitter } = require('events');
 const { tempDir } = require('./support');
 const { HarnessRecord } = require('../src/harness/harness-record');
 const { overlappingActivity } = require('./support/harness-activity');
-const { activity, periodDays, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
+const { activity, callsPerTurn, periodDays, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
 
 const now = new Date(2026, 11, 14, 12).getTime();
 const today = dayOf(now);
@@ -133,6 +133,34 @@ test('a missing baseline and inconsistent components never invent a breakdown', 
   send('turn/completed', { turn: { id: 'live', status: 'completed' } });
   const { usage } = activity(harness.recordOf('/app'), [today], 'codex').codex;
   assert.deepEqual(usage, { total: 10, classified: 0, parts: null, perTurn: null, turns: 1 });
+});
+
+test('the provider comparison keeps the denominators of both single reports', () => {
+  const { record, now } = overlappingActivity();
+  const picked = periodDays(30, now);
+  record.days['2026-12-13'] = { turns: 66, tools: { Read: 784, mcp__server__tool: 1 }, mcp: { server: 1 } };
+  record.codexDays['2026-12-13'] = { turns: 56, tools: { commandExecution: 3786, mcpToolCall: 2 }, mcp: { server: 2 } };
+  const all = activity(record, picked, 'all');
+  assert.deepEqual([all.tools, all.turns], [4575, 124]);
+  assert.deepEqual(all.coverage.map((r) => [r.tools, r.turns, r.mcp, callsPerTurn(r)]),
+    [[787, 67, 1, '11.7'], [3788, 57, 2, '66.5']]);
+  for (const row of all.coverage) {
+    const single = activity(record, picked, row.agent);
+    assert.deepEqual(single.coverage, [row]);
+    assert.deepEqual([single.turns, single.tools, single.mcp], [row.turns, row.tools, row.mcp]);
+  }
+});
+
+test('disjoint dates, zero calls, zero turns and missing providers stay distinct', () => {
+  const picked = ['2026-12-12', '2026-12-13'];
+  const record = { days: { [picked[0]]: { turns: 1 } }, codexDays: { [picked[1]]: { tools: { fileChange: 1 } } } };
+  const both = activity(record, picked, 'all');
+  assert.equal(both.days, 2);
+  assert.deepEqual(both.coverage.map((r) => [r.days, callsPerTurn(r)]), [[1, '0.0'], [1, null]]);
+  const missing = activity(record, [picked[0]], 'all').coverage[1];
+  assert.deepEqual([missing.days, callsPerTurn(missing)], [0, null]);
+  const empty = activity(record, [today], 'all');
+  assert.deepEqual(empty.coverage.map((r) => [r.days, callsPerTurn(r)]), [[0, null], [0, null]]);
 });
 
 test('coverage counts dates once and keeps starts separate from turns and tools', () => {
