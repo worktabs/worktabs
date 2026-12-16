@@ -34,10 +34,42 @@ const harnessModel = (() => {
     });
   }
 
+  const emptyTiming = () => ({ recorded: null, samples: 0, measured: 0, partial: false });
+
+  // Both records cover the same hook on the same day. The older total can
+  // also include earlier runs from before measured sample counts began.
+  function hookTotals(record, picked) {
+    const hooks = {};
+    const total = emptyTiming();
+    for (const date of picked) {
+      const day = record.days?.[date];
+      if (!day) continue;
+      for (const key of new Set([...Object.keys(day.hooks || {}), ...Object.keys(day.timings || {})])) {
+        const legacy = day.hooks?.[key];
+        const timing = day.timings?.[key];
+        const entry = (hooks[key] ||= { runs: 0, results: {}, timing: emptyTiming() });
+        const samples = Number.isSafeInteger(timing?.n) && timing.n > 0 && Number.isFinite(timing.ms) && timing.ms >= 0 ? timing.n : 0;
+        const measured = samples ? timing.ms : 0;
+        const runs = Math.max(legacy?.runs || 0, samples);
+        entry.runs += runs;
+        for (const [r, n] of Object.entries(legacy?.results || {})) add(entry.results, r, n);
+        // The old writer initialized ms to zero even if no duration arrived.
+        const recorded = Math.max(Number.isFinite(legacy?.ms) ? legacy.ms : 0, measured);
+        for (const target of [total, entry.timing]) {
+          if (recorded || samples) target.recorded = (target.recorded || 0) + recorded;
+          target.samples += samples;
+          target.measured += measured;
+          if (runs > samples || recorded > measured) target.partial = true;
+        }
+      }
+    }
+    return { total, hooks };
+  }
+
   // The record's days in `picked`, summed.
   function summed(record, picked) {
     const s = { days: [], toolsByDay: {}, sessions: 0, turns: 0, tools: {}, skills: {}, agents: {}, commands: {}, reads: {}, mcp: {},
-      instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: {}, rereads: {} };
+      instructions: {}, loads: {}, loaded: {}, subagentLoads: {}, hooks: hookTotals(record, picked).hooks, rereads: {} };
     for (const d of picked) {
       const day = record.days?.[d];
       if (!day) continue;
@@ -65,12 +97,6 @@ const harnessModel = (() => {
         const e = (s.loads[key] ||= { type: v.type, reasons: {}, from: {} });
         for (const [r, n] of Object.entries(v.reasons || {})) add(e.reasons, r, n);
         for (const [f, n] of Object.entries(v.from || {})) add(e.from, f, n);
-      }
-      for (const [key, v] of Object.entries(day.hooks || {})) {
-        const e = (s.hooks[key] ||= { runs: 0, ms: 0, results: {} });
-        e.runs += v.runs || 0;
-        e.ms += v.ms || 0;
-        for (const [r, n] of Object.entries(v.results || {})) add(e.results, r, n);
       }
     }
     delete s.tools[HANDBACK];
@@ -207,7 +233,7 @@ const harnessModel = (() => {
       const failed = sum(['hook_non_blocking_error', 'hook_error', 'hook_failed', 'hook_failure'].map((name) => obs.results[name] || 0));
       const stop = card.event === 'Stop';
       lanes.hooks.push({
-        ...card, runs: obs.runs, ms: obs.ms, blocked, failed, warn: Boolean(blocked || failed),
+        ...card, key, runs: obs.runs, timing: obs.timing, blocked, failed, warn: Boolean(blocked || failed),
         executions: stop && obs.runs ? obs.runs : null,
         observations: stop ? null : obs.runs,
       });
@@ -222,7 +248,7 @@ const harnessModel = (() => {
     for (const n of nodes.filter((x) => x.lane === 'hooks')) {
       const key = hookKey(n);
       declaredHooks.add(key);
-      const obs = s.hooks[key] || { runs: 0, ms: 0, results: {} };
+      const obs = s.hooks[key] || { runs: 0, timing: emptyTiming(), results: {} };
       // Only the days since the hook was added count toward how often it should have run.
       const since = data.hookSince?.[n.id] || '';
       const tally = { tools: {}, turns: 0, sessions: 0 };
@@ -329,7 +355,7 @@ const harnessModel = (() => {
     const coverage = coverageFor(record, picked, provider, excludedDays);
     const usage = codexTokens(provider === 'claude' ? [] : picked.map((day) => record.codexDays?.[day]).filter(Boolean));
     const a = { coverage, selected: picked.length, days: 0, active: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
-      tokens: usage.total, ms: 0, timed: 0, timings: {}, approvals: {}, history: [], codex: { usage, days: 0, tools: {}, mcp: {}, skills: {} } };
+      tokens: usage.total, timing: hookTotals(record, provider === 'codex' ? [] : picked), approvals: {}, history: [], codex: { usage, days: 0, tools: {}, mcp: {}, skills: {} } };
     for (const day of picked) {
       const claude = provider !== 'codex' && record.days?.[day];
       const codex = provider !== 'claude' && record.codexDays?.[day];
@@ -374,13 +400,6 @@ const harnessModel = (() => {
         for (const key of ['tools', 'skills', 'mcp']) {
           for (const [name, n] of Object.entries(codex[key] || {})) add(a.codex[key], name, n);
         }
-      }
-      for (const [key, timing] of Object.entries(claude?.timings || {})) {
-        const entry = (a.timings[key] ||= { n: 0, ms: 0 });
-        entry.ms += timing.ms;
-        entry.n += timing.n;
-        a.timed += timing.n;
-        a.ms += timing.ms;
       }
       if (daily.requests || daily.denials || daily.questions) a.history.push(daily);
     }

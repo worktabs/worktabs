@@ -6,7 +6,7 @@ const { wireHooks } = require('../src/conversations/hook-events');
 const { EventEmitter } = require('events');
 const { tempDir } = require('./support');
 const { HarnessRecord } = require('../src/harness/harness-record');
-const { overlappingActivity } = require('./support/harness-activity');
+const { overlappingActivity, hookSample } = require('./support/harness-activity');
 const { activity, callsPerTurn, periodDays, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
 
 const now = new Date(2026, 11, 14, 12).getTime();
@@ -204,6 +204,46 @@ test('comparisons need repeated active dates on both sides for every selected pr
   assert.deepEqual([edge.before.selected, edge.after.selected], [1, 1]);
 });
 
+test('three legacy days explain the Stop card without assuming 48 timing samples', () => {
+  const data = hookSample();
+  const key = 'Stop\tchecks.js';
+  const days = data.record.days;
+  for (const date of ['2026-12-09', '2026-12-11', '2026-12-12']) {
+    days[date] = { hooks: { [key]: { runs: 16, ms: 3601 } } };
+  }
+  const before = JSON.stringify(data);
+  const stop = buildHarness(data, 30, now).lanes.hooks[2];
+  const timing = activity(data.record, periodDays(30, now), 'all').timing;
+  assert.equal(stop.executions, 48);
+  assert.deepEqual(timing.total, { recorded: 10803, samples: 0, measured: 0, partial: true });
+  assert.deepEqual(stop.timing, timing.total);
+  assert.deepEqual(timing.hooks[key].timing, stop.timing);
+  assert.equal(buildHarness(data, 3, now).lanes.hooks[2].timing.recorded, 3601);
+  assert.equal(JSON.stringify(data), before);
+});
+
+test('count each hook once per day and keep only paired durations for the mean', () => {
+  const key = 'Stop\tchecks.js';
+  const record = { days: {
+    '2026-12-09': { hooks: { [key]: { runs: 3, ms: 105 } }, timings: { [key]: { n: 1, ms: 5 } } },
+    '2026-12-11': { hooks: { [key]: { runs: 2, ms: 12 } }, timings: { [key]: { n: 2, ms: 12 } } },
+    '2026-12-12': { timings: { [key]: { n: 1, ms: 0 } } },
+    '2026-12-13': { hooks: { other: { runs: 1, ms: 0 }, missing: { runs: 1 } } },
+  } };
+  const timing = activity(record, periodDays(7, now), 'claude').timing;
+  assert.deepEqual(timing.total, { recorded: 117, measured: 17, samples: 4, partial: true });
+  assert.equal(timing.hooks[key].runs, 6);
+  assert.equal(timing.hooks.other.timing.recorded, null);
+  assert.equal(timing.hooks.missing.timing.recorded, null);
+  const { before, after } = aroundChange(record, '2026-12-10', now, 'all');
+  assert.deepEqual(before.timing.total, { recorded: 105, measured: 5, samples: 1, partial: true });
+  assert.deepEqual(after.timing.hooks[key].timing, { recorded: 12, measured: 12, samples: 3, partial: false });
+  assert.equal(after.timing.total.partial, true);
+  const zero = activity(record, ['2026-12-12'], 'claude').timing.total;
+  assert.deepEqual(zero, { recorded: 0, measured: 0, samples: 1, partial: false });
+  assert.equal(activity(record, periodDays(7, now), 'codex').timing.total.recorded, null);
+});
+
 test('missing days, questions, missing timings and provider counts remain distinct', () => {
   const days = ['2026-12-10', '2026-12-11', '2026-12-12', today];
   const record = { days: {
@@ -212,7 +252,7 @@ test('missing days, questions, missing timings and provider counts remain distin
       denials: { Bash: 1 }, timings: { Stop: { ms: 20, n: 2 } } },
   }, codexDays: { [days[2]]: { tools: { mcpToolCall: 2 }, turns: 2, permissions: { fileChange: 1 }, mcp: { github: 2 } } } };
   const all = activity(record, days, 'all');
-  assert.deepEqual([all.days, all.startsOnly, all.turns, all.tools, all.timed, all.ms], [2, 3, 5, 6, 2, 20]);
+  assert.deepEqual([all.days, all.startsOnly, all.turns, all.tools, all.timing.total.samples, all.timing.total.measured], [2, 3, 5, 6, 2, 20]);
   assert.deepEqual(all.history, [{ day: days[2], requests: 3, questions: 2, denials: 1 }]);
   assert.equal(all.approvals['Codex · fileChange'].denials, null);
   assert.equal(activity(record, days, 'claude').tools, 4);
