@@ -10,10 +10,16 @@ test('skill comparisons include typed uses and distinguish missing records', () 
     '2026-11-12': { skills: { deploy: 20 } },
     '2026-12-01': { commands: { deploy: 1 }, skills: { deploy: 2 } },
   } };
-  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: null });
-  assert.deepEqual(skillUse(record, 'deploy', 30, NOW), { count: 3 });
+  const skill = { name: 'deploy', file: '.claude/skills/deploy/SKILL.md', available: NOW - 10 * 86400000 };
+  assert.equal(skillUse(record, skill, 7, NOW).count, null);
+  assert.equal(skillUse(record, skill, 30, NOW).count, 3);
   record.days['2026-12-10'] = { sessions: 1 };
-  assert.deepEqual(skillUse(record, 'deploy', 7, NOW), { count: 0 });
+  assert.equal(skillUse(record, skill, 7, NOW).count, null);
+  const since = new Date(skill.available).toISOString();
+  record.counting = { turns: since, tools: since };
+  assert.equal(skillUse(record, skill, 7, NOW).count, null);
+  record.days['2026-12-10'].turns = 1;
+  assert.equal(skillUse(record, skill, 7, NOW).count, 0);
   assert.deepEqual(buildHarness({ ...harness(), record: { days: {} } }, 30, NOW).findings, []);
 });
 
@@ -137,7 +143,8 @@ test('commands, subagents, skills, and MCP servers count their uses, the same-na
   const repoSkill = cards['skill:deploy\trepo'];
   const userSkill = cards['skill:deploy\tuser'];
   assert.ok(repoSkill && userSkill, 'a repository skill and a user skill of one name are two cards');
-  assert.deepEqual([repoSkill.used, repoSkill.viaTool, repoSkill.typed], [2, 1, 1]);
+  assert.deepEqual([repoSkill.used, userSkill.used], [null, null]);
+  assert.deepEqual([repoSkill.evidence.viaTool, repoSkill.evidence.typed], [1, 1]);
   assert.deepEqual(repoSkill.mentions, [{ file: 'AGENTS.md', line: 7 }]);
   // A server's tools are named with what a tool name cannot hold made _.
   assert.equal(cards['mcp:my.server\trepo'].used, 2);
@@ -179,7 +186,7 @@ test('the findings point at their cards', () => {
   for (const finding of view.findings) if (finding.id) assert.ok(cards[finding.id], finding.id);
 });
 
-test('a file the agents read and never load is pointed out, and an unused skill', () => {
+test('a file the agents read and never load is pointed out, and ambiguous skill names stay out of findings', () => {
   const data = harness();
   data.design.nodes.push({ id: 'ctx:docs/guide.md', lane: 'context', scope: 'repo', key: 'docs/guide.md', how: 'nested', tokens: 300, bytes: 1200 });
   data.record.days['2026-12-12'].reads['docs/guide.md'] = 2;
@@ -187,7 +194,7 @@ test('a file the agents read and never load is pointed out, and an unused skill'
   data.record.days['2026-12-12'].commands = {};
   const view = buildHarness(data, 7, NOW);
   assert.deepEqual(view.findings.find((f) => f.type === 'read-not-loaded'), { kind: 'info', type: 'read-not-loaded', id: 'ctx:docs/guide.md', key: 'docs/guide.md', reads: 2, tokens: 300 });
-  assert.deepEqual(view.findings.filter((f) => f.type === 'skill-unused').map((f) => f.id), ['skill:deploy\trepo', 'skill:deploy\tuser']);
+  assert.deepEqual(view.findings.filter((f) => f.type === 'skill-unobserved'), []);
 });
 
 test('a repository with no record and no design shows empty lanes', () => {

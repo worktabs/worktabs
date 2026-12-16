@@ -22,7 +22,7 @@ const VERSION = 1;
 // What the record counts, each from when this version of the app first counted it in a record
 // (`counting`): a count that began partway through a day or a period must not be read as if it
 // covered all of it. Add a name here when adding a count.
-const COUNTERS = ['sessions', 'turns', 'tools', 'hooks', 'instructions', 'loads', 'reads', 'subagentLoads', 'rereads', 'timings', 'codex'];
+const COUNTERS = ['sessions', 'turns', 'tools', 'hooks', 'instructions', 'loads', 'reads', 'subagentLoads', 'rereads', 'timings', 'codex', 'skillReads'];
 // The longest subagent transcript read for the instruction files it loaded. They come first.
 const SUBAGENT_HEAD = 4 * 1024 * 1024;
 // The tool a subagent hands its result back through: one per Agent call, not the agent's work.
@@ -135,6 +135,7 @@ class HarnessRecord {
     // Never persist session IDs. A bounded cache may miss a repeat, but cannot
     // turn two unrelated sessions into a duplicate read.
     this.sessionLoads = new Map();
+    this.skillEvents = new Set();
     /** @type {Set<Promise<void>>} */
     this.reading = new Set();
     // Transcript records from before the app started were counted by an earlier run, or never
@@ -174,7 +175,24 @@ class HarnessRecord {
     return (days[day] ||= {});
   }
 
-  takeCodex(tab, { kind, name, value }) {
+  // Only aggregate definitions in the current worktree or the user's skill directories.
+  // Never keep the original absolute path, command, output or tool ID in the record.
+  skillKey(tab, file) {
+    if (typeof file !== 'string' || !tab?.folder || !path.isAbsolute(file)) return;
+    const key = shownPath(file, tab.folder, this.home);
+    if (!/^(?:~\/)?\.(?:agents|claude|codex)\/skills\/[^/\\\r\n]+\/SKILL\.md$/.test(key)) return;
+    return key;
+  }
+
+  skillRead(tab, file, provider) {
+    const key = this.skillKey(tab, file);
+    if (!key) return;
+    const day = this.dayFor(tab, provider);
+    if (day) bump((day.skillReads ||= {}), key);
+  }
+
+  takeCodex(tab, { kind, name, value, file = null }) {
+    if (kind === 'skillReads' && value === 1) return this.skillRead(tab, name, 'codexDays');
     const scalar = ['sessions', 'turns', 'tokens'].includes(kind);
     if (!Number.isSafeInteger(value) || value <= 0 || (kind !== 'tokens' && value !== 1)) return;
     if (!scalar && (!['tools', 'skills', 'agents', 'mcp', 'permissions', 'questions'].includes(kind)
@@ -183,6 +201,9 @@ class HarnessRecord {
     if (!day) return;
     if (scalar) bump(day, kind, value);
     else bump((day[kind] ||= {}), name);
+    // A subset of the name total. Older events carry no file.
+    const key = kind === 'skills' && this.skillKey(tab, file);
+    if (key) bump(((day.skillFiles ||= {})[name] ||= {}), key);
   }
 
   load(file, repo) {
@@ -216,6 +237,18 @@ class HarnessRecord {
    */
   takeHook(tab, input) {
     const event = input?.hook_event_name;
+    // A successful Read and a Skill call have stable IDs across hook retries.
+    const read = event === 'PostToolUse' && input.tool_name === 'Read';
+    if (read && (input.tool_response?.is_error || input.tool_response?.type === 'file_not_modified')) return;
+    if (read || (event === 'PreToolUse' && input.tool_name === 'Skill')) {
+      if (typeof input.tool_use_id === 'string' && input.tool_use_id) {
+        const id = JSON.stringify([tab?.folder, input.session_id, event, input.tool_use_id]);
+        if (this.skillEvents.has(id)) return;
+        if (this.skillEvents.size >= 4096) this.skillEvents.delete(this.skillEvents.values().next().value);
+        this.skillEvents.add(id);
+      }
+      if (read) return this.skillRead(tab, input.tool_input?.file_path, 'days');
+    }
     const counted = {
       SessionStart: ['startup', 'resume'].includes(input?.source),
       Stop: true,

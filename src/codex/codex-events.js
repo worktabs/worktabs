@@ -1,4 +1,5 @@
 // Observes the extension's app-server protocol without making requests or approval decisions.
+const path = require('path');
 const { CodexQuotaObserver } = require('./codex-quota');
 // The wrapper ships separately from the app. Never send a raw item or delta
 // to describe activity, even when the protocol adds new item types.
@@ -20,6 +21,18 @@ function activityEvent(thread, method, item) {
   if (start) (thread.pulses ??= new Map()).set(item.id, { kind });
   else thread.pulses?.delete(item.id);
   return { activityEvent: { phase: start ? 'start' : 'finish', id: item.id, kind } };
+}
+
+// A command's combined output cannot prove which part of a pipeline ran.
+// Keep only the file identified by a single successful, non-empty read.
+function skillRead(item) {
+  if (item.status !== 'completed' || item.exitCode !== 0 || typeof item.aggregatedOutput !== 'string'
+    || !item.aggregatedOutput.trim() || !Array.isArray(item.commandActions) || item.commandActions.length !== 1) return;
+  const action = item.commandActions[0];
+  if (action?.type !== 'read' || typeof action.path !== 'string' || !/(?:^|[\\/])SKILL\.md$/.test(action.path)
+    || /[|;&><\r\n]/.test(item.command) || /[|;&><\r\n]/.test(action.command)) return;
+  if (path.isAbsolute(action.path)) return action.path;
+  if (typeof item.cwd === 'string' && path.isAbsolute(item.cwd)) return path.resolve(item.cwd, action.path);
 }
 
 const WAITING_REQUESTS = new Set([
@@ -311,10 +324,17 @@ class CodexObserver {
       thread.measured.add(item.id);
       if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
         'webSearch', 'imageView', 'imageGeneration'].includes(item.type)) send('tools', item.type);
+      if (item.type === 'commandExecution') {
+        const file = skillRead(item);
+        if (file) send('skillReads', file);
+      }
       if (item.type === 'mcpToolCall' && typeof item.server === 'string' && /^[\w.-]{1,128}$/.test(item.server)) send('mcp', item.server);
       if (item.type === 'userMessage' && Array.isArray(item.content)) {
         for (const part of item.content) {
-          if (part?.type === 'skill' && typeof part.name === 'string' && /^[\w.-]{1,128}$/.test(part.name)) send('skills', part.name);
+          if (part?.type !== 'skill' || typeof part.name !== 'string' || !/^[\w.-]{1,128}$/.test(part.name)) continue;
+          if (typeof part.path === 'string' && path.isAbsolute(part.path) && path.basename(part.path) === 'SKILL.md') {
+            this.onHarness({ type: 'codex-harness', kind: 'skills', name: part.name, value: 1, file: part.path });
+          } else send('skills', part.name);
         }
       }
     }
