@@ -24,7 +24,7 @@ function sessionOverview(active, tabs, conversations) {
         branch: tab.repo ? tab.branch || tab.name || path.basename(tab.folder) : '',
         host: wsl?.distro || '', sameRepo, current: tab === active,
         provider: row.agent || 'claude', title: (row.title || row.prompt || row.savedLabel || '').slice(0, 100),
-        state, since: row.since, available, saved,
+        state: row.display?.state || state, since: row.display?.since ?? row.since, display: row.display, available, saved,
       };
       entries.push({ card, tabId: tab.id, sessionId: row.id });
     }

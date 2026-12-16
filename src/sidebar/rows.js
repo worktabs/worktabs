@@ -1,6 +1,6 @@
 // Row renderers receive page state, selectors, and actions instead of owning page coordination.
 function createSidebarRows({ state, host, dom, select, actions, text, t, clock = Date.now }) {
-  const { el, icon, logo, agentIcon, rowButton } = dom;
+  const { el, icon, logo, agentIcon, rowButton, activityLine } = dom;
   const { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
     movedTo, pullChecks, checkLabel, checksLines, sinceText, elapsedText, keyOf } = select;
@@ -332,7 +332,9 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const badge = conversationBadge(conversation);
     const name = conversationName(conversation);
     const moved = movedTo(tab, conversation);
-    const since = sinceText(conversation.state, conversation.since, now);
+    const { display } = conversation;
+    const activity = display && activityText(display, now);
+    const since = sinceText(display?.state || conversation.state, display?.since ?? conversation.since, now);
     const row = el('div', `row conversation${conversation.shown ? ' active' : ''}${badge === 'waiting' ? ' attention' : ''}`);
     row.dataset.focusId = JSON.stringify([tab.id, conversation.id]);
     const provider = AGENT_LABELS[conversation.agent === 'codex' ? 'codex' : 'claude'];
@@ -344,7 +346,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       conversation.subagent ? t('Subagent') : '',
       conversation.agentRole ? t('Role: {role}', { role: conversation.agentRole }) : '',
       conversation.title && conversation.prompt ? t('Last prompt: {prompt}', { prompt: conversation.prompt }) : '',
-      since ? t('{state} ({since})', { state: LABELS[badge], since }) : LABELS[badge],
+      since ? t('{state} ({since})', { state: activity?.label || LABELS[badge], since }) : activity?.label || LABELS[badge],
+      activity?.detail,
       moved ? t('Working in: {folder}', { folder: conversation.cwd }) : '',
     ]
       .filter(Boolean)
@@ -355,10 +358,19 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     row.append(agentIcon(conversation.agent));
     // A short tag, so the name keeps the room; the tooltip spells it out.
     if (conversation.subagent && name !== t('Subagent')) row.append(el('span', 'tag', t('Sub')));
-    row.append(el('span', 'name', name));
+    const title = el('span', 'name', name);
+    const summary = activity && (badge !== 'idle' || display.outcome);
+    if (summary) {
+      const content = el('span', 'conversation-content');
+      content.append(title, activityLine(display, now));
+      row.append(content);
+    } else row.append(title);
     if (moved) row.append(el('span', 'detail moved', `→ ${moved}`));
-    if (badge === 'waiting') row.append(el('span', 'state', WAITING_SHORT));
-    row.append(elapsedSpan(conversation, now), el('span', `dot ${badge}`));
+    if (!summary) {
+      if (badge === 'waiting') row.append(el('span', 'state', WAITING_SHORT));
+      row.append(elapsedSpan(conversation, now));
+    }
+    row.append(el('span', `dot ${badge}`));
     if (conversation.state !== 'working' && conversation.state !== 'waiting') {
       row.append(rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tab.id, conversation.id)));
     }

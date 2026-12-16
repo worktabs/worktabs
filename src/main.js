@@ -1018,7 +1018,7 @@ const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
   enabled: Boolean(harnessRecord), layout, callHelper,
   visualizer: config.visualizer === true ? visualizer : undefined,
-  overview: (active) => sessionOverview(active, tabs.values(), (id) => sessions.conversations(id)),
+  overview: (active) => sessionOverview(active, tabs.values(), (id) => sessions.displayRows(id)),
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
