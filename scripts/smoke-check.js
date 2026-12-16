@@ -261,7 +261,7 @@ async function checks({ repo, ghqRepo, configFile }) {
   await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
   check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
   check('Code releases generated report content', await waitFor('report released', () => inPage('harness',
-    "document.getElementById('report').hidden && ['repo', 'coverage', 'recording-body', 'breakdown', 'agent-detail', 'token-body', 'skill-evidence', 'lanes', 'detail', 'findings'].every(id => !document.getElementById(id).hasChildNodes())"), 5000));
+    "document.getElementById('report').hidden && ['repo', 'coverage', 'recording-body', 'breakdown', 'agent-detail', 'token-body', 'skill-evidence', 'instruction-map', 'lanes', 'detail', 'findings'].every(id => !document.getElementById(id).hasChildNodes())"), 5000));
   await inPage('harness', "document.getElementById('agents').click()");
   check('Agents remembers Harness', await waitFor('Harness', async () => await isOpen() &&
     await inPage('harness', "document.getElementById('harness').getAttribute('aria-pressed') === 'true'"), 5000));

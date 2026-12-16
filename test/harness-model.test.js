@@ -1,10 +1,54 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { hookSample } = require('./support/harness-activity');
+const { hookSample, instructionSample } = require('./support/harness-activity');
 const { reportItem, buildHarness, periodDays, summed, skillUse } = require('../src/harness-view/model');
 
 // Noon on a local day, so the period does not depend on the time zone of the machine.
 const NOW = new Date(2026, 11, 12, 12).getTime();
+
+test('an instruction map counts only loads with a known parent on each path', () => {
+  const data = instructionSample();
+  const map = buildHarness(data, 7, NOW).instructions;
+  const usage = map.get('ctx:docs/usage.md');
+  assert.equal(usage.loaded, 15);
+  assert.equal(usage.unassigned, 0);
+  assert.deepEqual(usage.parents.map((e) => [e.from, e.loads]), [['ctx:CLAUDE.md', 12], ['ctx:docs/dev.md', 3]]);
+  assert.equal(map.get('ctx:docs/dev.md').parents[0].loads, 7);
+  const link = map.get('ctx:AGENTS.md').parents[0];
+  assert.deepEqual([link.imported, link.linked, link.loads], [false, true, null]);
+  assert.equal(map.has('ctx:old.md'), false);
+  const month = buildHarness(data, 30, NOW).instructions;
+  const past = month.get(usage.id);
+  assert.deepEqual([past.loaded, past.unassigned], [18, 2]);
+  assert.deepEqual(past.parents[2], { from: 'ctx:old.md', to: usage.id, imported: false, linked: false, loads: 1 });
+  assert.equal(month.get('ctx:old.md').current, false);
+  assert.equal(month.get('ctx:old.md').loaded, null);
+  data.record.days = {};
+  assert.equal(buildHarness(data, 7, NOW).instructions.get(usage.id).loaded, null);
+});
+
+test('shared paths, duplicate declarations, mentions and cycles never inflate a load', () => {
+  const data = instructionSample();
+  const edges = data.design.edges;
+  edges.push(edges[0], { ...edges[0], kind: 'link' },
+    { from: 'ctx:docs/usage.md', to: 'ctx:CLAUDE.md', kind: 'import' },
+    { from: 'ctx:docs/dev.md', to: 'ctx:docs/dev.md', kind: 'link' },
+    { from: 'ctx:CLAUDE.md', to: 'skill:deploy', kind: 'mention' });
+  const map = buildHarness(data, 7, NOW).instructions;
+  assert.equal(map.size, 4);
+  assert.equal(map.get('ctx:CLAUDE.md').children.length, 2);
+  const [edge] = map.get('ctx:docs/usage.md').parents;
+  assert.deepEqual([edge.imported, edge.linked, edge.loads], [true, true, 12]);
+  assert.equal(map.get('ctx:CLAUDE.md').parents[0].loads, null);
+  assert.equal(map.get('ctx:docs/dev.md').children.length, 3);
+  data.design.edges = [];
+  data.record.days = { '2026-12-10': { loads: { 'docs/usage.md': { from: { 'older.md': 2 } } } } };
+  const legacy = buildHarness(data, 7, NOW).instructions.get('ctx:docs/usage.md');
+  assert.deepEqual([legacy.loaded, legacy.parents[0].loads, legacy.unassigned], [2, 2, 0]);
+  data.record.days = { '2026-12-10': { sessions: 1 } };
+  const alone = buildHarness(data, 7, NOW).instructions.get('ctx:CLAUDE.md');
+  assert.deepEqual([alone.parents, alone.children, alone.loaded], [[], [], 0]);
+});
 
 test('selection follows a finding and its file through refresh and clears removed subjects', () => {
   const card = { id: 'ctx:docs/usage.md' };

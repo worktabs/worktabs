@@ -37,4 +37,25 @@ function hookSample() {
   return { design, record: { days: { '2026-12-12': day } } };
 }
 
-module.exports = { overlappingActivity, hookSample };
+function instructionSample() {
+  const root = 'CLAUDE.md';
+  const usage = 'docs/usage.md';
+  const dev = 'docs/dev.md';
+  const nodes = [root, usage, dev, 'AGENTS.md'].map((key) => ({
+    id: 'ctx:' + key, key, scope: 'repo', lane: 'context', tokens: 100, bytes: 400,
+    how: key === root ? 'root' : key === 'AGENTS.md' ? 'codex' : 'import',
+  }));
+  const edge = (from, to, kind = 'import') => ({ from: 'ctx:' + from, to: 'ctx:' + to, kind });
+  const edges = [edge(root, usage), edge(root, dev), edge(dev, usage), edge(dev, 'AGENTS.md', 'link')];
+  const days = {
+    '2026-12-10': { turns: 4, loads: {
+      [root]: { reasons: { session_start: 4 } },
+      [usage]: { reasons: { include: 15 }, from: { [root]: 12, [dev]: 3 } },
+      [dev]: { reasons: { include: 7 }, from: { [root]: 7 } },
+    } },
+    '2026-11-28': { loads: { [usage]: { reasons: { include: 1, session_start: 2 }, from: { 'old.md': 1 } } } },
+  };
+  return { design: { nodes, edges }, record: { days } };
+}
+
+module.exports = { overlappingActivity, hookSample, instructionSample };

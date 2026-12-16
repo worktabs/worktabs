@@ -20,6 +20,7 @@
     "overview.js",
     "visualizer.js",
     "header.js",
+    "instruction-map.js",
     "harness-view.js"
   ],
   "exclude": []
