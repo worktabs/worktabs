@@ -654,7 +654,25 @@ function followOpenTabs() {
   saveExpanded();
 }
 
+function showReveal(status) {
+  const card = document.getElementById('reveal');
+  card.hidden = !status;
+  if (!status) return;
+  const detail = document.getElementById('reveal-detail');
+  const retry = document.getElementById('reveal-retry');
+  const message = status.paused ? t('Opening paused. Retry to continue.')
+    : status.stalled ? t('Startup is taking longer than usual.')
+    : status.starting ? t('Starting the tab…') : t('Waiting for the helper extension…');
+  if (detail.textContent !== message) detail.textContent = message;
+  retry.hidden = !status.stalled;
+  const label = status.starting || status.ready ? t('Retry') : t('Reload and retry');
+  if (retry.textContent !== label) retry.textContent = label;
+  retry.onclick = () => window.host.respondToReveal(status.id, 'retry');
+  document.getElementById('reveal-cancel').onclick = () => window.host.respondToReveal(status.id, 'cancel');
+}
+
 function takeTabState(tabState) {
+  showReveal(tabState.reveal);
   state.tabsKnown = true;
   state.tabs = tabState.tabs;
   state.update = tabState.update;

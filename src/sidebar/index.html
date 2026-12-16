@@ -9,6 +9,14 @@
   <body>
     <section id="app-update" class="update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
     <section id="update" class="update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
+    <section id="reveal" class="update" hidden aria-live="polite">
+      <div class="update-title" data-i18n="Opening conversation"></div>
+      <div id="reveal-detail" class="update-detail"></div>
+      <div class="update-actions">
+        <button type="button" class="text-button" id="reveal-retry" hidden></button>
+        <button type="button" class="text-button" id="reveal-cancel" data-i18n="Cancel"></button>
+      </div>
+    </section>
     <div class="filter">
       <input id="filter" type="search" data-i18n-placeholder="Filter" data-i18n-aria-label="Filter repositories, worktrees, and conversations" autocomplete="off" />
       <div class="actions" role="toolbar" data-i18n-aria-label="Sidebar actions">

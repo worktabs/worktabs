@@ -49,7 +49,7 @@ test('only the latest startup click is dispatched when the running helper regist
   const old = [...timers.values()][0];
   await service.revealSession('tab', 'two');
   assert.equal(timers.size, 1);
-  assert.equal([...timers.values()][0].ms, 30000);
+  assert.equal([...timers.values()][0].ms, 90000);
   old.fn();
   assert.equal(tabs.get('tab').pendingReveal, 'two');
   service.helperRegistered('tab', { port: 1 });
@@ -70,19 +70,141 @@ test('a subagent row still opens its own thread rather than the parent', async (
   assert.deepEqual(seen, [['tab', child.id]]);
 });
 
-test('helper timeout warns for its active captured tab and cancellation clears it', async () => {
-  const { service, helpers, tabs, timers, warnings } = setup();
-  helpers.clear();
-  await service.revealSession('tab', 'one');
-  [...timers.values()][0].fn();
-  assert.equal(warnings.length, 1);
-  assert.equal(tabs.get('tab').pendingReveal, null);
-  await service.revealSession('tab', 'two');
-  const callback = [...timers.values()].at(-1).fn;
-  service.cancelPending(tabs.get('tab'));
+function startup(overrides = {}) {
+  let now = 0;
+  const records = [];
+  const h = setup({ now: () => now, log: (record) => records.push(record), ...overrides });
+  h.helpers.clear();
+  function advance(ms) {
+    const end = now + ms;
+    while (h.timers.size) {
+      const [id, timer] = [...h.timers][0];
+      if (timer.ms > end - now) {
+        timer.ms -= end - now;
+        break;
+      }
+      now += timer.ms;
+      h.timers.delete(id);
+      timer.fn();
+    }
+    now = end;
+  }
+  return { ...h, records, tab: h.tabs.get('tab'), advance, reveals: () => h.calls.filter((c) => c[2] === '/reveal') };
+}
+
+test('a slow helper opens the requested thread once without including its identity in timings', async () => {
+  for (const delay of [0, 29999, 30001, 40400, 92000]) {
+    const h = startup();
+    await h.service.revealSession('tab', 'one');
+    h.advance(delay);
+    assert.equal(h.tab.revealStatus.stalled, delay >= 90000);
+    assert.deepEqual(h.seen, []);
+    const endpoint = { port: 1, token: 'secret' };
+    const opened = h.service.helperRegistered('tab', endpoint);
+    h.service.helperRegistered('tab', { ...endpoint });
+    await opened;
+    assert.deepEqual(h.reveals().map((c) => c[3].sessionId), ['thread-one']);
+    assert.equal(h.calls.some(([kind]) => kind === 'chat'), false);
+    assert.deepEqual(h.seen, [['tab', 'one']]);
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.tab.revealStatus, null);
+    assert.deepEqual(h.warnings, []);
+    const id = h.records[0].id;
+    assert.deepEqual(h.records, ['selected', 'running', ...(delay >= 90000 ? ['stalled'] : []), 'registered', 'reveal', 'opened']
+      .map((event, i) => ({ event, id, elapsedMs: i < 2 ? 0 : event === 'stalled' ? 90000 : delay })));
+  }
+});
+
+test('startup progress extends the quiet period and a running tab starts a fresh wait', async () => {
+  const h = startup();
+  h.tab.server = 'starting';
+  await h.service.revealSession('tab', 'claude');
+  for (let n = 0; n < 5; n++) {
+    h.advance(80000);
+    h.service.progress(h.tab, 'progress');
+    assert.equal(h.tab.revealStatus.stalled, false);
+  }
+  h.tab.server = 'running';
+  h.service.progress(h.tab, 'running');
+  assert.equal(h.tab.revealStatus.starting, false);
+  h.advance(45000);
+  await h.service.helperRegistered('tab', {});
+  assert.deepEqual(h.reveals().map((c) => c[3].sessionId), ['claude']);
+  assert.deepEqual(h.seen, [], 'only a visible Claude session can clear unread');
+  assert.ok(h.calls.some(([kind]) => kind === 'seen'));
+});
+
+test('even continuous progress stops at the deadline and a late helper waits for explicit retry', async () => {
+  const h = startup();
+  await h.service.revealSession('tab', 'one');
+  for (let n = 0; n < 10; n++) {
+    h.advance(60000);
+    h.service.progress(h.tab, 'progress');
+  }
+  assert.equal(h.tab.revealStatus.paused, true);
+  assert.equal(h.timers.size, 0);
+  await h.service.helperRegistered('tab', {});
+  assert.deepEqual(h.reveals(), []);
+  const id = h.tab.revealStatus.id;
+  await h.service.respond(id, 'retry');
+  await h.service.respond(id, 'retry');
+  assert.equal(h.reveals().length, 1);
+});
+
+test('repeated clicks, stale controls, cancellation and late timers never revive an old request', async () => {
+  const h = startup();
+  await h.service.revealSession('tab', 'one');
+  const old = h.tab.revealStatus.id;
+  const callback = [...h.timers.values()][0].fn;
+  await h.service.revealSession('tab', 'one');
+  await h.service.respond(old, 'cancel');
   callback();
-  assert.equal(warnings.length, 1);
-  assert.equal(tabs.get('tab').pendingReveal, null);
+  assert.equal(h.tab.revealStatus.stalled, false);
+  const latest = h.tab.revealStatus.id;
+  await h.service.respond(latest, 'cancel');
+  await h.service.helperRegistered('tab', {});
+  assert.deepEqual(h.reveals(), []);
+  assert.equal(h.tab.revealStatus, null);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.records.at(-1).event, 'cancelled');
+});
+
+test('retry reloads a missing helper at most once and registration wins during confirmation', async () => {
+  for (const race of [false, true]) {
+    const gate = deferred();
+    let reloads = 0;
+    const h = startup({ reload: async (_tab, needed) => {
+      await gate.promise;
+      if (!needed()) return false;
+      reloads++;
+      return true;
+    } });
+    await h.service.revealSession('tab', 'one');
+    h.advance(90000);
+    const id = h.tab.revealStatus.id;
+    const retry = h.service.respond(id, 'retry');
+    await h.service.respond(id, 'retry');
+    if (race) await h.service.helperRegistered('tab', {});
+    gate.resolve();
+    await retry;
+    if (!race) await h.service.helperRegistered('tab', {});
+    assert.equal(reloads, race ? 0 : 1);
+    assert.equal(h.reveals().length, 1);
+  }
+});
+
+test('a failed or replaced start cannot consume the pending click', async () => {
+  for (const failed of [false, true]) {
+    const h = startup();
+    await h.service.revealSession('tab', 'one');
+    if (failed) h.service.cancelPending(h.tab, 'startup-failed');
+    else h.runs.set('tab', {});
+    await h.service.helperRegistered('tab', {});
+    assert.equal(h.tab.pendingReveal, null);
+    assert.equal(h.timers.size, 0);
+    assert.deepEqual(h.reveals(), []);
+    assert.equal(h.records.at(-1).event, failed ? 'startup-failed' : 'cancelled');
+  }
 });
 
 test('tab switching cancels pending startup clicks before helper registration', async () => {
@@ -118,6 +240,16 @@ test('later clicks, tab switches, closing, and a replacement server suppress sta
   });
 });
 
+test('clicking the row again during dispatch does not send a second reveal', async () => {
+  const h = startup();
+  await h.service.revealSession('tab', 'one');
+  const opening = h.service.helperRegistered('tab', {});
+  await h.service.revealSession('tab', 'one');
+  await opening;
+  assert.equal(h.reveals().length, 1);
+  assert.deepEqual(h.seen, [['tab', 'one']]);
+});
+
 test('temporary and unavailable Codex threads use recovery without marking them seen', async () => {
   const temporary = setup();
   await temporary.service.revealSession('tab', 'temporary');
@@ -131,8 +263,9 @@ test('temporary and unavailable Codex threads use recovery without marking them 
 });
 
 test('a new worktree first conversation is dispatched once and ignores premature helper registrations', () => {
-  const { service, tabs, calls } = setup();
+  const { service, tabs, calls, helpers } = setup();
   const tab = tabs.get('tab');
+  helpers.clear();
   tab.newConversation = { prompt: 'Implement this task' };
   tab.server = 'starting';
   service.helperRegistered('tab', {});
