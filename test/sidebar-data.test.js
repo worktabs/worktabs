@@ -116,6 +116,9 @@ test('a GitHub read git failed stays unknown, and is read again after waits that
   await f.data.github(group);
   assert.equal(f.requests.length, 1, 'neither the pull requests nor the remote are asked at once');
   // 15 s after the first failure; a rejected read is a failure too.
+  assert.equal(f.data.retryDue(15099, new Set(['/repo'])), false);
+  assert.equal(f.data.retryDue(15100, new Set()), false);
+  assert.equal(f.data.retryDue(15100, new Set(['/repo'])), true);
   f.time(15099); await f.data.github(group); assert.equal(f.requests.length, 1);
   f.time(15100); read = f.data.github(group); assert.equal(f.requests.length, 2);
   f.requests[1].reject(new Error('offline')); await read;

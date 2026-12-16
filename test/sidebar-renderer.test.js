@@ -51,7 +51,7 @@ async function loadSidebar({ localStorageValues = {}, host, frames = null }) {
     vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
   }
   await new Promise((resolve) => setImmediate(resolve));
-  return { document, window };
+  return { document, window, localStorage: context.localStorage };
 }
 
 // A section's repository rows, without its owners' rows (.row.repo too, as in the section of the
@@ -351,6 +351,58 @@ test('a failure before an update starts leaves the tree and dismiss button usabl
   assert.equal(dismissed, true);
 });
 
+test('identical snapshots skip frames and card and usage bursts preserve filtered rows and clicks', async (t) => {
+  const folder = path.resolve('test-repos', 'tool');
+  const snapshot = { tabs: [{ id: 'tab', repo: null, folder, agent: 'working', server: 'running',
+    conversations: [{ id: 'one', title: 'Review', state: 'working', since: Date.now() - 120000 }] }], repoUsed: {} };
+  let update;
+  const revealed = [], frames = [];
+  const host = new Proxy({
+    getState: async () => snapshot,
+    getRepos: async () => ({ seq: 1, repos: [] }),
+    onUpdate: (callback) => { update = callback; },
+    revealSession: (...args) => revealed.push(args),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document, localStorage } = await loadSidebar({ host, frames });
+  const draw = () => { for (const fn of frames.splice(0)) fn(); };
+  draw();
+  const writes = t.mock.method(localStorage, 'setItem');
+  const filter = document.getElementById('filter');
+  filter.value = 'review';
+  filter.dispatchEvent({ type: 'input' });
+  draw();
+  const row = document.querySelector('.row.conversation');
+  assert.equal(row.querySelector('.elapsed').textContent, '2 min');
+  update(structuredClone(snapshot));
+  assert.equal(frames.length, 0);
+  snapshot.usage = [{ label: '5h', level: 'ok', percent: 14 }];
+  update(structuredClone(snapshot));
+  snapshot.update = { status: 'applying', progress: 0.5 };
+  update(structuredClone(snapshot));
+  assert.equal(frames.length, 1);
+  draw();
+  assert.equal(document.querySelector('.row.conversation'), row);
+  assert.equal(document.querySelector('.usage-percent').textContent, '14%');
+  assert.equal(document.querySelector('#update .update-progress').getAttribute('aria-valuenow'), '50');
+  const bar = document.querySelector('#update .update-progress');
+  const close = document.querySelector('.row.worktree .close');
+  close.focus();
+  snapshot.tabs[0].conversations[0].state = 'waiting';
+  update(structuredClone(snapshot));
+  snapshot.usage[0].percent++;
+  update(structuredClone(snapshot));
+  draw();
+  assert.equal(document.querySelector('#update .update-progress'), bar);
+  assert.notEqual(document.activeElement, close);
+  assert.equal(document.activeElement, document.querySelector('.row.worktree .close'));
+  assert.equal(document.querySelector('.usage-percent').textContent, '15%');
+  assert.ok(document.querySelector('.row.conversation .dot.waiting'));
+  assert.equal(writes.mock.callCount(), 0);
+  document.querySelector('.row.conversation').click();
+  assert.deepEqual(revealed, [['tab', 'one']]);
+  assert.equal(filter.value, '');
+});
+
 test('a burst of updates renders the tree once, with the latest state, in the next frame', async () => {
   let update;
   const tab = (id) => ({ id, name: id, folder: `C:\\work\\${id}`, repo: null, server: 'running', agent: null, provider: 'claude', conversations: [] });
@@ -394,7 +446,9 @@ test('other repositories show only their own rows, at start and once their last 
     onUpdate: (callback) => { update = callback; },
   }, { get: (target, key) => target[key] || (() => {}) });
   // The last run left a repository without tabs expanded.
-  const { document } = await loadSidebar({ host, localStorageValues: { expanded: [used, left] } });
+  const { document, localStorage } = await loadSidebar({ host, localStorageValues: { expanded: [used, left] } });
+  const expanded = () => JSON.parse(localStorage.getItem('expanded'));
+  assert.deepEqual(expanded(), [used]);
   await new Promise((resolve) => setImmediate(resolve));
   const worktreeRows = (section) => document.querySelectorAll(`#${section}-tree .row.worktree`).length;
   assert.equal(worktreeRows('open'), 1);
@@ -402,6 +456,7 @@ test('other repositories show only their own rows, at start and once their last 
   assert.equal(worktreeRows('other'), 0);
 
   update(snapshot([]));
+  assert.deepEqual(expanded(), []);
   assert.equal(repoRows(document, 'other').length, 2);
   assert.equal(worktreeRows('other'), 0);
 

@@ -1,5 +1,5 @@
 // The card at the top of the side bar for updates of code-server and the extensions: what is
-// offered or going on, with its buttons. Made again from the update's state on every render.
+// offered or going on, with its buttons. Rebuilt when the update changes.
 
 // One sweep of the update card's progress bar (its animation in sidebar.css).
 const PROGRESS_CYCLE_MS = 1400;
@@ -7,7 +7,7 @@ const PROGRESS_CYCLE_MS = 1400;
 // The bar of an update in progress, for this card and Worktabs' own (app-update-card.js).
 // `progress`, the part done from 0 to 1, is known only while a download whose size is known
 // runs, and fills the bar. Other steps report nothing (the installer reports no percentage), so
-// the bar sweeps, showing only that the update is still going. Every state push redraws the card;
+// the bar sweeps, showing only that the update is still going. When progress redraws the card,
 // the sweep's phase follows the clock, so it does not jump back.
 /** @param {{ el: Function, t: Function, progress?: number | null, clock?: () => number }} options */
 function updateProgressBar({ el, t, progress = null, clock = Date.now }) {

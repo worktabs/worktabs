@@ -1,6 +1,6 @@
 // The side bar's renders held while a pointer is pressed on the page, apart from the page so it
 // can be tested. A click goes to the element both pressed and released on, and the page makes its
-// rows again on every render (renderSection in sidebar.js): a row made again in between is not
+// rows again on a tree render (renderSection in sidebar.js): a row made again in between is not
 // that element any more, and the click does nothing. The window coming to the front makes them
 // again several times within a second or two (its tabs' state, their branches, then the worktrees
 // and pull requests of the expanded repositories), just as the click that brought it there is let
@@ -10,7 +10,7 @@
 const PRESS_HOLD = 2000;
 
 // Renders (`render`) when asked (`request`), at most once a frame (`frame`): the asks come in
-// bursts, and each render makes every row again. Unless a pointer is pressed (`press`): then
+// bursts and some renders replace every row. Unless a pointer is pressed (`press`): then
 // once, after it is let go (`release`) and its click has been handled, or after `limit` ms.
 // `flush` renders a render asked for at once, for a caller that reads the rows next.
 function pressHold(render, limit = PRESS_HOLD, frame = (fn) => requestAnimationFrame(fn)) {

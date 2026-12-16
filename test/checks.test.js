@@ -17,6 +17,16 @@ test('recentChecks shows passed checks for an hour, failed and running ones for 
   }
 });
 
+test('only visible checks with timestamps report their expiry to the renderer', () => {
+  const deadlines = [];
+  const record = (at) => deadlines.push(at);
+  recentChecks(checks('success', NOW - MINUTE), NOW, record);
+  recentChecks(checks('pending', NOW - HOUR), NOW, record);
+  recentChecks(checks('success', NOW - 2 * HOUR), NOW, record);
+  recentChecks(checks('failure', null), NOW, record);
+  assert.deepEqual(deadlines, [NOW + 59 * MINUTE, NOW + 23 * HOUR]);
+});
+
 test('recentChecks shows checks that do not say when they ran, and nothing without checks', () => {
   assert.ok(recentChecks(checks('success', null), NOW));
   assert.equal(recentChecks(null, NOW), null);

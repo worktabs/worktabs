@@ -175,6 +175,10 @@ class Element {
     return !event.defaultPrevented;
   }
 
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
   click() {
     this.dispatchEvent({ type: 'click' });
   }

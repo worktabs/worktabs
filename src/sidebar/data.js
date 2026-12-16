@@ -118,6 +118,14 @@ const SidebarData = (() => {
       return read;
     }
 
+    /** @param {number} now @param {Set<string>} visible */
+    retryDue(now, visible) {
+      for (const [key, { retryAt }] of this.githubFailures) {
+        if (retryAt <= now && visible.has(key) && !this.githubReads.has(key)) return true;
+      }
+      return false;
+    }
+
     forgetGithub() {
       this.githubReads.clear();
       this.githubFailures.clear();

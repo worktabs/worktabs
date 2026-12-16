@@ -147,9 +147,15 @@ const usageEl = document.getElementById('usage');
 // Paths compare case-insensitively, with either slash and without a trailing one (model.js).
 const { keyOf, basename, dirname, pathKey, isInside } = sidebarModel;
 
+// An unchanged tab snapshot can still arrive after a CI mark has expired.
+let checksUntil = Infinity;
+function visibleChecks(checks, now) {
+  return recentChecks(checks, now, (at) => { checksUntil = Math.min(checksUntil, at); });
+}
+
 // Which pull requests and checks the rows show (pulls.js).
 const { approvedOf, hasBranchPage, madeFrom, pullBranches, pullOf, pullChecks, headChecks, checksRunning } =
-  createPullSelectors({ state, model: sidebarModel, checks: { recentChecks, ownChecks } });
+  createPullSelectors({ state, model: sidebarModel, checks: { recentChecks: visibleChecks, ownChecks } });
 
 // What is expanded or folded is a per-viewer convenience; storage may be unavailable. A value
 // missing or of another type than the fallback gives the fallback.
@@ -392,6 +398,7 @@ function groupRows({ group, entries, expanded }) {
   if (!expanded) return rows;
   // The worktree rows need it too, for their pull requests.
   if (group.git) {
+    visibleRepos.add(group.key);
     loadGithub(group);
     loadPulls(group);
   }
@@ -431,11 +438,32 @@ function ownerRows(section, { owner, groups: shown, expanded }) {
   return [row, ...(expanded ? shown.flatMap(groupRows) : [])];
 }
 
+const visibleRepos = new Set();
 function renderTree() {
+  const focused = /** @type {HTMLElement} */ (document.activeElement);
+  const row = /** @type {HTMLElement} */ (focused?.closest('.row'));
+  visibleRepos.clear();
+  checksUntil = Infinity;
   const { open, other } = sections();
   renderSection('open', shownOwnerGroups('open', open));
   renderSection('other', shownOwnerGroups('other', other));
   unclonedSection.render();
+  // Match the same action on the same row. A closed worktree can have a
+  // remove button where the open worktree had its close button.
+  if (row && focused.tagName === 'BUTTON') {
+    const { folder, repo, focusId } = row.dataset;
+    if (!folder && !repo && !focusId) return;
+    const rows = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#repos .row'));
+    const target = [...rows].find(({ dataset }) => dataset.folder === folder && dataset.repo === repo && dataset.focusId === focusId);
+    const button = [...(target?.querySelectorAll('button') || [])].find((candidate) =>
+      candidate.className === focused.className && candidate.title === focused.title);
+    if (button) {
+      // A hover action needs to be visible before Chromium will give it focus.
+      button.classList.add('restoring-focus');
+      button.focus({ preventScroll: true });
+      button.classList.remove('restoring-focus');
+    }
+  }
 }
 
 // A section: the groups with open tabs ('open'), or the other repositories ('other'), under their
@@ -599,7 +627,7 @@ function renderRefresh() {
 
 // ---- Page -------------------------------------------------------------------------------
 
-// Every render makes the rows and buttons again, and a click on one made again between its press
+// A tree render replaces the rows and buttons. A click on one replaced between its press
 // and its release would be lost: while a pointer is pressed on the page, renders wait until it is
 // let go (pressHold in press.js). The asks come in bursts, so they render once a frame.
 const renders = pressHold(renderNow);
@@ -622,16 +650,27 @@ const unclonedSection = createUnclonedSection({
 const data = new SidebarData({ state, host: window.host, changed: render, groups, pullBranches, checksRunning });
 window.addEventListener('beforeunload', () => data.dispose());
 
+// Keep changes queued together through a press or a burst of IPC messages.
+// A tree read can request another frame while this one is rendering.
+let pending = new Set();
+
 function render() {
+  pending.add('tree');
   renders.request();
 }
 
 function renderNow() {
-  appUpdateCard.render(state.appUpdate);
-  updateCard.render(state.update);
-  usageFooter.render(state);
-  renderTree();
+  const parts = pending;
+  pending = new Set();
+  if (parts.has('appUpdate')) appUpdateCard.render(state.appUpdate);
+  if (parts.has('update')) updateCard.render(state.update);
+  if (parts.has('usage')) usageFooter.render(state);
+  if (parts.has('tree')) renderTree();
   githubBar.place();
+}
+
+function sameKeys(a, b) {
+  return a && a.size === b.size && [...a].every((key) => b.has(key));
 }
 
 // Expands (and reads) a group when a tab first opens in it, and collapses it when its last tab
@@ -640,7 +679,9 @@ function renderNow() {
 function followOpenTabs() {
   if (!state.tabsKnown) return;
   const open = new Set(state.tabs.map(groupKeyOf).filter((key) => key !== undefined));
-  state.expanded = sidebarModel.followOpenTabs(state.expanded, state.openRepos, open);
+  if (sameKeys(state.openRepos, open)) return;
+  const previous = state.expanded;
+  state.expanded = sidebarModel.followOpenTabs(previous, state.openRepos, open);
   // A restore may open many repositories at once. Ordinary updates need no lookup.
   let byKey;
   for (const key of open) {
@@ -651,7 +692,7 @@ function followOpenTabs() {
     if (group && state.openRepos) unfoldOwner('open', group);
   }
   state.openRepos = open;
-  saveExpanded();
+  if (!sameKeys(previous, state.expanded)) saveExpanded();
 }
 
 function showReveal(status) {
@@ -671,20 +712,43 @@ function showReveal(status) {
   document.getElementById('reveal-cancel').onclick = () => window.host.respondToReveal(status.id, 'cancel');
 }
 
+// Each IPC message contains fresh copies of plain data. Compare complete inputs
+// for each part so new tab or conversation fields also invalidate the rows.
+const lastInputs = new Map();
+function changedInputs(part, inputs) {
+  const key = JSON.stringify(inputs);
+  if (lastInputs.has(part) && lastInputs.get(part) === key) return false;
+  lastInputs.set(part, key);
+  pending.add(part);
+  return true;
+}
+
 function takeTabState(tabState) {
-  showReveal(tabState.reveal);
-  state.tabsKnown = true;
-  Object.assign(state, sidebarModel.tabSnapshot(tabState.tabs));
-  state.update = tabState.update;
-  state.appUpdate = tabState.appUpdate || null;
-  state.removing = new Set(tabState.removing);
-  state.cloning = new Set(tabState.cloning || []);
-  state.repoUsed = tabState.repoUsed;
-  state.harness = tabState.harness || { open: null };
-  state.usage = tabState.usage || [];
-  state.codexUsage = tabState.codexUsage || null;
-  state.claudeUsage = tabState.claudeUsage || null;
-  applyTheme(tabState.theme || null);
+  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, theme, reveal } = tabState;
+  if (changedInputs('layout', [theme, reveal])) {
+    showReveal(reveal);
+    applyTheme(theme || null);
+  }
+  if (changedInputs('update', update)) state.update = update;
+  if (changedInputs('appUpdate', appUpdate)) state.appUpdate = appUpdate || null;
+  if (changedInputs('usage', [usage, codexUsage, claudeUsage])) {
+    state.usage = usage || [];
+    state.codexUsage = codexUsage || null;
+    state.claudeUsage = claudeUsage || null;
+  }
+  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, harness])) {
+    state.tabsKnown = true;
+    Object.assign(state, sidebarModel.tabSnapshot(tabs));
+    state.removing = new Set(removing);
+    state.cloning = new Set(cloning || []);
+    state.repoUsed = repoUsed;
+    state.harness = harness || { open: null };
+    followOpenTabs();
+  }
+  // Time alone can expire CI marks or make a failed remote lookup eligible for a retry.
+  const now = Date.now();
+  if (now > checksUntil || data.retryDue(now, visibleRepos)) pending.add('tree');
+  if (pending.size) renders.request();
 }
 
 // Takes the list of repositories. Collapsed ones read their worktrees when they open; the
@@ -692,6 +756,8 @@ function takeTabState(tabState) {
 function takeRepos(repos) {
   state.repos = repos;
   state.reposKnown = true;
+  // A tab outside Git may now belong to a different listed folder.
+  followOpenTabs();
   for (const key of [...state.worktrees.keys()]) if (!state.expanded.has(key)) state.worktrees.delete(key);
   for (const group of groups()) {
     if (group.git && state.expanded.has(group.key) && !state.worktrees.has(group.key)) loadWorktrees(group);
@@ -727,11 +793,7 @@ const applyTheme = createPageTheme({ document, window });
 
 // A tab opened on a folder the list lacks shows under its repository anyway (see foldersOf),
 // and the list is read again when the window comes to the front or a Claude turn ends.
-window.host.onUpdate((tabState) => {
-  takeTabState(tabState);
-  followOpenTabs();
-  render();
-});
+window.host.onUpdate(takeTabState);
 
 window.host.onRepos((message) => takeRepoMessage(message));
 // A press anywhere on the page, so the update's buttons and the badges at the top keep their
@@ -831,15 +893,11 @@ for (const name of ['open', 'other', 'uncloned']) document.getElementById(`${nam
 // A startup reply may arrive after a live update restored or closed tabs. Keep that newer
 // state, and do not wait for the repository catalog before showing open tabs.
 window.host.getState().then((tabState) => {
-  if (state.tabsKnown) return;
-  takeTabState(tabState);
-  followOpenTabs();
-  render();
+  if (!state.tabsKnown) takeTabState(tabState);
 });
 // The list of the last run comes at once; the main process reads it again meanwhile.
 window.host.getRepos().then((saved) => {
   state.savedWorktrees = new Map(Object.entries(saved.worktrees || {}));
   takeRepoMessage(saved);
-  followOpenTabs();
   render();
 });

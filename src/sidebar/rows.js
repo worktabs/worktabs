@@ -90,6 +90,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     if (group.git) row.append(rowButton('add', t('Add worktree'), () => host.addWorktree(group.path)));
     // A repository just cloned is scrolled to (see onCloned).
     if (!group.other) row.dataset.repo = group.path;
+    else row.dataset.focusId = group.key;
     row.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       host.showRepoMenu(group.path, group.tabs.map((tab) => tab.id));
@@ -333,6 +334,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const moved = movedTo(tab, conversation);
     const since = sinceText(conversation.state, conversation.since, now);
     const row = el('div', `row conversation${conversation.shown ? ' active' : ''}${badge === 'waiting' ? ' attention' : ''}`);
+    row.dataset.focusId = JSON.stringify([tab.id, conversation.id]);
     const provider = AGENT_LABELS[conversation.agent === 'codex' ? 'codex' : 'claude'];
     row.setAttribute('role', 'treeitem');
     if (depth) row.style.setProperty('--depth', String(depth));
