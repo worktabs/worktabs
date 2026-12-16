@@ -261,10 +261,23 @@ const harnessModel = (() => {
     return { claude: size, agents: design.nodes.find((n) => n.id === 'ctx:AGENTS.md')?.tokens ?? null };
   }
 
+  // A complete activity day needs both turn and tool counters from local midnight.
+  // Keep earlier observations visible even when the start of either counter is unknown.
+  function coverageFor(record, picked, provider, excludedDays) {
+    return ['claude', 'codex'].filter((agent) => provider === 'all' || agent === provider).map((agent) => {
+      const counters = agent === 'claude' ? ['turns', 'tools'] : ['codex'];
+      const start = Math.max(...counters.map((key) => Date.parse(record.counting?.[key])));
+      const excluded = agent === 'claude' ? excludedDays.filter((day) => picked.includes(day)) : [];
+      return { agent, start: Number.isFinite(start) ? start : null, excluded,
+        days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0 };
+    });
+  }
+
   // A request, a denial and a question are independent signals. In particular
   // PermissionDenied need not have a corresponding PermissionRequest.
-  function activity(record, picked, provider) {
-    const a = { days: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
+  function activity(record, picked, provider, excludedDays = []) {
+    const coverage = coverageFor(record, picked, provider, excludedDays);
+    const a = { coverage, selected: picked.length, days: 0, active: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
       tokens: null, ms: 0, timed: 0, timings: {}, approvals: {}, history: [], codex: { days: 0, tools: {}, mcp: {}, skills: {} } };
     for (const day of picked) {
       const claude = provider !== 'codex' && record.days?.[day];
@@ -272,11 +285,22 @@ const harnessModel = (() => {
       if (!claude && !codex) continue;
       a.days++;
       const daily = { day, requests: 0, denials: 0, questions: 0 };
-      for (const source of [claude, codex]) {
+      let active = false;
+      for (const row of coverage) {
+        const source = row.agent === 'codex' ? codex : claude;
         if (!source) continue;
+        row.days++;
+        row.sessions += source.sessions || 0;
         const calls = sum(Object.values(source.tools || {})) - (source.tools?.[HANDBACK] || 0);
         a.sessions += source.sessions || 0;
-        if (source.sessions && !source.turns && !calls) a.startsOnly += source.sessions;
+        if (source.turns || calls) {
+          active = true;
+          row.active++;
+          if (row.start !== null && row.start <= startOfDay(day)) row.comparable++;
+        } else if (source.sessions) {
+          row.startsOnly += source.sessions;
+          a.startsOnly += source.sessions;
+        }
         a.turns += source.turns || 0;
         a.tools += calls;
         for (const key of ['agents', 'skills', 'mcp']) a[key] += sum(Object.values(source[key] || {}));
@@ -290,6 +314,7 @@ const harnessModel = (() => {
           }
         }
       }
+      if (active) a.active++;
       if (codex) {
         a.codex.days++;
         if (codex.tokens) a.tokens = (a.tokens || 0) + codex.tokens;
@@ -311,13 +336,17 @@ const harnessModel = (() => {
 
   // Compare at most a week on either side. The commit day may contain
   // activity under both versions. Today is still incomplete.
-  function aroundChange(record, change, now, provider) {
+  function aroundChange(record, change, now, provider, excludedDays = []) {
     const days = periodDays(30, now).slice(0, -1);
     const i = days.indexOf(change);
     const width = Math.min(7, i, days.length - i - 1);
     if (width < 1) return null;
-    const window = (picked) => ({ from: picked[0], to: picked.at(-1), ...activity(record, picked, provider) });
-    return { before: window(days.slice(i - width, i)), after: window(days.slice(i + 1, i + 1 + width)) };
+    const window = (picked) => ({ from: picked[0], to: picked.at(-1), ...activity(record, picked, provider, excludedDays) });
+    const before = window(days.slice(i - width, i));
+    const after = window(days.slice(i + 1, i + 1 + width));
+    // A single active date on either side gives no evidence of repeatability.
+    const limited = [before, after].some((side) => side.coverage.some((row) => row.comparable < 2));
+    return { before, after, limited };
   }
 
   return { activity, footprint, aroundChange, buildHarness, skillUse, summed, periodDays, dayOf, startOfDay };
