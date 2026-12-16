@@ -51,6 +51,7 @@ test('the first bounded tail skips a cut line and treats old interruptions only 
   assert.equal(f.ranges[0][1] - f.ranges[0][0], TITLE_TAIL_BYTES);
   assert.equal(f.store.conversations('tab')[0].title, 'Resumed'); await f.observer.poll(); assert.equal(f.store.tabState('tab'), 'working');
   f.append(Buffer.from('Tool permission request failed: AbortError\n')); await f.observer.poll();
+  assert.equal(f.store.snapshot()[0].lastOutcome.status, 'interrupted');
   assert.equal(f.store.tabState('tab'), 'idle'); assert.equal(f.store.conversations('tab')[0].since, 123);
   f.append(Buffer.from('[Request interrupted by user]\n')); f.store.handle('tab', hook('UserPromptSubmit')); await f.observer.poll();
   assert.equal(f.store.tabState('tab'), 'working'); f.observer.stop();

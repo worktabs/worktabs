@@ -65,7 +65,7 @@ class ClaudeObserver {
         if (!session.conversation || session.provider === 'codex') return;
         const title = titleOf(session);
         if (await this.readTranscript(session, { markers: true }) && this.store.sessions.get(id) === session) {
-          this.store.setState(id, session, 'idle');
+          this.store.interrupt(id, session);
           changed.add(session.tabId);
         }
         if (titleOf(session) !== title) changed.add(session.tabId);
