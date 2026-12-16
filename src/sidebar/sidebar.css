@@ -45,19 +45,8 @@
   --color-scheme: dark;
 }
 
-/* The side bar's own colors, the same in every theme but for a set for light themes and one for
-   dark ones: the states, the WSL tag, pull requests and Claude's usage. As text (Waiting for
-   approval, errors), each is 4.5:1 or more on the side bars of the usual
-   themes; as a mark, 3:1. */
+/* WSL, pull requests and check results retain their own colors. */
 :root {
-  --idle: #6e6e6e;
-  --working: #0058b8;
-  --waiting: #a34700;
-  --done: #13793a;
-  --error: #b42318;
-  /* Orange, between the amber of Waiting for approval and the red it turns from 80%. */
-  --usage: #b95800;
-  /* The WSL tag: a hue no state uses. */
   --wsl: #6d28d9;
   --wsl-bg: #ede9fe;
   /* Pull requests in GitHub's colors for their states, and checks that are still running. */
@@ -66,17 +55,11 @@
   --pull-merged: #8250df;
   --pull-closed: #cf222e;
   --checks-pending: #9a6700;
-  --working-glow: none;
-  --waiting-glow: none;
+  --checks-success: #13793a;
+  --checks-failure: #b42318;
 }
 
 :root[data-scheme='dark'] {
-  --idle: #8c8c8c;
-  --working: #4da6ff;
-  --waiting: #ffa53d;
-  --done: #3ccf7a;
-  --error: #ff6b6b;
-  --usage: #ee8a3a;
   --wsl: #c4b5fd;
   --wsl-bg: rgba(139, 92, 246, 0.28);
   --pull-draft: #9198a1;
@@ -84,15 +67,8 @@
   --pull-merged: #ab7df8;
   --pull-closed: #f85149;
   --checks-pending: #d29922;
-  /* On a dark ground, the states that ask to be looked at glow a little. */
-  --working-glow: 0 0 6px rgba(77, 166, 255, 0.55);
-  --waiting-glow: 0 0 7px rgba(255, 165, 61, 0.6);
-}
-
-/* High contrast themes stay flat. */
-:root[data-contrast] {
-  --working-glow: none;
-  --waiting-glow: none;
+  --checks-success: #3ccf7a;
+  --checks-failure: #ff6b6b;
 }
 
 * {
@@ -192,11 +168,11 @@ body {
 }
 
 .update.failed {
-  border-left-color: var(--error);
+  border-left-color: var(--state-error);
 }
 
 .update.done {
-  border-left-color: var(--done);
+  border-left-color: var(--state-done);
 }
 
 .update-head {
@@ -277,30 +253,6 @@ body {
   margin-top: 8px;
 }
 
-.text-button {
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--button2-bg);
-  color: var(--button2-text);
-  font: inherit;
-}
-
-.text-button:hover {
-  background: var(--button2-hover);
-}
-
-.text-button.primary {
-  border-color: var(--button-border);
-  background: var(--button-bg);
-  color: var(--button-text);
-}
-
-.text-button.primary:hover {
-  background: var(--button-hover);
-}
-
 .filter {
   flex: none;
   display: flex;
@@ -327,6 +279,7 @@ body {
 
 #filter:focus {
   border-color: var(--accent);
+  outline: 1px solid var(--accent);
 }
 
 main {
@@ -402,8 +355,8 @@ main [role='tree'] {
   --indent-repo: var(--indent-owner);
   /* A repository's icon (14px) and the row's gap. */
   --indent-worktree: calc(var(--indent-repo) + 21px);
-  /* A worktree's dot (10px) and the row's gap, less the margin of a conversation's dot. */
-  --indent-conversation: calc(var(--indent-worktree) + 16px);
+  /* A worktree's dot (10px) and the row's gap. */
+  --indent-conversation: calc(var(--indent-worktree) + 17px);
   /* A conversation's dot and the row's gap: a subagent's dot lines up under its parent's icon. */
   --indent-subagent: 17px;
 }
@@ -431,13 +384,9 @@ main [role='tree'] {
   outline-offset: -1px;
 }
 
-/* The theme's color for a selected row in a list without the focus, with the one for the row under
-   the mouse over it: on its own it is about as light as the latter in many themes, and the row of
-   the tab in front is to stand out from the one the mouse is on. The line at its left in the
-   accent made opaque: themes give it (focusBorder) translucent, and the lighter row under it
-   would wash it out. */
+/* Keep the accent edge on the selected row even while a child waits for approval. */
 .row.active {
-  background: linear-gradient(var(--row-hover), var(--row-hover)), var(--row-active);
+  background: var(--row-active);
   color: var(--active-text);
   box-shadow: inset 3px 0 0 rgb(from var(--accent) r g b / 1);
   outline: 1px solid var(--outline);
@@ -455,10 +404,6 @@ main [role='tree'] {
 .row.active.holds-shown:hover {
   background: var(--row-hover);
   outline: 1px dashed var(--outline);
-}
-
-.row.attention {
-  box-shadow: inset 3px 0 0 var(--waiting);
 }
 
 .row.repo {
@@ -486,12 +431,6 @@ main [role='tree'] {
   max-width: 45%;
 }
 
-.row.conversation .dot {
-  width: 8px;
-  height: 8px;
-  margin: 0 1px;
-}
-
 .row.conversation .agent-icon {
   flex: none;
   /* The size of the repository's provider mark (.icon.provider), so the rows read as one set. */
@@ -500,7 +439,7 @@ main [role='tree'] {
   color: #000000;
 }
 
-/* Provider shapes stay visible beside the animated state badge. Each takes the colors its own
+/* Provider shapes stay visible beside the state badge. Each takes the colors its own
    extension ships: the Codex knot in black or white, the Claude starburst in Claude's orange
    (resources/claude-logo.svg), which reads on both themes. */
 :root[data-scheme='dark'] .row.conversation .agent-icon {
@@ -573,8 +512,16 @@ main [role='tree'] {
 
 .state {
   flex: none;
-  color: var(--waiting);
+  color: var(--state-working);
   font-size: 11px;
+}
+
+.row.attention .state {
+  color: var(--state-waiting);
+}
+
+.row.active:not(.holds-shown) .state {
+  color: inherit;
 }
 
 /* How long a conversation has been in its state, at the right end of its row, before the
@@ -636,7 +583,7 @@ main [role='tree'] {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--error);
+  background: var(--checks-failure);
   pointer-events: none;
 }
 
@@ -761,11 +708,11 @@ main [role='tree'] {
 }
 
 .checks.success {
-  color: var(--done);
+  color: var(--checks-success);
 }
 
 .checks.failure {
-  color: var(--error);
+  color: var(--checks-failure);
 }
 
 .checks.pending {
@@ -782,58 +729,23 @@ main [role='tree'] {
   margin-left: auto;
 }
 
-.dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
+.dot.closed, .dot.starting, .dot.sleeping {
+  clip-path: none;
+  background: transparent;
   border-radius: 50%;
-  background: var(--idle);
+  border: 2px solid var(--state-idle);
 }
 
 .dot.closed {
   width: 8px;
   height: 8px;
   margin: 0 1px;
-  background: transparent;
-  border: 1px solid var(--idle);
+  border-width: 1px;
 }
 
-/* The glows are still shadows: only the transform and the opacity animate. */
-.dot.working,
 .dot.starting {
-  background: transparent;
-  border: 2px solid var(--working);
   border-right-color: transparent;
   animation: spin 0.9s linear infinite;
-}
-
-.dot.working {
-  box-shadow: var(--working-glow);
-}
-
-.dot.starting {
-  border-color: var(--idle);
-  border-right-color: transparent;
-}
-
-.dot.waiting {
-  background: var(--waiting);
-  box-shadow: var(--waiting-glow);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.dot.done {
-  background: var(--done);
-}
-
-.dot.error,
-.dot.stopped {
-  background: var(--error);
-}
-
-.dot.sleeping {
-  background: transparent;
-  border: 2px solid var(--idle);
 }
 
 .close {
@@ -1082,11 +994,11 @@ main [role='tree'] {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--usage);
+  background: var(--quota-fill);
 }
 
 /* The even pace: thin, and taller than the bar so it stays clear of the fill's end. The ground's
-   color on each side keeps it visible over the orange and the red. */
+   color on each side keeps it visible over any fill. */
 .usage-pace {
   position: absolute;
   top: -3px;
@@ -1117,18 +1029,21 @@ main [role='tree'] {
   }
 }
 
-.usage-row.warn .usage-fill,
+.usage-row.warn .usage-fill {
+  background: repeating-linear-gradient(115deg, var(--quota-warning) 0 4px, transparent 4px 6px);
+}
+
+.usage-row.warn .usage-percent {
+  color: var(--quota-warning);
+}
+
 .usage-row.over .usage-fill {
-  background: var(--error);
+  background: var(--quota-limit);
 }
 
 .usage-row.over .usage-percent {
   font-weight: 700;
-}
-
-.usage-row.warn .usage-percent,
-.usage-row.over .usage-percent {
-  color: var(--error);
+  color: var(--quota-limit);
 }
 
 @keyframes spin {
@@ -1137,17 +1052,9 @@ main [role='tree'] {
   }
 }
 
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-/* Still dots, without their glow too: a glow that does not pulse only blurs the dot. */
 @media (prefers-reduced-motion: reduce) {
-  .dot {
-    animation: none !important;
-    box-shadow: none !important;
+  .dot.starting {
+    animation: none;
   }
 
   #refresh.spinning .icon {

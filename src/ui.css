@@ -1,0 +1,94 @@
+/* Editor colors come from theme.js. Activity and usage follow only the light/dark scheme.
+   See the visual cues table in docs/architecture.md. */
+:root {
+  --state-idle: #555e6b;
+  --state-working: #0053ab;
+  --state-waiting: #921564;
+  --state-done: #086432;
+  --state-error: #ab201a;
+  --quota-fill: #006e77;
+  --quota-warning: #874400;
+  --quota-limit: #ab201a;
+  --control-height: 28px;
+  --control-radius: 4px;
+  --control-padding: 8px;
+}
+
+:root[data-scheme='dark'] {
+  --state-idle: #b7bcca;
+  --state-working: #85c5ff;
+  --state-waiting: #ffa1dd;
+  --state-done: #70e89e;
+  --state-error: #ff9890;
+  --quota-fill: #68d5de;
+  --quota-warning: #ffc16c;
+  --quota-limit: #ff9890;
+}
+
+/* The sidebar uses real elements, the header and overview use generated marks.
+   Keep the silhouettes distinct even when the editor accent matches a state. */
+#repos .dot.working, #summary #working, #overview-list [data-state="working"] {
+  --status: var(--state-working);
+  --shape: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+#repos .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
+  --status: var(--state-waiting);
+  --shape: polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%);
+}
+
+#repos .dot.done, #overview-list [data-state="done"] {
+  --status: var(--state-done);
+  --shape: polygon(0 50%, 15% 35%, 37% 57%, 85% 9%, 100% 24%, 37% 87%);
+}
+
+#repos .dot:is(.error, .stopped), #overview-list [data-state="error"] {
+  --status: var(--state-error);
+  --shape: polygon(15% 0, 50% 35%, 85% 0, 100% 15%, 65% 50%, 100% 85%,
+    85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%);
+}
+
+:where(#repos) .dot, #summary button::before, #overview-list .activity::before {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--status, var(--state-idle));
+  clip-path: var(--shape, circle(35%));
+}
+
+@media (forced-colors: active) {
+  :where(#repos) .dot, #summary button::before, #overview-list .activity::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+/* Text actions in sidebar cards and dialogs share their editor button colors. */
+:where(.update) .text-button, :where(.box) .button {
+  min-height: var(--control-height);
+  padding: 4px var(--control-padding);
+  border: 1px solid var(--border, var(--button-border));
+  border-radius: var(--control-radius);
+  background: var(--button2-bg);
+  color: var(--button2-text);
+  font: inherit;
+}
+
+:where(.update) .text-button:hover, :where(.box) .button:hover {
+  background: var(--button2-hover);
+}
+
+:where(.update) .text-button.primary, :where(.box) .button.primary {
+  border-color: var(--button-border);
+  background: var(--button-bg);
+  color: var(--button-text);
+}
+
+:where(.update) .text-button.primary:hover, :where(.box) .button.primary:hover {
+  background: var(--button-hover);
+}
+
+:where(.update) .text-button:focus-visible, :where(.box) .button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

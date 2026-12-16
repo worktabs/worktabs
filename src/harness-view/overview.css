@@ -188,28 +188,20 @@
   border-radius: 7px;
   background: var(--bg);
   color: var(--text);
-  --status: var(--text-muted);
 }
 
-#overview-list button[data-state="working"] { --status: var(--accent); }
-#overview-list button[data-state="waiting"] { --status: var(--warning-icon); }
-#overview-list button[data-state="done"] { --status: var(--ok); }
 #overview-list button:enabled:hover { background: var(--row-hover); }
 #overview-list button:focus-visible { outline: 2px solid var(--accent); }
 
 #overview-list .activity {
   font-weight: 600;
-  color: var(--status);
+  color: var(--status, var(--state-idle));
 }
 
 #overview-list .activity::before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  background: currentColor;
-  border-radius: 50%;
-  margin-right: 7px;
+  margin-right: 8px;
 }
 
 #overview-list .subject, #overview-list .location {

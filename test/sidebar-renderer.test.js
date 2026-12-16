@@ -4,6 +4,7 @@ const path = require('path');
 const test = require('node:test');
 const vm = require('vm');
 
+const { sidebarTheme } = require('../src/window/theme');
 const { spendView, usageView } = require('../src/agents/usage');
 const { CodexUsageTracker } = require('../src/codex/codex-usage');
 const { quotaBuckets } = require('../src/codex/codex-quota');
@@ -187,6 +188,39 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   // It has no reset time, so no even pace either.
   assert.equal(footer.querySelectorAll('.usage-pace').length, 0);
   assert.match(footer.querySelector('.usage-row').title, /^Monthly spend: \$85\.00 of \$100\.00 used\nReceived /);
+});
+
+test('a selected worktree stays selected across a theme switch and a child approval', async () => {
+  const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
+  const snapshot = (state, bg, selection) => ({
+    tabs: [{ id: 'tab', folder, active: true, repo: null, server: 'running', agent: state, conversations: [
+      { id: 'one', agent: 'codex', state, title: 'Review' },
+      { id: 'two', agent: 'claude', state: 'done', unread: true, title: 'Tests' },
+    ] }],
+    theme: sidebarTheme({ kind: 'vs', colors: { 'sideBar.background': bg, foreground: '#171821',
+      'list.inactiveSelectionBackground': selection, focusBorder: '#921564' } }),
+  });
+  let update;
+  const host = new Proxy({
+    getState: async () => snapshot('waiting', '#f6f7fb', '#dae4f5'),
+    getRepos: async () => ({ seq: 1, repos: [] }),
+    onUpdate: (callback) => { update = callback; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const check = (state, selection) => {
+    const root = document.documentElement;
+    assert.equal(root.dataset.scheme, 'light');
+    assert.equal(root.style.values['--row-active'], selection);
+    assert.ok(document.querySelector('.worktree.active'));
+    const [first, second] = document.querySelectorAll('.row.conversation');
+    assert.equal(first.querySelector('.dot').className, 'dot ' + state);
+    assert.equal(second.querySelector('.dot').className, 'dot done');
+  };
+  check('waiting', '#dae4f5');
+  update(snapshot('waiting', '#fdf7ed', '#eee0cf'));
+  check('waiting', '#eee0cf');
+  update(snapshot('working', '#fdf7ed', '#eee0cf'));
+  check('working', '#eee0cf');
 });
 
 test('conversation providers and labels stay separate from state badges across updates', async () => {
