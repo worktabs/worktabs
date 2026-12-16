@@ -38,6 +38,20 @@ function runtimeState(status) {
   return 'working';
 }
 
+// Keep only the decision type and provider ID. Never forward tool arguments or answers.
+function decisions(thread) {
+  const pending = [...thread.pending].map(([id, request]) => ({ id, kind: request.kind }));
+  for (const flag of thread.waitFlags || []) {
+    const kind = flag === 'waitingOnApproval' ? 'approval' : 'question';
+    if (!pending.some((request) => request.kind === kind)) pending.push({ id: null, kind });
+  }
+  return pending;
+}
+
+function waitFlags(status) {
+  return status?.type === 'active' ? (status.activeFlags || []).filter((flag) => WAITING_FLAGS.has(flag)) : [];
+}
+
 function promptOf(content) {
   return Array.isArray(content) ? content.filter((item) => item.type === 'text').map((item) => item.text).join('\n') : '';
 }
@@ -124,16 +138,21 @@ class CodexObserver {
     const thread = known || this.create(id);
     // Late item/approval events from an interrupted turn must not revive it or end a newer turn.
     const turnId = p.turnId || p.turn?.id;
+    if (thread.retired.has(turnId)) return;
+    if (thread.terminal && (method === 'turn/completed' || method === 'error' ||
+      (method === 'turn/started' && turnId === thread.turnId))) return;
     if (method !== 'turn/started' && turnId && thread.turnId && turnId !== thread.turnId) return;
     if (method === 'turn/started' || !thread.terminal) this.measure(thread, method, p, message.id);
     if (method === 'turn/started') {
       if (!p.turn?.id) return;
       if (thread.turnId !== p.turn.id) {
+        if (thread.turnId) thread.retired.add(thread.turnId);
         this.clearCollaborations(id);
         thread.pending.clear();
-        thread.runtimeWaiting = false;
+        thread.waitFlags = [];
       }
       thread.turnId = p.turn.id;
+      thread.started = true;
       thread.terminal = false;
       thread.conversation = true;
       thread.state = this.waiting(thread) ? 'waiting' : 'working';
@@ -142,13 +161,15 @@ class CodexObserver {
       if (!state) return;
       thread.pending.clear();
       this.clearCollaborations(id);
-      thread.runtimeWaiting = false;
+      thread.waitFlags = [];
       thread.terminal = true;
       thread.state = state;
+      thread.turnId ||= turnId;
       thread.conversation = true;
+      return this.emit(thread, { outcome: p.turn.status });
     } else if (WAITING_REQUESTS.has(method)) {
       if (message.id === undefined || thread.terminal) return;
-      thread.pending.set(message.id, p.itemId);
+      thread.pending.set(message.id, { itemId: p.itemId, kind: method.endsWith('/requestApproval') ? 'approval' : 'question' });
       thread.conversation = true;
       thread.state = 'waiting';
     } else if (method === 'serverRequest/resolved') {
@@ -158,11 +179,15 @@ class CodexObserver {
       const state = runtimeState(p.status);
       // A delayed active status for a finished turn is not a new turn. Only turn/started
       // can revive a terminal thread; otherwise a background child can spin forever.
-      if (thread.terminal && p.status?.type === 'active') return;
-      thread.runtimeWaiting = state === 'waiting';
-      // Runtime idle follows turn/completed; keep the result until another turn starts.
-      if (!(state === 'idle' && thread.terminal)) thread.state = this.waiting(thread) ? 'waiting' : state;
-      if (state === 'error') thread.terminal = true;
+      if (thread.terminal) return;
+      thread.waitFlags = waitFlags(p.status);
+      // The runtime can go idle before the turn result. Keep protecting the tab
+      // until the protocol sends a terminal event or releases the thread.
+      thread.state = this.waiting(thread) ? 'waiting' : state === 'idle' && thread.started ? 'working' : state;
+      if (thread.state === 'error') {
+        thread.terminal = true;
+        return this.emit(thread, { outcome: 'failed' });
+      }
       if (thread.state === 'working' || thread.state === 'waiting') thread.conversation = true;
     } else if (method === 'thread/name/updated') {
       if (typeof p.threadName === 'string') thread.title = p.threadName;
@@ -171,10 +196,11 @@ class CodexObserver {
       if (p.willRetry) return;
       thread.terminal = true;
       thread.pending.clear();
-      thread.runtimeWaiting = false;
+      thread.waitFlags = [];
       thread.state = 'error';
       this.clearCollaborations(id);
       thread.conversation = true;
+      return this.emit(thread, { outcome: 'failed' });
     } else {
       if (!thread.terminal && p.item?.type === 'collabAgentToolCall') this.collaboration(thread, p.item, method === 'item/completed');
       if (p.item?.type === 'subAgentActivity') this.subAgentActivity(thread, p.item);
@@ -186,11 +212,11 @@ class CodexObserver {
       if (typeof p.item?.cwd === 'string') thread.cwd = p.item.cwd;
       // Older servers resolve tool approvals only by completing the associated item.
       if (method === 'item/completed' && p.item?.id) {
-        for (const [requestId, itemId] of thread.pending) if (itemId === p.item.id) thread.pending.delete(requestId);
+        for (const [requestId, { itemId }] of thread.pending) if (itemId === p.item.id) thread.pending.delete(requestId);
       }
       if (!thread.terminal && thread.state !== 'idle') thread.state = this.waiting(thread) ? 'waiting' : 'working';
     }
-    this.emit(thread);
+    this.emit(thread, method === 'turn/started' ? { started: true } : {});
   }
 
   // Only live turns reach the record. A resume snapshot can contain every past
@@ -253,7 +279,7 @@ class CodexObserver {
   }
 
   create(id) {
-    const thread = { threadId: id, state: 'idle', conversation: false, terminal: false, pending: new Map() };
+    const thread = { threadId: id, state: 'idle', conversation: false, terminal: false, pending: new Map(), retired: new Set() };
     this.threads.set(id, thread);
     return thread;
   }
@@ -289,7 +315,7 @@ class CodexObserver {
         child.state = state === 'working' && this.waiting(child) ? 'waiting' : state;
         if (!['working', 'waiting'].includes(state)) {
           child.pending.clear();
-          child.runtimeWaiting = false;
+          child.waitFlags = [];
           child.terminal = true;
         }
       }
@@ -319,7 +345,7 @@ class CodexObserver {
   }
 
   waiting(thread) {
-    return thread.pending.size > 0 || thread.runtimeWaiting;
+    return thread.pending.size > 0 || thread.waitFlags?.length > 0;
   }
 
   pendingCreation() {
@@ -389,7 +415,7 @@ class CodexObserver {
     if (resumed || thread.prompt) thread.conversation = true;
     if (!thread.terminal && value.status) {
       const state = runtimeState(value.status);
-      if (state === 'waiting') thread.runtimeWaiting = true;
+      if (state === 'waiting') thread.waitFlags = waitFlags(value.status);
       // A resume response can arrive while its live turn emits events. Its idle snapshot
       // must not clear a newer turn or an approval request already observed on the stream.
       if (state !== 'idle' || !['working', 'waiting'].includes(thread.state)) {
@@ -403,7 +429,7 @@ class CodexObserver {
   emit(thread, extra = {}) {
     const { threadId, turnId, state, conversation, title, prompt, promptSource, cwd, ephemeral,
       subagent, parentThreadId, agentNickname, agentRole, agentPath } = thread;
-    this.onEvent({ threadId, turnId, state, conversation, title, prompt, promptSource, cwd, ephemeral,
+    this.onEvent({ threadId, turnId, state, pending: decisions(thread), conversation, title, prompt, promptSource, cwd, ephemeral,
       ...(subagent ? { subagent, parentThreadId, agentNickname, agentRole, agentPath } : {}), ...extra });
   }
 }

@@ -1,68 +1,46 @@
 // Conversation state and provider ownership, without timers, files, or process probes.
 const { EventEmitter } = require('events');
-const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog']);
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
-function nextState(input) {
-  switch (input.hook_event_name) {
-    case 'SessionStart':
-      return 'idle';
-    case 'UserPromptSubmit':
-    case 'PostToolUse':
-    case 'PostToolUseFailure':
-    case 'PermissionDenied':
-    case 'SubagentStart':
-      return 'working';
-    case 'PreToolUse':
-      return input.tool_name === 'AskUserQuestion' ? 'waiting' : 'working';
-    case 'PermissionRequest':
-      return 'waiting';
-    case 'Notification':
-      return WAITING_NOTIFICATIONS.has(input.notification_type) ? 'waiting' : undefined;
-    case 'Stop':
-      return 'done';
-    case 'StopFailure':
-      return 'error';
-    default:
-      return undefined;
-  }
+const { nextState, claudeState, resetClaudeWork } = require('./claude-events');
+
+// The existing badges show done/error even after work stops. Callers deciding
+// whether work is live also need the explicit outcome, independently of unread.
+function activitySnapshot(session) {
+  return {
+    agent: session.provider || 'claude',
+    threadId: session.threadId || null,
+    turnId: session.turnId || null,
+    owner: session.owner || null,
+    currentState: ['working', 'waiting'].includes(session.state) ? session.state : 'idle',
+    lastOutcome: session.lastOutcome ? { ...session.lastOutcome } : null,
+    pendingRequests: [...(session.requests?.values() || [])].map(({ id, kind }) => ({ id, kind })),
+  };
 }
 
-// A background agent shares its parent's session. Keep the parent's outcome until the
-// last child finishes, and keep approval waits separate from other agents' tool activity.
-function claudeState(session, input) {
-  const event = input.hook_event_name;
-  const agent = typeof input.agent_id === 'string' ? input.agent_id : null;
-  const state = nextState(input);
-  // Claude can deliver the result on either side of SubagentStop. The handback
-  // itself does not resume a stopped parent or answer a pending permission prompt.
-  if (input.tool_name === 'SubagentHandback' && ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(event)) return;
-  if (event === 'UserPromptSubmit') session.finishedChildren?.clear();
-  if (event === 'SubagentStart' && agent) {
-    if (!session.children) {
-      session.children = new Map();
-      session.parentState = session.state === 'idle' ? 'working' : session.state;
-    }
-    if (!session.children.has(agent)) session.children.set(agent, 'working');
-  } else if (event === 'SubagentStop') {
-    session.children.delete(agent);
-    (session.finishedChildren ??= new Set()).add(agent);
-    if (!session.children.size) {
-      session.children = null;
-      return session.parentState;
-    }
-  } else if (!session.children) {
-    return state;
-  } else if (session.children.has(agent)) {
-    if (state === 'working' || state === 'waiting') session.children.set(agent, state);
-  } else if (state && event !== 'SubagentStart') {
-    session.parentState = state;
+function recordOutcome(session, status, now) {
+  session.lastOutcome = { status, turnId: session.turnId || null, at: now };
+}
+
+function claim(session, procId) {
+  if (session.owner && procId !== session.owner) {
+    (session.retiredOwners ??= new Set()).add(session.owner);
+    if (session.provider !== 'codex') resetClaudeWork(session);
   }
-  if (session.parentState === 'waiting') return 'waiting';
-  for (const child of session.children.values()) if (child === 'waiting') return 'waiting';
-  return 'working';
+  session.owner = procId;
+}
+
+function codexRequests(input) {
+  const requests = new Map();
+  if (input.state !== 'waiting' || !Array.isArray(input.pending)) return requests;
+  for (const request of input.pending) {
+    if (!['question', 'approval'].includes(request?.kind)) continue;
+    const id = typeof request.id === 'string' || Number.isSafeInteger(request.id) ? request.id : null;
+    requests.set(JSON.stringify([id, request.kind]), { id, kind: request.kind });
+  }
+  return requests;
 }
 
 function isConversation(input) {
@@ -105,6 +83,15 @@ class ConversationStore extends EventEmitter {
     const previous = this.sessions.get(id);
     if (input.hook_event_name === 'SubagentStop' && !previous?.children?.has(input.agent_id)) return;
     if (input.agent_id && previous?.finishedChildren?.has(input.agent_id)) return;
+    const start = ['SessionStart', 'UserPromptSubmit'].includes(input.hook_event_name);
+    if (procId && previous?.retiredOwners?.has(procId) && !start) return;
+    if (procId && previous?.owner && procId !== previous.owner && !start) return;
+    const turn = typeof input.prompt_id === 'string' ? input.prompt_id : null;
+    // A child may outlive the prompt which started it. Its completion still
+    // belongs to the session, even after a new prompt supersedes its parent.
+    if (turn && previous?.retiredTurns?.has(turn) && !previous.children?.has(input.agent_id)) return;
+    if (turn && turn === previous?.lastOutcome?.turnId && !input.agent_id) return;
+    if (!start && turn && previous?.turnId && turn !== previous.turnId && !input.agent_id) return;
     // A panel whose claude moves on to another conversation (/clear, say) no longer shows the
     // one before.
     const before = procId && this.procs.get(procId);
@@ -118,7 +105,15 @@ class ConversationStore extends EventEmitter {
       this.sessions.set(id, session);
     }
     session.tabId = tabId;
-    if (procId) session.procs.add(procId);
+    if (procId) {
+      session.procs.add(procId);
+      session.retiredOwners?.delete(procId);
+      claim(session, procId);
+    }
+    if (start && turn !== session.turnId) {
+      if (session.turnId) (session.retiredTurns ??= new Set()).add(session.turnId);
+      session.turnId = turn;
+    }
     if (input.transcript_path && !input.agent_id) session.transcript = input.transcript_path;
     // Where Claude works now: it follows a move into another worktree, while the panel stays
     // in the tab's VS Code.
@@ -144,13 +139,18 @@ class ConversationStore extends EventEmitter {
 
   // Moves a session into a state, which it has been in since `now`.
   setState(id, session, state, now = this.now()) {
-    if (state === 'idle' && session.provider !== 'codex') {
-      session.children = null;
-      session.finishedChildren = null;
+    if (session.provider !== 'codex') {
+      if (state === 'idle') resetClaudeWork(session);
+      if (state === 'done' || state === 'error') recordOutcome(session, state === 'done' ? 'completed' : 'failed', now);
     }
     session.state = state;
     session.since = now;
     this.emit('state', session.tabId, id, state);
+  }
+
+  interrupt(id, session) {
+    recordOutcome(session, 'interrupted', this.now());
+    this.setState(id, session, 'idle');
   }
 
   // One Codex app-server holds several threads at once. Unlike Claude, loading another thread
@@ -158,6 +158,13 @@ class ConversationStore extends EventEmitter {
   handleCodex(tabId, input, procId) {
     if (!procId || typeof input.threadId !== 'string' || !input.threadId) return;
     const id = `codex:${tabId}:${input.threadId}`;
+    const previous = this.sessions.get(id);
+    if (previous?.retiredOwners?.has(procId) && !input.ended) {
+      // A new wrapper can reuse an exited PID. Only a fresh load with no live owner
+      // can reattach it. A late status alone cannot take ownership.
+      if (previous.owner || !input.loaded) return;
+      previous.retiredOwners.delete(procId);
+    }
     if (input.restoreFailed) {
       if (this.sessions.has(id)) this.emit('restore-failed', tabId, id);
       return;
@@ -180,8 +187,12 @@ class ConversationStore extends EventEmitter {
       return;
     }
     if (!PRIORITY.includes(input.state)) return;
+    const turn = typeof input.turnId === 'string' ? input.turnId : null;
+    if (previous?.retiredTurns?.has(turn)) return;
+    if (previous?.owner === procId && previous.turnId && turn && previous.turnId !== turn && !input.started) return;
+    if (turn && previous?.lastOutcome?.turnId === turn && (input.outcome || input.started)) return;
     const now = this.now();
-    let session = this.sessions.get(id);
+    let session = previous;
     if (!session) {
       session = { tabId, provider: 'codex', threadId: input.threadId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
       this.sessions.set(id, session);
@@ -191,6 +202,13 @@ class ConversationStore extends EventEmitter {
     this.codexProcs.get(procId).add(id);
     session.procs.add(procId);
     session.conversation ||= Boolean(input.conversation) || input.state !== 'idle';
+    if (session.owner && session.owner !== procId && !input.started &&
+      (input.loaded || !['working', 'waiting'].includes(input.state))) return;
+    if (input.started && session.turnId && turn !== session.turnId) {
+      (session.retiredTurns ??= new Set()).add(session.turnId);
+    }
+    claim(session, procId);
+    session.requests = codexRequests(input);
     if (typeof input.title === 'string') session.customTitle = input.title;
     if (typeof input.prompt === 'string' && (input.promptSource !== 'preview' || !session.lastPrompt)) session.lastPrompt = input.prompt;
     if (typeof input.cwd === 'string') session.cwd = input.cwd;
@@ -202,6 +220,9 @@ class ConversationStore extends EventEmitter {
       for (const key of ['parentThreadId', 'agentNickname', 'agentRole', 'agentPath']) {
         if (typeof input[key] === 'string' && input[key]) session[key] = input[key];
       }
+    }
+    if (['completed', 'failed', 'interrupted'].includes(input.outcome)) {
+      recordOutcome(session, input.outcome, now);
     }
     if (input.state !== session.state) {
       if (input.state === 'working' || input.state === 'waiting') session.archived = false;
@@ -216,8 +237,11 @@ class ConversationStore extends EventEmitter {
   drop(sessionId, procId) {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
-    if (procId) session.procs.delete(procId);
-    if (session.procs.size) return false;
+    if (procId) {
+      session.procs.delete(procId);
+      if (session.provider !== 'codex') (session.retiredOwners ??= new Set()).add(procId);
+    }
+    if (session.procs.size && session.owner !== procId) return false;
     if (this.resumable(session)) {
       // An ended claude or a closed app-server deletes neither the stored conversation nor the
       // persisted thread. Keep a row that resumes it when clicked.
@@ -240,10 +264,9 @@ class ConversationStore extends EventEmitter {
   // and reading one in WSL would wake the distribution.
   rest(session) {
     this.release(session);
-    if (session.provider !== 'codex') {
-      session.children = null;
-      session.finishedChildren = null;
-    }
+    if (session.provider !== 'codex') resetClaudeWork(session);
+    session.requests = null;
+    session.owner = null;
     session.state = 'idle';
     session.since = this.now();
     session.unread = false;
@@ -263,8 +286,9 @@ class ConversationStore extends EventEmitter {
       this.codexProcs.delete(procId);
       let tabId;
       for (const id of codex) {
-        const tab = this.sessions.get(id)?.tabId;
-        if (this.drop(id, procId)) tabId = tab;
+        const session = this.sessions.get(id);
+        if (session) (session.retiredOwners ??= new Set()).add(procId);
+        if (this.drop(id, procId)) tabId = session?.tabId;
       }
       return tabId;
     }
@@ -304,6 +328,7 @@ class ConversationStore extends EventEmitter {
       }
       for (const procId of session.procs) this.procs.delete(procId);
       for (const procId of session.procs) {
+        if (keep) (session.retiredOwners ??= new Set()).add(procId);
         const ids = this.codexProcs.get(procId);
         ids?.delete(id);
         if (ids?.size === 0) this.codexProcs.delete(procId);
@@ -452,6 +477,7 @@ class ConversationStore extends EventEmitter {
       tabId: s.tabId,
       state: s.state,
       since: s.since,
+      ...activitySnapshot(s),
       procs: [...s.procs],
       conversation: s.conversation,
       title: titleOf(s),

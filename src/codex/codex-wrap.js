@@ -56,6 +56,8 @@ function eventQueue(send) {
   function push(event) {
     const last = queue[queue.length - 1];
     if (event.threadId && last?.threadId === event.threadId && last.state === event.state && last.ended === event.ended
+      && last.turnId === event.turnId && !last.outcome && !event.outcome && !last.started && !event.started
+      && JSON.stringify(last.pending) === JSON.stringify(event.pending)
       && last.reason === event.reason && last.restoreFailed === event.restoreFailed) {
       // A folded thread load still tells the app to read the chat.
       queue[queue.length - 1] = last.loaded ? { ...event, loaded: true } : event;

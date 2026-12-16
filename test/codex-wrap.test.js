@@ -37,6 +37,22 @@ test('the Codex event queue keeps transitions ordered without holding up the pip
   assert.deepEqual(sent.filter((e) => e.type).map((e) => e.type), ['codex-account', 'codex-usage']);
 });
 
+test('the queue preserves request changes and interrupted outcomes across identical badges', async () => {
+  const sent = [];
+  const queue = eventQueue(async (event) => { sent.push(event); });
+  const base = { threadId: 't', turnId: 'a', state: 'waiting' };
+  const events = [
+    { ...base, started: true },
+    { ...base, pending: [{ id: 0, kind: 'approval' }] },
+    { ...base, pending: [{ id: 1, kind: 'question' }] },
+    { ...base, state: 'idle', outcome: 'interrupted' },
+    { ...base, state: 'idle', title: 'Latest' },
+  ];
+  events.forEach(queue.push);
+  await queue.flush();
+  assert.deepEqual(sent, events);
+});
+
 test('a folded thread load still tells the app to read the chat', async () => {
   const sent = [];
   let release;
