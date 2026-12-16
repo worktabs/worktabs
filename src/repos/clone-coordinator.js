@@ -18,6 +18,7 @@ const {
   repoKey,
   rootOf,
 } = require('./clone');
+const { saveRepository } = require('./save-repository');
 const { oneLine } = require('../util');
 const { normalizeFolder, parseWslPath } = require('../wsl/wsl');
 const { usableSources } = require('./worktrees');
@@ -104,9 +105,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       messageBox(cloneFailure(error, repo, { ssh, ghq }));
       return;
     }
-    addClonedRepo(clonedFolder, repo, { ghq });
-    cloning.delete(key);
-    pushState();
+    try {
+      await addClonedRepo(clonedFolder, repo, { ghq });
+    } finally {
+      cloning.delete(key);
+      pushState();
+    }
   }
 
   // Puts a repository just cloned into the list, as one of the other repositories: shown at once,
@@ -114,15 +118,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // when the list reads ghq there (repoSources); else it is added to config.repos, as "Add
   // repository" does. The side bar expands it to show its primary; the sources are read again
   // behind it.
-  function addClonedRepo(folder, repo, { ghq }) {
+  async function addClonedRepo(folder, repo, { ghq }) {
     const wsl = parseWslPath(folder);
     const sources = usableSources(config.repoSources || [], platform).map((source) => source.toLowerCase());
     const read = wsl ? sources.includes('wsl') || sources.includes(`wsl:${wsl.distro.toLowerCase()}`) : sources.includes('ghq');
     const source = ghq && read ? (wsl ? `wsl:${wsl.distro}` : 'ghq') : 'config';
-    if (source === 'config' && !config.repos.some((r) => normalizeFolder(r).toLowerCase() === folder.toLowerCase())) {
-      config.repos.push(folder);
-      saveConfig(config, ['repos']);
-    }
+    if (source === 'config' && !await saveRepository(folder, { config, saveConfig, messageBox, cloned: true })) return;
     repositories.add(folder, source, { provider: 'github', url: repo.url, visibility: repo.visibility, current: null });
     cloned(folder);
     refreshRepos();
@@ -210,8 +211,13 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     if (isCloning(repo)) return { error: t('This repository is being cloned') };
     const checked = checkCloneDestination(text);
     if (checked.error) return checked;
-    config.cloneRoot = rootOf(checked.dest, repo);
-    saveConfig(config, ['cloneRoot']);
+    const cloneRoot = rootOf(checked.dest, repo);
+    try {
+      saveConfig({ ...config, cloneRoot }, ['cloneRoot']);
+    } catch (error) {
+      return { error: error.message };
+    }
+    config.cloneRoot = cloneRoot;
     cloneNow(repo, { dest: checked.dest });
     return {};
   }

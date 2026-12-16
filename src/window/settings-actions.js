@@ -12,7 +12,7 @@ const { normalizeCodexApproval } = require('../codex/codex-approval');
 const { APPEARANCE_DEFAULTS, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
-const { normalizeFolder } = require('../wsl/wsl');
+const { saveRepository } = require('../repos/save-repository');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
@@ -97,11 +97,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       messageBox({ type: 'error', message: t('This is not a git repository.'), detail: result.filePaths[0] });
       return;
     }
-    if (!config.repos.some((repo) => normalizeFolder(repo).toLowerCase() === root.toLowerCase())) {
-      config.repos.push(root);
-      // Only `repos`: writing the other settings would keep their defaults of today in the file.
-      saveConfig(config, ['repos']);
-    }
+    if (!await saveRepository(root, { config, saveConfig, messageBox })) return;
     // Shown at once; the other sources are read again behind it.
     repositories.add(root, 'config');
     refreshRepos();

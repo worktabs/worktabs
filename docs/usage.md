@@ -51,6 +51,7 @@ The list shows repositories from ghq (including inside WSL), repositories you ad
 
 - The list is kept in `repos.json` in the data folder. On start, the app first shows the previous list, reloads it in the background, and replaces it when done. While it reloads, the circular arrow at the top spins. Worktree rows of expanded repositories also show the previous ones first.
   - Only on the first start, when there is no `repos.json`, the list appears after it is loaded.
+  - If Worktabs cannot save a repository location, choose **Retry** to save it again. A completed clone stays on disk. Retrying only saves its location. If you cancel, use **Add repository…** later and select the existing folder.
   - The list is reloaded on start, when you press the circular arrow, and after "Add repository…". A repository you add appears at once, without waiting for the reload. The list is not reloaded when the window comes to the front, because that would start a stopped WSL each time.
   - For a source that could not be reloaded (such as WSL not answering in time), the previous repositories are kept. The reason is written as one line to `logs\repos.log` in the data folder.
 
