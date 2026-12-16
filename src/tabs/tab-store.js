@@ -2,26 +2,14 @@
 // workbench state survives), when each repository last had a tab open, and the width of the chat
 // in each repository's primary.
 const fs = require('fs');
-const { randomUUID } = require('crypto');
-
-// Keep the previous session readable until its replacement is complete.
-async function replaceSession(file, text) {
-  const temp = `${file}.${randomUUID()}.tmp`;
-  try {
-    await fs.promises.writeFile(temp, text, { flag: 'wx', mode: 0o600 });
-    await fs.promises.rename(temp, file);
-  } catch (error) {
-    if (error.code !== 'EEXIST') await fs.promises.rm(temp, { force: true }).catch(() => {});
-    throw error;
-  }
-}
+const { replaceFile } = require('../replace-file');
 
 // Repositories whose last use is kept; older ones sort by name like those never opened.
 const REPO_USED_LIMIT = 200;
 
 // `lifecycle`: the TabLifecycle whose snapshot is kept. `chatWidths`: ChatWidths. `present`:
 // whether a saved tab's folder is still there.
-function createTabStore({ file, lifecycle, chatWidths, present, now = Date.now, write = replaceSession, onError = console.error }) {
+function createTabStore({ file, lifecycle, chatWidths, present, now = Date.now, write = replaceFile, onError = console.error }) {
   // When each repository last had a tab open (lowercase path -> ms): the side bar lists the
   // repositories without one most recent first.
   let repoUsed = new Map();

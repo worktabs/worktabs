@@ -9,7 +9,7 @@
 // hooks of every settings file, not only the ones the app adds.
 //
 // Runs no Electron code, so the tests can load it.
-const { randomUUID } = require('node:crypto');
+const { replaceFileSync } = require('../replace-file');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -104,24 +104,11 @@ function emptyRecord(repo) {
   return { version: VERSION, repo, days: {} };
 }
 
-// Write beside the record so replacing it never crosses a filesystem boundary.
 // Keep this synchronous for the last flush during will-quit.
 function saveRecord(file, record) {
   const contents = `${JSON.stringify(record, null, 2)}\n`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${randomUUID()}.tmp`;
-  const fd = fs.openSync(temp, 'wx', 0o600);
-  try {
-    try {
-      fs.writeFileSync(fd, contents);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(temp, file);
-  } catch (error) {
-    try { fs.unlinkSync(temp); } catch {}
-    throw error;
-  }
+  replaceFileSync(file, contents);
 }
 
 class HarnessRecord {

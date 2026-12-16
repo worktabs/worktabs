@@ -18,6 +18,12 @@ Worktree results update memory immediately. The first result starts a 100 ms win
 
 Visibility reads run one at a time, with one follow-up when requested meanwhile. Owned repository results are published after remote and renamed-address matching. A failed GitHub host keeps its last owned result. Approved-PR refreshes combine follow-up requests so an explicit `all` read is not lost. Periodic reads query only running WSL distributions and keep sleeping distributions' marks. Explicit catalog and `all` reads may start WSL. Menus (`src/window/menus.js`), clone dialogs, and IPC (`src/window/ipc-table.js`) call the service; `main.js` keeps their Electron concerns.
 
+## Replacing saved files
+
+Settings, repository lists, tab sessions and Harness records use `src/replace-file.js`. Each writer creates a private temporary file beside its destination, writes and closes it, then renames it over the previous file. A failed open never grants ownership of an existing temporary file. A failed write or rename leaves the previous file in place. Existing POSIX permissions and ownership are retained. A linked configuration file keeps its link and updates the target.
+
+Callers still control formatting and recovery. Tab saves run in order and shutdown waits for them. Settings changes read the current file again on retry. Harness records keep their delayed retry and synchronous final flush. Repository saves keep the batching described above.
+
 ## Tab lifecycle
 
 `src/conversations/conversation-opening.js` coordinates row clicks, helper registration, pending navigation deadlines, first-conversation dispatch, and restoration warnings. It receives tab and server-start identity readers, helper calls, and timers. The lifecycle delegates pending-reveal cancellation on tab switching and cleanup; Electron keeps frame execution and native dialogs in its adapter. Mounted Codex thread confirmation and first-task draft handling remain in their existing modules.

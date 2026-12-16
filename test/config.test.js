@@ -19,6 +19,53 @@ function configFrom(t, user = {}) {
   return loadConfig(appDir, userDataDir, false);
 }
 
+test('a failed settings replacement keeps unrelated values and a retry uses the latest file', (t) => {
+  const config = configFrom(t, { extra: { setting: 1 }, locale: 'en' });
+  const original = fs.readFileSync(config.file, 'utf8');
+  config.locale = 'ja';
+  const fail = t.mock.method(fs, 'renameSync', () => { throw new Error('file busy'); });
+  assert.throws(() => saveConfig(config, ['locale']), /file busy/);
+  fail.mock.restore();
+  assert.equal(fs.readFileSync(config.file, 'utf8'), original);
+  assert.deepEqual(fs.readdirSync(path.dirname(config.file)), ['config.local.json']);
+  const latest = { extra: { setting: 2 }, locale: 'en' };
+  fs.writeFileSync(config.file, JSON.stringify(latest));
+  saveConfig(config, ['locale']);
+  assert.equal(fs.readFileSync(config.file, 'utf8'), `${JSON.stringify({ ...latest, locale: 'ja' }, null, 2)}\n`);
+});
+
+test('a first save creates the missing target of a chain of settings links', { skip: process.platform === 'win32' }, (t) => {
+  const config = configFrom(t);
+  const dir = path.join(path.dirname(config.file), 'settings');
+  fs.mkdirSync(dir);
+  const link = path.join(dir, 'link');
+  fs.symlinkSync('new.json', link);
+  fs.symlinkSync(link, config.file);
+  config.locale = 'ja';
+  saveConfig(config, ['locale']);
+  assert.ok(fs.lstatSync(config.file).isSymbolicLink());
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'new.json'), 'utf8')), { locale: 'ja' });
+});
+
+test('a circular settings link is left alone', { skip: process.platform === 'win32' }, (t) => {
+  const config = configFrom(t);
+  fs.symlinkSync(path.basename(config.file), config.file);
+  assert.throws(() => saveConfig(config), /Circular settings link/);
+  assert.ok(fs.lstatSync(config.file).isSymbolicLink());
+});
+
+test('saving through a linked config keeps the link', { skip: process.platform === 'win32' }, (t) => {
+  const config = configFrom(t);
+  const target = path.join(path.dirname(config.file), 'shared.json');
+  fs.writeFileSync(target, '{"other":true}');
+  fs.symlinkSync(path.basename(target), config.file);
+  config.locale = 'ja';
+  saveConfig(config, ['locale']);
+  assert.ok(fs.lstatSync(config.file).isSymbolicLink());
+  assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')), { other: true, locale: 'ja' });
+});
+
 test('turning off the Visualizer leaves Harness enabled', (t) => {
   assert.equal(configFrom(t).visualizer, true);
   const config = configFrom(t, { visualizer: false });
