@@ -44,9 +44,95 @@ test('only projected live Codex counters reach the local harness', (t) => {
   const saved = harness.recordOf('/app');
   assert.deepEqual(saved.days, {});
   assert.deepEqual(saved.codexDays[today], {
-    sessions: 1, turns: 1, tokens: 20, tools: { mcpToolCall: 1, collabAgentToolCall: 1 }, agents: { spawnAgent: 1 },
+    sessions: 1, turns: 1, tokens: 20, coveredTurns: 1, coveredTokens: 20, tools: { mcpToolCall: 1, collabAgentToolCall: 1 }, agents: { spawnAgent: 1 },
     skills: { review: 1 }, mcp: { server: 1 }, permissions: { commandExecution: 1 }, questions: { tool: 1 },
   });
+});
+
+test('Codex token totals and parts use live increments and completed turns only', (t) => {
+  const harness = new HarnessRecord({ dataDir: tempDir(t), now: () => now, schedule: () => null });
+  const tab = { folder: '/app' };
+  const observer = new CodexObserver(() => {}, (event) => harness.takeCodex(tab, event));
+  const push = (method, params) => observer.server({ method, params: { threadId: 'chat', ...params } });
+  const begin = (id) => push('turn/started', { turn: { id } });
+  const end = (id) => push('turn/completed', { turn: { id, status: 'completed' } });
+  const sample = (turnId, total, last = total) => push('thread/tokenUsage/updated', { turnId, tokenUsage: { total, last } });
+  const usage = () => activity(harness.recordOf(tab.folder), [today], 'all').codex.usage;
+  const example = { totalTokens: 261117367, inputTokens: 260687972, cachedInputTokens: 257870367,
+    outputTokens: 429395, reasoningOutputTokens: 400000, cacheWriteInputTokens: 2000 };
+  observer.load({ id: 'chat', turns: [{ id: 'history' }] }, true);
+  sample('history', example);
+  begin('one');
+  sample('other', example);
+  assert.equal(usage().total, null);
+  const total = { ...example, totalTokens: example.totalTokens + 100, inputTokens: example.inputTokens + 100 };
+  sample('one', total, example);
+  sample('one', total, example);
+  assert.equal(usage().perTurn, null);
+  end('one');
+  sample('one', total, example);
+  assert.deepEqual(usage(), {
+    total: 261117367, classified: 261117367, turns: 1, perTurn: 261117367,
+    parts: { cached: 257870367, other: 2817605, output: 429395, hitRate: 257870367 / 260687972 },
+  });
+  begin('two');
+  sample('two', total, example);
+  const next = { ...total, totalTokens: total.totalTokens + 10, outputTokens: total.outputTokens + 10 };
+  sample('two', next, { totalTokens: 10 });
+  sample('two', { ...next, totalTokens: next.totalTokens + 5, cachedInputTokens: next.cachedInputTokens + 2,
+    inputTokens: next.inputTokens + 4, outputTokens: next.outputTokens + 1 }, null);
+  end('two');
+  assert.equal(usage().perTurn, 261117382 / 2);
+  assert.deepEqual([usage().parts.cached, usage().parts.other, usage().parts.output], [257870369, 2817607, 429406]);
+  begin('three');
+  sample('three', { totalTokens: 3 }, { totalTokens: 3 });
+  sample('three', { totalTokens: 2 });
+  sample('three', { totalTokens: 3 });
+  sample('three', { totalTokens: 0 });
+  sample('three', { totalTokens: 4 });
+  end('three');
+  assert.equal(usage().total, 261117389);
+  assert.equal(usage().classified, 261117382);
+  assert.equal(usage().perTurn, null);
+});
+
+test('legacy totals, missing fields, zero input and mismatched days preserve the denominator', () => {
+  const { record, now } = overlappingActivity();
+  const days = periodDays(30, now);
+  const report = (provider) => activity(record, days, provider);
+  const first = record.codexDays['2026-12-12'];
+  const second = record.codexDays['2026-12-13'];
+  first.tokens = 200;
+  assert.equal(report('all').codex.usage.parts, null);
+  assert.equal(report('all').codex.usage.perTurn, null);
+  Object.assign(second, { turns: 1, tokens: 20, tokenParts: { cached: 0, other: 0, output: 20 }, coveredTurns: 1, coveredTokens: 20 });
+  const combined = report('all');
+  assert.equal(combined.tokens, 220);
+  assert.equal(combined.codex.usage.total, combined.tokens);
+  assert.equal(combined.codex.usage.classified, 20);
+  assert.equal(combined.codex.usage.parts.hitRate, null);
+  assert.deepEqual(report('codex').codex.usage, combined.codex.usage);
+  assert.equal(report('claude').codex.usage.total, null);
+  first.coveredTurns = 1;
+  first.coveredTokens = 190;
+  second.coveredTokens = 30;
+  assert.equal(report('all').codex.usage.perTurn, null);
+  first.coveredTokens = 200;
+  second.coveredTokens = 20;
+  assert.equal(report('all').codex.usage.perTurn, 110);
+});
+
+test('a missing baseline and inconsistent components never invent a breakdown', (t) => {
+  const harness = new HarnessRecord({ dataDir: tempDir(t), now: () => now, schedule: () => null });
+  const observer = new CodexObserver(() => {}, (event) => harness.takeCodex({ folder: '/app' }, event));
+  const send = (method, params) => observer.server({ method, params: { threadId: 't', turnId: 'live', ...params } });
+  send('turn/started', { turn: { id: 'live' } });
+  send('thread/tokenUsage/updated', { tokenUsage: { total: { totalTokens: 100 } } });
+  const last = { totalTokens: 10, inputTokens: 8, cachedInputTokens: 9, outputTokens: 2 };
+  send('thread/tokenUsage/updated', { tokenUsage: { total: { totalTokens: 110 }, last } });
+  send('turn/completed', { turn: { id: 'live', status: 'completed' } });
+  const { usage } = activity(harness.recordOf('/app'), [today], 'codex').codex;
+  assert.deepEqual(usage, { total: 10, classified: 0, parts: null, perTurn: null, turns: 1 });
 });
 
 test('coverage counts dates once and keeps starts separate from turns and tools', () => {

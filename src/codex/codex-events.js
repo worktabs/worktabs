@@ -35,6 +35,61 @@ function skillRead(item) {
   if (typeof item.cwd === 'string' && path.isAbsolute(item.cwd)) return path.resolve(item.cwd, action.path);
 }
 
+// Cumulative totals include earlier turns on resume. Only the last increment
+// is attributable until this live turn has its own baseline.
+function tokenParts(usage, previous, change) {
+  const delta = (key) => {
+    const value = usage?.[key];
+    const base = previous ? previous[key] : 0;
+    return Number.isSafeInteger(value) && Number.isSafeInteger(base) && base >= 0 ? value - base : NaN;
+  };
+  const cached = delta('cachedInputTokens');
+  const input = delta('inputTokens');
+  const output = delta('outputTokens');
+  // Reasoning is already in output. Cache writes are already in input.
+  if (input + output === change && cached >= 0 && input >= cached && output >= 0) {
+    return { cached, other: input - cached, output };
+  }
+}
+
+function tokenIncrement(thread, usage) {
+  const previous = thread.usage;
+  const total = usage?.total?.totalTokens;
+  if (!Number.isSafeInteger(total) || total < 0) {
+    thread.partialUsage = true;
+    return;
+  }
+  if (total === previous?.totalTokens) return;
+  // A stale lower snapshot must not cause the same increase to be counted twice.
+  // Zero is an explicit counter reset. A new turn also establishes its own baseline.
+  if (thread.hasBaseline && total < previous.totalTokens) {
+    thread.partialUsage = true;
+    if (!total) {
+      thread.usage = { totalTokens: 0 };
+      thread.hasBaseline = false;
+    }
+    return;
+  }
+  const last = usage.last?.totalTokens;
+  const first = !thread.hasBaseline;
+  const change = first ? last : total - previous.totalTokens;
+  thread.usage = { totalTokens: total, inputTokens: usage.total.inputTokens,
+    cachedInputTokens: usage.total.cachedInputTokens, outputTokens: usage.total.outputTokens };
+  thread.hasBaseline = true;
+  if (!Number.isSafeInteger(change) || change <= 0 || change > total || (previous && total > previous.totalTokens && change > total - previous.totalTokens)) {
+    if (total) thread.partialUsage = true;
+    return;
+  }
+  // A previous turn can supply the component baseline only when its
+  // difference agrees with the new turn's own increment.
+  const contiguous = previous && total - previous.totalTokens === change;
+  if (first && previous && !contiguous) thread.partialUsage = true;
+  const parts = (contiguous && tokenParts(usage.total, previous, change)) ||
+    (last === change && tokenParts(usage.last, null, change));
+  thread.turnTokens += change;
+  return { type: 'codex-harness', kind: 'tokens', name: '', value: change, ...(parts ? { parts } : {}) };
+}
+
 const WAITING_REQUESTS = new Set([
   'item/commandExecution/requestApproval', 'item/fileChange/requestApproval',
   'item/permissions/requestApproval', 'item/tool/requestUserInput',
@@ -282,6 +337,9 @@ class CodexObserver {
     if (method === 'turn/started' && p.turn?.id && p.turn.id !== thread.liveTurn) {
       thread.liveTurn = p.turn.id;
       thread.measured = new Set();
+      thread.turnTokens = 0;
+      thread.partialUsage = false;
+      thread.hasBaseline = false;
       if (!thread.counted) send('sessions');
       thread.counted = true;
       return;
@@ -305,14 +363,14 @@ class CodexObserver {
       }
     }
     if (method === 'turn/completed') {
-      if (['completed', 'failed', 'interrupted'].includes(p.turn?.status)) send('turns');
+      if (['completed', 'failed', 'interrupted'].includes(p.turn?.status)) {
+        if (thread.turnTokens && !thread.partialUsage) {
+          this.onHarness({ type: 'codex-harness', kind: 'turns', name: '', value: 1, turnTokens: thread.turnTokens });
+        } else send('turns');
+      }
     } else if (method === 'thread/tokenUsage/updated') {
-      const total = p.tokenUsage?.total?.totalTokens;
-      const last = p.tokenUsage?.last?.totalTokens;
-      if (!Number.isSafeInteger(total) || total < 0) return;
-      const change = thread.tokenTotal == null ? last : total - thread.tokenTotal;
-      if (Number.isSafeInteger(change) && change > 0 && change <= total) send('tokens', '', change);
-      thread.tokenTotal = Math.max(thread.tokenTotal || 0, total);
+      const increment = tokenIncrement(thread, p.tokenUsage);
+      if (increment) this.onHarness(increment);
     } else if (WAITING_REQUESTS.has(method) && request !== undefined) {
       const key = 'request:' + request;
       if (thread.measured.has(key)) return;

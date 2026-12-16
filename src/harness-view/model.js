@@ -284,12 +284,35 @@ const harnessModel = (() => {
     });
   }
 
+  // Match each local date separately. Equal totals over the whole period can
+  // hide a missing sample on one day and an unfinished turn on another.
+  function codexTokens(days) {
+    let total = null;
+    let turns = 0;
+    let matched = true;
+    let cached = 0;
+    let other = 0;
+    let output = 0;
+    for (const day of days) {
+      if (day.tokens) total = (total || 0) + day.tokens;
+      turns += day.turns || 0;
+      if ((day.coveredTurns || 0) !== (day.turns || 0) || (day.coveredTokens || 0) !== (day.tokens || 0)) matched = false;
+      cached += day.tokenParts?.cached || 0;
+      other += day.tokenParts?.other || 0;
+      output += day.tokenParts?.output || 0;
+    }
+    const classified = cached + other + output;
+    return { total, turns, perTurn: total && turns && matched ? total / turns : null, classified,
+      parts: classified ? { cached, other, output, hitRate: cached + other ? cached / (cached + other) : null } : null };
+  }
+
   // A request, a denial and a question are independent signals. In particular
   // PermissionDenied need not have a corresponding PermissionRequest.
   function activity(record, picked, provider, excludedDays = []) {
     const coverage = coverageFor(record, picked, provider, excludedDays);
+    const usage = codexTokens(provider === 'claude' ? [] : picked.map((day) => record.codexDays?.[day]).filter(Boolean));
     const a = { coverage, selected: picked.length, days: 0, active: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
-      tokens: null, ms: 0, timed: 0, timings: {}, approvals: {}, history: [], codex: { days: 0, tools: {}, mcp: {}, skills: {} } };
+      tokens: usage.total, ms: 0, timed: 0, timings: {}, approvals: {}, history: [], codex: { usage, days: 0, tools: {}, mcp: {}, skills: {} } };
     for (const day of picked) {
       const claude = provider !== 'codex' && record.days?.[day];
       const codex = provider !== 'claude' && record.codexDays?.[day];
@@ -333,7 +356,6 @@ const harnessModel = (() => {
       if (active) a.active++;
       if (codex) {
         a.codex.days++;
-        if (codex.tokens) a.tokens = (a.tokens || 0) + codex.tokens;
         for (const key of ['tools', 'skills', 'mcp']) {
           for (const [name, n] of Object.entries(codex[key] || {})) add(a.codex[key], name, n);
         }
