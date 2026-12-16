@@ -1,4 +1,5 @@
 const path = require('path');
+const { nestConversations } = require('../sidebar/model');
 const { parseWslPath } = require('../wsl/wsl');
 
 // Use the sidebar's live rows. Looking at the overview must not start a sleeping
@@ -12,8 +13,20 @@ function sessionOverview(active, tabs, conversations) {
       process.platform === 'win32' && !wsl && !parseWslPath(active.repo)
         ? path.relative(active.repo, tab.repo) === '' : active.repo === tab.repo
     ));
-    for (const row of conversations(tab.id)) {
-      if (row.subagent) continue;
+    let parent;
+    for (const { conversation: row, depth } of nestConversations(conversations(tab.id))) {
+      if (row.subagent) {
+        // Unknown parents (including cycles) provide no navigation target.
+        if (!depth) parent = null;
+        if (parent?.children && row.timeline) {
+          parent.children.push({
+            key: JSON.stringify([tab.id, row.id]), depth,
+            name: (row.agentNickname || row.agentRole || '').slice(0, 100),
+            display: row.display, timeline: row.timeline,
+          });
+        }
+        continue;
+      }
       // Use the sidebar's row ID for navigation, including Codex rows whose
       // thread ID differs from the key in the conversation store.
       const saved = !!row.id && !row.ephemeral && (row.agent !== 'codex' || !!row.threadId);
@@ -24,8 +37,10 @@ function sessionOverview(active, tabs, conversations) {
         branch: tab.repo ? tab.branch || tab.name || path.basename(tab.folder) : '',
         host: wsl?.distro || '', sameRepo, current: tab === active,
         provider: row.agent || 'claude', title: (row.title || row.prompt || row.savedLabel || '').slice(0, 100),
+        ...(row.timeline ? { timeline: row.timeline, children: [] } : {}),
         state: row.display?.state || state, since: row.display?.since ?? row.since, display: row.display, available, saved,
       };
+      parent = card;
       entries.push({ card, tabId: tab.id, sessionId: row.id });
     }
   }
