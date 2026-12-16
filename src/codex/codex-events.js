@@ -435,6 +435,7 @@ class CodexObserver {
       for (const message of messages) this.observe(message);
       if (this.threads.get(value.id) !== thread) return;
     }
+    if (typeof value.path === 'string' && !thread.ephemeral) thread.rollout = value.path;
     if (typeof value.cwd === 'string') thread.cwd = value.cwd;
     if (typeof value.name === 'string') thread.title = value.name;
     const turns = Array.isArray(value.turns) ? value.turns : [];
@@ -473,6 +474,7 @@ class CodexObserver {
     const { threadId, turnId, state, conversation, title, prompt, promptSource, cwd, ephemeral,
       subagent, parentThreadId, agentNickname, agentRole, agentPath } = thread;
     this.onEvent({ threadId, turnId, state, pending: decisions(thread), conversation, title, prompt, promptSource, cwd, ephemeral,
+      ...(thread.rollout && !thread.ephemeral ? { rollout: thread.rollout } : {}),
       ...(subagent ? { subagent, parentThreadId, agentNickname, agentRole, agentPath } : {}), ...extra });
   }
 }

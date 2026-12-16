@@ -9,6 +9,20 @@ function claudeKind(tool) {
   return tool.startsWith('mcp__') ? 'mcp' : 'tool';
 }
 
+const STALL_MS = 10 * 60 * 1000;
+
+function progressAt(session) {
+  return Math.max(session.since, session.work.lastProgressAt, session.work.observedAt ?? 0);
+}
+
+function estimate(session, now) {
+  if (!session.work) return null;
+  return {
+    observedAt: session.work.observedAt ?? null,
+    possibleStall: session.state === 'working' && !session.requests?.size && now - progressAt(session) >= STALL_MS,
+  };
+}
+
 function begin(session, now) {
   session.work = { items: new Map(), generalSince: now, lastProgressAt: now };
 }
@@ -33,6 +47,7 @@ function claudeActivity(session, input, state, now) {
   const work = session.work;
   const agent = typeof input.agent_id === 'string' && input.agent_id || null;
   const event = input.hook_event_name;
+  if (event === 'UserPromptSubmit') work.observedAt = null;
   // Parent boundaries must preserve work that a background child still owns.
   if (['UserPromptSubmit', 'Stop', 'StopFailure', 'SubagentStop', 'SubagentStart'].includes(event)) {
     for (const [key, item] of work.items) if (item.agent === agent) work.items.delete(key);
@@ -69,4 +84,4 @@ function describeActivity(session) {
   return { ...current, lastProgressAt: work.lastProgressAt, active };
 }
 
-module.exports = { claudeActivity, codexActivity, codexProgress, describeActivity };
+module.exports = { estimate, progressAt, claudeActivity, codexActivity, codexProgress, describeActivity };

@@ -1,6 +1,7 @@
-// Claude transcript and local process observation. WSL exits arrive separately through
-// ConversationStore.endProc; Codex processes are polled here without reading Claude files.
+// Process polling and targeted transcript observation. WSL exits arrive through
+// ConversationStore.endProc. Codex recovery reads only local active threads.
 const fs = require('fs');
+const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
@@ -12,8 +13,9 @@ const LINE_LIMIT = 8 * 1024 * 1024;
 
 class ClaudeObserver {
   constructor(store, { alive = isAlive, size = fileSize, range = readRange,
-    schedule = setInterval, cancel = clearInterval, interval = 2000 } = {}) {
+    rollouts = new RolloutProgress(), schedule = setInterval, cancel = clearInterval, interval = 2000 } = {}) {
     this.store = store;
+    this.rollouts = rollouts;
     this.alive = alive;
     this.size = size;
     this.range = range;
@@ -42,6 +44,7 @@ class ClaudeObserver {
   stop() {
     if (!this.running) return;
     this.running = false;
+    this.rollouts.clear();
     this.cancel(this.timer);
     this.timer = null;
     this.store.removeListener('observe-claude', this.observe);
@@ -61,10 +64,15 @@ class ClaudeObserver {
         const tabId = this.store.procEnded(procId);
         if (tabId) changed.add(tabId);
       }
+      await this.rollouts.poll(this.store, this.range);
+      if (!this.running) return;
       await Promise.all([...this.store.sessions].map(async ([id, session]) => {
         if (!session.conversation || session.provider === 'codex') return;
         const title = titleOf(session);
-        if (await this.readTranscript(session, { markers: true }) && this.store.sessions.get(id) === session) {
+        const work = session.work;
+        const turn = session.turnId;
+        if (await this.readTranscript(session, { markers: true, id, work, turn }) && this.running &&
+          this.store.sessions.get(id) === session && session.work === work && session.turnId === turn) {
           this.store.interrupt(id, session);
           changed.add(session.tabId);
         }
@@ -102,20 +110,37 @@ class ClaudeObserver {
 
   // Offsets count bytes; incomplete lines retain their bytes until the next read, including
   // a UTF-8 character split across writes. The first tail is only a title baseline.
-  async readMore(session, read, { markers = false, transcript = session.transcript }) {
+  async readMore(session, read, { markers = false, transcript = session.transcript, id = null, work = null, turn = null }) {
     if (!transcript) return false;
-    const size = await this.size(transcript);
+    let size = await this.size(transcript);
+    if (size == null || (markers && (!this.running || session.transcript !== transcript))) return false;
+    if (read.file !== transcript || size < read.offset) {
+      read.file = transcript;
+      read.offset = null;
+      read.pending = null;
+      read.skip = false;
+    }
     if (read.offset === null && size === 0) read.offset = 0;
     const first = read.offset === null;
     const start = first ? Math.max(0, size - TITLE_TAIL_BYTES) : read.offset;
     if (size <= start) return false;
+    // Poll in bounded chunks. A release or quit still flushes the outstanding tail.
+    if (markers) size = Math.min(size, start + TITLE_TAIL_BYTES);
     let chunk;
     try { chunk = await this.range(transcript, start, size); }
     catch { return false; } // A disappearing or temporarily unreadable file is retried.
+    if (chunk.length !== size - start) return false;
     read.offset = size;
+    if (read.skip) {
+      const cut = chunk.indexOf(10);
+      if (cut < 0) return false;
+      chunk = chunk.subarray(cut + 1);
+      read.skip = false;
+    }
     if (read.pending) chunk = Buffer.concat([read.pending, chunk]);
     const end = chunk.lastIndexOf(0x0a) + 1;
-    read.pending = chunk.subarray(end);
+    read.skip = chunk.length - end > LINE_LIMIT || (first && start > 0 && !end);
+    read.pending = read.skip || end === chunk.length ? null : Buffer.from(chunk.subarray(end));
     let text = chunk.subarray(0, end).toString('utf8');
     const records = [];
     const attachments = [];
@@ -139,8 +164,27 @@ class ClaudeObserver {
     }
     this.store.updateTranscript(session, records);
     if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
-    const busy = session.state === 'working' || session.state === 'waiting';
-    return !first && markers && busy && INTERRUPT_MARKERS.some((marker) => text.includes(marker));
+    if (first || !markers || !work || session.work !== work || session.turnId !== turn ||
+      !this.running || this.store.sessions.get(id) !== session || session.transcript !== transcript) return false;
+    // Reuse the title reader's bytes. No new path, WSL probe or child lookup.
+    const now = this.store.now();
+    let from = Math.max(0, end - TAIL_BYTES);
+    if (from > 0 && chunk[from - 1] !== 10) from = chunk.indexOf(10, from) + 1;
+    // An explicit interruption is significant even before the progress window.
+    if (from && INTERRUPT_MARKERS.some((marker) => text.includes(marker))) from = 0;
+    const tail = chunk.subarray(from, end).toString('utf8');
+    for (const line of tail.split('\n')) {
+      if (!line) continue;
+      if (INTERRUPT_MARKERS.some((marker) => line.startsWith(marker))) return true;
+      try {
+        const record = JSON.parse(line);
+        if (record?.sessionId && record.sessionId !== id) continue;
+        if (record?.promptId && record.promptId !== turn) continue;
+        if (record?.type === 'user' && !record.agentId && !record.isSidechain && interrupted(record)) return true;
+        claudeProgress(session, id, record, now);
+      } catch { /* Ignore incomplete and unknown records. */ }
+    }
+    return false;
   }
 
   // The line of the transcript that ends at `end` and has `inside` in it, found by reading back
@@ -163,12 +207,18 @@ class ClaudeObserver {
   }
 }
 
+function interrupted(record) {
+  const content = record.message?.content;
+  const values = Array.isArray(content) ? content.map((part) => part?.text || part?.content) : [content, record.text];
+  return values.some((value) => typeof value === 'string' && INTERRUPT_MARKERS.some((marker) => value.startsWith(marker)));
+}
+
 function isAlive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (error) { return error.code === 'EPERM'; }
 }
 async function fileSize(file) {
-  try { return file ? (await fs.promises.stat(file)).size : 0; } catch { return 0; }
+  try { return file ? (await fs.promises.stat(file)).size : 0; } catch { return null; }
 }
 async function readRange(file, start, end) {
   const handle = await fs.promises.open(file, 'r');
