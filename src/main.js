@@ -31,6 +31,7 @@ const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-serv
 const { createServerRegistry } = require('./code-server/server-registry');
 const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
+const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig } = require('./config');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
@@ -203,7 +204,7 @@ async function agentReady(tab) {
 function managedSettings() {
   return {
     ...managedAgentSettings({ agents: config.agents, wrapper: WRAP_EXE, permissionMode: config.permissionMode, locale: config.resolvedLocale }),
-    ...config.editorSettings,
+    ...effectiveEditorSettings(config.editorSettings),
     // Worktabs updates the shared extensions directory after testing the new versions.
     'extensions.autoUpdate': 'off',
     'extensions.autoCheckUpdates': false,

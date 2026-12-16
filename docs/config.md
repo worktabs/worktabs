@@ -76,7 +76,11 @@ Open **Worktabs settings > VS Code** in Worktabs. These settings apply to every 
 
 The menu bar appears across the top except in full screen (`classic`). Choose **Side bar button** (`compact`) for the old layout. You can also keep the menu visible in full screen, show it on demand, or hide it.
 
-By default, VS Code follows the system's light or dark colors. Turn off **Follow system colors** to select a theme in VS Code without switching when the system changes.
+**Color theme** starts at **Follow VS Code**. Each repository keeps its VS Code theme choices. Turn off **Follow system colors** to use a single theme in VS Code without switching when the system changes.
+
+Choose **Carbon**, **Fjord** or **Paper** to use a Worktabs theme in every tab. **Appearance** can follow the system or keep the dark or light version. Worktabs remembers the independent **Follow system colors** switch. Choose **Follow VS Code** and save to restore the previous themes, including settings that were unset. **Cancel** discards the draft. **Restore defaults** resets both brightness controls in the draft.
+
+A ready helper applies a saved change immediately. Reopen a tab if it was still starting, in Restricted Mode or missing the helper. Suspended tabs pick up the choice when they resume. A failed restore keeps the original choices for the next start.
 
 Set **Editor actions** to **Hidden** to hide all the buttons at the right end of the editor tab bar, including preview, split, and extension buttons. Choose **Title bar** to move them to the window title bar. **Tab bar (default)** shows them beside the editor tabs, or in the title bar if you hide the tabs.
 
@@ -85,7 +89,9 @@ Worktabs applies these settings each time a tab starts. Other preferences, such 
 | VS Code setting | Worktabs default |
 |---|---|
 | `window.menuBarVisibility` | `"classic"` |
-| `window.autoDetectColorScheme` | `true` |
+| `worktabs.colorTheme` | `"vscode"` (also accepts `"Carbon"`, `"Fjord"` and `"Paper"`) |
+| `worktabs.colorScheme` | `"system"` (also accepts `"dark"` and `"light"`) |
+| `window.autoDetectColorScheme` | `true` when following VS Code. A Worktabs theme uses its own appearance choice |
 | `workbench.editor.editorActionsLocation` | `"default"` |
 
 Worktabs no longer sets `security.workspace.trust.enabled` to `false` for new repositories. Existing values stay in place. To enable Workspace Trust for a repository that has it off, turn it on in VS Code's user settings.

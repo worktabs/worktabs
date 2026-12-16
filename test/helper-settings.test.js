@@ -13,3 +13,71 @@ test('applySettings sets and removes each setting, and lists those VS Code refus
   assert.deepEqual(failed, ['not.registered']);
   assert.deepEqual(await applySettings({}, update), []);
 });
+
+const { themeSettings } = require('../helper-extension/theme-settings');
+const family = 'worktabs.colorTheme';
+const scheme = 'worktabs.colorScheme';
+const backup = 'worktabs.themeBackup';
+const auto = 'window.autoDetectColorScheme';
+const active = 'workbench.colorTheme';
+const dark = 'workbench.preferredDarkColorTheme';
+const light = 'workbench.preferredLightColorTheme';
+const select = (name, mode) => ({ [family]: name, [scheme]: mode, [auto]: mode === 'system' });
+
+function tab(initial) {
+  const values = { ...initial };
+  const writes = [];
+  const api = {
+    read: key => values[key],
+    update: async (key, value) => {
+      await Promise.resolve();
+      if (api.fail === key) throw new Error('write failed');
+      writes.push(key);
+      if (value === undefined) delete values[key];
+      else values[key] = value;
+    },
+  };
+  return { values, writes, api, apply: themeSettings(api) };
+}
+
+test('palette changes serialize, survive restart and restore absent keys independently per tab', async () => {
+  for (const original of [{ [active]: 'Monokai', [dark]: 'Abyss' }, { [light]: 'Light Modern' }, {}]) {
+    const user = { ...original, 'editor.fontSize': 18, 'workbench.preferredHighContrastColorTheme': 'My HC' };
+    const { values, writes, api, apply } = tab(user);
+    await apply();
+    assert.deepEqual(writes, []);
+    await Promise.all([apply(select('Carbon', 'dark')), apply(select('Paper', 'light'))]);
+    assert.equal(writes[0], backup);
+    assert.equal(writes.filter(key => key === backup).length, 1);
+    assert.equal(values[active], 'Worktabs Paper Light');
+    await apply(select('Fjord', 'system'));
+    assert.equal(values[dark], 'Worktabs Fjord Dark');
+    assert.equal(values[light], 'Worktabs Fjord Light');
+    assert.equal(values[auto], true);
+    const restart = themeSettings(api);
+    await restart();
+    await restart({ [family]: 'vscode', [scheme]: 'system', [auto]: false });
+    assert.deepEqual(values, { ...user, [family]: 'vscode', [scheme]: 'system', [auto]: false });
+  }
+});
+
+test('a restricted startup applies only explicit global choices and retries interrupted restores', async () => {
+  const { values, writes, api, apply } = tab({ ...select('Paper', 'dark'), [light]: 'My Light' });
+  api.fail = backup;
+  await assert.rejects(apply(), /write failed/);
+  assert.deepEqual(writes, []);
+  api.fail = null;
+  await apply();
+  assert.equal(values[active], 'Worktabs Paper Dark');
+  api.fail = dark;
+  await assert.rejects(apply(select('vscode', 'system')), /write failed/);
+  assert.equal(values[backup].preferredLightColorTheme, 'My Light');
+  api.fail = null;
+  await themeSettings(api)();
+  assert.equal(values[backup], undefined);
+  assert.equal(values[light], 'My Light');
+  assert.equal(values[dark], undefined);
+  assert.equal(values[active], undefined);
+  values[backup] = { colorTheme: 'invalid' };
+  await assert.rejects(apply(), /Invalid/);
+});

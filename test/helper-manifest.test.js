@@ -97,6 +97,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     const vscode = {
       commands: { registerCommand: name => commands.push(name) },
       workspace: {
+        getConfiguration: () => ({ inspect: () => undefined }),
         isTrusted: trusted,
         onDidGrantWorkspaceTrust(fn) {
           grant = fn;
@@ -108,7 +109,10 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     const http = { createServer: () => ({ listen() { servers++; } }) };
     const context = {
       module: {}, process: { env: { WORKTABS_HOOK_URL: 'fixture' } },
-      require: name => name === 'vscode' ? vscode : name === 'http' ? http : name === 'crypto' ? require('node:crypto') : {},
+      require: name => {
+        if (name === './theme-settings') return require('../helper-extension/theme-settings');
+        return { vscode, http, crypto: require('node:crypto') }[name] || {};
+      },
     };
     vm.runInNewContext(fs.readFileSync(path.join(dir, 'extension.js'), 'utf8'), context);
     context.module.exports.activate({ subscriptions: [] });
@@ -122,4 +126,15 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     assert.equal(servers, 1);
     assert.deepEqual(commands, manifest.contributes.commands.map(entry => entry.command));
   }
+});
+
+test('the helper registers exactly the theme choices offered in Worktabs settings', () => {
+  const { editorFields } = require('../src/code-server/editor-defaults');
+  const { properties } = manifest.contributes.configuration;
+  for (const { key, choices, initial } of editorFields().filter(field => field.key.startsWith('worktabs.'))) {
+    assert.equal(properties[key].default, initial);
+    assert.deepEqual(properties[key].enum, choices.map(([value]) => value));
+    assert.ok(properties[key].ignoreSync);
+  }
+  assert.ok(properties['worktabs.themeBackup'].ignoreSync);
 });

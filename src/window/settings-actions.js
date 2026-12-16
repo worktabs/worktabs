@@ -9,7 +9,7 @@ const { isDeepStrictEqual } = require('util');
 const { t } = require('../i18n');
 const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
 const { normalizeCodexApproval } = require('../codex/codex-approval');
-const { APPEARANCE_DEFAULTS, editorOverrides } = require('../code-server/editor-defaults');
+const { effectiveEditorSettings, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
@@ -49,7 +49,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     const agentSettings = { agents, defaultAgent, branchAgent, codexApprovalMode };
     const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
     const changes = agentsChanged ? { ...agentSettings } : {};
-    const previous = { ...APPEARANCE_DEFAULTS, ...config.editorSettings };
+    const previous = effectiveEditorSettings(config.editorSettings);
     if (input?.editorSettings !== undefined) changes.editorSettings = editorOverrides(input.editorSettings);
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
@@ -59,7 +59,15 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     for (const manager of wslServers.values()) manager.managedSettings = managedSettings();
     // The helper writes through VS Code so open tabs see the change too. Tabs
     // without a ready helper get the same values at their next start.
-    const editorChanges = changedSettings(previous, { ...APPEARANCE_DEFAULTS, ...config.editorSettings });
+    const next = effectiveEditorSettings(config.editorSettings);
+    const editorChanges = changedSettings(previous, next);
+    // A helper can miss a previous save. A family switch with unchanged
+    // brightness must still tell it which member to select.
+    if ('worktabs.colorTheme' in editorChanges || 'worktabs.colorScheme' in editorChanges) {
+      for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'window.autoDetectColorScheme']) {
+        editorChanges[key] = next[key];
+      }
+    }
     if (Object.keys(editorChanges).length) {
       await Promise.all([...tabs.keys()].map((id) => applySettings(id, editorChanges)));
     }

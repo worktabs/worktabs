@@ -7,10 +7,19 @@ const http = require('http');
 const vscode = require('vscode');
 const { sidebarLocation } = require('./location');
 const { applySettings } = require('./settings');
+const { themeSettings } = require('./theme-settings');
 const { openHarnessFile } = require('./harness-file');
 const { codexActive, revealCodexThread, newCodexConversation } = require('./codex');
 
+const selectTheme = themeSettings({
+  // Workspace and folder settings belong to the project, never to the
+  // user's saved choice. Read a fresh configuration after every write.
+  read: key => vscode.workspace.getConfiguration().inspect(key)?.globalValue,
+  update: (key, value) => vscode.workspace.getConfiguration().update(key, value, vscode.ConfigurationTarget.Global),
+});
+
 function activate(context) {
+  selectTheme().catch(error => console.warn('Worktabs theme update failed', error.message));
   // Theme files work in Restricted Mode. Do not expose commands or
   // start the local server until VS Code grants workspace trust.
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => postToApp('/theme', {})));
@@ -193,8 +202,19 @@ async function openInSidebar(sessionId, prompt) {
 // since code-server does not see a change there that it did not make. Resolves { failed }: the
 // keys that could not be set, which the app writes to the file for the next start.
 async function setUserSettings(changes) {
+  const set = { ...changes.set };
+  const selection = {};
+  for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'window.autoDetectColorScheme']) {
+    if (!Object.hasOwn(set, key)) continue;
+    selection[key] = set[key];
+    delete set[key];
+  }
+  const failed = [];
+  if (Object.keys(selection).length) {
+    try { await selectTheme(selection); } catch { failed.push(...Object.keys(selection)); }
+  }
   const config = vscode.workspace.getConfiguration();
-  const failed = await applySettings(changes, (key, value) => config.update(key, value, vscode.ConfigurationTarget.Global));
+  failed.push(...await applySettings({ ...changes, set }, (key, value) => config.update(key, value, vscode.ConfigurationTarget.Global)));
   return { failed };
 }
 

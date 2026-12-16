@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.9.15",
+  "version": "0.9.16",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -28,6 +28,30 @@
     }
   },
   "contributes": {
+    "configuration": {
+      "title": "Worktabs",
+      "properties": {
+        "worktabs.colorTheme": {
+          "type": "string",
+          "enum": ["vscode", "Carbon", "Fjord", "Paper"],
+          "default": "vscode",
+          "ignoreSync": true,
+          "description": "%colorTheme%"
+        },
+        "worktabs.colorScheme": {
+          "type": "string",
+          "enum": ["system", "dark", "light"],
+          "default": "system",
+          "ignoreSync": true,
+          "description": "%colorScheme%"
+        },
+        "worktabs.themeBackup": {
+          "type": "object",
+          "ignoreSync": true,
+          "description": "%themeBackup%"
+        }
+      }
+    },
     "themes": [
       {
         "label": "Worktabs Carbon Dark",

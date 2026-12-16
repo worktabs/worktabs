@@ -27,6 +27,35 @@ const { normalizeFolder } = require('../wsl/wsl');
 const SHARED_FILES = ['keybindings.json', 'tasks.json', 'mcp.json'];
 const SHARED_FOLDERS = { snippets: /\.(json|code-snippets)$/i, prompts: /\.md$/i };
 const META = 'repo.json';
+const THEME_KEYS = ['workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme'];
+const THEME_CONTROLS = ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.themeBackup'];
+
+// User settings can be observed between any two helper writes. A backup
+// still owns the palette during restoration, even after the selector resets.
+function hasPalette(settings) {
+  return Boolean(settings?.['worktabs.themeBackup'] ||
+    (settings?.['worktabs.colorTheme'] && settings['worktabs.colorTheme'] !== 'vscode'));
+}
+
+// A previously independent tab may join a repository with a palette
+// already active. Seed the repository with its original choices only.
+function originalSettings(settings) {
+  if (!hasPalette(settings)) return settings;
+  const original = { ...settings };
+  for (const key of THEME_KEYS) {
+    // Launch writes the selectors before a delayed or missing helper
+    // can take a backup. Existing unrelated themes are still originals.
+    if (!settings['worktabs.themeBackup'] && !/^Worktabs (Carbon|Fjord|Paper) (Dark|Light)$/.test(settings[key])) continue;
+    const value = settings['worktabs.themeBackup']?.[key.slice('workbench.'.length)];
+    if (typeof value === 'string') original[key] = value;
+    else delete original[key];
+  }
+  return original;
+}
+
+function ignored(tab, current = null) {
+  return hasPalette(tab.settings) || hasPalette(current) ? new Set([...tab.ignore, ...THEME_KEYS]) : tab.ignore;
+}
 
 // The folder name of a repository's shared settings, from its main worktree.
 function repoIdFor(repo) {
@@ -145,7 +174,7 @@ class SettingsSync {
       dir: userDir(tabId),
       managed,
       apply,
-      ignore: new Set([...Object.keys(managed), ...unshared]),
+      ignore: new Set([...Object.keys(managed), ...unshared, ...THEME_CONTROLS]),
       // As they were when the tab was last in step: its settings (undefined when they could not
       // be read), and the text of each of its other shared files (null: none).
       settings: undefined,
@@ -261,7 +290,7 @@ class SettingsSync {
     for (const id of ids) sources.push(await this.snapshot(tab.files, tab.userDir(id), { times: true }));
     const readable = sources.filter((s) => s.text !== null && s.settings).sort((a, b) => a.time - b.time);
     const merged = {};
-    for (const source of readable) Object.assign(merged, source.settings);
+    for (const source of readable) Object.assign(merged, originalSettings(source.settings));
     for (const key of tab.ignore) delete merged[key];
     // The comments and layout of the newest file stay.
     const newest = readable[readable.length - 1];
@@ -285,7 +314,7 @@ class SettingsSync {
     const shared = settingsObject(store.settings);
     if (snapshot.settings && shared) {
       const extra = {};
-      for (const [key, value] of Object.entries(snapshot.settings)) {
+      for (const [key, value] of Object.entries(originalSettings(snapshot.settings))) {
         if (!tab.ignore.has(key) && !Object.hasOwn(shared, key)) extra[key] = value;
       }
       if (!isEmpty(extra)) store.settings = editJsonc(store.settings, extra);
@@ -306,7 +335,7 @@ class SettingsSync {
     if (current && shared) {
       // Settings that could not be read before: those it has that differ go, and none is removed.
       const from = tab.settings ?? Object.fromEntries(Object.keys(current).map((key) => [key, valueOf(shared, key)]));
-      const changes = changedSettings(from, current, tab.ignore);
+      const changes = changedSettings(from, current, ignored(tab, current));
       if (!isEmpty(changes)) store.settings = editJsonc(store.settings, changes);
       tab.settings = current;
     }
@@ -327,7 +356,7 @@ class SettingsSync {
     // A stopped tab gets them when it starts again (its folder may be going with its worktree).
     if (tab.stopped) return;
     const shared = settingsObject(store.settings);
-    const wanted = shared && tab.settings ? changedSettings(tab.settings, shared, tab.ignore) : {};
+    const wanted = shared && tab.settings ? changedSettings(tab.settings, shared, ignored(tab)) : {};
     if (!isEmpty(wanted)) await this.giveSettings(tab, store, wanted);
     // The other files only go to its folder: a running VS Code takes them when it starts again.
     for (const rel of new Set([...store.files.keys(), ...tab.texts.keys()])) {
@@ -347,12 +376,14 @@ class SettingsSync {
     const text = await tab.files.read(file);
     if ((text === null || !text.trim()) && isEmpty(tab.settings)) {
       // A new tab starts from the repository's file as it is, comments included.
-      await tab.files.write(file, editJsonc(store.settings, Object.fromEntries([...tab.ignore].map((key) => [key, undefined]))));
+      await tab.files.write(file, editJsonc(store.settings, Object.fromEntries([...ignored(tab)].map((key) => [key, undefined]))));
       tab.settings = applyChanges(tab.settings, wanted);
       return;
     }
     const current = text !== null && text.trim() ? settingsObject(text) : undefined;
     if (!current) return;
+    // Save may have enabled a palette after the last watcher snapshot.
+    if (hasPalette(current)) for (const key of THEME_KEYS) delete wanted[key];
     for (const key of Object.keys(changedSettings(tab.settings, current, tab.ignore))) delete wanted[key];
     if (isEmpty(wanted)) return;
     // Its VS Code writes what it sets. What is not in the file then (it refused a setting, or
@@ -360,6 +391,7 @@ class SettingsSync {
     const latest = tab.running && !tab.stopped && (await tab.apply(wanted)) ? await tab.files.read(file) : text;
     const settings = latest !== null && latest.trim() ? settingsObject(latest) : undefined;
     if (!settings) return;
+    if (hasPalette(settings)) for (const key of THEME_KEYS) delete wanted[key];
     const rest = {};
     for (const [key, value] of Object.entries(wanted)) if (!sameValue(valueOf(settings, key), value)) rest[key] = value;
     if (!isEmpty(rest)) await tab.files.write(file, editJsonc(latest, rest));

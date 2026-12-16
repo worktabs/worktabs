@@ -530,13 +530,13 @@ body {
 
 .editor-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .editor-heading .button { margin-right: 0; }
-#editor-fields { margin: 12px 0 6px; }
+#editor-fields { margin: 8px 0 0; }
 .editor-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44%;
   align-items: center;
   gap: 8px;
-  padding: 7px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--input-border);
 }
 .editor-field small { display: block; color: var(--text-muted); overflow-wrap: anywhere; user-select: text; }
