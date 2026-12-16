@@ -1,7 +1,7 @@
 // Each client owns command dependencies, configured hosts, and coalesced host lookups. What does
 // not run commands is apart: reading remotes' addresses (github-remote.js), and the queries and
 // their answers (github-queries.js). The client's API includes those too.
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
 const { hostnameIn, jsonHosts, parseRemote, providerOf, remoteOf, remoteParts, statusHosts } = require('./github-remote');
 const {
   APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, answerOf, checksUrl, isApproved, mergedAtHead, pullsQuery, readApproved,
@@ -36,7 +36,7 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
   let settingHosts = [];
 
   const placeOf = (folder) => {
-    const wsl = parseWslPath(folder);
+    const wsl = parseLinuxPath(folder);
     return wsl ? wsl.distro.toLowerCase() : '';
   };
 

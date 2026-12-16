@@ -6,13 +6,14 @@ const { AGENTS } = require('./agents');
 const { readExtensionIndex } = require('../code-server/extension-index');
 const { t } = require('../i18n');
 const { gitMessage } = require('../commands');
-const { parseWslPath, wslDistro } = require('../wsl/wsl');
+const { parseLinuxPath, wslDistro } = require('../wsl/wsl');
 
 const PLATFORMS = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 const ARCHS = { x64: 'x86_64', arm64: 'aarch64' };
 
 function setupMessage(agent, folder) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
+  if (wsl?.distro.startsWith('ssh:')) return t('Open a tab on {host} to install the {name} extension before retrying.', { host: wsl.distro.slice(4), name: AGENTS[agent].label });
   if (wsl) {
     return agent === 'codex'
       ? t('The Codex extension or its executable is missing or incompatible in WSL {distro}. Enable Codex in Settings and open a tab in that distribution to install it from Open VSX, or import a matching Linux Codex extension in Settings > Extensions and updates.', { distro: wsl.distro })
@@ -83,7 +84,7 @@ const localFiles = {
  * @returns {Promise<string>}
  */
 async function resolveAgentCli(folder, agent, { extensionsDir, files = localFiles, platform = process.platform, arch = process.arch, distro = wslDistro } = {}) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
   if (wsl) {
     const linux = distro(wsl.distro);
     // This works before a code-server tab (and its WSL agent) has been started too.
@@ -91,7 +92,7 @@ async function resolveAgentCli(folder, agent, { extensionsDir, files = localFile
     platform = 'linux';
     arch = { x86_64: 'x64', aarch64: 'arm64' }[machine];
     if (!home?.startsWith('/') || !arch) throw setupError(agent, folder);
-    extensionsDir = path.posix.join(home, '.worktabs', 'extensions');
+    extensionsDir = path.posix.join(home, '.worktabs', ...(linux.host ? ['ssh', linux.host] : []), 'extensions');
     files = {
       join: path.posix.join,
       async read(file) {
@@ -124,7 +125,8 @@ function authenticationFailure(output) {
 
 function authenticationMessage(agent, folder) {
   const name = AGENTS[agent].label;
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
+  if (wsl?.distro.startsWith('ssh:')) return t('Sign in to {name} in a tab on {host}, then retry.', { name, host: wsl.distro.slice(4) });
   return wsl
     ? t('{name} authentication is missing or expired. Open its chat panel in a Worktabs tab in WSL {distro} and sign in there, then retry.', { name, distro: wsl.distro })
     : t('{name} authentication is missing or expired. Open its chat panel in a Worktabs tab on this computer and sign in, then retry.', { name });

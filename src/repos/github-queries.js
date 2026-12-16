@@ -1,7 +1,7 @@
 // The GraphQL queries and gh api calls that GitHub is asked (pull requests and their checks,
 // visibility, approved pull requests, the account's repositories), and reading their answers. No
 // commands run here; the client in github-client.js runs gh with them.
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
 
 // ---- Pull requests of branches -------------------------------------------------------------
 
@@ -198,7 +198,7 @@ const VISIBILITIES = { PUBLIC: 'public', PRIVATE: 'private', INTERNAL: 'internal
 function visibilityGroups(repos) {
   const groups = new Map();
   for (const [folder, url] of repos) {
-    const wsl = parseWslPath(folder);
+    const wsl = parseLinuxPath(folder);
     const key = `${wsl ? wsl.distro.toLowerCase() : ''}\n${new URL(url).host}`;
     const group = groups.get(key) || { folder, folders: [], urls: [] };
     group.folders.push(folder);

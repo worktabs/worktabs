@@ -9,6 +9,13 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   // Marks a row whose folder is in WSL, so it is not taken for one on Windows. A repository row
   // carries it for its worktrees; a folder outside any repository carries its own.
   function appendWslTag(row, folderPath) {
+    const ssh = /^ssh:\/\/([^/]+)\//i.exec(folderPath || '');
+    if (ssh) {
+      const tag = el('span', 'tag ssh', t('SSH · {host}', { host: ssh[1] }));
+      tag.title = t('SSH: {host}', { host: ssh[1] });
+      row.append(tag);
+      return;
+    }
     const wsl = WSL_PATH.exec(folderPath || '');
     if (!wsl) return;
     const tag = el('span', 'tag', 'WSL');

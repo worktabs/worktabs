@@ -1,7 +1,7 @@
 // The code-server manager of each folder: the local one (Windows or macOS), and one per WSL
 // distribution, made the first time a folder in it needs one. The managers are injected, so
 // fakes test it.
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
 
 // `createWsl(distro)`: a new WslCodeServerManager for the distribution, its events wired.
 function createServerRegistry({ createWsl }) {
@@ -18,7 +18,7 @@ function createServerRegistry({ createWsl }) {
 
   // The manager for a folder: its WSL distribution's, or the local one.
   function forFolder(folder) {
-    const parsed = parseWslPath(folder);
+    const parsed = parseLinuxPath(folder);
     return parsed ? wslFor(parsed.distro) : local;
   }
 
@@ -34,8 +34,8 @@ function createServerRegistry({ createWsl }) {
     // Lowercase name -> name.
     const distros = new Map();
     for (const folder of folders) {
-      const parsed = parseWslPath(folder);
-      if (parsed) distros.set(parsed.distro.toLowerCase(), parsed.distro);
+      const parsed = parseLinuxPath(folder);
+      if (parsed && !parsed.distro.startsWith('ssh:')) distros.set(parsed.distro.toLowerCase(), parsed.distro);
     }
     for (const distro of distros.values()) wslFor(distro).prepare({ install: false }).catch(() => {});
   }

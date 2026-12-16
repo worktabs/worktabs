@@ -175,7 +175,8 @@ function readFile({ path: file }) {
 
 // Writes whole or not at all: to a temporary file first, then renamed over the file.
 function writeFile({ path: file, data, mode = 0o644 }) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (privateState) mode &= 0o700;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: privateState ? 0o700 : 0o777 });
   const temporary = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, Buffer.from(data, 'base64'), { mode });
   fs.chmodSync(temporary, mode);
@@ -199,7 +200,8 @@ function listFiles({ path: dir }) {
 }
 
 function statFile({ path: file }) {
-  return { mtimeMs: fs.statSync(file).mtimeMs };
+  const { mtimeMs, size } = fs.statSync(file);
+  return { mtimeMs, size };
 }
 
 const watches = new Map(); // name -> [FSWatcher]
@@ -210,7 +212,7 @@ function watch({ name, folders }) {
   const watchers = [];
   try {
     for (const folder of folders) {
-      fs.mkdirSync(folder, { recursive: true });
+      fs.mkdirSync(folder, { recursive: true, mode: privateState ? 0o700 : 0o777 });
       const watcher = fs.watch(folder, (_event, file) => send({ event: 'change', name, folder, file: file || '' }));
       watcher.on('error', () => {});
       watchers.push(watcher);
@@ -277,7 +279,11 @@ let server = null;
 // The claude processes that sent hooks, watched so the app hears when one ends.
 const watched = new Set();
 
-function listen({ token: given }) {
+// Only restrict Worktabs writes. A process-wide umask would also change
+// permissions in the user's repositories and interactive terminals.
+let privateState = false;
+function listen({ token: given, privateState: restricted = false }) {
+  privateState = restricted;
   token = given;
   if (server) return { hookPort: server.address().port };
   server = http.createServer((req, res) => {
@@ -315,7 +321,40 @@ setInterval(() => {
 
 // ---- Main -----------------------------------------------------------------------------------
 
+// Keep the parent private even between starts. On a shared host another
+// account must never be able to create the target of a tab's SSH tunnel.
+let socketDir;
+function editorSocket() {
+  socketDir ??= fs.mkdtempSync('/tmp/worktabs-');
+  return { socket: path.join(socketDir, crypto.randomBytes(16).toString('hex') + '.sock') };
+}
+
+// The helper listens on the same machine as the extension host. Forward
+// only its authenticated requests, keeping its port off the client network.
+async function helper({ port, token: secret, route, body, timeout }) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^\/[a-z-]+$/.test(route)) throw new Error('Invalid helper endpoint');
+  const response = await fetch('http://127.0.0.1:' + port + route, {
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', 'X-Helper-Token': secret },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),
+  });
+  return { success: response.ok, text: await response.text() };
+}
+
+async function readRange({ path: file, start, end }) {
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end < start ||
+      end - start > 8 * 1024 * 1024) throw new Error('Invalid byte range');
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const buffer = Buffer.alloc(end - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    return { data: buffer.subarray(0, bytesRead).toString('base64') };
+  } finally { await handle.close(); }
+}
+
 const OPS = {
+  editorSocket,
+  helper,
+  readRange,
   init: listen,
   exec,
   read: readFile,
@@ -337,6 +376,9 @@ async function shutdown(code = 0) {
   stopping = true;
   server?.close();
   await Promise.all([...instances.values()].map((child) => killTree(child.pid)));
+  if (socketDir) {
+    try { fs.rmSync(socketDir, { recursive: true, force: true }); } catch { /* best effort on exit */ }
+  }
   process.exit(code);
 }
 

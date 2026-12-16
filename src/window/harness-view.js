@@ -1,7 +1,8 @@
 // The header stays above the workbench. GitHub has its own view above the expanded page.
 const path = require('path');
 const { githubHome } = require('./github-view');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseSshPath } = require('../wsl/ssh');
+const { parseWslPath, parseLinuxPath } = require('../wsl/wsl');
 
 // Only paths from the design just read, never an arbitrary path supplied by the page.
 function sourceFiles(design) {
@@ -60,7 +61,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const tab = activeTab();
     const target = page.repo || tab?.repo || null;
     return { visible: enabled && Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
-      graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer),
+      graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 
@@ -174,7 +175,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   async function openFile(request, file) {
     if (!callHelper || request !== revision || !snapshot?.files.has(file) || snapshot.tab !== activeTab()) return false;
     const { tab } = snapshot;
-    const root = parseWslPath(tab.folder)?.path || tab.folder;
+    const root = parseLinuxPath(tab.folder)?.path || tab.folder;
     if (!await callHelper(tab.id, '/harness-file', { root, file })) return false;
     // The user may already have switched back, or picked a different repository.
     if (request !== revision || tab !== activeTab()) return false;

@@ -837,7 +837,14 @@ main [role='tree'] {
   stroke-width: 1.5;
 }
 
-/* A folder in WSL. */
+/* Keep long SSH aliases from displacing the repository name. */
+.tag.ssh {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tag {
   flex: none;
   padding: 0 5px;

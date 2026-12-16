@@ -7,7 +7,7 @@ const path = require('path');
 const { t } = require('../i18n');
 const { capped } = require('../window/message-box');
 const { localPath, runAt } = require('../commands');
-const { parseWslPath, windowsPath } = require('../wsl/wsl');
+const { parseLinuxPath, parseWslPath, windowsPath } = require('../wsl/wsl');
 
 // A clone of a large repository takes a while.
 const CLONE_TIMEOUT = 10 * 60 * 1000;
@@ -112,7 +112,7 @@ function pathApi(p) {
 
 // Where a folder is: the lowercase name of its WSL distribution, or '' here.
 function placeOf(folder) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
   return wsl ? wsl.distro.toLowerCase() : '';
 }
 
