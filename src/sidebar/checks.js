@@ -23,9 +23,13 @@ const CHECKS_LISTED = 10;
 
 // `checks` while they still show at `now` (CHECKS_RECENT), else null. Checks that do not say when
 // they ran show.
-function recentChecks(checks, now) {
+function recentChecks(checks, now, expires = (_at) => {}) {
   if (!checks) return null;
-  return checks.at === null || now - checks.at <= CHECKS_RECENT[checks.state] ? checks : null;
+  if (checks.at === null) return checks;
+  const lifetime = CHECKS_RECENT[checks.state];
+  if (!(now - checks.at <= lifetime)) return null;
+  expires(checks.at + lifetime);
+  return checks;
 }
 
 // The checks of a worktree's HEAD that are its own: those of a push to its `branch`, those of a

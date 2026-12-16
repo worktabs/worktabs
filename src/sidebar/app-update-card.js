@@ -1,6 +1,6 @@
 // The card at the top of the side bar for a new version of Worktabs itself (self-update.js in the
 // main process): what is offered or going on, with its buttons. It looks like the update card of
-// code-server and the extensions. Made again from the state on every render.
+// code-server and the extensions. Rebuilt when the update changes.
 
 // In the tests; a page has it from update-card.js, which it loads before this one.
 if (typeof module === 'object') var { updateProgressBar } = require('./update-card');

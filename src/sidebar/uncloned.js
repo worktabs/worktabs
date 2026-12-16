@@ -43,6 +43,7 @@ function createUnclonedSection({ state, host, document, dom, select, actions, vi
     const busy = state.cloning.has(repo.key);
     const row = el('div', `row uncloned${busy ? ' removing' : ''}`);
     row.setAttribute('role', 'treeitem');
+    row.dataset.focusId = 'clone:' + repo.key;
     const mark = logo('github');
     mark.classList.add('provider');
     row.append(mark, el('span', 'name', repo.name));
