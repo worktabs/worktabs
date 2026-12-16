@@ -66,6 +66,9 @@
   gap: 8px 12px;
 }
 
+#office-mode #team-unavailable { color: var(--warning-icon); font-weight: 600; }
+#team-hosts, #team-unavailable { overflow-wrap: anywhere; }
+#graph #tools #office-scope { max-width: 200px; }
 #office-mode {
   border-bottom: 1px solid var(--border);
   padding: 7px 16px;

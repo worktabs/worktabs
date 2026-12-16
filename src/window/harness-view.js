@@ -84,7 +84,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
-    visualizer?.sync(activeTab(), page.mode === 'viewer', overview);
+    visualizer?.sync(activeTab(), page.mode === 'viewer', overview, force);
     if (force) {
       sendTheme(theme());
       if (page.repo) harnessView.webContents.send('harness:show', page.repo);

@@ -2,6 +2,8 @@
 // EOF covers Stop viewing and a desktop process that exits unexpectedly.
 const path = require('path');
 const { pathToFileURL } = require('url');
+const team = require('./team');
+let teamRequest;
 
 // Node's permission model handles files and process creation. Before either
 // package loads, also restrict the networking APIs available in this process.
@@ -73,13 +75,13 @@ http.createServer = (handler) => {
       "style-src 'self' 'unsafe-inline'", "font-src 'self' data:", "object-src 'none'",
       "frame-src 'none'", "base-uri 'none'", "form-action 'none'",
     ].join('; '));
-    handler(request, response);
+    if (!teamRequest?.(request, response)) handler(request, response);
   });
 };
 // Rungraph imports the named ESM export, while the office uses CommonJS.
 require('module').syncBuiltinESMExports();
 
-const { tool, dir, project, logs, privacy } = JSON.parse(process.argv[1]);
+const { tool, dir, project, logs, privacy, reader, local } = JSON.parse(process.argv[1]);
 process.stdin.on('end', () => process.exit(0)).resume();
 const ready = (port) => process.stdout.write('WORKTABS_PORT ' + port + ' ' + token + '\n');
 
@@ -129,10 +131,28 @@ async function serve() {
     delete env.WMAD_MAGPIE_SOURCES;
     delete env.WMAD_MAGPIE_URL;
     const { Watcher } = require(path.join(dir, 'src', 'watcher.js'));
-    const { createServer } = require(server);
     const options = { hours: 24, privacy };
     const watcher = new Watcher(options).start();
-    const app = createServer(watcher, options);
+    const send = (message) => process.stdout.write('WORKTABS_TEAM ' + JSON.stringify(message) + '\n');
+    const receive = (fn) => require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      fn(JSON.parse(line));
+    });
+    if (reader) {
+      const roots = team.sourceRoots(reader, logs);
+      const update = () => send({ roots, rows: team.teamRecords(watcher, privacy) });
+      watcher.on('change', update);
+      receive(({ id, key }) => {
+        if (!privacy && typeof key === 'string' && key.length <= 600) send({ id, messages: watcher.transcript(key) });
+      });
+      update();
+      return;
+    }
+    const { createServer, snapshot } = require(server);
+    if (local) {
+      local.roots = team.sourceRoots(local.name, logs);
+      teamRequest = team.serveTeam({ watcher, snapshot, privacy, local, send, receive });
+    }
+    const app = createServer(local ? { on() {}, sessions: () => [] } : watcher, options);
     app.listen(0, '127.0.0.1', () => ready(app.address().port));
   }
 }

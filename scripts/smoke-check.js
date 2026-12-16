@@ -269,8 +269,8 @@ async function checks({ repo, ghqRepo, configFile }) {
     await inPage('harness', "document.querySelector('#tools [aria-pressed=true]').value === 'overview' && document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
   check('Sessions starts with all open tabs', await inPage('harness',
     "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'all'"));
-  check('Office labels the host while the title bar only switches views', await inPage('harness',
-    "!document.getElementById('scope') && document.getElementById('office-scope').textContent === 'This host · 24 hours'"));
+  check('Team labels the host while the title bar only switches views', await inPage('harness',
+    "!document.getElementById('scope') && document.querySelector('#tools [value=office] strong').textContent === 'Team' && document.getElementById('office-scope').textContent === 'This host · 24 hours'"));
   // The fresh profile has no viewers. Switching cards must not approve a download.
   await inPage('harness', "document.querySelector('#overview-scope [value=repo]').click()");
   for (const [tool, name] of [['office', 'What’s My Agent Doing'], ['rungraph', 'Rungraph']]) {

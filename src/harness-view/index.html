@@ -67,7 +67,7 @@
           </button>
           <button type="button" value="office" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
-            <span><strong>Office</strong><small id="office-scope"></small></span>
+            <span><strong data-i18n="Team"></strong><small id="office-scope"></small></span>
           </button>
           <button type="button" value="rungraph" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 6.5h6M6.5 9v8.5H15"/></svg>
@@ -87,7 +87,9 @@
       </header>
       <div id="office-mode" hidden>
         <label><input id="office-private" type="checkbox" checked /><span data-i18n="Private mode"></span></label>
-        <span data-i18n="Private mode hides titles, prompts and replies in the office."></span>
+        <span id="team-hosts"></span>
+        <span id="team-unavailable" role="status" hidden></span>
+        <span data-i18n="Private mode hides titles, prompts and replies in Team."></span>
       </div>
       <div id="graph-stage">
         <div id="overview" hidden>
