@@ -1,5 +1,5 @@
-// One card per parent conversation. Keep the same button while the row changes
-// so a new session cannot steal focus or reset the position in a long list.
+// A family has one open target and one vote in the summary. Keep inspection
+// separate from navigation so a click on an interval never changes tabs.
 function createSessionList(reveal) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('overview');
@@ -7,106 +7,213 @@ function createSessionList(reveal) {
   const summary = byId('overview-summary');
   const error = byId('overview-error');
   const empty = byId('overview-empty');
+  const axis = byId('overview-axis');
   const scopes = byId('overview-scope').querySelectorAll('button');
   let scope = scopes[0];
   const history = /** @type {HTMLInputElement} */ (byId('overview-inactive'));
-  const labels = {
-    idle: t('Idle'), working: t('Working'), waiting: t('Waiting for approval'), done: t('Done'), error: t('Error'),
-  };
   const { agentIcon } = createIcons({ document });
-  const cards = new Map();
+  const families = new Map();
+  const visibleLines = new Set();
+  const lines = new WeakMap();
   let rows = [];
   let clock;
-
-  function tick() {
-    if (panel.hidden) return;
-    const now = Date.now();
-    for (const { row, elapsed, state, detail } of cards.values()) {
-      if (row.display) {
-        const text = activityText(row.display, now);
-        state.textContent = text.label;
-        elapsed.textContent = text.elapsed;
-        detail.textContent = text.detail;
-        detail.hidden = !text.detail;
-        continue;
-      }
-      const seconds = Math.floor((Date.now() - row.since) / 1000);
-      elapsed.textContent = !Number.isFinite(seconds) || seconds < 0 ? ''
-        : seconds < 60 ? t('{s}s', { s: seconds }) : t('{m}m', { m: Math.floor(seconds / 60) });
-    }
-  }
-
-  function makeCard(key) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    const field = (name) => {
-      const span = document.createElement('span');
-      span.className = name;
-      button.append(span);
-      return span;
-    };
-    const card = {
-      button, row: null, state: field('activity'), elapsed: field('elapsed'), detail: field('progress'), title: field('subject'),
-      location: field('location'), agent: field('agent'), action: field('action'),
-    };
-    button.addEventListener('click', () => reveal(key));
-    list.append(button);
-    cards.set(key, card);
-    return card;
-  }
-
-  // Do not slide a different open button under the pointer when a turn
-  // ends. Refresh its label immediately, then apply the filter on exit.
+  let watching = false;
   let hovering = false;
-  list.addEventListener('pointerover', (event) => {
-    hovering = !!(/** @type {HTMLElement} */ (event.target)).closest('button');
-  });
-  list.addEventListener('pointerleave', () => {
-    hovering = false;
-    draw();
-  });
-  list.addEventListener('focusout', () => requestAnimationFrame(() => draw()));
+  let origin = 0;
+
+  function field(parent, name, tag = 'span') {
+    const element = document.createElement(tag);
+    element.className = name;
+    parent.append(element);
+    return element;
+  }
+
+  function intervalTitle(bar) {
+    const seconds = Math.floor((bar.until - bar.start) / 1000);
+    return t('{state} · {start}–{end} · {duration}', {
+      state: bar.state === 'waiting' ? t('Waiting for input') : t('Working'),
+      start: activityAxis.time(bar.start, true), end: activityAxis.time(bar.until, true),
+      duration: seconds ? t('{minutes} min {seconds} s', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }) : t('Under one second'),
+    });
+  }
+
+  function plot(line, now) {
+    const { track, data } = line;
+    const { bars, check } = activityAxis.layout(data.timeline, now);
+    const labels = [];
+    const marks = [];
+    for (const bar of bars) {
+      const mark = document.createElement('span');
+      mark.className = 'interval ' + bar.state + (bar.open ? ' ongoing' : '');
+      mark.style.left = bar.left + '%';
+      mark.style.width = bar.width + '%';
+      mark.title = intervalTitle(bar);
+      labels.push(mark.title);
+      marks.push(mark);
+    }
+    if (check !== null) {
+      const mark = document.createElement('span');
+      mark.className = 'completion';
+      mark.style.left = check + '%';
+      mark.textContent = '✓';
+      mark.title = t('Completed at {time}', { time: activityAxis.time(data.timeline.completedAt, true) });
+      labels.push(mark.title);
+      marks.push(mark);
+    }
+    track.replaceChildren(...marks);
+    track.title = labels.join('\n') || t('No observed intervals');
+    track.setAttribute('aria-label', [line.title.textContent, track.title].join('\n'));
+  }
+
+  function statusText(line, now) {
+    const text = activityText(line.data.display || line.data, now);
+    line.state.textContent = text.label;
+    line.elapsed.textContent = text.elapsed;
+    line.detail.textContent = text.detail;
+    line.detail.hidden = !text.detail;
+    line.status.title = [text.label, text.elapsed, text.detail].filter(Boolean).join('\n');
+  }
+
+  function refresh(line, now) {
+    statusText(line, now);
+    plot(line, now);
+  }
+
+  const ticks = activityAxis.ticks(0).map(() => field(byId('overview-ticks'), 'tick'));
+  function tick() {
+    if (!watching || panel.hidden) return;
+    const now = Date.now();
+    origin = now;
+    activityAxis.ticks(now).forEach((at, index) => {
+      ticks[index].textContent = index === ticks.length - 1 ? t('Now') : activityAxis.time(at);
+    });
+    for (const line of visibleLines) refresh(line, now);
+  }
+
+  // A long history should not redraw hundreds of offscreen charts on
+  // each tick. Moving the divider only changes the width of the grid.
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const line = lines.get(entry.target);
+      if (!line) continue;
+      if (!entry.isIntersecting) visibleLines.delete(line);
+      else {
+        visibleLines.add(line);
+        if (watching && !panel.hidden) refresh(line, origin);
+      }
+    }
+  }, { root: panel, rootMargin: '150px' });
+
+  function makeLine(family, key, child) {
+    const node = field(family.node, child ? 'timeline-line child' : 'timeline-line', 'div');
+    const identity = field(node, 'identity');
+    const title = field(identity, 'subject');
+    const location = field(identity, 'location');
+    const agent = field(identity, 'agent');
+    const track = field(node, 'track');
+    track.tabIndex = 0;
+    track.setAttribute('role', 'img');
+    track.addEventListener('focus', () => {
+      if (watching && !panel.hidden) plot(line, origin);
+    });
+    const status = field(node, 'reading');
+    const state = field(status, 'activity');
+    const elapsed = field(status, 'elapsed');
+    const detail = field(status, 'progress');
+    const button = /** @type {HTMLButtonElement} */ (field(status, 'action', 'button'));
+    button.type = 'button';
+    button.addEventListener('click', () => reveal(family.key));
+    const line = { node, title, location, agent, track, status, state, elapsed, detail, button, data: null };
+    family.lines.set(key, line);
+    lines.set(node, line);
+    observer.observe(node);
+    return line;
+  }
+
+  function updateLine(family, row, child = null) {
+    const data = child || row;
+    const line = family.lines.get(data.key) || makeLine(family, data.key, !!child);
+    line.data = data;
+    // Keep the text available to assistive technology before intersection.
+    if (!visibleLines.has(line)) statusText(line, Date.now());
+    line.node.classList.remove('departed');
+    line.node.dataset.state = data.display?.state || data.state;
+    line.title.title = line.title.textContent = child ? child.name || t('Subagent') : row.title || t('New conversation');
+    if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
+    line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
+    const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
+    const host = row.host?.startsWith('ssh:') ? t('SSH · {host}', { host: row.host.slice(4) })
+      : row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
+    const identity = t('{agent} · {host}', { agent, host });
+    if (line.agent.textContent !== identity) line.agent.replaceChildren(agentIcon(row.provider), identity);
+    line.button.disabled = !row.available || !row.saved;
+    line.button.textContent = !row.available ? t('Tab failed to start') : !row.saved ? t('No saved session')
+      : child ? t('Open parent') : t('Open conversation');
+    line.button.setAttribute('aria-label', [line.button.textContent, ...(child ? [line.title.textContent] : []), row.title || t('New conversation'),
+      line.location.textContent, identity].join(' · '));
+  }
+
+  function removeLine(family, key, line) {
+    observer.unobserve(line.node);
+    visibleLines.delete(line);
+    lines.delete(line.node);
+    line.node.remove();
+    family.lines.delete(key);
+  }
 
   function draw(force = false) {
-    if (panel.hidden) return;
+    if (!watching || panel.hidden) return;
     const scoped = rows.filter((row) => scope.value === 'all' || (scope.value === 'repo' ? row.sameRepo : row.current));
     const working = scoped.filter((row) => row.state === 'working').length;
     const waiting = scoped.filter((row) => row.state === 'waiting').length;
     summary.textContent = t('{working} working · {waiting} waiting for input', { working, waiting });
     const hold = !force && (hovering || list.contains(document.activeElement));
     const visible = scoped.filter((row) => history.checked || ['working', 'waiting'].includes(row.state) ||
-      (hold && cards.has(row.key)));
+      (hold && families.has(row.key)));
     empty.hidden = visible.length > 0;
+    axis.hidden = !visible.length;
     empty.textContent = scoped.length ? t('No active sessions. Include inactive sessions to see saved conversations.')
       : t('No conversations in the open tabs in this scope.');
     const keys = new Set(visible.map((row) => row.key));
-    for (const [key, card] of cards) {
-      if (!keys.has(key)) {
-        card.button.remove();
-        cards.delete(key);
+    for (const [key, family] of families) {
+      if (keys.has(key)) continue;
+      // Leave the space until the pointer moves off the list. Removed
+      // targets must no longer respond to clicks or keyboard navigation.
+      if (hold && hovering) {
+        family.node.classList.add('departed');
+        continue;
       }
+      for (const [id, line] of family.lines) removeLine(family, id, line);
+      family.node.remove();
+      families.delete(key);
     }
     for (const row of visible) {
-      const card = cards.get(row.key) || makeCard(row.key);
-      card.row = row;
-      card.button.dataset.state = row.state;
-      card.button.disabled = !row.available || !row.saved;
-      if (!row.display) {
-        card.state.textContent = labels[row.state] || labels.idle;
-        card.detail.hidden = true;
+      let family = families.get(row.key);
+      if (!family) {
+        family = { key: row.key, node: field(list, 'family', 'div'), lines: new Map() };
+        families.set(row.key, family);
       }
-      card.title.textContent = row.title || t('New conversation');
-      card.title.title = card.title.textContent;
-      card.location.textContent = card.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
-      const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
-      const host = row.host?.startsWith('ssh:') ? t('SSH · {host}', { host: row.host.slice(4) })
-        : row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
-      const identity = t('{agent} · {host}', { agent, host });
-      if (card.agent.textContent !== identity) card.agent.replaceChildren(agentIcon(row.provider), identity);
-      card.action.textContent = !row.available ? t('Tab failed to start') : !row.saved ? t('No saved session') : t('Open conversation');
+      family.node.classList.remove('departed');
+      const existing = family.lines.size > 0;
+      updateLine(family, row);
+      const children = row.children || [];
+      const keep = new Set([row.key, ...children.map((c) => c.key)]);
+      for (const [key, line] of family.lines) {
+        if (keep.has(key)) continue;
+        if (hold && hovering) line.node.classList.add('departed');
+        else removeLine(family, key, line);
+      }
+      for (const child of children) {
+        if (hold && hovering && existing && !family.lines.has(child.key)) continue;
+        updateLine(family, row, child);
+      }
     }
     tick();
   }
+
+  list.addEventListener('pointerenter', () => { hovering = true; });
+  list.addEventListener('pointerleave', () => { hovering = false; draw(); });
+  list.addEventListener('focusout', () => requestAnimationFrame(() => draw()));
 
   function filter() {
     error.textContent = '';
@@ -130,8 +237,13 @@ function createSessionList(reveal) {
       draw(true);
     },
     watch(on) {
+      if (watching === on) return;
+      watching = on;
       clearInterval(clock);
-      if (on) clock = setInterval(tick, 1000);
+      if (on) {
+        draw(true);
+        clock = setInterval(tick, 10000);
+      }
     },
   };
 }

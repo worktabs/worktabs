@@ -361,9 +361,13 @@ Choose **Agents** in the title bar. The view opens on **Activity** in a Git work
 
 To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
 
-**Activity** starts with all working conversations and those waiting for input across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each card shows the agent, host, worktree and time in the current state. Subagents stay with their parent.
+**Activity** starts with all working conversations and those waiting for input across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
 
-Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled card explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
+The timeline aligns the last 30 minutes across conversations. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab or restarting clears its history.
+
+Hover over a bar for its times and duration. Keyboard users can focus the timeline for a screen reader description. Inspecting a bar leaves the conversation closed. Narrow windows keep the text and actions in view and hide the chart.
+
+Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled button explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
 
 The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
 
