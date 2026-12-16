@@ -1147,6 +1147,8 @@ function finishQuit(event) {
   lifecycle.shutdown();
   for (const manager of codeServers.all()) manager.shutdown();
   Promise.all([saved, userSettings.settled()]).catch(console.error).finally(() => {
+    // Include worktree reads that finished while the session was being written.
+    repositories.flush();
     app.removeListener('will-quit', finishQuit);
     try { selfUpdate.onQuit(); } finally { app.quit(); }
   });

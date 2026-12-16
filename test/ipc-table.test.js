@@ -134,6 +134,20 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(settings.calls, [['openExternal', 'https://marketplace.visualstudio.com/items?itemName=openai.chatgpt']]);
 });
 
+test('a late WSL reply cannot overwrite a newer worktree list in the cache', async () => {
+  const repo = '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo';
+  const replies = [];
+  const { call, calls } = setup({ listWorktrees: () => new Promise((resolve) => replies.push(resolve)) });
+  const slow = call('repos:worktrees', repo);
+  const next = call('repos:worktrees', repo);
+  const latest = [{ path: repo, branch: 'new' }];
+  replies[1](latest);
+  assert.deepEqual(await next, latest);
+  replies[0]([]);
+  assert.deepEqual(await slow, []);
+  assert.deepEqual(calls, [['rememberWorktrees', repo, latest]]);
+});
+
 test('a worktree list that cannot be read resolves what git said', async () => {
   const failing = setup({ listWorktrees: async () => { throw new Error('fatal: not a git repository'); }, gitMessage: (error) => error.message });
   assert.deepEqual(await failing.call('repos:worktrees', '/src/app'), { error: 'fatal: not a git repository' });
