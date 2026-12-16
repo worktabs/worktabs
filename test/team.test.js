@@ -83,6 +83,7 @@ test('Team connects only running distributions and drops stale replies after rec
   const active = { wsl: { name: 'Ubuntu', agent: {} }, codeServerDir: '/node' };
   const stopped = { wsl: { name: 'Stopped', agent: null }, codeServerDir: '/node' };
   const registry = { local: () => ({}), wsl: new Map([['ubuntu', active], ['stopped', stopped]]) };
+  registry.wsl.set('ssh:dev', { host: 'dev', wsl: { name: 'ssh:dev', agent: {} }, codeServerDir: '/node' });
   const sources = teamSources(registry);
   assert.deepEqual(sources.slice(1), ['WSL · Ubuntu']);
   const readers = [], sent = [], unavailable = [];

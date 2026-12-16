@@ -378,11 +378,11 @@ These third-party tools use code-server’s Node. Worktabs limits file reads to 
 - **Team** uses [What’s My Agent Doing](https://github.com/Charonyuu/whatsmyagentdoing) to show the last 24 hours of Claude Code and Codex activity across all projects, including CLI sessions outside Worktabs. Switch between 2D and 3D or pick another scene in place of Office. Hover over **Team** to see the environments. The same list appears beside **Private mode** and each agent’s details include its environment.
 - [Rungraph](https://github.com/fayzan123/rungraph) shows Claude Code and Codex runs for the current worktree. Pick a run on the left to explore its branches. Starting an agent in an external terminal is disabled.
 
-Team includes this computer and the WSL distributions already connected to Worktabs when you open it. It never starts a stopped distribution. If a connection drops, Team marks that distribution unavailable and removes its agents until Worktabs reconnects. To include a newly connected distribution, stop and reopen Team.
+Team includes this computer and the WSL distributions already connected to Worktabs when you open it. It never starts a stopped distribution or reads from SSH hosts. If a connection drops, Team marks that distribution unavailable and removes its agents until Worktabs reconnects. To include a newly connected distribution, stop and reopen Team.
 
 **Private mode** starts on for every environment. It hides titles, prompts, replies and tool details and blocks history. Project names and paths may still be visible. Turn it off on the download card or while viewing Team to see history across the listed environments. Changing the setting restarts Team. The choice resets when the list changes or the window closes.
 
-Both viewers keep running behind **Code** and **Harness**. Switching Git worktrees keeps Team and its scene open and stops Rungraph. Choose **Stop viewing** to return to Activity or select another viewer to switch. The agents keep running.
+Both viewers keep running behind **Code** and **Harness**. Switching between local and direct WSL worktrees keeps Team and its scene open and stops Rungraph. Switching to an SSH tab stops both. Choose **Stop viewing** to return to Activity or select another viewer to switch. The agents keep running.
 
 On Windows, Rungraph matches both drive letter cases and both path separators when filtering by worktree. In WSL, it uses the Linux path in the distribution.
 

@@ -117,6 +117,12 @@ test('Team keeps the same room across worktrees, scopes privacy and discards old
   await graph.command({ type: 'web', tool: 'rungraph' });
   graph.sync({ repo: 'win' }, true);
   assert.ok(viewers[3].stopped);
+  await open(JSON.stringify(sources));
+  graph.sync({ repo: 'dev', folder: 'ssh://dev/path' }, true);
+  assert.ok(viewers[4].stopped);
+  await open(JSON.stringify(sources));
+  assert.equal(viewers.length, 5);
+  assert.match(events.at(-1)[1], /unavailable over SSH/);
 });
 
 test('only the active download card can grant consent, including the initial Team privacy choice', async () => {

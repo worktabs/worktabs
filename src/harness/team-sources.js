@@ -5,10 +5,16 @@ const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { bridgeArgs, teamLines, startWeb, viewerRuntime } = require('./visualizer-tools');
 
+// SSH managers share the registry with direct WSL connections. Never
+// install or run a Team reader on an SSH host, even on reconnect.
+function connected(manager) {
+  return manager && !manager.host && manager.wsl.agent && manager.codeServerDir;
+}
+
 function teamSources(registry) {
   const local = process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux';
   return [local, ...[...registry.wsl.values()]
-    .filter((manager) => manager.wsl.agent && manager.codeServerDir)
+    .filter(connected)
     .map((manager) => 'WSL · ' + manager.wsl.name)];
 }
 
@@ -83,7 +89,7 @@ function startTeam(registry, { sources, logs, dir, privacy = true }, ready, exit
     (failed) => { if (!stopped) { close(); exit(failed); } });
 
   function connect(slot) {
-    if (stopped || slot.active || !slot.manager?.wsl.agent || !slot.manager.codeServerDir) return;
+    if (stopped || slot.active || !connected(slot.manager)) return;
     const active = slot.active = { reader: null };
     const { name, index } = slot;
     const lost = () => {

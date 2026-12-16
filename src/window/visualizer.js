@@ -1,4 +1,5 @@
 const { t } = require('../i18n');
+const { parseSshPath } = require('../wsl/ssh');
 
 // Team belongs to the window. Rungraph and pending launches still belong
 // to one worktree, including the download confirmation.
@@ -61,7 +62,7 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
 
   function sync(tab, showing, list = undefined, force = false) {
     if (force) lastScope = '';
-    const team = run?.tool === 'office' && run.viewer && tab?.repo;
+    const team = run?.tool === 'office' && run.viewer && tab?.repo && !parseSshPath(tab.folder);
     if ((tab !== owner && !team) || (!showing && !run?.viewer)) stop();
     scope();
     overview = list;
@@ -97,7 +98,8 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
 
   async function openWeb(tool, privacy = true, scopeId = '') {
     if ((tool !== 'office' && tool !== 'rungraph') || typeof privacy !== 'boolean') return;
-    // The office applies privacy at startup. Revoke the previous server's access first.
+    if (parseSshPath(owner.folder)) return send('stopped', t('Visualizers are unavailable over SSH.'));
+    // Team applies privacy at startup. Revoke the previous server's access first.
     if (tool === 'office' && run?.tool === 'office' && run.access && run.privacy !== privacy) stop();
     if (run) return;
     const sources = tool === 'office' ? scope() : null;

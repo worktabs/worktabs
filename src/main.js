@@ -1046,7 +1046,7 @@ const github = createGithubView({
   messageBox,
 });
 
-// The graph uses the active worktree's sessions, independently of the repository report.
+// Team serves local and directly connected WSL sources. Rungraph follows the active worktree.
 const visualizer = createVisualizer({
   revealSession,
   teamSources: () => teamSources(codeServers),
