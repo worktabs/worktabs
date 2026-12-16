@@ -3,19 +3,21 @@
 // visible, including at narrow widths.
 
 function createUsageFooter({ element, dom, t }) {
-  const { el } = dom;
+  const { el, agentIcon } = dom;
 
   // `usage` is the state's { usage, claudeUsage, codexUsage }.
   function render({ usage, claudeUsage, codexUsage }) {
     const providers = [];
-    if (claudeUsage) providers.push({ name: t('Claude'), ...claudeUsage });
-    else if (usage.length) providers.push({ name: t('Claude'), windows: usage });
-    if (codexUsage) providers.push({ name: t('Codex'), ...codexUsage });
+    if (claudeUsage) providers.push({ name: t('Claude'), ...claudeUsage, agent: 'claude' });
+    else if (usage.length) providers.push({ name: t('Claude'), windows: usage, agent: 'claude' });
+    if (codexUsage) providers.push({ name: t('Codex'), ...codexUsage, agent: 'codex' });
     element.hidden = !providers.length;
     element.replaceChildren(...providers.map((provider) => {
       const group = el('section', 'usage-provider');
       group.title = provider.title || '';
-      group.append(el('div', 'usage-heading', t('{provider} · Used', { provider: provider.name })));
+      const heading = el('div', 'usage-heading');
+      heading.append(agentIcon(provider.agent), t('{provider} · Used', { provider: provider.name }));
+      group.append(heading);
       if (provider.status) group.append(el('div', 'usage-status', provider.status));
       const multipleBuckets = new Set(provider.windows.map((window) => window.bucket).filter(Boolean)).size > 1;
       let bucket;

@@ -53,7 +53,7 @@ More: [usage.md, "Sidebar"](usage.md#sidebar).
 ![Conversation rows under two worktrees: a Claude Code conversation and a Codex conversation working, two Codex subagents marked "Sub", one working and one done, and a Codex conversation with "Waiting" for approval](images/features/conversations.png)
 
 - See whether the agent is working, waiting for you, or done in each conversation, and for how long.
-- Tell which agent a conversation belongs to by its mark: the Claude starburst for Claude Code, the OpenAI knot for Codex.
+- Identify a conversation’s provider by the Claude starburst or the Codex app icon.
 - Tell at a glance where to look: a worktree row shows the most urgent state among its conversations.
 - Get an OS notification when a conversation in another tab waits for you, finishes, or fails. Click it to jump to that conversation.
 

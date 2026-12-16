@@ -18,10 +18,34 @@ The installer also includes [yauzl](https://github.com/thejoshwolfe/yauzl) (MIT)
 
 ### Conversation provider marks
 
-The sidebar uses the Claude starburst and OpenAI knot only to identify Claude Code and Codex conversations. These marks belong to Anthropic and OpenAI, respectively, and are not covered by Worktabs' MIT License. Worktabs is not affiliated with or endorsed by either company.
+Worktabs uses the Claude starburst and Codex app icon to identify the two providers. These marks belong to Anthropic and OpenAI, respectively, and are not covered by Worktabs' MIT License. Worktabs is not affiliated with or endorsed by either company.
 
 - Claude: the original 24px path from `resources/claude-logo.svg` in Anthropic's Claude Code extension, version 2.1.286 ([official distribution](https://open-vsx.org/extension/Anthropic/claude-code)).
-- Codex: the original 24px path from `resources/blossom-black.svg` in OpenAI's Codex extension, version 26.1007.21434 ([official distribution](https://marketplace.visualstudio.com/items?itemName=OpenAI.chatgpt), [OpenAI brand guidelines](https://openai.com/brand/)).
+- Codex: the unmodified [Codex color SVG](https://github.com/lobehub/lobe-icons/blob/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons/codex-color.svg) from LobeHub Icons, distributed under the [MIT License](https://github.com/lobehub/lobe-icons/blob/c71762f85b4eb965f369de91a1063cd5cebbd623/LICENSE). The icon identifies the connected product. The software license does not grant trademark rights. See [OpenAI brand guidelines](https://openai.com/brand/).
+
+```text
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### Code written for Worktabs
 

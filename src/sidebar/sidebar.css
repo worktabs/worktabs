@@ -159,7 +159,7 @@ body {
 .update {
   flex: none;
   margin: 7px 8px 0;
-  padding: 6px 6px 8px 10px;
+  padding: var(--control-padding);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: 4px;
@@ -249,7 +249,7 @@ body {
 .update-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--control-padding);
   margin-top: 8px;
 }
 
@@ -283,6 +283,7 @@ body {
 }
 
 main {
+  container: tree / inline-size;
   flex: 1;
   overflow-y: auto;
   padding-bottom: 12px;
@@ -346,10 +347,7 @@ main section {
   padding-bottom: 6px;
 }
 
-/* The tree's indents: a row's mark sits under the name of the row it is under, so the rows under
-   a repository (or an owner) read as its own. A repository's row has no chevron: the indented
-   rows under it say that it is expanded, and the chevron's column would take width from every
-   name. Each tree works them out from its own --indent-repo. */
+/* Keep hierarchy independent of the status column. */
 main [role='tree'] {
   --indent-owner: 8px;
   --indent-repo: var(--indent-owner);
@@ -357,7 +355,6 @@ main [role='tree'] {
   --indent-worktree: calc(var(--indent-repo) + 21px);
   /* A worktree's dot (10px) and the row's gap. */
   --indent-conversation: calc(var(--indent-worktree) + 17px);
-  /* A conversation's dot and the row's gap: a subagent's dot lines up under its parent's icon. */
   --indent-subagent: 17px;
 }
 
@@ -421,34 +418,75 @@ main [role='tree'] {
 
 .row.conversation {
   min-height: 24px;
-  padding-left: calc(var(--indent-conversation) + var(--depth, 0) * var(--indent-subagent));
+  --inset: calc(var(--indent-conversation) + min(3, var(--depth, 0)) * var(--indent-subagent));
+  padding-left: var(--inset);
   font-size: 12px;
 }
 
+.row.worktree, .row.conversation {
+  position: relative;
+}
+
+.row.worktree::before, .row.conversation::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(var(--inset, var(--indent-worktree)) - 9px);
+  width: 1px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  pointer-events: none;
+}
+
+.row.worktree .name { flex-shrink: 0.4; }
+.row.worktree .branch { flex-shrink: 1.5; }
+.row.worktree .pull { margin-left: auto; }
+.row.worktree .pull ~ .close { margin-left: 0; }
+.row.conversation .name { flex: 1; }
+.row.conversation .dot + .gh { margin-left: 0; }
+.row.conversation .dot:last-child { margin-right: 27px; }
+
 /* The worktree a conversation has moved on to: kept in view while a long title is cut. */
 .moved {
-  flex: none;
-  max-width: 45%;
+  max-width: 35%;
 }
 
-.row.conversation .agent-icon {
-  flex: none;
-  /* The size of the repository's provider mark (.icon.provider), so the rows read as one set. */
-  width: 14px;
-  height: 14px;
-  color: #000000;
+.row.conversation .tag {
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 400;
 }
 
-/* Provider shapes stay visible beside the state badge. Each takes the colors its own
-   extension ships: the Codex knot in black or white, the Claude starburst in Claude's orange
-   (resources/claude-logo.svg), which reads on both themes. */
-:root[data-scheme='dark'] .row.conversation .agent-icon {
-  color: #ffffff;
+/* Respond to the tree width even while the resize view covers the window.
+   Preserve the status shape, exact action targets and accessible detail. */
+@container tree (max-width: 320px) {
+  #open-tree, #other-tree { --indent-repo: 20px; }
+  main [role='tree'] {
+    --indent-worktree: calc(var(--indent-repo) + 14px);
+    --indent-conversation: calc(var(--indent-worktree) + 14px);
+    --indent-subagent: 12px;
+  }
+  .row { gap: 5px; }
+  .row.worktree:has(.pull) .state { display: none; }
+  .row.conversation .dot:last-child { margin-right: 25px; }
+  .row.conversation .tag { display: none; }
+  .row.conversation.attention .elapsed { display: none; }
+  .row.conversation .state { color: inherit; }
 }
 
-.row.conversation .agent-icon.claude,
-:root[data-scheme='dark'] .row.conversation .agent-icon.claude {
-  color: #d97757;
+@container tree (max-width: 224px) {
+  #open-tree, #other-tree { --indent-repo: 14px; }
+  main [role='tree'] {
+    --indent-worktree: calc(var(--indent-repo) + 10px);
+    --indent-conversation: calc(var(--indent-worktree) + 10px);
+    --indent-subagent: 9px;
+  }
+  .row { gap: 4px; padding-right: 4px; }
+  .row.worktree:has(.pull, .issue) .branch,
+  .row.worktree .state, .row.conversation :is(.elapsed, .state, .moved) { display: none; }
+  .row.conversation .dot:last-child { margin-right: 24px; }
+  .row.worktree .pull > .icon:not(.checks) { display: none; }
+  .row.worktree .pull { padding: 0; }
+  .row.repo .gh.close-all + .gh { margin-left: 0; }
 }
 
 /* What a repository has instead of rows (loading, none, or git's message for why they cannot be
@@ -524,8 +562,7 @@ main [role='tree'] {
   color: inherit;
 }
 
-/* How long a conversation has been in its state, at the right end of its row, before the
-   archive button. Empty in its first minute. */
+/* Time in the current state, before the status shape. Empty in the first minute. */
 .elapsed {
   flex: none;
   margin-left: auto;
@@ -536,16 +573,6 @@ main [role='tree'] {
 
 .elapsed:empty {
   display: none;
-}
-
-.elapsed:not(:empty) + .gh {
-  margin-left: 0;
-}
-
-/* A row without the archive button (one that works or waits) keeps its place, so the times
-   stay in one column: the button's width and the row's gap. */
-.elapsed:last-child {
-  margin-right: 27px;
 }
 
 /* A narrow side bar cuts an owner's host before its name. */
@@ -949,6 +976,9 @@ main [role='tree'] {
 }
 
 .usage-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
 }
 
