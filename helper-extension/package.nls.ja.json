@@ -1,4 +1,7 @@
 {
+  "colorTheme": "Worktabs の設定で管理するカラーテーマです。",
+  "colorScheme": "Worktabs の設定で管理する外観です。",
+  "themeBackup": "このタブの元の配色設定です。復元後に Worktabs が削除します。",
   "restrictedMode": "カラーテーマを利用できます。コマンドと Worktabs ヘルパーサーバーを使用するには、ワークスペースを信頼してください。",
   "displayName": "Worktabs Helper",
   "description": "VS Code Web にないデスクトップ版のコマンドと、Worktabs から Claude の会話を前に出すための仕組みを足します（同じマシンで動く code-server 用）。",

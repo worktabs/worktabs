@@ -60,8 +60,19 @@ function fillEditorFields(dialog) {
     row.append(title, select);
     editorFieldsEl.append(row);
     // Keep the original type of the setting, including false.
-    return { key, select, initial, read: () => choices[select.selectedIndex][0] };
+    if (key === 'worktabs.colorTheme') select.addEventListener('change', showAppearanceField);
+    return { key, row, select, initial, read: () => choices[select.selectedIndex][0] };
   });
+  showAppearanceField();
+}
+
+// The hidden field remains part of the draft, including across a reset.
+function showAppearanceField() {
+  const follow = editorInputs.find(input => input.key === 'worktabs.colorTheme').read() === 'vscode';
+  for (const { key, row } of editorInputs) {
+    if (key === 'worktabs.colorScheme') row.hidden = follow;
+    if (key === 'window.autoDetectColorScheme') row.hidden = !follow;
+  }
 }
 
 document.getElementById('settings-file').addEventListener('click', async () => {
@@ -75,6 +86,7 @@ document.getElementById('settings-file').addEventListener('click', async () => {
 
 document.getElementById('editor-reset').addEventListener('click', () => {
   for (const { select, initial } of editorInputs) select.value = String(initial);
+  showAppearanceField();
 });
 
 settingsCheckEl.addEventListener('click', async () => {

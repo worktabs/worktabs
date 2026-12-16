@@ -8,6 +8,12 @@ function editorFields() {
       ['classic', t('Top, except in full screen')], ['visible', t('Always on top')],
       ['compact', t('Side bar button')], ['toggle', t('Show on demand')], ['hidden', t('Hidden')],
     ] },
+    { key: 'worktabs.colorTheme', label: t('Color theme'), initial: 'vscode', choices: [
+      ['vscode', t('Follow VS Code')], ['Carbon', 'Carbon'], ['Fjord', 'Fjord'], ['Paper', 'Paper'],
+    ] },
+    { key: 'worktabs.colorScheme', label: t('Appearance'), initial: 'system', choices: [
+      ['system', t('Follow system')], ['dark', t('Dark')], ['light', t('Light')],
+    ] },
     { key: 'window.autoDetectColorScheme', label: t('Follow system colors'), initial: true,
       choices: [[true, t('On')], [false, t('Off')]] },
     { key: 'workbench.editor.editorActionsLocation', label: t('Editor actions'), initial: 'default', choices: [
@@ -28,4 +34,14 @@ function editorOverrides(input) {
   return overrides;
 }
 
-module.exports = { APPEARANCE_DEFAULTS, editorFields, editorOverrides };
+// Keep the independent Follow VS Code preference in config.json. Only
+// the running editor needs the effective value for the selected family.
+function effectiveEditorSettings(input) {
+  const settings = { ...APPEARANCE_DEFAULTS, ...input };
+  if (settings['worktabs.colorTheme'] !== 'vscode') {
+    settings['window.autoDetectColorScheme'] = settings['worktabs.colorScheme'] === 'system';
+  }
+  return settings;
+}
+
+module.exports = { APPEARANCE_DEFAULTS, editorFields, editorOverrides, effectiveEditorSettings };

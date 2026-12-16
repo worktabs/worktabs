@@ -79,6 +79,8 @@ test('the VS Code dialog covers every default and accepts each choice with its o
   assert.deepEqual(APPEARANCE_DEFAULTS, {
     'window.menuBarVisibility': 'classic',
     'window.autoDetectColorScheme': true,
+    'worktabs.colorTheme': 'vscode',
+    'worktabs.colorScheme': 'system',
     'workbench.editor.editorActionsLocation': 'default',
   });
   for (const { key, initial, choices } of editorFields()) {
@@ -154,4 +156,18 @@ test('manual Codex approval persists across loading another tab or restarting', 
 
 test('unknown Codex preferences normalize to the supported default', (t) => {
   assert.equal(configFrom(t, { codexApprovalMode: 'full-access' }).codexApprovalMode, 'auto-review');
+});
+
+test('theme selection validates the family and keeps the independent VS Code preference', t => {
+  const { effectiveEditorSettings } = require('../src/code-server/editor-defaults');
+  const family = 'worktabs.colorTheme';
+  const scheme = 'worktabs.colorScheme';
+  const auto = 'window.autoDetectColorScheme';
+  const editorSettings = { [family]: 'Paper', [scheme]: 'system', [auto]: false };
+  const config = configFrom(t, { editorSettings });
+  assert.equal(effectiveEditorSettings(config.editorSettings)[auto], true);
+  assert.equal(effectiveEditorSettings({ [family]: 'Fjord', [scheme]: 'light' })[auto], false);
+  assert.equal(effectiveEditorSettings({ ...editorSettings, [family]: 'vscode' })[auto], false);
+  assert.deepEqual(config.editorSettings, { [family]: 'Paper', [auto]: false });
+  assert.deepEqual(editorOverrides({ [family]: 'paper', [scheme]: 'black', 'worktabs.themeBackup': {} }), {});
 });

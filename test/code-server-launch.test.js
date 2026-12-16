@@ -316,3 +316,20 @@ test('WSL extension installs have Node trust the CA store and report the error, 
   assert.deepEqual(calls[0].args.slice(0, 3), ['NODE_USE_SYSTEM_CA=1', manager.nodeExe, '/server']);
   assert.equal(calls[0].options.shellEnv, true);
 });
+
+test('theme controls only live in User, including after a Machine copy and before repository sync', async t => {
+  const userDataDir = tempDir(t);
+  const machine = path.join(userDataDir, 'Machine', 'settings.json');
+  const user = path.join(userDataDir, 'User', 'settings.json');
+  const managed = { 'worktabs.colorTheme': 'Paper', 'worktabs.colorScheme': 'light', 'window.autoDetectColorScheme': false };
+  await localFiles.write(machine, JSON.stringify({ ...managed, 'editor.fontSize': 19 }));
+  await writeSettings({ files: localFiles, userDataDir, managed });
+  const settings = JSON.parse(await localFiles.read(machine));
+  for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme']) {
+    assert.equal(Object.hasOwn(settings, key), false);
+    assert.equal(JSON.parse(await localFiles.read(user))[key], managed[key]);
+  }
+  assert.equal(settings['editor.fontSize'], 19);
+  const result = await writeSettings({ files: localFiles, userDataDir, managed, shareSettings: options => options.managed });
+  assert.deepEqual(result, { ...APPEARANCE_DEFAULTS, ...managed });
+});

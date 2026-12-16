@@ -113,7 +113,7 @@ test('saving editor settings reaches all open tabs and future local and WSL star
   await actions.saveSettings({ ...config, editorSettings: APPEARANCE_DEFAULTS });
   assert.deepEqual(config.editorSettings, {});
   assert.deepEqual(wsl.managedSettings, {});
-  assert.deepEqual(applied.at(-1)[1], APPEARANCE_DEFAULTS);
+  assert.deepEqual(applied.at(-1)[1], Object.fromEntries(Object.keys(overrides).map(key => [key, APPEARANCE_DEFAULTS[key]])));
 });
 
 test('a failed save leaves editor settings unchanged', async () => {
@@ -187,4 +187,28 @@ test('extensions picked from VSIX files or a folder become candidates', async ()
   const canceled = setup({ showOpenDialog: async () => ({ canceled: true, filePaths: [] }) });
   assert.deepEqual(await canceled.actions.browseExtensionSource('vsix'), { candidates: [] });
   assert.deepEqual(await canceled.actions.openDesktopCode(), { canceled: true });
+});
+
+test('changing only the family resends the pair to ready tabs and keeps the preference for later starts', async () => {
+  const { effectiveEditorSettings } = require('../src/code-server/editor-defaults');
+  const sent = [];
+  const { actions, config, local, wsl } = setup({
+    tabs: new Map([['local', {}], ['wsl', {}], ['suspended', {}]]),
+    managedSettings: () => effectiveEditorSettings(config.editorSettings),
+    applySettings: async (id, settings) => { sent.push([id, settings]); return id !== 'suspended'; },
+  });
+  const family = 'worktabs.colorTheme';
+  const scheme = 'worktabs.colorScheme';
+  const auto = 'window.autoDetectColorScheme';
+  config.codexApprovalMode = 'manual';
+  config.editorSettings = { [auto]: false };
+  for (const [name, mode, effective] of [['Carbon', 'system', true], ['Paper', 'system', true],
+    ['Fjord', 'light', false], ['Fjord', 'system', true], ['vscode', 'system', false]]) {
+    await actions.saveSettings({ ...config, editorSettings: { [family]: name, [scheme]: mode, [auto]: false } });
+    assert.deepEqual(sent.splice(0), ['local', 'wsl', 'suspended'].map(id =>
+      [id, { [family]: name, [scheme]: mode, [auto]: effective }]));
+    assert.equal(config.editorSettings[auto], false);
+    assert.equal(local.managedSettings[auto], effective);
+    assert.deepEqual(local.managedSettings, wsl.managedSettings);
+  }
 });

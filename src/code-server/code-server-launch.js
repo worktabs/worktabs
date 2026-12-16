@@ -240,7 +240,11 @@ function parseJson(text) {
 // `userDir(tabId)` is where an instance's User folder is.
 async function writeSettings({ files, userDataDir, userDir, managed, shareSettings }) {
   const settings = { ...APPEARANCE_DEFAULTS, ...managed };
-  await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, settings);
+  // A Machine copy redirects VS Code's global updates away from the
+  // watched User file. Remove any stale copy of these two selectors.
+  await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, {
+    ...settings, 'worktabs.colorTheme': undefined, 'worktabs.colorScheme': undefined,
+  });
   if (shareSettings) return shareSettings({ files, userDir, managed: settings });
   await mergeSettings(files, files.join(userDataDir, 'User', 'settings.json'), DEFAULT_SETTINGS, settings);
   return null;
