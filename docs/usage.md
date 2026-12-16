@@ -2,7 +2,7 @@
 
 **English** | [日本語](ja/usage.md)
 
-Pick a worktree in the sidebar on the left, and its VS Code (code-server) opens as a tab on the right. A map of the window, with what you can do in each part, is in [features.md](features.md). Adding and removing worktrees is in [worktrees.md](worktrees.md). Repositories in WSL are in [wsl.md](wsl.md).
+Pick a worktree in the sidebar on the left, and its VS Code (code-server) opens as a tab on the right. A map of the window, with what you can do in each part, is in [features.md](features.md). Adding and removing worktrees is in [worktrees.md](worktrees.md). See [WSL repositories](wsl.md) for direct access and [SSH repositories](ssh.md) for Linux or WSL over SSH.
 
 ## Sidebar
 

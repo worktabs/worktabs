@@ -10,19 +10,27 @@ const readline = require('readline');
 const { Readable } = require('stream');
 const { t } = require('../i18n');
 
-// \\wsl.localhost\<distribution>\<path> and the older \\wsl$\..., with either slash.
+const { parseSshPath, sshHost, sshPath, sshOptions } = require('./ssh');
+
+function parseLinuxPath(folder) {
+  return parseSshPath(folder) || parseWslPath(folder);
+}
+
+// Only WSL paths have UNC spellings. SSH aliases use a separate namespace.
 const UNC = /^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]+([^\\/]+)(?:[\\/]+(.*))?$/i;
 
 // { distro, path } for a folder in WSL, with its Linux path; null for any other path.
 function parseWslPath(p) {
   const match = typeof p === 'string' ? UNC.exec(p) : null;
-  if (!match) return null;
+  if (!match || /^ssh:/i.test(match[1])) return null;
   return { distro: match[1], path: path.posix.normalize(`/${(match[2] || '').replace(/\\/g, '/')}`).replace(/(.)\/$/, '$1') };
 }
 
 // The Windows path of a Linux path of `distro`: under /mnt/<letter> the Windows drive (as
 // `wslpath -w` gives it), elsewhere the distribution's UNC path.
 function windowsPath(distro, linuxPath) {
+  const host = sshHost(distro);
+  if (host) return sshPath(host, linuxPath);
   const parts = path.posix.normalize(linuxPath).split('/').filter(Boolean);
   if (parts[0] === 'mnt' && /^[a-z]$/i.test(parts[1] || '')) return `${parts[1].toUpperCase()}:\\${parts.slice(2).join('\\')}`;
   return `\\\\wsl.localhost\\${distro}\\${parts.join('\\')}`;
@@ -31,7 +39,7 @@ function windowsPath(distro, linuxPath) {
 // One spelling for a folder, so that it names one tab: a WSL folder as \\wsl.localhost\... (a
 // drive under /mnt as that drive), anything else resolved.
 function normalizeFolder(folder) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
   return wsl ? windowsPath(wsl.distro, wsl.path) : path.resolve(folder);
 }
 
@@ -83,7 +91,8 @@ class WslDistro extends EventEmitter {
     super();
     this.name = name;
     // What runs commands in the distribution; the tests give another.
-    this.program = 'wsl.exe';
+    this.host = sshHost(name);
+    this.program = this.host ? 'ssh' : 'wsl.exe';
     this.agent = null;
     this.nextId = 0;
     this.pending = new Map();
@@ -101,6 +110,9 @@ class WslDistro extends EventEmitter {
   }
 
   wslArgs(command, args) {
+    // OpenSSH sends one shell command. Keep all user data in quoted arguments.
+    if (this.host) return [...sshOptions(this.host), '-o', 'ClearAllForwardings=yes', '--', this.host,
+      'exec ' + [command, ...args].map(shellQuote).join(' ')];
     return ['-d', this.name, '--cd', '~', '-e', command, ...args];
   }
 
@@ -176,11 +188,11 @@ class WslDistro extends EventEmitter {
     proc.stderr.on('data', (text) => {
       agent.stderr = (agent.stderr + text).slice(-4000);
     });
-    readline.createInterface({ input: proc.stdout }).on('line', (line) => this.onLine(line));
+    readline.createInterface({ input: proc.stdout }).on('line', (line) => { if (this.agent === agent) this.onLine(line); });
     const gone = (reason) => {
       if (this.agent !== agent) return;
       this.agent = null;
-      for (const { reject } of this.pending.values()) reject(new Error(t('The WSL agent ended: {reason}', { reason })));
+      for (const { reject } of this.pending.values()) reject(new Error(this.host ? t('SSH connection ended: {reason}', { reason }) : t('The WSL agent ended: {reason}', { reason })));
       this.pending.clear();
       // Its watches ended with it.
       this.watchers.clear();
@@ -188,7 +200,10 @@ class WslDistro extends EventEmitter {
     };
     proc.on('exit', (code) => gone(`code ${code}${agent.stderr ? `: ${agent.stderr.trim()}` : ''}`));
     proc.on('error', (error) => gone(error.message));
-    const { hookPort } = await this.request({ op: 'init', token });
+    const { hookPort } = await this.request({ op: 'init', token }, this.host ? 30000 : 0).catch((error) => {
+      if (this.host) proc.kill();
+      throw error;
+    });
     agent.hookPort = hookPort;
     return hookPort;
   }
@@ -361,6 +376,7 @@ module.exports = {
   normalizeFolder,
   parseDistroList,
   parseWslPath,
+  parseLinuxPath,
   shellQuote,
   shellScript,
   windowsPath,

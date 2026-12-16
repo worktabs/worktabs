@@ -199,7 +199,8 @@ function listFiles({ path: dir }) {
 }
 
 function statFile({ path: file }) {
-  return { mtimeMs: fs.statSync(file).mtimeMs };
+  const { mtimeMs, size } = fs.statSync(file);
+  return { mtimeMs, size };
 }
 
 const watches = new Map(); // name -> [FSWatcher]
@@ -315,7 +316,45 @@ setInterval(() => {
 
 // ---- Main -----------------------------------------------------------------------------------
 
+// Pick a port on the host independently of the client's listening socket.
+async function freePort() {
+  const probe = require('node:net').createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => resolve(true));
+  });
+  const address = probe.address();
+  probe.close();
+  if (!address || typeof address === 'string') throw new Error('No TCP port');
+  return { port: address.port };
+}
+
+// The helper listens on the same machine as the extension host. Forward
+// only its authenticated requests, keeping its port off the client network.
+async function helper({ port, token: secret, route, body, timeout }) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^\/[a-z-]+$/.test(route)) throw new Error('Invalid helper endpoint');
+  const response = await fetch('http://127.0.0.1:' + port + route, {
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', 'X-Helper-Token': secret },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),
+  });
+  return { success: response.ok, text: await response.text() };
+}
+
+async function readRange({ path: file, start, end }) {
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end < start ||
+      end - start > 8 * 1024 * 1024) throw new Error('Invalid byte range');
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const buffer = Buffer.alloc(end - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    return { data: buffer.subarray(0, bytesRead).toString('base64') };
+  } finally { await handle.close(); }
+}
+
 const OPS = {
+  freePort,
+  helper,
+  readRange,
   init: listen,
   exec,
   read: readFile,

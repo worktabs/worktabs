@@ -7,7 +7,7 @@
 // waits for the distribution. Runs no Electron code, so the tests can load it.
 const fs = require('fs');
 const path = require('path');
-const { parseWslPath, windowsPath } = require('../wsl/wsl');
+const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
 const { shownPath, shownCommand } = require('./harness-record');
 
 // Folders not searched for nested CLAUDE.md files: tools' output, and other checkouts.
@@ -60,7 +60,7 @@ const unquote = (value) => value.replace(/^["']|["']$/g, '');
 // The user's home folder as the app reads it: in WSL, the distribution user's, from where the
 // folder is (/home/<user>/...), else /root.
 function userHomeFor(folder, home) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
   if (!wsl) return home;
   const user = /^\/home\/([^/]+)/.exec(wsl.path);
   return windowsPath(wsl.distro, user ? `/home/${user[1]}` : '/root');
@@ -85,6 +85,8 @@ function designKey(file, folder, home) {
  * @returns {Promise<{ nodes: DesignNode[], edges: DesignEdge[] }>}
  */
 async function readDesign(folder, { home }) {
+  // A remote workspace has no local project tree to walk.
+  if (parseLinuxPath(folder)?.distro.startsWith('ssh:')) return { nodes: [], edges: [] };
   const userHome = userHomeFor(folder, home);
   /** @type {DesignNode[]} */
   const nodes = [];

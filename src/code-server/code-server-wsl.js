@@ -9,6 +9,7 @@
 // The work in the distribution goes through its agent (wsl-agent.js), which the app writes into
 // ~/.worktabs/bin and runs with code-server's node. The agent also takes the hooks, which cannot
 // reach the app's endpoint on Windows.
+const { forward, sshHost } = require('../wsl/ssh');
 const { InstanceManager } = require('./code-server-instances');
 const { removeLegacyWslViewer } = require('../harness/visualizer-cache');
 const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
@@ -25,7 +26,7 @@ const {
 const { hookSettings } = require('../conversations/hooks');
 const { t } = require('../i18n');
 const { countingStream, progressReporter } = require('../util');
-const { parseWslPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl');
+const { parseLinuxPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl');
 
 // `uname -m` -> the architecture in code-server's release names.
 const ARCHS = { x86_64: 'amd64', aarch64: 'arm64' };
@@ -77,6 +78,7 @@ class WslCodeServerManager extends InstanceManager {
   constructor(options) {
     super();
     this.distro = options.distro;
+    this.host = sshHost(this.distro);
     this.dataDir = options.dataDir;
     this.version = options.version;
     this.customDir = options.customDir;
@@ -93,7 +95,7 @@ class WslCodeServerManager extends InstanceManager {
     this.locale = options.locale;
     this.managedSettings = options.managedSettings;
     this.log = options.log;
-    this.runtime = launchRuntime(options.runtime);
+    this.runtime = { forward, ...launchRuntime(options.runtime) };
     this.wsl = options.wsl || wslDistro(this.distro);
     this.seq = 0;
     this.home = null; // the distribution's $HOME, once read
@@ -113,7 +115,7 @@ class WslCodeServerManager extends InstanceManager {
     };
     this.wsl.on('instance-exit', (key, code) => this.onExit(key, code));
     this.wsl.on('agent-exit', () => {
-      for (const instance of [...this.instances.values()]) this.onExit(instance.key, t('The WSL agent ended'));
+      for (const instance of [...this.instances.values()]) this.onExit(instance.key, this.host ? t('SSH connection ended') : t('The WSL agent ended'));
     });
     this.wsl.on('output', (key, text) => {
       const [tabId, instance] = this.byKey(key);
@@ -126,7 +128,7 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   get base() {
-    return `${this.home}/.worktabs`;
+    return this.host ? `${this.home}/.worktabs/ssh/${this.host}` : `${this.home}/.worktabs`;
   }
 
   // The extension target of the distribution's architecture (known after prepare).
@@ -197,9 +199,13 @@ class WslCodeServerManager extends InstanceManager {
         // The first command starts the distribution, which takes a few seconds when it was stopped.
         out = await this.wsl.execDirect('sh', ['-c', 'printf "%s\\n%s\\n" "$HOME" "$(uname -m)"'], { timeout: 60000 });
       } catch (error) {
+        if (this.host) throw new Error(t('Could not connect to SSH host {host}: {error}', { host: this.host, error: firstError(error) }), { cause: error });
         throw new Error(t('Could not start WSL {distro}: {error}', { distro: this.distro, error: firstError(error) }), { cause: error });
       }
       const [home, machine] = out.split('\n');
+      if (this.host && (!home.startsWith('/') || !Object.hasOwn(ARCHS, machine))) {
+        throw new Error(t('Expected a Linux SSH host with a quiet login shell and an x64 or arm64 CPU.'));
+      }
       if (!ARCHS[machine]) throw new Error(t('There is no code-server for WSL {distro} ({machine})', { distro: this.distro, machine }));
       this.home = home;
       this.arch = ARCHS[machine];
@@ -221,8 +227,8 @@ class WslCodeServerManager extends InstanceManager {
     const cli = `${dir}/lib/vscode/bin/remote-cli`;
     await this.wsl.exec('sh', ['-c', '[ -e "$1/code" ] || ln -s code-server "$1/code"', 'sh', cli]).catch(() => {});
     this.codeServerDir = dir;
-    void removeLegacyWslViewer(this);
-    if (!this.customDir && this.wsl.agent.node === node) {
+    if (!this.host) void removeLegacyWslViewer(this);
+    if (!this.host && !this.customDir && this.wsl.agent.node === node) {
       const root = `${this.base}/code-server`;
       await this.wsl.exec('sh', ['-c', 'for d in "$1"/code-server-*-linux-*; do [ "$d" = "$2" ] || rm -rf "$d"; done', 'sh', root, dir]).catch(() => {});
     }
@@ -237,11 +243,11 @@ class WslCodeServerManager extends InstanceManager {
     const archive = await this.download({
       version,
       name,
-      onProgress: progressReporter((size, progress) => onProgress(t('Downloading code-server {version} for WSL… {progress}', { version, progress: size }), progress)),
+      onProgress: progressReporter((size, progress) => onProgress(this.host ? t('Downloading code-server {version} for SSH… {progress}', { version, progress: size }) : t('Downloading code-server {version} for WSL… {progress}', { version, progress: size }), progress)),
     });
     // The part of the archive tar has read is how far it has gone: it reads only as fast as it
     // writes the files.
-    const extracting = t('Extracting code-server {version} in WSL {distro}…', { version, distro: this.distro });
+    const extracting = this.host ? t('Extracting code-server {version} on {host}…', { version, host: this.host }) : t('Extracting code-server {version} in WSL {distro}…', { version, distro: this.distro });
     onProgress(extracting, 0);
     const { size } = await fs.promises.stat(archive);
     const input = pipeline(fs.createReadStream(archive),
@@ -256,6 +262,7 @@ class WslCodeServerManager extends InstanceManager {
         timeout: 10 * 60 * 1000,
       });
     } catch (error) {
+      if (this.host) throw new Error(t('Could not extract code-server on {host}: {error}', { host: this.host, error: firstError(error) }), { cause: error });
       throw new Error(t('Could not extract code-server in WSL: {error}', { error: firstError(error) }), { cause: error });
     }
     await fs.promises.rm(archive, { force: true });
@@ -397,9 +404,13 @@ class WslCodeServerManager extends InstanceManager {
    */
   async start(tabId, folder, preferredPort = 0, { onProgress = () => {}, shareSettings = null, avoid = new Set(), owner = null } = {}) {
     this.stop(tabId);
-    const linuxFolder = parseWslPath(folder).path;
-    if (!this.ready()) onProgress(t('Preparing WSL {distro}…', { distro: this.distro }));
+    const linuxFolder = parseLinuxPath(folder).path;
+    if (!this.ready()) onProgress(this.host ? t('Connecting to {host} over SSH…', { host: this.host }) : t('Preparing WSL {distro}…', { distro: this.distro }));
     await this.prepare({ install: true, onProgress });
+    if (this.host) await this.wsl.exec('test', ['-d', linuxFolder]).catch((error) => {
+      if (error.code !== 1) throw error;
+      throw new Error(t('Folder not found on {host}: {folder}', { host: this.host, folder: linuxFolder }));
+    });
     if (this.beforeSync) await this.beforeSync(this.target, onProgress);
     onProgress(t('Checking the extensions…'));
     await this.syncExtensions();
@@ -422,23 +433,36 @@ class WslCodeServerManager extends InstanceManager {
       shareSettings,
       wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64' },
     });
-    const instance = { key: `${tabId}:${++this.seq}`, port, started: false, stopping: false, output: '', shared, owner };
+    const instance = { key: `${tabId}:${++this.seq}`, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
     this.instances.set(tabId, instance);
     try {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
       if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+      let remotePort = port;
+      if (this.host) {
+        remotePort = (await this.wsl.request({ op: 'freePort' }, 15000)).port;
+        if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+        const tunnel = this.runtime.forward(this.host, port, remotePort, () => {
+          if (!this.isCurrent(tabId, instance)) return;
+          this.stop(tabId, instance);
+          if (instance.started) this.emit('exit', tabId, t('SSH connection ended'), owner);
+        });
+        instance.tunnel = tunnel;
+        await tunnel.started;
+        if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+      }
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
-          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port, tabId, locale: this.locale, folder: linuxFolder }),
+          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port: remotePort, tabId, locale: this.locale, folder: linuxFolder }),
         env: {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
           ...(this.restrictExtensionGallery ? { EXTENSIONS_GALLERY: '{}' } : {}),
         },
       });
-      // Windows reaches the distribution through WSL's localhost forwarding.
+      // Both WSL and SSH expose the remote listener on the local port.
       await waitReady({ port, runtime: this.runtime, current: () => this.isCurrent(tabId, instance),
         error: () => {
           if (instance.exit === undefined) return null;
@@ -456,6 +480,7 @@ class WslCodeServerManager extends InstanceManager {
   onExit(key, code) {
     const [tabId, instance] = this.byKey(key);
     if (!tabId) return;
+    instance.tunnel?.stop();
     instance.exit = code;
     this.instanceEnded(tabId, instance, code);
   }
@@ -463,6 +488,7 @@ class WslCodeServerManager extends InstanceManager {
   // Ends the instance and everything under it (InstanceManager.stop): the agent stops it in the
   // distribution, unless it has ended already.
   endInstance(instance) {
+    instance.tunnel?.stop();
     if (instance.exit === undefined) this.wsl.request({ op: 'stop', name: instance.key }).catch(() => {});
   }
 
@@ -473,7 +499,7 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   folderUrl(port, folder) {
-    return serverFolderUrl(port, parseWslPath(folder).path);
+    return serverFolderUrl(port, parseLinuxPath(folder).path);
   }
 
   folderFromUrl(url) {

@@ -1,15 +1,15 @@
 const path = require('path');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
 
 // Use the sidebar's live rows. Looking at the overview must not start a sleeping
 // worktree, probe a WSL distribution or read logs from another project.
 function sessionOverview(active, tabs, conversations) {
   const entries = [];
   for (const tab of tabs) {
-    const wsl = parseWslPath(tab.folder);
+    const wsl = parseLinuxPath(tab.folder);
     const repo = tab.repo || tab.folder;
     const sameRepo = tab === active || Boolean(tab.repo && active.repo && (
-      process.platform === 'win32' && !wsl && !parseWslPath(active.repo)
+      process.platform === 'win32' && !wsl && !parseLinuxPath(active.repo)
         ? path.relative(active.repo, tab.repo) === '' : active.repo === tab.repo
     ));
     for (const row of conversations(tab.id)) {

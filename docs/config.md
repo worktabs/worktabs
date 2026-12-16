@@ -17,8 +17,8 @@
 
 | Key | Meaning |
 |---|---|
-| `repoSources` | Where the sidebar gets its list of repositories. `"ghq"` (`ghq list`), `"wsl"` (`ghq list` inside each installed WSL distro), `"wsl:<distro name>"` (`ghq list` inside that distro, e.g. `"wsl:Ubuntu-24.04"`). The default is `["ghq", "wsl"]`. If WSL is not installed, `"wsl"` lists nothing. On anything other than Windows, sources starting with `"wsl"` are not read |
-| `repos` | Repositories added by hand (added with "Add repository…") |
+| `repoSources` | Where the sidebar gets its list of repositories. `"ghq"` (`ghq list`), `"wsl"` (`ghq list` inside each installed WSL distro), `"wsl:<distro name>"` (`ghq list` inside that distro, e.g. `"wsl:Ubuntu-24.04"`). Use `"ssh:<alias>"` for [ghq over SSH](ssh.md). The default is `["ghq", "wsl"]`. If WSL is not installed, `"wsl"` lists nothing. On anything other than Windows, sources starting with `"wsl"` are not read |
+| `repos` | Repositories added by hand, including [SSH repositories](ssh.md) written as `ssh://alias/absolute/path` |
 | `githubHosts` | Extra hosts to treat as GitHub (e.g. `["git.example.co.jp"]`). github.com, hosts starting with `github.`, `<tenant>.ghe.com`, and hosts gh is signed in to are treated as GitHub without being listed. This is for GitHub Enterprise Server without gh ([architecture.md](architecture.md#github-buttons)) |
 | `unclonedRepos` | Shows "Repositories not cloned" in the sidebar (default `true`; [usage.md](usage.md#repositories-not-cloned)). With `false`, gh is not asked either, and the owner rows of the other sections do not know which owners are your own accounts ([usage.md](usage.md#owners)) |
 | `hiddenGithubOwners` | Owners not shown under "Repositories not cloned". `"<owner>"` (on any host) or `"<host>/<owner>"` (e.g. `["big-org", "ghe.example.com/team"]`). Case-insensitive. This is for leaving out orgs with many repositories. You can also add one with "Hide this owner" in the right-click menu of an owner row |

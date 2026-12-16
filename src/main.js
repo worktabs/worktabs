@@ -30,6 +30,7 @@ const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
 const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-server');
 const { createServerRegistry } = require('./code-server/server-registry');
 const { WslCodeServerManager } = require('./code-server/code-server-wsl');
+const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { loadConfig, saveConfig } = require('./config');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
@@ -121,7 +122,7 @@ const { createConversationOpening } = require('./conversations/conversation-open
 const { REFRESH_EVERY } = require('./agents/usage-refresh');
 const { UsagePolling } = require('./agents/usage-polling');
 const { keepPage } = require('./util');
-const { listDistros, normalizeFolder, parseWslPath } = require('./wsl/wsl');
+const { listDistros, normalizeFolder, parseLinuxPath } = require('./wsl/wsl');
 const {
   addWorktree,
   branchLinks,
@@ -152,11 +153,30 @@ const TAB_PRELOAD = path.join(__dirname, 'tabs', 'tab-preload.js');
 const WORKBENCH_VIEW = Object.freeze({ partition: PARTITION, preload: TAB_PRELOAD, backgroundThrottling: false, nodeIntegrationInSubFrames: true });
 const CODEX_FRAME_PRELOAD = path.join(__dirname, 'codex', 'codex-frame-preload.js');
 const webviewSites = createWebviewSites();
+// Cookies on 127.0.0.1 are shared across ports. Give each SSH host its own
+// session so the tunnel never carries credentials from another host.
+const sshSessions = new Map();
+
+function workbenchSession(folder) {
+  const remote = parseSshPath(folder);
+  if (!remote) return { partition: PARTITION, sites: webviewSites };
+  const host = sshHost(remote.distro);
+  if (!sshSessions.has(host)) {
+    const partition = 'persist:worktabs-ssh-' + crypto.createHash('sha256').update(host).digest('hex');
+    const sites = createWebviewSites();
+    const storage = session.fromPartition(partition);
+    storage.registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
+    sites.attach(storage);
+    sshSessions.set(host, { partition, sites });
+  }
+  return sshSessions.get(host);
+}
 
 // Sets an instance's session cookie, and has its webviews get it too.
-function connectInstance(port, cookie) {
-  webviewSites.connect(port, cookie);
-  return session.fromPartition(PARTITION).cookies.set({ url: `http://127.0.0.1:${port}/`, path: '/', sameSite: 'lax', ...cookie });
+function connectInstance(port, cookie, folder = '') {
+  const { partition, sites } = workbenchSession(folder);
+  sites.connect(port, cookie);
+  return session.fromPartition(partition).cookies.set({ url: `http://127.0.0.1:${port}/`, path: '/', sameSite: 'lax', ...cookie });
 }
 // Outside the asar archive in the packaged app, since Windows cannot run an exe from inside it
 // and code-server cannot read a VSIX there.
@@ -167,7 +187,7 @@ function tabAgent(tab) {
 
 // Only the tab that needs a missing agent waits for it. WSL prepares its own packages.
 async function agentReady(tab) {
-  if (parseWslPath(tab.folder)) return;
+  if (parseLinuxPath(tab.folder)) return;
   const agent = tabAgent(tab);
   if (hasAgent(agent)) return;
   const name = AGENTS[agent].label;
@@ -247,6 +267,7 @@ const WRAP_EXE = process.platform === 'win32'
   ? path.join(NATIVE_DIR, 'claude-wrap.exe')
   : path.join(dataDir, 'bin', 'claude-wrap');
 const config = loadConfig(path.join(__dirname, '..'), dataDir, app.isPackaged);
+configureSsh(config);
 setGithubHosts(config.githubHosts);
 fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
@@ -281,7 +302,12 @@ const { stopRisks, riskLines, confirmStop, confirmCloseTogether, suspendIdleTabs
 });
 // Where the helper extension in each running tab's VS Code listens: id -> { port, token }.
 const helpers = new Map();
-const { callHelper, applySettings } = createHelperClient(helpers);
+const { callHelper, applySettings } = createHelperClient(helpers, {
+  remote: (id) => {
+    const folder = tabs.get(id)?.folder;
+    return parseSshPath(folder) ? codeServers.forFolder(folder).wsl : null;
+  },
+});
 // Worktrees being removed (lowercase folder paths), shown as such in the side bar.
 const removing = new Set();
 // Repositories of the account being cloned (repoKey in clone.js), shown as such in the side bar.
@@ -342,7 +368,7 @@ const tabStore = createTabStore({
   file: path.join(dataDir, 'tabs.json'), lifecycle, chatWidths,
   // Looking into a WSL folder would start its distribution, holding up the start here; a folder
   // that is gone shows when its tab starts.
-  present: (folder) => Boolean(parseWslPath(folder)) || fs.existsSync(folder),
+  present: (folder) => configuredFolder(folder) && (Boolean(parseLinuxPath(folder)) || fs.existsSync(folder)),
 });
 
 function saveTabs() {
@@ -356,10 +382,9 @@ function saveTabs() {
 const ORIGIN_STORAGES = ['filesystem', 'indexdb', 'localstorage', 'serviceworkers', 'cachestorage'];
 
 function clearPortStorage(ports) {
-  const storage = session.fromPartition(PARTITION);
-  return Promise.all(
-    ports.map((port) => storage.clearStorageData({ origin: `http://127.0.0.1:${port}`, storages: ORIGIN_STORAGES }).catch(() => {})),
-  );
+  const partitions = [PARTITION, ...[...sshSessions.values()].map((entry) => entry.partition)];
+  return Promise.all(partitions.flatMap((partition) => ports.map((port) =>
+    session.fromPartition(partition).clearStorageData({ origin: `http://127.0.0.1:${port}`, storages: ORIGIN_STORAGES }).catch(() => {}))));
 }
 
 // ---- Layout --------------------------------------------------------------------------------
@@ -406,9 +431,15 @@ function messageBox(options) {
 // ---- Tabs ----------------------------------------------------------------------------------
 
 const createTabView = createTabViews({
-  makeView: () => new WebContentsView({ webPreferences: viewPreferences(WORKBENCH_VIEW) }),
+  makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
+    ...WORKBENCH_VIEW, partition: workbenchSession(tab.folder).partition,
+  }) }),
   frameOf: (processId, routingId) => webFrameMain.fromId(processId, routingId),
-  folderFromUrl: (url) => codeServers.all().map((manager) => manager.folderFromUrl(url)).find(Boolean),
+  folderFromUrl: (url, tab) => {
+    const current = codeServers.forFolder(tab.folder);
+    const managers = current?.host ? [current] : codeServers.all().filter((manager) => !manager.host);
+    return managers.map((manager) => manager.folderFromUrl(url)).find(Boolean);
+  },
   openTab, openExternal: (url) => shell.openExternal(url), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),
@@ -427,7 +458,7 @@ const chatStartupWatch = createChatStartupWatch({
 // another target, so neither is known there.
 function agentExtensionVersions(tab, agent) {
   const id = AGENTS[agent].extension.toLowerCase();
-  if (parseWslPath(tab.folder)) return { id, version: '', previous: null };
+  if (parseLinuxPath(tab.folder)) return { id, version: '', previous: null };
   const record = extensionImports.records(localTarget()).find((item) => item.id === id);
   if (record) return { id, version: record.version, previous: record.previous?.version || null };
   try {
@@ -467,7 +498,7 @@ function tabDependencies() {
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
-    connect: (_tab, { port, cookie }) => connectInstance(port, cookie),
+    connect: (tab, { port, cookie }) => connectInstance(port, cookie, tab.folder),
     navigate: (tab, url) => tab.view.webContents.loadURL(url),
     placeholder: showTabPlaceholder,
     log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'tabs.log'), `${new Date().toISOString()} ${line}\n`),
@@ -509,11 +540,12 @@ function openTab(folder, options) {
 // The code-server manager of a WSL distribution's tabs (server-registry.js makes one per
 // distribution).
 function createWslServers(distro) {
+  const host = sshHost(distro);
   const manager = new WslCodeServerManager({
     distro,
     dataDir,
     version: () => config.codeServerVersion,
-    customDir: config.wslCodeServerDir,
+    customDir: host ? '' : config.wslCodeServerDir,
     download: (options) => downloadRelease({ dataDir, ...options }),
     extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
@@ -529,14 +561,17 @@ function createWslServers(distro) {
     },
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
-    hooks,
+    hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
     locale: config.resolvedLocale,
     managedSettings: managedSettings(),
     log: logUpdate,
   });
   manager.on('exit', onServerExit);
   // Hooks and the helper extension's requests from the distribution, through its agent.
-  manager.on('request', (route, tabId, procId, raw) => hooks.receive(route, tabId, procId, raw));
+  manager.on('request', (route, tabId, procId, raw) => {
+    if (host && (!manager.instances.has(tabId) || route === 'explore')) return;
+    hooks.receive(route, tabId, procId, raw);
+  });
   manager.on('proc-exit', (procId) => sessions.endProc(procId));
   return manager;
 }
@@ -767,6 +802,14 @@ function startSelfUpdates() {
 // ---- Repositories and settings -------------------------------------------------------------
 
 const REPOS_FILE = path.join(dataDir, 'repos.json');
+const cachedRepos = readRepoCache(REPOS_FILE);
+// A removed source must not wake a WSL distribution from the previous run.
+if (cachedRepos) cachedRepos.repos = cachedRepos.repos.filter((repo) => {
+  if (!configuredFolder(repo.path)) return false;
+  if (!parseLinuxPath(repo.path) || parseSshPath(repo.path)) return true;
+  return config.repos.includes(repo.path) || config.repoSources.some((source) =>
+    source.toLowerCase() === 'wsl' || repo.sources.some((name) => name.toLowerCase() === source.toLowerCase()));
+});
 const repositories = new RepositoryService({
   config: () => config,
   tabs: () => tabs,
@@ -781,7 +824,7 @@ const repositories = new RepositoryService({
   write: (cache) => writeRepoCache(REPOS_FILE, cache),
   log: logRepos,
   changed: sendRepos,
-}, readRepoCache(REPOS_FILE));
+}, cachedRepos);
 const APPROVED_EVERY = 5 * 60 * 1000;
 const APPROVED_AGAIN = 60 * 1000;
 

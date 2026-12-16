@@ -4,7 +4,7 @@
 const path = require('path');
 const { t } = require('../i18n');
 const { openAmong } = require('../tabs/tab-close');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
 
 // The name of a row of the side bar that tabs show under: a repository's (`repo`), or the one of
 // the folders outside git (null).
@@ -46,12 +46,13 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
   // The menu item that opens a folder in the file manager that openInExplorer opens.
   function openInFileManagerItem(folder) {
     const label = platform === 'darwin' ? t('Open in Finder') : t('Open in File Explorer');
+    if (parseLinuxPath(folder)?.distro.startsWith('ssh:')) return { label, enabled: false };
     return { label, click: () => openInExplorer(folder) };
   }
 
   // Copying the path, and for a folder in WSL also its Linux path, for a terminal there.
   function copyPathItems(folder) {
-    const wsl = parseWslPath(folder);
+    const wsl = parseLinuxPath(folder);
     return [
       { label: t('Copy path'), click: () => copy(folder) },
       ...(wsl ? [{ label: t('Copy Linux path'), click: () => copy(wsl.path) }] : []),

@@ -2,9 +2,9 @@
 // tab id -> { port, token }).
 /**
  * @param {Map<string, { port: number, token: string }>} helpers
- * @param {{ request?: (url: string, init?: RequestInit) => Promise<Response>, timeout?: number }} [options]
+ * @param {{ request?: (url: string, init?: RequestInit) => Promise<Response>, timeout?: number, remote?: (tabId: string) => any }} [options]
  */
-function createHelperClient(helpers, { request = (...args) => fetch(...args), timeout = 5000 } = {}) {
+function createHelperClient(helpers, { request = (...args) => fetch(...args), timeout = 5000, remote = (_tabId) => null } = {}) {
   // Resolves false when the tab's helper has not registered (or is an older one without the
   // route), or does not answer: VS Code is reloading or gone. With `result`, resolves what it
   // answered instead of true.
@@ -12,6 +12,11 @@ function createHelperClient(helpers, { request = (...args) => fetch(...args), ti
     const helper = helpers.get(tabId);
     if (!helper) return false;
     try {
+      const agent = remote(tabId);
+      if (agent) {
+        const reply = await agent.request({ op: 'helper', ...helper, route, body, timeout }, timeout + 1000);
+        return reply.success ? (result ? JSON.parse(reply.text) : true) : false;
+      }
       const res = await request(`http://127.0.0.1:${helper.port}${route}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Helper-Token': helper.token },

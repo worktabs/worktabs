@@ -10,7 +10,7 @@ const { githubRepo } = require('./github');
 const { t } = require('../i18n');
 const { recentBranches } = require('./worktrees');
 const { gitMessage, runAt } = require('../commands');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
 
 // The address of an issue or a pull request: https://<host>/<owner>/<name>/issues/<number>.
 const ADDRESS = /^https?:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/(issues|pull)\/(\d+)(?:[/?#]\S*)?$/i;
@@ -204,7 +204,7 @@ function branchNameIn(output) {
 }
 
 function runSuggestion(run, folder, binary, args, cwd) {
-  const wsl = parseWslPath(folder);
+  const wsl = parseLinuxPath(folder);
   // runAt starts WSL commands in the user's home. Keep Claude away from project guides,
   // and let Codex use the selected repository, just as the local invocation does.
   if (wsl) return run(folder, 'sh', ['-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, binary, ...args], 90 * 1000, { shellEnv: true, input: '' });
@@ -220,14 +220,14 @@ async function askClaude(folder, prompt, { resolve = resolveAgentCli, run = runA
   const binary = await resolve(folder, 'claude', options);
   const args = ['-p', prompt, '--model', NAMING_MODEL, '--system-prompt', NAMING, '--no-session-persistence'];
   args.push('--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', '');
-  return runSuggestion(run, folder, binary, args, parseWslPath(folder) ? '/tmp' : os.tmpdir());
+  return runSuggestion(run, folder, binary, args, parseLinuxPath(folder) ? '/tmp' : os.tmpdir());
 }
 
 // codex exec where the repository is (Codex's login is there too): read-only sandbox, with the
 // naming instruction in the prompt so no project instructions need to be trusted for the format.
 async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt, ...options } = {}) {
   const binary = await resolve(folder, 'codex', options);
-  return runSuggestion(run, folder, binary, ['exec', '--sandbox', 'read-only', `${NAMING}\n\n${prompt}`], parseWslPath(folder)?.path || folder);
+  return runSuggestion(run, folder, binary, ['exec', '--sandbox', 'read-only', `${NAMING}\n\n${prompt}`], parseLinuxPath(folder)?.path || folder);
 }
 
 // A name for the task's branch, which the selected agent thinks of in the style of the

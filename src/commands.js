@@ -1,7 +1,7 @@
 // Shared command execution for local and WSL callers, independent of repository discovery.
 const childProcess = require('child_process');
 const path = require('path');
-const { parseWslPath, windowsPath, wslDistro } = require('./wsl/wsl');
+const { parseLinuxPath, windowsPath, wslDistro } = require('./wsl/wsl');
 
 function createCommandRunner({ execFile = childProcess.execFile, distro = wslDistro } = {}) {
   // Runs a command and resolves its output. `input`, when given, is written to its standard input;
@@ -53,7 +53,7 @@ function createCommandRunner({ execFile = childProcess.execFile, distro = wslDis
    * @returns {Promise<string>}
    */
   function runAt(folder, command, args, timeout = 15000, { shellEnv = false, input = null, cwd, env = null } = {}) {
-    const wsl = parseWslPath(folder);
+    const wsl = parseLinuxPath(folder);
     if (wsl) {
       const set = Object.entries(env || {}).map(([key, value]) => `${key}=${value}`);
       const [program, programArgs] = set.length ? ['env', [...set, command, ...args]] : [command, args];
@@ -64,13 +64,13 @@ function createCommandRunner({ execFile = childProcess.execFile, distro = wslDis
 
   // A path as the commands that runAt starts for it see it: the Linux path of a folder in WSL.
   function hostPath(p) {
-    const wsl = parseWslPath(p);
+    const wsl = parseLinuxPath(p);
     return wsl ? wsl.path : p;
   }
 
   // A path that a command run for `folder` printed, as the app keeps it.
   function localPath(folder, p) {
-    const wsl = parseWslPath(folder);
+    const wsl = parseLinuxPath(folder);
     return wsl ? windowsPath(wsl.distro, p) : path.resolve(p);
   }
 

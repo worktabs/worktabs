@@ -1,6 +1,8 @@
 // Process polling and targeted transcript observation. WSL exits arrive through
 // ConversationStore.endProc. Codex recovery reads only local active threads.
 const fs = require('fs');
+const { parseSshPath } = require('../wsl/ssh');
+const { wslDistro } = require('../wsl/wsl');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
@@ -217,10 +219,19 @@ function isAlive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (error) { return error.code === 'EPERM'; }
 }
+
 async function fileSize(file) {
+  const remote = parseSshPath(file);
+  if (remote) return wslDistro(remote.distro).request({ op: 'stat', path: remote.path }, 5000)
+    .then(({ size }) => size, () => null);
   try { return file ? (await fs.promises.stat(file)).size : 0; } catch { return null; }
 }
 async function readRange(file, start, end) {
+  const remote = parseSshPath(file);
+  if (remote) {
+    const reply = await wslDistro(remote.distro).request({ op: 'readRange', path: remote.path, start, end }, 5000);
+    return Buffer.from(reply.data, 'base64');
+  }
   const handle = await fs.promises.open(file, 'r');
   try {
     const buffer = Buffer.alloc(end - start);

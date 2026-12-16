@@ -104,6 +104,30 @@ test('the agent runs commands, and reads and writes files', linux, async (t) => 
 });
 
 // These need no /proc, so they run everywhere.
+test('the remote agent reads transcript ranges and calls the helper on its own loopback', async (t) => {
+  const agent = startAgent(t);
+  const file = path.join(tempDir(t), 'chat');
+  fs.writeFileSync(file, 'one two');
+  assert.equal((await agent.request({ op: 'stat', path: file })).size, 7);
+  const range = await agent.request({ op: 'readRange', path: file, start: 4, end: 20 });
+  assert.equal(Buffer.from(range.data, 'base64').toString(), 'two');
+  assert.equal((await agent.request({ op: 'readRange', path: file, start: -1, end: 1 })).ok, false);
+  const { port } = await agent.request({ op: 'freePort' });
+  assert.ok(port > 0 && port <= 65535);
+  const server = require('node:http').createServer((req, res) => {
+    assert.equal(req.headers['x-helper-token'], 'test');
+    assert.equal(req.url, '/settings');
+    res.end('done');
+  });
+  t.after(() => server.close());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const call = { op: 'helper', port: server.address().port, route: '/settings', token: 'test', body: {}, timeout: 4000 };
+  const result = await agent.request(call);
+  assert.equal(result.success, true);
+  assert.equal(result.text, 'done');
+  assert.equal((await agent.request({ ...call, route: '//elsewhere' })).ok, false);
+});
+
 test('the agent lists, stats and removes files, and watches folders', async (t) => {
   const agent = startAgent(t);
   const user = path.join(tempDir(t), 'User');
