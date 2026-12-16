@@ -2,6 +2,7 @@
 // package.json during development, and from <userData>/config.json in the packaged app.
 const fs = require('fs');
 const path = require('path');
+const { replaceFileSync } = require('./replace-file');
 const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
@@ -145,10 +146,13 @@ function loadConfig(appDir, userDataDir, isPackaged) {
 // brings its own tested version.
 function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};
-  if (fs.existsSync(config.file)) current = JSON.parse(fs.readFileSync(config.file, 'utf8'));
+  // WORKTABS_CONFIG can point to a symlink. Update its target and retain the link.
+  const file = fs.lstatSync(config.file, { throwIfNoEntry: false })?.isSymbolicLink()
+    ? fs.realpathSync(config.file) : config.file;
+  if (fs.existsSync(file)) current = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const key of keys) current[key] = config[key];
-  fs.mkdirSync(path.dirname(config.file), { recursive: true });
-  fs.writeFileSync(config.file, `${JSON.stringify(current, null, 2)}\n`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  replaceFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
 }
 
 module.exports = { DEFAULTS, loadConfig, saveConfig };
