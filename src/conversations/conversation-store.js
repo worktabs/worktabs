@@ -30,6 +30,41 @@ function nextState(input) {
   }
 }
 
+// A background agent shares its parent's session. Keep the parent's outcome until the
+// last child finishes, and keep approval waits separate from other agents' tool activity.
+function claudeState(session, input) {
+  const event = input.hook_event_name;
+  const agent = typeof input.agent_id === 'string' ? input.agent_id : null;
+  const state = nextState(input);
+  // Claude can deliver the result on either side of SubagentStop. The handback
+  // itself does not resume a stopped parent or answer a pending permission prompt.
+  if (input.tool_name === 'SubagentHandback' && ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(event)) return;
+  if (event === 'UserPromptSubmit') session.finishedChildren?.clear();
+  if (event === 'SubagentStart' && agent) {
+    if (!session.children) {
+      session.children = new Map();
+      session.parentState = session.state === 'idle' ? 'working' : session.state;
+    }
+    if (!session.children.has(agent)) session.children.set(agent, 'working');
+  } else if (event === 'SubagentStop') {
+    session.children.delete(agent);
+    (session.finishedChildren ??= new Set()).add(agent);
+    if (!session.children.size) {
+      session.children = null;
+      return session.parentState;
+    }
+  } else if (!session.children) {
+    return state;
+  } else if (session.children.has(agent)) {
+    if (state === 'working' || state === 'waiting') session.children.set(agent, state);
+  } else if (state && event !== 'SubagentStart') {
+    session.parentState = state;
+  }
+  if (session.parentState === 'waiting') return 'waiting';
+  for (const child of session.children.values()) if (child === 'waiting') return 'waiting';
+  return 'working';
+}
+
 function isConversation(input) {
   const event = input.hook_event_name;
   if (event === 'SessionStart') return input.source === 'resume';
@@ -66,6 +101,10 @@ class ConversationStore extends EventEmitter {
       if (this.drop(id, procId)) this.emit('change', tabId);
       return;
     }
+    // Ignore duplicate or late completions before associating a process or recreating a row.
+    const previous = this.sessions.get(id);
+    if (input.hook_event_name === 'SubagentStop' && !previous?.children?.has(input.agent_id)) return;
+    if (input.agent_id && previous?.finishedChildren?.has(input.agent_id)) return;
     // A panel whose claude moves on to another conversation (/clear, say) no longer shows the
     // one before.
     const before = procId && this.procs.get(procId);
@@ -73,14 +112,14 @@ class ConversationStore extends EventEmitter {
     if (procId) this.procs.set(procId, id);
 
     const now = this.now();
-    let session = this.sessions.get(id);
+    let session = previous;
     if (!session) {
       session = { tabId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
       this.sessions.set(id, session);
     }
     session.tabId = tabId;
     if (procId) session.procs.add(procId);
-    if (input.transcript_path) session.transcript = input.transcript_path;
+    if (input.transcript_path && !input.agent_id) session.transcript = input.transcript_path;
     // Where Claude works now: it follows a move into another worktree, while the panel stays
     // in the tab's VS Code.
     if (typeof input.cwd === 'string') session.cwd = input.cwd;
@@ -88,7 +127,7 @@ class ConversationStore extends EventEmitter {
       session.conversation = true;
       this.emit('observe-claude', session);
     }
-    const state = nextState(input);
+    const state = claudeState(session, input);
     if (state && state !== session.state) {
       if ((state === 'working' || state === 'waiting') && !['working', 'waiting'].includes(session.state)) {
         // Watch for interruptions from here on, so an older one does not count.
@@ -105,6 +144,10 @@ class ConversationStore extends EventEmitter {
 
   // Moves a session into a state, which it has been in since `now`.
   setState(id, session, state, now = this.now()) {
+    if (state === 'idle' && session.provider !== 'codex') {
+      session.children = null;
+      session.finishedChildren = null;
+    }
     session.state = state;
     session.since = now;
     this.emit('state', session.tabId, id, state);
@@ -197,6 +240,10 @@ class ConversationStore extends EventEmitter {
   // and reading one in WSL would wake the distribution.
   rest(session) {
     this.release(session);
+    if (session.provider !== 'codex') {
+      session.children = null;
+      session.finishedChildren = null;
+    }
     session.state = 'idle';
     session.since = this.now();
     session.unread = false;
