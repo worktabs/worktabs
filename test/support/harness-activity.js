@@ -24,4 +24,17 @@ function overlappingActivity() {
   };
 }
 
-module.exports = { overlappingActivity };
+function hookSample() {
+  const hook = (event, name, matcher = '') => ({ id: 'hook:' + event + '\t' + name, command: name, event, name,
+    scope: 'repo', lane: 'hooks', matcher });
+  const start = hook('SessionStart', 'session-start.sh');
+  const post = hook('PostToolUse', 'checks.js', 'Bash|PowerShell');
+  const stop = hook('Stop', 'checks.js');
+  const design = { nodes: [start, post, stop], edges: [] };
+  const day = { sessions: 6, turns: 48, tools: { Bash: 600, PowerShell: 29, Read: 81 }, hooks: {
+    'Stop\tchecks.js': { runs: 48, ms: 10803, results: { hook_success: 48 } },
+  } };
+  return { design, record: { days: { '2026-12-12': day } } };
+}
+
+module.exports = { overlappingActivity, hookSample };

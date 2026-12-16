@@ -65,25 +65,25 @@ function skillCard(c) {
   return `<div class="t"><span class="mono">${esc(c.name)}</span>${chip(c.scope)}</div><div class="m">${used}${named}</div>`;
 }
 
+function hookLabel(c) {
+  return c.app ? t('App hook') : c.unnamed ? t('Unnamed hook') : c.name || c.command;
+}
+
 function hookLine(c) {
-  const runs = `<b>${num(c.runs)}</b>`;
-  const e = c.expected;
-  if (e?.complete) return `${t('Ran {runs} / {turns} turns', { runs, turns: num(e.n) })} · ${t('{seconds} s', { seconds: seconds(c.ms) })}`;
-  if (e) {
-    const line = t('Should run ≤ {count} · spoke {runs}', { count: `<b>${num(e.n)}</b>`, runs });
-    return c.blocked ? `${line} · ${t('blocked {count}', { count: `<b>${num(c.blocked)}</b>` })}` : line;
-  }
-  return t('Spoke {runs}', { runs });
+  const lines = [];
+  if (c.expected) lines.push(t('Potential matches {count}', { count: num(c.expected.n) }));
+  if (c.executions !== null) lines.push(t('Confirmed runs {count}', { count: num(c.executions) }));
+  else if (c.observations) lines.push(t('Result records {count}', { count: num(c.observations) }));
+  else lines.push(t('No run evidence'));
+  if (c.blocked) lines.push(t('Blocks {count}', { count: num(c.blocked) }));
+  if (c.failed) lines.push(t('Errors {count}', { count: num(c.failed) }));
+  if (c.ms) lines.push(t('{seconds} s', { seconds: seconds(c.ms) }));
+  return esc(lines.join(' · '));
 }
 
 function hookCard(c) {
-  if (c.app) return `<div class="t">${esc(t('App hook'))}${chip(c.scope)}</div><div class="m">${esc(c.event)} <b>${num(c.runs)}</b></div>`;
-  if (c.unnamed) {
-    return `<div class="t">${esc(t('Unnamed hook'))}${chip(c.scope)}</div>`
-      + `<div class="m"><span class="mono">${esc(c.command)}</span><br>${esc(c.event)} <b>${num(c.runs)}</b></div>`;
-  }
-  const what = c.node ? `<span class="mono">${esc(c.name)}</span>${c.matcher ? ` · <span class="mono">${esc(c.matcher)}</span>` : ''}` : `<span class="mono">${esc(c.command.slice(0, 60))}</span>`;
-  return `<div class="t">${esc(c.event)}${chip(c.scope)}</div><div class="m">${what}<br>${hookLine(c)}</div>${c.expected ? bar(c.runs, c.expected.n) : ''}`;
+  const matcher = c.matcher ? ` · <span class="mono">${esc(c.matcher)}</span>` : '';
+  return `<div class="t">${esc(c.event)}${chip(c.scope)}</div><div class="m"><span class="mono">${esc(hookLabel(c))}</span>${matcher}<br>${hookLine(c)}</div>`;
 }
 
 const LANES = [
@@ -108,10 +108,9 @@ function findingText(f) {
     case 'skill-unobserved':
       return [t('Claude Code · no explicit invocation observed for {name}', { name: f.name }),
         t('Confirmed file reads {count}. A read alone does not show that the skill ran.', { count: f.reads ? num(f.reads) : '—' })];
-    case 'hook-silent':
-      return [t('{name} never spoke', { name: f.name }), t('A hook that succeeds silently leaves no trace, so this counts what it said, not how often it ran.')];
-    case 'hook-spoke':
-      return [t('{name} spoke {runs} of at most {expected}', { name: f.name, runs: num(f.runs), expected: num(f.expected) }), t('A hook that succeeds silently leaves no trace, so this counts what it said, not how often it ran.')];
+    case 'hook-problem':
+      return [t('{event} · {name} · blocks {blocked} · errors {failed}', { event: f.event, name: f.name, blocked: num(f.blocked), failed: num(f.failed) }),
+        t('Check the hook result for this event. A block may be intentional.')];
     default:
       return [f.type, ''];
   }
@@ -141,23 +140,23 @@ function inspector(c) {
       + `<div class="help">${esc(t('"Loaded" counts Claude Code\'s InstructionsLoaded hook, which says why, or the files the transcript lists, which every session has: each day the larger. "Read" counts Read calls on the file.'))}</div>`;
   }
   if (c.lane === 'hooks') {
-    if (!c.node) {
-      const why = c.app ? t('Worktabs adds this hook to every conversation it starts, for the state badges. Only its Stop runs are in the transcript, and without times.')
-        : c.unnamed ? t('In some sessions Claude Code writes this in place of the command, so these runs cannot be matched to a hook. They are likely the hooks above.')
-          : t('Not in the settings files this view reads: it likely comes from a plugin.');
-      return `<h3>${esc(c.app ? t('App hook') : c.unnamed ? t('Unnamed hook') : c.event)}${chip(c.scope)}</h3>`
-        + `<div class="sub mono">${esc(c.command)}</div><div class="help">${esc(why)}<br>${t('Runs counted: {count}', { count: `<b>${num(c.runs)}</b>` })}</div>`;
-    }
     const e = c.expected;
     const parts = e ? e.parts.map(([what, n]) => `${esc(what === 'turns' ? t('turns') : what === 'sessions' ? t('starts') : what)} ${num(n)}`).join(' + ') || esc(t('no matching calls')) : '—';
-    return `<h3>${esc(c.event)}${chip(c.scope)}</h3><div class="sub mono">${esc(c.command)}</div>`
+    const note = c.event === 'Stop' ? t('Stop summaries include silent runs. Missing summaries leave the run count unknown.')
+      : t('A matching event is only an upper bound. Hooks can filter events or finish silently. The transcript can show output or a block without giving a complete run count.');
+    const why = c.app ? t('Worktabs adds this hook for conversation state badges.')
+      : c.unnamed ? t('Claude Code omitted the command, so these results cannot be linked to a specific script.')
+        : !c.node ? t('This hook is absent from the settings files in this report.') : '';
+    return `<h3>${esc(c.event)} · ${esc(hookLabel(c))}${chip(c.scope)}</h3><div class="sub mono">${esc(c.command)}</div>`
       + table([
-        [t('When'), esc(c.event) + (c.matcher ? `<br><span class="mono">${esc(c.matcher)}</span>` : ''), parts],
-        [t('Ran'), esc(t('Every matching event')) + (e?.since ? `<br>${esc(t('since {day}', { day: date(e.since) }))}` : ''), e ? (e.complete ? `<b>${num(c.runs)}</b>` : `≤ <b>${num(e.n)}</b>`) : '—'],
-        [t('Spoke'), '—', `<b>${num(c.runs)}</b>${c.ms ? ` · ${esc(t('{seconds} s', { seconds: seconds(c.ms) }))}` : ''}`],
-        [t('Blocked'), esc(t('Exit code 2 blocks')), `<b>${num(c.blocked)}</b>`],
+        [t('Potential matches'), esc(c.matcher || c.event) + (e?.since ? `<br>${esc(t('since {day}', { day: date(e.since) }))}` : ''), parts],
+        [t('Confirmed runs'), '—', c.executions === null ? '—' : num(c.executions)],
+        [t('Result records'), '—', c.observations === null ? '—' : num(c.observations)],
+        [t('Blocked'), '—', num(c.blocked)],
+        [t('Errors'), '—', num(c.failed)],
+        [t('Duration'), '—', c.ms ? esc(t('{seconds} s', { seconds: seconds(c.ms) })) : '—'],
       ])
-      + (e && !e.complete ? `<div class="help">${esc(t('The transcript keeps a hook run only when the hook printed something or blocked. "Should run" counts the events its matcher covers, so it is an upper bound.'))}</div>` : '');
+      + `<div class="help">${esc([why, note].filter(Boolean).join(' '))}</div>`;
   }
   if (c.lane === 'skills') {
     const how = c.kind === 'mcp' ? t('(tool calls)') : c.node && c.used !== null
