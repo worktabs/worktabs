@@ -1,6 +1,6 @@
 // Conversation state and provider ownership, without timers, files, or process probes.
 const { EventEmitter } = require('events');
-const { claudeActivity, codexActivity, codexProgress, describeActivity } = require('./live-activity');
+const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate } = require('./live-activity');
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -30,6 +30,7 @@ function claim(session, procId) {
   if (session.owner && procId !== session.owner) {
     (session.retiredOwners ??= new Set()).add(session.owner);
     session.work = null;
+    session.rollout = null;
     if (session.provider !== 'codex') resetClaudeWork(session);
   }
   session.owner = procId;
@@ -229,6 +230,7 @@ class ConversationStore extends EventEmitter {
     if (typeof input.cwd === 'string') session.cwd = input.cwd;
     if (typeof input.turnId === 'string') session.turnId = input.turnId;
     if (typeof input.ephemeral === 'boolean') session.ephemeral = input.ephemeral;
+    if (typeof input.rollout === 'string' && !session.ephemeral) session.rollout = input.rollout;
     if (input.subagent === true) {
       session.subagent = true;
       session.unread = false;
@@ -282,6 +284,7 @@ class ConversationStore extends EventEmitter {
     if (session.provider !== 'codex') resetClaudeWork(session);
     session.requests = null;
     session.work = null;
+    session.rollout = null;
     session.owner = null;
     session.state = 'idle';
     session.since = this.now();
@@ -490,12 +493,14 @@ class ConversationStore extends EventEmitter {
   }
 
   snapshot() {
+    const now = this.now();
     return [...this.sessions].map(([id, s]) => ({
       id,
       tabId: s.tabId,
       state: s.state,
       since: s.since,
       ...activitySnapshot(s),
+      estimate: estimate(s, now),
       procs: [...s.procs],
       conversation: s.conversation,
       title: titleOf(s),
