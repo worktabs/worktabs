@@ -190,6 +190,30 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   assert.match(footer.querySelector('.usage-row').title, /^Monthly spend: \$85\.00 of \$100\.00 used\nReceived /);
 });
 
+test('saved worktree rows pick up opened and removed tabs on every snapshot', async () => {
+  const repo = path.join(path.parse(process.cwd()).root, 'repos', 'one');
+  const linked = repo + '-topic';
+  const main = { id: 'main', folder: repo, repo, server: 'running', agent: 'idle', conversations: [] };
+  const opened = { ...main, id: 'linked', folder: linked.toUpperCase() };
+  const snapshot = (...tabs) => ({ tabs, repoUsed: {} });
+  let update;
+  const host = new Proxy({
+    getState: async () => snapshot(main),
+    getRepos: async () => ({ seq: 1, repos: [{ path: repo, name: 'one', git: true, sources: [] }],
+      worktrees: { [repo.toLowerCase()]: [{ path: repo, main: true }, { path: linked, branch: 'topic' }] } }),
+    getWorktrees: () => new Promise(() => {}),
+    github: async () => null,
+    onUpdate: (callback) => { update = callback; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const rows = () => document.querySelectorAll('.row.worktree').map((row) => [row.dataset.folder, row.classList.contains('open')]);
+  assert.deepEqual(rows(), [[repo, true], [linked, false]]);
+  update(snapshot(main, opened));
+  assert.deepEqual(rows(), [[repo, true], [linked, true]]);
+  update(snapshot(main));
+  assert.deepEqual(rows(), [[repo, true], [linked, false]]);
+});
+
 test('a selected worktree stays selected across a theme switch and a child approval', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const snapshot = (state, bg, selection) => ({

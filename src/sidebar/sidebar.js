@@ -60,7 +60,7 @@ const PROVIDERS = {
 };
 
 const state = {
-  tabs: [],
+  ...sidebarModel.tabSnapshot([]),
   tabsKnown: false,
   // The repository the Harness view shows (null while closed).
   harness: { open: null },
@@ -674,7 +674,7 @@ function showReveal(status) {
 function takeTabState(tabState) {
   showReveal(tabState.reveal);
   state.tabsKnown = true;
-  state.tabs = tabState.tabs;
+  Object.assign(state, sidebarModel.tabSnapshot(tabState.tabs));
   state.update = tabState.update;
   state.appUpdate = tabState.appUpdate || null;
   state.removing = new Set(tabState.removing);
