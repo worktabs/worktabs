@@ -16,6 +16,7 @@ const { localHookInput } = require('../src/conversations/hook-events');
 const { createHelperClient } = require('../src/tabs/helper-client');
 
 const folder = 'ssh://dev/home/me/project';
+const socket = '/tmp/worktabs-Abc123/0123456789abcdef0123456789abcdef.sock';
 const config = { repos: [folder], repoSources: ['ssh:lab'] };
 
 test('SSH paths preserve remote drives, case, spaces and host identity', async () => {
@@ -94,10 +95,10 @@ test('the tunnel binds only loopback and distinguishes a lost connection from a 
   configureSsh(config);
   let lost = 0;
   const child = sshChild();
-  const tunnel = forward('dev', 4200, 4300, () => lost++, (file, args) => {
+  const tunnel = forward('dev', 4200, socket, () => lost++, (file, args) => {
     assert.equal(file, 'ssh');
     assert.ok(args.includes('ExitOnForwardFailure=yes'));
-    assert.ok(args.includes('127.0.0.1:4200:127.0.0.1:4300'));
+    assert.ok(args.includes('127.0.0.1:4200:' + socket));
     return child;
   });
   child.stdout.write('WORKTABS_');
@@ -106,29 +107,35 @@ test('the tunnel binds only loopback and distinguishes a lost connection from a 
   child.emit('close', 255);
   assert.equal(lost, 1);
   const other = sshChild();
-  const normal = forward('dev', 4301, 4302, assert.fail, () => other);
+  const normal = forward('dev', 4301, socket, assert.fail, () => other);
   other.stdout.write('WORKTABS_READY\n');
   await normal.started;
   normal.stop();
   const failed = sshChild();
-  const startup = forward('lab', 4200, 4200, assert.fail, () => failed);
+  const startup = forward('lab', 4200, socket, assert.fail, () => failed);
   failed.stderr.write('port in use');
   failed.emit('close', 255);
   await assert.rejects(startup.started, /port in use/);
-  assert.throws(() => forward('lab', 1234, '22:other', assert.fail), /Invalid/);
+  for (const invalid of [4300, '22:other', '/tmp/public.sock', socket + ':22', '']) {
+    assert.throws(() => forward('lab', 1234, invalid, assert.fail), /Invalid/);
+  }
 });
 
 test('the SSH manager serves the remote folder through a local port and stops the correct instance', async (t) => {
   const wsl = new EventEmitter();
   const messages = [];
-  wsl.request = async (msg) => { messages.push(msg); return { port: 6123 }; };
+  wsl.request = async (msg) => { messages.push(msg); return { socket }; };
   let lost;
   let stopped = 0;
   const manager = new WslCodeServerManager({ distro: 'ssh:dev', wsl, hooks: { token: 'test' },
     dataDir: tempDir(t), runtime: { pickPort: () => 5123, prepare: () => null,
-      health: (url) => { assert.equal(url, 'http://127.0.0.1:5123/healthz'); return 200; },
+      health: (url, headers) => {
+        assert.equal(url, 'http://127.0.0.1:5123/?folder=/home/me/project');
+        assert.deepEqual(headers, { Cookie: 'code-server-session-t0=' + messages[1].env.HASHED_PASSWORD });
+        return 200;
+      },
       forward: (host, local, remote, onLost) => {
-        assert.deepEqual([host, local, remote], ['dev', 5123, 6123]);
+        assert.deepEqual([host, local, remote], ['dev', 5123, socket]);
         lost = onLost;
         return { started: Promise.resolve(), stop: () => stopped++ };
       } } });
@@ -137,7 +144,12 @@ test('the SSH manager serves the remote folder through a local port and stops th
   assert.equal(manager.base, '/home/me/.worktabs/ssh/dev');
   const result = await manager.launch('t0', '/home/me/project', 0, null, new Set(), 'owner');
   assert.equal(result.port, 5123);
-  assert.ok(messages[1].args.includes('127.0.0.1:6123'));
+  assert.equal(messages[0].op, 'editorSocket');
+  assert.equal(messages[1].op, 'start');
+  const args = messages[1].args;
+  assert.ok(!args.includes('--bind-addr'));
+  assert.equal(args[args.indexOf('--socket') + 1], socket);
+  assert.equal(args[args.indexOf('--socket-mode') + 1], '0600');
   assert.equal(messages[1].args.at(-1), '/home/me/project');
   assert.equal(manager.folderFromUrl(manager.folderUrl(5123, folder)), folder);
   let exit;

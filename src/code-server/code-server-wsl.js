@@ -440,11 +440,11 @@ class WslCodeServerManager extends InstanceManager {
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
       if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
-      let remotePort = port;
+      let socket = '';
       if (this.host) {
-        remotePort = (await this.wsl.request({ op: 'freePort' }, 15000)).port;
+        socket = (await this.wsl.request({ op: 'editorSocket' }, 15000)).socket;
         if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
-        const tunnel = this.runtime.forward(this.host, port, remotePort, () => {
+        const tunnel = this.runtime.forward(this.host, port, socket, () => {
           if (!this.isCurrent(tabId, instance)) return;
           this.stop(tabId, instance);
           if (instance.started) this.emit('exit', tabId, t('SSH connection ended'), owner);
@@ -455,15 +455,20 @@ class WslCodeServerManager extends InstanceManager {
       }
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
-          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port: remotePort, tabId, locale: this.locale, folder: linuxFolder }),
+          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port, socket, tabId, locale: this.locale, folder: linuxFolder }),
         env: {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
           ...(this.restrictExtensionGallery ? { EXTENSIONS_GALLERY: '{}' } : {}),
         },
       });
-      // Both WSL and SSH expose the remote listener on the local port.
-      await waitReady({ port, runtime: this.runtime, current: () => this.isCurrent(tabId, instance),
+      // Probe the actual editor through the tunnel with just this tab's
+      // cookie before exposing the host's browser session to the listener.
+      const runtime = this.host ? {
+        ...this.runtime,
+        health: () => this.runtime.health(serverFolderUrl(port, linuxFolder), { Cookie: cookie.name + '=' + cookie.value }),
+      } : this.runtime;
+      await waitReady({ port, runtime, current: () => this.isCurrent(tabId, instance),
         error: () => {
           if (instance.exit === undefined) return null;
           return Object.assign(new Error(t('code-server ended ({reason})', { reason: instance.exit })),

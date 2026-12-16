@@ -65,10 +65,13 @@ function sshOptions(host) {
 
 // Wait for a remote acknowledgement before probing the HTTP endpoint. In
 // particular, a failed bind must never send a tab cookie to an unrelated port.
-function forward(host, port, remotePort, lost, launch = spawn) {
-  if (![port, remotePort].every((n) => Number.isInteger(n) && n > 0 && n <= 65535)) throw new Error(t('Invalid SSH server port'));
+function forward(host, port, socket, lost, launch = spawn) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(t('Invalid SSH server port'));
+  if (typeof socket !== 'string' || !/^\/tmp\/worktabs-[a-zA-Z0-9]{6}\/[a-f0-9]{32}\.sock$/.test(socket)) {
+    throw new Error(t('Invalid SSH editor socket'));
+  }
   const args = [...sshOptions(host), '-o', 'ExitOnForwardFailure=yes',
-    '-L', '127.0.0.1:' + port + ':127.0.0.1:' + remotePort, '--', host,
+    '-L', '127.0.0.1:' + port + ':' + socket, '--', host,
     'echo WORKTABS_READY; exec cat >/dev/null'];
   const child = launch('ssh', args, { windowsHide: true, stdio: 'pipe' });
   child.stdin.on('error', () => {});

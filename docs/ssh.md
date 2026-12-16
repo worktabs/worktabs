@@ -4,7 +4,7 @@ Worktabs can run a tab on Linux over OpenSSH. The host can be a WSL distribution
 
 ## Set up a host
 
-Use a trusted host with an x64 or arm64 Linux environment supported by code-server, a POSIX-compatible login shell, Git and tar. Its SSH server must allow local TCP forwarding to loopback. Keep non-interactive shell startup silent. Worktabs uses the OpenSSH client on your computer.
+Use a trusted host with an x64 or arm64 Linux environment supported by code-server, a POSIX-compatible login shell, Git and tar. Its SSH server must allow local forwarding to Unix sockets (`AllowStreamLocalForwarding local` or `yes`). Keep non-interactive shell startup silent. Worktabs uses the OpenSSH client on your computer.
 
 The target WSL distribution and its SSH server must be running and reachable. You can close a terminal window if the server stays running. Shutting down WSL stops the connection. For another PC, use an SSH address that already reaches the Linux shell on that PC. A connection to a Windows shell will not work.
 
@@ -52,7 +52,7 @@ Choose **Worktabs settings** → **Open settings file**. Merge the entries you n
 
 ## Open and reconnect
 
-Expand the repository and select a worktree. On first use Worktabs transfers the Linux code-server build, helper and selected extensions over SSH. This may take several minutes. The installation and tab settings live under `~/.worktabs/ssh/<alias>` on the host. Each tab uses an SSH tunnel bound to the client loopback address. No shared drive or public code-server endpoint is needed.
+Expand the repository and select a worktree. On first use Worktabs transfers the Linux code-server build, helper and selected extensions over SSH. This may take several minutes. The installation and tab settings live under `~/.worktabs/ssh/<alias>` on the host. Each tab forwards a client loopback port to a private Unix socket on the host. Worktabs checks the signed-in editor page before opening the tab. No shared drive or public code-server endpoint is needed.
 
 If the connection drops, restore connectivity and choose **Restart** in the tab menu. A lost connection can end terminals and agent processes. Refresh the repository list to retry ghq discovery.
 

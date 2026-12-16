@@ -316,17 +316,12 @@ setInterval(() => {
 
 // ---- Main -----------------------------------------------------------------------------------
 
-// Pick a port on the host independently of the client's listening socket.
-async function freePort() {
-  const probe = require('node:net').createServer();
-  await new Promise((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => resolve(true));
-  });
-  const address = probe.address();
-  probe.close();
-  if (!address || typeof address === 'string') throw new Error('No TCP port');
-  return { port: address.port };
+// Keep the parent private even between starts. On a shared host another
+// account must never be able to create the target of a tab's SSH tunnel.
+let socketDir;
+function editorSocket() {
+  socketDir ??= fs.mkdtempSync('/tmp/worktabs-');
+  return { socket: path.join(socketDir, crypto.randomBytes(16).toString('hex') + '.sock') };
 }
 
 // The helper listens on the same machine as the extension host. Forward
@@ -352,7 +347,7 @@ async function readRange({ path: file, start, end }) {
 }
 
 const OPS = {
-  freePort,
+  editorSocket,
   helper,
   readRange,
   init: listen,
@@ -376,6 +371,9 @@ async function shutdown(code = 0) {
   stopping = true;
   server?.close();
   await Promise.all([...instances.values()].map((child) => killTree(child.pid)));
+  if (socketDir) {
+    try { fs.rmSync(socketDir, { recursive: true, force: true }); } catch { /* best effort on exit */ }
+  }
   process.exit(code);
 }
 

@@ -589,7 +589,7 @@ The PATH of an app started from Finder, the Dock, or Launchpad is only launchd's
 
 [SSH repositories](ssh.md) keep their host and Linux path in `ssh://alias/path`. Only aliases in the local settings can start an SSH connection. `src/wsl/ssh.js` handles host validation and port forwarding. The server registry groups these folders by `ssh:alias`, separately from local and direct WSL folders. The Linux agent and code-server manager use the same JSON protocol as WSL over the standard streams of OpenSSH. Direct commands and large transfers use separate SSH processes.
 
-Each tab forwards a local loopback port to a port chosen on the host. An SSH session per host carries the agent requests, including authenticated calls to the helper and bounded transcript reads. Each host has its own Electron partition and hook token. A lost tunnel ends its tab's server. Losing the agent ends all instances on that connection. Restarting the tab creates a fresh connection when needed.
+Each tab forwards a local loopback port to its own Unix socket in a private directory created by the Linux agent. The manager checks the editor page with that tab's cookie before opening the browser view. An SSH session per host carries the agent requests, including authenticated calls to the helper and bounded transcript reads. Each host has its own Electron partition and hook token. A lost tunnel ends its tab's server. Losing the agent ends all instances on that connection. Restarting the tab creates a fresh connection when needed.
 
 ## WSL (Windows)
 

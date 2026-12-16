@@ -103,6 +103,21 @@ test('the agent runs commands, and reads and writes files', linux, async (t) => 
   assert.deepEqual([missing.ok, missing.code], [false, 'ENOENT']);
 });
 
+test('SSH tabs get separate sockets under a private directory for the life of the agent', linux, async (t) => {
+  const agent = startAgent(t);
+  const { socket } = await agent.request({ op: 'editorSocket' });
+  const second = await agent.request({ op: 'editorSocket' });
+  assert.notEqual(second.socket, socket);
+  assert.match(socket, /^\/tmp\/worktabs-[a-zA-Z0-9]{6}\/[a-f0-9]{32}\.sock$/);
+  const dir = path.dirname(socket);
+  assert.equal(path.dirname(second.socket), dir);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(dir).uid, process.getuid());
+  agent.proc.stdin.end();
+  assert.equal(await agent.exited, 0);
+  assert.equal(fs.existsSync(dir), false);
+});
+
 // These need no /proc, so they run everywhere.
 test('the remote agent reads transcript ranges and calls the helper on its own loopback', async (t) => {
   const agent = startAgent(t);
@@ -112,8 +127,6 @@ test('the remote agent reads transcript ranges and calls the helper on its own l
   const range = await agent.request({ op: 'readRange', path: file, start: 4, end: 20 });
   assert.equal(Buffer.from(range.data, 'base64').toString(), 'two');
   assert.equal((await agent.request({ op: 'readRange', path: file, start: -1, end: 1 })).ok, false);
-  const { port } = await agent.request({ op: 'freePort' });
-  assert.ok(port > 0 && port <= 65535);
   const server = require('node:http').createServer((req, res) => {
     assert.equal(req.headers['x-helper-token'], 'test');
     assert.equal(req.url, '/settings');
