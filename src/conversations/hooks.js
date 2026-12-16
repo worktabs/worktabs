@@ -88,6 +88,10 @@ class HookServer extends EventEmitter {
         if (procId) this.emit('codex-observer', tabId, procId);
         return;
       }
+      if (input.type === 'codex-progress') {
+        if (procId) this.emit('codex', tabId, input, procId);
+        return;
+      }
       if (typeof input.threadId !== 'string' || !input.threadId || (!input.ended && !input.restoreFailed && !PRIORITY.includes(input.state))) return;
       this.log(tabId, input.threadId, 'codex', input.restoreFailed ? 'restore-failed' : input.ended ? 'ended' : input.state, procId);
       this.emit('codex', tabId, input, procId);

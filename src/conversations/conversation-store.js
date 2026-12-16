@@ -1,5 +1,6 @@
 // Conversation state and provider ownership, without timers, files, or process probes.
 const { EventEmitter } = require('events');
+const { claudeActivity, codexActivity, codexProgress, describeActivity } = require('./live-activity');
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -14,6 +15,7 @@ function activitySnapshot(session) {
     threadId: session.threadId || null,
     turnId: session.turnId || null,
     owner: session.owner || null,
+    activity: describeActivity(session),
     currentState: ['working', 'waiting'].includes(session.state) ? session.state : 'idle',
     lastOutcome: session.lastOutcome ? { ...session.lastOutcome } : null,
     pendingRequests: [...(session.requests?.values() || [])].map(({ id, kind }) => ({ id, kind })),
@@ -27,6 +29,7 @@ function recordOutcome(session, status, now) {
 function claim(session, procId) {
   if (session.owner && procId !== session.owner) {
     (session.retiredOwners ??= new Set()).add(session.owner);
+    session.work = null;
     if (session.provider !== 'codex') resetClaudeWork(session);
   }
   session.owner = procId;
@@ -83,6 +86,9 @@ class ConversationStore extends EventEmitter {
     const previous = this.sessions.get(id);
     if (input.hook_event_name === 'SubagentStop' && !previous?.children?.has(input.agent_id)) return;
     if (input.agent_id && previous?.finishedChildren?.has(input.agent_id)) return;
+    // A tool completion without a prompt ID can arrive after Stop.
+    if (previous?.lastOutcome && !['working', 'waiting'].includes(previous.state) &&
+      ['PostToolUse', 'PostToolUseFailure', 'PermissionDenied'].includes(input.hook_event_name)) return;
     const start = ['SessionStart', 'UserPromptSubmit'].includes(input.hook_event_name);
     if (procId && previous?.retiredOwners?.has(procId) && !start) return;
     if (procId && previous?.owner && procId !== previous.owner && !start) return;
@@ -123,6 +129,7 @@ class ConversationStore extends EventEmitter {
       this.emit('observe-claude', session);
     }
     const state = claudeState(session, input);
+    claudeActivity(session, input, state, now);
     if (state && state !== session.state) {
       if ((state === 'working' || state === 'waiting') && !['working', 'waiting'].includes(session.state)) {
         // Watch for interruptions from here on, so an older one does not count.
@@ -143,6 +150,7 @@ class ConversationStore extends EventEmitter {
       if (state === 'idle') resetClaudeWork(session);
       if (state === 'done' || state === 'error') recordOutcome(session, state === 'done' ? 'completed' : 'failed', now);
     }
+    if (!['working', 'waiting'].includes(state)) session.work = null;
     session.state = state;
     session.since = now;
     this.emit('state', session.tabId, id, state);
@@ -159,6 +167,12 @@ class ConversationStore extends EventEmitter {
     if (!procId || typeof input.threadId !== 'string' || !input.threadId) return;
     const id = `codex:${tabId}:${input.threadId}`;
     const previous = this.sessions.get(id);
+    // Stream fragments are evidence only for the existing owner and item.
+    // They cannot claim the thread, change decisions or trigger a history save.
+    if (input.type === 'codex-progress') {
+      if (previous?.owner === procId) codexProgress(previous, input, this.now());
+      return;
+    }
     if (previous?.retiredOwners?.has(procId) && !input.ended) {
       // A new wrapper can reuse an exited PID. Only a fresh load with no live owner
       // can reattach it. A late status alone cannot take ownership.
@@ -208,6 +222,7 @@ class ConversationStore extends EventEmitter {
       (session.retiredTurns ??= new Set()).add(session.turnId);
     }
     claim(session, procId);
+    codexActivity(session, input, now, input.started && turn !== session.turnId);
     session.requests = codexRequests(input);
     if (typeof input.title === 'string') session.customTitle = input.title;
     if (typeof input.prompt === 'string' && (input.promptSource !== 'preview' || !session.lastPrompt)) session.lastPrompt = input.prompt;
@@ -266,6 +281,7 @@ class ConversationStore extends EventEmitter {
     this.release(session);
     if (session.provider !== 'codex') resetClaudeWork(session);
     session.requests = null;
+    session.work = null;
     session.owner = null;
     session.state = 'idle';
     session.since = this.now();
@@ -361,6 +377,8 @@ class ConversationStore extends EventEmitter {
       .map(([id, session]) => ({
         id,
         title: titleOf(session),
+        ...(session.restored && !session.subagent && !titleOf(session) && !session.lastPrompt
+          ? { savedLabel: `${session.provider === 'codex' ? 'Codex' : 'Claude'} · ${(session.threadId || id).slice(-8)}` } : {}),
         prompt: session.lastPrompt || null,
         state: session.state,
         since: session.since,
@@ -382,11 +400,11 @@ class ConversationStore extends EventEmitter {
       .sort(([, a], [, b]) => a.seq - b.seq)
       .map(([id, s]) => (s.provider === 'codex'
         ? { agent: 'codex', threadId: s.threadId, turnId: s.turnId || null,
-          title: titleOf(s), prompt: s.lastPrompt || null, cwd: s.cwd || null, archived: s.archived,
+          title: titleOf(s), cwd: s.cwd || null, archived: s.archived,
           ...(s.subagent ? { subagent: true, parentThreadId: s.parentThreadId,
             agentNickname: s.agentNickname, agentRole: s.agentRole, agentPath: s.agentPath } : {}) }
         : { agent: 'claude', sessionId: id, title: s.customTitle || null, aiTitle: s.aiTitle || null,
-          prompt: s.lastPrompt || null, cwd: s.cwd || null, archived: s.archived }));
+          cwd: s.cwd || null, archived: s.archived }));
   }
 
   // Brings back what history() saved, as idle rows that run nothing until one is clicked.
@@ -395,7 +413,7 @@ class ConversationStore extends EventEmitter {
     for (const item of history) {
       if (!item || typeof item !== 'object') continue;
       const text = (key) => typeof item[key] === 'string' ? item[key] : null;
-      const row = { tabId, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
+      const row = { tabId, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
         state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false };
       if (item.agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
         const id = `codex:${tabId}:${item.threadId}`;
