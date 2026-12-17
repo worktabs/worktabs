@@ -5,6 +5,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
     <title>dialog</title>
     <link rel="stylesheet" href="../ui.css" />
+    <link rel="stylesheet" href="../sidebar/update-card.css" />
     <link rel="stylesheet" href="dialog.css" />
   </head>
   <body>
@@ -75,13 +76,14 @@
             <span id="settings-version"></span>
             <button id="settings-check" class="button" type="button" data-i18n="Check for Worktabs updates" hidden></button>
           </div>
+          <div id="settings-update-status" role="status" hidden></div>
+          <section id="settings-app-update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
           <div class="settings-tabs" role="tablist" data-i18n-aria-label="Settings sections">
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="Agents"></button>
             <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
             <button id="settings-credits-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-credits" data-i18n="Open source"></button>
           </div>
-          <div id="settings-update-status" role="status" hidden></div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
           <fieldset class="setting-group">
             <legend data-i18n="Agents to use"></legend>
@@ -130,8 +132,8 @@
             <div class="extension-update-row">
               <span id="extension-code-server"></span>
               <button id="extension-check" class="button" type="button" data-i18n="Check for updates"></button>
-              <button id="extension-update" class="button primary" type="button" data-i18n="Apply updates" hidden></button>
             </div>
+            <section id="settings-extension-update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
             <div id="extension-status" class="hint" role="status" aria-live="polite"></div>
             <div id="extension-progress" class="progress" role="progressbar" data-i18n-aria-label="In progress" aria-hidden="true"></div>
             <div class="extension-table-wrap">
@@ -173,6 +175,9 @@
     <script src="clone.js"></script>
     <script src="settings-choice.js"></script>
     <script src="extensions.js"></script>
+    <script src="../sidebar/update-card.js"></script>
+    <script src="../sidebar/app-update-card.js"></script>
+    <script src="settings-updates.js"></script>
     <script src="settings.js"></script>
     <script src="dialog.js"></script>
   </body>

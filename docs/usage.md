@@ -499,11 +499,11 @@ When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs
 
 ## Updating Worktabs
 
-At start and twice a day after it, Worktabs asks GitHub for its newest release. When there is a newer one, "Worktabs <version> is available" appears at the top of the sidebar. Click the gear in the title bar and choose **Check for Worktabs updates** to check immediately. Builds you made yourself do not ask.
+At start and twice a day after it, Worktabs asks GitHub for its newest release. When a newer version is available, the sidebar shows the installed and available versions. Open **Worktabs settings** to move the update controls below the version number. Choose **Check for Worktabs updates** to check immediately. Read the release notes, start the download or choose **Later**. Builds you made yourself do not ask.
 
 - "Release notes" opens the release on GitHub. "Skip this version" stops offering that version (the menu still finds it).
 - "Update" downloads the zip of the release, checks it against `SHA256SUMS.txt`, and extracts it next to the app. The app keeps running meanwhile. The bar in the card fills as the download goes.
-- Then the card says the new version is ready. It installs the next time Worktabs quits. "Restart now" waits until no tab is working or waiting for approval and there are no unsaved edits, then quits and starts the new version. The tabs come back as after any restart.
+- Then the card says the new version is ready. Choose **Install on quit** in Settings to confirm the default. Closing Settings also leaves the download ready for the next quit. "Restart now" waits until no tab is working or waiting for approval and there are no unsaved edits, then quits and starts the new version. The tabs come back as after any restart.
 - After Worktabs quits, a small script waits for it and for everything started from its folder to exit, moves the app aside, moves the new one in, and deletes the old one. If it cannot, the previous version stays, and the card says why at the next start.
 
 It replaces the folder or `Worktabs.app` the app runs from, so the installer and the SmartScreen warning are not needed. On Windows, the entry in "Apps & features" shows the new version, and the uninstaller stays. The app cannot update itself when it cannot write to the folder that holds it (for example, if you installed it under Program Files), or on macOS when it runs from where macOS moved it (start it from Applications after removing the mark, [install.md](install.md#macos-zip)). The card then links to the release page to update by hand.
@@ -514,7 +514,7 @@ It replaces the folder or `Worktabs.app` the app runs from, so the installer and
 
 Use **Extensions and updates** in Worktabs settings or in the update card to see sources and versions, import desktop extensions or VSIX files, and check for updates. Claude and Codex come from Open VSX by default; Codex can also be imported. Desktop imports need periodic updates in VS Code and re-importing; VSIX imports need newer files. These are local-source checks, not global Marketplace notifications ([extensions.md](extensions.md)). Updates wait for Claude and Codex turns to finish and edits to be saved. If Worktabs cannot see whether Codex is working in a tab, the sidebar asks you to close that tab first. Idle instances stop before shared extensions change.
 
-The app does not update code-server or the extensions (Claude Code and the language pack) on its own. When a new version exists, "Update available" appears at the top of the sidebar.
+The app does not update code-server or the extensions (Claude Code and the language pack) on its own. An available update appears in **Extensions and updates** while Settings is open. Choose **Apply updates** there. Closing Settings returns both update cards to the sidebar. Reopening Settings shows the same progress and any tabs blocking the update. This does not start another check or download.
 
 - If an update cannot start, the card shows the reason. You can dismiss it and keep using the sidebar.
 - Press "Update", and the app first downloads code-server. Then it waits until no tab is working or waiting for approval and there are no unsaved edits, and updates. While it waits, "Cancel the update" cancels it. While it downloads and extracts code-server, the bar in the card fills as each goes. While it installs, the bar moves to show that it is still working, as the installer reports no percentage.

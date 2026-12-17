@@ -407,6 +407,33 @@ body {
   padding: 0;
 }
 
+.box.settings:has(.update:not([hidden])) { height: min(610px, 100%); }
+.settings .update { overflow-wrap: anywhere; margin: 0 0 10px; user-select: text; }
+.settings .update-items li { white-space: normal; }
+.settings .update-detail { white-space: pre-line; }
+.settings .update button { cursor: pointer; }
+.settings .update .close {
+  margin-left: auto;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  border: none;
+  border-radius: var(--control-radius);
+}
+.settings .update .close:hover { background: var(--button2-hover); }
+#settings-app-update { margin: 0 22px 8px; max-height: 30%; overflow: auto; }
+#settings-extensions-tab.has-update::after {
+  display: inline-block;
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 5px;
+  background: var(--state-working);
+  vertical-align: middle;
+}
+
 .settings .form {
   flex: 1;
   padding: 0;

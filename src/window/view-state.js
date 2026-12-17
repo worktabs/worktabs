@@ -22,8 +22,14 @@ function windowTitle(counts) {
 // trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
 // (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
-function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
+function createViewState({ lifecycle, sessions, tabAgent, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
   harness = () => ({ enabled: false, open: null }), usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
+  // The dialog gets just the update state, including on first load. Changing
+  // where the cards appear never asks either updater to start work.
+  function updates() {
+    return { update: update(), appUpdate: appUpdate() };
+  }
+
   function viewState() {
     const enabled = agents();
     return {
@@ -50,8 +56,7 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
           active: id === lifecycle.activeId,
         };
       }),
-      update: update(),
-      appUpdate: appUpdate(),
+      ...(settingsPage() ? { update: { status: 'none' }, appUpdate: { status: 'none' } } : updates()),
       removing: [...removing],
       cloning: [...cloning],
       repoUsed: repoUsed(),
@@ -66,11 +71,22 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
   }
 
   let lastCounts;
+  let lastSettings;
+  let lastUpdates;
   function pushNow() {
     const { win, sidebar, harnessView } = views();
     if (!win || win.isDestroyed()) return;
     const state = viewState();
     if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('tabs:update', state);
+    const page = settingsPage();
+    if (page && !page.isDestroyed()) {
+      const next = updates();
+      if (page !== lastSettings || next.update !== lastUpdates?.update || next.appUpdate !== lastUpdates?.appUpdate) {
+        page.send('settings:updates', next);
+        lastUpdates = next;
+      }
+    }
+    lastSettings = page;
     const { waiting, working } = state.counts;
     if (waiting !== lastCounts?.waiting || working !== lastCounts?.working) {
       lastCounts = state.counts;
@@ -83,7 +99,7 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
   // tab and conversation: they go once on the next turn of the event loop.
   const push = coalesce(pushNow, schedule);
 
-  return { viewState, push };
+  return { viewState, updates, push };
 }
 
 module.exports = { createViewState, windowTitle };

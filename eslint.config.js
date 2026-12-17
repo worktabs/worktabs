@@ -11,6 +11,8 @@ const SIDEBAR_SHARED = [
   'createPullSelectors', 'createUnclonedSection',
 ];
 const DIALOG_SHARED = [
+  'listText', 'createAppUpdateCard', 'createUpdateCard', 'followSettingsUpdates',
+  'extensionAction', 'extensionNode', 'extensionUpdateChanged',
   'answer', 'dialogKey', 'formKey', 'addFormKey', 'cloneFormKey', 'settingsFormKey', 'settingsDialog',
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',

@@ -1,11 +1,9 @@
-// The card at the top of the side bar for a new version of Worktabs itself (self-update.js in the
-// main process): what is offered or going on, with its buttons. It looks like the update card of
-// code-server and the extensions. Rebuilt when the update changes.
+// Worktabs releases in the sidebar and Settings share the main process updater.
 
 // In the tests; a page has it from update-card.js, which it loads before this one.
 if (typeof module === 'object') var { updateProgressBar } = require('./update-card');
 
-function createAppUpdateCard({ element, host, dom, t, listText, clock = Date.now }) {
+function createAppUpdateCard({ element, host, dom, t, listText, settings = false, clock = Date.now }) {
   const { el } = dom;
 
   function title(update) {
@@ -29,6 +27,7 @@ function createAppUpdateCard({ element, host, dom, t, listText, clock = Date.now
 
   function detailText(update) {
     if (update.status === 'waiting') return [t('Waiting for: {tabs}', { tabs: listText(update.busy) }), update.detail].filter(Boolean).join('\n');
+    if (update.status === 'ready' && update.deferred) return t('Scheduled to install when Worktabs quits.');
     if (update.status === 'ready') return t('It installs when Worktabs quits.');
     if (update.status === 'available' && !update.canApply) {
       return [update.detail, t('Download it from the release page.')].filter(Boolean).join('\n');
@@ -41,10 +40,12 @@ function createAppUpdateCard({ element, host, dom, t, listText, clock = Date.now
     switch (update.status) {
       case 'available':
         return update.canApply
-          ? [textButton(t('Update'), 'text-button primary', () => host.startAppUpdate()), notes(), textButton(t('Skip this version'), 'text-button', () => host.skipAppUpdate())]
+          ? [textButton(t('Update'), 'text-button primary', () => host.startAppUpdate()), notes(),
+            ...(settings ? [textButton(t('Later'), 'text-button', () => host.dismissAppUpdate())] : []), textButton(t('Skip this version'), 'text-button', () => host.skipAppUpdate())]
           : [notes(t('Release page')), textButton(t('Skip this version'), 'text-button', () => host.skipAppUpdate())];
       case 'ready':
-        return [textButton(t('Restart now'), 'text-button primary', () => host.restartAppUpdate()), notes()];
+        return [textButton(t('Restart now'), 'text-button primary', () => host.restartAppUpdate()),
+          ...(settings && !update.deferred ? [textButton(t('Install on quit'), 'text-button', () => host.installOnQuit())] : []), notes()];
       case 'waiting':
         return [textButton(t('Cancel the restart'), 'text-button', () => host.cancelAppUpdate())];
       case 'done':

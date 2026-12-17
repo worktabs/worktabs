@@ -23,6 +23,24 @@ function appIpcRoutes(app) {
     try { return await handler(...args); } catch (error) { return { error: error.message }; }
   });
 
+  // Reuse the sidebar operations through Settings-only channels. The
+  // dialog retains its sender check and cannot choose arbitrary URLs.
+  const updateActions = {
+    'update:start': () => app.startUpdate(),
+    'update:cancel': () => app.cancelUpdate(),
+    'update:dismiss': () => app.dismissUpdate(),
+    // Of Worktabs itself. The release notes are the release's own page, not one the page names.
+    'app-update:start': () => app.selfUpdate.start(),
+    'app-update:restart': () => app.selfUpdate.restart(),
+    'app-update:cancel': () => app.selfUpdate.cancel(),
+    'app-update:skip': () => app.selfUpdate.skipVersion(),
+    'app-update:dismiss': () => app.selfUpdate.dismiss(),
+    'app-update:notes': () => {
+      const url = app.selfUpdate.state.notesUrl;
+      if (url) return app.openExternal(url);
+    },
+  };
+
   return {
     // The pages' UI language, asked for by their preloads before the pages' scripts run.
     sync: {
@@ -172,20 +190,10 @@ function appIpcRoutes(app) {
         return app.pullRequests(folder, branches, new Map(made), heads);
       },
 
-      // ---- Updates
-      'update:start': () => app.startUpdate(),
-      'update:cancel': () => app.cancelUpdate(),
-      'update:dismiss': () => app.dismissUpdate(),
-      // Of Worktabs itself. The release notes are the release's own page, not one the page names.
-      'app-update:start': () => app.selfUpdate.start(),
-      'app-update:restart': () => app.selfUpdate.restart(),
-      'app-update:cancel': () => app.selfUpdate.cancel(),
-      'app-update:skip': () => app.selfUpdate.skipVersion(),
-      'app-update:dismiss': () => app.selfUpdate.dismiss(),
-      'app-update:notes': () => {
-        const url = app.selfUpdate.state.notesUrl;
-        if (url) return app.openExternal(url);
-      },
+      ...updateActions,
+      'settings:updates': fromSettings(app.settingsUpdates),
+      'settings:install-on-quit': fromSettings(() => app.selfUpdate.installOnQuit()),
+      ...Object.fromEntries(Object.entries(updateActions).map(([name, action]) => [`settings:${name}`, fromSettings(action)])),
 
       // ---- The app's dialogs
       'dialog:ready': fromDialog(app.dialogReady),

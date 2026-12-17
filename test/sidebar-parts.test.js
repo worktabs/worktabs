@@ -102,6 +102,32 @@ test('the update card fills its bar by the part of a download done, and sweeps w
   assert.equal(element.querySelector('.update-progress'), null);
 });
 
+test('Settings offers release choices and the selected extension batch without another dialog', () => {
+  const { document, el } = dom();
+  const element = document.createElement('section');
+  const calls = [];
+  const host = new Proxy({}, { get: (_target, name) => () => calls.push(name) });
+  const options = { element, settings: true, host, dom: { el }, t, listText: (items) => items.join(', ') };
+  const app = createAppUpdateCard(options);
+  const actions = () => element.querySelectorAll('.update-actions button');
+  const labels = () => actions().map((button) => button.textContent);
+  app.render({ status: 'available', canApply: true, from: '1', version: '2' });
+  assert.deepEqual(labels(), ['Update', 'Release notes', 'Later', 'Skip this version']);
+  actions()[2].click();
+  app.render({ status: 'ready', version: '2' });
+  assert.deepEqual(labels(), ['Restart now', 'Install on quit', 'Release notes']);
+  actions()[1].click();
+  app.render({ status: 'ready', version: '2', deferred: true });
+  assert.deepEqual(labels(), ['Restart now', 'Release notes']);
+  const card = createUpdateCard(options);
+  card.render({ status: 'available', items: [{ name: 'code-server', from: '1', to: '2' }] });
+  assert.deepEqual(labels(), ['Apply updates', 'Later']);
+  actions()[0].click();
+  card.render({ status: 'waiting', busy: ['dirty'] });
+  actions()[0].click();
+  assert.deepEqual(calls, ['dismissAppUpdate', 'installOnQuit', 'startUpdate', 'cancelUpdate']);
+});
+
 test('the Worktabs update card offers what each state allows', () => {
   const { document, el } = dom();
   const element = document.createElement('section');

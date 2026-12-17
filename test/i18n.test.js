@@ -67,7 +67,8 @@ test('every Japanese translation has the placeholders of its English', () => {
 
 test('settings and extension management keep Japanese labels, accessibility text, and import errors', () => {
   const root = path.resolve(__dirname, '..');
-  const files = ['src/dialog/index.html', 'src/dialog/settings.js', 'src/dialog/extensions.js',
+  const files = ['src/dialog/index.html', 'src/dialog/settings.js', 'src/dialog/settings-updates.js', 'src/dialog/extensions.js',
+    'src/sidebar/update-card.js', 'src/sidebar/app-update-card.js',
     'src/code-server/extension-imports.js', 'src/code-server/extension-management.js', 'src/code-server/update-strategies.js', 'src/window/settings-actions.js'];
   const sources = files.flatMap((file) => {
     const source = fs.readFileSync(path.join(root, file), 'utf8');

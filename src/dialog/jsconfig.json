@@ -17,6 +17,9 @@
     "clone.js",
     "settings-choice.js",
     "extensions.js",
+    "../sidebar/update-card.js",
+    "../sidebar/app-update-card.js",
+    "settings-updates.js",
     "settings.js",
     "dialog.js"
   ],

@@ -103,6 +103,22 @@ test('the add-worktree dialog answers only for its repository', async () => {
   assert.deepEqual(await open.call('worktree:suggest', '/src/app', null), { error: 'Enter an issue, a PR, or what to do' });
 });
 
+test('update controls require the current Settings page and share the sidebar operations', async () => {
+  const actions = [];
+  const selfUpdate = { state: { notesUrl: 'https://example.test/release' },
+    start: () => actions.push('start'), installOnQuit: () => actions.push('defer') };
+  const channels = ['settings:updates', 'settings:app-update:start', 'settings:app-update:notes',
+    'settings:install-on-quit', 'settings:update:cancel'];
+  const closed = setup({ fromSettingsDialog: () => false, selfUpdate });
+  for (const name of channels) assert.deepEqual(await closed.call(name), { error: 'Open Settings first.' });
+  assert.deepEqual(actions, []);
+  assert.deepEqual(closed.calls, []);
+  const page = setup({ selfUpdate });
+  for (const name of channels) await page.call(name);
+  assert.deepEqual(actions, ['start', 'defer']);
+  assert.deepEqual(page.calls, [['settingsUpdates'], ['openExternal', selfUpdate.state.notesUrl], ['cancelUpdate']]);
+});
+
 test('only the active Settings dialog can check a release build for app updates', async () => {
   const selfUpdate = { check: (options) => options };
   for (const allowed of [false, true]) {

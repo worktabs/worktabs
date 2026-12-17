@@ -5,26 +5,33 @@ class UpdateCoordinator {
     this.deps = deps;
     this.state = { status: 'none' };
     this.run = null;
-    this.staging = false;
+    this.staging = null;
     this.switchOwner = null;
     this.paused = new Set();
     this.blocked = new Set();
   }
 
   get busy() {
-    return this.staging || Boolean(this.run) || ['preparing', 'waiting', 'applying'].includes(this.state.status);
+    return Boolean(this.staging) || Boolean(this.run) || ['preparing', 'waiting', 'applying'].includes(this.state.status);
+  }
+
+  // Show preparation while keeping the original offer for a failed preflight.
+  get displayState() {
+    return this.staging || this.state;
   }
 
   // Reserve the update slot while Settings can still report an error directly.
   // Only a successful preparation takes over the card. No tab waits for this slot.
   async stage(prepare, detail) {
     if (this.busy) throw new Error(this.deps.busyError());
-    this.staging = true;
+    this.staging = { status: 'preparing', detail };
+    this.deps.changed();
     let items;
     try {
       items = await prepare();
     } finally {
-      this.staging = false;
+      this.staging = null;
+      this.deps.changed();
     }
     return this.begin(items, detail);
   }

@@ -206,7 +206,6 @@ function renderExtensionState(data) {
   }));
   extensionTargetEl.value = data.target;
   document.getElementById('extension-code-server').textContent = `code-server ${data.codeServerVersion}`;
-  document.getElementById('extension-update').hidden = data.update?.status !== 'available';
   extensionInstalledEl.dataset.target = data.target;
   extensionInstalledEl.replaceChildren(...extensionTableRows(data.rows, data.target));
   renderImports(data.candidates);
@@ -234,7 +233,7 @@ async function refreshExtensions(check = false) {
   if (!extensionVisible || read !== extensionRead) return;
   if (result.error) throw new Error(result.error);
   renderExtensionState(result);
-  if (check && !result.errors.length && result.update?.status !== 'available' &&
+  if (check && !result.errors.length && (!result.update || ['none', 'done', 'failed'].includes(result.update.status)) &&
       !result.rows.some((item) => item.desktopNewer || item.releaseNewer)) extensionStatusEl.textContent = t('No updates found in the configured sources.');
 }
 
@@ -246,7 +245,10 @@ async function extensionAction(action) {
   try {
     const result = await action();
     if (result?.error) throw new Error(result.error);
-    if (extensionVisible && result?.queued && settingsDialog === dialog) window.host.answer(dialog.id, 1, false);
+    if (extensionVisible && result?.queued && settingsDialog === dialog) {
+      extensionStatusEl.textContent = '';
+      extensionPermissionEl.checked = false;
+    }
   } catch (error) {
     if (extensionVisible && settingsDialog === dialog) {
       extensionStatusEl.textContent = error.message;
@@ -258,9 +260,25 @@ async function extensionAction(action) {
   }
 }
 
+function extensionUpdateChanged(status, previous) {
+  const busy = ['preparing', 'waiting', 'applying'].includes(status);
+  const check = /** @type {HTMLButtonElement} */ (document.getElementById('extension-check'));
+  check.disabled = busy;
+  if (busy || (status === 'available' && !extensionStatusEl.classList.contains('error'))) extensionStatusEl.textContent = '';
+  // Refresh installed versions once the switch finishes. The list is local
+  // and uses the selected target, including WSL.
+  if (extensionVisible && previous && status === 'done' && previous !== 'done') {
+    loadInstalledExtensions();
+  }
+}
+
 function showExtensionManager() {
   extensionVisible = true;
   extensionPermissionEl.checked = false;
+  loadInstalledExtensions();
+}
+
+function loadInstalledExtensions() {
   // Reads have their own generation guard; reopening must not wait on an older read.
   refreshExtensions().catch((error) => {
     if (extensionVisible) { extensionStatusEl.textContent = error.message; extensionStatusEl.classList.add('error'); }
@@ -278,7 +296,6 @@ extensionPermissionEl.addEventListener('change', extensionControls);
 document.getElementById('extension-refresh').addEventListener('click', () => extensionAction(() => refreshExtensions()));
 document.getElementById('extension-open-code').addEventListener('click', () => extensionAction(() => window.host.extensions.openCode()));
 document.getElementById('extension-check').addEventListener('click', () => extensionAction(() => refreshExtensions(true)));
-document.getElementById('extension-update').addEventListener('click', () => extensionAction(() => window.host.extensions.update()));
 for (const [id, kind] of [['extension-browse', 'vscode'], ['extension-vsix', 'vsix']]) {
   document.getElementById(id).addEventListener('click', () => extensionAction(async () => {
     const result = await window.host.extensions.browse(kind);
