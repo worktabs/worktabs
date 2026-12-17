@@ -117,13 +117,9 @@ const tools = {
 };
 
 function downloadPrompt(tool) {
-  const scope = {
-    office: [
-      t('It can read conversation history across all projects in the listed environments.'),
-      t('Private mode hides titles, prompts and replies in Team.'),
-    ],
-    rungraph: [t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output.')],
-  };
+  const scope = tool === 'office'
+    ? t('It can read conversation history across all projects in the listed environments.')
+    : t('Rungraph reads Claude Code and Codex transcripts for this worktree, including prompts and tool output.');
   const detail = [
     tool === 'office' ? t('Each reader can read its own files and Claude Code and Codex logs in its environment.')
       : t('The server can read its own files and Claude Code and Codex logs on this host.'),
@@ -134,7 +130,7 @@ function downloadPrompt(tool) {
   ];
   return {
     project: tool, version: pins[tool].version, commit: pins[tool].commit,
-    scope: scope[tool].join(' '), detail: detail.join(' '),
+    scope, detail: detail.join(' '),
   };
 }
 
@@ -173,12 +169,12 @@ async function ensureWeb(dataDir, manager, tool, ask, net) {
   return remote;
 }
 
-function startWeb(manager, folder, { tool, dir, logs, privacy = false, local = undefined, question = undefined }, ready, exit, launch = undefined) {
+function startWeb(manager, folder, { tool, dir, logs, local = undefined, question = undefined }, ready, exit, launch = undefined) {
   const project = parseWslPath(folder)?.path || folder;
   let buffer = '';
   let waiting = true;
   const consume = teamLines(question);
-  const child = runBridge(manager, { tool, dir, logs, project, privacy, local }, (data) => {
+  const child = runBridge(manager, { tool, dir, logs, project, local }, (data) => {
     if (question) consume(data);
     if (!waiting) return;
     buffer += data;

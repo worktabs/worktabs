@@ -82,7 +82,7 @@ test('the Harness view opens for a repository named by a string, closes, and giv
   calls.length = 0;
   const sender = { mainFrame: {} };
   const command = handlers['visualizer:command'];
-  command({ sender, senderFrame: {} }, { type: 'download', id: 1, privacy: true });
+  command({ sender, senderFrame: {} }, { type: 'download', id: 1 });
   command({ sender, senderFrame: sender.mainFrame }, { type: 'show' });
   assert.deepEqual(calls, [['graphCommand', sender, { type: 'show' }]]);
 });

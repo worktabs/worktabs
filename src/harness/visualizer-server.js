@@ -81,7 +81,7 @@ http.createServer = (handler) => {
 // Rungraph imports the named ESM export, while the office uses CommonJS.
 require('module').syncBuiltinESMExports();
 
-const { tool, dir, project, logs, privacy, reader, local } = JSON.parse(process.argv[1]);
+const { tool, dir, project, logs, reader, local } = JSON.parse(process.argv[1]);
 process.stdin.on('end', () => process.exit(0)).resume();
 const ready = (port) => process.stdout.write('WORKTABS_PORT ' + port + ' ' + token + '\n');
 
@@ -131,7 +131,7 @@ async function serve() {
     delete env.WMAD_MAGPIE_SOURCES;
     delete env.WMAD_MAGPIE_URL;
     const { Watcher } = require(path.join(dir, 'src', 'watcher.js'));
-    const options = { hours: 24, privacy };
+    const options = { hours: 24, privacy: false };
     const watcher = new Watcher(options).start();
     const send = (message) => process.stdout.write('WORKTABS_TEAM ' + JSON.stringify(message) + '\n');
     const receive = (fn) => require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
@@ -139,10 +139,10 @@ async function serve() {
     });
     if (reader) {
       const roots = team.sourceRoots(reader, logs);
-      const update = () => send({ roots, rows: team.teamRecords(watcher, privacy) });
+      const update = () => send({ roots, rows: team.teamRecords(watcher) });
       watcher.on('change', update);
       receive(({ id, key }) => {
-        if (!privacy && typeof key === 'string' && key.length <= 600) send({ id, messages: watcher.transcript(key) });
+        if (typeof key === 'string' && key.length <= 600) send({ id, messages: watcher.transcript(key) });
       });
       update();
       return;
@@ -150,7 +150,7 @@ async function serve() {
     const { createServer, snapshot } = require(server);
     if (local) {
       local.roots = team.sourceRoots(local.name, logs);
-      teamRequest = team.serveTeam({ watcher, snapshot, privacy, local, send, receive });
+      teamRequest = team.serveTeam({ watcher, snapshot, local, send, receive });
     }
     const app = createServer(local ? { on() {}, sessions: () => [] } : watcher, options);
     app.listen(0, '127.0.0.1', () => ready(app.address().port));

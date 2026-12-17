@@ -38,7 +38,7 @@ interface HarnessHost {
   open(repo: string): Promise<void>;
   close(): Promise<void>;
   openFile(revision: number, file: string): Promise<boolean>;
-  graph(message: { type: string, id?: number, tool?: string, privacy?: boolean, scopeId?: string, key?: string }): void;
+  graph(message: { type: string, id?: number, tool?: string, scopeId?: string, key?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
   onHeader(callback: (header: StartupDisplay & { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github', canBrowse: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
   onShow(callback: (repo: string) => void): void;

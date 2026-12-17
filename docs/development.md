@@ -252,7 +252,7 @@ Logs are in `logs\` in the data folder ([config.md](config.md#logs)).
 
 The **Visualizer updates** workflow runs every Monday at 04:23 UTC or on request from main. It checks npm for Rungraph and GitHub Releases for the office. It updates the dedicated `chore/visualizer-updates` branch and opens or updates one PR. Keep unrelated changes off that branch. If organization policy prevents Actions from creating PRs, use the comparison link in the run summary to open the PR. Subsequent runs can update it.
 
-Read the upstream comparisons, check the release artifacts and test the adapters before merging. In particular, check the Windows path filter for Rungraph and the office privacy options. The workflow never approves or merges a PR.
+Read the upstream comparisons, check the release artifacts and test the adapters before merging. In particular, check the Windows path filter for Rungraph and Team’s local and WSL history routing. The workflow never approves or merges a PR.
 
 ## Releases
 
