@@ -95,6 +95,7 @@ const { createTabRisks } = require('./tabs/tab-risks');
 const { SettingsSync } = require('./code-server/settings-sync');
 const { applyShellEnv, readShellEnv } = require('./shell-env');
 const { TabLifecycle } = require('./tabs/tab-lifecycle');
+const { applyLaunchButtons } = require('./tabs/agent-launch-buttons');
 const { closeTabPage, createTabViews } = require('./tabs/tab-view');
 const { createChatStartupWatch } = require('./conversations/chat-startup');
 const { createWebviewSites } = require('./tabs/webview-sites');
@@ -433,6 +434,7 @@ function messageBox(options) {
 // ---- Tabs ----------------------------------------------------------------------------------
 
 const createTabView = createTabViews({
+  applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings),
   guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
   makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
     ...WORKBENCH_VIEW, partition: workbenchSession(tab.folder).partition,
@@ -855,7 +857,7 @@ async function runningDistros() {
 
 // Settings, the repositories added by hand, and extensions picked by hand.
 const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
-  config, saveConfig, applySettings, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
+  config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,

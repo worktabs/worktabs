@@ -27,6 +27,7 @@ function setup({ open = true, guidance = { seen: () => false, remember() {} }, f
     openExternal: (url) => calls.push(['external', url]),
     hostKeys: (_event, input, target) => calls.push(['keys', input.key, target === contents]),
     current: () => open,
+    applyButtons: (tab) => calls.push(['buttons', tab.id]),
     approvalMode: () => 'manual',
     changed: () => calls.push(['changed']),
     chatLoaded: (tab, agent) => loaded.push([tab.id, agent]),
@@ -34,6 +35,16 @@ function setup({ open = true, guidance = { seen: () => false, remember() {} }, f
   });
   return { createTabView, contents, calls, loaded };
 }
+
+test('apply the menu preference on load and resume while the tab is still open', () => {
+  for (const open of [true, false]) {
+    const { createTabView, contents, calls } = setup({ open });
+    createTabView({ id: 't1' });
+    contents.emit('did-finish-load');
+    contents.emit('did-finish-load');
+    assert.deepEqual(calls, open ? [['buttons', 't1'], ['buttons', 't1']] : []);
+  }
+});
 
 test('new windows of a code-server folder become tabs, web links open in the browser, and nothing opens in Electron', () => {
   const { createTabView, contents, calls } = setup();

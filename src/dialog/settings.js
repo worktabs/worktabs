@@ -45,13 +45,13 @@ function updateSettingsChoices(required) {
 
 function fillEditorFields(dialog) {
   editorFieldsEl.replaceChildren();
-  editorInputs = dialog.editorFields.map(({ key, label, initial, choices }) => {
+  editorInputs = dialog.editorFields.map(({ key, label, initial, choices, help }) => {
     const row = document.createElement('label');
     row.className = 'editor-field';
     const title = document.createElement('span');
     title.textContent = label;
     const name = document.createElement('small');
-    name.textContent = key;
+    name.textContent = help || key;
     title.append(name);
     const select = document.createElement('select');
     select.className = 'field';

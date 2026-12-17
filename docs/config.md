@@ -82,7 +82,9 @@ Choose **Carbon**, **Fjord** or **Paper** to use a Worktabs theme in every tab. 
 
 A ready helper applies a saved change immediately. Reopen a tab if it was still starting, in Restricted Mode or missing the helper. Suspended tabs pick up the choice when they resume. A failed restore keeps the original choices for the next start.
 
-Set **Editor actions** to **Hidden** to hide all the buttons at the right end of the editor tab bar, including preview, split, and extension buttons. Choose **Title bar** to move them to the window title bar. **Tab bar (default)** shows them beside the editor tabs, or in the title bar if you hide the tabs.
+**Agent launch buttons** defaults to **Hidden (recommended)**. It hides the Claude Code and Codex launch buttons above an editor. Markdown preview, Split Editor, diff actions, shortcuts and the right chat pane remain available. **Show** restores the buttons that Worktabs hid. Individual menu customizations still apply.
+
+On upgrade, the previous **Editor actions → Hidden** choice returns the toolbar to the tab bar and hides just the two launch buttons. An explicit **Title bar** choice stays in place. Worktabs saves **Show** as `editorSettings.agentLaunchButtons` set to `"show"` in `config.json`. Each open workbench gets the choice on save. New and suspended tabs apply it when they load.
 
 Worktabs applies these settings each time a tab starts. Other preferences, such as what to open on startup, stay with each repository. Worktabs leaves the project's `.vscode/settings.json` alone.
 
