@@ -1,9 +1,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { editLaunchButtons, applyLaunchButtons, launchButtonsScript } = require('../src/tabs/agent-launch-buttons');
+const { menuDatabase, editLaunchButtons, applyLaunchButtons, launchButtonsScript } = require('../src/tabs/agent-launch-buttons');
 
 const claude = 'claude-vscode.editor.openLast';
 const codex = 'chatgpt.openSidebar';
+
+test('the workbench uses the associated profile unless it shares the default UI state', () => {
+  const base = 'vscode-web-state-db-global';
+  const data = {};
+  const storage = { getItem: (key) => data[key] };
+  const href = 'http://127.0.0.1:6651/?folder=/c:/My%20Project';
+  assert.equal(menuDatabase(href, storage), base);
+  data.profileAssociations = JSON.stringify({ workspaces: {
+    'vscode-remote://127.0.0.1:6651/home/demo': '__default__profile__',
+    'vscode-remote://127.0.0.1:6651/c%3A/My%20Project': '-abcd',
+  } });
+  const profile = { location: { path: '/User/profiles/-abcd' } };
+  assert.equal(menuDatabase(href, storage), null);
+  data.userDataProfiles = JSON.stringify([profile]);
+  assert.equal(menuDatabase(href, storage), base + '--abcd');
+  assert.equal(menuDatabase('http://127.0.0.1:6651/?folder=/home/demo', storage), base);
+  data.userDataProfiles = JSON.stringify([{ ...profile, useDefaultFlags: { globalState: true } }]);
+  assert.equal(menuDatabase(href, storage), base);
+});
 
 test('only the two editor title commands change, preserving manual choices and absent providers', () => {
   const other = ['markdown.showPreviewToSide', 'workbench.action.splitEditor', 'claude-vscode.terminal.open',

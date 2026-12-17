@@ -25,13 +25,30 @@ function editLaunchButtons(raw, marker, show) {
   }
 }
 
+// Independent profiles have a separate UI store unless they inherit UI state.
+// Match the folder URI that code-server associates with this workbench.
+function menuDatabase(href, storage) {
+  const base = 'vscode-web-state-db-global';
+  const url = new URL(href);
+  const folder = url.searchParams.get('folder');
+  const workspaces = JSON.parse(storage.getItem('profileAssociations') || '{}').workspaces || {};
+  const prefix = `vscode-remote://${url.host}`;
+  const workspace = Object.keys(workspaces).find((uri) =>
+    uri.startsWith(prefix + '/') && decodeURIComponent(uri.slice(prefix.length)) === folder);
+  const id = workspace && workspaces[workspace];
+  if (!id || id === '__default__profile__') return base;
+  const profiles = JSON.parse(storage.getItem('userDataProfiles') || '[]');
+  const profile = profiles.find((item) => item.location?.path?.endsWith('/' + id));
+  if (!profile || !/^[\w-]+$/.test(id) || id === 'shared') return null;
+  return profile.useDefaultFlags?.globalState ? base : `${base}-${id}`;
+}
+
 // Serialized into the workbench only. Wait for the editor to initialize its
 // own store and notification channel, including on the very first visit.
-async function updateEditorMenu(page, edit, show) {
+async function updateEditorMenu(page, edit, database, show) {
   const { document, location, indexedDB, BroadcastChannel } = page;
   if (location.hostname !== '127.0.0.1' || !document.getElementById('vscode-workbench-web-configuration')) return;
   page.worktabsShowLaunchButtons = show;
-  const name = 'vscode-web-state-db-global';
   const key = 'menu.hiddenCommands';
   const marker = 'worktabs.hiddenEditorActions';
   for (let i = 0; !document.querySelector('.monaco-workbench'); i++) {
@@ -40,6 +57,8 @@ async function updateEditorMenu(page, edit, show) {
   }
   // A newer Save may have overtaken a pending startup.
   if (page.worktabsShowLaunchButtons !== show) return;
+  const name = database(location.href, page.localStorage);
+  if (!name) return;
   const db = await new Promise((resolve, reject) => {
     const open = indexedDB.open(name);
     open.onupgradeneeded = () => open.transaction.abort();
@@ -76,7 +95,7 @@ async function updateEditorMenu(page, edit, show) {
 }
 
 function launchButtonsScript(show) {
-  return `(${updateEditorMenu})(globalThis, ${editLaunchButtons}, ${show === true})`;
+  return `(${updateEditorMenu})(globalThis, ${editLaunchButtons}, ${menuDatabase}, ${show === true})`;
 }
 
 function applyLaunchButtons(tab, settings) {
@@ -87,4 +106,4 @@ function applyLaunchButtons(tab, settings) {
   page.executeJavaScript(launchButtonsScript(settings?.agentLaunchButtons === 'show')).catch(() => {});
 }
 
-module.exports = { editLaunchButtons, launchButtonsScript, applyLaunchButtons };
+module.exports = { menuDatabase, editLaunchButtons, launchButtonsScript, applyLaunchButtons };
