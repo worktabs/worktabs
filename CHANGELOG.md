@@ -2,6 +2,18 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.23.0] - 2026-12-17
+
+### Features
+- manage Worktabs and extension updates without leaving Settings ([#344](https://github.com/worktabs/worktabs/pull/344))
+- restore hidden editor toolbars and hide only Claude Code and Codex launch buttons by default ([#343](https://github.com/worktabs/worktabs/pull/343))
+- keep recent sessions in last prompt order across repositories ([#342](https://github.com/worktabs/worktabs/pull/342))
+- distinguish tab startup, active work and pending decisions ([#341](https://github.com/worktabs/worktabs/pull/341))
+- show startup and conversation progress in the work area ([#340](https://github.com/worktabs/worktabs/pull/340))
+
+### Performance
+- install verified snapshots during updates in idle WSL distributions ([#339](https://github.com/worktabs/worktabs/pull/339))
+
 ## [0.22.0] - 2026-12-17
 
 ### Features
