@@ -138,6 +138,7 @@ class Assignments {
       if (!this.replies.client(entry)) return { status: 'unavailable' };
     }
     const valid = () => {
+      if (entry.status === 'cancelled') return false;
       if (entry.returns && !this.replies.client(entry)) return false;
       const access = this.access(client, entry);
       const live = access && this.parent(access.current);
@@ -159,6 +160,8 @@ class Assignments {
   }
 
   finish(entry, status) {
+    // A Git check or draft operation can finish after cancellation.
+    if (entry.status === 'cancelled') return;
     clearTimeout(this.pending.get(entry.id)?.timer);
     this.pending.delete(entry.id);
     this.ledger.save(entry, { status });

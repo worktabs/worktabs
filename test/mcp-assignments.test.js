@@ -345,3 +345,14 @@ test('a reviewed first draft stays bound after its sibling wakes the parent', as
   assert.equal((await send.run(call)).status, 'started');
   assert.equal(sent.length, 1);
 });
+
+test('cancellation during checkout validation prevents a later draft or receipt', async t => {
+  const { create, send, args, cancel, opened, start, client } = returns(t);
+  assert.equal((await create.run({ workspace: 'fresh', requestId: 'new' })).status, 'created');
+  const call = args('fresh');
+  const opening = send.run(call);
+  assert.equal(cancel.run({ requestId: call.requestId }).status, 'cancelled');
+  assert.equal((await opening).status, 'cancelled');
+  assert.equal(opened.length, 0);
+  assert.equal((await start().tools(client)[1].run(call)).status, 'cancelled');
+});
