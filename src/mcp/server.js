@@ -1,0 +1,105 @@
+// Stateless Streamable HTTP on its own loopback listener. No development
+// handlers, browser origins, prompts, session cookies or token files.
+const http = require('node:http');
+const { readGrants, authenticate } = require('./grants');
+const { discovery } = require('./discovery');
+
+const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
+const limit = 16 * 1024;
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+
+async function respond(message, tools) {
+  const { id, method, params } = message || {};
+  const valid = typeof id === 'string' || Number.isSafeInteger(id);
+  const failure = (code, reason) => ({ jsonrpc: '2.0', id: valid ? id : null, error: { code, message: reason } });
+  if (message?.jsonrpc !== '2.0' || typeof method !== 'string' || !method ||
+      (params !== undefined && !object(params)) || 'result' in message || 'error' in message) {
+    return failure(-32600, 'Invalid request');
+  }
+  if (id === undefined) return null;
+  if (!valid) return failure(-32600, 'Invalid request ID');
+  const ok = result => ({ jsonrpc: '2.0', id, result });
+  switch (method) {
+    case 'initialize':
+      if (typeof params?.protocolVersion !== 'string') return failure(-32602, 'Invalid protocol version');
+      return ok({
+        protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
+        capabilities: { tools: {} }, serverInfo: { name: 'worktabs', version: require('../../package.json').version },
+      });
+    case 'ping': return ok({});
+    case 'tools/list':
+      return ok({ tools: tools.map(({ name, description }) => ({
+        name, description, inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+      })) });
+    case 'tools/call': {
+      const tool = tools.find(item => item.name === params?.name);
+      const args = params?.arguments;
+      if (!tool || (args !== undefined && (!object(args) || Object.keys(args).length))) {
+        return failure(-32602, 'Unknown tool or invalid arguments');
+      }
+      try {
+        return ok({ content: [{ type: 'text', text: JSON.stringify(await tool.run()) }] });
+      } catch {
+        return ok({ isError: true, content: [{ type: 'text', text: 'Worktabs tool failed.' }] });
+      }
+    }
+    default: return failure(-32601, 'Method not found');
+  }
+}
+
+function createMcpServer(read, tools) {
+  return http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
+    const reject = status => {
+      res.writeHead(status, { Connection: 'close' }).end();
+      req.resume();
+    };
+    const port = req.socket.localPort;
+    if (req.headers.origin !== undefined || req.headers.host !== '127.0.0.1:' + port ||
+        req.headersDistinct.host?.length !== 1) return reject(403);
+    if (req.url !== '/mcp') return reject(404);
+    const grant = () => authenticate(read, port, req.headers.authorization);
+    if (req.headersDistinct.authorization?.length !== 1 || !grant()) return reject(401);
+    if (req.method !== 'POST') return reject(405);
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return reject(415);
+    const version = req.headers['mcp-protocol-version'];
+    if (version !== undefined && !versions.includes(String(version))) return reject(400);
+
+    const chunks = [];
+    let bytes = 0;
+    req.on('data', chunk => {
+      bytes += chunk.length;
+      if (bytes <= limit) chunks.push(chunk);
+      else if (!res.writableEnded) reject(413);
+    });
+    req.on('end', async () => {
+      if (bytes > limit) return;
+      let message;
+      try { message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); }
+      catch { return reject(400); }
+      // A client can keep the body open across a revocation.
+      const client = grant();
+      if (!client) return reject(401);
+      try {
+        const reply = await respond(message, tools(client));
+        if (!reply) return res.writeHead(202).end();
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(reply));
+      } catch {
+        reject(500);
+      }
+    });
+  });
+}
+
+function startLocalMcp(file, controlPort, tabs, sessions) {
+  const read = () => readGrants(file);
+  const port = read()?.port;
+  if (!port || port === Number(controlPort)) return;
+  const server = createMcpServer(read, discovery(tabs, sessions).tools);
+  server.on('error', () => console.error('Worktabs could not start the local MCP listener.'));
+  server.listen(port, '127.0.0.1');
+  return server;
+}
+
+module.exports = { createMcpServer, startLocalMcp };

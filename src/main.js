@@ -33,6 +33,7 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig } = require('./config');
+const { startLocalMcp } = require('./mcp/server');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
 const { createGithubPages } = require('./repos/github-pages');
@@ -253,6 +254,10 @@ if (process.env.WORKTABS_DATA_DIR) app.setPath('userData', path.resolve(process.
 // shared data folder) checks this too.
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
+
+// An old prototype passed a credential in the environment. Do not forward
+// it to the login shell, editor, or extensions. Grants now use digests.
+delete process.env.WORKTABS_MCP_TOKEN;
 
 // On macOS, an app started from Finder or the Dock has no PATH from the shell's start-up files:
 // ghq, gh and claude would not be found (see shell-env.js). Read while Electron starts, and taken
@@ -1240,6 +1245,10 @@ app.whenReady().then(async () => {
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   tabsRestored = true;
+  if (primaryInstance) {
+    const mcp = startLocalMcp(path.join(dataDir, 'local-mcp.json'), config.controlPort, tabs, sessions);
+    if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
+  }
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).
   shellEnvReady.then(() => refreshRepos());
   win.on('focus', () => {

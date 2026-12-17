@@ -7,7 +7,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 
 // Set by the shell or by the way the environment is read, not part of what the app should take.
-const SKIPPED = new Set(['_', 'PWD', 'OLDPWD', 'SHLVL', 'ELECTRON_RUN_AS_NODE', 'VSCODE_RESOLVING_ENVIRONMENT']);
+const SKIPPED = new Set(['_', 'PWD', 'OLDPWD', 'SHLVL', 'ELECTRON_RUN_AS_NODE', 'VSCODE_RESOLVING_ENVIRONMENT', 'WORKTABS_MCP_TOKEN']);
 
 // The environment `shell` sets up as an interactive login shell, read by running `execPath` (an
 // Electron as node) in it. Output the start-up files print is left out by marks around the JSON.
