@@ -2,6 +2,53 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.22.0] - 2026-12-17
+
+### Features
+- trace instruction loads through a selectable map ([#329](https://github.com/worktabs/worktabs/pull/329))
+- organize Harness by scope, findings and evidence ([#328](https://github.com/worktabs/worktabs/pull/328))
+- keep usage windows readable in narrow sidebars ([#320](https://github.com/worktabs/worktabs/pull/320))
+- choose and restore a color theme across tabs ([#319](https://github.com/worktabs/worktabs/pull/319))
+- bundle six Worktabs color themes in the helper ([#318](https://github.com/worktabs/worktabs/pull/318))
+- show Windows and connected WSL agents together in Team ([#317](https://github.com/worktabs/worktabs/pull/317))
+- open Linux and WSL worktrees over SSH ([#313](https://github.com/worktabs/worktabs/pull/313))
+- compare work and input waits on the Activity timeline ([#316](https://github.com/worktabs/worktabs/pull/316))
+- retain observed session intervals for Activity ([#315](https://github.com/worktabs/worktabs/pull/315))
+- share conversation activity and decisions across all three views ([#314](https://github.com/worktabs/worktabs/pull/314))
+- group open conversations in the sidebar Sessions view ([#312](https://github.com/worktabs/worktabs/pull/312))
+- Align navigation and clarify sidebar hierarchy ([#311](https://github.com/worktabs/worktabs/pull/311))
+- Recover progress from active conversation transcripts ([#310](https://github.com/worktabs/worktabs/pull/310))
+- Describe live conversation activity without saving prompts ([#309](https://github.com/worktabs/worktabs/pull/309))
+- separate conversation activity, decisions and turn outcomes ([#302](https://github.com/worktabs/worktabs/pull/302))
+
+### Bug fixes
+- remove the white background from the Codex icon ([#331](https://github.com/worktabs/worktabs/pull/331))
+- remember optional Codex guidance across worktrees ([#330](https://github.com/worktabs/worktabs/pull/330))
+- localize Harness labels and simplify recording notices ([#327](https://github.com/worktabs/worktabs/pull/327))
+- reconcile recorded hook time with timed runs ([#326](https://github.com/worktabs/worktabs/pull/326))
+- report hook blocks and errors without flagging silence ([#325](https://github.com/worktabs/worktabs/pull/325))
+- compare Harness activity by provider ([#324](https://github.com/worktabs/worktabs/pull/324))
+- separate cached input from other Codex tokens ([#323](https://github.com/worktabs/worktabs/pull/323))
+- separate confirmed skill reads from explicit calls ([#322](https://github.com/worktabs/worktabs/pull/322))
+- distinguish recorded and active days in Harness reports ([#321](https://github.com/worktabs/worktabs/pull/321))
+- keep Claude busy until its last background agent finishes ([#301](https://github.com/worktabs/worktabs/pull/301))
+- retry repository settings without cloning again ([#300](https://github.com/worktabs/worktabs/pull/300))
+- protect the last complete session during tab restore ([#299](https://github.com/worktabs/worktabs/pull/299))
+- keep saved conversations pending during slow tab startup ([#298](https://github.com/worktabs/worktabs/pull/298))
+
+### Performance
+- Skip unchanged sidebar renders and expansion saves ([#307](https://github.com/worktabs/worktabs/pull/307))
+- Reuse folder presence checks within one session restore ([#306](https://github.com/worktabs/worktabs/pull/306))
+- Index open folders once per sidebar snapshot ([#305](https://github.com/worktabs/worktabs/pull/305))
+- Batch repository cache writes during worktree refreshes ([#304](https://github.com/worktabs/worktabs/pull/304))
+
+### Refactoring
+- Replace saved files through a shared writer ([#308](https://github.com/worktabs/worktabs/pull/308))
+- Share activity marks and separate selection from quota warnings ([#303](https://github.com/worktabs/worktabs/pull/303))
+
+### Documentation
+- limit manual macOS CI to changes that need it ([#297](https://github.com/worktabs/worktabs/pull/297))
+
 ## [0.21.2] - 2026-12-15
 
 ### Bug fixes
