@@ -50,7 +50,7 @@ class CodeServerManager extends InstanceManager {
   // (VS Code display language; '' leaves it to code-server)
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
-   *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object }} options
+   *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[] }} options
    */
   constructor(options) {
     super();
@@ -58,6 +58,7 @@ class CodeServerManager extends InstanceManager {
     this.extensionsDir = options.extensionsDir;
     this.dataDir = options.dataDir;
     this.env = options.env;
+    this.gallerySpecs = options.gallerySpecs;
     this.managedSettings = options.managedSettings;
     this.locale = options.locale;
     this.codexLauncher = options.codexLauncher;
@@ -180,7 +181,7 @@ class CodeServerManager extends InstanceManager {
     const port = await this.runtime.pickPort(preferredPort, avoid);
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({
-      files: localFiles, extensionsDir: this.extensionsDir, userDataDir,
+      files: localFiles, extensionsDir: this.extensionsDir, userDataDir, gallerySpecs: this.gallerySpecs,
       userDir: (id) => path.join(this.userDataDir(id), 'User'),
       managed: { ...this.managedSettings, ...settings }, shareSettings,
       wrapperOptions: { node: this.nodeExe, nativeLauncher: this.codexLauncher, deliveryKey: this.deliveryKey?.(tabId) },

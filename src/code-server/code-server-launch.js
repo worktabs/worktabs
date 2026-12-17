@@ -9,7 +9,8 @@ const { t } = require('../i18n');
 const { mergeSettings } = require('./settings-sync');
 const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
 const { prepareCodex } = require('../codex/codex-launch');
-const { readExtensionIndex } = require('./extension-index');
+const { AGENTS } = require('../agents/agents');
+const { vsixIdentity, readExtensionIndex } = require('./extension-index');
 const { sleep } = require('../util');
 
 // Variables that a VS Code terminal or a Claude session leaks into child processes. Passed on,
@@ -318,8 +319,22 @@ function launchArgs({ baseArgs, port, socket = '', tabId, locale, folder }) {
     '--cookie-suffix', tabId, '--ignore-last-opened', '--disable-telemetry',
     '--disable-update-check', ...(locale ? ['--locale', locale] : []), folder];
 }
+// Pin managed installs while leaving unrelated Open VSX extensions available.
+async function gallerySettings(files, extensionsDir, specs) {
+  const { byId } = await readExtensionIndex(files, extensionsDir);
+  const ids = new Set(['worktabs.worktabs-helper', ...Object.values(AGENTS).flatMap((agent) =>
+    [agent.extension.toLowerCase(), ...agent.pack])]);
+  for (const spec of specs) {
+    const id = typeof spec === 'string' ? vsixIdentity(spec)?.id || spec.split('@')[0].toLowerCase() : spec.id.toLowerCase();
+    if (/^[a-z0-9-]+\.[a-z0-9-]+$/.test(id)) ids.add(id);
+  }
+  return { '*': true, ...Object.fromEntries([...ids].map((id) => {
+    const version = byId.get(id)?.version;
+    return [id, version ? [version] : false];
+  })) };
+}
 async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, managed = {},
-  shareSettings, wrapperOptions, prepare = prepareCodex }) {
+  shareSettings, wrapperOptions, gallerySpecs, prepare = prepareCodex }) {
   // The Codex proxy goes in wherever the extension is installed (prepare finds none without it),
   // even when the agents leave Codex out: the proxy is how the app sees whether Codex works in a
   // tab, and updates wait for a tab where the extension runs unseen. Where Codex is left out, a
@@ -335,7 +350,8 @@ async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, manag
   await refreshExtensionScan(files, userDataDir, packs.value);
   const wrapper = launcher.status === 'fulfilled' ? launcher.value : null;
   return writeSettings({ files, userDataDir, userDir, shareSettings,
-    managed: { ...managed, 'chatgpt.cliExecutable': wrapper || undefined } });
+    managed: { ...managed, 'chatgpt.cliExecutable': wrapper || undefined,
+      'extensions.allowed': gallerySpecs ? await gallerySettings(files, extensionsDir, gallerySpecs()) : undefined } });
 }
 /** @param {{ spawn?: typeof import('child_process').spawn, kill?: (pid: number) => void, [key: string]: any }} [overrides] */
 function launchRuntime(overrides = {}) {
@@ -365,5 +381,5 @@ async function waitReady({ port, error, current, runtime }) {
   throw new Error(t('code-server did not start within 60 seconds'));
 }
 module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
-  serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
+  serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings, gallerySettings,
   launchAuthentication, launchArgs, prepareLaunch, launchRuntime, stopSettings, waitReady };
