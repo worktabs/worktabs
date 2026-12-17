@@ -14,12 +14,13 @@ test('parseShellEnv is null without the marks or with broken JSON', () => {
 
 test("applyShellEnv puts the shell's PATH first and keeps folders only the app had", () => {
   const target = { PATH: '/usr/bin:/bin:/app/bin', HOME: '/Users/me' };
-  applyShellEnv(target, { PATH: '/opt/homebrew/bin:/usr/bin:/bin', GOPATH: '/Users/me/go', SHLVL: '2', PWD: '/' });
+  applyShellEnv(target, { PATH: '/opt/homebrew/bin:/usr/bin:/bin', GOPATH: '/Users/me/go', SHLVL: '2', PWD: '/', WORKTABS_MCP_TOKEN: 'fixture' });
   assert.equal(target.PATH, '/opt/homebrew/bin:/usr/bin:/bin:/app/bin');
   assert.equal(target.GOPATH, '/Users/me/go');
   assert.equal(target.HOME, '/Users/me');
   assert.equal(target.SHLVL, undefined);
   assert.equal(target.PWD, undefined);
+  assert.equal(target.WORKTABS_MCP_TOKEN, undefined);
 });
 
 test('applyShellEnv leaves the environment as it is without the shell environment', () => {

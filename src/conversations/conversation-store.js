@@ -586,6 +586,13 @@ class ConversationStore extends EventEmitter {
     return true;
   }
 
+  // Keep process ownership and raw turn IDs on the main-process side.
+  identity(tabId, id) {
+    const session = this.sessions.get(id);
+    if (!session || session.tabId !== tabId || session.archived || !session.conversation) return null;
+    return { seq: session.seq, ...activitySnapshot(session) };
+  }
+
   snapshot() {
     const now = this.now();
     return [...this.sessions].map(([id, s]) => ({
