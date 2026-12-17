@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 
 class DeliveryLinks {
   constructor() {
+    this.connected = null;
     this.runs = new Map();
   }
 
@@ -66,6 +67,7 @@ class DeliveryLinks {
     res.once('close', link.close);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
     res.flushHeaders();
+    this.connected?.();
   }
 }
 

@@ -180,6 +180,10 @@ class ConversationStore extends EventEmitter {
     } else if (moved && state) this.timeline.observe(session.seq, state, now);
     session.at = now;
     if (submitted) this.emit('submitted', tabId, id, procId, input.prompt);
+    if (turn && procId && !input.agent_id && ['Stop', 'StopFailure'].includes(input.hook_event_name)) {
+      this.emit('assignment-end', tabId, id, procId, turn, input.hook_event_name === 'Stop' ? 'completed' : 'failed',
+        input.last_assistant_message);
+    }
     this.emit('change', tabId);
   }
 
@@ -288,6 +292,9 @@ class ConversationStore extends EventEmitter {
     }
     session.at = now;
     if (input.submitted && !input.loaded && !session.subagent) this.emit('submitted', tabId, id, procId, input.prompt);
+    if (turn && !input.loaded && !session.subagent && input.outcome) {
+      this.emit('assignment-end', tabId, id, procId, turn, input.outcome, input.report);
+    }
     this.emit('change', tabId);
   }
 

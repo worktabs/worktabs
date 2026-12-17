@@ -147,7 +147,8 @@ function promptOf(content) {
 }
 
 class CodexObserver {
-  constructor(onEvent, onHarness = null) {
+  constructor(onEvent, onHarness = null, reports = false) {
+    this.reports = reports;
     this.onHarness = onHarness;
     this.onEvent = onEvent;
     this.quota = new CodexQuotaObserver(onEvent);
@@ -259,6 +260,7 @@ class CodexObserver {
         thread.pending.clear();
         thread.waitFlags = [];
       }
+      thread.report = undefined;
       thread.turnId = p.turn.id;
       thread.started = true;
       thread.terminal = false;
@@ -274,7 +276,9 @@ class CodexObserver {
       thread.state = state;
       thread.turnId ||= turnId;
       thread.conversation = true;
-      return this.emit(thread, { outcome: p.turn.status });
+      const report = turnId && thread.report;
+      thread.report = undefined;
+      return this.emit(thread, { outcome: p.turn.status, ...(report ? { report } : {}) });
     } else if (WAITING_REQUESTS.has(method)) {
       if (message.id === undefined || thread.terminal) return;
       thread.pending.set(message.id, { itemId: p.itemId, kind: method.endsWith('/requestApproval') ? 'approval' : 'question' });
@@ -310,6 +314,13 @@ class CodexObserver {
       thread.conversation = true;
       return this.emit(thread, { outcome: 'failed' });
     } else {
+      // Only the final assistant item can carry an assignment report.
+      if (this.reports && thread.started && !thread.terminal && method === 'item/completed' &&
+          p.item?.type === 'agentMessage' && p.turnId === thread.turnId) {
+        const text = p.item.text;
+        thread.report = p.item.phase !== 'commentary' && typeof text === 'string' &&
+          /^Worktabs [a-f0-9-]{36} (result|question|failure): .{1,512}$/.test(text) ? text : undefined;
+      }
       if (!thread.terminal && p.item?.type === 'collabAgentToolCall') this.collaboration(thread, p.item, method === 'item/completed');
       if (p.item?.type === 'subAgentActivity') this.subAgentActivity(thread, p.item);
       let submitted = false;

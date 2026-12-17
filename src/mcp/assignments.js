@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { addWorktree, mainWorktree, repoRoot, currentBranch } = require('../repos/worktrees');
 const { sameFolder } = require('./delivery');
+const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
@@ -53,6 +54,7 @@ class Assignments {
     this.sessions = sessions;
     this.runtime = runtime;
     this.pending = new Map();
+    this.replies = new Replies(this, identity);
   }
 
   tools(client) {
@@ -66,7 +68,25 @@ class Assignments {
       'Open a new conversation with an attributed first draft. A human submits the draft. Repeat the same request for its actual conversation reference.',
       { ...request, provider: { type: 'string', enum: ['codex', 'claude'] }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
       args => this.start(client, 'start_conversation', args)));
+    if (allowed('return_events')) tools.push(operation('cancel_assignment',
+      'Stop tracking an assignment and suppress its unsent report. Does not interrupt the provider or undo work.',
+      { requestId: id }, ({ requestId }) => this.cancel(client, requestId)));
     return tools;
+  }
+
+  cancel(client, requestId) {
+    const entry = this.ledger.entries.get(digest(ownerKey(client), requestId));
+    if (!entry?.returns || !this.replies.client(entry) || !this.access(client, entry)) return { status: 'unavailable' };
+    if (entry.reply?.state === 'sending') {
+      const pending = [...this.delivery.inbox.values()].find(item => item.assignment === entry.id);
+      if (!pending || pending.status === 'uncertain') return { status: 'sending' };
+      this.delivery.finish(pending, 'cancelled');
+    }
+    if (!['delivered', 'uncertain'].includes(entry.reply?.state)) {
+      delete entry.reply;
+      this.finish(entry, 'cancelled');
+    }
+    return this.result(client, entry);
   }
 
   parent(client) {
@@ -75,7 +95,10 @@ class Assignments {
   }
 
   access(client, entry) {
-    const current = this.delivery.current(client);
+    return this.authorized(this.delivery.current(client), entry);
+  }
+
+  authorized(current, entry) {
     if (!current?.parent || ownerKey(current) !== entry.owner) return;
     const scope = current.workspaces.find(s => s.alias === entry.alias && s.actions.includes(entry.action));
     if (!scope || scopeKey(scope) !== entry.scope || (entry.provider && !scope.providers?.includes(entry.provider))) return;
@@ -91,6 +114,7 @@ class Assignments {
     const workspace = [...this.discover.workspaces(current, entry.action)].find(item => item.workspace.alias === entry.alias);
     const target = entry.child && [...this.discover.conversations(current, entry.action)].find(t => identity(t) === entry.child);
     return { assignment: entry.id, status: this.ledger.failed ? 'storage_error' : entry.status,
+      ...(entry.returns ? { reply: entry.reply?.state || (entry.status === 'started' ? 'waiting' : null) } : {}),
       workspace: workspace?.workspace.id || null, conversation: target?.id || null };
   }
 
@@ -109,12 +133,18 @@ class Assignments {
     }
     const entry = { key, hash, owner, action, alias: scope.alias, scope: scopeKey(scope), provider: args.provider,
       id: crypto.randomUUID(), parent: identity(parent), parentTurn: digest(parent.live.turnId) };
+    if (args.provider && scope.actions.includes('return_events')) {
+      entry.returns = digest(client.tokenHash);
+      if (!this.replies.client(entry)) return { status: 'unavailable' };
+    }
     const valid = () => {
+      if (entry.status === 'cancelled') return false;
+      if (entry.returns && !this.replies.client(entry)) return false;
       const access = this.access(client, entry);
       const live = access && this.parent(access.current);
       if (args.provider && !this.runtime.providers().includes(args.provider)) return false;
       if (!live || live.tab.server !== 'running' || !sameFolder(live.row.cwd, live.tab.folder)) return false;
-      return live?.id === parent.id && live.live.owner === parent.live.owner && live.live.turnId === parent.live.turnId;
+      return live?.id === parent.id && live.live.owner === parent.live.owner && digest(live.live.turnId) === entry.parentTurn;
     };
     if (!valid()) return { status: 'unavailable' };
     const create = action === 'create_worktree';
@@ -130,6 +160,8 @@ class Assignments {
   }
 
   finish(entry, status) {
+    // A Git check or draft operation can finish after cancellation.
+    if (entry.status === 'cancelled') return;
     clearTimeout(this.pending.get(entry.id)?.timer);
     this.pending.delete(entry.id);
     this.ledger.save(entry, { status });
@@ -173,7 +205,10 @@ class Assignments {
     // Codex renders newlines as paragraphs and can submit different spacing.
     // Quote multiline content so the reviewed draft has an exact fingerprint.
     const body = entry.provider === 'codex' && /[\r\n]/.test(text) ? JSON.stringify(text) : text;
-    const prompt = '[Worktabs assignment ' + entry.id + ' from ' + client.id + '] ' + body;
+    const instruction = entry.returns
+      ? 'Reply with one line "Worktabs ' + entry.id + ' result: your summary" (max 512 characters). Use question or failure instead of result when needed. '
+      : '';
+    const prompt = '[Worktabs assignment ' + entry.id + ' from ' + client.id + '] ' + instruction + body;
     const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active };
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();

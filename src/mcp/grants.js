@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree']);
+const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree', 'return_events']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
 const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
 
@@ -11,6 +11,7 @@ function onlyKeys(value, keys) {
 }
 
 function assignmentScope(scope) {
+  if (scope.actions.includes('return_events') && !scope.actions.includes('start_conversation')) return false;
   if (scope.actions.includes('start_conversation')) {
     if (scope.conversations !== '*' || !Array.isArray(scope.providers) || !scope.providers.length ||
         !scope.providers.every(p => ['codex', 'claude'].includes(p))) return false;

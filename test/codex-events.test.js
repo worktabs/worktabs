@@ -696,3 +696,20 @@ test('archiving a Codex conversation takes its subagents with it, even ones left
   codex('child', 'working', { subagent: true, parentThreadId: 'parent' });
   assert.deepEqual(tracker.conversations('tab').map((c) => c.threadId), ['child', 'other']);
 });
+
+test('only opt-in final assistant reports reach the matching completion', () => {
+  const text = 'Worktabs ' + 'a'.repeat(36) + ' question: Which API?';
+  for (const enabled of [true, false]) {
+    const events = [];
+    const observer = new CodexObserver(event => events.push(event), null, enabled);
+    const send = (method, params) => observer.server({ method, params: { threadId: 't', ...params } });
+    send('thread/started', { thread: { id: 't', cwd: '/repo', status: { type: 'idle' } } });
+    for (const id of ['first', 'commentary', 'overwritten', 'empty']) {
+      send('turn/started', { turn: { id } });
+      if (id !== 'empty') send('item/completed', { turnId: id, item: { type: 'agentMessage', text, phase: id } });
+      if (id === 'overwritten') send('item/completed', { turnId: id, item: { type: 'agentMessage', text: 'ordinary' } });
+      send('turn/completed', { turn: { id, status: 'completed' } });
+    }
+    assert.deepEqual(events.filter(e => e.report).map(e => [e.turnId, e.report]), enabled ? [['first', text]] : []);
+  }
+});
