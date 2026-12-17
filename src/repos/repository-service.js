@@ -46,6 +46,16 @@ class RepositoryService {
     this.approvedAt = 0;
   }
 
+  // Older sessions have no per-tab group. Use exact paths from the previous catalog
+  // or its worktree lists, never a parent directory that could contain another repo.
+  restoredWslRepo(folder, saved) {
+    const wsl = parseWslPath(folder);
+    if (!wsl) return undefined;
+    if (parseWslPath(saved)?.distro === wsl.distro) return saved;
+    return this.list?.find((repo) => repo.git && parseWslPath(repo.path)?.distro === wsl.distro &&
+      (repo.path === folder || this.worktrees.get(repo.path.toLowerCase())?.some((item) => item.path === folder)))?.path;
+  }
+
   add(folder, source, remote = null) {
     this.list = addToCatalog(this.list || [], folder, source);
     this.additions.push({ folder, source, revision: ++this.revision });

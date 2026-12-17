@@ -32,8 +32,20 @@ function setup({ agents = ['claude'], win = true, updates = {} } = {}) {
     codexUsage: { view: () => ({ provider: 'codex' }) }, shown: (t) => (t === tab ? ['s2'] : []),
     ...updates, theme: () => null, views: () => views, schedule: (fn) => { scheduled = fn; },
   });
-  return { state, sent, header, sessions, run: () => { const fn = scheduled; scheduled = null; fn(); }, pending: () => Boolean(scheduled) };
+  return { state, tab, sent, header, sessions, run: () => { const fn = scheduled; scheduled = null; fn(); }, pending: () => Boolean(scheduled) };
 }
+
+test('the sidebar can group a restored tab while Git is pending or unavailable', () => {
+  const { state, tab } = setup();
+  tab.sidebarRepo = tab.folder;
+  for (const repo of [undefined, null]) {
+    tab.repo = repo;
+    assert.equal(state.viewState().tabs[0].repo, tab.sidebarRepo);
+    assert.equal(tab.repo, repo);
+  }
+  delete tab.sidebarRepo;
+  assert.equal(state.viewState().tabs[0].repo, null);
+});
 
 test('Settings takes both cards and closing it restores live progress without touching either updater', () => {
   const messages = [];
