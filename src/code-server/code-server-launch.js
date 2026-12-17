@@ -5,6 +5,7 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
+const semver = require('semver');
 const { t } = require('../i18n');
 const { mergeSettings } = require('./settings-sync');
 const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
@@ -321,7 +322,14 @@ function launchArgs({ baseArgs, port, socket = '', tabId, locale, folder }) {
 }
 // Pin managed installs while leaving unrelated Open VSX extensions available.
 async function gallerySettings(files, extensionsDir, specs) {
-  const { byId } = await readExtensionIndex(files, extensionsDir);
+  const { entries } = await readExtensionIndex(files, extensionsDir);
+  const versions = new Map();
+  // Held versions are appended after an update. Match code-server's newest-version selection.
+  for (const entry of entries) {
+    if (!entry.id || !semver.valid(entry.version)) continue;
+    const previous = versions.get(entry.id);
+    if (!previous || semver.gt(entry.version, previous)) versions.set(entry.id, entry.version);
+  }
   const ids = new Set(['worktabs.worktabs-helper', ...Object.values(AGENTS).flatMap((agent) =>
     [agent.extension.toLowerCase(), ...agent.pack])]);
   for (const spec of specs) {
@@ -329,7 +337,7 @@ async function gallerySettings(files, extensionsDir, specs) {
     if (/^[a-z0-9-]+\.[a-z0-9-]+$/.test(id)) ids.add(id);
   }
   return { '*': true, ...Object.fromEntries([...ids].map((id) => {
-    const version = byId.get(id)?.version;
+    const version = versions.get(id);
     return [id, version ? [version] : false];
   })) };
 }
