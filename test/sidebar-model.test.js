@@ -189,6 +189,8 @@ test('filters show matching conversations and owners while retaining row metadat
   assert.equal(shown[0].entries[0].conversations.length, 1);
   assert.equal(model.shownOwners(view)[0].repos.length, 1);
   assert.equal(model.shownOwners(view)[0].expanded, true);
+  assert.equal(model.badgeOf({ server: 'starting', agent: 'working' }), 'starting');
+  assert.equal(model.badgeOf({ server: 'running', pendingReveal: 'thread', agent: 'idle' }), 'idle');
   assert.equal(model.badgeOf({ server: 'running', agent: 'done', unread: false }), 'idle');
   assert.equal(model.conversationBadge({ state: 'done', unread: true }), 'done');
 });

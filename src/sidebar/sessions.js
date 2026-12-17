@@ -19,6 +19,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
 
   function count(label, number) {
     const mark = el('span', 'session-count');
+    mark.classList.toggle('empty', !number);
     mark.title = [LABELS[label], number].join(' ');
     mark.setAttribute('aria-label', mark.title);
     mark.append(el('span', 'dot ' + label), String(number));

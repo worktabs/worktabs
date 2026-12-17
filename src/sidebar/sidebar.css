@@ -954,25 +954,6 @@ main [role='tree'] {
   margin-left: auto;
 }
 
-.dot.closed, .dot.starting, .dot.sleeping {
-  clip-path: none;
-  background: transparent;
-  border-radius: 50%;
-  border: 2px solid var(--state-idle);
-}
-
-.dot.closed {
-  width: 8px;
-  height: 8px;
-  margin: 0 1px;
-  border-width: 1px;
-}
-
-.dot.starting {
-  border-right-color: transparent;
-  animation: spin 0.9s linear infinite;
-}
-
 .close {
   flex: none;
   margin-left: auto;
@@ -1324,10 +1305,6 @@ main [role='tree'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot.starting {
-    animation: none;
-  }
-
   #refresh.spinning .icon {
     animation: none;
     opacity: 0.45;
