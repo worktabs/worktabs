@@ -290,16 +290,6 @@ body {
   text-overflow: ellipsis;
 }
 
-.conversation-content {
-  flex: 1;
-  min-width: 0;
-  padding-block: 3px;
-}
-
-.conversation-content .name {
-  display: block;
-}
-
 .activity-readout {
   display: flex;
   align-items: center;
@@ -572,6 +562,17 @@ main [role='tree'] {
 .row.conversation .dot + .gh { margin-left: 0; }
 .row.conversation .dot:last-child { margin-right: 27px; }
 
+.elapsed {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.elapsed:empty {
+  display: none;
+}
+
 /* The worktree a conversation has moved on to: kept in view while a long title is cut. */
 .moved {
   max-width: 35%;
@@ -606,9 +607,8 @@ main [role='tree'] {
   .row { gap: 5px; }
   .row.worktree:has(.pull) .state { display: none; }
   .row.conversation .dot:last-child { margin-right: 25px; }
-  .row.conversation .tag { display: none; }
-  .row.conversation.attention .elapsed { display: none; }
-  .row.conversation .state { color: inherit; }
+  .row.conversation .tag, .row.conversation .destination,
+  .row.conversation:has(.handoff) .elapsed { display: none; }
 }
 
 @container tree (max-width: 224px) {
@@ -620,7 +620,7 @@ main [role='tree'] {
   }
   .row { gap: 4px; padding-right: 4px; }
   .row.worktree:has(.pull, .issue) .branch,
-  .row.worktree .state, .row.conversation :is(.elapsed, .state, .moved) { display: none; }
+  .row.worktree .state, .row.conversation .moved, .row.conversation .elapsed { display: none; }
   .row.conversation .dot:last-child { margin-right: 24px; }
   .row.worktree .pull > .icon:not(.checks) { display: none; }
   .row.worktree .pull { padding: 0; }
@@ -698,19 +698,6 @@ main [role='tree'] {
 
 .row.active:not(.holds-shown) .state {
   color: inherit;
-}
-
-/* Time in the current state, before the status shape. Empty in the first minute. */
-.elapsed {
-  flex: none;
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.elapsed:empty {
-  display: none;
 }
 
 /* A narrow side bar cuts an owner's host before its name. */

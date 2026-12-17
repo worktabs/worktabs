@@ -342,6 +342,40 @@ test('conversation providers and labels stay separate from state badges across u
   checkRows(conversations.map(() => 'working'));
 });
 
+test('Explorer shows the time next to the status mark while Sessions keeps activity details', async () => {
+  const since = Date.now() - 120000;
+  const conversations = ['working', 'waiting', 'done', 'error', 'idle'].map((state) => ({
+    id: state, state, agent: 'codex', title: 'Review', since, lastPromptAt: since,
+    display: { state, since, progress: since, questions: 1, outcome: state === 'idle' ? 'completed' : null, outcomeAt: since },
+  }));
+  const tab = { id: 'tab', folder: '/repo', repo: null, server: 'running', conversations };
+  const host = new Proxy({
+    getState: async () => ({ tabs: [tab], repoUsed: {}, removing: [] }),
+    getRepos: async () => ({ seq: 1, repos: [] }),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const rows = document.querySelectorAll('.row.conversation');
+  assert.equal(rows.length, conversations.length);
+  rows.forEach((row, index) => {
+    const time = row.querySelector('.elapsed');
+    assert.equal(time.textContent, index < 2 ? '2 min' : '2 min ago');
+    assert.equal(row.textContent, 'Review' + time.textContent);
+    assert.equal(row.children[row.children.indexOf(time) + 1], row.querySelector('.dot'));
+    assert.ok(row.querySelector('.agent-icon.codex'));
+    assert.ok(row.querySelector('.dot.' + conversations[index].state));
+    assert.equal(row.querySelector('.name').parentNode, row);
+    assert.equal(row.getAttribute('aria-label'), row.title);
+    assert.match(row.title, /2 min/);
+  });
+  assert.match(rows[1].title, /Question/);
+  assert.match(rows[4].title, /Completed · read/);
+  document.getElementById('sessions-view').click();
+  const card = document.querySelector('.session-card');
+  assert.equal(card.querySelector('.activity-name').textContent, 'Working');
+  assert.equal(card.querySelector('.activity-time').textContent, '2 min');
+  assert.equal(card.querySelector('.activity-detail').textContent, 'Last progress 2 min ago');
+});
+
 test('startup does not insert a card above the sidebar controls', async () => {
   const html = fs.readFileSync(path.join(__dirname, '../src/sidebar/index.html'), 'utf8');
   assert.doesNotMatch(html, /id="reveal"/);
@@ -1081,9 +1115,11 @@ test('Sessions archives only the eligible card in the filtered worktree without 
 });
 
 test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
+  // Equal prompt times keep the cards in tab order across clock ticks.
+  const lastPromptAt = Date.now();
   const tabs = ['ssh://wsl-here/home/dev/app', 'ssh://lab/home/dev/app', 'ssh://build/home/dev/docs'].map((folder, i) => ({
     id: String(i), folder, repo: folder, branch: 'main', server: 'running',
-    conversations: [{ id: 'thread', title: 'Review', state: 'working', lastPromptAt: Date.now(), since: 1, agent: 'codex' }],
+    conversations: [{ id: 'thread', title: 'Review', state: 'working', lastPromptAt, since: 1, agent: 'codex' }],
   }));
   const host = new Proxy({
     getState: async () => ({ tabs, repoUsed: {}, removing: [] }),

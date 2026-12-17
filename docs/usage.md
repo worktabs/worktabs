@@ -20,7 +20,7 @@ To archive an idle, done or failed conversation, hover over its card or focus it
 
 Click a state count above the list to filter and click again to clear it. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
 
-Explorer, Sessions and Activity use the same conversation state and timing. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The time next to the label measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The conversation still counts as working. Opening a result clears the unread mark and keeps the last outcome.
+Explorer, Sessions and Activity use the same conversation state and timing. In Explorer, hover over a conversation for details. Sessions and Activity show those details beside the conversation. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The elapsed time measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The conversation still counts as working. Opening a result clears the unread mark and keeps the last outcome.
 
 **Explorer** shows a tree of owners → repositories → worktrees → conversations.
 
@@ -186,11 +186,10 @@ Clicking a restored row waits for the tab's helper extension to register, then s
 
 Worktabs also waits up to five seconds for the requested thread to appear in the visible Codex composer. URI dispatch alone is not treated as a successful reveal and does not clear an unread result. A blank or unsupported composer gets the same warning and history fallback. Switching tabs, restarting, or selecting another thread cancels the old confirmation.
 
-- The right end of the row shows how long the conversation has been in its current state. For working and waiting for approval, it is how long that state has lasted ("12 min", "1 h", "2 d"). For done and error, it is the time since the turn ended ("5 min ago").
-  - Nothing shows until 1 minute has passed. Idle conversations show nothing.
-  - The time advances every minute. Hover over the row to see when the state started ("Working (since 14:03)").
+- Each Explorer conversation fits on one line. The elapsed time appears next to its state icon when there is room. Hover for the activity, timing and recent progress. Screen readers get the same details.
+  - For working and waiting, elapsed time shows how long the state has lasted ("12 min", "1 h", "2 d"). For done and error, it shows how long ago the turn ended ("5 min ago").
   - The count starts again from 0 each time the state changes. When you approve and Claude goes back to work, the working time counts from the approval.
-  - The times live only inside the app. After a restart, conversations start as idle, so no time shows until the next time work starts.
+  - After a restart, an idle conversation without a recorded result shows how long ago you sent the last prompt, if known. The tooltip identifies this time. Opening a conversation leaves it unchanged.
 - In the tab in front, the row of the conversation that a chat in view shows (in the right panel or an editor tab) is highlighted, as the row of the tab in front is. Its worktree row then keeps only the line at its left, so that one row stands out. With a chat in the right panel and another in an editor tab, both rows are highlighted.
   - It follows a switch made inside the chat (from its history, or "New session") a moment after you click or press Enter or Escape in the tab, and when a conversation starts or a prompt is sent.
   - While the chat is hidden or still loading, shows VS Code's own chat, or shows a conversation that cannot be identified, no conversation row is highlighted, and the worktree row is highlighted as before. A new conversation gets its highlight once its row appears.
@@ -206,7 +205,7 @@ Worktabs also waits up to five seconds for the requested thread to appear in the
   - Archiving a done conversation you have not seen marks it as seen.
   - The archive is a mark only inside Worktabs. It survives a restart. It does not call Codex's `thread/archive` or move its stored thread log. When the running Codex extension reports that a thread was actually archived or deleted, Worktabs removes its saved row too. Closing a loaded thread alone does not remove its saved row.
 - A worktree row's badge is the most urgent state among the conversations of that worktree. Archived conversations do not count.
-- When Claude moves to another worktree to work, the row shows "→ <where it moved>". The conversation panel stays in the VS Code of the original tab, so clicking the row moves to the original tab.
+- When a conversation moves to another worktree, the row shows an arrow and the destination as space allows. Hover for the full path. Clicking the row opens the chat in its original tab.
 
 ### Filter
 

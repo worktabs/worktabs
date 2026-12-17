@@ -64,7 +64,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     const display = conversation.display || { state, since };
     const text = activityText(display, now);
     if (shortcut) button.replaceChildren(line, meta);
-    else button.replaceChildren(line, meta, activityLine(display, now, true));
+    else button.replaceChildren(line, meta, activityLine(display, now));
     button.title = [title, date, provider, repo, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);

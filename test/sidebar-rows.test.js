@@ -2,10 +2,12 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createSidebarRows } = require('../src/sidebar/rows');
 const model = require('../src/sidebar/model');
+const { activityText, elapsedText, sinceText } = require('../src/sidebar/time');
 const { Document } = require('./support/sidebar-dom');
 
 function setup({ select = {}, state = {} } = {}) {
   const document = new Document();
+  const activityClocks = new WeakMap();
   const calls = [];
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -26,7 +28,7 @@ function setup({ select = {}, state = {} } = {}) {
     host: Object.fromEntries(['addWorktree', 'showRepoMenu', 'open', 'activate', 'close',
       'showWorktreeMenu', 'showTabMenu', 'openIssue', 'openPull', 'openChecks', 'openGithub',
       'removeWorktree', 'reviewMessage', 'archiveSession', 'revealSession'].map((name) => [name, action(name)])),
-    dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent || 'claude'), rowButton },
+    dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent || 'claude'), rowButton, activityClocks },
     select: {
       keyOf: (value) => value.toLowerCase(), sourceLabel: (value) => value,
       providerOf: () => undefined, approvedOf: () => [], approvedLines: () => [],
@@ -36,8 +38,7 @@ function setup({ select = {}, state = {} } = {}) {
       hasBranchPage: () => false, conversationBadge: model.conversationBadge,
       conversationName: (conversation) => model.conversationName(conversation, 'New conversation'),
       movedTo: () => null, pullChecks: (pull) => pull.checks,
-      checkLabel: (value) => value, checksLines: () => [], sinceText: () => '',
-      elapsedText: () => '1m', ...select,
+      checkLabel: (value) => value, checksLines: () => [], sinceText, elapsedText, activityText, ...select,
     },
     actions: { closeAll: action('closeAll'), toggle: action('toggle'), unfoldOpenSection: action('unfold'), endSearch: action('endSearch') },
     text: {
@@ -50,8 +51,48 @@ function setup({ select = {}, state = {} } = {}) {
     t: (text, values = {}) => text.replace(/\{(\w+)\}/g, (_match, key) => values[key]),
     clock: () => 1000,
   });
-  return { rows, calls };
+  return { rows, calls, activityClocks };
 }
+
+test('Explorer updates the inline time and keeps progress in the tooltip and accessible label', () => {
+  const { rows, activityClocks } = setup({ select: { movedTo: () => 'feature' } });
+  const row = rows.renderConversation({ id: 'tab' }, {
+    id: 'thread', agent: 'codex', title: 'Review', state: 'working', cwd: '/repo-feature',
+    display: { state: 'working', kind: 'edit', since: 0, progress: 500, children: 2 },
+  });
+  assert.equal(row.textContent, 'Review→ feature<1 min');
+  assert.ok(row.querySelector('.dot.working'));
+  assert.match(row.title, /Editing \(since /);
+  assert.match(row.title, /<1 min/);
+  assert.match(row.title, /Active subagents: 2/);
+  assert.match(row.title, /Recent progress/);
+  assert.match(row.title, /Working in: \/repo-feature/);
+  activityClocks.get(row)(121000);
+  assert.match(row.title, /Last progress 2 min ago/);
+  assert.equal(row.getAttribute('aria-label'), row.title);
+  assert.equal(row.textContent, 'Review→ feature2 min');
+});
+
+test('idle Explorer rows use the last result, then the saved prompt, never the restore time', () => {
+  const { rows, activityClocks } = setup();
+  const render = (lastPromptAt, outcome) => rows.renderConversation({ id: 'tab' }, {
+    id: 'thread', state: 'idle', title: 'Saved', since: 1000, lastPromptAt,
+    display: { state: 'idle', since: 1000, ...outcome },
+  });
+  const restored = render(500);
+  assert.equal(restored.querySelector('.elapsed').textContent, '');
+  activityClocks.get(restored)(3601000);
+  assert.equal(restored.querySelector('.elapsed').textContent, '1 h ago');
+  assert.match(restored.title, /Last prompt sent 1 h ago/);
+  assert.equal(restored.getAttribute('aria-label'), restored.title);
+  const read = render(500, { outcome: 'completed', outcomeAt: 3481000 });
+  activityClocks.get(read)(3601000);
+  assert.equal(read.querySelector('.elapsed').textContent, '2 min ago');
+  assert.doesNotMatch(read.title, /Last prompt sent/);
+  const unknown = render(0);
+  assert.equal(unknown.querySelector('.elapsed').textContent, '');
+  assert.equal(activityClocks.has(unknown), false);
+});
 
 test('conversation rows keep provider labels and prevent archive clicks from revealing the thread', () => {
   const { rows, calls } = setup();
