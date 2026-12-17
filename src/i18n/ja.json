@@ -696,6 +696,8 @@
   "Invalid extension selection.": "拡張の選択が不正です。",
   "Preparing extension imports": "拡張のインポートを準備中",
   "Installing the imported extensions": "インポートした拡張をインストール中",
+  "Installing {name} in {distro}…": "{distro} に {name} をインストールしています…",
+  "Copying {name} to {distro}…": "{distro} に {name} をコピーしています…",
   "Linux imports apply when the matching WSL tabs next start.": "Linux 向けのインポートは、対応する WSL タブを次に起動したときに適用します。",
   "No previous version is available.": "以前のバージョンはありません。",
   "Extensions and updates": "拡張と更新",

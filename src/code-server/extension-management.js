@@ -16,7 +16,7 @@ const IDLE_WAIT = 30 * 60 * 1000;
  *   sleep?: (ms: number) => Promise<any>, [key: string]: any }} options
  */
 function createExtensionManagement({ config, extensionImports, updateCoordinator, getServers,
-  helperExtensions, vscodeVersion, probeInstance, afterRepair = async () => {}, refreshResolvedExtensions, setUpdate, startUpdate,
+  wslServers = new Map(), helperExtensions, vscodeVersion, probeInstance, afterRepair = async () => {}, refreshResolvedExtensions, setUpdate, startUpdate,
   checkError = () => '', log = (_line) => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
   schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), localTarget = imports.localTarget,
   discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
@@ -252,7 +252,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     let held = [];
     const succeeded = await updateCoordinator.execute(run, {
       prepare,
-      // Linux snapshots install when a WSL tab next starts; the running tabs do not use them.
+      // Only idle distributions can install Linux snapshots during an update.
       shared: local,
       // A batch of one agent's extensions (Codex, with Codex Audio) does not wait for the tabs
       // where that agent has no turn in progress (#62). Only when it updates them: the version
@@ -261,7 +261,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       applying: t('Installing the imported extensions'),
       // applyImportBatch has put the previous versions back, unless that failed too (the cause).
       failure: (error) => error.cause ? error.message : t('{error}. The previous versions stay.', { error: error.message }),
-      apply: async ({ records, previous }, _report, { deferred = [], settle = async () => {} } = {}) => {
+      apply: async ({ records, previous }, report, { deferred = [], settle = async () => {} } = {}) => {
         const left = leftOutIds(target);
         if (records.some((record) => left.has(record.id))) throw new Error(t('The extension changed. Refresh the list and try again.'));
         if (local) {
@@ -302,8 +302,23 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
             commit: () => extensionImports.commit(target, records, previous),
           });
         } else {
-          // Linux snapshots are applied before the distribution opens its first tab.
           extensionImports.commit(target, records, previous);
+          // Keep the update open until the installer finishes so pruning and
+          // another import cannot replace a package while it is copied.
+          for (const manager of wslServers.values()) {
+            try {
+              await manager.stageSnapshots(target, ({ phase, index, queue }) => {
+                if (phase !== 'install' && phase !== 'transfer') return;
+                const args = { name: queue[index], distro: manager.distro };
+                const detail = phase === 'install' ? t('Installing {name} in {distro}…', args)
+                  : t('Copying {name} to {distro}…', args);
+                report({ status: 'applying', detail });
+              });
+            } catch (error) {
+              // The snapshot was committed. Normal startup will retry it.
+              log(`WSL extension preparation failed: ${error.message}`);
+            }
+          }
         }
         refreshResolvedExtensions();
         return { status: 'done', detail: target === localTarget() ? '' : t('Linux imports apply when the matching WSL tabs next start.') };

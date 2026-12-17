@@ -137,6 +137,80 @@ test('WSL tabs that start together install each missing extension once', async (
   assert.deepEqual([...f.installed], [['acme.one', '2.0.0'], ['acme.two', '1.0.0']]);
 });
 
+function snapshotManager(t) {
+  const f = distro(t);
+  const { manager } = f;
+  const file = path.join(tempDir(t), 'acme.snapshot-1.2.3.vsix');
+  fs.writeFileSync(file, 'verified');
+  manager.customDir = manager.codeServerDir;
+  manager.wsl.agent = {};
+  manager.extensionSpecs = () => [{ id: 'acme.snapshot', version: '1.2.3', resolve: async () => {
+    f.events.push('verify');
+    return file;
+  } }];
+  manager.wsl.writeDirect = async (_to, input) => {
+    for await (const chunk of input) assert.equal(chunk.toString(), 'verified');
+    f.events.push('copy');
+  };
+  manager.installExtension = async () => {
+    f.events.push('install');
+    f.installed.set('acme.snapshot', '1.2.3');
+  };
+  return f;
+}
+
+test('an idle update and two starts share a verified copy and install, then skip matching files', async (t) => {
+  const { manager, events } = snapshotManager(t);
+  const stages = [], launch = [];
+  const update = manager.stageSnapshots('linux-x64', (event) => stages.push(event));
+  const start = (id) => manager.start(id, FOLDER, 0, { onStage: ({ phase }) => launch.push(phase) });
+  await Promise.all([update, start('a'), start('b')]);
+  await start('c');
+  assert.deepEqual(events.filter((event) => !event.startsWith('read')), ['verify', 'copy', 'install']);
+  assert.deepEqual(stages.map((event) => event.phase), ['compare', 'transfer', 'install']);
+  assert.deepEqual(stages[1].queue, ['acme.snapshot']);
+  assert.ok(launch.includes('sync-wait'));
+  assert.deepEqual(launch.slice(-3), ['prepare', 'compare', 'server']);
+});
+
+test('staging skips stopped, mismatched, SSH, busy and launching managers', async (t) => {
+  const { manager, events } = snapshotManager(t);
+  const stage = () => manager.stageSnapshots('linux-x64');
+  await manager.stageSnapshots('linux-arm64');
+  manager.host = 'remote';
+  await stage();
+  manager.host = null;
+  manager.wsl.agent = null;
+  await stage();
+  manager.wsl.agent = {};
+  manager.instances.set('busy', {});
+  await stage();
+  manager.instances.clear();
+  assert.deepEqual(events, []);
+  manager.launch = async () => {
+    const count = events.length;
+    await stage();
+    assert.equal(events.length, count);
+  };
+  await manager.start('a', FOLDER);
+});
+
+test('a disconnected or failed staging attempt leaves startup free to recheck and retry', async (t) => {
+  const { manager, events } = snapshotManager(t);
+  const install = manager.installExtension;
+  const copy = manager.wsl.writeDirect;
+  manager.wsl.writeDirect = async (...args) => { await copy(...args); manager.wsl.agent = null; };
+  await manager.stageSnapshots('linux-x64');
+  assert.equal(events.at(-1), 'copy');
+  manager.wsl.agent = {};
+  manager.wsl.writeDirect = copy;
+  manager.installExtension = async () => { throw new Error('failed'); };
+  await assert.rejects(manager.stageSnapshots('linux-x64'), /failed/);
+  manager.installExtension = install;
+  await manager.start('retry', FOLDER);
+  assert.equal(events.at(-1), 'install');
+});
+
 test('a WSL sync that waited reads extensions.json again and skips what the one before installed', async (t) => {
   const f = distro(t);
   await Promise.all([f.manager.syncExtensions(), f.manager.syncExtensions()]);

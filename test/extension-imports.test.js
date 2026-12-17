@@ -548,7 +548,7 @@ test('WSL selects Linux imports, leaves busy installs alone, and refreshes unpin
   const calls = [];
   const have = JSON.stringify([{ identifier: { id: 'acme.agent' }, version: '1.0.0' }, { identifier: { id: 'anthropic.claude-code' }, version: '1.0.0' }]);
   const manager = {
-    arch: 'amd64', base: '/home/me/.worktabs', extensionsDir: '/ext', windowsExtensionsDir: root,
+    target: 'linux-x64', base: '/home/me/.worktabs', extensionsDir: '/ext', windowsExtensionsDir: root,
     instances: new Map([['busy', {}]]), unpinnedExtensions: ['anthropic.claude-code'],
     extensionSpecs: (target) => { assert.equal(target, 'linux-x64'); return ['acme.agent-2.0.0.vsix', 'anthropic.claude-code']; },
     wsl: {

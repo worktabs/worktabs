@@ -57,6 +57,9 @@ function firstError(error) {
   return firstErrorLine(error.stderr, error.message);
 }
 
+/** @typedef {{ phase: 'prepare'|'sync-wait'|'compare'|'server' } |
+ *   { phase: 'transfer'|'install', queue: string[], index: number }} StartupStage */
+
 class WslCodeServerManager extends InstanceManager {
   // options: distro (its name), dataDir (the app's, on Windows: downloads and logs), version()
   // (the code-server version the tabs run), customDir ('' or an extracted Linux release in the
@@ -298,10 +301,11 @@ class WslCodeServerManager extends InstanceManager {
   // and renames it in, and all but the first fail with ENOTEMPTY (#69). A sync that waited reads
   // extensions.json again, so it skips what the one before installed, and a forced one still
   // replaces what it would have. A failed sync does not stop the next: that one tries again.
-  /** @param {{ force?: boolean }} [options] */
-  async syncExtensions({ force = false } = {}) {
+  /** @param {{ force?: boolean, staging?: boolean, onStage?: (stage: StartupStage) => void }} [options] */
+  async syncExtensions({ force = false, staging = false, onStage = () => {} } = {}) {
+    if (this.syncing) onStage({ phase: 'sync-wait' });
     while (this.syncing) await this.syncing.catch(() => {});
-    this.syncing = this.doSyncExtensions({ force });
+    this.syncing = this.doSyncExtensions({ force, staging, onStage });
     try {
       return await this.syncing;
     } finally {
@@ -309,8 +313,20 @@ class WslCodeServerManager extends InstanceManager {
     }
   }
 
-  /** @param {{ force?: boolean }} [options] */
-  async doSyncExtensions({ force = false } = {}) {
+  // Use only an already connected, idle WSL manager. A new start waits on
+  // the same sync and rechecks the installed versions even after failure.
+  /** @param {string} target @param {(stage: StartupStage) => void} [onStage] */
+  async stageSnapshots(target, onStage = () => {}) {
+    if (this.host || this.shuttingDown || !this.ready() || target !== this.target ||
+        this.instances.size || this.starting || this.syncing || this.preparing) return;
+    await this.syncExtensions({ staging: true, onStage });
+  }
+
+  /** @param {{ force?: boolean, staging?: boolean, onStage?: (stage: StartupStage) => void }} [options] */
+  async doSyncExtensions({ force = false, staging = false, onStage = () => {} } = {}) {
+    const agent = this.wsl.agent;
+    const connected = () => !staging || (!this.shuttingDown && agent === this.wsl.agent && this.ready());
+    onStage({ phase: 'compare' });
     let windowsList = null;
     try {
       windowsList = await fs.promises.readFile(path.join(this.windowsExtensionsDir, 'extensions.json'), 'utf8');
@@ -322,28 +338,47 @@ class WslCodeServerManager extends InstanceManager {
     const takenFile = `${this.base}/unpinned-extensions.json`;
     const taken = takenVersions(await this.wsl.readFile(takenFile));
     const replace = force || !this.instances.size;
-    const extensions = this.extensionSpecs ? this.extensionSpecs(`linux-${this.arch === 'arm64' ? 'arm64' : 'x64'}`) : this.extensions;
+    const specs = this.extensionSpecs ? this.extensionSpecs(this.target) : this.extensions;
+    // Leave gallery lookups and arbitrary configured VSIX files to an actual start.
+    const extensions = staging ? specs.filter((spec) => typeof spec !== 'string' ||
+      vsixIdentity(spec)?.id === 'worktabs.worktabs-helper') : specs;
     const pending = await pendingExtensions(extensions, (id, version) =>
       version !== undefined && (have.get(id) === version || (have.has(id) && !replace)));
-    for (const extension of pending) {
+    const plan = pending.filter((extension) => {
+      if (extension.toLowerCase().endsWith('.vsix')) return true;
+      const id = extension.toLowerCase();
+      const current = have.get(id);
+      if (!current) return true;
+      if (!replace) return false;
+      if (this.unpinnedExtensions?.includes(id)) {
+        return force || (olderThan(current, wanted.get(id)) && taken.get(id) !== wanted.get(id));
+      }
+      return wanted.has(id) ? wanted.get(id) !== current : force;
+    });
+    const queue = plan.map((file) => vsixIdentity(file)?.id || path.basename(file));
+    for (const [index, extension] of plan.entries()) {
+      if (!connected()) return;
+      const item = { index, queue };
       if (extension.toLowerCase().endsWith('.vsix')) {
         const copy = `${this.base}/vsix/${path.basename(extension)}`;
         // Streamed through wsl.exe rather than sent to the agent: a request is one JSON line, and
         // a VSIX over ~384 MiB (Codex's Linux build) is longer than V8's longest string in base64.
+        onStage({ phase: 'transfer', ...item });
         await this.wsl.writeDirect(copy, fs.createReadStream(extension));
+        if (!connected()) return;
+        onStage({ phase: 'install', ...item });
         await this.installExtension(copy);
         continue;
       }
       const id = extension.toLowerCase();
       const unpinned = Boolean(this.unpinnedExtensions?.includes(id));
       const version = unpinned ? null : wanted.get(id);
-      const current = have.get(id);
-      const behind = unpinned && replace && olderThan(current, wanted.get(id)) && taken.get(id) !== wanted.get(id);
-      if (current && !behind && ((!version && !force) || (version && current === version) || !replace)) continue;
+      const behind = unpinned && have.has(id) && !force;
+      onStage({ phase: 'install', ...item });
       try {
         await this.installExtension(version ? `${extension}@${version}` : extension);
       } catch (error) {
-        if (!behind || force) throw error;
+        if (!behind) throw error;
         this.log?.(`WSL ${this.distro}: ${extension} not updated: ${error.message}`);
         continue;
       }
@@ -401,26 +436,34 @@ class WslCodeServerManager extends InstanceManager {
    * @param {string} tabId
    * @param {string} folder
    * @param {number} [preferredPort]
-   * @param {{ onProgress?: (text: string, progress?: number | null) => void, shareSettings?: Function, avoid?: Set<number>, owner?: any }} [options]
+   * @param {{ onProgress?: (text: string, progress?: number | null) => void, onStage?: (stage: StartupStage) => void, shareSettings?: Function, avoid?: Set<number>, owner?: any }} [options]
    */
-  async start(tabId, folder, preferredPort = 0, { onProgress = () => {}, shareSettings = null, avoid = new Set(), owner = null } = {}) {
+  async start(tabId, folder, preferredPort = 0, { onProgress = () => {}, onStage = () => {}, shareSettings = null, avoid = new Set(), owner = null } = {}) {
     this.stop(tabId);
     const linuxFolder = parseLinuxPath(folder).path;
-    if (!this.ready()) onProgress(this.host ? t('Connecting to {host} over SSH…', { host: this.host }) : t('Preparing WSL {distro}…', { distro: this.distro }));
-    await this.prepare({ install: true, onProgress });
-    if (this.host) await this.wsl.exec('test', ['-d', linuxFolder]).catch((error) => {
-      if (error.code !== 1) throw error;
-      throw new Error(t('Folder not found on {host}: {folder}', { host: this.host, folder: linuxFolder }));
-    });
-    if (this.beforeSync) await this.beforeSync(this.target, onProgress);
-    onProgress(t('Checking the extensions…'));
-    await this.syncExtensions();
+    // A start can be between sync and registering its instance during port
+    // selection. Keep an update from replacing its extensions in that gap.
+    this.starting = (this.starting || 0) + 1;
     try {
-      return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner);
-    } catch (error) {
-      // The port was free on Windows but taken in the distribution.
-      if (!preferredPort || !error.portTaken) throw error;
-      return this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner);
+      if (!this.ready()) onProgress(this.host ? t('Connecting to {host} over SSH…', { host: this.host }) : t('Preparing WSL {distro}…', { distro: this.distro }));
+      onStage({ phase: 'prepare' });
+      await this.prepare({ install: true, onProgress });
+      if (this.host) await this.wsl.exec('test', ['-d', linuxFolder]).catch((error) => {
+        if (error.code !== 1) throw error;
+        throw new Error(t('Folder not found on {host}: {folder}', { host: this.host, folder: linuxFolder }));
+      });
+      if (this.beforeSync) await this.beforeSync(this.target, onProgress);
+      onProgress(t('Checking the extensions…'));
+      await this.syncExtensions({ onStage });
+      onStage({ phase: 'server' });
+      try {
+        return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner);
+      } catch (error) {
+        if (!preferredPort || !error.portTaken) throw error;
+        return await this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner);
+      }
+    } finally {
+      this.starting--;
     }
   }
 

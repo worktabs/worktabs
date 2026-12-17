@@ -53,7 +53,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   // Native dialogs remain in main.js; extension selection and staging belong to the service.
   const management = createExtensionManagement({
     config, extensionImports, updateCoordinator: coordinator, getServers: servers,
-    helperExtensions, localExtensions, localTarget: target,
+    helperExtensions, localExtensions, localTarget: target, wslServers,
     vscodeVersion: () => JSON.parse(fs.readFileSync(path.join(servers().codeServerDir, 'lib', 'vscode', 'package.json'), 'utf8')).version,
     probeInstance: probe, afterRepair, refreshResolvedExtensions, setUpdate, startUpdate, checkError: () => checkError, log, openVsx,
   });

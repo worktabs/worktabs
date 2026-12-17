@@ -152,6 +152,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     const answer = await callHelper(tabId, '/reveal', {
       sessionId: conversation.threadId || sessionId, agent: conversation.agent || 'claude',
     }, { result: true });
+    request.trace('helper-response');
     const opened = codex && answer?.opened ? await confirmCodexThread({ threadId: conversation.threadId, current: valid,
       read: () => read(tab, conversation.threadId), pause,
     }) : answer?.opened;
