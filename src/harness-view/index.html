@@ -6,6 +6,7 @@
     <title>harness</title>
     <link rel="stylesheet" href="../ui.css" />
     <link rel="stylesheet" href="harness-view.css" />
+    <link rel="stylesheet" href="startup.css" />
     <link rel="stylesheet" href="overview.css" />
   </head>
   <body>
@@ -53,6 +54,24 @@
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3H2v11h11V9M8 8l6-6m-5 0h5v5"/></svg>
       </button>
     </div>
+    <section id="startup-panel" hidden aria-labelledby="startup-action">
+      <div id="startup-body">
+        <div id="startup-workspace"></div>
+        <div id="startup-label">
+          <strong id="startup-action" role="status"></strong>
+          <span id="startup-elapsed"></span>
+        </div>
+        <div id="startup-track"><div id="startup-fill"></div></div>
+        <div id="startup-bytes"></div>
+        <div id="startup-details" hidden></div>
+        <div id="startup-buttons">
+          <button id="startup-toggle" type="button" aria-controls="startup-details"></button>
+          <button id="startup-retry" type="button" hidden></button>
+          <button id="startup-cancel" type="button" data-i18n="Cancel" hidden></button>
+        </div>
+        <div id="startup-hint" data-i18n="Cancelling stops navigation. Shared extension setup may continue." hidden></div>
+      </div>
+    </section>
     <section id="empty" hidden>
       <strong id="empty-title"></strong>
       <span id="empty-detail"></span>
@@ -205,6 +224,7 @@
     <script src="timeline.js"></script>
     <script src="overview.js"></script>
     <script src="visualizer.js"></script>
+    <script src="startup.js"></script>
     <script src="header.js"></script>
     <script src="instruction-map.js"></script>
     <script src="harness-view.js"></script>

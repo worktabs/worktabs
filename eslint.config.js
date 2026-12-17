@@ -15,7 +15,7 @@ const DIALOG_SHARED = [
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
 ];
-const HARNESS_SHARED = ['createInstructionMap', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'pageLanguage', 'createSessionList', 'showAgents', 'attachHeader'];
+const HARNESS_SHARED = ['createInstructionMap', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'pageLanguage', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
 module.exports = [

@@ -2,6 +2,7 @@
 // while its previous start is still waiting on git, installation, or the cookie store.
 const { nextActive, openAmong } = require('./tab-close');
 const { TabPorts } = require('./tab-ports');
+const { startupSnapshot } = require('../window/placeholder');
 const { oneLine } = require('../util');
 
 class TabLifecycle {
@@ -101,6 +102,7 @@ class TabLifecycle {
     tab.server = 'starting';
     tab.error = null;
     tab.codexObserved = false;
+    tab.startup = startupSnapshot(null, { phase: 'starting' });
     this.deps.placeholder(tab, 'starting');
     this.notify();
     const previous = this.starts.get(tab.id) || Promise.resolve();
@@ -135,6 +137,7 @@ class TabLifecycle {
       if (!this.deps.canStart(tab)) {
         this.runs.delete(tab.id);
         run.cancel();
+        tab.startup = null;
         tab.server = 'stopped';
         this.cancelReveal(tab, 'deferred');
         this.notify();
@@ -145,22 +148,22 @@ class TabLifecycle {
       if (!this.currentRun(run)) return;
       const manager = run.manager = this.deps.managerFor(tab);
       run.launched = true;
+      const report = (stage) => {
+        if (!this.currentRun(run) || tab.server !== 'starting') return;
+        tab.startup = startupSnapshot(tab.startup, stage);
+        this.deps.revealProgress?.(tab, stage.phase);
+        if (this.activeId === tab.id) this.deps.startupChanged?.();
+      };
       const result = await manager.start(tab.id, tab.folder, this.ports.port(tab.id), {
         ...this.deps.startOptions(tab),
         avoid: this.ports.reserved(tab.id),
         owner: run,
-        onStage: ({ phase }) => {
-          if (this.currentRun(run)) this.deps.revealProgress?.(tab, phase);
-        },
-        onProgress: (detail, progress) => {
-          if (!this.currentRun(run)) return;
-          this.deps.revealProgress?.(tab, 'progress');
-          this.deps.placeholder(tab, 'starting', detail, progress);
-        },
+        onStage: report,
+        onProgress: (detail, progress, amount) => report({ phase: 'progress', detail, progress, amount }),
       });
       if (!this.currentRun(run)) return;
       run.ready = true;
-      this.deps.revealProgress?.(tab, 'connecting');
+      report({ phase: 'connecting' });
       if (run.exit) throw new Error(this.deps.exitError(run.exit.code));
       this.deps.clearStorage(this.ports.use(tab.id, tab.folder, result.port));
       await this.deps.connect(tab, result);
@@ -168,8 +171,15 @@ class TabLifecycle {
       tab.server = 'running';
       this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
-      this.deps.navigate(tab, manager.folderUrl(result.port, tab.folder));
+      const navigation = this.deps.navigate(tab, manager.folderUrl(result.port, tab.folder));
       this.notify();
+      // An aborted load (such as a reload) must also release the overlay.
+      const release = () => {
+        if (!this.currentRun(run)) return;
+        tab.startup = null;
+        if (this.activeId === tab.id) this.deps.startupChanged?.();
+      };
+      Promise.resolve(navigation).then(release, release);
     } catch (error) {
       if (!this.currentRun(run)) return;
       this.runs.delete(tab.id);
@@ -220,6 +230,7 @@ class TabLifecycle {
   }
 
   cleanup(tab, keepRows, reason = 'cancelled') {
+    tab.startup = null;
     this.cancelReveal(tab, reason);
     this.deps.cleanup(tab, { keepRows });
   }

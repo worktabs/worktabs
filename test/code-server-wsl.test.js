@@ -168,6 +168,9 @@ test('an idle update and two starts share a verified copy and install, then skip
   await start('c');
   assert.deepEqual(events.filter((event) => !event.startsWith('read')), ['verify', 'copy', 'install']);
   assert.deepEqual(stages.map((event) => event.phase), ['compare', 'transfer', 'install']);
+  assert.equal(stages[1].total, Buffer.byteLength('verified'));
+  assert.equal(stages[1].bytes, 0);
+  assert.equal(stages[2].total, stages[1].total);
   assert.deepEqual(stages[1].queue, ['acme.snapshot']);
   assert.ok(launch.includes('sync-wait'));
   assert.deepEqual(launch.slice(-3), ['prepare', 'compare', 'server']);

@@ -725,23 +725,6 @@ function followOpenTabs() {
   if (!sameKeys(previous, state.expanded)) saveExpanded();
 }
 
-function showReveal(status) {
-  const card = document.getElementById('reveal');
-  card.hidden = !status;
-  if (!status) return;
-  const detail = document.getElementById('reveal-detail');
-  const retry = document.getElementById('reveal-retry');
-  const message = status.paused ? t('Opening paused. Retry to continue.')
-    : status.stalled ? t('Startup is taking longer than usual.')
-    : status.starting ? t('Starting the tab…') : t('Waiting for the helper extension…');
-  if (detail.textContent !== message) detail.textContent = message;
-  retry.hidden = !status.stalled;
-  const label = status.starting || status.ready ? t('Retry') : t('Reload and retry');
-  if (retry.textContent !== label) retry.textContent = label;
-  retry.onclick = () => window.host.respondToReveal(status.id, 'retry');
-  document.getElementById('reveal-cancel').onclick = () => window.host.respondToReveal(status.id, 'cancel');
-}
-
 // Each IPC message contains fresh copies of plain data. Compare complete inputs
 // for each part so new tab or conversation fields also invalidate the rows.
 const lastInputs = new Map();
@@ -754,9 +737,8 @@ function changedInputs(part, inputs) {
 }
 
 function takeTabState(tabState) {
-  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, theme, reveal } = tabState;
-  if (changedInputs('layout', [theme, reveal])) {
-    showReveal(reveal);
+  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, theme } = tabState;
+  if (changedInputs('layout', [theme])) {
     applyTheme(theme || null);
   }
   if (changedInputs('update', update)) state.update = update;

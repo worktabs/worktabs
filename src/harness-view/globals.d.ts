@@ -17,10 +17,19 @@ interface PageI18n {
 }
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
+interface StartupDisplay {
+  workspace?: string;
+  environment?: string;
+  startup?: ReturnType<typeof import('../window/placeholder').startupSnapshot> | null;
+  reveal?: { id: string, since: number, opening?: boolean, stalled?: boolean, paused?: boolean, ready?: boolean, starting?: boolean } | null;
+}
+
 interface HarnessHost {
   openTool(id: string, action: 'repo' | 'source' | 'sponsor'): Promise<void>;
   platform: string;
   openSettings(): Promise<void>;
+  onStartupFocus(callback: () => void): void;
+  respondToReveal(id: string, action: 'retry' | 'cancel'): Promise<void>;
   revealNext(state: string): Promise<void>;
   onCounts(callback: (counts: { waiting: number, working: number }) => void): void;
   onWidth(callback: (width: number) => void): void;
@@ -31,7 +40,7 @@ interface HarnessHost {
   openFile(revision: number, file: string): Promise<boolean>;
   graph(message: { type: string, id?: number, tool?: string, privacy?: boolean, scopeId?: string, key?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
-  onHeader(callback: (header: { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github', canBrowse: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
+  onHeader(callback: (header: StartupDisplay & { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github', canBrowse: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
 }

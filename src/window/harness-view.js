@@ -60,7 +60,10 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   function header(url = home()) {
     const tab = activeTab();
     const target = page.repo || tab?.repo || null;
-    return { visible: enabled && Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
+    const status = !isOpen() && (tab?.startup || tab?.revealStatus)
+      ? { startup: tab.startup || null, reveal: tab.revealStatus || null, workspace: tab.name, environment: parseLinuxPath(tab.folder)?.distro || '' }
+      : { startup: null, reveal: null };
+    return { ...status, visible: enabled && Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
       graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
@@ -78,7 +81,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const oldView = github?.view();
     github?.sync(url, page.mode === 'github', force);
     const next = header(url);
-    const expanded = (state) => state.mode !== 'code' || Boolean(state.empty);
+    const expanded = (state) => state.mode !== 'code' || state.empty || state.startup ? 'full' : state.reveal ? 'strip' : 'header';
     if (force || !previous || oldView !== github?.view() || expanded(previous) !== expanded(next)) layout(force);
     if (force || !previous || Object.keys(next).some((key) => next[key] !== previous[key])) {
       harnessView.webContents.send('harness:header', next);

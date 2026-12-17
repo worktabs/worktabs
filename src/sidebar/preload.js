@@ -31,7 +31,6 @@ contextBridge.exposeInMainWorld('host', {
   refreshRepos: () => ipcRenderer.invoke('repos:refresh'),
   showTabMenu: (id) => ipcRenderer.invoke('tabs:tab-menu', id),
   revealSession: (id, sessionId) => ipcRenderer.invoke('sessions:reveal', id, sessionId),
-  respondToReveal: (id, action) => ipcRenderer.invoke('sessions:respond', id, action),
   archiveSession: (id, sessionId) => ipcRenderer.invoke('sessions:archive', id, sessionId),
   github: (folder) => ipcRenderer.invoke('github:get', folder),
   openGithub: (folder, page) => ipcRenderer.invoke('github:open', folder, page),

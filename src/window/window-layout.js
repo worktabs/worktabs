@@ -53,7 +53,7 @@ function restoredWindowState(saved, screen) {
 
 // `views()`: { win, sidebar, dialogView, harnessView }, once the window is made. `configured()`:
 // the side bar's width in the settings.
-function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ open: false, empty: null }) }) {
+function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ open: false, empty: null, startup: null, reveal: null }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the configured one, which a double
@@ -96,13 +96,16 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const side = shownWidth(width);
-    const { open, empty } = header();
+    const { open, empty, startup, reveal } = header();
     const top = Math.min(height, HEADER_HEIGHT);
-    content = { x: side, y: top, width: Math.max(0, width - side), height: height - top };
+    // Below 520 DIPs the strip puts the controls on their own row (startup.css).
+    const strip = width - side < 520 ? 68 : 44;
+    const y = Math.min(height, top + (reveal && !startup ? strip : 0));
+    content = { x: side, y, width: Math.max(0, width - side), height: height - y };
     // While its edge is dragged, the side bar covers the workbench: see startResize.
     sidebar.setBounds({ x: 0, y: top, width: drag === null ? side : width, height: height - top });
     // Collapse to the header only when the workbench needs the space.
-    harnessView?.setBounds({ x: 0, y: 0, width, height: open || empty ? height : top });
+    harnessView?.setBounds({ x: 0, y: 0, width, height: open || empty || startup ? height : y });
     // The GitHub toolbar occupies a second header row, outside the remote page.
     if (githubView) {
       const y = Math.min(height, HEADER_HEIGHT * 2);

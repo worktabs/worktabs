@@ -46,3 +46,17 @@ test('tabPlaceholder says what the tab is waiting for', () => {
   assert.equal(tabPlaceholder('app', 'starting', 'Downloading code-server 4.146.0 for WSL… 21 / 210 MB', false, 0.1).progress, 0.1);
   assert.equal(tabPlaceholder('app', 'error', 'boom', false, 0.1).progress, null);
 });
+
+test('startup snapshots measure real transitions while byte updates preserve elapsed time', () => {
+  const { startupSnapshot } = require('../src/window/placeholder');
+  const queue = ['a', 'b'];
+  let step = startupSnapshot(null, { phase: 'compare' }, 100);
+  step = startupSnapshot(step, { phase: 'transfer', queue, index: 0, bytes: 0 }, 200);
+  step = startupSnapshot(step, { phase: 'transfer', queue, index: 0, bytes: 300 }, 900);
+  assert.equal(step.step, 200);
+  assert.equal(step.since, 100);
+  step = startupSnapshot(step, { phase: 'install', queue, index: 0 }, 1000);
+  step = startupSnapshot(step, { phase: 'install', queue, index: 1 }, 1800);
+  assert.deepEqual(step.history.map(({ duration }) => duration), [100, 800, 800]);
+  assert.equal(step.history[1].stage.bytes, 300);
+});

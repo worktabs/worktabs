@@ -72,7 +72,10 @@ function attachHeader(closeReport) {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !event.defaultPrevented) window.host.close();
   });
-  window.host.onHeader(({ empty, visible, mode, canBrowse, graphEnabled, canGraph }) => {
+  const showStartup = attachStartup();
+  window.host.onHeader((header) => {
+    showStartup(header);
+    const { empty, visible, mode, canBrowse, graphEnabled, canGraph } = header;
     const browsing = mode === 'github';
     const graph = mode === 'viewer';
     $('empty').hidden = !empty;

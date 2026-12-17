@@ -25,10 +25,8 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
   }
 
   function cancelPending(tab, reason = 'cancelled') {
-    if (tab.pendingReveal) {
-      tab.revealRequest.trace(reason);
-      clearWait(tab);
-    }
+    if (tab.pendingReveal) tab.revealRequest.trace(reason);
+    if (tab.revealStatus || tab.revealTimer != null) clearWait(tab);
     tab.revealRequest = null;
     tab.revealedThread = null;
   }
@@ -51,7 +49,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
 
   function publish(tab, request) {
     tab.revealStatus = {
-      id: request.id, stalled: request.stalled, paused: request.paused,
+      id: request.id, since: request.since, stalled: request.stalled, paused: request.paused,
       starting: tab.server === 'starting', ready: helpers.has(tab.id),
     };
     pushState();
@@ -106,7 +104,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     const id = randomUUID();
     const trace = (event) => log({ id, event, elapsedMs: Math.round(now() - start) });
     const request = tab.revealRequest = {
-      id, trace, run: runFor(tabId), deadline: start + LIMIT_MS, stalled: false, paused: false,
+      id, trace, since: Date.now(), run: runFor(tabId), deadline: start + LIMIT_MS, stalled: false, paused: false,
     };
     trace('selected');
     if (!['starting', 'running'].includes(tab.server)) {
@@ -127,10 +125,30 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
 
   async function open(tab, request, conversation) {
     request.opening = conversation.id;
+    const show = () => {
+      if (!current(tab, request) || !request.opening) return;
+      tab.revealStatus = { id: request.id, since: request.since, opening: true };
+      pushState();
+    };
+    // Keep an existing wait visible through dispatch. Avoid resizing the editor
+    // for fast reveals when the helper was already available.
+    if (tab.pendingReveal) {
+      cancel(tab.revealTimer);
+      tab.revealTimer = null;
+      tab.pendingReveal = null;
+      show();
+    } else {
+      tab.revealTimer = schedule(show, 400);
+    }
     try {
       await dispatch(tab, request, conversation);
     } finally {
       request.opening = null;
+      if (tab.revealRequest === request) {
+        cancel(tab.revealTimer);
+        tab.revealTimer = null;
+        if (tab.revealStatus) clearWait(tab);
+      }
     }
   }
 
@@ -164,6 +182,10 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       if (codex && sessions.markSeen(tabId, sessionId)) pushState();
       refreshSeen();
     }
+    if (!opened && !codex) {
+      await messageBox({ type: 'warning', message: t('The conversation could not be opened.'),
+        detail: t('Select the conversation from the chat history or try again.') });
+    }
     if (codex && !opened) {
       await callHelper(tabId, '/show-chat', { agent: 'codex' });
       if (valid()) await messageBox({ type: 'warning', message: t('The Codex conversation could not be opened.'),
@@ -186,8 +208,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       request.trace('registered');
       if (request.paused) return publish(tab, request);
       const conversation = sessions.conversations(tabId).find((c) => c.id === tab.pendingReveal);
-      clearWait(tab);
-      if (!conversation) return request.trace('removed');
+      if (!conversation) return cancelPending(tab, 'removed');
       return open(tab, request, conversation);
     }
     // A worktree just added from the side bar starts with a new Claude conversation, with the

@@ -50,7 +50,6 @@ function createViewState({ lifecycle, sessions, tabAgent, update, appUpdate = ()
           active: id === lifecycle.activeId,
         };
       }),
-      reveal: lifecycle.tabs.get(lifecycle.activeId)?.revealStatus || null,
       update: update(),
       appUpdate: appUpdate(),
       removing: [...removing],

@@ -173,8 +173,9 @@ class CodeServerManager extends InstanceManager {
   // new port must not be (tab-ports.js). `shareSettings`: see writeSettings. `settings`: managed
   // settings of this start only, over managedSettings. `owner` is returned with exit events so
   // the tab lifecycle can ignore events from an earlier start of this ID.
-  async start(tabId, folder, preferredPort = 0, { shareSettings = null, avoid = new Set(), owner = null, settings = {} } = {}) {
+  async start(tabId, folder, preferredPort = 0, { shareSettings = null, avoid = new Set(), owner = null, settings = {}, onStage = (_stage) => {} } = {}) {
     this.stop(tabId);
+    onStage({ phase: 'server' });
     const port = await this.runtime.pickPort(preferredPort, avoid);
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({

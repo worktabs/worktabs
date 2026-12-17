@@ -58,7 +58,7 @@ function firstError(error) {
 }
 
 /** @typedef {{ phase: 'prepare'|'sync-wait'|'compare'|'server' } |
- *   { phase: 'transfer'|'install', queue: string[], index: number }} StartupStage */
+ *   { phase: 'transfer'|'install', queue: string[], index: number, bytes?: number, total?: number }} StartupStage */
 
 class WslCodeServerManager extends InstanceManager {
   // options: distro (its name), dataDir (the app's, on Windows: downloads and logs), version()
@@ -247,7 +247,7 @@ class WslCodeServerManager extends InstanceManager {
     const archive = await this.download({
       version,
       name,
-      onProgress: progressReporter((size, progress) => onProgress(this.host ? t('Downloading code-server {version} for SSH… {progress}', { version, progress: size }) : t('Downloading code-server {version} for WSL… {progress}', { version, progress: size }), progress)),
+      onProgress: progressReporter((size, progress) => onProgress(this.host ? t('Downloading code-server {version} for SSH… {progress}', { version, progress: size }) : t('Downloading code-server {version} for WSL… {progress}', { version, progress: size }), progress, size)),
     });
     // The part of the archive tar has read is how far it has gone: it reads only as fast as it
     // writes the files.
@@ -363,10 +363,25 @@ class WslCodeServerManager extends InstanceManager {
         const copy = `${this.base}/vsix/${path.basename(extension)}`;
         // Streamed through wsl.exe rather than sent to the agent: a request is one JSON line, and
         // a VSIX over ~384 MiB (Codex's Linux build) is longer than V8's longest string in base64.
-        onStage({ phase: 'transfer', ...item });
-        await this.wsl.writeDirect(copy, fs.createReadStream(extension));
+        const { size: total } = await fs.promises.stat(extension);
         if (!connected()) return;
-        onStage({ phase: 'install', ...item });
+        const input = fs.createReadStream(extension);
+        let bytes = 0;
+        onStage({ phase: 'transfer', ...item, bytes, total });
+        // Observe the stream without switching it into flowing mode before the writer attaches.
+        const timer = setInterval(() => {
+          if (input.bytesRead === bytes) return;
+          bytes = input.bytesRead;
+          onStage({ phase: 'transfer', ...item, bytes, total });
+        }, 500);
+        try {
+          await this.wsl.writeDirect(copy, input);
+        } finally {
+          clearInterval(timer);
+          input.destroy();
+        }
+        if (!connected()) return;
+        onStage({ phase: 'install', ...item, total });
         await this.installExtension(copy);
         continue;
       }
@@ -445,7 +460,6 @@ class WslCodeServerManager extends InstanceManager {
     // selection. Keep an update from replacing its extensions in that gap.
     this.starting = (this.starting || 0) + 1;
     try {
-      if (!this.ready()) onProgress(this.host ? t('Connecting to {host} over SSH…', { host: this.host }) : t('Preparing WSL {distro}…', { distro: this.distro }));
       onStage({ phase: 'prepare' });
       await this.prepare({ install: true, onProgress });
       if (this.host) await this.wsl.exec('test', ['-d', linuxFolder]).catch((error) => {
@@ -453,7 +467,6 @@ class WslCodeServerManager extends InstanceManager {
         throw new Error(t('Folder not found on {host}: {folder}', { host: this.host, folder: linuxFolder }));
       });
       if (this.beforeSync) await this.beforeSync(this.target, onProgress);
-      onProgress(t('Checking the extensions…'));
       await this.syncExtensions({ onStage });
       onStage({ phase: 'server' });
       try {

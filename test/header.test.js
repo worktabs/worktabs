@@ -25,6 +25,7 @@ test('the header follows page changes and leaves report data alone while it is o
   const context = vm.createContext({
     window: { host, githubBrowser: { onState() {} } },
     document: { body: get('body'), getElementById: get, addEventListener(name, fn) { if (name === 'keydown') keydown = fn; } },
+    attachStartup: () => () => {},
     createPageTheme: () => () => {}, createIcons: () => ({ logo() {} }),
     t: (text, args) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]), showAgents: ({ report }) => events.push(report ? 'report' : 'other'),
   });

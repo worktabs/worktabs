@@ -301,10 +301,6 @@ function makeDocument() {
   const body = document.body;
   add(body, 'section', 'app-update');
   add(body, 'section', 'update');
-  const reveal = add(body, 'section', 'reveal');
-  add(reveal, 'div', 'reveal-detail');
-  add(reveal, 'button', 'reveal-retry');
-  add(reveal, 'button', 'reveal-cancel');
   add(body, 'button', 'explorer-view');
   add(body, 'button', 'sessions-view');
   const sessions = add(body, 'section', 'sessions');
