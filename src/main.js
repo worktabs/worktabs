@@ -371,7 +371,7 @@ function pushState() {
   stateView.push();
 }
 
-let conversationSaveTimer = null;
+let tabSaveTimer = null;
 let tabsRestored = false;
 
 // The width of the chat in each repository's primary, for the worktrees opened while it does not
@@ -386,6 +386,12 @@ const tabStore = createTabStore({
 
 function saveTabs() {
   return tabStore.save();
+}
+
+// Repository lookups and conversation events can arrive in bursts. Quitting flushes them.
+function scheduleTabSave() {
+  clearTimeout(tabSaveTimer);
+  tabSaveTimer = setTimeout(saveTabs, 500);
 }
 
 // What VS Code web kept in the browser for the instances that listened on `ports`, which no tab
@@ -506,6 +512,7 @@ function tabDependencies() {
       win.contentView.removeChildView(tab.view);
       closeTabPage(tab.view.webContents);
     },
+    restoredWslRepo: (folder, saved) => repositories.restoredWslRepo(folder, saved),
     lookupRepo: async (tab) => {
       const [repo, root] = await Promise.all([mainWorktree(tab.folder), repoRoot(tab.folder)]);
       return { repo, root, linkedWorktree: isOtherWorktree(root, repo) };
@@ -543,6 +550,7 @@ function tabDependencies() {
     restoreMetadata: (tab, entry) => sessions.restoreHistory(tab.id, entry.conversations),
     clearStorage: clearPortStorage,
     save: saveTabs,
+    scheduleSave: scheduleTabSave,
     changed: pushState,
   };
 }
@@ -1009,9 +1017,7 @@ function onSessionsChange(tabId) {
   const tab = tabs.get(tabId);
   if (tab) tab.lastUsed = Date.now();
   pushState();
-  // Protocol item events can arrive in bursts. Coalesce metadata writes; quitting flushes them.
-  clearTimeout(conversationSaveTimer);
-  conversationSaveTimer = setTimeout(() => saveTabs(), 500);
+  scheduleTabSave();
 }
 
 const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatPanel({
@@ -1183,7 +1189,7 @@ registerIpc(ipcMain, appIpcRoutes({
     repositories.invalidateRemotes();
     // ~/.ssh/config may have changed, or gh signed in to a host.
     forgetHostLookups();
-    await refreshRepos({ again: true });
+    await Promise.all([refreshRepos({ again: true }), lifecycle.refreshWslRepos()]);
     return repoMessage();
   },
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
@@ -1219,7 +1225,7 @@ function finishQuit(event) {
   savingSession = true;
   claudeObserver.stop();
   harnessRecord?.flush();
-  clearTimeout(conversationSaveTimer);
+  clearTimeout(tabSaveTimer);
   const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
   usagePolling.stop();

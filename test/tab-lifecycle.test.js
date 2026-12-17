@@ -7,6 +7,7 @@ const { createTabStore } = require('../src/tabs/tab-store');
 const test = require('node:test');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { TabLifecycle } = require('../src/tabs/tab-lifecycle');
+const { RepositoryService } = require('../src/repos/repository-service');
 const { parseWslPath } = require('../src/wsl/wsl');
 const { StartupGate } = require('../src/tabs/startup-gate');
 
@@ -230,6 +231,78 @@ test('opening the same folder preserves identity, order, and provider', async ()
   assert.equal(tab.provider, 'codex');
   await tab.repoLookup;
   assert.equal(tab.linkedWorktree, true);
+});
+
+test('a WSL tab keeps its last group across a failed restore until Git identifies its new repository', async () => {
+  const repo = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'me', 'project');
+  const linked = repo + '-feature';
+  const service = new RepositoryService({});
+  const lookup = deferred();
+  let saves = 0;
+  const options = {
+    resolveFolder: (dir) => dir,
+    restoredWslRepo: (dir, saved) => service.restoredWslRepo(dir, saved),
+    scheduleSave: () => saves++,
+    lookupRepo: async () => ({ repo, root: linked, linkedWorktree: true }),
+  };
+  const first = setup(options).lifecycle;
+  const id = first.open(linked, { activate: false, start: false });
+  await first.tabs.get(id).repoLookup;
+  assert.equal(saves, 1);
+  const saved = first.snapshot();
+  assert.equal(saved.tabs[0].sidebarRepo, repo);
+
+  const { lifecycle, deps, starts } = setup({ ...options, lookupRepo: () => lookup.promise });
+  lifecycle.restore(saved, () => true);
+  const tab = lifecycle.tabs.get(id);
+  assert.equal(tab.repo, undefined);
+  assert.equal(tab.sidebarRepo, repo);
+  assert.equal(lifecycle.snapshot().tabs[0].sidebarRepo, repo);
+  lookup.resolve({ repo: null, root: null, linkedWorktree: false });
+  await lifecycle.start(tab);
+  assert.equal(starts[0].options.shareSettings, null);
+  assert.equal(tab.repo, null);
+  assert.equal(lifecycle.snapshot().tabs[0].sidebarRepo, repo);
+  assert.equal(saves, 1);
+
+  deps.lookupRepo = async () => ({ repo: linked, root: linked, linkedWorktree: false });
+  await lifecycle.refreshWslRepos();
+  assert.equal(await tab.repoLookup, linked);
+  assert.equal(tab.repo, linked);
+  assert.equal(lifecycle.snapshot().tabs[0].sidebarRepo, linked);
+  assert.equal(saves, 2);
+  assert.equal(starts.length, 1);
+});
+
+test('refresh ignores resolved and local tabs and a late WSL answer cannot move a reopened tab', async () => {
+  const dir = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'me', 'repo');
+  const pending = deferred();
+  const { lifecycle, deps } = setup({
+    resolveFolder: (value) => value,
+    lookupRepo: async (tab) => ({ repo: tab.folder === dir ? dir : null }),
+  });
+  const open = (value) => lifecycle.open(value, { activate: false, start: false });
+  open(folder('local'));
+  open(dir);
+  const id = open(dir + '-feature');
+  await flush();
+  const calls = [];
+  deps.lookupRepo = (tab) => {
+    calls.push(tab.id);
+    return pending.promise;
+  };
+  const refresh = lifecycle.refreshWslRepos();
+  await flush();
+  assert.deepEqual(calls, [id]);
+  await lifecycle.close(id, { force: true });
+  deps.lookupRepo = async () => ({ repo: null });
+  open(dir + '-feature');
+  pending.resolve({ repo: dir });
+  await refresh;
+  const replacement = lifecycle.tabs.get(id);
+  await replacement.repoLookup;
+  assert.equal(replacement.repo, null);
+  assert.equal(replacement.sidebarRepo, undefined);
 });
 
 test('a start waits for repository settings and duplicate starts share its completion', async () => {

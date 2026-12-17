@@ -4,6 +4,7 @@ const { nextActive, openAmong } = require('./tab-close');
 const { TabPorts } = require('./tab-ports');
 const { startupSnapshot } = require('../window/placeholder');
 const { oneLine } = require('../util');
+const { parseWslPath } = require('../wsl/wsl');
 
 class TabLifecycle {
   constructor(deps) {
@@ -32,6 +33,36 @@ class TabLifecycle {
     this.deps.changed();
   }
 
+  lookupRepo(tab) {
+    tab.repoLookup = Promise.resolve().then(() => this.deps.lookupRepo(tab)).then((info) => {
+      if (this.current(tab)) {
+        Object.assign(tab, info);
+        // A failed Git command also returns null. Keep the previous group for display
+        // without treating it as a verified repository for this session.
+        if (info.repo && parseWslPath(tab.folder) && tab.sidebarRepo !== info.repo) {
+          tab.sidebarRepo = info.repo;
+          this.deps.scheduleSave?.();
+        }
+        this.deps.used(tab);
+        this.notify();
+      }
+      return info.repo;
+    });
+    // A suspended tab may never start, but a failed lookup still belongs to its next start.
+    tab.repoLookup.catch(() => {});
+    return tab.repoLookup;
+  }
+
+  // Retry unresolved WSL tabs on an explicit refresh, once the distribution may be ready.
+  async refreshWslRepos() {
+    await Promise.all([...this.tabs.values()].map(async (tab) => {
+      if (tab.repo || !parseWslPath(tab.folder)) return;
+      const pending = tab.repoLookup;
+      await pending.catch(() => {});
+      if (this.current(tab) && !tab.repo && tab.repoLookup === pending) await this.lookupRepo(tab);
+    }));
+  }
+
   /**
    * @param {string} folder
    * @param {{ activate?: boolean, start?: boolean, provider?: string }} [options]
@@ -45,16 +76,7 @@ class TabLifecycle {
       this.order.push(id);
       this.deps.mount(tab);
       this.deps.placeholder(tab, 'initial');
-      tab.repoLookup = Promise.resolve().then(() => this.deps.lookupRepo(tab)).then((info) => {
-        if (this.current(tab)) {
-          Object.assign(tab, info);
-          this.deps.used(tab);
-          this.notify();
-        }
-        return info.repo;
-      });
-      // A suspended tab may never start, but a failed lookup still belongs to its next start.
-      tab.repoLookup.catch(() => {});
+      this.lookupRepo(tab);
       Promise.resolve().then(() => this.deps.lookupBranch(tab)).then((branch) => {
         if (!this.current(tab)) return;
         tab.branch = branch;
@@ -327,8 +349,10 @@ class TabLifecycle {
 
   snapshot() {
     return {
-      tabs: this.order.map((id) => ({ folder: this.tabs.get(id).folder, port: this.ports.port(id),
-        ...this.deps.metadata(this.tabs.get(id)) })),
+      tabs: this.order.map((id) => {
+        const tab = this.tabs.get(id);
+        return { folder: tab.folder, port: this.ports.port(id), sidebarRepo: tab.sidebarRepo, ...this.deps.metadata(tab) };
+      }),
       active: this.tabs.get(this.activeId)?.folder || null,
       ports: this.ports.closed(),
     };
@@ -349,7 +373,9 @@ class TabLifecycle {
       const folder = typeof entry === 'string' ? entry : entry.folder;
       if (!exists(folder)) continue;
       const id = this.open(folder, { activate: false, start: false, provider: entry.provider });
-      this.deps.restoreMetadata(this.tabs.get(id), entry);
+      const tab = this.tabs.get(id);
+      tab.sidebarRepo = this.deps.restoredWslRepo?.(tab.folder, entry.sidebarRepo);
+      this.deps.restoreMetadata(tab, entry);
     }
     const active = saved.active && this.tabs.get(this.deps.idOf(saved.active));
     const id = active?.id || this.order[0];

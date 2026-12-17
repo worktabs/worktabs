@@ -40,9 +40,9 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
           id,
           name: tab.name,
           branch: tab.branch,
-          // The main worktree of the repository the folder is in; null outside git, and
-          // undefined until it has been looked up.
-          repo: tab.repo,
+          // A restored WSL group is only a display hint. Settings and worktree operations
+          // still use the result of this session's Git lookup on the tab itself.
+          repo: tab.sidebarRepo ?? tab.repo,
           folder: tab.folder,
           server: tab.server,
           port: lifecycle.ports.port(id) || null,

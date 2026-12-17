@@ -31,6 +31,23 @@ function setup(saved = null, overrides = {}) {
 }
 const cache = (repos, remotes = {}) => ({ repos, remotes, worktrees: {}, owned: [] });
 
+test('older WSL sessions recover exact primary and linked paths from the catalog in the same distribution', () => {
+  const primary = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'me', 'Project');
+  const linked = primary + '-topic';
+  const other = primary.replace('Ubuntu', 'Debian');
+  const saved = cache([{ path: primary, git: true }, { path: primary + '-svn', git: false }]);
+  saved.worktrees[primary.toLowerCase()] = [{ path: linked }, { path: other }];
+  const { service } = setup(saved);
+  assert.equal(service.restoredWslRepo(primary, undefined), primary);
+  assert.equal(service.restoredWslRepo(linked, other), primary);
+  assert.equal(service.restoredWslRepo(linked, linked), linked);
+  assert.equal(service.restoredWslRepo(other, primary), undefined);
+  assert.equal(service.restoredWslRepo(primary + '-svn', {}), undefined);
+  assert.equal(service.restoredWslRepo(path.win32.join(primary, 'nested'), null), undefined);
+  assert.equal(service.restoredWslRepo(primary.replace('Project', 'project'), undefined), undefined);
+  assert.equal(service.restoredWslRepo(folder('local'), primary), undefined);
+});
+
 test('active tabs outside the catalog can open GitHub without persisting stale lookups', async () => {
   const first = deferred();
   const a = folder('a'), b = folder('b');
