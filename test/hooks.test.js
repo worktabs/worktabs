@@ -67,6 +67,24 @@ test('a conversation goes through working, waiting and done', (t) => {
   ]);
 });
 
+test('Claude submission order survives equal timestamps and ignores progress, child hooks and resume', () => {
+  let now = 10;
+  const tracker = new ConversationStore({ now: () => now });
+  const send = (session_id, prompt_id, fields = {}) => tracker.handle('tab', hook('UserPromptSubmit', { session_id, prompt_id, ...fields }));
+  const times = () => tracker.displayRows('tab').map((row) => row.lastPromptAt);
+  send('a', 'one');
+  send('b', 'two');
+  assert.deepEqual(times(), [10, 11]);
+  now = 50;
+  send('a', 'one');
+  tracker.handle('tab', hook('PreToolUse', { session_id: 'a' }));
+  tracker.handle('tab', hook('SessionStart', { session_id: 'b', source: 'resume' }));
+  send('a', 'child', { agent_id: 'worker' });
+  assert.deepEqual(times(), [10, 11]);
+  send('a', 'three');
+  assert.deepEqual(times(), [50, 11]);
+});
+
 test('a conversation records when it came into its state, not when the last event came', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000 });
   const tracker = makeTracker(t);
@@ -302,20 +320,22 @@ test('a process that moves on to another conversation no longer holds the one be
 });
 
 test('Claude rows are saved without runtime state, come back idle and archived as they were, and resume in place', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
   const tracker = makeTracker(t);
   tracker.handle('tab1', hook('UserPromptSubmit', { session_id: 'named', cwd: '/repo', transcript_path: '/t/named.jsonl' }), '101');
   tracker.updateTranscript(tracker.sessions.get('named'), [{ type: 'ai-title', aiTitle: 'AI title' },
     { type: 'custom-title', customTitle: 'Mine' }, { type: 'last-prompt', lastPrompt: 'Fix it' }]);
   tracker.handle('tab1', hook('Stop', { session_id: 'named' }), '101');
   tracker.markUnread('named');
+  t.mock.timers.tick(10);
   tracker.handle('tab1', hook('UserPromptSubmit', { session_id: 'hidden' }), '102');
   tracker.handle('tab1', hook('Stop', { session_id: 'hidden' }), '102');
   assert.ok(tracker.archive('tab1', 'hidden'));
   tracker.handle('tab1', hook('SessionStart', { session_id: 'blank', source: 'startup' }), '103');
   const saved = JSON.parse(JSON.stringify(tracker.history('tab1')));
   assert.deepEqual(saved, [
-    { agent: 'claude', sessionId: 'named', title: 'Mine', aiTitle: 'AI title', cwd: '/repo', archived: false },
-    { agent: 'claude', sessionId: 'hidden', title: null, aiTitle: null, cwd: null, archived: true },
+    { agent: 'claude', sessionId: 'named', title: 'Mine', aiTitle: 'AI title', cwd: '/repo', lastPromptAt: 1000, archived: false },
+    { agent: 'claude', sessionId: 'hidden', title: null, aiTitle: null, cwd: null, lastPromptAt: 1010, archived: true },
   ]);
 
   const restored = makeTracker(t);

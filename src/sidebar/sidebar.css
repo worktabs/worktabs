@@ -322,6 +322,7 @@ body {
 }
 
 #session-list button {
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   display: grid;
   gap: 3px;
@@ -329,14 +330,16 @@ body {
   border-top: 1px solid var(--border);
 }
 
-#session-list .session-group, #session-list .session-idle {
+#session-list .session-title, #session-list .session-older {
+  margin: 0;
+  padding: 6px 9px;
   font-size: 12px;
   font-weight: 600;
   background: var(--section-bg);
   color: var(--section-text);
 }
 
-.session-line, .session-marks, .session-count {
+.session-line, .session-count {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -353,11 +356,6 @@ body {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.session-marks {
-  flex-wrap: wrap;
-  font-weight: 400;
 }
 
 .conversation-content {
@@ -408,18 +406,25 @@ body {
   color: var(--text-muted);
 }
 
-.session-idle {
-  grid-template-columns: minmax(0, 1fr) auto;
+.session-meta {
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 
-@media (min-width: 240px) {
-  .session-group {
-    grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
-  }
+.session-meta .session-path {
+  color: var(--text);
+  font-weight: 600;
+  max-width: 100%;
+}
 
-  .session-path {
-    grid-column: 1 / -1;
-  }
+.session-meta .session-wsl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#session-list .session-shortcut {
+  border-left: 2px solid var(--state-waiting);
 }
 
 .session-empty {
