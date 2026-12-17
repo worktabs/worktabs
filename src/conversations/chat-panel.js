@@ -39,21 +39,27 @@ function createChatPanel({ tabs, runs, tabIdFor, tabAgent, chatWidths, saveTabs,
   // The first agent conversation of a worktree just added from the side bar, with the prompt of
   // its task in the input if it has one (the helper extension shows the chat for it). A new
   // worktree opens for the first time, so its chat is sized as well.
-  async function startFirstConversation(tab, prompt) {
-    const agent = tabAgent(tab);
+  async function startFirstConversation(tab, prompt, assignment = null) {
+    const agent = assignment?.provider || tabAgent(tab);
     const run = runs(tab.id);
-    const current = () => tabs.get(tab.id) === tab && runs(tab.id) === run && tab.server === 'running' && !tab.view.webContents.isDestroyed();
-    await startTaskConversation({ agent, prompt, current,
+    const current = () => (!assignment || assignment.current()) && tabs.get(tab.id) === tab && runs(tab.id) === run && tab.server === 'running' && !tab.view.webContents.isDestroyed();
+    const opened = await startTaskConversation({ agent, prompt, current,
       open: () => callHelper(tab.id, '/new-conversation', { agent, ...(prompt ? { prompt } : {}) }, { result: agent === 'codex' }),
       // A page that stops answering, or a frame that goes without settling the script, gives up
       // after the wait.
       fill: async (wait) => {
         const frames = await visibleCodexFrames(tab.view.webContents).catch(() => []);
-        if (frames.length !== 1) return null;
-        return Promise.race([frames[0].executeJavaScript(codexTaskScript(prompt, wait), true).catch(() => null), late(wait + 5000)]);
+        if (frames.length !== 1 || !current()) return null;
+        // A delayed page must not insert text after a grant is revoked.
+        // Check once per probe, then yield before checking the grant again.
+        const result = await Promise.race([frames[0].executeJavaScript(codexTaskScript(prompt, assignment ? 0 : wait), true)
+          .catch(() => null), late(wait + 5000)]);
+        if (assignment && result && !result.filled) await late(200);
+        return result;
       },
       pause: () => pause(tab),
       recover: async () => {
+        if (assignment) return;
         await callHelper(tab.id, '/show-chat', { agent });
         if (!current()) return;
         const answer = await messageBox({ type: 'warning', message: t('The task could not be put in the new conversation.'),
@@ -64,6 +70,7 @@ function createChatPanel({ tabs, runs, tabIdFor, tabAgent, chatWidths, saveTabs,
     });
     if (!current()) return;
     await fitChat(tab);
+    return opened;
   }
 
   // Sizes the chat in the secondary side bar of a tab opened for the first time: as wide as in

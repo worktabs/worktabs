@@ -1,0 +1,207 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { addWorktree, mainWorktree, repoRoot, currentBranch } = require('../repos/worktrees');
+const { sameFolder } = require('./delivery');
+const { Ledger, digest } = require('./ledger');
+
+const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
+const request = { requestId: id, workspace: id };
+
+function operation(name, description, properties, run) {
+  const required = Object.keys(properties);
+  const valid = args => Object.keys(args).length === required.length && required.every(key => {
+    const value = args[key], rule = properties[key];
+    if (typeof value !== 'string') return false;
+    if (rule.pattern) return new RegExp(rule.pattern).test(value);
+    if (rule.enum) return rule.enum.includes(value);
+    return value.trim().length > 0 && value.length <= rule.maxLength && !value.includes('\0');
+  });
+  return { name, description, inputSchema: { type: 'object', properties, additionalProperties: false, required }, valid, run };
+}
+
+// No remote paths, aliases through links, or resolving a user-supplied path.
+// Check again at the point where a draft is put into the editor.
+function local(folder) {
+  if (!folder || path.resolve(folder) !== folder || /^[\\/]{2}/.test(folder)) return false;
+  try { return fs.statSync(folder).isDirectory() && sameFolder(fs.realpathSync.native(folder), folder); }
+  catch { return false; }
+}
+
+function selector(target) {
+  return target.provider + ':' + (target.row.threadId || target.row.id);
+}
+
+function identity(target) {
+  return digest(target.tab.folder, selector(target));
+}
+
+function scopeKey(scope) {
+  return digest(scope.alias, scope.folder, scope.checkout?.repository, scope.checkout?.branch);
+}
+
+function ownerKey(client) {
+  return digest(client.id, client.parent.workspace, client.parent.conversation);
+}
+
+class Assignments {
+  constructor({ file, delivery, tabs, sessions, runtime }) {
+    this.ledger = new Ledger(file);
+    this.delivery = delivery;
+    this.discover = delivery.discover;
+    this.tabs = tabs;
+    this.sessions = sessions;
+    this.runtime = runtime;
+    this.pending = new Map();
+  }
+
+  tools(client) {
+    if (!client.parent) return [];
+    const allowed = name => client.workspaces.some(scope => scope.actions.includes(name));
+    const tools = [];
+    if (allowed('create_worktree')) tools.push(operation('create_worktree',
+      'Create the exact new branch and worktree configured for the destination alias. Reuse the request ID on retry.',
+      request, args => this.start(client, 'create_worktree', args)));
+    if (allowed('start_conversation')) tools.push(operation('start_conversation',
+      'Open a new conversation with an attributed first draft. A human submits the draft. Repeat the same request for its actual conversation reference.',
+      { ...request, provider: { type: 'string', enum: ['codex', 'claude'] }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
+      args => this.start(client, 'start_conversation', args)));
+    return tools;
+  }
+
+  parent(client) {
+    return [...this.discover.conversations(client, 'list_conversations')].find(target =>
+      target.workspace.alias === client.parent.workspace && selector(target) === client.parent.conversation);
+  }
+
+  access(client, entry) {
+    const current = this.delivery.current(client);
+    if (!current?.parent || ownerKey(current) !== entry.owner) return;
+    const scope = current.workspaces.find(s => s.alias === entry.alias && s.actions.includes(entry.action));
+    if (!scope || scopeKey(scope) !== entry.scope || (entry.provider && !scope.providers?.includes(entry.provider))) return;
+    const root = current.workspaces.find(s => s.alias === current.parent.workspace);
+    if (!root || digest(root.folder, current.parent.conversation) !== entry.parent) return;
+    return { scope, current };
+  }
+
+  result(client, entry) {
+    const access = this.access(client, entry);
+    if (!access) return { status: 'unavailable' };
+    const { current } = access;
+    const workspace = [...this.discover.workspaces(current, entry.action)].find(item => item.workspace.alias === entry.alias);
+    const target = entry.child && [...this.discover.conversations(current, entry.action)].find(t => identity(t) === entry.child);
+    return { assignment: entry.id, status: this.ledger.failed ? 'storage_error' : entry.status,
+      workspace: workspace?.workspace.id || null, conversation: target?.id || null };
+  }
+
+  async start(client, action, args) {
+    const owner = ownerKey(client);
+    const key = digest(owner, args.requestId);
+    const hash = digest(action, args.workspace, args.provider, args.message);
+    const existing = this.ledger.entries.get(key);
+    if (existing) return existing.hash === hash ? this.result(client, existing) : { status: 'conflict' };
+    const scope = client.workspaces.find(s => s.alias === args.workspace && s.actions.includes(action));
+    const parent = this.parent(client);
+    if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
+        !sameFolder(parent.row.cwd, parent.tab.folder) || !local(parent.tab.folder)) return { status: 'unavailable' };
+    if (args.provider && (!scope.providers?.includes(args.provider) || !this.runtime.providers().includes(args.provider))) {
+      return { status: 'unsupported_provider' };
+    }
+    const entry = { key, hash, owner, action, alias: scope.alias, scope: scopeKey(scope), provider: args.provider,
+      id: crypto.randomUUID(), parent: identity(parent), parentTurn: digest(parent.live.turnId) };
+    const valid = () => {
+      const access = this.access(client, entry);
+      const live = access && this.parent(access.current);
+      if (args.provider && !this.runtime.providers().includes(args.provider)) return false;
+      if (!live || live.tab.server !== 'running' || !sameFolder(live.row.cwd, live.tab.folder)) return false;
+      return live?.id === parent.id && live.live.owner === parent.live.owner && live.live.turnId === parent.live.turnId;
+    };
+    if (!valid()) return { status: 'unavailable' };
+    const create = action === 'create_worktree';
+    if (!this.ledger.save(entry, { status: create ? 'creating' : 'opening' })) return { status: 'storage_error' };
+    try {
+      if (create) await this.checkout(client, scope, entry, valid);
+      else await this.open(client, scope, entry, valid, args.message);
+    } catch {
+      // A failed command can leave a branch, tab or draft behind.
+      if (['opening', 'creating'].includes(entry.status)) this.finish(entry, 'inspect_target');
+    }
+    return this.result(client, entry);
+  }
+
+  finish(entry, status) {
+    clearTimeout(this.pending.get(entry.id)?.timer);
+    this.pending.delete(entry.id);
+    this.ledger.save(entry, { status });
+  }
+
+  async checkout(client, scope, entry, valid) {
+    const { repository, branch } = scope.checkout;
+    const root = client.workspaces.find(s => s.alias === repository && s.actions.includes('list_workspaces'));
+    if (!root || !local(root.folder) || !sameFolder(await mainWorktree(root.folder), root.folder) ||
+        !sameFolder(await repoRoot(root.folder), root.folder)) return this.finish(entry, 'unavailable');
+    const guard = plan => {
+      const access = this.access(client, entry);
+      return valid() && access?.current.workspaces.some(s => s.alias === repository && s.folder === root.folder &&
+        s.actions.includes('list_workspaces')) && local(root.folder) && plan.from === 'new' &&
+        plan.branch === branch && plan.folder === scope.folder && !fs.lstatSync(scope.folder, { throwIfNoEntry: false });
+    };
+    const created = await addWorktree(root.folder, branch, null, guard);
+    this.finish(entry, 'created');
+    this.runtime.refresh(root.folder, created.folder);
+  }
+
+  async open(client, scope, entry, valid, message) {
+    const { folder } = scope;
+    if (!local(folder) || !valid() || !this.runtime.providers().includes(entry.provider)) return this.finish(entry, 'unavailable');
+    if (scope.checkout) {
+      const root = client.workspaces.find(s => s.alias === scope.checkout.repository);
+      if (!root || !local(root.folder) || !sameFolder(await mainWorktree(folder), root.folder) ||
+          !sameFolder(await repoRoot(folder), folder) || await currentBranch(folder) !== scope.checkout.branch ||
+          !valid() || !local(folder)) return this.finish(entry, 'unavailable');
+    }
+    // Opening by path may otherwise reuse the wrong case-folded tab ID.
+    const previous = this.tabs.get(this.runtime.tabId(folder));
+    if ((previous && previous.folder !== folder) || [...this.pending.values()].some(p => p.tab.folder === folder)) {
+      return this.finish(entry, 'busy');
+    }
+    const tab = this.runtime.open(folder, entry.provider);
+    if (!tab || tab.folder !== folder) return this.finish(entry, 'unavailable');
+    const active = () => this.tabs.get(tab.id) === tab && valid() && local(folder) &&
+      this.runtime.providers().includes(entry.provider);
+    const text = message.replace(/\r\n/g, '\n').trim();
+    // Codex renders newlines as paragraphs and can submit different spacing.
+    // Quote multiline content so the reviewed draft has an exact fingerprint.
+    const body = entry.provider === 'codex' && /[\r\n]/.test(text) ? JSON.stringify(text) : text;
+    const prompt = '[Worktabs assignment ' + entry.id + ' from ' + client.id + '] ' + body;
+    const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active };
+    this.pending.set(entry.id, pending);
+    const current = () => this.pending.get(entry.id) === pending && active();
+    const opened = await this.runtime.first(tab, prompt, entry.provider, current);
+    if (entry.status !== 'opening') return;
+    if (!opened || !current()) return this.finish(entry, 'inspect_target');
+    pending.timer = setTimeout(() => this.finish(entry, 'interrupted'), 30 * 60 * 1000);
+    pending.timer.unref();
+    this.ledger.save(entry, { status: 'review_required' });
+  }
+
+  submitted(tabId, sessionId, proc, prompt) {
+    if (!this.pending.size || typeof prompt !== 'string') return;
+    for (const pending of this.pending.values()) {
+      const { entry, tab, client, after, fingerprint, active } = pending;
+      if (tab.id !== tabId || digest(prompt.replace(/\r\n/g, '\n').trim()) !== fingerprint) continue;
+      const target = [...this.discover.conversations(client, entry.action)].find(t => t.tab === tab && t.row.id === sessionId);
+      if (!target || !active() || target.live.seq <= after || target.live.owner !== proc || !target.live.turnId ||
+          target.provider !== entry.provider || !sameFolder(target.row.cwd, tab.folder)) return;
+      entry.child = identity(target);
+      entry.childTurn = digest(target.live.turnId);
+      this.finish(entry, 'started');
+    }
+  }
+
+  clear(tabId) {
+    for (const { tab, entry } of this.pending.values()) if (tab.id === tabId) this.finish(entry, 'interrupted');
+  }
+}
+
+module.exports = { Assignments, identity, ownerKey };

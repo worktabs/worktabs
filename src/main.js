@@ -659,6 +659,7 @@ function cycleTab(step) {
 // Runtime state is cleared for both agents. Conversation rows stay, idle, for a stopped open tab;
 // closing removes them. Reveal timers are cleared by the lifecycle on the captured tab.
 function clearTabRuntime(tab, { keepRows }) {
+  hooks.assignments?.clear(tab.id);
   hooks.delivery?.clear(tab.id);
   sessions.clearTab(tab.id, { keepRows });
   codexUsage.clearTab(tab.id);
@@ -1252,7 +1253,26 @@ app.whenReady().then(async () => {
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   tabsRestored = true;
   if (primaryInstance) {
-    const mcp = startLocalMcp(path.join(dataDir, 'local-mcp.json'), config.controlPort, tabs, sessions, { hooks, changed: pushState, ask: messageBox });
+    const mcp = startLocalMcp(path.join(dataDir, 'local-mcp.json'), config.controlPort, tabs, sessions, {
+      hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
+      open: (folder, provider) => tabs.get(openTab(folder, { provider })),
+      refresh: repo => {
+        sidebar.webContents.send('worktrees:added', repo);
+        refreshGit([], [repo]);
+      },
+      first: async (tab, prompt, provider, current) => {
+        const run = lifecycle.runs.get(tab.id);
+        const ready = () => current() && lifecycle.runs.get(tab.id) === run;
+        for (const end = Date.now() + 90000; ready() && Date.now() < end;) {
+          if (tab.server === 'running' && helpers.has(tab.id)) {
+            return startFirstConversation(tab, prompt, { provider, current: ready });
+          }
+          if (!['starting', 'running'].includes(tab.server)) break;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        return false;
+      },
+    });
     if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
   }
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).

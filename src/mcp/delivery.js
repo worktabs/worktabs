@@ -236,4 +236,4 @@ class Delivery {
   }
 }
 
-module.exports = { Delivery };
+module.exports = { Delivery, sameFolder };

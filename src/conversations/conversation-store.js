@@ -149,7 +149,8 @@ class ConversationStore extends EventEmitter {
       session.retiredOwners?.delete(procId);
       claim(session, procId);
     }
-    if (input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId)) {
+    const submitted = input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId);
+    if (submitted) {
       this.submitted(session, now);
       session.lastPromptId = turn;
     }
@@ -178,6 +179,7 @@ class ConversationStore extends EventEmitter {
       this.setState(id, session, state, now);
     } else if (moved && state) this.timeline.observe(session.seq, state, now);
     session.at = now;
+    if (submitted) this.emit('submitted', tabId, id, procId, input.prompt);
     this.emit('change', tabId);
   }
 
@@ -285,6 +287,7 @@ class ConversationStore extends EventEmitter {
       this.setState(id, session, input.state, now);
     }
     session.at = now;
+    if (input.submitted && !input.loaded && !session.subagent) this.emit('submitted', tabId, id, procId, input.prompt);
     this.emit('change', tabId);
   }
 

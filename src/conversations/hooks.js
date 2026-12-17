@@ -30,6 +30,7 @@ class HookServer extends EventEmitter {
     this.token = crypto.randomBytes(24).toString('hex');
     this.port = 0;
     this.delivery = null;
+    this.assignments = null;
     this.logFile = logFile;
   }
 
