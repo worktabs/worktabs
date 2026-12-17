@@ -9,8 +9,8 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
   const sessions = document.getElementById('sessions-view');
   const repos = document.getElementById('repos');
   const attentionTitle = el('h2', 'session-title', t('Needs attention'));
-  const recentTitle = el('h2', 'session-title', t('Recent sessions'));
-  let expanded = loadStored('olderSessions', false);
+  const dates = createSessionDates(pageLanguage, loadStored('sessionFolds', []));
+  let today;
   const filters = new Map();
   let query = '';
   let status = '';
@@ -55,6 +55,8 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     if (shortcut) line.append(el('span', 'dot waiting'));
     line.append(agentIcon(agent), el('span', 'session-name', title));
     if (children.length) line.append(el('span', 'session-children', '+' + children.length));
+    const date = dates.stamp(card.lastPromptAt, today);
+    if (!shortcut) line.append(el('span', 'prompt-date', date));
     const meta = el('span', 'session-line session-meta');
     if (host) meta.append(el('span', 'session-wsl', host.detail));
     meta.append(el('span', 'session-path', repo));
@@ -63,17 +65,20 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     const text = activityText(display, now);
     if (shortcut) button.replaceChildren(line, meta);
     else button.replaceChildren(line, meta, activityLine(display, now, true));
-    button.title = [title, provider, repo, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
+    button.title = [title, date, provider, repo, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
   }
 
   function update(force = false) {
-    if (panel.hidden || (!force && state.tabs === lastTabs)) return;
+    if (panel.hidden) return;
+    const day = dates.day(new Date());
+    if (!force && state.tabs === lastTabs && today === day) return;
+    today = day;
     lastTabs = state.tabs;
     const cards = sidebarModel.sessionCards(state.tabs, conversationName);
     const term = query.trim().toLowerCase();
-    const filtering = term || status;
+    const filtering = !!(term || status);
     const totals = new Map();
     const previous = new Map([...list.querySelectorAll('button')].map((node) => [node.getAttribute('data-key'), node]));
     const next = [];
@@ -103,24 +108,21 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       showCard(button, card, shortcut);
     }
 
-    const attention = matches.filter((card) => card.state === 'waiting');
+    const groups = dates.groups(matches, today);
+    const attention = groups.flatMap((group) => group.rows.filter((card) => card.state === 'waiting'));
     if (attention.length) {
       next.push(attentionTitle);
       for (const card of attention) addCard(card, true);
     }
-    if (matches.length) next.push(recentTitle);
-    // Search and filters expose all matches without changing the fold.
-    const limit = filtering ? matches.length : 20;
-    for (const card of matches.slice(0, limit)) addCard(card);
-    if (matches.length > limit) {
-      const older = row('older', 'session-older', () => {
-        expanded = !expanded;
-        store('olderSessions', expanded);
+    for (const group of groups) {
+      const { key } = group;
+      const button = row('date:' + key, 'session-group', () => {
+        store('sessionFolds', dates.toggle(key));
         update(true);
       });
-      older.setAttribute('aria-expanded', String(expanded));
-      older.textContent = (expanded ? '▾ ' : '▸ ') + t('Older sessions ({count})', { count: matches.length - limit });
-      if (expanded) for (const card of matches.slice(limit)) addCard(card);
+      if (dates.heading(button, group, filtering)) {
+        for (const card of group.rows) addCard(card);
+      }
     }
     for (const [label, button] of filters) {
       const mark = count(label, totals.get(label) || 0);
@@ -170,7 +172,10 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     query = value;
     update(true);
   }
-  return { update, search, visible: () => !panel.hidden };
+  function checkDay(now) {
+    if (!panel.hidden && dates.day(new Date(now)) !== today) render();
+  }
+  return { update, search, checkDay, visible: () => !panel.hidden };
 }
 
 if (typeof module === 'object') module.exports = { createSidebarSessions };

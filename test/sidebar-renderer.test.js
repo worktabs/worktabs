@@ -991,7 +991,8 @@ test('Sessions orders parent cards across checkouts by submitted prompts alone',
   const repo = path.win32.join('C:\\', 'src', 'demo');
   const wsl = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'test', 'demo');
   const row = (id, state, lastPromptAt) => ({ id, threadId: id, state, lastPromptAt, since: 88, unread: state === 'done' });
-  const cards = sessionCards([
+  const dates = require('../src/sidebar/session-dates').createSessionDates('en');
+  const rows = sessionCards([
     { id: 'a', folder: repo, repo, branch: 'main', conversations: [
       row('idle', 'idle', 3), row('parent', 'working', 1),
       { ...row('child', 'waiting', 10), subagent: true, parentThreadId: 'parent' },
@@ -999,6 +1000,7 @@ test('Sessions orders parent cards across checkouts by submitted prompts alone',
     ] },
     { id: 'b', folder: wsl, repo: wsl, branch: 'main', conversations: [row('result', 'done', 2)] },
   ]);
+  const cards = dates.groups(rows, dates.day(new Date())).flatMap((group) => group.rows);
   assert.deepEqual(cards.map((card) => card.conversation.id), ['idle', 'result', 'parent', 'legacy', 'older']);
   assert.equal(cards[2].state, 'waiting');
   assert.equal(cards[2].children.length, 1);
@@ -1009,7 +1011,7 @@ test('Sessions orders parent cards across checkouts by submitted prompts alone',
 test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
   const tabs = ['ssh://wsl-here/home/dev/app', 'ssh://lab/home/dev/app', 'ssh://build/home/dev/docs'].map((folder, i) => ({
     id: String(i), folder, repo: folder, branch: 'main', server: 'running',
-    conversations: [{ id: 'thread', title: 'Review', state: 'working', since: 1, agent: 'codex' }],
+    conversations: [{ id: 'thread', title: 'Review', state: 'working', lastPromptAt: Date.now(), since: 1, agent: 'codex' }],
   }));
   const host = new Proxy({
     getState: async () => ({ tabs, repoUsed: {}, removing: [] }),
@@ -1037,7 +1039,8 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   });
   const tabs = [tab('a', local, 'feature', 'First'), tab('b', wsl, 'main', 'Second', 'done'),
     tab('c', path.join('home', 'three'), 'main', 'Archive', 'idle')];
-  for (const [index, tab] of tabs.entries()) tab.conversations[0].lastPromptAt = 100 - index;
+  const now = new Date().setHours(12, 0, 0, 0);
+  for (const [index, tab] of tabs.entries()) tab.conversations[0].lastPromptAt = now - index;
   tabs[1].conversations[0].unread = true;
   for (let i = 0; i < 18; i++) tabs[0].conversations.push({ id: 'old' + i, title: 'Saved ' + i, state: 'idle' });
   const revealed = [];
@@ -1064,7 +1067,14 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(localStorage.getItem('showSessions'), 'true');
   assert.equal(byId('filter').value, '');
   assert.deepEqual(firstThree(), ['First', 'Second', 'Archive']);
-  assert.equal(cards().length, 20);
+  assert.equal(cards().length, 3);
+  const unknown = () => list.querySelectorAll('.session-group').at(-1);
+  assert.equal(unknown().textContent, '▸ Date unknown (18)');
+  const idle = byId('session-counts').querySelectorAll('button').at(-1);
+  idle.click();
+  assert.equal(cards().length, 19);
+  idle.click();
+  assert.equal(cards().length, 3);
   assert.match(cards()[0].textContent, /one\/demo/);
   assert.match(cards()[1].textContent, /WSL · Ubuntu.*two\/demo.*main/);
   assert.equal(shortcuts().length, 1);
@@ -1097,7 +1107,7 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(shortcuts().length, 0);
   assert.equal(waiting.textContent, '0');
   assert.deepEqual(firstThree(), ['First', 'Second', 'Archive']);
-  tabs[2].conversations[0].lastPromptAt = 105;
+  tabs[2].conversations[0].lastPromptAt = now + 1;
   update(snapshot());
   assert.deepEqual(firstThree(), ['Archive', 'First', 'Second']);
   assert.equal(cards()[2], result);
@@ -1110,15 +1120,28 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(cards().length, 1);
   assert.match(cards()[0].textContent, /Saved 17/);
   search('');
-  assert.equal(cards().length, 20);
+  assert.equal(cards().length, 3);
   assert.deepEqual(firstThree(), ['Archive', 'First', 'Second']);
-  list.querySelector('.session-older').click();
+  unknown().click();
   assert.equal(cards().length, 21);
   byId('explorer-view').click();
   assert.equal(byId('filter').value, 'feature');
   const restored = await loadSidebar({ host, localStorageValues: {
-    showSessions: true, olderSessions: JSON.parse(localStorage.getItem('olderSessions')),
+    showSessions: true, sessionFolds: JSON.parse(localStorage.getItem('sessionFolds')),
   } });
   assert.equal(restored.document.getElementById('repos').hidden, true);
   assert.equal(restored.document.querySelectorAll('.session-card').length, 21);
+  for (const row of tabs[0].conversations) row.lastPromptAt = now;
+  update(snapshot());
+  assert.equal(restored.document.querySelectorAll('.session-card').length, 21);
+  assert.equal(restored.document.querySelectorAll('.session-group').length, 1);
+  const past = new Date().setDate(new Date().getDate() - 46);
+  tabs[0].conversations = [{ id: 'need', title: 'Question', lastPromptAt: past, state: 'waiting' }];
+  update(snapshot());
+  const sidebar = restored.document;
+  assert.equal(sidebar.querySelectorAll('.session-card').length, 2);
+  assert.equal(sidebar.querySelectorAll('.session-shortcut').length, 1);
+  assert.ok(sidebar.querySelector('.session-group .dot.waiting'));
+  sidebar.querySelectorAll('.session-group').at(-1).click();
+  assert.equal(sidebar.querySelectorAll('.session-card').length, 3);
 });

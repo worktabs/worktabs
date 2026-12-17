@@ -278,6 +278,7 @@ const sidebarModel = (() => {
         if (!depth) {
           const branch = tab.branch || tab.name || basename(tab.folder);
           card = { key: JSON.stringify([tab.id, conversation.id]), tab, repo, path, branch, conversation,
+            lastPromptAt: conversation.lastPromptAt || 0, unread: conversation.display?.unread ?? conversation.unread,
             title: nameOf(conversation), children: [], rank: Infinity, since: 0,
             search: [path, tab.folder, branch] };
           cards.push(card);
@@ -299,8 +300,7 @@ const sidebarModel = (() => {
         if (owner) card.repo = owner + '/' + card.repo;
       }
     }
-    // Stable sort leaves older rows without recorded prompts in tab and creation order.
-    return cards.sort((a, b) => (b.conversation.lastPromptAt || 0) - (a.conversation.lastPromptAt || 0));
+    return cards;
   }
   return { sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();

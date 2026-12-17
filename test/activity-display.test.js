@@ -25,6 +25,8 @@ function fixture() {
       .find((card) => card.tab.id === tabId);
     const full = sessionOverview(tabs[0], tabs, rows).find((entry) => entry.tabId === tabId);
     assert.equal(compact.key, full.card.key);
+    assert.equal(full.card.lastPromptAt, explorer.lastPromptAt);
+    assert.equal(compact.lastPromptAt, explorer.lastPromptAt);
     assert.equal(full.sessionId, explorer.id);
     assert.equal(full.card.state, compact.state);
     assert.equal(full.card.since, compact.since);

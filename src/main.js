@@ -1095,7 +1095,9 @@ const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
   enabled: Boolean(harnessRecord), layout, callHelper,
   visualizer: config.visualizer === true ? visualizer : undefined,
-  overview: (active) => sessionOverview(active, tabs.values(), (id) => sessions.displayRows(id, { timeline: true })),
+  // Match the sidebar's tie order for undated conversations after tabs move.
+  overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
+    (id) => sessions.displayRows(id, { timeline: true })),
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
