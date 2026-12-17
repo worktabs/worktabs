@@ -75,7 +75,6 @@
 }
 
 #team-scope > span { color: var(--text-muted); font-size: 12px; }
-#overview-controls label { display: flex; gap: 4px; align-items: center; }
 #overview-controls { margin-bottom: 16px; }
 #overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
 #graph #overview-scope [aria-pressed=true] {
@@ -215,6 +214,25 @@
 .tick:last-child { justify-content: end; }
 
 .departed { visibility: hidden; pointer-events: none; }
+#overview-list button.session-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+#overview-list button.session-group:hover { background: var(--row-hover); }
+.timeline-line .subject-line { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.timeline-line .prompt-date { margin-left: auto; }
 .family { border-bottom: 1px solid var(--border); }
 .family:is(:hover, :focus-within) { background: var(--row-hover); }
 .timeline-line { font-size: 12px; min-height: 84px; }

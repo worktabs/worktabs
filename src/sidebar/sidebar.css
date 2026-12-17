@@ -231,7 +231,7 @@ body {
   border-top: 1px solid var(--border);
 }
 
-#session-list .session-title, #session-list .session-older {
+#session-list .session-title, #session-list .session-group {
   margin: 0;
   padding: 6px 9px;
   font-size: 12px;
@@ -239,6 +239,17 @@ body {
   background: var(--section-bg);
   color: var(--section-text);
 }
+
+#session-list .session-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#session-list .session-group:enabled:hover { background: var(--row-hover); }
+.session-line .prompt-date { margin-left: auto; }
+.session-card.active .prompt-date { color: inherit; }
 
 .session-line, .session-count {
   display: flex;

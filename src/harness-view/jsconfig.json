@@ -15,6 +15,7 @@
     "../sidebar/page-theme.js",
     "../sidebar/icons.js",
     "../sidebar/time.js",
+    "../sidebar/session-dates.js",
     "model.js",
     "timeline.js",
     "overview.js",

@@ -10,7 +10,9 @@ function createSessionList(reveal) {
   const axis = byId('overview-axis');
   const scopes = byId('overview-scope').querySelectorAll('button');
   let scope = scopes[0];
-  const history = /** @type {HTMLInputElement} */ (byId('overview-inactive'));
+  const dates = createSessionDates(pageLanguage);
+  const headings = new Map();
+  let today;
   const { agentIcon } = createIcons({ document });
   const families = new Map();
   const visibleLines = new Set();
@@ -83,6 +85,7 @@ function createSessionList(reveal) {
   function tick() {
     if (!watching || panel.hidden) return;
     const now = Date.now();
+    if (today !== dates.day(new Date(now))) return draw();
     origin = now;
     activityAxis.ticks(now).forEach((at, index) => {
       ticks[index].textContent = index === ticks.length - 1 ? t('Now') : activityAxis.time(at);
@@ -107,7 +110,9 @@ function createSessionList(reveal) {
   function makeLine(family, key, child) {
     const node = field(family.node, child ? 'timeline-line child' : 'timeline-line', 'div');
     const identity = field(node, 'identity');
-    const title = field(identity, 'subject');
+    const subject = field(identity, 'subject-line');
+    const title = field(subject, 'subject');
+    const date = child ? null : field(subject, 'prompt-date');
     const location = field(identity, 'location');
     const agent = field(identity, 'agent');
     const track = field(node, 'track');
@@ -123,7 +128,7 @@ function createSessionList(reveal) {
     const button = /** @type {HTMLButtonElement} */ (field(status, 'action', 'button'));
     button.type = 'button';
     button.addEventListener('click', () => reveal(family.key));
-    const line = { node, title, location, agent, track, status, state, elapsed, detail, button, data: null };
+    const line = { node, title, date, location, agent, track, status, state, elapsed, detail, button, data: null };
     family.lines.set(key, line);
     lines.set(node, line);
     observer.observe(node);
@@ -139,6 +144,7 @@ function createSessionList(reveal) {
     line.node.classList.remove('departed');
     line.node.dataset.state = data.display?.state || data.state;
     line.title.title = line.title.textContent = child ? child.name || t('Subagent') : row.title || t('New conversation');
+    if (line.date) line.date.textContent = dates.stamp(row.lastPromptAt, today);
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
     line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
     const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
@@ -167,19 +173,20 @@ function createSessionList(reveal) {
     const working = scoped.filter((row) => row.state === 'working').length;
     const waiting = scoped.filter((row) => row.state === 'waiting').length;
     summary.textContent = t('{working} working · {waiting} waiting for input', { working, waiting });
-    const hold = !force && (hovering || list.contains(document.activeElement));
-    const visible = scoped.filter((row) => history.checked || ['working', 'waiting'].includes(row.state) ||
-      (hold && families.has(row.key)));
-    empty.hidden = visible.length > 0;
-    axis.hidden = !visible.length;
-    empty.textContent = scoped.length ? t('No active sessions. Include inactive sessions to see saved conversations.')
-      : t('No conversations in the open tabs in this scope.');
+    const day = dates.day(new Date());
+    const hold = !force && hovering && today === day && list.children.length > 0 && scoped.length > 0;
+    empty.hidden = scoped.length > 0;
+    axis.hidden = !scoped.length;
+    empty.textContent = t('No conversations in the open tabs in this scope.');
+    today = day;
+    const groups = dates.groups(scoped, today);
+    const visible = groups.flatMap((group) => group.expanded ? group.rows : []);
     const keys = new Set(visible.map((row) => row.key));
     for (const [key, family] of families) {
       if (keys.has(key)) continue;
       // Leave the space until the pointer moves off the list. Removed
       // targets must no longer respond to clicks or keyboard navigation.
-      if (hold && hovering) {
+      if (hold) {
         family.node.classList.add('departed');
         continue;
       }
@@ -190,30 +197,64 @@ function createSessionList(reveal) {
     for (const row of visible) {
       let family = families.get(row.key);
       if (!family) {
+        if (hold) continue;
         family = { key: row.key, node: field(list, 'family', 'div'), lines: new Map() };
         families.set(row.key, family);
       }
       family.node.classList.remove('departed');
-      const existing = family.lines.size > 0;
       updateLine(family, row);
       const children = row.children || [];
       const keep = new Set([row.key, ...children.map((c) => c.key)]);
       for (const [key, line] of family.lines) {
         if (keep.has(key)) continue;
-        if (hold && hovering) line.node.classList.add('departed');
+        if (hold) line.node.classList.add('departed');
         else removeLine(family, key, line);
       }
       for (const child of children) {
-        if (hold && hovering && existing && !family.lines.has(child.key)) continue;
+        if (hold && !family.lines.has(child.key)) continue;
         updateLine(family, row, child);
       }
+    }
+    // Avoid moving a different open action under the pointer during a live update.
+    const next = [];
+    const groupKeys = new Set(groups.map((group) => group.key));
+    for (const [key, button] of headings) {
+      if (groupKeys.has(key)) continue;
+      if (hold) button.classList.add('departed');
+      else headings.delete(key);
+    }
+    for (const group of groups) {
+      const { key } = group;
+      let button = headings.get(key);
+      if (!button) {
+        if (hold) continue;
+        button = document.createElement('button');
+        button.className = 'session-group';
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          dates.toggle(key);
+          draw(true);
+        });
+        headings.set(key, button);
+      }
+      button.classList.remove('departed');
+      dates.heading(button, group);
+      next.push(button);
+      if (!hold && group.expanded) {
+        for (const row of group.rows) next.push(families.get(row.key).node);
+      }
+    }
+    if (!hold && (list.children.length !== next.length || next.some((node, i) => list.children[i] !== node))) {
+      const focused = /** @type {HTMLElement} */ (document.activeElement);
+      const restore = list.contains(focused);
+      list.replaceChildren(...next);
+      if (restore && list.contains(focused)) focused.focus({ preventScroll: true });
     }
     tick();
   }
 
   list.addEventListener('pointerenter', () => { hovering = true; });
   list.addEventListener('pointerleave', () => { hovering = false; draw(); });
-  list.addEventListener('focusout', () => requestAnimationFrame(() => draw()));
 
   function filter() {
     error.textContent = '';
@@ -227,7 +268,6 @@ function createSessionList(reveal) {
       filter();
     });
   }
-  history.addEventListener('change', filter);
   return {
     update(data) { rows = data; draw(); },
     show(visible, message = '') {

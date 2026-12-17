@@ -12,6 +12,7 @@
     "../i18n/translate.js",
     "../i18n/page.js",
     "time.js",
+    "session-dates.js",
     "checks.js",
     "press.js",
     "hover.js",

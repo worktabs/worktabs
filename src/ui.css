@@ -27,7 +27,7 @@
 
 /* Only animate the current mark. The header buttons and Activity rows also
    contain labels and historical intervals, which stay still. */
-:where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
+:where(#repos, #sessions, #overview-list) .dot, #summary button::before, #overview-list .activity::before {
   --ink: var(--status, var(--state-idle));
   flex: none;
   box-sizing: border-box;
@@ -38,11 +38,11 @@
   clip-path: var(--shape, polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%));
 }
 
-:is(#repos, #sessions) .dot.working, #summary #working, #overview-list [data-state="working"] {
+:is(#repos, #sessions, #overview-list) .dot.working, #summary #working, #overview-list [data-state="working"] {
   --status: var(--state-working);
 }
 
-:is(#repos, #sessions) .dot.working, #summary #working::before, #overview-list [data-state="working"] .activity::before {
+:is(#repos, #sessions, #overview-list) .dot.working, #summary #working::before, #overview-list [data-state="working"] .activity::before {
   clip-path: none;
   background: transparent;
   border: 2px solid var(--ink);
@@ -51,21 +51,21 @@
   animation: status-turn 0.9s linear infinite;
 }
 
-:is(#repos, #sessions) .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
+:is(#repos, #sessions, #overview-list) .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
   --status: var(--state-waiting);
   --shape: polygon(35% 0, 65% 0, 60% 60%, 40% 60%, 40% 80%, 65% 80%, 65% 100%, 35% 100%, 35% 80%, 40% 80%, 40% 60%);
 }
 
-:is(#repos, #sessions) .dot.waiting, #summary #waiting::before, #overview-list [data-state="waiting"] .activity::before {
+:is(#repos, #sessions, #overview-list) .dot.waiting, #summary #waiting::before, #overview-list [data-state="waiting"] .activity::before {
   animation: status-pulse 1s ease-in-out infinite alternate;
 }
 
-:is(#repos, #sessions) .dot.done, #overview-list [data-state="done"] {
+:is(#repos, #sessions, #overview-list) .dot.done, #overview-list [data-state="done"] {
   --status: var(--state-done);
   --shape: polygon(0 50%, 15% 35%, 37% 57%, 85% 9%, 100% 24%, 37% 87%);
 }
 
-:is(#repos, #sessions) .dot:is(.error, .stopped), #overview-list [data-state="error"] {
+:is(#repos, #sessions, #overview-list) .dot:is(.error, .stopped), #overview-list [data-state="error"] {
   --status: var(--state-error);
   --shape: polygon(15% 0, 50% 35%, 85% 0, 100% 15%, 65% 50%, 100% 85%,
     85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%);
@@ -118,13 +118,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(#repos, #sessions) .dot, .dot.starting::after, #summary button::before, #overview-list .activity::before {
+  :is(#repos, #sessions, #overview-list) .dot, .dot.starting::after, #summary button::before, #overview-list .activity::before {
     animation: none !important;
   }
 }
 
 @media (forced-colors: active) {
-  :where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
+  :where(#repos, #sessions, #overview-list) .dot, #summary button::before, #overview-list .activity::before {
     forced-color-adjust: none;
     --ink: CanvasText;
   }
@@ -179,3 +179,20 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+.prompt-date {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.group-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.group-count:first-child { margin-left: auto; }

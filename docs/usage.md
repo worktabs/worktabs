@@ -10,11 +10,13 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
-**Sessions** shows the 20 most recent conversations across open tabs. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
+**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 
-Expand **Older sessions** to see the rest. Click a count to filter by state and click it again to clear it. Search and filters include older sessions and preserve the underlying order. Conversations saved before Worktabs recorded prompt times follow those with known times.
+**Today** and **Past 7 days** (yesterday through seven days ago) start expanded. Expand **Past 30 days** for days 8–30 or a month for earlier conversations. **Date unknown** comes last for conversations saved without a prompt time. Collapsed headings show the conversation count and any waiting, working or unread counts.
+
+Click a state count above the list to filter and click again to clear it. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
 
 Explorer, Sessions and Activity use the same conversation state and timing. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The time next to the label measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The conversation still counts as working. Opening a result clears the unread mark and keeps the last outcome.
 
@@ -380,7 +382,7 @@ Choose **Agents** in the title bar. The view opens on **Activity** in a Git work
 
 To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
 
-**Activity** starts with all working conversations and those waiting for input across **Open tabs**, including folders outside Git. Use the scope buttons to narrow the list to the current repository or worktree. **Include inactive sessions** adds saved conversations. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
+**Activity** uses the same date groups as **Sessions** across **Open tabs**, including folders outside Git. Completed and inactive conversations stay in the list. Use the scope buttons to narrow the list to the current repository or worktree. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
 
 The timeline aligns the last 30 minutes across conversations. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab or restarting clears its history.
 

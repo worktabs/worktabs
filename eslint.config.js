@@ -3,7 +3,7 @@ const globals = require('globals');
 
 // The sidebar and dialog pages load their files as plain <script> tags (index.html), so each
 // file sees what the files before it declared at the top level.
-const PAGE_SHARED = ['activityText', 't', 'translator', 'toolCredits'];
+const PAGE_SHARED = ['createSessionDates', 'pageLanguage', 'activityText', 't', 'translator', 'toolCredits'];
 const SIDEBAR_SHARED = [
   'sidebarModel', 'SidebarData', 'elapsedText', 'sinceText', 'listText', 'recentChecks', 'ownChecks',
   'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'createSidebarSessions', 'createSidebarRows', 'createGithubBar',
@@ -17,7 +17,7 @@ const DIALOG_SHARED = [
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
 ];
-const HARNESS_SHARED = ['createInstructionMap', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'pageLanguage', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
+const HARNESS_SHARED = ['createInstructionMap', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
 module.exports = [

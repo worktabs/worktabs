@@ -395,6 +395,7 @@ function activityLine(display, now, showMark = false) {
 
 function tickElapsed() {
   const now = Date.now();
+  sidebarSessions.checkDay(now);
   for (const line of document.querySelectorAll('.activity-readout')) activityClocks.get(line)?.(now);
   for (const span of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.elapsed'))) {
     const text = elapsedText(span.dataset.state, Number(span.dataset.since), now);
