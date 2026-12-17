@@ -102,7 +102,6 @@ test('saving editor settings reaches all open tabs and future local and WSL star
   config.codexApprovalMode = 'manual';
   const overrides = {
     'window.menuBarVisibility': 'visible', 'window.autoDetectColorScheme': false,
-    'workbench.editor.editorActionsLocation': 'hidden',
   };
   await actions.saveSettings({ ...config, editorSettings: { ...overrides, 'workbench.startupEditor': 'readme', 'security.workspace.trust.enabled': false } });
   assert.deepEqual(calls, [['save', ['editorSettings']]]);
@@ -114,6 +113,24 @@ test('saving editor settings reaches all open tabs and future local and WSL star
   assert.deepEqual(config.editorSettings, {});
   assert.deepEqual(wsl.managedSettings, {});
   assert.deepEqual(applied.at(-1)[1], Object.fromEntries(Object.keys(overrides).map(key => [key, APPEARANCE_DEFAULTS[key]])));
+});
+
+test('launch button saves update tab menus without changing VS Code settings or a title bar choice', async () => {
+  const location = 'workbench.editor.editorActionsLocation';
+  const tabs = new Map(['local', 'wsl', 'suspended'].map((id) => [id, { id }]));
+  const menu = [];
+  const { config, actions } = setup({
+    tabs, applyButtons: (tab, settings) => menu.push([tab.id, settings.agentLaunchButtons]),
+    applySettings: () => assert.fail('menu preferences do not go through the helper'),
+  });
+  config.codexApprovalMode = 'manual';
+  config.editorSettings = { [location]: 'titleBar' };
+  const save = (editorSettings) => actions.saveSettings({ ...config, editorSettings });
+  await save({ agentLaunchButtons: 'show' });
+  assert.deepEqual(config.editorSettings, { [location]: 'titleBar', agentLaunchButtons: 'show' });
+  await save({});
+  assert.deepEqual(config.editorSettings, { [location]: 'titleBar' });
+  assert.deepEqual(menu, ['show', undefined].flatMap((mode) => [...tabs.keys()].map((id) => [id, mode])));
 });
 
 test('a failed save leaves editor settings unchanged', async () => {

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { loadConfig, saveConfig } = require('../src/config');
-const { APPEARANCE_DEFAULTS, editorFields, editorOverrides } = require('../src/code-server/editor-defaults');
+const { APPEARANCE_DEFAULTS, editorFields, editorOverrides, effectiveEditorSettings } = require('../src/code-server/editor-defaults');
 const { tempDir } = require('./support');
 
 function configFrom(t, user = {}) {
@@ -89,6 +89,21 @@ test('the VS Code dialog covers every default and accepts each choice with its o
       assert.deepEqual(editorOverrides({ [key]: value }), value === initial ? {} : { [key]: value });
     }
   }
+});
+
+test('legacy hidden and default toolbars return to the tab bar while title bar survives the upgrade', (t) => {
+  const location = 'workbench.editor.editorActionsLocation';
+  assert.equal(editorFields().some((field) => field.key === location), false);
+  assert.equal(editorFields().find((field) => field.key === 'agentLaunchButtons').initial, 'hidden');
+  for (const old of ['default', 'hidden', 'titleBar', undefined]) {
+    const config = configFrom(t, { editorSettings: { [location]: old } });
+    const expected = old === 'titleBar' ? old : 'default';
+    assert.equal(effectiveEditorSettings(config.editorSettings)[location], expected);
+    assert.equal(config.editorSettings.agentLaunchButtons, undefined);
+    assert.deepEqual(effectiveEditorSettings({ [location]: old, agentLaunchButtons: 'show' }),
+      { ...APPEARANCE_DEFAULTS, [location]: expected });
+  }
+  assert.deepEqual(editorOverrides({ agentLaunchButtons: 'other' }), {});
 });
 
 test('only known overrides survive loading and saving editor defaults', (t) => {

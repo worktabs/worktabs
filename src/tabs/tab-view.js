@@ -21,7 +21,7 @@ function switchingKey(input) {
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `input(tab)`: a
 // click or a key that may switch the conversation in view (SeenConversations reads it again).
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
-  input = (_tab) => {} }) {
+  applyButtons = (_tab) => {}, input = (_tab) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
     const contents = view.webContents;
@@ -37,6 +37,9 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     });
     // VS Code asks for close confirmation through beforeunload; the tab bar decides instead.
     contents.on('will-prevent-unload', (event) => event.preventDefault());
+    contents.on('did-finish-load', () => {
+      if (current(tab)) applyButtons(tab);
+    });
     // The page keeps no history to go back to. Before VS Code, the tab showed its placeholders,
     // and a mouse's back button takes the page back (Electron 45 does it in the page, without an
     // app-command): the tab would show "Starting code-server…" while it runs, and selecting it

@@ -193,6 +193,20 @@ test('a language pack error waits for the pending launcher before a retry can st
   assert.deepEqual(events, ['launcher finished', 'launch finished']);
 });
 
+test('a restored tab loses the old hidden toolbar in both settings files', async (t) => {
+  const userDataDir = tempDir(t);
+  const key = 'workbench.editor.editorActionsLocation';
+  const files = ['Machine', 'User'].map((name) => path.join(userDataDir, name, 'settings.json'));
+  for (const file of files) await localFiles.write(file, JSON.stringify({ [key]: 'hidden', 'editor.fontSize': 17 }));
+  await writeSettings({ files: localFiles, userDataDir, managed: {} });
+  for (const file of files) {
+    const settings = JSON.parse(await localFiles.read(file));
+    assert.equal(settings[key], 'default');
+    assert.equal(settings['editor.fontSize'], 17);
+    assert.equal(settings.agentLaunchButtons, undefined);
+  }
+});
+
 test('folders outside git also receive the global editor settings on every launch', async (t) => {
   const userDataDir = tempDir(t);
   const file = path.join(userDataDir, 'User', 'settings.json');

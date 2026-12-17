@@ -16,17 +16,24 @@ function editorFields() {
     ] },
     { key: 'window.autoDetectColorScheme', label: t('Follow system colors'), initial: true,
       choices: [[true, t('On')], [false, t('Off')]] },
-    { key: 'workbench.editor.editorActionsLocation', label: t('Editor actions'), initial: 'default', choices: [
-      ['default', t('Tab bar (default)')], ['titleBar', t('Title bar')], ['hidden', t('Hidden')],
-    ] },
+    { key: 'agentLaunchButtons', label: t('Agent launch buttons'), initial: 'hidden',
+      help: t('Use the chat pane on the right for agent conversations. This setting only affects the Claude Code and Codex buttons above the editor.'),
+      choices: [['hidden', t('Hidden (recommended)')], ['show', t('Show')]] },
   ];
 }
 
-const APPEARANCE_DEFAULTS = Object.fromEntries(editorFields().map(({ key, initial }) => [key, initial]));
+// Keep the toolbar location managed to clear 'hidden' from both Machine
+// and User settings on upgrade. The new choice belongs only to Worktabs.
+const LOCATION = 'workbench.editor.editorActionsLocation';
+const APPEARANCE_DEFAULTS = {
+  ...Object.fromEntries(editorFields().filter(({ key }) => key !== 'agentLaunchButtons').map(({ key, initial }) => [key, initial])),
+  [LOCATION]: 'default',
+};
 
 // Save only overrides, so a later release can change a default.
 function editorOverrides(input) {
   const overrides = {};
+  if (input?.[LOCATION] === 'titleBar') overrides[LOCATION] = 'titleBar';
   for (const { key, initial, choices } of editorFields()) {
     const value = input?.[key];
     if (value !== initial && choices.some(([choice]) => choice === value)) overrides[key] = value;
@@ -37,11 +44,13 @@ function editorOverrides(input) {
 // Keep the independent Follow VS Code preference in config.json. Only
 // the running editor needs the effective value for the selected family.
 function effectiveEditorSettings(input) {
-  const settings = { ...APPEARANCE_DEFAULTS, ...input };
+  /** @type {Record<string, string | boolean>} */
+  const settings = { ...APPEARANCE_DEFAULTS, ...editorOverrides(input) };
+  delete settings.agentLaunchButtons;
   if (settings['worktabs.colorTheme'] !== 'vscode') {
     settings['window.autoDetectColorScheme'] = settings['worktabs.colorScheme'] === 'system';
   }
   return settings;
 }
 
-module.exports = { APPEARANCE_DEFAULTS, editorFields, editorOverrides, effectiveEditorSettings };
+module.exports = { LOCATION, APPEARANCE_DEFAULTS, editorFields, editorOverrides, effectiveEditorSettings };

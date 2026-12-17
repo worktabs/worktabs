@@ -9,13 +9,13 @@ const { isDeepStrictEqual } = require('util');
 const { t } = require('../i18n');
 const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
 const { normalizeCodexApproval } = require('../codex/codex-approval');
-const { effectiveEditorSettings, editorOverrides } = require('../code-server/editor-defaults');
+const { LOCATION, effectiveEditorSettings, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
-  extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
+  applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
@@ -50,7 +50,11 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
     const changes = agentsChanged ? { ...agentSettings } : {};
     const previous = effectiveEditorSettings(config.editorSettings);
-    if (input?.editorSettings !== undefined) changes.editorSettings = editorOverrides(input.editorSettings);
+    const previousButtons = config.editorSettings?.agentLaunchButtons;
+    if (input?.editorSettings !== undefined) {
+      // The narrower dialog no longer edits an existing title bar preference.
+      changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
+    }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
     if (agentsChanged) agentSetupPending = true;
@@ -70,6 +74,9 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     }
     if (Object.keys(editorChanges).length) {
       await Promise.all([...tabs.keys()].map((id) => applySettings(id, editorChanges)));
+    }
+    if (previousButtons !== config.editorSettings?.agentLaunchButtons) {
+      for (const tab of tabs.values()) applyButtons(tab, config.editorSettings);
     }
     // Changing the editor alone should not download extensions or check agent setup.
     if (!agentSetupPending) return { ok: true };
