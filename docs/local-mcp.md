@@ -65,3 +65,39 @@ A destination belongs to one client, tab, panel, provider process, conversation 
 - `delivered` confirms receipt only. `checking` or `pending` means delivery is in progress. With `uncertain`, inspect the recipient before taking any further action. Worktabs never retries automatically. Neither path edits a draft, switches tabs or responds to permission prompts.
 
 The Codex client check above also verifies a tool output receipt and a normal follow-up. To test the extension panels, use a disposable profile, an empty folder and local scripted model responses. Leave a draft in the target after a completed turn. Verify the same thread receives the handoff once and keeps its focus. With Claude, check that nothing is delivered before review and submission. With Codex, check that the next model request excludes the draft. Send the draft normally and verify the context remains.
+
+## Start a new assignment
+
+Use a separate client credential for one parent. Put `parent` alongside the client's `id` and `tokenHash`. The parent must match a listed conversation by its exact saved ID. Never put that credential in a profile shared with child agents. Worktabs authenticates the credential and checks the configured parent against the live tab. It cannot distinguish callers that share a credential.
+
+For example, these fields grant one parent permission to start work on a new branch and in an existing notes folder. Merge them into that client's entry.
+
+```json
+{
+  "parent": { "workspace": "api", "conversation": "codex:example-thread" },
+  "workspaces": [
+    {
+      "alias": "api", "folder": "C:\\src\\api",
+      "actions": ["list_workspaces", "list_conversations"],
+      "conversations": ["codex:example-thread"]
+    },
+    {
+      "alias": "export", "folder": "C:\\src\\api-feat-export",
+      "actions": ["create_worktree", "start_conversation"],
+      "checkout": { "repository": "api", "branch": "feat/export" },
+      "providers": ["codex"], "conversations": "*"
+    },
+    {
+      "alias": "notes", "folder": "C:\\src\\notes",
+      "actions": ["start_conversation"],
+      "providers": ["claude"], "conversations": "*"
+    }
+  ]
+}
+```
+
+- Call `create_worktree` with `{"workspace":"export","requestId":"checkout-1"}`. The source must be a trusted local primary checkout with `list_workspaces`. Git can run that repository's hooks. Worktabs requires a new branch and an exact destination matching its ordinary sibling naming rule. A slash in the branch becomes a hyphen in the folder name. The checkout uses the normal base selection. It skips copying untracked files from `.worktreeinclude`. No tab opens at this step.
+- Call `start_conversation` with `{"workspace":"export","provider":"codex","requestId":"draft-1","message":"Check the export example."}`. For an existing worktree, repository or plain folder, configure it like `notes` and use only this operation. Use canonical absolute local paths. No call accepts a path or branch from the sender.
+- Enable the provider in Worktabs as well. Opening a first draft brings the target tab forward. Sign-in and workspace trust prompts stay with the user. The first draft identifies its source and assignment. **Review and submit it in the extension**. A changed draft or an existing thread cannot claim this assignment. A new conversation requires `"conversations":"*"` because it has no ID yet. Listing or messaging other conversations still requires separate actions.
+- Repeat the same request for the receipt. It has an assignment ID from the start. `review_required` means the draft is awaiting submission. `started` includes the actual opaque conversation reference while available. An unsubmitted draft stops being tracked after 30 minutes. No grant or client credential is passed to the child.
+- Use a unique request ID for each operation. Worktabs reserves it in `mcp-assignments.json` in the data folder before opening a tab or touching Git. It stores fingerprints instead of prompt text. Repeating the request across a restart cannot repeat the operation. A conflicting request returns `conflict`. With `interrupted`, `inspect_target` or `storage_error`, inspect the folder, branch and panel before taking further action. Worktabs leaves all work in place. The ledger holds up to 4,096 operations. Keep it private and intact.

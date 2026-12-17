@@ -1,6 +1,7 @@
 // Stateless Streamable HTTP on its own loopback listener. No development
 // handlers, browser origins, prompts, session cookies or token files.
 const http = require('node:http');
+const path = require('node:path');
 const { readGrants, authenticate } = require('./grants');
 const { discovery } = require('./discovery');
 
@@ -101,17 +102,27 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
   const discover = discovery(tabs, sessions);
   const { Delivery } = require('./delivery');
   const delivery = runtime && new Delivery({ ...runtime, read, port, discover });
-  const server = createMcpServer(read, client => discover.tools(client, delivery));
+  const { Assignments } = require('./assignments');
+  const assignments = delivery && new Assignments({ delivery, tabs, sessions, runtime,
+    file: path.join(path.dirname(file), 'mcp-assignments.json') });
+  const server = createMcpServer(read, client => [
+    ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []),
+  ]);
   if (delivery) {
+    const submitted = assignments.submitted.bind(assignments);
     const observe = (session, records) => delivery.observe(session, records);
     server.once('listening', () => {
       runtime.hooks.delivery = delivery;
+      runtime.hooks.assignments = assignments;
+      sessions.on('submitted', submitted);
       sessions.on('transcript-attachments', observe);
     });
     server.once('close', () => {
       runtime.hooks.delivery = null;
+      runtime.hooks.assignments = null;
+      sessions.off('submitted', submitted);
       sessions.off('transcript-attachments', observe);
-      for (const tabId of tabs.keys()) delivery.clear(tabId);
+      for (const tabId of tabs.keys()) { delivery.clear(tabId); assignments.clear(tabId); }
     });
   }
   server.on('error', () => console.error('Worktabs could not start the local MCP listener.'));

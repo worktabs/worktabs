@@ -244,9 +244,10 @@ async function newBranchBase(repo, remote, refs) {
 // Adds the worktree that planWorktree describes, with the files .worktreeinclude names copied
 // into it. Resolves { folder, branch, copied, failed }: the files copied, and those that could
 // not be ({ file, message }), which do not undo the worktree. Throws with git's error.
-async function addWorktree(repo, name, pull = null) {
+async function addWorktree(repo, name, pull = null, guard = null) {
   const plan = await planCheckout(repo, name, pull);
   if (!plan.branch) throw new Error(plan.error || t('Enter a branch name'));
+  if (guard && !guard(plan)) throw new Error('Worktree outside grant');
   const folder = hostPath(plan.folder);
   if (plan.from === 'pull') await fetchPull(repo, plan);
   const args = {
@@ -262,6 +263,9 @@ async function addWorktree(repo, name, pull = null) {
   // Checking out a large repository takes a while.
   await runGit(repo, ['worktree', 'add', ...args], 5 * 60 * 1000);
   const added = { folder: plan.folder, branch: plan.branch };
+  // An automated checkout only grants tracked files. The user's ignored
+  // files may include private settings that belong to the original folder.
+  if (guard) return { ...added, copied: [], failed: [] };
   let files;
   try {
     files = await includedFiles(repo);

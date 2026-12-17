@@ -63,16 +63,16 @@ async function startTaskConversation({ agent, prompt, open, fill, current, recov
   if (!current()) return;
   if (agent !== 'codex') {
     if (!answer) await recover();
-    return;
+    return Boolean(answer);
   }
-  if (answer?.opened && !prompt) return;
+  if (answer?.opened && !prompt) return true;
   if (answer?.opened) {
     for (const end = now() + wait; now() < end;) {
       if (!current()) return;
       let result;
       try { result = await fill(Math.min(PAGE_WAIT, end - now())); } catch { result = null; }
       if (!current()) return;
-      if (result?.filled) return;
+      if (result?.filled) return true;
       if (REJECTED.includes(result?.reason)) break;
       if (!result) await pause();
     }
