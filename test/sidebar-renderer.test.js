@@ -1115,9 +1115,11 @@ test('Sessions archives only the eligible card in the filtered worktree without 
 });
 
 test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
+  // Equal prompt times keep the cards in tab order across clock ticks.
+  const lastPromptAt = Date.now();
   const tabs = ['ssh://wsl-here/home/dev/app', 'ssh://lab/home/dev/app', 'ssh://build/home/dev/docs'].map((folder, i) => ({
     id: String(i), folder, repo: folder, branch: 'main', server: 'running',
-    conversations: [{ id: 'thread', title: 'Review', state: 'working', lastPromptAt: Date.now(), since: 1, agent: 'codex' }],
+    conversations: [{ id: 'thread', title: 'Review', state: 'working', lastPromptAt, since: 1, agent: 'codex' }],
   }));
   const host = new Proxy({
     getState: async () => ({ tabs, repoUsed: {}, removing: [] }),
