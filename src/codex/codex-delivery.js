@@ -6,7 +6,7 @@ const { Transform } = require('node:stream');
 function createDelivery(observer, write, receipt) {
   const pending = new Map();
   const submitting = new Map();
-  const opened = new Set();
+  const opened = new Map();
   let partial = false;
 
   function client(message) {
@@ -27,7 +27,14 @@ function createDelivery(observer, write, receipt) {
     const request = !method && observer.requests.get(id);
     observer.server(message);
     const thread = message.result?.thread;
-    if (request && thread && observer.threads.has(thread.id)) opened.add(thread.id);
+    if (request && thread && observer.threads.has(thread.id)) {
+      // A new wrapper has not seen completion events for historical turns.
+      // Trust only a completed turn in an explicit idle resume snapshot.
+      const last = Array.isArray(thread.turns) && thread.turns.at(-1);
+      const idle = request.method === 'thread/resume' && request.threadId === thread.id &&
+        thread.status?.type === 'idle' && last?.status === 'completed';
+      opened.set(thread.id, idle ? last.id : null);
+    }
     if (method === 'turn/started') {
       for (const [key, value] of submitting) if (value === p?.threadId) submitting.delete(key);
     }
@@ -47,7 +54,8 @@ function createDelivery(observer, write, receipt) {
     const thread = observer.threads.get(threadId);
     if (!Number.isSafeInteger(until) || !opened.has(threadId) || !thread?.conversation || thread.ephemeral || thread.subagent ||
         thread.turnId !== turnId || Date.now() > until) return receipt(id, 'unavailable');
-    if (partial || !thread.terminal || thread.pending.size || observer.waiting(thread) ||
+    const resumed = turnId && opened.get(threadId) === turnId && thread.state === 'idle' && !thread.started;
+    if (partial || (!thread.terminal && !resumed) || thread.pending.size || observer.waiting(thread) ||
         [...submitting.values()].includes(threadId) || [...pending.values()].some(task => task.threadId === threadId)) {
       return receipt(id, 'busy');
     }

@@ -177,6 +177,22 @@ test('no tool output goes to unobserved, stale, starting or partial user input',
   assert.deepEqual(receipts.map(item => item[1]), ['unavailable', 'unavailable', 'unavailable', 'busy', 'busy']);
 });
 
+test('only a completed prior turn on an explicitly idle Codex resume can receive a handoff', () => {
+  for (const [type, status, expected] of [
+    ['idle', 'completed', true], ['active', 'completed', false], ['idle', 'inProgress', false],
+    ['systemError', 'completed', false], [undefined, 'completed', false],
+  ]) {
+    const observer = new CodexObserver(() => {});
+    const written = [];
+    const wrapper = createDelivery(observer, line => written.push(JSON.parse(line)), () => {});
+    wrapper.client({ id: 1, method: 'thread/resume', params: { threadId: 't' } });
+    wrapper.server({ id: 1, result: { thread: { id: 't', status: { type }, turns: [{ id: 'old', status }] } } });
+    wrapper.dispatch({ id: 'test', threadId: 't', turnId: 'old', until: Date.now() + 5000 });
+    assert.equal(written.length, Number(expected));
+    if (expected) wrapper.server({ id: written[0].id, error: { code: -1 } });
+  }
+});
+
 test('the wrapper preserves bytes and suppresses only its own response', async () => {
   const stream = serverOutput(value => value.id === 'ours');
   const chunks = [];
