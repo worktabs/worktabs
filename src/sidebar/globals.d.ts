@@ -59,7 +59,6 @@ interface SidebarHost {
   refreshRepos(): Promise<any>;
   showTabMenu(id: string): Promise<any>;
   revealSession(id: string, sessionId: string): Promise<any>;
-  respondToReveal(id: string, action: 'retry' | 'cancel'): Promise<void>;
   archiveSession(id: string, sessionId: string): Promise<any>;
   github(folder: string): Promise<any>;
   openGithub(folder: string, page: string): Promise<any>;

@@ -180,3 +180,25 @@ test('the width and maximized state saved come back at the next start', (t) => {
   assert.equal(restored.maximized, true);
   assert.equal(layout.snapshot().sidebarWidth, 320);
 });
+
+test('startup fills the work area and the helper strip leaves the editor and sidebar available', (t) => {
+  const state = { startup: {}, reveal: {} };
+  const { layout, bounds } = setup(t, { header: () => state });
+  layout.layout();
+  const sidebar = { ...bounds.sidebar };
+  assert.equal(bounds.harness.height, 800);
+  state.startup = null;
+  layout.layout();
+  assert.equal(bounds.harness.height, 80);
+  assert.equal(bounds.shown.y, 80);
+  assert.equal(bounds.shown.height, 720);
+  const narrow = setup(t, { width: 580, header: () => state });
+  narrow.layout.layout();
+  assert.equal(narrow.bounds.shown.y, 104);
+  assert.equal(narrow.bounds.sidebar.y, 36);
+  assert.deepEqual(bounds.sidebar, sidebar);
+  state.reveal = null;
+  layout.layout();
+  assert.equal(bounds.shown.y, 36);
+  assert.deepEqual(bounds.sidebar, sidebar);
+});

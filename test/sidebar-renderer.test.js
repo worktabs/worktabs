@@ -342,34 +342,21 @@ test('conversation providers and labels stay separate from state badges across u
   checkRows(conversations.map(() => 'working'));
 });
 
-test('the conversation card shows progress and sends actions for the current selection', async () => {
-  let update;
-  const responses = [];
+test('startup does not insert a card above the sidebar controls', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../src/sidebar/index.html'), 'utf8');
+  assert.doesNotMatch(html, /id="reveal"/);
   const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
+  let update;
   const host = new Proxy({
-    getState: async () => state,
-    getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+    getState: async () => state, getRepos: async () => ({ seq: 1, repos: [], reading: false }),
     onUpdate: (callback) => { update = callback; },
-    respondToReveal: (...args) => responses.push(args),
   }, { get: (target, key) => target[key] || (() => {}) });
   const { document } = await loadSidebar({ host });
-  const card = document.getElementById('reveal');
-  const retry = document.getElementById('reveal-retry');
-  assert.equal(card.hidden, true);
-  update({ ...state, reveal: { id: 'first', starting: true } });
-  assert.equal(card.hidden, false);
-  assert.match(card.textContent, /Starting the tab/);
-  assert.equal(retry.hidden, true);
-  update({ ...state, reveal: { id: 'second', stalled: true } });
-  assert.equal(retry.hidden, false);
-  assert.equal(retry.textContent, 'Reload and retry');
-  retry.onclick();
-  update({ ...state, reveal: { id: 'third', stalled: true, paused: true, ready: true } });
-  assert.equal(retry.textContent, 'Retry');
-  document.getElementById('reveal-cancel').onclick();
-  assert.deepEqual(responses, [['second', 'retry'], ['third', 'cancel']]);
-  update(state);
-  assert.equal(card.hidden, true);
+  const control = document.getElementById('sessions-view');
+  control.focus();
+  update({ ...state, reveal: { id: 'old', starting: true } });
+  assert.equal(document.activeElement, control);
+  assert.equal(document.getElementById('reveal'), null);
 });
 
 test('a failure before an update starts leaves the tree and dismiss button usable', async () => {

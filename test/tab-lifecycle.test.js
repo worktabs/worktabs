@@ -292,12 +292,13 @@ test('a starting tab\'s page shows what its server reports, with the part done w
   await flush();
   starts[0].options.onProgress('Preparing WSL Ubuntu…');
   starts[0].options.onProgress('Downloading code-server 4.146.0 for WSL… 21 / 210 MB', 0.1);
-  assert.deepEqual(events.filter(([name, , state]) => name === 'placeholder' && state === 'starting').slice(-2), [
-    ['placeholder', tab.id, 'starting', 'Preparing WSL Ubuntu…'],
-    ['placeholder', tab.id, 'starting', 'Downloading code-server 4.146.0 for WSL… 21 / 210 MB', 0.1],
-  ]);
+  assert.equal(tab.startup.stage.progress, 0.1);
+  assert.equal(tab.startup.history.at(-1).stage.detail, 'Preparing WSL Ubuntu…');
+  assert.equal(events.filter(([name, , state]) => name === 'placeholder' && state === 'starting').length, 1);
   result.resolve({ port: 4100, cookie: {} });
   await pending;
+  starts[0].options.onStage({ phase: 'install' });
+  assert.equal(tab.startup, null);
 });
 
 test('a reopened tab waits for the old server preparation and its final stop', async () => {

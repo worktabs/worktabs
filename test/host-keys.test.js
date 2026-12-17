@@ -4,6 +4,14 @@ const { hostKeyAction } = require('../src/window/host-keys');
 
 const key = (input) => ({ type: 'keyDown', control: false, alt: false, shift: false, meta: false, ...input });
 
+test('only an active startup panel can take F6 outside dialogs', () => {
+  const f6 = key({ key: 'F6' });
+  assert.equal(hostKeyAction(f6), null);
+  assert.equal(hostKeyAction(f6, { startupVisible: true }), 'startup');
+  assert.equal(hostKeyAction(f6, { startupVisible: true, dialogOpen: true }), null);
+  assert.equal(hostKeyAction({ ...f6, shift: true }, { startupVisible: true }), null);
+});
+
 test('Ctrl+Alt+PageDown and PageUp switch tabs, but not while a dialog is up', () => {
   assert.equal(hostKeyAction(key({ control: true, alt: true, key: 'PageDown' })), 'next');
   assert.equal(hostKeyAction(key({ control: true, alt: true, key: 'PageUp' })), 'previous');

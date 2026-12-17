@@ -31,6 +31,8 @@ if (!process.isMainFrame) {
     // the view is closed.
     platform: process.platform,
     openSettings: () => ipcRenderer.invoke('header:settings'),
+    onStartupFocus: (callback) => ipcRenderer.on('startup:focus', () => callback()),
+    respondToReveal: (id, action) => ipcRenderer.invoke('sessions:respond', id, action),
     revealNext: (state) => ipcRenderer.invoke('sessions:next', state),
     onCounts: (callback) => ipcRenderer.on('header:counts', (_event, counts) => callback(counts)),
     onWidth: (callback) => ipcRenderer.on('header:width', (_event, width) => callback(width)),

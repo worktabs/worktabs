@@ -19,6 +19,7 @@
     "timeline.js",
     "overview.js",
     "visualizer.js",
+    "startup.js",
     "header.js",
     "instruction-map.js",
     "harness-view.js"

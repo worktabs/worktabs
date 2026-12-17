@@ -121,12 +121,17 @@ test('helper response and exact thread confirmation are separate milestones', as
   await h.service.revealSession('tab', 'one');
   const opened = h.service.helperRegistered('tab', { port: 1 });
   h.advance(400);
+  assert.equal(h.tab.pendingReveal, null);
+  assert.equal(h.tab.revealStatus.opening, true);
+  await h.service.respond(h.tab.revealStatus.id, 'cancel');
   response.resolve({ opened: true });
   await turn();
   assert.deepEqual(h.seen, []);
   h.advance(900);
+  assert.equal(h.tab.revealStatus.opening, true);
   visible.resolve(['thread-one']);
   await opened;
+  assert.equal(h.tab.revealStatus, null);
   assert.deepEqual(h.records.slice(-2).map(({ event, elapsedMs }) => [event, elapsedMs]), [['helper-response', 400], ['opened', 1300]]);
 });
 
@@ -303,4 +308,24 @@ test('a resume failure warns only for the currently selected revealed thread', a
   service.restoreFailed('tab', 'one');
   assert.equal(warnings.length, 1);
   assert.equal(tabs.get('tab').revealedThread, null);
+});
+
+test('running reveals delay the strip and discard its timer when a new session wins', async () => {
+  const result = deferred();
+  const h = setup({ callHelper: () => result.promise });
+  const pending = h.service.revealSession('tab', 'one');
+  const tab = h.tabs.get('tab');
+  assert.ok(!tab.revealStatus);
+  const delayed = [...h.timers.values()][0];
+  assert.equal(delayed.ms, 400);
+  delayed.fn();
+  assert.equal(tab.revealStatus.opening, true);
+  const next = h.service.revealSession('tab', 'two');
+  delayed.fn();
+  assert.equal(tab.revealStatus, null);
+  result.resolve({ opened: false });
+  await Promise.all([pending, next]);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.warnings.length, 1);
+  assert.deepEqual(h.seen, []);
 });

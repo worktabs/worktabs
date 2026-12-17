@@ -392,7 +392,7 @@ function clearPortStorage(ports) {
 // ---- Layout --------------------------------------------------------------------------------
 
 const windowLayout = createWindowLayout({
-  header: () => ({ open: harness.isOpen(), empty: harness.header().empty }),
+  header: () => ({ open: harness.isOpen(), ...harness.header() }),
   file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
@@ -508,6 +508,7 @@ function tabDependencies() {
     exitError: (code) => t('code-server ended (code {code}). Select the tab to restart it.', { code }),
     cleanup: clearTabRuntime,
     cancelReveal: (tab, reason) => conversationOpening.cancelPending(tab, reason),
+    startupChanged: () => harness.sync(),
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
@@ -949,10 +950,19 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
 // ---- Keys and notifications ----------------------------------------------------------------
 
 function handleHostKeys(event, input, contents) {
-  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), pasteFallback: config.pasteFallback });
+  const tab = tabs.get(lifecycle.activeId);
+  const startupVisible = !harness.isOpen() && Boolean(tab?.startup || tab?.pendingReveal);
+  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible, pasteFallback: config.pasteFallback });
   if (!action) return;
   event.preventDefault();
-  if (action === 'paste') contents.paste();
+  if (action === 'startup') {
+    const header = harnessView.webContents;
+    if (contents === header) tab.view.webContents.focus();
+    else {
+      header.focus();
+      header.send('startup:focus');
+    }
+  } else if (action === 'paste') contents.paste();
   else cycleTab(action === 'next' ? 1 : -1);
 }
 

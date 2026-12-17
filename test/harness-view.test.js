@@ -124,7 +124,7 @@ test('the header follows a late repository and host, and stays hidden when recor
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, repo: '/repo', distro: '', mode: 'code', graphEnabled: false, canGraph: false, canBrowse: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', graphEnabled: false, canGraph: false, canBrowse: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -222,7 +222,7 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, mode: 'viewer', graphEnabled: true, canGraph: true, repo: '/repo', distro: '', canBrowse: false });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', graphEnabled: true, canGraph: true, repo: '/repo', distro: '', canBrowse: false });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
@@ -239,4 +239,24 @@ test('Visualizer covers Code independently of the repository report and shows th
   const empty = setup({ tab: false, visualizer });
   empty.harness.graphCommand({ type: 'show' });
   assert.equal(empty.harness.isOpen(), false);
+});
+
+test('only the active workbench shows startup and dropping its last reveal clears the header', () => {
+  const { active, harness, log } = setup();
+  active.startup = { since: 1 };
+  active.revealStatus = { id: 'pending' };
+  harness.sync();
+  assert.equal(harness.header().startup.since, 1);
+  harness.open('/repo');
+  assert.equal(harness.header().startup, null);
+  assert.equal(harness.header().reveal, null);
+  active.startup = null;
+  harness.close();
+  assert.equal(harness.header().reveal.id, 'pending');
+  log.length = 0;
+  active.revealStatus = null;
+  harness.sync();
+  harness.sync();
+  assert.deepEqual(log, [['harness:send', 'harness:header', harness.header()]]);
+  assert.equal(harness.header().reveal, null);
 });

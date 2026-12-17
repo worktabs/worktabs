@@ -4,8 +4,7 @@ const { t } = require('../i18n');
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// A bar filled to `progress` (0 to 1), or nothing without it. The page is loaded again for each
-// report (about once a second), so the bar is drawn as it is, without moving.
+// A static fallback for the workbench behind the live header.
 function progressBar(progress) {
   if (typeof progress !== 'number' || !Number.isFinite(progress)) return '';
   const percent = Math.round(Math.min(Math.max(progress, 0), 1) * 100);
@@ -47,4 +46,17 @@ function tabPlaceholder(name, state, detail, preparing, progress = null) {
   return { title, detail, progress: state === 'starting' ? progress : null };
 }
 
-module.exports = { placeholderUrl, tabPlaceholder };
+// Keep a snapshot per run. Repeated byte reports update the same step, so they
+// neither inflate its history nor reset its elapsed time.
+function startupSnapshot(previous, stage, now = Date.now()) {
+  const last = previous?.stage;
+  const same = last && stage.phase === last.phase && stage.index === last.index &&
+    (stage.phase !== 'progress' || stage.detail === last.detail || stage.amount && last.amount);
+  const history = previous?.history || [];
+  return {
+    since: previous?.since ?? now, step: same ? previous.step : now, stage,
+    history: !last || same ? history : [...history, { stage: last, duration: now - previous.step }],
+  };
+}
+
+module.exports = { startupSnapshot, placeholderUrl, tabPlaceholder };
