@@ -10,7 +10,6 @@ const showAgents = (() => {
   viewer.id = 'viewer';
   viewer.sandbox.add('allow-scripts', 'allow-same-origin');
   viewer.referrerPolicy = 'no-referrer';
-  const privacy = /** @type {HTMLInputElement} */ (byId('office-private'));
   const stop = button('stop');
   const download = byId('download');
   const attribution = byId('tool-credit');
@@ -68,8 +67,7 @@ const showAgents = (() => {
     credit(id);
     overview.watch(listing && viewing);
     overview.show(listing, error);
-    byId('office-mode').hidden = id !== 'office';
-    privacy.disabled = true;
+    byId('team-scope').hidden = id !== 'office';
     stop.textContent = t('Stop viewing');
     status.textContent = '';
     if (listing) {
@@ -78,7 +76,7 @@ const showAgents = (() => {
     }
     busy = true;
     status.textContent = t('Opening visualizer…');
-    window.host.graph({ type: 'web', tool, scopeId: byId('team-hosts').dataset.scopeId, privacy: id === 'office' && privacy.checked });
+    window.host.graph({ type: 'web', tool, scopeId: byId('team-hosts').dataset.scopeId });
   }
 
   function showDownload(prompt) {
@@ -97,12 +95,10 @@ const showAgents = (() => {
     button('download-start').onclick = () => {
       stop.textContent = t('Stop viewing');
       download.hidden = true;
-      privacy.disabled = true;
       status.textContent = t('Downloading visualizer…');
-      window.host.graph({ type: 'download', id, privacy: privacy.checked });
+      window.host.graph({ type: 'download', id });
     };
     status.textContent = '';
-    privacy.disabled = false;
     download.hidden = false;
   }
 
@@ -124,9 +120,6 @@ const showAgents = (() => {
       }
     };
   }
-  privacy.onchange = () => {
-    if (download.hidden) select('office');
-  };
   stop.onclick = () => select('overview');
   window.host.onGraph((type, data) => {
     if (type === 'team-scope') return showTeamScope(data);
@@ -143,7 +136,6 @@ const showAgents = (() => {
     } else if (type === 'download') {
       showDownload(data);
     } else if (type === 'web') {
-      privacy.disabled = false;
       viewer.title = toolCredits[tool].name;
       viewer.src = data;
       status.before(viewer);

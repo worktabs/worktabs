@@ -18,7 +18,7 @@ function teamSources(registry) {
     .map((manager) => 'WSL · ' + manager.wsl.name)];
 }
 
-function startReader(manager, dir, privacy, update, lost) {
+function startReader(manager, dir, update, lost) {
   const wsl = manager.wsl;
   const connection = wsl.agent;
   const name = 'team-' + randomUUID();
@@ -41,7 +41,7 @@ function startReader(manager, dir, privacy, update, lost) {
     // Copy only the pinned watcher's CommonJS dependencies. A separate
     // folder cannot masquerade as a complete viewer installation.
     const target = path.posix.join(manager.base, 'team-readers', path.basename(dir));
-    const args = bridgeArgs(manager, { tool: 'office', reader: 'WSL · ' + wsl.name, privacy, dir: target, logs });
+    const args = bridgeArgs(manager, { tool: 'office', reader: 'WSL · ' + wsl.name, dir: target, logs });
     for (const file of ['clients', 'external', 'hook', 'magpie', 'omp', 'parsers', 'transcript', 'watcher']) {
       const data = await fs.promises.readFile(path.join(dir, 'src', file + '.js'));
       if (!current()) return gone();
@@ -56,7 +56,7 @@ function startReader(manager, dir, privacy, update, lost) {
 
   return {
     request(id, key) {
-      if (!current() || privacy) return;
+      if (!current()) return;
       wsl.request({ op: 'readerInput', name, request: { id, key } }, 5000).catch(gone);
     },
     stop() {
@@ -70,7 +70,7 @@ function startReader(manager, dir, privacy, update, lost) {
   };
 }
 
-function startTeam(registry, { sources, logs, dir, privacy = true }, ready, exit, report,
+function startTeam(registry, { sources, logs, dir }, ready, exit, report,
   { web = startWeb, reader = startReader } = {}) {
   const slots = sources.slice(1).map((name, i) => ({
     name, index: i + 1, manager: registry.wsl.get(name.slice('WSL · '.length).toLowerCase()),
@@ -83,9 +83,9 @@ function startTeam(registry, { sources, logs, dir, privacy = true }, ready, exit
   const question = ({ id, index, key }) => {
     if (!Number.isSafeInteger(index) || !Number.isSafeInteger(id) || typeof key !== 'string') return;
     const slot = slots[index - 1];
-    if (!stopped && !privacy && slot?.online) slot.active.reader.request(id, key);
+    if (!stopped && slot?.online) slot.active.reader.request(id, key);
   };
-  const viewer = web(registry.local(), '', { tool: 'office', dir, logs, privacy, local, question }, ready,
+  const viewer = web(registry.local(), '', { tool: 'office', dir, logs, local, question }, ready,
     (failed) => { if (!stopped) { close(); exit(failed); } });
 
   function connect(slot) {
@@ -100,7 +100,7 @@ function startTeam(registry, { sources, logs, dir, privacy = true }, ready, exit
       viewer.send({ index, source: null });
       unavailable();
     };
-    active.reader = reader(slot.manager, dir, privacy, (message) => {
+    active.reader = reader(slot.manager, dir, (message) => {
       if (stopped || slot.active !== active) return;
       if (Array.isArray(message.rows) && message.roots) {
         viewer.send({ index, source: { name, roots: message.roots, rows: message.rows } });
@@ -108,7 +108,7 @@ function startTeam(registry, { sources, logs, dir, privacy = true }, ready, exit
           slot.online = true;
           unavailable();
         }
-      } else if (!privacy && message.id) viewer.send({ index, id: message.id, messages: message.messages });
+      } else if (message.id) viewer.send({ index, id: message.id, messages: message.messages });
     }, lost);
   }
 

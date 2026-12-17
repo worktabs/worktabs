@@ -13,8 +13,8 @@ test('the web viewer only launches named tools for the current worktree', async 
   const tab = { id: 'a' };
   const graph = createVisualizer({
     prepareWeb: async () => ({ dir: '/tools' }),
-    startWeb: (owner, { tool, dir, privacy }, ready, exit) => {
-      const viewer = { owner, tool, dir, privacy, ready, exit, stop: () => { viewer.stopped = true; } };
+    startWeb: (owner, { tool, dir }, ready, exit) => {
+      const viewer = { owner, tool, dir, ready, exit, stop: () => { viewer.stopped = true; } };
       viewers.push(viewer);
       return viewer;
     },
@@ -54,30 +54,24 @@ test('the web viewer only launches named tools for the current worktree', async 
   viewers[0].exit(true);
   viewers[0].ready('stale');
   assert.equal(events.at(-1)[0], 'opening');
-  assert.equal(viewers[1].privacy, true);
   viewers[1].ready(url, 'office');
-  const mode = (privacy) => graph.command({ type: 'web', tool: 'office', privacy });
-  await mode('false');
-  await mode(true);
+  assert.equal(headers().requestHeaders['X-Worktabs-Visualizer'], 'office');
+  await open('office');
   assert.equal(viewers.length, 2);
-  const switching = mode(false);
+  await graph.command({ type: 'stop' });
   assert.ok(headers().cancel);
   assert.ok(viewers[1].stopped);
-  await switching;
-  assert.equal(viewers[2].privacy, false);
+  await open('office');
   viewers[1].ready(url, 'stale');
   viewers[1].exit(true);
   assert.ok(headers().cancel);
-  viewers[2].ready(url, 'private');
-  assert.equal(headers().requestHeaders['X-Worktabs-Visualizer'], 'private');
-  await mode(true);
-  assert.ok(viewers[2].stopped);
-  assert.equal(viewers[3].privacy, true);
-  viewers[3].exit(true);
+  viewers[2].ready(url, 'reopened');
+  assert.equal(headers().requestHeaders['X-Worktabs-Visualizer'], 'reopened');
+  viewers[2].exit(true);
   assert.match(events.at(-1)[1], /server stopped/);
 });
 
-test('Team keeps the same room across worktrees, scopes privacy and discards old callbacks', async () => {
+test('Team keeps the same room across worktrees, rejects stale scopes and discards old callbacks', async () => {
   const events = [];
   const viewers = [];
   let sources = ['Windows'];
@@ -92,7 +86,7 @@ test('Team keeps the same room across worktrees, scopes privacy and discards old
     },
     send: (...args) => events.push(args),
   });
-  const open = (scopeId) => graph.command({ type: 'web', tool: 'office', privacy: false, scopeId });
+  const open = (scopeId) => graph.command({ type: 'web', tool: 'office', scopeId });
   const ubuntu = { repo: 'ubuntu' };
   graph.sync({ repo: 'win' }, true);
   await open(JSON.stringify(sources));
@@ -100,32 +94,32 @@ test('Team keeps the same room across worktrees, scopes privacy and discards old
   graph.sync(ubuntu, false);
   graph.sync(ubuntu, true);
   assert.equal(viewers[0].stopped, undefined);
-  assert.equal(viewers[0].privacy, false);
   assert.deepEqual(viewers[0].sources, ['Windows']);
   await graph.command({ type: 'stop' });
   assert.ok(viewers[0].stopped);
   await open(JSON.stringify(['Windows']));
-  assert.equal(viewers[1].privacy, true);
+  assert.equal(viewers.length, 1);
+  assert.match(events.at(-1)[1], /environment list changed/);
   await open(JSON.stringify(sources));
-  assert.equal(viewers[2].privacy, false);
-  viewers[2].report(['WSL · Ubuntu']);
-  viewers[1].report([]);
+  assert.deepEqual(viewers[1].sources, sources);
+  viewers[1].report(['WSL · Ubuntu']);
+  viewers[0].report([]);
   assert.deepEqual(events.at(-1), ['team-scope', { sources, unavailable: ['WSL · Ubuntu'] }]);
   graph.sync(null, false);
-  assert.ok(viewers[2].stopped);
+  assert.ok(viewers[1].stopped);
   graph.sync(ubuntu, true);
   await graph.command({ type: 'web', tool: 'rungraph' });
   graph.sync({ repo: 'win' }, true);
-  assert.ok(viewers[3].stopped);
+  assert.ok(viewers[2].stopped);
   await open(JSON.stringify(sources));
   graph.sync({ repo: 'dev', folder: 'ssh://dev/path' }, true);
-  assert.ok(viewers[4].stopped);
+  assert.ok(viewers[3].stopped);
   await open(JSON.stringify(sources));
-  assert.equal(viewers.length, 5);
+  assert.equal(viewers.length, 4);
   assert.match(events.at(-1)[1], /unavailable over SSH/);
 });
 
-test('only the active download card can grant consent, including the initial Team privacy choice', async () => {
+test('only the active download card can grant consent to read history for the listed environments', async () => {
   const cards = [];
   const starts = [];
   const graph = createVisualizer({
@@ -139,16 +133,16 @@ test('only the active download card can grant consent, including the initial Tea
   assert.equal(cards[0].project, 'rungraph');
   await graph.command({ type: 'stop' });
   await first;
-  const second = graph.command({ type: 'web', tool: 'office', privacy: false });
+  const second = graph.command({ type: 'web', tool: 'office' });
   assert.equal(cards[1].project, 'office');
-  const accept = (id, privacy) => graph.command({ type: 'download', id, privacy });
-  await accept(cards[0].id, true);
-  await accept(cards[1].id, 'yes');
+  assert.match(cards[1].scope, /conversation history across all projects/);
+  const accept = (id) => graph.command({ type: 'download', id });
+  await accept(cards[0].id);
   assert.deepEqual(starts, []);
-  await accept(cards[1].id, true);
+  await accept(cards[1].id);
   await second;
-  await accept(cards[1].id, false);
-  assert.deepEqual(starts, [{ tool: 'office', dir: '/tools', privacy: true }]);
+  await accept(cards[1].id);
+  assert.deepEqual(starts, [{ tool: 'office', dir: '/tools' }]);
 });
 
 test('leaving during a cache probe or a download prompt cancels consent', async () => {
@@ -172,7 +166,7 @@ test('leaving during a cache probe or a download prompt cancels consent', async 
   await Promise.resolve();
   assert.equal(cards[0].project, 'rungraph');
   graph.sync({ id: 'b' }, true);
-  await graph.command({ type: 'download', id: cards[0].id, privacy: true });
+  await graph.command({ type: 'download', id: cards[0].id });
   await second;
 });
 
@@ -338,7 +332,13 @@ test('both web servers authenticate requests before serving data and exit on EOF
   const dir = tempDir(t);
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);
-  fs.writeFileSync(path.join(src, 'watcher.js'), 'exports.Watcher = class { start() { return this; } };');
+  fs.writeFileSync(path.join(src, 'watcher.js'), `
+    exports.Watcher = class extends require('node:events').EventEmitter {
+      start() { return this; }
+      sessions() { return [{ agent: 'codex', id: 'sample', mtime: Date.now(), prompt: 'example' }]; }
+      transcript(key) { return key === 'codex:sample' ? ['history'] : null; }
+    };
+  `);
   fs.writeFileSync(path.join(src, 'scanner.js'), `
     export const ADAPTERS = [{
       async detect() {
@@ -373,16 +373,17 @@ test('both web servers authenticate requests before serving data and exit on EOF
     }
   `;
   const office = `
+    exports.snapshot = (watcher, options) => {
+      if (options.privacy !== false) throw Error();
+      return { sessions: watcher.sessions().map(s => ({ ...s, key: s.agent + ':' + s.id })), summary: {} };
+    };
     exports.createServer = (_, options) => {
-      if (typeof options.privacy !== 'boolean' || options.hours !== 24) throw Error();
-      return require('http').createServer((req, res) => {
-        if (req.url === '/api/transcript' && options.privacy) res.statusCode = 403;
-        res.end('office');
-      });
+      if (options.privacy !== false || options.hours !== 24) throw Error();
+      return require('http').createServer((req, res) => res.end('office'));
     };
   `;
   let previous;
-  for (const options of [{ tool: 'office' }, { tool: 'office', privacy: true }, { tool: 'rungraph' }]) {
+  for (const options of [{ tool: 'office', local: { name: 'Test' } }, { tool: 'rungraph' }]) {
     const { tool } = options;
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: tool === 'office' ? 'commonjs' : 'module' }));
     fs.writeFileSync(path.join(src, 'server.js'), tool === 'office' ? office : rungraph);
@@ -415,9 +416,13 @@ test('both web servers authenticate requests before serving data and exit on EOF
       assert.equal(await request(auth), 200);
       assert.equal(await request({ ...auth, Origin: origin }, 'POST'), 200);
       if (tool === 'office') {
-        const transcript = origin + '/api/transcript';
+        const transcript = origin + '/api/transcript?key=codex:0:sample';
         assert.equal(await request({}, 'GET', transcript), 403);
-        assert.equal(await request(auth, 'GET', transcript), options.privacy ? 403 : 200);
+        assert.equal(await request({ ...auth, Origin: 'null' }, 'GET', transcript), 403);
+        const response = await fetch(transcript, { headers: auth });
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { messages: ['history'] });
+        assert.equal(await request(auth, 'GET', transcript + '-missing'), 404);
       }
       previous = token;
     } finally {

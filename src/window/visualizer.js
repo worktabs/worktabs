@@ -57,6 +57,7 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     run = null;
     old.pending?.resolve({ response: 1 });
     old.viewer?.stop();
+    if (old.sources) scope();
     send('stopped', error);
   }
 
@@ -96,23 +97,21 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     });
   }
 
-  async function openWeb(tool, privacy = true, scopeId = '') {
-    if ((tool !== 'office' && tool !== 'rungraph') || typeof privacy !== 'boolean') return;
+  async function openWeb(tool, scopeId) {
+    if (run || (tool !== 'office' && tool !== 'rungraph')) return;
     if (parseSshPath(owner.folder)) return send('stopped', t('Visualizers are unavailable over SSH.'));
-    // Team applies privacy at startup. Revoke the previous server's access first.
-    if (tool === 'office' && run?.tool === 'office' && run.access && run.privacy !== privacy) stop();
-    if (run) return;
     const sources = tool === 'office' ? scope() : null;
-    // The last click may predate a connection change. Never reveal a
-    // history from a scope the page has not displayed.
-    if (sources?.length && scopeId !== JSON.stringify(sources)) privacy = true;
-    const current = run = { tool, privacy, viewer: null, access: null, sources, unavailable: [] };
+    // A new WSL connection can arrive between displaying the list and clicking Team.
+    if (sources?.length && scopeId !== JSON.stringify(sources)) {
+      return send('stopped', t('The environment list changed. Open Team again to use the updated list.'));
+    }
+    const current = run = { tool, viewer: null, access: null, sources, unavailable: [] };
     send('opening');
     try {
       const prepared = await prepareTool(current, owner);
       if (current !== run) return;
       if (!prepared) return stop();
-      current.viewer = startWeb(owner, { tool, ...prepared, privacy: current.privacy, ...(sources?.length ? { sources } : {}) },
+      current.viewer = startWeb(owner, { tool, ...prepared, ...(sources?.length ? { sources } : {}) },
         (url, token) => {
           if (run !== current) return;
           current.access = { origin: new URL(url).origin, token };
@@ -135,11 +134,10 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
 
   async function command(message) {
     if (!visible || !message) return;
-    if (message.type === 'web') return openWeb(message.tool, message.privacy, message.scopeId);
+    if (message.type === 'web') return openWeb(message.tool, message.scopeId);
     if (message.type === 'stop') return stop();
     if (message.type === 'download') {
-      if (!run?.pending || message.id !== run.pending.id || typeof message.privacy !== 'boolean') return;
-      if (run.tool === 'office') run.privacy = message.privacy;
+      if (!run?.pending || message.id !== run.pending.id) return;
       run.pending.resolve({ response: 0 });
       run.pending = null;
       return;

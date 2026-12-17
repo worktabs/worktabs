@@ -280,6 +280,8 @@ async function checks({ repo, ghqRepo, configFile }) {
     await inPage('harness', `document.querySelector('#tools [value=${tool}]').click()`);
     check(`${tool} opens its own download card`, await waitFor(tool, () => inPage('harness',
       `!document.getElementById('download').hidden && document.getElementById('download-name').textContent === ${JSON.stringify(name)}`), 5000));
+    if (tool === 'office') check('Team lists environments without a private mode toggle', await inPage('harness',
+      "!document.querySelector('#team-scope').hidden && document.querySelector('#team-hosts').textContent === 'Linux' && !document.querySelector('#office-private')"));
   }
   await inPage('harness', "document.getElementById('stop').click()");
   check('Stop restores the session filter', await waitFor('overview', () => inPage('harness',

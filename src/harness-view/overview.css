@@ -2,7 +2,7 @@
 
 /* Keep a running iframe mounted while the report uses the space below the tabs. */
 #graph.report-mode { flex: none; }
-#graph.report-mode :is(#tool-credit, #office-mode, #graph-stage),
+#graph.report-mode :is(#tool-credit, #team-scope, #graph-stage),
 #graph #tools button[hidden] { display: none; }
 
 #graph header {
@@ -59,23 +59,23 @@
 }
 
 #graph #stop { margin-left: 6px; }
-#office-mode:not([hidden]), #overview-controls {
+#team-scope:not([hidden]), #overview-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 12px;
 }
 
-#office-mode #team-unavailable { color: var(--warning-icon); font-weight: 600; }
+#team-scope #team-unavailable { color: var(--warning-icon); font-weight: 600; }
 #team-hosts, #team-unavailable { overflow-wrap: anywhere; }
 #graph #tools #office-scope { max-width: 200px; }
-#office-mode {
+#team-scope {
   border-bottom: 1px solid var(--border);
   padding: 7px 16px;
 }
 
-#office-mode > span { color: var(--text-muted); font-size: 12px; }
-#office-mode label, #overview-controls label { display: flex; gap: 4px; align-items: center; }
+#team-scope > span { color: var(--text-muted); font-size: 12px; }
+#overview-controls label { display: flex; gap: 4px; align-items: center; }
 #overview-controls { margin-bottom: 16px; }
 #overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
 #graph #overview-scope [aria-pressed=true] {

@@ -6,13 +6,7 @@ function showTeamScope({ sources, unavailable }) {
   status.hidden = !unavailable.length;
   status.textContent = status.hidden ? '' : t('Unavailable: {hosts}', { hosts: unavailable.join(', ') });
   const list = document.getElementById('team-hosts');
-  const scopeId = JSON.stringify(sources);
-  if (list.dataset.scopeId !== scopeId) {
-    // Expanding the set of readers requires a new explicit privacy choice.
-    const privacy = /** @type {HTMLInputElement} */ (document.getElementById('office-private'));
-    privacy.checked = true;
-  }
-  list.dataset.scopeId = scopeId;
+  list.dataset.scopeId = JSON.stringify(sources);
   list.textContent = label;
   const single = window.host.platform === 'win32' ? 'Windows' : t('This host');
   host.textContent = sources.length === 1 ? t('{host} · 24 hours', { host: single })

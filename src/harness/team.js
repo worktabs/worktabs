@@ -1,13 +1,12 @@
 // Embedded alongside visualizer-server.js in the restricted Node processes.
-// Send only the fields consumed by the pinned snapshot builder. In private
-// mode even the pipe from a distribution must not carry conversation text.
-function teamRecords(watcher, privacy) {
+// Send only the fields consumed by the pinned snapshot builder.
+function teamRecords(watcher) {
   return watcher.sessions().filter((s) => s.agent === 'claude' || s.agent === 'codex').map((s) => ({
     agent: s.agent, id: s.id, parentId: s.parentId, subagent: s.subagent,
     cwd: s.cwd, model: s.model, status: s.status, explicitLifecycle: s.explicitLifecycle,
     context: s.context, contextWindow: s.contextWindow, daily: s.daily,
     lastEventAt: s.lastEventAt, mtime: s.mtime, startedAt: s.startedAt, turnStartedAt: s.turnStartedAt,
-    ...(!privacy ? { title: s.title, prompt: s.prompt, reply: s.reply, activity: s.activity, error: s.error } : {}),
+    title: s.title, prompt: s.prompt, reply: s.reply, activity: s.activity, error: s.error,
   }));
 }
 
@@ -29,7 +28,7 @@ function sourceRoots(name, logs, realpath = require('node:fs').realpathSync.nati
 
 // The provider ID is still needed for resume. Only viewer keys and links
 // between rows carry the source prefix. Never choose a reader by project.
-function teamSnapshot(sources, snapshot, privacy, now) {
+function teamSnapshot(sources, snapshot, now) {
   const roots = new Set();
   const routes = new Map();
   const records = [];
@@ -51,7 +50,7 @@ function teamSnapshot(sources, snapshot, privacy, now) {
       records.push({ ...row, id: index + ':' + row.id });
     }
   }
-  const data = snapshot({ sessions: () => records }, { privacy });
+  const data = snapshot({ sessions: () => records }, { privacy: false });
   const projects = Object.create(null);
   for (const row of data.sessions) {
     const route = routes.get(row.key);
@@ -64,7 +63,7 @@ function teamSnapshot(sources, snapshot, privacy, now) {
   return { data, routes };
 }
 
-function serveTeam({ watcher, snapshot, privacy, local, send, receive }) {
+function serveTeam({ watcher, snapshot, local, send, receive }) {
   const clients = new Set();
   const pending = new Map();
   const sources = [local];
@@ -72,8 +71,8 @@ function serveTeam({ watcher, snapshot, privacy, local, send, receive }) {
   let previous = '';
 
   function read() {
-    local.rows = teamRecords(watcher, privacy);
-    return teamSnapshot(sources, snapshot, privacy, Date.now());
+    local.rows = teamRecords(watcher);
+    return teamSnapshot(sources, snapshot, Date.now());
   }
 
   function push() {
@@ -88,8 +87,8 @@ function serveTeam({ watcher, snapshot, privacy, local, send, receive }) {
 
   function answer(res, messages) {
     if (res.destroyed) return;
-    res.writeHead(messages ? 200 : privacy ? 403 : 404, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(messages ? { messages } : { messages: [], private: privacy }));
+    res.writeHead(messages ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ messages: messages || [] }));
   }
 
   function finish(id, messages = null) {
@@ -103,7 +102,7 @@ function serveTeam({ watcher, snapshot, privacy, local, send, receive }) {
   receive(({ index, source, id, messages }) => {
     if (!Number.isSafeInteger(index) || index <= 0) return;
     if (id) {
-      if (!privacy && pending.get(id)?.index === index) finish(id, messages);
+      if (pending.get(id)?.index === index) finish(id, messages);
       return;
     }
     if (!source) {
@@ -134,7 +133,7 @@ function serveTeam({ watcher, snapshot, privacy, local, send, receive }) {
         return true;
       case '/api/transcript': {
         const key = url.searchParams.get('key') || '';
-        const route = !privacy && key.length <= 600 && read().routes.get(key);
+        const route = key.length <= 600 && read().routes.get(key);
         if (!route) answer(res, null);
         else if (!route.index) answer(res, watcher.transcript(route.key));
         else {
