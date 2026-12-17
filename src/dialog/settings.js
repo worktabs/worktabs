@@ -2,8 +2,6 @@
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
-const settingsCheckEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-check'));
-const settingsStatusEl = document.getElementById('settings-update-status');
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const settingsSections = ['general', 'editor', 'extensions', 'credits'];
@@ -89,21 +87,6 @@ document.getElementById('editor-reset').addEventListener('click', () => {
   showAppearanceField();
 });
 
-settingsCheckEl.addEventListener('click', async () => {
-  const dialog = settingsDialog;
-  if (!dialog?.canCheckApp || settingsCheckEl.disabled) return;
-  settingsCheckEl.disabled = true;
-  settingsStatusEl.hidden = false;
-  settingsStatusEl.classList.remove('error');
-  settingsStatusEl.textContent = t('Checking…');
-  const result = await window.host.settings.checkApp().catch((error) => ({ error: error.message, message: '' }));
-  if (settingsDialog !== dialog) return;
-  settingsCheckEl.disabled = false;
-  settingsStatusEl.classList.toggle('error', Boolean(result?.error));
-  settingsStatusEl.textContent = result?.error || result?.message || '';
-  settingsStatusEl.hidden = !settingsStatusEl.textContent;
-});
-
 function showCredits() {
   const list = document.getElementById('project-list');
   list.replaceChildren();
@@ -136,10 +119,8 @@ function showCredits() {
 function showSettingsForm(dialog) {
   settingsDialog = dialog;
   document.getElementById('settings-version').textContent = dialog.appVersion ? `v${dialog.appVersion}` : '';
-  settingsCheckEl.hidden = !dialog.canCheckApp;
-  settingsCheckEl.disabled = false;
-  settingsStatusEl.hidden = true;
   settingsErrorEl.hidden = true;
+  followSettingsUpdates(dialog);
   fillEditorFields(dialog);
   const inputs = agentInputs();
   const enabled = new Set(dialog.agents);

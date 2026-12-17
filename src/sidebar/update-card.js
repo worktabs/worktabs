@@ -1,7 +1,6 @@
-// The card at the top of the side bar for updates of code-server and the extensions: what is
-// offered or going on, with its buttons. Rebuilt when the update changes.
+// The same update appears in the sidebar or in Extensions and updates.
 
-// One sweep of the update card's progress bar (its animation in sidebar.css).
+// One sweep of the update card's progress bar (its animation in update-card.css).
 const PROGRESS_CYCLE_MS = 1400;
 
 // The bar of an update in progress, for this card and Worktabs' own (app-update-card.js).
@@ -27,7 +26,7 @@ function updateProgressBar({ el, t, progress = null, clock = Date.now }) {
   return bar;
 }
 
-function createUpdateCard({ element, host, dom, t, listText, clock = Date.now }) {
+function createUpdateCard({ element, host, dom, t, listText, settings = false, clock = Date.now }) {
   const { el } = dom;
   const titles = {
     available: t('Update available'),
@@ -75,16 +74,16 @@ function createUpdateCard({ element, host, dom, t, listText, clock = Date.now })
     if (status === 'available') {
       const actions = el('div', 'update-actions');
       actions.append(
-        textButton(t('Update'), 'text-button primary', () => host.startUpdate()),
+        textButton(settings ? t('Apply updates') : t('Update'), 'text-button primary', () => host.startUpdate()),
         textButton(t('Later'), 'text-button', () => host.dismissUpdate()),
-        extensions(),
       );
+      if (!settings) actions.append(extensions());
       parts.push(actions);
     } else if (status === 'waiting') {
       const actions = el('div', 'update-actions');
       actions.append(textButton(t('Cancel the update'), 'text-button', () => host.cancelUpdate()));
       parts.push(actions);
-    } else if (status === 'failed') {
+    } else if (status === 'failed' && !settings) {
       const actions = el('div', 'update-actions');
       actions.append(extensions());
       parts.push(actions);

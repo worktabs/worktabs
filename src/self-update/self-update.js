@@ -77,7 +77,7 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     } else {
       report({ status: 'available', ...base(), canApply: Boolean(appPath), detail: appPath ? '' : reason });
     }
-    if (manual) return { message: t('Worktabs {version} is available', { version: found.version }) };
+    if (manual) return { offered: true, message: t('Worktabs {version} is available', { version: found.version }) };
   }
 
   async function start() {
@@ -126,6 +126,14 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     report({ status: 'ready', ...base() });
   }
 
+  // Installation on quit is already armed. Acknowledge that choice and
+  // invalidate a restart that is still checking the tabs.
+  function installOnQuit() {
+    if (state.status !== 'ready') return;
+    waitRun++;
+    report({ ...state, deferred: true });
+  }
+
   function skipVersion() {
     if (state.status !== 'available') return;
     skip(release.version);
@@ -146,7 +154,7 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
 
   return {
     get state() { return state; },
-    showLastResult, check, start, restart, quitCanceled, cancel, skipVersion, dismiss, onQuit,
+    showLastResult, check, start, restart, quitCanceled, cancel, installOnQuit, skipVersion, dismiss, onQuit,
   };
 }
 

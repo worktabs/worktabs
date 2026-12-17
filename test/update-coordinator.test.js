@@ -30,6 +30,21 @@ function setup(overrides = {}) {
   return { coordinator, deps, strategy, tabs, events, execute };
 }
 
+test('closing Settings during preflight can show progress without claiming the old offer', async () => {
+  const changes = [];
+  const { coordinator } = setup({ changed: () => changes.push(coordinator.displayState.status) });
+  const offer = { status: 'available', items: [] };
+  coordinator.report(offer);
+  const gate = deferred();
+  const pending = coordinator.stage(async () => { await gate.promise; throw new Error('offline'); }, 'Checking versions');
+  assert.equal(coordinator.state, offer);
+  assert.deepEqual(coordinator.displayState, { status: 'preparing', detail: 'Checking versions' });
+  gate.resolve();
+  await assert.rejects(pending, /offline/);
+  assert.equal(coordinator.displayState, offer);
+  assert.deepEqual(changes, ['available', 'preparing', 'available']);
+});
+
 test('a late start failure cannot replace a new offer', async () => {
   const { coordinator } = setup();
   const pending = deferred();

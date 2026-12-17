@@ -60,7 +60,7 @@ Choosing a version under **Open VSX** takes the newest compatible release for th
 - An extension built once for every platform (universal) is found too.
 - The members of an extension pack come in the same batch, at the pack's version when Open VSX has it, else at their newest release. Codex brings Codex Audio this way. They are updated and restored with the pack. They have no source or restore choice of their own.
 - Worktabs downloads the files itself, through the system proxy, and checks each against the SHA-256 that Open VSX publishes beside it. This catches a broken or cut download, not a server that sends something else.
-- The download runs before the update waits for the tabs. The sidebar's update card shows its progress, and the tabs keep running until the switch.
+- The download runs before the update waits for the tabs. The update card in **Extensions and updates** shows progress and any tabs still busy. Settings stays open while updates run. Close Settings to follow the same update in the sidebar. The tabs keep running until the switch.
 - When the installed ID, version, target platform and extension files match, switching sources or importing again keeps the installed folder. Worktabs checks the extension and saves the new source and snapshot. **Restore** keeps the last different version, if any.
 - Worktabs allows up to 15 minutes for each extension install, including large VSIX files in WSL.
 

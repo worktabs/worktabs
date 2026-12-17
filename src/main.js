@@ -348,7 +348,8 @@ function placeholderUrl(title, detail = '', progress = null) {
 // ---- State shown in the tab bar ----------------------------------------------------------
 
 const stateView = createViewState({
-  lifecycle, sessions, tabAgent, update: () => updateCoordinator.state, appUpdate: () => selfUpdate.state, removing, cloning,
+  lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
+  update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
   harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
@@ -421,7 +422,10 @@ const appDialogs = createDialogView({
   },
   focused: () => webContents.getFocusedWebContents(),
   activeTab: () => tabs.get(lifecycle.activeId), theme: () => theme.current(),
-  refreshSeen: () => seenConversations.refresh(),
+  refreshSeen: () => {
+    seenConversations.refresh();
+    stateView.push();
+  },
   covering: () => github.view()?.getVisible() ? github.view().webContents : (harness.isOpen() ? harnessView.webContents : null),
 });
 const dialogs = appDialogs.dialogs;
@@ -1143,6 +1147,7 @@ registerIpc(ipcMain, appIpcRoutes({
   respondToReveal: conversationOpening.respond,
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
+  settingsUpdates: stateView.updates,
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),

@@ -402,6 +402,21 @@ test('a canceled quit after restarting only installs at the next quit', async ()
   assert.deepEqual(calls, [['quit'], ['swap', '/s', '0.6.0', false]]);
 });
 
+test('choosing install on quit supersedes an outstanding restart risk check', async () => {
+  let finish;
+  const { update, calls } = service({ risks: () => new Promise((resolve) => { finish = resolve; }) });
+  await update.check();
+  await update.start();
+  const pending = update.restart();
+  update.installOnQuit();
+  finish({ busy: [] });
+  await pending;
+  assert.equal(update.state.deferred, true);
+  assert.deepEqual(calls, []);
+  update.onQuit();
+  assert.deepEqual(calls, [['swap', '/s', '0.6.0', false]]);
+});
+
 test('a skipped version is not offered again unless asked for', async () => {
   const { update, calls } = service();
   await update.check();
@@ -409,7 +424,7 @@ test('a skipped version is not offered again unless asked for', async () => {
   assert.equal(update.state.status, 'none');
   await update.check();
   assert.equal(update.state.status, 'none');
-  assert.deepEqual(await update.check({ manual: true }), { message: 'Worktabs 0.6.0 is available' });
+  assert.deepEqual(await update.check({ manual: true }), { offered: true, message: 'Worktabs 0.6.0 is available' });
   assert.equal(update.state.status, 'available');
   assert.deepEqual(calls, []);
 });

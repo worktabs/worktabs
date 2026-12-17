@@ -2,6 +2,8 @@
 // what the scripts before it declared; tsc treats the ones that also export for the tests
 // (`module.exports`) as modules, so their shared names are declared here.
 
+declare const createAppUpdateCard: typeof import('../sidebar/app-update-card.js').createAppUpdateCard;
+declare const createUpdateCard: typeof import('../sidebar/update-card.js').createUpdateCard;
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const dialogKey: typeof import('./keys.js').dialogKey;
@@ -34,7 +36,18 @@ interface DialogHost {
     start(dest: string): Promise<any>;
   };
   settings: {
-    checkApp(): Promise<{ message?: string, error?: string } | null>;
+    updates(): Promise<any>;
+    onUpdates(callback: (state: any) => void): void;
+    startAppUpdate(): Promise<any>;
+    restartAppUpdate(): Promise<any>;
+    installOnQuit(): Promise<any>;
+    cancelAppUpdate(): Promise<any>;
+    skipAppUpdate(): Promise<any>;
+    dismissAppUpdate(): Promise<any>;
+    openAppReleaseNotes(): Promise<any>;
+    cancelUpdate(): Promise<any>;
+    dismissUpdate(): Promise<any>;
+    checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
   };

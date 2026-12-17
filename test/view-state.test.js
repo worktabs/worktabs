@@ -8,7 +8,7 @@ test('windowTitle counts the conversations waiting and working', () => {
   assert.equal(windowTitle({ waiting: 1, working: 3 }), 'Worktabs (Waiting for input 1, Working 3)');
 });
 
-function setup({ agents = ['claude'], win = true } = {}) {
+function setup({ agents = ['claude'], win = true, updates = {} } = {}) {
   const tab = { id: 't1', name: 'app', branch: 'main', repo: '/src/app', folder: '/src/app', server: 'running', error: null, provider: 'codex' };
   const lifecycle = { order: ['t1'], tabs: new Map([['t1', tab]]), activeId: 't1', ports: { port: () => 5001 } };
   const sessions = {
@@ -30,10 +30,41 @@ function setup({ agents = ['claude'], win = true } = {}) {
     removing: new Set(['/src/old']), cloning: new Set(), repoUsed: () => ({ '/src/app': 1 }), agents: () => agents,
     usage: { view: () => ['five-hour'], providerView: () => ({ provider: 'claude' }) },
     codexUsage: { view: () => ({ provider: 'codex' }) }, shown: (t) => (t === tab ? ['s2'] : []),
-    theme: () => null, views: () => views, schedule: (fn) => { scheduled = fn; },
+    ...updates, theme: () => null, views: () => views, schedule: (fn) => { scheduled = fn; },
   });
   return { state, sent, header, sessions, run: () => { const fn = scheduled; scheduled = null; fn(); }, pending: () => Boolean(scheduled) };
 }
+
+test('Settings takes both cards and closing it restores live progress without touching either updater', () => {
+  const messages = [];
+  const page = { isDestroyed: () => false, send: (...args) => messages.push(args) };
+  let settings = null;
+  let appUpdate = { status: 'available', version: '1.2.0' };
+  let update = { status: 'preparing', progress: 0.2 };
+  const { state, run } = setup({ updates: {
+    settingsPage: () => settings, update: () => update, appUpdate: () => appUpdate,
+  } });
+  const send = () => { state.push(); run(); };
+  assert.equal(state.viewState().appUpdate, appUpdate);
+  settings = page;
+  send();
+  send();
+  assert.deepEqual(messages, [['settings:updates', { update, appUpdate }]]);
+  assert.equal(state.viewState().update.status, 'none');
+  assert.equal(state.viewState().appUpdate.status, 'none');
+  appUpdate = { status: 'downloading', progress: 0.5 };
+  update = { status: 'waiting', busy: ['dirty'] };
+  send();
+  assert.deepEqual(messages[1], ['settings:updates', { update, appUpdate }]);
+  settings = null;
+  send();
+  assert.equal(messages.length, 2);
+  assert.equal(state.viewState().update, update);
+  assert.equal(state.viewState().appUpdate, appUpdate);
+  settings = page;
+  send();
+  assert.deepEqual(messages[2], ['settings:updates', state.updates()]);
+});
 
 test('the title bar receives the conversation counts only when they change', () => {
   const { state, sessions, header, run } = setup();

@@ -12,7 +12,7 @@ class Element {
     this.checked = false;
     this.listeners = {};
     this.classes = new Set();
-    this.classList = { add: (name) => this.classes.add(name), remove: (name) => this.classes.delete(name), toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name) };
+    this.classList = { contains: (name) => this.classes.has(name), add: (name) => this.classes.add(name), remove: (name) => this.classes.delete(name), toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name) };
     this.attributes = {};
     this.dataset = {};
   }
@@ -78,7 +78,8 @@ test('extension UI shows sources and versions as text, and requires selection an
   await ui.run('extensionAction(() => window.host.extensions.import(extensionSelection(), extensionTargetEl.value))');
   assert.equal(ui.calls[0][1][0], 'opaque');
   assert.equal(ui.calls[0][2], 'win32-x64');
-  assert.deepEqual(ui.calls[1], ['answer', 'settings-1', 1, false]);
+  assert.equal(ui.calls.length, 1);
+  assert.equal(ui.element('extension-permission').checked, false);
 });
 
 test('Repair is available only on a broken row with a known source and uses the displayed version', async () => {
@@ -99,7 +100,49 @@ test('Repair is available only on a broken row with a known source and uses the 
   assert.match(button.title, /1\.0\.0/);
   await button.listeners.click();
   assert.deepEqual(requests, [['acme.agent', 'win32-x64', '1.0.0']]);
-  assert.deepEqual(ui.calls, [['answer', 'settings-1', 1, false]]);
+  assert.deepEqual(ui.calls, []);
+});
+
+test('Settings follows a live update across reopen without another check or start', async () => {
+  let notify, initial, starts = 0, checks = 0, lists = 0;
+  const ui = setup({
+    list: async () => { lists++; return ui.data; },
+    check: async () => { checks++; return ui.data; },
+    update: async () => { starts++; return { queued: true }; },
+  });
+  const settings = {
+    onUpdates: (callback) => { notify = callback; },
+    updates: () => new Promise((resolve) => { initial = resolve; }),
+    checkApp: async () => ({ error: 'offline' }),
+  };
+  ui.context.window.host.settings = settings;
+  ui.context.settingsDialog.canCheckApp = true;
+  ui.context.listText = (items) => items.join(', ');
+  const card = ({ host, element }) => ({ host, render: (value) => { element.state = value; } });
+  ui.context.createAppUpdateCard = ui.context.createUpdateCard = card;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'dialog', 'settings-updates.js'), 'utf8'), ui.context);
+  const open = () => ui.run('followSettingsUpdates(settingsDialog); showExtensionManager()');
+  const appUpdate = { status: 'none' };
+  const offered = { appUpdate, update: { status: 'available' } };
+  open();
+  initial(offered);
+  await tick();
+  await ui.element('settings-check').listeners.click();
+  assert.equal(ui.element('settings-update-status').textContent, 'offline');
+  await ui.run('settingsExtensionCard.host.startUpdate()');
+  assert.deepEqual(ui.calls, []);
+  ui.run('hideExtensionManager(); settingsDialog = { id: 2 }');
+  open();
+  notify({ appUpdate: { status: 'downloading', progress: 0.4 }, update: { status: 'waiting', busy: ['edits'] } });
+  initial(offered);
+  await tick();
+  assert.equal(ui.element('settings-app-update').state.progress, 0.4);
+  assert.equal(ui.element('settings-extension-update').state.status, 'waiting');
+  assert.equal(ui.element('extension-check').disabled, true);
+  notify({ appUpdate, update: { status: 'done' } });
+  await tick();
+  assert.equal(ui.element('extension-check').disabled, false);
+  assert.deepEqual({ starts, checks, lists }, { starts: 1, checks: 0, lists: 3 });
 });
 
 test('an import error stays visible without closing the settings dialog', async () => {
@@ -184,9 +227,9 @@ test('prepared rows, source choices and restore links keep the displayed target 
   assert.equal(ui.calls[0][1][0], 'opaque');
   assert.equal(ui.calls[0][2], 'linux-x64');
   await cells[2].children[0].listeners.click();
-  assert.deepEqual(ui.calls[2], ['openVsx', 'acme.agent', 'linux-x64', '1.5.0']);
+  assert.deepEqual(ui.calls[1], ['openVsx', 'acme.agent', 'linux-x64', '1.5.0']);
   await restore.listeners.click();
-  assert.deepEqual(ui.calls[4], ['rollback', 'acme.agent', 'linux-x64', '0.9.0']);
+  assert.deepEqual(ui.calls[2], ['rollback', 'acme.agent', 'linux-x64', '0.9.0']);
 });
 
 test('an Open VSX update and a desktop restore appear under their own sources', async () => {
