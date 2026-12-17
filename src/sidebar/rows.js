@@ -320,10 +320,25 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return mark;
   }
 
+  // Sessions reuses each row across snapshots. Keep the same action while
+  // eligible so an unrelated update cannot interrupt a press or keyboard focus.
+  function updateArchive(row, tabId, conversation) {
+    let button = row.querySelector('.archive-session');
+    if (conversation.state === 'working' || conversation.state === 'waiting') {
+      button?.remove();
+      return;
+    }
+    if (!button) {
+      const { id } = conversation;
+      button = rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tabId, id));
+      button.classList.add('archive-session');
+      row.append(button);
+    }
+    button.setAttribute('aria-label', [button.title, conversationName(conversation)].join(' · '));
+  }
+
   // Clicking a conversation switches to its tab and brings the conversation to the front.
-  // One that neither works nor waits can be archived while its claude goes on (the extension keeps a
-  // conversation that another has put behind it in the panel). A subagent sits `depth` steps in
-  // under its parent.
+  // A subagent sits `depth` steps in under its parent.
   function renderConversation(tab, conversation, depth = 0) {
     const badge = conversationBadge(conversation);
     const name = conversationName(conversation);
@@ -384,9 +399,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       row.append(review);
     }
     row.append(time, el('span', `dot ${badge}`));
-    if (conversation.state !== 'working' && conversation.state !== 'waiting') {
-      row.append(rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tab.id, conversation.id)));
-    }
+    updateArchive(row, tab.id, conversation);
     row.addEventListener('click', () => {
       actions.endSearch(tab.folder);
       host.revealSession(tab.id, conversation.id);
@@ -398,7 +411,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return row;
   }
 
-  return { renderOwner, renderGroup, renderFolder, renderConversation, visibilityMark };
+  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark };
 }
 
 if (typeof module === 'object') module.exports = { createSidebarRows };

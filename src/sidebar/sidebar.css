@@ -222,13 +222,33 @@ body {
   scrollbar-color: var(--scrollbar) transparent;
 }
 
-#session-list button {
+#session-list button:where(:not(.gh)) {
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   display: grid;
   gap: 3px;
   padding: 6px 9px;
   border-top: 1px solid var(--border);
+}
+
+#session-list .session-row { position: relative; }
+
+.session-row .archive-session {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  visibility: visible;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.session-row:is(:hover, :focus-within) .archive-session {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.session-row:is(:hover, :focus-within):has(.archive-session) .session-line:first-child {
+  padding-right: 22px;
 }
 
 #session-list .session-title, #session-list .session-group {

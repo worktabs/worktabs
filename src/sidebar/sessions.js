@@ -1,6 +1,6 @@
 // Sessions uses the same tab snapshots and reveal action as Explorer. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIcon, activityLine, loadStored, store, conversationName, text }) {
+function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIcon, activityLine, updateArchive, loadStored, store, conversationName, text }) {
   const { LABELS, WSL_PATH, AGENT_LABELS } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
@@ -80,20 +80,28 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     const term = query.trim().toLowerCase();
     const filtering = !!(term || status);
     const totals = new Map();
-    const previous = new Map([...list.querySelectorAll('button')].map((node) => [node.getAttribute('data-key'), node]));
+    const focused = /** @type {HTMLElement} */ (document.activeElement);
+    const current = [...list.children];
+    const index = current.findIndex((node) => node.contains(focused));
+    const scroll = list.scrollTop;
+    const previous = new Map(current.map((node) => [node.getAttribute('data-key'), node]));
     const next = [];
 
-    function row(key, kind, click) {
-      let button = previous.get(key);
-      if (!button) {
-        button = el('button', kind);
+    function row(key, kind, click, card = null) {
+      let node = previous.get(key);
+      if (!node) {
+        const button = el('button', kind);
         button.type = 'button';
-        button.setAttribute('data-key', key);
         button.addEventListener('click', click);
+        // Keep the open and archive buttons as siblings with separate targets.
+        node = card ? el('div', 'session-row') : button;
+        if (card) node.append(button);
+        node.setAttribute('data-key', key);
       }
-      button.disabled = false;
-      next.push(button);
-      return button;
+      next.push(node);
+      if (!card) return node;
+      updateArchive(node, card.tab.id, card.conversation);
+      return node.firstElementChild;
     }
 
     const matches = cards.filter((card) => {
@@ -104,7 +112,8 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     function addCard(card, shortcut = false) {
       const { tab: { id: tabId }, conversation: { id } } = card;
       const key = shortcut ? 'attention:' + card.key : card.key;
-      const button = row(key, shortcut ? 'session-shortcut' : 'session-card', () => window.host.revealSession(tabId, id));
+      const button = row(key, shortcut ? 'session-shortcut' : 'session-card',
+        () => window.host.revealSession(tabId, id), shortcut ? null : card);
       showCard(button, card, shortcut);
     }
 
@@ -132,14 +141,17 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       button.replaceChildren(mark);
     }
     if (!next.length) next.push(el('p', 'session-empty', t('No conversations in the open tabs in this scope.')));
-    const focused = /** @type {HTMLElement} */ (document.activeElement);
-    const scroll = list.scrollTop;
-    const index = [...list.children].indexOf(focused);
-    if (next.length === list.children.length && next.every((node, i) => node === list.children[i])) return;
-    list.replaceChildren(...next);
-    if (index >= 0) {
-      const target = next.includes(focused) ? focused : next[Math.min(index, next.length - 1)];
-      (target.tagName === 'BUTTON' ? target : filterEl).focus({ preventScroll: true });
+    if (next.length !== current.length || next.some((node, i) => node !== current[i])) {
+      list.replaceChildren(...next);
+    }
+    if (index >= 0 && !list.contains(focused)) {
+      // A resumed conversation loses only its archive button. An archived one
+      // loses its whole row, so move to the next available open action.
+      const row = next.includes(current[index]) ? current[index] : next[Math.min(index, next.length - 1)];
+      const target = row.tagName === 'BUTTON' ? row : row.querySelector('button');
+      (target && !target.disabled ? target : filterEl).focus({ preventScroll: true });
+    } else if (index >= 0 && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
     }
     list.scrollTop = scroll;
   }
