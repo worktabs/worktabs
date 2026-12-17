@@ -329,6 +329,23 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return span;
   }
 
+  // Sessions reuses each row across snapshots. Keep the same action while
+  // eligible so an unrelated update cannot interrupt a press or keyboard focus.
+  function updateArchive(row, tabId, conversation) {
+    let button = row.querySelector('.archive-session');
+    if (conversation.state === 'working' || conversation.state === 'waiting') {
+      button?.remove();
+      return;
+    }
+    if (!button) {
+      const { id } = conversation;
+      button = rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tabId, id));
+      button.classList.add('archive-session');
+      row.append(button);
+    }
+    button.setAttribute('aria-label', [button.title, conversationName(conversation)].join(' · '));
+  }
+
   // An agent conversation in an open tab, with how long it has been in its state. Clicking it
   // switches to the tab and brings the conversation to the front. One that neither works nor waits
   // can be archived: taken off the list, while its claude goes on (the extension keeps a
@@ -388,9 +405,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       row.append(review);
     }
     row.append(el('span', `dot ${badge}`));
-    if (conversation.state !== 'working' && conversation.state !== 'waiting') {
-      row.append(rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tab.id, conversation.id)));
-    }
+    updateArchive(row, tab.id, conversation);
     row.addEventListener('click', () => {
       actions.endSearch(tab.folder);
       host.revealSession(tab.id, conversation.id);
@@ -402,7 +417,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return row;
   }
 
-  return { renderOwner, renderGroup, renderFolder, renderConversation, visibilityMark };
+  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark };
 }
 
 if (typeof module === 'object') module.exports = { createSidebarRows };

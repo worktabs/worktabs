@@ -14,6 +14,8 @@ Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 
+To archive an idle, done or failed conversation, hover over its card or focus it with the keyboard and choose **Archive (take off the list)**. Archiving in either **Sessions** or **Explorer** removes the conversation from both views and **Activity**. The change stays in Worktabs. Sending another prompt from the extension brings the conversation back.
+
 **Today** and **Past 7 days** (yesterday through seven days ago) start expanded. Expand **Past 30 days** for days 8–30 or a month for earlier conversations. **Date unknown** comes last for conversations saved without a prompt time. Collapsed headings show the conversation count and any waiting, working or unread counts.
 
 Click a state count above the list to filter and click again to clear it. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
