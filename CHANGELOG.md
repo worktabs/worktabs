@@ -2,6 +2,24 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.24.0] - 2026-12-17
+
+### Features
+- archive conversations from the Sessions sidebar ([#357](https://github.com/worktabs/worktabs/pull/357))
+- group Sessions and Activity by last prompt date ([#354](https://github.com/worktabs/worktabs/pull/354))
+- remove private mode from Team and show conversation history by default ([#351](https://github.com/worktabs/worktabs/pull/351))
+- return one explicit assignment report to the original parent ([#349](https://github.com/worktabs/worktabs/pull/349))
+- start scoped worktrees and conversations for MCP assignments ([#348](https://github.com/worktabs/worktabs/pull/348))
+- deliver reviewed agent messages to exact live conversations ([#347](https://github.com/worktabs/worktabs/pull/347))
+- scope local MCP discovery to authorized workspaces and conversations ([#346](https://github.com/worktabs/worktabs/pull/346))
+
+### Bug fixes
+- keep Explorer conversations and elapsed time on one line ([#358](https://github.com/worktabs/worktabs/pull/358))
+- keep WSL tabs under their last known repository on restore ([#353](https://github.com/worktabs/worktabs/pull/353))
+
+### Tests
+- verify scoped handoffs and a bounded review across workspaces ([#350](https://github.com/worktabs/worktabs/pull/350))
+
 ## [0.23.0] - 2026-12-17
 
 ### Features
