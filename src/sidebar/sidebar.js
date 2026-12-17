@@ -653,7 +653,7 @@ function renderRefresh() {
 // let go (pressHold in press.js). The asks come in bursts, so they render once a frame.
 const renders = pressHold(renderNow);
 // Row actions stay in the page; renderers do not start reads or own interaction timers.
-const { renderOwner, renderGroup, renderFolder, renderConversation, visibilityMark } = createSidebarRows({
+const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark } = createSidebarRows({
   state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton, activityLine },
   select: { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
@@ -675,7 +675,7 @@ window.addEventListener('beforeunload', () => data.dispose());
 // A tree read can request another frame while this one is rendering.
 let pending = new Set();
 const sidebarSessions = createSidebarSessions({
-  state, filterEl, githubBar, render, el, agentIcon, activityLine, loadStored, store, conversationName,
+  state, filterEl, githubBar, render, el, agentIcon, activityLine, updateArchive, loadStored, store, conversationName,
   text: { LABELS, WSL_PATH, AGENT_LABELS },
 });
 

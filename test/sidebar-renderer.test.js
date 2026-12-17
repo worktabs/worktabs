@@ -848,10 +848,28 @@ test('GitHub reads and pending CI preserve live badges and archive clicks', asyn
   assert.equal(store.history(id).find((entry) => entry.threadId === 'one').archived, true);
   event('one', 'idle');
   assert.equal(rows().length, 1, 'idle events do not restore an archived row');
+  document.getElementById('sessions-view').click();
+  const list = document.getElementById('session-list');
+  list.querySelector('.session-group').click();
+  assert.equal(list.querySelectorAll('.session-card').length, 1);
+  assert.equal(list.querySelector('.session-name').textContent, 'two');
+  document.getElementById('explorer-view').click();
   event('one', 'working');
   assert.equal(rows().length, 2, 'a new turn restores the archived row');
   assert.equal(badge(), 'dot working');
   assert.equal(turnBadge(), 'dot working');
+
+  document.getElementById('sessions-view').click();
+  assert.equal(list.querySelectorAll('.session-card').length, 2);
+  assert.equal(list.querySelectorAll('.archive-session').length, 1);
+  list.querySelector('.archive-session').click();
+  assert.deepEqual(archived.at(-1), [id, `codex:${id}:two`]);
+  assert.equal(store.history(id).find((entry) => entry.threadId === 'two').archived, true);
+  assert.equal(list.querySelectorAll('.session-card').length, 1);
+  assert.equal(list.querySelector('.session-name').textContent, 'one');
+  document.getElementById('explorer-view').click();
+  assert.equal(rows().length, 1);
+  assert.equal(rows()[0].querySelector('.name').textContent, 'one');
 });
 
 test('the open repositories section renders worktree and agent rows when unfolded', async () => {
@@ -1006,6 +1024,60 @@ test('Sessions orders parent cards across checkouts by submitted prompts alone',
   assert.equal(cards[2].children.length, 1);
   assert.equal(cards[1].branch, cards[0].branch);
   assert.notEqual(cards[1].repo, cards[0].repo);
+});
+
+test('Sessions archives only the eligible card in the filtered worktree without opening it', async () => {
+  const states = ['done', 'idle', 'error', 'working', 'waiting'];
+  const tabs = states.map((state, index) => ({
+    id: 'tab' + index, folder: path.join('src', 'demo' + index), branch: 'branch' + index, server: 'running',
+    conversations: [{ id: 'same', title: 'Review', state, unread: state === 'done', lastPromptAt: Date.now() }],
+  }));
+  const archived = [];
+  const opened = [];
+  const snapshot = () => ({ tabs: structuredClone(tabs), repoUsed: {}, removing: [] });
+  let update;
+  const host = new Proxy({
+    getState: async () => snapshot(), getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+    getWorktrees: async () => [], github: async () => null, onUpdate: (callback) => { update = callback; },
+    archiveSession: (...ids) => archived.push(ids), revealSession: (...ids) => opened.push(ids),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const list = document.getElementById('session-list');
+  const actions = () => list.querySelectorAll('.archive-session');
+  assert.equal(actions().length, 3);
+  assert.equal(list.querySelector('.session-card button'), null);
+  assert.equal(list.querySelector('.session-shortcut .archive-session'), null);
+  for (const row of list.querySelectorAll('.session-row')) {
+    const branch = row.querySelector('.session-meta').textContent;
+    assert.equal(!!row.querySelector('.archive-session'), /branch[012]/.test(branch));
+  }
+
+  const filter = document.getElementById('filter');
+  filter.value = 'branch2';
+  filter.dispatchEvent({ type: 'input' });
+  assert.equal(actions().length, 1);
+  const button = actions()[0];
+  assert.equal(button.title, 'Archive (take off the list)');
+  button.focus();
+  tabs[2].conversations[0].title = 'Updated review';
+  update(snapshot());
+  assert.equal(actions()[0], button);
+  assert.match(button.getAttribute('aria-label'), /Updated review/);
+  assert.equal(document.activeElement, button);
+  tabs[2].conversations[0].state = 'working';
+  update(snapshot());
+  assert.equal(actions().length, 0);
+  assert.equal(document.activeElement, list.querySelector('.session-card'));
+  tabs[2].conversations[0].state = 'idle';
+  update(snapshot());
+  actions()[0].focus();
+  actions()[0].click();
+  assert.deepEqual(archived, [['tab2', 'same']]);
+  assert.deepEqual(opened, []);
+  tabs[2].conversations = [];
+  update(snapshot());
+  assert.equal(list.querySelector('.session-group'), null);
+  assert.equal(document.activeElement, filter);
 });
 
 test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
