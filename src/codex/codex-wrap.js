@@ -1,6 +1,6 @@
 // The Codex extension runs this in place of its bundled CLI. Pipes and arguments stay the
-// extension's; only conversation metadata and sanitized quota state are copied to Worktabs,
-// with approvals left in the UI.
+// extension's. A local launch can also opt into Worktabs tool output.
+// The extension still handles all approvals.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
@@ -74,19 +74,26 @@ function eventQueue(send) {
   return { push, flush: () => draining || Promise.resolve() };
 }
 
-function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, procId = String(process.pid) }) {
+function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, deliveryKey = undefined, procId = String(process.pid) }) {
   const events = eventQueue((event) => send(event, procId));
   const observer = new CodexObserver(events.push, events.push);
   const watching = args.includes('app-server');
   const child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-  const onClient = jsonScanner((msg) => observer.client(msg));
+  const delivery = watching && deliveryKey ? require('./codex-delivery').connectDelivery(
+    deliveryKey, procId, observer, line => child.stdin.write(line), jsonScanner) : null;
+  const scan = jsonScanner(msg => delivery ? delivery.client(msg) : observer.client(msg));
+  const onClient = chunk => {
+    delivery?.boundary(chunk.at(-1) === 10);
+    scan(chunk);
+  };
   const onServer = jsonScanner((msg) => observer.server(msg));
   if (watching) {
     input.on('data', onClient);
-    child.stdout.on('data', onServer);
+    if (!delivery) child.stdout.on('data', onServer);
   }
   input.pipe(child.stdin);
-  child.stdout.pipe(output, { end: false });
+  const stdout = delivery ? child.stdout.pipe(require('./codex-delivery').serverOutput(delivery.server)) : child.stdout;
+  stdout.pipe(output, { end: false });
   child.stderr.pipe(error, { end: false });
   child.stdin.on('error', () => {});
   const stop = () => child.kill();
@@ -103,6 +110,7 @@ function run({ binary, args, input = process.stdin, output = process.stdout, err
       input.removeListener('data', onClient);
       child.stdout.removeListener('data', onServer);
       input.unpipe(child.stdin);
+      delivery?.close();
       await events.flush();
       resolve(code ?? 1);
     });
@@ -111,7 +119,7 @@ function run({ binary, args, input = process.stdin, output = process.stdout, err
 
 if (require.main === module) {
   const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'codex-launch.json'), 'utf8'));
-  run({ binary: config.binary, args: process.argv.slice(2), procId: process.env.WORKTABS_CODEX_PROC_ID || String(process.pid) })
+  run({ binary: config.binary, deliveryKey: config.deliveryKey, args: process.argv.slice(2), procId: process.env.WORKTABS_CODEX_PROC_ID || String(process.pid) })
     .then((code) => process.exit(code));
 }
 

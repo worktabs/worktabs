@@ -54,13 +54,14 @@ function discovery(tabs, sessions) {
     });
   }
 
-  function tools(client) {
+  function tools(client, delivery = null) {
     const allowed = action => client.workspaces.some(scope => scope.actions.includes(action));
     return [
       { name: 'list_workspaces', description: 'List granted open repositories, worktrees and folders by alias.',
         run: () => Array.from(workspaces(client, 'list_workspaces'), item => item.workspace) },
       { name: 'list_conversations', description: 'List granted conversation states. Check attention for approvals and questions, including active children.',
-        run: () => list(client) },
+        run: () => delivery ? delivery.destinations(client, list(client)) : list(client) },
+      ...(delivery ? [delivery.tool(client)] : []),
     ].filter(tool => allowed(tool.name));
   }
 

@@ -25,7 +25,7 @@ function setup({ select = {}, state = {} } = {}) {
     state: { visibility: {}, approved: {}, removing: new Set(), ...state },
     host: Object.fromEntries(['addWorktree', 'showRepoMenu', 'open', 'activate', 'close',
       'showWorktreeMenu', 'showTabMenu', 'openIssue', 'openPull', 'openChecks', 'openGithub',
-      'removeWorktree', 'archiveSession', 'revealSession'].map((name) => [name, action(name)])),
+      'removeWorktree', 'reviewMessage', 'archiveSession', 'revealSession'].map((name) => [name, action(name)])),
     dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent || 'claude'), rowButton },
     select: {
       keyOf: (value) => value.toLowerCase(), sourceLabel: (value) => value,
@@ -71,6 +71,19 @@ test('conversation rows keep provider labels and prevent archive clicks from rev
   const done = rows.renderConversation(tab, { ...conversation, state: 'done' });
   done.querySelector('button.archive').click();
   assert.deepEqual(calls, [['archiveSession', 'tab', 'thread']]);
+});
+
+test('an agent message can be reviewed without activating the tab or opening a chat', () => {
+  const { rows, calls } = setup();
+  const conversation = { id: 'one', state: 'done', since: 0 };
+  const render = delivery => rows.renderConversation({ id: 'tab' }, { ...conversation, delivery }).querySelector('button.handoff');
+  assert.equal(render(null), null);
+  assert.equal(render('uncertain'), null);
+  assert.equal(render('awaiting_prompt').textContent, 'Attached');
+  const review = render('review_required');
+  assert.equal(review.textContent, 'Review');
+  review.click();
+  assert.deepEqual(calls, [['reviewMessage', 'tab', 'one']]);
 });
 
 test('the conversation a chat in view shows is the row marked, and its worktree row keeps only its line', () => {

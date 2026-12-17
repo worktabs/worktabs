@@ -49,3 +49,19 @@ node scripts/mcp-client-check.js claude "<absolute path to claude>"
 ```
 
 Each check creates a disposable home, a temporary credential, synthetic conversations and two loopback listeners. The real client receives scripted model responses. The check verifies that only the authorized waiting conversation reaches the second model request. It does not test a live model or the extension panel.
+
+## Send to an existing conversation
+
+Sending is a separate permission. It can start work with the recipient’s tools and access. Only grant it to a trusted client. Prefer a short list of exact conversation IDs. Add `"send_message"` alongside `"list_conversations"` in the selected workspace’s `actions`. Restart the tab’s local server after enabling delivery so the Codex wrapper can join. No client credential goes into that wrapper.
+
+1. Open the recipient in the extension and allow its current turn to finish. Call `list_conversations` again. Look for a `destination` on the intended row. If several rows are hard to tell apart, narrow the grant. Never guess by title or response text.
+2. Call `send_message` with a new request ID, for example `{"destination":"<destination from the row>","requestId":"api-example-1","message":"The API returns [] for no matches."}`. Use 1–64 ASCII letters, digits, underscores or hyphens for the ID. Keep messages under 4,096 characters and the whole HTTP request within 16 KiB.
+3. To check a receipt, repeat **the same arguments**. Reusing the ID with different arguments reports `conflict`. Receipts last for this app run, up to 4,096 requests. When full, new requests report `limit`. After a restart, old destinations cannot work. Check the conversation before starting a new request.
+
+A destination belongs to one client, tab, panel, provider process, conversation and prior turn. Worktabs checks them again at delivery. An unseen panel, a sleeping tab, a changed working folder, a disconnected process or a pending decision can leave the destination absent. A changed target can return `unavailable`, `busy` or `waiting`. Rediscover before trying again. WSL and SSH support discovery only.
+
+- **Codex** receives [tool output](https://developers.openai.com/codex/app-server/) named `worktabs_message`. The extension may show only the new reply. Worktabs checks the exact output and matching turn on that thread. A completed write or successful RPC alone is insufficient.
+- **Claude Code** would display a direct message as human input. Worktabs returns `review_required` and shows **Review** on the conversation row in Explorer. Read the full message. Choose **Discard** or **Attach once**. The latter waits for your next prompt on that panel (`awaiting_prompt`). Click **Attached** to reconsider. The message goes with your submission as [additional hook context](https://code.claude.com/docs/en/hooks), separate from your text. It can be saved in the provider history. Worktabs checks the attachment record for that session. Unsent requests expire after five minutes or when the tab stops.
+- `delivered` confirms receipt only. `checking` or `pending` means delivery is in progress. With `uncertain`, inspect the recipient before taking any further action. Worktabs never retries automatically. Neither path edits a draft, switches tabs or responds to permission prompts.
+
+The Codex client check above also verifies a tool output receipt and a normal follow-up. To test the extension panels, use a disposable profile, an empty folder and local scripted model responses. Leave a draft in the target after a completed turn. Verify the same thread receives the handoff once and keeps its focus. With Claude, check that nothing is delivered before review and submission. With Codex, check that the next model request excludes the draft. Send the draft normally and verify the context remains.

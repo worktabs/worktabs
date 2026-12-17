@@ -29,6 +29,7 @@ class HookServer extends EventEmitter {
     super();
     this.token = crypto.randomBytes(24).toString('hex');
     this.port = 0;
+    this.delivery = null;
     this.logFile = logFile;
   }
 
@@ -38,6 +39,11 @@ class HookServer extends EventEmitter {
 
   listen() {
     const server = http.createServer((req, res) => {
+      if (this.delivery && req.method === 'POST' && req.headers['x-wrapper-token'] === this.token &&
+          !req.headers.origin && ['/deliveries', '/receipt'].includes(req.url)) {
+        const proc = String(req.headers['x-wrapper-proc'] || '');
+        return this.delivery.links.accept(req, res, req.headers['x-wrapper-tab'], /^\d+$/.test(proc) ? proc : null);
+      }
       const route = ['/hook', '/codex', '/usage', '/helper', '/explore', '/theme'].includes(req.url) ? req.url.slice(1) : null;
       if (req.method !== 'POST' || !route || req.headers['x-wrapper-token'] !== this.token) {
         res.writeHead(404);
@@ -47,14 +53,23 @@ class HookServer extends EventEmitter {
       let raw = '';
       req.setEncoding('utf8');
       req.on('data', (chunk) => (raw += chunk));
-      req.on('end', () => {
-        // Empty 2xx: no decision, so permission prompts stay with the extension's UI.
-        res.writeHead(200);
-        res.end();
+      req.on('end', async () => {
         // The claude-wrap.exe that runs the session's claude; empty from an older wrapper.
         // Node joins repeated custom headers into one string, so only set-cookie is an array.
         const procId = /^\d+$/.test(/** @type {string} */ (req.headers['x-wrapper-proc'] || '')) ? req.headers['x-wrapper-proc'] : null;
-        this.receive(route, req.headers['x-wrapper-tab'], procId, raw);
+        const tabId = req.headers['x-wrapper-tab'];
+        let context;
+        // Only an explicitly reviewed message can accompany a human prompt.
+        // All permission hooks always receive an empty response.
+        if (route === 'hook' && this.delivery?.inbox.size && procId) {
+          try {
+            const input = JSON.parse(raw);
+            if (input?.hook_event_name === 'UserPromptSubmit') context = await this.delivery.context(tabId, procId, input);
+          } catch { /* Never interrupt an ordinary prompt. */ }
+        }
+        if (context) res.setHeader('Content-Type', 'application/json');
+        res.end(context && JSON.stringify(context));
+        this.receive(route, tabId, procId, raw);
       });
     });
     this.server = server;
