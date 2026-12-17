@@ -390,6 +390,23 @@ test('Linux imports commit prepared snapshots without installing or probing the 
   assert.match(coordinator.state.detail, /matching WSL tabs/);
 });
 
+test('Linux staging runs after commit and leaves a failed install available for retry', async () => {
+  const manager = { distro: 'Ubuntu', stageSnapshots: async (target, notify) => {
+    calls.push(['staging', target]);
+    notify({ phase: 'install', index: 0, queue: ['acme.snapshot'] });
+    assert.match(coordinator.state.detail, /acme.snapshot/);
+    throw new Error('offline');
+  } };
+  const { service, calls, scheduled, coordinator } = setup({ wslServers: new Map([['ubuntu', manager]]),
+    log: (text) => { if (text.includes('offline')) calls.push(['retry']); } });
+  const { key } = service.rememberCandidate({ ...candidate(), targetPlatform: 'linux-x64' });
+  await service.queueExtensionImports([key], 'linux-x64');
+  await scheduled.shift()();
+  assert.deepEqual(calls.map(([kind]) => kind), ['stage', 'commit', 'staging', 'retry', 'refresh']);
+  assert.equal(calls[2][1], 'linux-x64');
+  assert.equal(coordinator.state.status, 'done');
+});
+
 test('rollback preserves snapshot source and takes the same staging and update path', async () => {
   const old = { ...candidate('1.0.0'), file: 'snapshot/old.vsix', source: { kind: 'vscode', root: 'desktop' } };
   const { service, records, importer, scheduled } = setup({ readVsix: () => ({ ...candidate('1.0.0'), kind: 'vsix' }) });

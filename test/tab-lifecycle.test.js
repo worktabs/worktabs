@@ -809,10 +809,11 @@ test('startup publishes reveal milestones and immediately cancels a failed start
   });
   manager.start = async (_id, _dir, _port, options) => {
     options.onProgress('Preparing');
+    options.onStage({ phase: 'transfer', queue: ['private-extension'], index: 0 });
     return { port: 4000 };
   };
   await lifecycle.start(open('success'));
-  assert.deepEqual(events, ['progress', 'connecting', 'running']);
+  assert.deepEqual(events, ['progress', 'transfer', 'connecting', 'running']);
   manager.start = async () => { throw new Error('startup failed'); };
   await lifecycle.start(open('failed'));
   assert.equal(events.at(-1), 'startup-failed');

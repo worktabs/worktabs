@@ -110,9 +110,24 @@ test('a slow helper opens the requested thread once without including its identi
     assert.equal(h.tab.revealStatus, null);
     assert.deepEqual(h.warnings, []);
     const id = h.records[0].id;
-    assert.deepEqual(h.records, ['selected', 'running', ...(delay >= 90000 ? ['stalled'] : []), 'registered', 'reveal', 'opened']
+    assert.deepEqual(h.records, ['selected', 'running', ...(delay >= 90000 ? ['stalled'] : []), 'registered', 'reveal', 'helper-response', 'opened']
       .map((event, i) => ({ event, id, elapsedMs: i < 2 ? 0 : event === 'stalled' ? 90000 : delay })));
   }
+});
+
+test('helper response and exact thread confirmation are separate milestones', async () => {
+  const response = deferred(), visible = deferred();
+  const h = startup({ callHelper: () => response.promise, read: () => visible.promise });
+  await h.service.revealSession('tab', 'one');
+  const opened = h.service.helperRegistered('tab', { port: 1 });
+  h.advance(400);
+  response.resolve({ opened: true });
+  await turn();
+  assert.deepEqual(h.seen, []);
+  h.advance(900);
+  visible.resolve(['thread-one']);
+  await opened;
+  assert.deepEqual(h.records.slice(-2).map(({ event, elapsedMs }) => [event, elapsedMs]), [['helper-response', 400], ['opened', 1300]]);
 });
 
 test('startup progress extends the quiet period and a running tab starts a fresh wait', async () => {

@@ -149,6 +149,9 @@ class TabLifecycle {
         ...this.deps.startOptions(tab),
         avoid: this.ports.reserved(tab.id),
         owner: run,
+        onStage: ({ phase }) => {
+          if (this.currentRun(run)) this.deps.revealProgress?.(tab, phase);
+        },
         onProgress: (detail, progress) => {
           if (!this.currentRun(run)) return;
           this.deps.revealProgress?.(tab, 'progress');
