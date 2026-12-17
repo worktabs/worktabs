@@ -353,6 +353,10 @@ function placeholderUrl(title, detail = '', progress = null) {
 // ---- State shown in the tab bar ----------------------------------------------------------
 
 const stateView = createViewState({
+  deliveryState: (tab, id) => {
+    const entry = hooks.delivery?.inbox.get(id);
+    return entry?.tabId === tab.id ? entry.status : null;
+  },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
@@ -655,6 +659,7 @@ function cycleTab(step) {
 // Runtime state is cleared for both agents. Conversation rows stay, idle, for a stopped open tab;
 // closing removes them. Reveal timers are cleared by the lifecycle on the captured tab.
 function clearTabRuntime(tab, { keepRows }) {
+  hooks.delivery?.clear(tab.id);
   sessions.clearTab(tab.id, { keepRows });
   codexUsage.clearTab(tab.id);
   helpers.delete(tab.id);
@@ -1150,6 +1155,7 @@ function controlHandlers() {
 registerIpc(ipcMain, appIpcRoutes({
   uiLanguage: () => ({ language: language(), messages: messages() }),
   respondToReveal: conversationOpening.respond,
+  reviewMessage: (tabId, sessionId) => hooks.delivery?.review(tabId, sessionId),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
   settingsUpdates: stateView.updates,
@@ -1246,7 +1252,7 @@ app.whenReady().then(async () => {
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   tabsRestored = true;
   if (primaryInstance) {
-    const mcp = startLocalMcp(path.join(dataDir, 'local-mcp.json'), config.controlPort, tabs, sessions);
+    const mcp = startLocalMcp(path.join(dataDir, 'local-mcp.json'), config.controlPort, tabs, sessions, { hooks, changed: pushState, ask: messageBox });
     if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
   }
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).
@@ -1319,6 +1325,7 @@ app.whenReady().then(async () => {
         codeServerDir,
         extensionsDir: config.resolvedExtensionsDir,
         dataDir,
+        deliveryKey: id => tabs.has(id) ? hooks.delivery?.prepare(tabs.get(id)) : undefined,
         codexLauncher: path.join(NATIVE_DIR, 'codex-wrap.exe'),
         env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, ...(config.restrictExtensionGallery ? { EXTENSIONS_GALLERY: '{}' } : {}) },
         locale: config.resolvedLocale,

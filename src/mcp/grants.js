@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const actions = new Set(['list_workspaces', 'list_conversations']);
+const actions = new Set(['list_workspaces', 'list_conversations', 'send_message']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
 const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
 
@@ -17,6 +17,7 @@ function validScope(scope) {
     typeof scope.folder === 'string' && path.isAbsolute(scope.folder) &&
     typeof scope.alias === 'string' && name.test(scope.alias) &&
     Array.isArray(scope.actions) && scope.actions.length > 0 && scope.actions.every(action => actions.has(action)) &&
+    (!scope.actions.includes('send_message') || scope.actions.includes('list_conversations')) &&
     (scope.conversations === '*' || (Array.isArray(scope.conversations) &&
       scope.conversations.every(item => typeof item === 'string' && selector.test(item))));
 }

@@ -90,6 +90,7 @@ function appIpcRoutes(app) {
       },
       'sessions:reveal': (tabId, sessionId) => app.revealSession(tabId, sessionId),
       'sessions:respond': (id, action) => app.respondToReveal(id, action),
+      'sessions:review-message': (tabId, sessionId) => app.reviewMessage(tabId, sessionId),
       'sessions:archive': (tabId, sessionId) => app.archiveSession(tabId, sessionId),
 
       // ---- Repositories and worktrees

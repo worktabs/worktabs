@@ -35,7 +35,7 @@ async function check(provider, binary) {
       for await (const chunk of req) raw += chunk;
       requests.push(JSON.parse(raw));
     } catch { return res.writeHead(400).end(); }
-    if (requests.length > 2) return res.writeHead(400).end();
+    if (requests.length > 4) return res.writeHead(400).end();
     if (provider === 'codex') codexResponse(res, requests.length);
     else claudeResponse(res, requests.length, requests.at(-1).model);
     res.end();
@@ -50,7 +50,12 @@ async function check(provider, binary) {
     for (const key of ['SystemRoot', 'PATH', 'TEMP', 'TMP', 'COMSPEC']) env[key] = process.env[key];
     const run = provider === 'codex' ? checkCodex : checkClaude;
     await run({ binary, env, sessions, token, mcp, model, home });
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, provider === 'codex' ? 4 : 2);
+    if (provider === 'codex') {
+      assert.match(JSON.stringify(requests[2].input), /test-handoff/);
+      assert.doesNotMatch(JSON.stringify(requests[2].input), /user-follow-up/);
+      assert.match(JSON.stringify(requests[3].input), /user-follow-up/);
+    }
     const output = JSON.stringify(provider === 'codex' ? requests[1].input.at(-1) : requests[1].messages.at(-1));
     assert.match(output, /visible-api/);
     assert.match(output, /waiting/);
@@ -104,6 +109,9 @@ async function checkCodex({ binary, env, sessions, token, mcp, model, home }) {
   ].join('\n'), { mode: 0o600 });
   env.CODEX_HOME = home;
   const child = spawn(binary, ['app-server'], { cwd: home, windowsHide: true, env });
+  const { createDelivery } = require('../src/codex/codex-delivery');
+  const delivery = createDelivery(observer, line => child.stdin.write(line),
+    (id, status, turn) => messages.emit('receipt', { id, status, turn }));
   const exited = new Promise(resolve => child.once('close', resolve));
   child.on('error', error => console.error(error.message));
   const timeout = setTimeout(() => child.kill(), 25000);
@@ -111,7 +119,7 @@ async function checkCodex({ binary, env, sessions, token, mcp, model, home }) {
   child.stdout.on('data', jsonScanner(message => {
     const { item, threadId } = message.params || {};
     if (message.method === 'item/completed' && item?.type === 'agentMessage') results.set(threadId, item.text);
-    observer.server(message);
+    if (delivery.server(message)) return;
     if (!message.method) messages.emit(String(message.id), message);
   }));
   let seq = 0;
@@ -119,7 +127,7 @@ async function checkCodex({ binary, env, sessions, token, mcp, model, home }) {
     const id = ++seq;
     const reply = once(messages, String(id));
     const message = { id, method, params };
-    observer.client(message);
+    delivery.client(message);
     child.stdin.write(JSON.stringify(message) + '\n');
     const [response] = await reply;
     if (response.error) throw Error(response.error.message);
@@ -132,7 +140,7 @@ async function checkCodex({ binary, env, sessions, token, mcp, model, home }) {
     await call('initialize', { clientInfo: { name: 'worktabs_probe', version: '1' }, capabilities: {} });
     child.stdin.write('{"method":"initialized"}\n');
     async function thread() {
-      return (await call('thread/start', { cwd: home, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: true })).thread.id;
+      return (await call('thread/start', { cwd: home, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: false })).thread.id;
     }
     const parent = await thread();
     const start = (threadId, text) => call('turn/start', { threadId, input: [{ type: 'text', text }] });
@@ -148,6 +156,15 @@ async function checkCodex({ binary, env, sessions, token, mcp, model, home }) {
     });
     await Promise.all([done(parent), start(parent, 'Which conversations need my input?')]);
     assert.equal(results.get(parent), 'listed');
+    const receipt = once(messages, 'receipt');
+    const observed = done(parent);
+    delivery.dispatch({ id: 'one-probe', threadId: parent, turnId: observer.threads.get(parent).turnId,
+      until: Date.now() + 3000, content: { text: 'test-handoff' } });
+    const [ack] = await receipt;
+    assert.equal(ack.status, 'delivered');
+    await observed;
+    assert.equal(ack.turn, observer.threads.get(parent).turnId);
+    await Promise.all([done(parent), start(parent, 'user-follow-up')]);
   } finally {
     clearTimeout(timeout);
     child.kill();

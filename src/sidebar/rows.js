@@ -377,6 +377,16 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       if (badge === 'waiting') row.append(el('span', 'state', WAITING_SHORT));
       row.append(elapsedSpan(conversation, now));
     }
+    if (['review_required', 'awaiting_prompt'].includes(conversation.delivery)) {
+      const approved = conversation.delivery === 'awaiting_prompt';
+      const review = el('button', 'handoff', approved ? t('Attached') : t('Review'));
+      review.title = approved ? t('Review the agent message attached to your next prompt') : t('Review an incoming agent message');
+      review.addEventListener('click', event => {
+        event.stopPropagation();
+        host.reviewMessage(tab.id, conversation.id);
+      });
+      row.append(review);
+    }
     row.append(el('span', `dot ${badge}`));
     if (conversation.state !== 'working' && conversation.state !== 'waiting') {
       row.append(rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tab.id, conversation.id)));

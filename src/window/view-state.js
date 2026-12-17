@@ -22,7 +22,7 @@ function windowTitle(counts) {
 // trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
 // (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
-function createViewState({ lifecycle, sessions, tabAgent, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
+function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
   harness = () => ({ enabled: false, open: null }), usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
   // The dialog gets just the update state, including on first load. Changing
   // where the cards appear never asks either updater to start work.
@@ -51,6 +51,7 @@ function createViewState({ lifecycle, sessions, tabAgent, settingsPage = () => n
           provider: tabAgent(tab),
           unread: sessions.hasUnread(id),
           conversations: sessions.displayRows(id).map((conversation) => ({
+            ...(deliveryState ? { delivery: deliveryState(tab, conversation.id) } : {}),
             ...conversation, agent: conversation.agent || 'claude', shown: inView.includes(conversation.id),
           })),
           active: id === lifecycle.activeId,

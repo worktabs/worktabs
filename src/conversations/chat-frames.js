@@ -88,7 +88,7 @@ async function visibleCodexFrames(contents) {
 
 // The conversations the chats in view show, as each chat's page tells (see
 // shownConversationScript). A chat that left the view while it was asked does not count.
-async function shownConversations(contents) {
+async function shownPanels(contents) {
   const frames = await visibleFrames(contents);
   const shown = await Promise.all(frames.map(async (frame) => {
     const agent = chatAgent(frame);
@@ -97,7 +97,11 @@ async function shownConversations(contents) {
     return { frame, conversation };
   }));
   const stillVisible = await contents.executeJavaScript(VISIBLE_CHAT_FRAMES_SCRIPT);
-  return shown.filter((view) => view && stillVisible.includes(view.frame.parent?.url)).map((view) => view.conversation);
+  return shown.filter((view) => view && stillVisible.includes(view.frame.parent?.url));
+}
+
+async function shownConversations(contents) {
+  return (await shownPanels(contents)).map(view => view.conversation);
 }
 
 module.exports = {
@@ -111,5 +115,6 @@ module.exports = {
   isCodexChatFrame,
   pageFocusScript,
   shownConversations,
+  shownPanels,
   visibleCodexFrames,
 };

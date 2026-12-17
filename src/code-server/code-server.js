@@ -50,7 +50,7 @@ class CodeServerManager extends InstanceManager {
   // (VS Code display language; '' leaves it to code-server)
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
-   *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, runtime?: object }} options
+   *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object }} options
    */
   constructor(options) {
     super();
@@ -61,6 +61,7 @@ class CodeServerManager extends InstanceManager {
     this.managedSettings = options.managedSettings;
     this.locale = options.locale;
     this.codexLauncher = options.codexLauncher;
+    this.deliveryKey = options.deliveryKey;
     this.runtime = launchRuntime({ spawn, kill: killTree, ...options.runtime });
     fs.mkdirSync(path.join(this.dataDir, 'logs'), { recursive: true });
   }
@@ -182,7 +183,7 @@ class CodeServerManager extends InstanceManager {
       files: localFiles, extensionsDir: this.extensionsDir, userDataDir,
       userDir: (id) => path.join(this.userDataDir(id), 'User'),
       managed: { ...this.managedSettings, ...settings }, shareSettings,
-      wrapperOptions: { node: this.nodeExe, nativeLauncher: this.codexLauncher },
+      wrapperOptions: { node: this.nodeExe, nativeLauncher: this.codexLauncher, deliveryKey: this.deliveryKey?.(tabId) },
     });
     let instance;
     try {

@@ -6,13 +6,13 @@ const { shellQuote } = require('../wsl/wsl');
 const { t } = require('../i18n');
 const { extensionBinary } = require('../agents/agent-cli');
 
-async function prepareCodex({ files, extensionsDir, dir, node, platform = process.platform, arch = process.arch, nativeLauncher }) {
+async function prepareCodex({ files, extensionsDir, dir, node, platform = process.platform, arch = process.arch, nativeLauncher, deliveryKey = undefined }) {
   const binary = await extensionBinary({ files, extensionsDir, agent: 'codex', platform, arch });
   if (!binary) return null;
-  for (const name of ['codex-wrap.js', 'codex-events.js', 'codex-quota.js']) {
+  for (const name of ['codex-wrap.js', 'codex-events.js', 'codex-quota.js', 'codex-delivery.js']) {
     await files.write(files.join(dir, name), await fs.promises.readFile(path.join(__dirname, name), 'utf8'));
   }
-  await files.write(files.join(dir, 'codex-launch.json'), `${JSON.stringify({ node, binary })}\n`);
+  await files.write(files.join(dir, 'codex-launch.json'), `${JSON.stringify({ node, binary, deliveryKey })}\n`);
   let wrapper;
   if (platform === 'win32') {
     if (!nativeLauncher) throw new Error(t('Codex launcher is missing. Run npm run build:native.'));

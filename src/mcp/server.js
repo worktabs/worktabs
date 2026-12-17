@@ -28,18 +28,20 @@ async function respond(message, tools) {
       });
     case 'ping': return ok({});
     case 'tools/list':
-      return ok({ tools: tools.map(({ name, description }) => ({
-        name, description, inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-        annotations: { readOnlyHint: true },
+      return ok({ tools: tools.map(({ name, description, inputSchema }) => ({
+        name, description, inputSchema: inputSchema || { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: !inputSchema },
       })) });
     case 'tools/call': {
       const tool = tools.find(item => item.name === params?.name);
       const args = params?.arguments;
-      if (!tool || (args !== undefined && (!object(args) || Object.keys(args).length))) {
+      const validArgs = tool?.valid ? object(args) && tool.valid(args)
+        : args === undefined || (object(args) && !Object.keys(args).length);
+      if (!tool || !validArgs) {
         return failure(-32602, 'Unknown tool or invalid arguments');
       }
       try {
-        return ok({ content: [{ type: 'text', text: JSON.stringify(await tool.run()) }] });
+        return ok({ content: [{ type: 'text', text: JSON.stringify(await tool.run(args)) }] });
       } catch {
         return ok({ isError: true, content: [{ type: 'text', text: 'Worktabs tool failed.' }] });
       }
@@ -92,11 +94,26 @@ function createMcpServer(read, tools) {
   });
 }
 
-function startLocalMcp(file, controlPort, tabs, sessions) {
+function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
   const read = () => readGrants(file);
   const port = read()?.port;
   if (!port || port === Number(controlPort)) return;
-  const server = createMcpServer(read, discovery(tabs, sessions).tools);
+  const discover = discovery(tabs, sessions);
+  const { Delivery } = require('./delivery');
+  const delivery = runtime && new Delivery({ ...runtime, read, port, discover });
+  const server = createMcpServer(read, client => discover.tools(client, delivery));
+  if (delivery) {
+    const observe = (session, records) => delivery.observe(session, records);
+    server.once('listening', () => {
+      runtime.hooks.delivery = delivery;
+      sessions.on('transcript-attachments', observe);
+    });
+    server.once('close', () => {
+      runtime.hooks.delivery = null;
+      sessions.off('transcript-attachments', observe);
+      for (const tabId of tabs.keys()) delivery.clear(tabId);
+    });
+  }
   server.on('error', () => console.error('Worktabs could not start the local MCP listener.'));
   server.listen(port, '127.0.0.1');
   return server;
