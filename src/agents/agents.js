@@ -18,6 +18,9 @@ const AGENTS = {
   },
 };
 
+// Audio requires the desktop UI extension host, which code-server does not provide.
+const UNSUPPORTED_EXTENSIONS = ['openai.codex-audio'];
+
 const DEFAULT_AGENT = 'claude';
 
 function unique(list) {
@@ -67,11 +70,11 @@ function isAgentExtension(id) {
 }
 
 // The extensions (lowercase IDs) of the agents that `agents` leaves out, with the rest of their
-// extension packs.
+// extension packs, and extensions unsupported by code-server.
 function leftOutExtensions(agents) {
   const enabled = normalizeAgents(agents);
-  return Object.values(AGENTS).filter((agent) => !enabled.includes(agent.id))
-    .flatMap((agent) => [agent.extension, ...agent.pack].map((id) => id.toLowerCase()));
+  return unique([...UNSUPPORTED_EXTENSIONS, ...Object.values(AGENTS).filter((agent) => !enabled.includes(agent.id))
+    .flatMap((agent) => [agent.extension, ...agent.pack].map((id) => id.toLowerCase()))]);
 }
 
 // The agent whose extension and the rest of its pack hold every one of `ids`, or null.
@@ -135,6 +138,7 @@ async function codexSetupWarnings({ agents, defaultAgent, branchAgent, extension
 module.exports = {
   AGENTS,
   DEFAULT_AGENT,
+  UNSUPPORTED_EXTENSIONS,
   agentExtensions,
   extensionListForAgents,
   agentFor,

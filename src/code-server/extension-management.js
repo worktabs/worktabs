@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const semver = require('semver');
 const { t } = require('../i18n');
-const { AGENTS, agentFor, isAgentExtension } = require('../agents/agents');
+const { AGENTS, agentFor, isAgentExtension, UNSUPPORTED_EXTENSIONS } = require('../agents/agents');
 const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
 const { mapLimit, progressReporter } = require('../util');
@@ -109,12 +109,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       const main = await openVsx.latestRelease(id, target, vscode);
       if (!main) throw new Error(t('Open VSX has no release of {id} for {target} that runs on VS Code {version}.', { id, target, version: vscode }));
       for (const member of main.bundled) {
+        if (UNSUPPORTED_EXTENSIONS.includes(member.toLowerCase())) continue;
         if (releases.some((entry) => entry.id === member)) continue;
         const match = await openVsx.releaseOf(member, main.version, target) || await openVsx.latestRelease(member, target, vscode);
         if (!match) throw new Error(t('Open VSX has no release of {id}, which {name} includes.', { id: member, name: main.name }));
         add(match);
       }
-      add(main);
+      add({ ...main, bundled: main.bundled.filter((member) => !UNSUPPORTED_EXTENSIONS.includes(member.toLowerCase())) });
     }
     return releases;
   }
@@ -433,7 +434,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const record = records.find((entry) => entry.id === id);
     if (!record?.previous) throw new Error(t('No previous version is available.'));
     if (expectedVersion && record.previous.version !== expectedVersion) throw new Error(t('The extension changed. Refresh the list and try again.'));
-    const members = bundledIds(record).filter((member) => records.find((entry) => entry.id === member)?.previous);
+    const members = bundledIds(record).filter((member) => !leftOutIds(target).has(member) && records.find((entry) => entry.id === member)?.previous);
     const candidates = [];
     const restoring = [...members, id].map((each) => records.find((entry) => entry.id === each).previous);
     for (const previous of restoring) {

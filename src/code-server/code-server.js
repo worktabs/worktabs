@@ -114,11 +114,13 @@ class CodeServerManager extends InstanceManager {
 
   /** @returns {Promise<void>} */
   runInstall(extension) {
+    // Worktabs selects snapshot pack members itself, including unsupported exclusions.
     const name = extension.toLowerCase().endsWith('.vsix') ? path.basename(extension) : extension;
     return new Promise((resolve, reject) => {
       execFile(
         this.nodeExe,
-        [...this.baseArgs(path.join(this.dataDir, 'install')), '--install-extension', extension, '--force'],
+        [...this.baseArgs(path.join(this.dataDir, 'install')), '--install-extension', extension, '--force',
+          ...(extension.toLowerCase().endsWith('.vsix') ? ['--vscode-option', 'do-not-include-pack-dependencies'] : [])],
         { env: cleanEnv({ EXTENSIONS_GALLERY: undefined }), windowsHide: true, timeout: INSTALL_TIMEOUT },
         (error, _stdout, stderr) => {
           if (!error) return resolve();

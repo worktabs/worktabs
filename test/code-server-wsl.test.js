@@ -327,3 +327,13 @@ test('a missing Claude Code still stops the WSL tab when it cannot be installed'
   const f = claudeDistro(t, { windows: [[CLAUDE, '2.1.327']], fail: () => true });
   await assert.rejects(f.manager.start('a', FOLDER), /anthropic\.claude-code is not reachable/);
 });
+
+test('WSL snapshot installs suppress automatic pack members without changing gallery installs', async (t) => {
+  const { manager } = distro(t);
+  const calls = [];
+  manager.wsl.exec = async (_command, args) => { calls.push(args); };
+  await manager.runInstall('/snapshots/codex.VSIX');
+  assert.equal(calls[0][calls[0].indexOf('--vscode-option') + 1], 'do-not-include-pack-dependencies');
+  await manager.runInstall('acme.pack');
+  assert.ok(!calls[1].includes('--vscode-option'));
+});

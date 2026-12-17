@@ -466,7 +466,7 @@ test('the rest of an agent extension pack is left out with it, whether imported 
     { id: 'acme.tool', name: 'Tool', version: '1.0.0', file: 'snapshot/tool.vsix', source: { kind: 'vscode' } },
   );
   records[0].bundled = ['acme.member'];
-  assert.deepEqual(await resolveSpecs(service), ['snapshot/codex.vsix', 'snapshot/audio.vsix', 'snapshot/member.vsix', 'snapshot/tool.vsix', 'helper.vsix']);
+  assert.deepEqual(await resolveSpecs(service), ['snapshot/codex.vsix', 'snapshot/member.vsix', 'snapshot/tool.vsix', 'helper.vsix']);
   config.agents = ['claude'];
   assert.deepEqual(await resolveSpecs(service), ['snapshot/tool.vsix', 'helper.vsix']);
 });
@@ -482,11 +482,11 @@ test('updates are offered only for what the tabs install', () => {
     { kind: 'extension', id: 'anthropic.claude-code' },
     { kind: 'code-server', id: 'code-server' },
   ];
-  assert.deepEqual(items.filter(service.offered), items);
+  assert.deepEqual(items.filter(service.offered), items.filter((item) => item.id !== 'openai.codex-audio'));
   config.agents = ['claude'];
   assert.deepEqual(items.filter(service.offered).map((item) => item.id), ['acme.tool', 'anthropic.claude-code', 'code-server']);
   config.agents = ['codex'];
-  assert.deepEqual(items.filter(service.offered).map((item) => item.id), ['openai.chatgpt', 'openai.codex-audio', 'openai.chatgpt', 'acme.tool', 'code-server']);
+  assert.deepEqual(items.filter(service.offered).map((item) => item.id), ['openai.chatgpt', 'openai.chatgpt', 'acme.tool', 'code-server']);
 });
 
 test('extension state distinguishes active local installs, prepared snapshots, and source read errors', () => {
@@ -584,26 +584,26 @@ test('a failed mixed batch leaves the unchanged extension alone during rollback'
 
 test('Open VSX releases come with their pack members at the same version, download in the preparation, and keep an import as the previous version', async () => {
   const openVsx = fakeOpenVsx({
-    latest: { 'openai.chatgpt': release('openai.chatgpt', '26.1106.51428', ['openai.codex-audio']) },
-    versions: { 'openai.codex-audio@26.1106.51428': release('openai.codex-audio', '26.1106.51428') },
+    latest: { 'openai.chatgpt': release('openai.chatgpt', '26.1106.51428', ['acme.audio']) },
+    versions: { 'acme.audio@26.1106.51428': release('acme.audio', '26.1106.51428') },
   });
   const { service, calls, scheduled, records, coordinator, details, prunes } = openVsxSetup({ openVsx });
   const imported = { id: 'openai.chatgpt', name: 'Codex', version: '26.1021.22027', file: 'snapshot/imported.vsix', source: { kind: 'vscode' } };
   records.push(imported);
   assert.deepEqual(await service.useOpenVsx('OpenAI.chatgpt'), { queued: true });
   // Looked up before the update began, so that a missing release reaches the dialog.
-  assert.deepEqual(coordinator.state.items.map((item) => `${item.id} ${item.to}`), ['openai.codex-audio 26.1106.51428', 'openai.chatgpt 26.1106.51428']);
+  assert.deepEqual(coordinator.state.items.map((item) => `${item.id} ${item.to}`), ['acme.audio 26.1106.51428', 'openai.chatgpt 26.1106.51428']);
   assert.equal(calls.length, 0);
   await scheduled.shift()();
   assert.deepEqual(openVsx.asked, [
-    ['latest', 'openai.chatgpt'], ['of', 'openai.codex-audio', '26.1106.51428'],
-    ['download', 'openai.codex-audio', '26.1106.51428'], ['download', 'openai.chatgpt', '26.1106.51428'],
+    ['latest', 'openai.chatgpt'], ['of', 'acme.audio', '26.1106.51428'],
+    ['download', 'acme.audio', '26.1106.51428'], ['download', 'openai.chatgpt', '26.1106.51428'],
   ]);
   assert.ok(details.includes('Downloading openai.chatgpt 26.1106.51428 from Open VSX… 100 / 381 MB'));
-  assert.deepEqual(calls.filter(([kind]) => kind === 'install').map(([, file]) => file), ['snapshot/openai.codex-audio-26.1106.51428.vsix', 'snapshot/openai.chatgpt-26.1106.51428.vsix']);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'install').map(([, file]) => file), ['snapshot/acme.audio-26.1106.51428.vsix', 'snapshot/openai.chatgpt-26.1106.51428.vsix']);
   const [, target, next, previous] = calls.find(([kind]) => kind === 'commit');
   assert.equal(target, 'win32-x64');
-  assert.deepEqual(next.map((record) => [record.id, record.source.kind, record.bundled]), [['openai.codex-audio', 'openvsx', undefined], ['openai.chatgpt', 'openvsx', ['openai.codex-audio']]]);
+  assert.deepEqual(next.map((record) => [record.id, record.source.kind, record.bundled]), [['acme.audio', 'openvsx', undefined], ['openai.chatgpt', 'openvsx', ['acme.audio']]]);
   assert.deepEqual(previous, [imported]);
   assert.equal(coordinator.state.status, 'done');
   assert.deepEqual(prunes, [false]);
@@ -668,7 +668,7 @@ test('Open VSX is not asked about the snapshots of an agent that agents leaves o
   assert.deepEqual(openVsx.asked.map(([, id]) => id), ['acme.same']);
 });
 
-for (const kind of ['openvsx', 'vscode']) test(`restoring Codex from ${kind} restores Audio too, with its recorded source`, async () => {
+for (const kind of ['openvsx', 'vscode']) test(`restoring Codex from ${kind} skips Audio and preserves its recorded source`, async () => {
   const { service, records, scheduled, calls } = openVsxSetup({
     openVsx: fakeOpenVsx(),
     readVsix: (file) => ({ ...candidate(file.includes('audio') ? '1.0.0' : '2.0.0'), id: file.includes('audio') ? 'openai.codex-audio' : 'openai.chatgpt', kind: 'vsix', location: file }),
@@ -684,7 +684,7 @@ for (const kind of ['openvsx', 'vscode']) test(`restoring Codex from ${kind} res
   assert.deepEqual(await service.rollbackExtension('openai.chatgpt', 'win32-x64'), { queued: true });
   await scheduled.shift()();
   const [, , next] = calls.find(([kind]) => kind === 'commit');
-  assert.deepEqual(next.map((record) => [record.id, record.version, record.source.kind]), [['openai.codex-audio', '1.0.0', 'openvsx'], ['openai.chatgpt', '2.0.0', 'vscode']]);
+  assert.deepEqual(next.map((record) => [record.id, record.version, record.source.kind]), [['openai.chatgpt', '2.0.0', 'vscode']]);
 });
 
 test('settings can open before the VS Code engine version is readable', () => {
@@ -782,7 +782,7 @@ test('a pack member follows its pack: it has no actions of its own, and neither 
     assert.deepEqual([audio.previous, audio.canTake, audio.desktop], ['', false, null]);
   }
   await assert.rejects(service.rollbackExtension('openai.codex-audio', 'win32-x64'), /Codex Audio comes with Codex\. Restore Codex instead/);
-  await assert.rejects(service.useOpenVsx(['openai.codex-audio']), /comes with Codex\. Take Codex from Open VSX instead/);
+  await assert.rejects(service.useOpenVsx(['openai.codex-audio']), /The extension changed/);
 });
 
 // Real packages and registry, with a local file standing in for the Open VSX download.
@@ -960,9 +960,11 @@ test('Codex is taken from Open VSX only when it is enabled and the target has no
   const second = service.ensureAgent('codex');
   await runScheduled(scheduled);
   await Promise.all([first, second]);
-  assert.deepEqual(calls.filter(([kind]) => kind === 'commit').map(([, target, next]) => [target, next.map((record) => record.id)]), [['win32-x64', ['openai.codex-audio', 'openai.chatgpt']]]);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'commit').map(([, target, next]) => [target, next.map((record) => record.id)]), [['win32-x64', ['openai.chatgpt']]]);
   assert.equal(scheduled.length, 0);
   assert.equal(service.hasAgent('codex', 'win32-x64'), true);
+  assert.ok(!openVsx.asked.some(([, id]) => id === 'openai.codex-audio'));
+  assert.ok(!records.find((record) => record.id === 'openai.chatgpt').bundled?.includes('openai.codex-audio'));
   await service.ensureAgent('codex');
   assert.equal(openVsx.asked.filter(([kind]) => kind === 'latest').length, 1);
   // An imported Codex keeps its source; one installed before snapshots keeps running as it is.
@@ -1034,4 +1036,16 @@ test('a WSL start does not wait for Codex while another update runs, which may w
   await runScheduled(idle.scheduled);
   await take;
   assert.equal(idle.service.hasAgent('codex', 'linux-arm64'), true);
+});
+
+test('existing Audio snapshots are never installed or checked for updates on local and WSL targets', async () => {
+  const { service, records, openVsx, config } = codexSetup();
+  config.resolvedExtensions.push('OpenAI.codex-audio');
+  records.push({ id: 'openai.codex-audio', version: '1.0.0', source: { kind: 'openvsx' }, file: 'missing-audio.vsix' });
+  for (const target of ['win32-x64', 'linux-x64']) {
+    assert.ok(!service.extensionSpecs(target).some((spec) => typeof spec === 'object' && spec.id === 'openai.codex-audio'));
+    assert.deepEqual(await service.openVsxUpdates(target, true), { updates: [], errors: [] });
+    for (const kind of ['import', 'openvsx', 'extension']) assert.equal(service.offered({ kind, id: 'OpenAI.codex-audio', target }), false);
+  }
+  assert.ok(!openVsx.asked.some(([, id]) => id === 'openai.codex-audio'));
 });

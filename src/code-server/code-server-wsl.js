@@ -421,6 +421,8 @@ class WslCodeServerManager extends InstanceManager {
       '--extensions-dir', this.extensionsDir,
       '--install-extension', extension,
       '--force',
+      // Snapshot pack members are selected by Worktabs, rather than the gallery.
+      ...(extension.toLowerCase().endsWith('.vsix') ? ['--vscode-option', 'do-not-include-pack-dependencies'] : []),
     ];
     try {
       await this.wsl.exec('env', args, { timeout: INSTALL_TIMEOUT, shellEnv: true });
