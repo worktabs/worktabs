@@ -61,7 +61,14 @@ async function check(provider, binary) {
     assert.match(output, /waiting/);
     assert.match(output, /questions[^0-9]*1/);
     assert.doesNotMatch(output, /working|excluded|threadId/);
-    console.log('PASS', provider, 'received only the granted waiting conversation');
+    // Replay one read with the same disposable credential after removal.
+    clients.length = 0;
+    const response = await fetch('http://127.0.0.1:' + mcp.address().port + '/mcp', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_conversations' } }),
+    });
+    assert.equal(response.status, 401);
+    console.log('PASS', provider, 'received only the granted waiting conversation. Revoked read rejected.');
   } finally {
     for (const server of [mcp, model]) {
       server.close();

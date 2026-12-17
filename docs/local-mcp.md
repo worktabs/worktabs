@@ -1,6 +1,8 @@
-# Local MCP discovery
+# Local MCP access and assignments
 
 Worktabs can answer “Which conversations need my input?” on the same machine. Access is off by default. The listener uses [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) at `http://127.0.0.1:<port>/mcp` on its own port. Leave the development control port off. Requests with an Origin header, a different Host or no valid bearer credential are refused.
+
+For example instructions and repeatable checks, see [Handoffs across workspaces](mcp-handoffs.md).
 
 ## Give one client access
 
@@ -48,7 +50,7 @@ node scripts/mcp-client-check.js codex "<absolute path to codex>"
 node scripts/mcp-client-check.js claude "<absolute path to claude>"
 ```
 
-Each check creates a disposable home, a temporary credential, synthetic conversations and two loopback listeners. The real client receives scripted model responses. The check verifies that only the authorized waiting conversation reaches the second model request. It does not test a live model or the extension panel.
+Each check creates a disposable home, a temporary credential, synthetic conversations and two loopback listeners. The real client receives scripted model responses. The check verifies that only the authorized waiting conversation reaches the second model request. The harness then removes the grant and verifies that repeating a read with the same credential returns HTTP 401. It does not test a live model or the extension panel.
 
 ## Send to an existing conversation
 
