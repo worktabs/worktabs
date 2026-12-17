@@ -148,7 +148,7 @@ The sidebar, Agents view and dialogs load `src/ui.css` before their page styles.
 | --- | --- | --- |
 | Active editor | Surface, text, muted text and separators | Panel background, text hierarchy and 1 px borders |
 | Active editor | Selection and keyboard focus | Row fill and leading edge for selection, outline for focus |
-| Worktabs light and dark colors | Working, waiting, done, error and idle | Diamond, pause, check, cross and dot |
+| Worktabs light and dark colors | Working, waiting, done, error and idle | Open ring, exclamation mark, check, cross and pause bars |
 | Worktabs light and dark colors | Usage, warning, limit and elapsed time | Solid fill, stripes, bold percentage and thin pace line |
 | Provider, WSL and GitHub | Identity, pull requests and checks | Separate icons, tags and check results |
 

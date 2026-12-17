@@ -1066,6 +1066,10 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(headings().length, 3);
   assert.equal(cards().length, 2);
   const waiting = byId('session-counts').querySelector('button');
+  assert.ok(waiting.querySelector('.dot.waiting'));
+  assert.equal(waiting.querySelector('.session-count').classList.contains('empty'), false);
+  assert.ok(byId('session-counts').querySelector('.session-count.empty .dot.working'));
+  assert.ok(cards()[0].querySelector('.dot.waiting'));
   waiting.click();
   assert.equal(headings().length, 2);
   assert.match(cards()[0].textContent, /feature/);

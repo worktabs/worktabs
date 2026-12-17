@@ -213,7 +213,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 ### Top bar
 
-- To the right of "Worktabs", badges show the number of conversations waiting for approval (magenta pause) and working (blue diamond). A badge with 0 is hidden.
+- To the right of "Worktabs", badges show the number of conversations waiting for input (magenta exclamation mark) and working (blue ring). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
 - Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor. [**GitHub**](#github-pages) opens the active repository in Worktabs.
@@ -255,12 +255,16 @@ Dialogs such as the confirmation for closing or exiting and for deleting a workt
 
 | Display | State |
 |---|---|
-| Gray dot | Idle |
-| Blue diamond | Working |
-| Magenta pause + "Waiting for approval" | Needs an answer to a permission check or a question |
+| Thin hollow circle | Unopened |
+| Triangle filling from left to right | Tab starting |
+| Gray pause bars | Idle |
+| Rotating blue ring | Working |
+| Pulsing magenta exclamation mark | Needs an answer to a permission check or a question |
 | Green check | Done (you have not seen that conversation's result yet) |
 | Red cross | Error, or code-server stopped |
 | Hollow circle | Suspended |
+
+The triangle repeats while the server starts. It does not measure how much time is left. With reduced motion enabled, all these marks stay still.
 
 Opening a tab or returning to the window clears unread only for the conversation shown in a visible chat panel or editor. Other conversations stay unread, including another agent's result in the same tab. Switching the panel's agent or conversation clears that conversation's unread mark within a few seconds. If the panel is hidden, still loading, or its conversation cannot be identified, unread marks stay. Clicking a conversation row clears only that row when its conversation can be opened.
 

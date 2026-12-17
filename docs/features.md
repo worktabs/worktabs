@@ -20,7 +20,7 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 
 ![The title bar with conversation counts, Code and Harness, the current branch and the settings gear](images/features/top-bar.png)
 
-- See how many conversations wait for you (magenta pause) and how many are working (blue diamond), across all tabs and both agents. Codex's requests for approval, permission, or your input count as waiting.
+- See how many conversations wait for you (magenta exclamation mark) and how many are working (blue ring), across all tabs and both agents. Codex's requests for approval, permission, or your input count as waiting.
 - Press a count to jump to the next conversation in that state.
 - Type in the filter field to narrow the tree to a repository, worktree, branch, issue, or conversation title.
 - Reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.

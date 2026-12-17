@@ -25,16 +25,39 @@
   --quota-limit: #ff9890;
 }
 
-/* The sidebar uses real elements, the header and overview use generated marks.
-   Keep the silhouettes distinct even when the editor accent matches a state. */
+/* Only animate the current mark. The header buttons and Activity rows also
+   contain labels and historical intervals, which stay still. */
+:where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
+  --ink: var(--status, var(--state-idle));
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  background: var(--ink);
+  /* Idle: two bars with a clear gap at 10 px. */
+  clip-path: var(--shape, polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%));
+}
+
 :is(#repos, #sessions) .dot.working, #summary #working, #overview-list [data-state="working"] {
   --status: var(--state-working);
-  --shape: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+:is(#repos, #sessions) .dot.working, #summary #working::before, #overview-list [data-state="working"] .activity::before {
+  clip-path: none;
+  background: transparent;
+  border: 2px solid var(--ink);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: status-turn 0.9s linear infinite;
 }
 
 :is(#repos, #sessions) .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
   --status: var(--state-waiting);
-  --shape: polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%);
+  --shape: polygon(35% 0, 65% 0, 60% 60%, 40% 60%, 40% 80%, 65% 80%, 65% 100%, 35% 100%, 35% 80%, 40% 80%, 40% 60%);
+}
+
+:is(#repos, #sessions) .dot.waiting, #summary #waiting::before, #overview-list [data-state="waiting"] .activity::before {
+  animation: status-pulse 1s ease-in-out infinite alternate;
 }
 
 :is(#repos, #sessions) .dot.done, #overview-list [data-state="done"] {
@@ -48,18 +71,62 @@
     85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%);
 }
 
-:where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  background: var(--status, var(--state-idle));
-  clip-path: var(--shape, circle(35%));
+.dot.closed, .dot.sleeping {
+  clip-path: none;
+  background: transparent;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+
+.dot.closed {
+  width: 8px;
+  height: 8px;
+  margin: 0 1px;
+  border-width: 1px;
+}
+
+/* Clip the moving edge inside a fixed triangle. Keep the outline visible
+   even at the start of a cycle or when animation is disabled. */
+.dot.starting {
+  position: relative;
+  background: transparent;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.dot.starting::before, .dot.starting::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+}
+
+.dot.starting::before {
+  clip-path: polygon(evenodd, 0 0, 100% 50%, 0 100%, 0 0, 15% 24%, 15% 76%, 67% 50%, 15% 24%);
+}
+
+.dot.starting::after {
+  clip-path: inset(0 100% 0 0);
+  animation: status-fill 1.4s linear infinite;
+}
+
+@keyframes status-fill { 85%, 100% { clip-path: inset(0); } }
+@keyframes status-turn { to { transform: rotate(360deg); } }
+@keyframes status-pulse { to { opacity: 0.65; } }
+
+#sessions .session-count.empty .dot, #sessions button:disabled .dot {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(#repos, #sessions) .dot, .dot.starting::after, #summary button::before, #overview-list .activity::before {
+    animation: none !important;
+  }
 }
 
 @media (forced-colors: active) {
   :where(#repos, #sessions) .dot, #summary button::before, #overview-list .activity::before {
     forced-color-adjust: none;
-    background: CanvasText;
+    --ink: CanvasText;
   }
 }
 

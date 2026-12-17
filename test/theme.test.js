@@ -32,6 +32,22 @@ test('activity text and quota marks remain legible on light and dark surfaces', 
   }
 });
 
+test('only live activity marks move and reduced motion preserves their shapes', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.css'), 'utf8');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*animation: status-([^{}]+))\}/g)];
+  assert.equal(rules.length, 3);
+  for (const [state, animation] of [['working', 'turn 0.9s'], ['waiting', 'pulse']]) {
+    const [selector] = rules.filter((match) => match[3].startsWith(animation)).map((match) => match[1]);
+    assert.ok(selector.includes('#repos, #sessions') && selector.includes('.dot.' + state));
+    assert.ok(selector.includes('#summary #' + state + '::before'));
+    assert.ok(selector.includes('[data-state="' + state + '"] .activity::before'));
+    assert.doesNotMatch(selector, /interval|track/);
+  }
+  assert.match(css, /\.dot\.starting::after\s*\{[^}]*animation: status-fill 1\.4s/);
+  assert.match(css, /prefers-reduced-motion: reduce[^}]*\.dot\.starting::after[^}]*animation: none/);
+  assert.match(css, /forced-colors: active[^}]*--ink: CanvasText/);
+});
+
 // Colors of VS Code's Dark Modern, as the workbench writes them.
 const DARK_MODERN = {
   'sideBar.background': '#181818',
