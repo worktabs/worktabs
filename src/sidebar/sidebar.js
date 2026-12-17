@@ -376,10 +376,10 @@ function movedTo(tab, conversation) {
 // The clock updates these labels in place. A detached row must not keep
 // its activity or a timer alive.
 const activityClocks = new WeakMap();
-function activityLine(display, now, showMark = false) {
+function activityLine(display, now) {
   const line = el('span', 'activity-readout');
   const { label, detail, elapsed } = activityText(display, now);
-  if (showMark) line.append(el('span', 'dot ' + display.state));
+  line.append(el('span', 'dot ' + display.state));
   const name = el('span', 'activity-name', label);
   const time = el('span', 'activity-time', elapsed);
   const more = el('span', 'activity-detail', detail);
@@ -396,11 +396,7 @@ function activityLine(display, now, showMark = false) {
 function tickElapsed() {
   const now = Date.now();
   sidebarSessions.checkDay(now);
-  for (const line of document.querySelectorAll('.activity-readout')) activityClocks.get(line)?.(now);
-  for (const span of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.elapsed'))) {
-    const text = elapsedText(span.dataset.state, Number(span.dataset.since), now);
-    if (span.textContent !== text) span.textContent = text;
-  }
+  for (const line of document.querySelectorAll('.activity-readout, .row.conversation')) activityClocks.get(line)?.(now);
 }
 
 
@@ -654,10 +650,10 @@ function renderRefresh() {
 const renders = pressHold(renderNow);
 // Row actions stay in the page; renderers do not start reads or own interaction timers.
 const { renderOwner, renderGroup, renderFolder, renderConversation, visibilityMark } = createSidebarRows({
-  state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton, activityLine },
+  state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton, activityClocks },
   select: { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
-    movedTo, pullChecks, checkLabel, checksLines, sinceText, elapsedText, keyOf },
+    movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf },
   actions: { closeAll, toggle, unfoldOpenSection, endSearch },
   text: { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_LABELS }, t,
 });

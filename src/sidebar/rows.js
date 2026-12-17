@@ -1,9 +1,9 @@
 // Row renderers receive page state, selectors, and actions instead of owning page coordination.
 function createSidebarRows({ state, host, dom, select, actions, text, t, clock = Date.now }) {
-  const { el, icon, logo, agentIcon, rowButton, activityLine } = dom;
+  const { el, icon, logo, agentIcon, rowButton, activityClocks } = dom;
   const { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
-    movedTo, pullChecks, checkLabel, checksLines, sinceText, elapsedText, keyOf } = select;
+    movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf } = select;
   const { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_LABELS } = text;
 
   // Marks a row whose folder is in WSL, so it is not taken for one on Windows. A repository row
@@ -320,62 +320,58 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return mark;
   }
 
-  // How long a conversation has been in its state (elapsedText in time.js), at the right end of
-  // its row. It carries what tickElapsed needs to move it on.
-  function elapsedSpan(conversation, now) {
-    const span = el('span', 'elapsed', elapsedText(conversation.state, conversation.since, now));
-    span.dataset.state = conversation.state;
-    span.dataset.since = String(conversation.since);
-    return span;
-  }
-
-  // An agent conversation in an open tab, with how long it has been in its state. Clicking it
-  // switches to the tab and brings the conversation to the front. One that neither works nor waits
-  // can be archived: taken off the list, while its claude goes on (the extension keeps a
+  // Clicking a conversation switches to its tab and brings the conversation to the front.
+  // One that neither works nor waits can be archived while its claude goes on (the extension keeps a
   // conversation that another has put behind it in the panel). A subagent sits `depth` steps in
   // under its parent.
   function renderConversation(tab, conversation, depth = 0) {
-    const now = clock();
     const badge = conversationBadge(conversation);
     const name = conversationName(conversation);
     const moved = movedTo(tab, conversation);
     const { display } = conversation;
-    const activity = display && activityText(display, now);
-    const since = sinceText(display?.state || conversation.state, display?.since ?? conversation.since, now);
     const row = el('div', `row conversation${conversation.shown ? ' active' : ''}${badge === 'waiting' ? ' attention' : ''}`);
     row.dataset.focusId = JSON.stringify([tab.id, conversation.id]);
     const provider = AGENT_LABELS[conversation.agent === 'codex' ? 'codex' : 'claude'];
     row.setAttribute('role', 'treeitem');
     if (depth) row.style.setProperty('--depth', String(depth));
-    row.title = [
+    const description = [
       name,
       t('Agent: {agent}', { agent: provider }),
       conversation.subagent ? t('Subagent') : '',
       conversation.agentRole ? t('Role: {role}', { role: conversation.agentRole }) : '',
       conversation.title && conversation.prompt ? t('Last prompt: {prompt}', { prompt: conversation.prompt }) : '',
-      since ? t('{state} ({since})', { state: activity?.label || LABELS[badge], since }) : activity?.label || LABELS[badge],
-      activity?.detail,
       moved ? t('Working in: {folder}', { folder: conversation.cwd }) : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-    row.setAttribute('aria-label', row.title);
+    ].filter(Boolean).join('\n');
+    const time = el('span', 'elapsed');
+    // Restored conversations start idle. Their new state timestamp is the startup time,
+    // so use the saved prompt time only when there is no recorded result.
+    const usePrompt = badge === 'idle' && !display?.outcome && conversation.state !== 'done' && conversation.lastPromptAt > 0;
+    const updateActivity = (now) => {
+      const activity = display && activityText(display, now);
+      const since = sinceText(display?.state || conversation.state, display?.since ?? conversation.since, now);
+      const label = activity?.label || LABELS[badge];
+      const elapsed = usePrompt ? elapsedText('done', conversation.lastPromptAt, now)
+        : activity?.elapsed ?? elapsedText(conversation.state, conversation.since, now);
+      if (time.textContent !== elapsed) time.textContent = elapsed;
+      const title = [description, since ? t('{state} ({since})', { state: label, since }) : label,
+        usePrompt && elapsed ? t('Last prompt sent {elapsed}', { elapsed }) : elapsed,
+        activity?.detail].filter(Boolean).join('\n');
+      if (row.title === title) return;
+      row.title = title;
+      row.setAttribute('aria-label', title);
+    };
+    updateActivity(clock());
+    if (badge !== 'idle' || display?.outcome || conversation.state === 'done' || usePrompt) activityClocks.set(row, updateActivity);
     // The conversation a chat in view shows (SeenConversations in the main process).
     row.setAttribute('aria-selected', String(Boolean(conversation.shown)));
     row.append(agentIcon(conversation.agent));
     // A short tag, so the name keeps the room; the tooltip spells it out.
     if (conversation.subagent && name !== t('Subagent')) row.append(el('span', 'tag', t('Sub')));
-    const title = el('span', 'name', name);
-    const summary = activity && (badge !== 'idle' || display.outcome);
-    if (summary) {
-      const content = el('span', 'conversation-content');
-      content.append(title, activityLine(display, now));
-      row.append(content);
-    } else row.append(title);
-    if (moved) row.append(el('span', 'detail moved', `→ ${moved}`));
-    if (!summary) {
-      if (badge === 'waiting') row.append(el('span', 'state', WAITING_SHORT));
-      row.append(elapsedSpan(conversation, now));
+    row.append(el('span', 'name', name));
+    if (moved) {
+      const destination = el('span', 'detail moved');
+      destination.append('→', el('span', 'destination', ` ${moved}`));
+      row.append(destination);
     }
     if (['review_required', 'awaiting_prompt'].includes(conversation.delivery)) {
       const approved = conversation.delivery === 'awaiting_prompt';
@@ -387,7 +383,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       });
       row.append(review);
     }
-    row.append(el('span', `dot ${badge}`));
+    row.append(time, el('span', `dot ${badge}`));
     if (conversation.state !== 'working' && conversation.state !== 'waiting') {
       row.append(rowButton('archive', t('Archive (take off the list)'), () => host.archiveSession(tab.id, conversation.id)));
     }
