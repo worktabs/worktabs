@@ -1279,6 +1279,7 @@ app.whenReady().then(async () => {
   shellEnvReady.then(() => refreshRepos());
   win.on('focus', () => {
     win.flashFrame(false);
+    hooks.assignments?.replies.schedule();
     seenConversations.refresh();
     refreshGit();
     if (Date.now() - repositories.approvedAt >= APPROVED_AGAIN) refreshApproved();

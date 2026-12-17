@@ -110,17 +110,28 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
   ]);
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);
+    const { replies } = assignments;
+    const capture = replies.capture.bind(replies);
+    const schedule = () => replies.schedule();
     const observe = (session, records) => delivery.observe(session, records);
     server.once('listening', () => {
       runtime.hooks.delivery = delivery;
       runtime.hooks.assignments = assignments;
       sessions.on('submitted', submitted);
+      sessions.on('assignment-end', capture);
+      sessions.on('change', schedule);
+      delivery.links.connected = schedule;
+      schedule();
       sessions.on('transcript-attachments', observe);
     });
     server.once('close', () => {
       runtime.hooks.delivery = null;
       runtime.hooks.assignments = null;
       sessions.off('submitted', submitted);
+      sessions.off('assignment-end', capture);
+      sessions.off('change', schedule);
+      delivery.links.connected = null;
+      replies.closed = true;
       sessions.off('transcript-attachments', observe);
       for (const tabId of tabs.keys()) { delivery.clear(tabId); assignments.clear(tabId); }
     });

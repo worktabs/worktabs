@@ -77,12 +77,12 @@ class Delivery {
 
   prepare(tab) {
     if (this.read()?.clients.some(client => client.workspaces.some(scope =>
-      scope.folder === tab.folder && scope.actions.includes('send_message')))) return this.links.prepare(tab.id);
+      scope.folder === tab.folder && (scope.actions.includes('send_message') || scope.actions.includes('return_events'))))) return this.links.prepare(tab.id);
   }
 
   clear(tabId) {
     this.links.clear(tabId);
-    for (const entry of this.inbox.values()) if (entry.tabId === tabId) this.finish(entry, 'unavailable');
+    for (const entry of this.inbox.values()) if (entry.tabId === tabId) this.finish(entry, entry.status === 'uncertain' ? 'uncertain' : 'unavailable');
   }
 
   link(target) {
@@ -145,13 +145,17 @@ class Delivery {
     entry.target = target.id;
     const reason = eligible(target);
     if (reason) return this.finish(entry, reason);
+    return this.dispatch(entry, client, args, target, frame);
+  }
+
+  async dispatch(entry, client, args, target, frame) {
     const { tab, row, live } = target;
     const content = { source: 'Worktabs agent', client: client.id, message: args.message };
     if (target.provider === 'codex') {
       entry.status = 'pending';
       const result = await this.link(target).send({ content, threadId: row.threadId, turnId: live.turnId })
         .catch(() => ({ status: 'uncertain' }));
-      return this.finish(entry, result.status);
+      return this.finish(entry, result.status, result.turn);
     }
     if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
     Object.assign(entry, { client, content, frame, destination: args.destination, session: row.id, tabId: tab.id,
@@ -166,8 +170,12 @@ class Delivery {
     return current && [...this.discover.conversations(current, 'send_message')].find(target => target.id === id);
   }
 
-  finish(entry, status) {
+  finish(entry, status, turn = entry.prompt) {
     entry.status = status;
+    const complete = entry.complete;
+    delete entry.complete;
+    delete entry.current;
+    complete?.(status, turn);
     if (this.inbox.get(entry.session) === entry) {
       clearTimeout(entry.timer);
       this.inbox.delete(entry.session);
@@ -184,7 +192,8 @@ class Delivery {
     const frame = await this.inspect(before).catch(() => null);
     if (!frame || this.inbox.get(entry.session) !== entry || frame !== entry.frame) return;
     const target = this.find(entry.client, entry.target);
-    if (target && !eligible(target) && this.address(target, frame) === entry.destination) return target;
+    if (target && !eligible(target) && this.address(target, frame) === entry.destination &&
+        (!entry.current || entry.current())) return target;
   }
 
   async review(tabId, session) {
@@ -236,4 +245,4 @@ class Delivery {
   }
 }
 
-module.exports = { Delivery, sameFolder };
+module.exports = { Delivery, sameFolder, eligible };

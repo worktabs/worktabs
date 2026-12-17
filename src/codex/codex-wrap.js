@@ -76,7 +76,7 @@ function eventQueue(send) {
 
 function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, deliveryKey = undefined, procId = String(process.pid) }) {
   const events = eventQueue((event) => send(event, procId));
-  const observer = new CodexObserver(events.push, events.push);
+  const observer = new CodexObserver(events.push, events.push, !!deliveryKey);
   const watching = args.includes('app-server');
   const child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const delivery = watching && deliveryKey ? require('./codex-delivery').connectDelivery(

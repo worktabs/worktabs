@@ -162,3 +162,186 @@ test('timeout and restart cannot create a second conversation or attach an old r
   assert.equal((await start().tools(client)[1].run(args('app', 'claude'))).status, 'storage_error');
   assert.equal(count, 1);
 });
+
+function returns(t) {
+  const f = setup(t);
+  const { client, save, router, sessions, opened, send, args, dir } = f;
+  const delivery = router.delivery;
+  const frame = {};
+  const sent = [];
+  const link = { id: 'connection', send: async command => {
+    sent.push(command);
+    return { status: 'delivered', turn: 'wake-' + sent.length };
+  } };
+  delivery.inspect = async () => frame;
+  delivery.links.get = (tab, owner) => tab === 'parent' && owner === '40' ? link : null;
+  delivery.changed = () => {};
+  for (const scope of client.workspaces) scope.actions.push(scope.alias === 'parent' ? 'send_message' : 'return_events');
+  save();
+  const cancel = router.tools(client).find(tool => tool.name === 'cancel_assignment');
+  const capture = router.replies.capture.bind(router.replies);
+  sessions.on('assignment-end', capture);
+  const flush = async (instance = router) => {
+    instance.replies.schedule();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const parent = (turnId = 'first', extra = {}) => sessions.handleCodex('parent', {
+    threadId: 'root', cwd: dir, turnId, state: 'done', outcome: 'completed', ...extra,
+  }, '40');
+  const start = async (workspace, provider = 'codex') => {
+    const call = args(workspace, provider);
+    const { assignment, status } = await send.run(call);
+    assert.equal(status, 'review_required');
+    const { tab, prompt } = opened.at(-1);
+    assert.ok(prompt.includes('Worktabs ' + assignment + ' result:'));
+    const child = input => provider === 'codex'
+      ? sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: workspace, turnId: workspace, state: 'working', ...input }, '51')
+      : sessions.handle(tab.id, { cwd: tab.folder, session_id: workspace, prompt_id: workspace, ...input }, '52');
+    if (provider === 'codex') child({ started: true, submitted: true, prompt });
+    else child({ hook_event_name: 'UserPromptSubmit', prompt });
+    assert.equal((await send.run(call)).status, 'started');
+    const finish = (text, extra = {}) => {
+      const report = 'Worktabs ' + assignment + ' ' + text;
+      child(provider === 'codex' ? { state: 'done', outcome: 'completed', report, ...extra }
+        : { hook_event_name: 'Stop', last_assistant_message: report, ...extra });
+    };
+    return { assignment, child, finish, call };
+  };
+  return { ...f, delivery, frame, sent, link, parent, flush, cancel, delegate: start };
+}
+
+test('a busy parent receives simultaneous reports one by one on confirmed turns only', async t => {
+  const { delegate, sent, parent, flush, send, file } = returns(t);
+  const a = await delegate('api');
+  const b = await delegate('notes', 'claude');
+  a.finish('result: see example.json');
+  b.finish('question: Which format?');
+  await flush();
+  assert.equal(sent.length, 0);
+  parent();
+  await flush();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].threadId, 'root');
+  assert.equal(sent[0].turnId, 'first');
+  assert.equal(sent[0].content.message, 'Worktabs assignment ' + a.assignment + ' result: see example.json');
+  assert.equal((await send.run(a.call)).reply, 'delivered');
+  assert.equal((await send.run(b.call)).reply, 'queued');
+  parent('wake-1', { started: true, state: 'working', outcome: undefined });
+  await flush();
+  assert.equal(sent.length, 1);
+  parent('wake-1');
+  await flush();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].turnId, 'wake-1');
+  assert.match(sent[1].content.message, /question: Which format/);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Which format|example.json|Private prompt/);
+});
+
+test('a lost acknowledgement survives a restart without waking the parent again', async t => {
+  const { delegate, parent, sent, start, flush, link, client } = returns(t);
+  const task = await delegate('api');
+  parent();
+  let release;
+  link.send = command => new Promise(resolve => { sent.push(command); release = resolve; });
+  task.finish('result: final');
+  await flush();
+  const recovered = start();
+  await flush(recovered);
+  assert.equal((await recovered.tools(client)[1].run(task.call)).reply, 'uncertain');
+  release({ status: 'uncertain' });
+  await flush();
+  await flush(start());
+  assert.equal(sent.length, 1);
+});
+
+test('a queued result survives a closed parent and disconnected panel until the same turn is available', async t => {
+  const { delegate, tabs, parent, sent, start, delivery, flush, frame } = returns(t);
+  const task = await delegate('api');
+  parent();
+  const tab = tabs.get('parent');
+  tabs.delete('parent');
+  task.finish('result: ready');
+  await flush();
+  const recovered = start();
+  tabs.set('parent', { ...tab });
+  delivery.inspect = async () => null;
+  await flush(recovered);
+  assert.equal(sent.length, 0);
+  delivery.inspect = async () => frame;
+  await flush(recovered);
+  task.finish('result: duplicate');
+  await flush(start());
+  assert.equal(sent.length, 1);
+});
+
+test('ignore approvals, progress, plain completions, unrelated turns and cancelled assignments', async t => {
+  const { delegate, sent, parent, cancel, flush } = returns(t);
+  const a = await delegate('api');
+  const b = await delegate('app');
+  const c = await delegate('notes', 'claude');
+  parent();
+  a.child({ state: 'waiting', pending: [{ kind: 'approval', id: 1 }] });
+  a.child({ state: 'working', report: 'Worktabs ' + a.assignment + ' result: progress' });
+  b.finish('result: unrelated', { turnId: 'another' });
+  c.finish('result: wrong', { agent_id: 'other' });
+  await flush();
+  assert.equal(sent.length, 0);
+  a.child({ state: 'done', outcome: 'completed' });
+  b.finish('result: do not forward\nprivate transcript');
+  assert.equal(cancel.run({ requestId: 'notes' }).status, 'cancelled');
+  c.finish('result: ignored');
+  await flush();
+  assert.equal(sent.length, 0);
+});
+
+test('recheck the parent turn and revocation after asynchronous panel inspection', async t => {
+  for (const reason of ['revoked', 'turn', 'cancelled']) {
+    const { delegate, parent, delivery, client, save, sent, frame, flush, cancel } = returns(t);
+    const task = await delegate('api');
+    parent();
+    delivery.inspect = async () => {
+      if (reason === 'turn') parent('other', { started: true });
+      if (reason === 'revoked') { client.workspaces[1].actions.pop(); save(); }
+      if (reason === 'cancelled') cancel.run({ requestId: 'api' });
+      return frame;
+    };
+    task.finish('question: Proceed?');
+    await flush();
+    await flush();
+    assert.equal(sent.length, 0);
+  }
+});
+
+test('a subagent holds the report while an independent failure can proceed', async t => {
+  const { delegate, parent, sent, flush } = returns(t);
+  const a = await delegate('notes', 'claude');
+  const b = await delegate('app');
+  parent();
+  a.child({ hook_event_name: 'SubagentStart', agent_id: 'helper' });
+  a.finish('result: done');
+  b.finish('result: ignored', { outcome: 'failed', state: 'error' });
+  await flush();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].content.message, /failure: The provider/);
+  parent('wake-1', { started: true });
+  a.child({ hook_event_name: 'SubagentStop', agent_id: 'helper' });
+  await flush();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].content.message, /result: done/);
+});
+
+test('a reviewed first draft stays bound after its sibling wakes the parent', async t => {
+  const { delegate, parent, flush, send, args, opened, sessions, sent } = returns(t);
+  const a = await delegate('api');
+  const call = args('app');
+  await send.run(call);
+  const { tab, prompt } = opened.at(-1);
+  parent();
+  a.finish('result: one');
+  await flush();
+  parent('wake-1', { started: true });
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'app', turnId: 'app', state: 'working',
+    started: true, submitted: true, prompt }, '51');
+  assert.equal((await send.run(call)).status, 'started');
+  assert.equal(sent.length, 1);
+});
