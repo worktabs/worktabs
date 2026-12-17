@@ -78,6 +78,8 @@ test('the Codex event queue keeps closure, deletion, restore failures and quota 
     { threadId: 't', ended: true, reason: 'deleted' },
     { threadId: 't', restoreFailed: true },
     { threadId: 't', state: 'idle', prompt: 'latest' },
+    { threadId: 't', state: 'idle', submitted: true },
+    { threadId: 't', state: 'idle', title: 'after submission' },
     { type: 'codex-account', authMode: null },
     { type: 'codex-account', authMode: 'chatgpt' },
     { type: 'codex-usage', buckets: [] },

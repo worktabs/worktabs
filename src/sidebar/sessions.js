@@ -8,13 +8,12 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
   const explorer = document.getElementById('explorer-view');
   const sessions = document.getElementById('sessions-view');
   const repos = document.getElementById('repos');
-  const choices = new Map(loadStored('sessionGroups', []).filter(Array.isArray));
-  const temporary = new Map();
+  const attentionTitle = el('h2', 'session-title', t('Needs attention'));
+  const recentTitle = el('h2', 'session-title', t('Recent sessions'));
+  let expanded = loadStored('olderSessions', false);
   const filters = new Map();
   let query = '';
   let status = '';
-  let hovering = false;
-  let deferred = false;
   let lastTabs;
 
   function count(label, number) {
@@ -31,30 +30,10 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     button.type = 'button';
     button.addEventListener('click', () => {
       status = status === label ? '' : label;
-      temporary.clear();
       update(true);
     });
     filters.set(label, button);
     counts.append(button);
-  }
-
-  function heading(button, title, cards, open, detail) {
-    button.setAttribute('aria-expanded', String(open));
-    const line = el('span', 'session-line');
-    line.append(el('span', 'session-arrow', open ? '▾' : '▸'), el('span', 'session-name', title));
-    const marks = el('span', 'session-marks');
-    const labels = [];
-    for (const state of sidebarModel.sessionStates) {
-      const total = cards.filter((card) => card.state === state).length;
-      if (total) {
-        const mark = count(state, total);
-        marks.append(mark);
-        labels.push(mark.title);
-      }
-    }
-    button.replaceChildren(line, marks);
-    if (detail) button.append(el('span', 'session-path', detail));
-    return labels;
   }
 
   function hostOf(folder) {
@@ -64,8 +43,8 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     return distro ? { label: 'WSL', detail: t('WSL · {distro}', { distro }) } : null;
   }
 
-  function showCard(button, card) {
-    const { tab, conversation, title, children, state, since, branch } = card;
+  function showCard(button, card, shortcut) {
+    const { tab, repo, conversation, title, children, state, since, branch } = card;
     const now = Date.now();
     const agent = conversation.agent || 'claude';
     const host = hostOf(tab.folder);
@@ -73,15 +52,18 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     button.classList.toggle('active', !!(tab.active && conversation.shown));
     button.setAttribute('aria-current', String(button.classList.contains('active')));
     const line = el('span', 'session-line');
+    if (shortcut) line.append(el('span', 'dot waiting'));
     line.append(agentIcon(agent), el('span', 'session-name', title));
     if (children.length) line.append(el('span', 'session-children', '+' + children.length));
     const meta = el('span', 'session-line session-meta');
-    if (host) meta.append(el('span', 'session-wsl', host.label));
-    meta.append(el('span', 'session-name', branch));
+    if (host) meta.append(el('span', 'session-wsl', host.detail));
+    meta.append(el('span', 'session-path', repo));
+    if (branch !== repo || tab.repo) meta.append(el('span', 'session-name', branch));
     const display = conversation.display || { state, since };
     const text = activityText(display, now);
-    button.replaceChildren(line, meta, activityLine(display, now, true));
-    button.title = [title, provider, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
+    if (shortcut) button.replaceChildren(line, meta);
+    else button.replaceChildren(line, meta, activityLine(display, now, true));
+    button.title = [title, provider, repo, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
   }
@@ -89,15 +71,12 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
   function update(force = false) {
     if (panel.hidden || (!force && state.tabs === lastTabs)) return;
     lastTabs = state.tabs;
-    const groups = sidebarModel.sessionGroups(state.tabs, conversationName);
+    const cards = sidebarModel.sessionCards(state.tabs, conversationName);
     const term = query.trim().toLowerCase();
     const filtering = term || status;
-    const expanded = filtering ? temporary : choices;
     const totals = new Map();
     const previous = new Map([...list.querySelectorAll('button')].map((node) => [node.getAttribute('data-key'), node]));
     const next = [];
-    const keep = hovering && !force && previous.size;
-    const live = new Set();
 
     function row(key, kind, click) {
       let button = previous.get(key);
@@ -112,51 +91,36 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       return button;
     }
 
-    function disclosure(key, kind, title, cards, fallback, path = '', detail = '') {
-      const open = expanded.get(key) ?? fallback;
-      const button = row(key, kind, () => {
-        const map = query.trim() || status ? temporary : choices;
-        map.set(key, button.getAttribute('aria-expanded') !== 'true');
-        if (map === choices) store('sessionGroups', [...choices]);
-        update(true);
-      });
-      const labels = heading(button, title, cards, open, detail);
-      button.title = [path || title, ...labels].join('\n');
-      return open;
+    const matches = cards.filter((card) => {
+      if (term && !card.search.some((item) => item?.toLowerCase().includes(term))) return false;
+      totals.set(card.state, (totals.get(card.state) || 0) + 1);
+      return !status || status === card.state;
+    });
+    function addCard(card, shortcut = false) {
+      const { tab: { id: tabId }, conversation: { id } } = card;
+      const key = shortcut ? 'attention:' + card.key : card.key;
+      const button = row(key, shortcut ? 'session-shortcut' : 'session-card', () => window.host.revealSession(tabId, id));
+      showCard(button, card, shortcut);
     }
 
-    for (const group of groups) {
-      const cards = group.cards.filter((card) => {
-        live.add(card.key);
-        if (term && !card.search.some((item) => item?.toLowerCase().includes(term))) return false;
-        totals.set(card.state, (totals.get(card.state) || 0) + 1);
-        return !status || status === card.state;
+    const attention = matches.filter((card) => card.state === 'waiting');
+    if (attention.length) {
+      next.push(attentionTitle);
+      for (const card of attention) addCard(card, true);
+    }
+    if (matches.length) next.push(recentTitle);
+    // Search and filters expose all matches without changing the fold.
+    const limit = filtering ? matches.length : 20;
+    for (const card of matches.slice(0, limit)) addCard(card);
+    if (matches.length > limit) {
+      const older = row('older', 'session-older', () => {
+        expanded = !expanded;
+        store('olderSessions', expanded);
+        update(true);
       });
-      // Keep a hovered card current even when a new state would hide it.
-      if (keep) {
-        for (const card of group.cards) {
-          const button = previous.get(card.key);
-          if (button) showCard(button, card);
-        }
-      }
-      if (!cards.length) continue;
-      const idle = cards.filter((card) => card.state === 'idle');
-      const mixed = idle.length && idle.length < cards.length;
-      const host = hostOf(group.path);
-      const owner = sidebarModel.basename(sidebarModel.dirname(group.path));
-      const detail = [host?.detail || t('Local'), owner].filter(Boolean).join(' · ');
-      if (!disclosure('repo' + group.key, 'session-group', group.name, cards,
-        !!filtering || idle.length !== cards.length, group.path, group.duplicate ? detail : host?.label === 'SSH' ? host.detail : '')) continue;
-      let showIdle = true;
-      for (const card of cards) {
-        if (mixed && card === idle[0]) {
-          showIdle = disclosure('idle' + group.key, 'session-idle', LABELS.idle, idle, !!filtering);
-        }
-        if (!showIdle) break;
-        const { tab: { id: tabId }, conversation: { id } } = card;
-        const button = row(card.key, 'session-card', () => window.host.revealSession(tabId, id));
-        if (!keep || !previous.has(card.key)) showCard(button, card);
-      }
+      older.setAttribute('aria-expanded', String(expanded));
+      older.textContent = (expanded ? '▾ ' : '▸ ') + t('Older sessions ({count})', { count: matches.length - limit });
+      if (expanded) for (const card of matches.slice(limit)) addCard(card);
     }
     for (const [label, button] of filters) {
       const mark = count(label, totals.get(label) || 0);
@@ -164,13 +128,6 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       button.setAttribute('aria-label', mark.title);
       button.setAttribute('aria-pressed', String(label === status));
       button.replaceChildren(mark);
-    }
-    deferred = !!keep;
-    if (keep) {
-      for (const [key, button] of previous) {
-        if (button.classList.contains('session-card')) button.disabled = !live.has(key);
-      }
-      return;
     }
     if (!next.length) next.push(el('p', 'session-empty', t('No conversations in the open tabs in this scope.')));
     const focused = /** @type {HTMLElement} */ (document.activeElement);
@@ -192,7 +149,6 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     sessions.setAttribute('aria-pressed', String(show));
     explorer.setAttribute('aria-pressed', String(!show));
     filterEl.value = show ? query : state.filter;
-    hovering = false;
     if (show) {
       update(true);
     }
@@ -208,19 +164,10 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       }
     });
   }
-  list.addEventListener('pointerover', (event) => {
-    hovering = !!(/** @type {HTMLElement} */ (event.target)).closest('button');
-    if (!hovering && deferred) update(true);
-  });
-  list.addEventListener('pointerleave', () => {
-    hovering = false;
-    if (deferred) update(true);
-  });
   if (loadStored('showSessions', false)) select(true);
 
   function search(value) {
     query = value;
-    temporary.clear();
     update(true);
   }
   return { update, search, visible: () => !panel.hidden };

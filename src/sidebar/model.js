@@ -263,31 +263,24 @@ const sidebarModel = (() => {
   function mostUrgent(tabs) {
     return tabs.map(badgeOf).sort((a, b) => URGENCY.indexOf(a) - URGENCY.indexOf(b))[0];
   }
-  // Use the checkout path, not the display name. WSL and case-sensitive
-  // volumes can have distinct repositories differing only in case.
   const sessionStates = ['waiting', 'error', 'done', 'working', 'idle'];
-  function sessionGroups(tabs, nameOf = conversationName) {
-    const groups = new Map();
-    const names = new Map();
+  function sessionCards(tabs, nameOf = conversationName) {
+    const cards = [];
+    const locations = new Map();
     for (const tab of tabs) {
       if (!tab.conversations?.length) continue;
       const path = tab.repo || tab.folder;
-      const key = JSON.stringify([!!tab.repo, /^[a-z]:/i.test(path) ? pathKey(path) : path]);
-      let group = groups.get(key);
-      if (!group) {
-        const name = basename(path);
-        group = { key, path, name, cards: [], recent: 0, rank: Infinity };
-        groups.set(key, group);
-        names.set(name, (names.get(name) || 0) + 1);
-      }
+      const repo = basename(path);
+      if (!locations.has(repo)) locations.set(repo, new Set());
+      locations.get(repo).add(/^[a-z]:/i.test(path) ? pathKey(path) : path);
       let card;
       for (const { conversation, depth } of nestConversations(tab.conversations)) {
         if (!depth) {
           const branch = tab.branch || tab.name || basename(tab.folder);
-          card = { key: JSON.stringify([tab.id, conversation.id]), tab, branch, conversation,
+          card = { key: JSON.stringify([tab.id, conversation.id]), tab, repo, path, branch, conversation,
             title: nameOf(conversation), children: [], rank: Infinity, since: 0,
             search: [path, tab.folder, branch] };
-          group.cards.push(card);
+          cards.push(card);
         } else card.children.push(nameOf(conversation));
         card.search.push(nameOf(conversation), conversation.prompt, conversation.agent);
         if (depth && card.conversation.display) continue;
@@ -298,17 +291,17 @@ const sidebarModel = (() => {
         if (rank < card.rank || (rank === card.rank && (state === 'waiting' ? since < card.since : since > card.since))) {
           Object.assign(card, { rank, since, state });
         }
-        group.recent = Math.max(group.recent, since, conversation.display?.progress ?? 0);
-        group.rank = Math.min(group.rank, Math.max(1, rank));
       }
     }
-    for (const group of groups.values()) {
-      group.duplicate = names.get(group.name) > 1;
-      group.cards.sort((a, b) => a.rank - b.rank || (a.state === 'waiting' ? a.since - b.since : b.since - a.since));
+    for (const card of cards) {
+      if (locations.get(card.repo).size > 1) {
+        const owner = basename(dirname(card.path));
+        if (owner) card.repo = owner + '/' + card.repo;
+      }
     }
-    return [...groups.values()].sort((a, b) => a.rank - b.rank || b.recent - a.recent);
+    // Stable sort leaves older rows without recorded prompts in tab and creation order.
+    return cards.sort((a, b) => (b.conversation.lastPromptAt || 0) - (a.conversation.lastPromptAt || 0));
   }
-
-  return { sessionGroups, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  return { sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

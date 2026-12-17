@@ -94,7 +94,15 @@ class ConversationStore extends EventEmitter {
     this.procs = new Map(); // procId -> the sessionId it runs now
     this.codexProcs = new Map(); // app-server procId -> all the threads it holds
     this.seq = 0;
+    this.lastPromptAt = 0;
     this.timeline = new ActivityHistory();
+  }
+
+  // Two provider hooks can arrive in the same millisecond. Keep their order
+  // across tabs and restarts without persisting the prompt itself.
+  submitted(session, now) {
+    this.lastPromptAt = Math.max(this.lastPromptAt + 1, now);
+    session.lastPromptAt = this.lastPromptAt;
   }
 
   handle(tabId, input, procId = null) {
@@ -140,6 +148,10 @@ class ConversationStore extends EventEmitter {
       session.procs.add(procId);
       session.retiredOwners?.delete(procId);
       claim(session, procId);
+    }
+    if (input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId)) {
+      this.submitted(session, now);
+      session.lastPromptId = turn;
     }
     if (start && turn !== session.turnId) {
       if (session.turnId) (session.retiredTurns ??= new Set()).add(session.turnId);
@@ -264,6 +276,7 @@ class ConversationStore extends EventEmitter {
         if (typeof input[key] === 'string' && input[key]) session[key] = input[key];
       }
     }
+    if (input.submitted === true && !input.loaded && !session.subagent) this.submitted(session, now);
     if (['completed', 'failed', 'interrupted'].includes(input.outcome)) {
       recordOutcome(session, input.outcome, now);
     }
@@ -430,7 +443,7 @@ class ConversationStore extends EventEmitter {
     const rows = this.conversations(tabId).map((row) => {
       const session = this.sessions.get(row.id);
       return {
-        ...row, display: displayActivity(session, now),
+        ...row, lastPromptAt: session.lastPromptAt || 0, display: displayActivity(session, now),
         ...(timeline ? { timeline: this.timeline.read(session.seq, now) } : {}),
       };
     });
@@ -477,10 +490,12 @@ class ConversationStore extends EventEmitter {
       .sort(([, a], [, b]) => a.seq - b.seq)
       .map(([id, s]) => (s.provider === 'codex'
         ? { agent: 'codex', threadId: s.threadId, turnId: s.turnId || null,
+          ...(s.lastPromptAt ? { lastPromptAt: s.lastPromptAt } : {}),
           title: titleOf(s), cwd: s.cwd || null, archived: s.archived,
           ...(s.subagent ? { subagent: true, parentThreadId: s.parentThreadId,
             agentNickname: s.agentNickname, agentRole: s.agentRole, agentPath: s.agentPath } : {}) }
         : { agent: 'claude', sessionId: id, title: s.customTitle || null, aiTitle: s.aiTitle || null,
+          ...(s.lastPromptAt ? { lastPromptAt: s.lastPromptAt } : {}),
           cwd: s.cwd || null, archived: s.archived }));
   }
 
@@ -490,7 +505,10 @@ class ConversationStore extends EventEmitter {
     for (const item of history) {
       if (!item || typeof item !== 'object') continue;
       const text = (key) => typeof item[key] === 'string' ? item[key] : null;
-      const row = { tabId, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
+      const lastPromptAt = Number.isSafeInteger(item.lastPromptAt) && item.lastPromptAt > 0
+        ? Math.min(item.lastPromptAt, this.now()) : 0;
+      this.lastPromptAt = Math.max(this.lastPromptAt, lastPromptAt);
+      const row = { tabId, lastPromptAt, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
         state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false };
       if (item.agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
         const id = `codex:${tabId}:${item.threadId}`;

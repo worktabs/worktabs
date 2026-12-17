@@ -986,28 +986,24 @@ test('the open repositories section renders worktree and agent rows when unfolde
 
 });
 
-test('Sessions separates checkouts, keeps children with parents and sorts by urgency and time', () => {
-  const { sessionGroups } = require('../src/sidebar/model');
+test('Sessions orders parent cards across checkouts by submitted prompts alone', () => {
+  const { sessionCards } = require('../src/sidebar/model');
   const repo = path.win32.join('C:\\', 'src', 'demo');
   const wsl = path.win32.join('\\\\wsl.localhost\\Ubuntu', 'home', 'test', 'demo');
-  const row = (id, state, since) => ({ id, threadId: id, state, since, unread: state === 'done' });
-  const tab = (id, folder, repo, ...conversations) => ({ id, folder, repo, conversations });
-  const groups = sessionGroups([
-    tab('w', wsl, wsl, row('done', 'done', 21)),
-    tab('x', wsl.toUpperCase(), wsl.toUpperCase(), row('work', 'working', 50)),
-    tab('a', repo, repo, row('r', 'idle', 1), row('wait', 'waiting', 3), row('e1', 'error', 10),
-      row('old', 'working', 5), row('d', 'done', 17), row('d2', 'done', 16)),
-    tab('b', repo + '-fix', repo.toUpperCase(), row('parent', 'idle', 0),
-      { ...row('child', 'waiting', 2), subagent: true, parentThreadId: 'parent' },
-      row('e2', 'error', 11), row('new', 'working', 9), { ...row('read', 'done', 15), unread: false }),
-    tab('c', repo, null, row('loose', 'idle', 100)),
-    tab('d', path.join('other', 'demo'), null, row('failure', 'error', 18)),
+  const row = (id, state, lastPromptAt) => ({ id, threadId: id, state, lastPromptAt, since: 88, unread: state === 'done' });
+  const cards = sessionCards([
+    { id: 'a', folder: repo, repo, branch: 'main', conversations: [
+      row('idle', 'idle', 3), row('parent', 'working', 1),
+      { ...row('child', 'waiting', 10), subagent: true, parentThreadId: 'parent' },
+      row('legacy', 'error'), row('older', 'working'),
+    ] },
+    { id: 'b', folder: wsl, repo: wsl, branch: 'main', conversations: [row('result', 'done', 2)] },
   ]);
-  assert.deepEqual(groups.map((group) => group.cards[0].conversation.id), ['failure', 'parent', 'done', 'work', 'loose']);
-  assert.equal(groups[1].duplicate, true);
-  assert.equal(groups[1].cards[0].state, 'waiting');
-  assert.deepEqual(groups[1].cards.map((card) => card.conversation.id),
-    ['parent', 'wait', 'e2', 'e1', 'd', 'd2', 'new', 'old', 'read', 'r']);
+  assert.deepEqual(cards.map((card) => card.conversation.id), ['idle', 'result', 'parent', 'legacy', 'older']);
+  assert.equal(cards[2].state, 'waiting');
+  assert.equal(cards[2].children.length, 1);
+  assert.equal(cards[1].branch, cards[0].branch);
+  assert.notEqual(cards[1].repo, cards[0].repo);
 });
 
 test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
@@ -1024,10 +1020,11 @@ test('Sessions shows SSH aliases for duplicate and single repository names', asy
   document.getElementById('sessions-view').click();
   const list = document.getElementById('session-list');
   const paths = list.querySelectorAll('.session-path').map((node) => node.textContent);
-  assert.deepEqual(paths, ['SSH · wsl-here · dev', 'SSH · lab · dev', 'SSH · build']);
+  assert.deepEqual(paths, ['dev/app', 'dev/app', 'docs']);
+  assert.deepEqual(list.querySelectorAll('.session-wsl').map((node) => node.textContent), ['SSH · wsl-here', 'SSH · lab', 'SSH · build']);
   for (const card of list.querySelectorAll('.session-card')) {
     assert.match(card.title, /SSH · /);
-    assert.match(card.textContent, /SSHmain/);
+    assert.match(card.textContent, /SSH · .*main/);
   }
 });
 
@@ -1038,9 +1035,11 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
     id, folder, branch, repo: folder, server: 'running',
     conversations: [{ id: 'same', title, state, since: 1, agent: 'codex' }],
   });
-  const tabs = [tab('a', local, 'feature', 'First'), tab('b', wsl, 'fix', 'Second'),
+  const tabs = [tab('a', local, 'feature', 'First'), tab('b', wsl, 'main', 'Second', 'done'),
     tab('c', path.join('home', 'three'), 'main', 'Archive', 'idle')];
-  tabs[0].conversations.push({ id: 'old', title: 'Saved', state: 'idle' });
+  for (const [index, tab] of tabs.entries()) tab.conversations[0].lastPromptAt = 100 - index;
+  tabs[1].conversations[0].unread = true;
+  for (let i = 0; i < 18; i++) tabs[0].conversations.push({ id: 'old' + i, title: 'Saved ' + i, state: 'idle' });
   const revealed = [];
   let update;
   const snapshot = () => ({ tabs: structuredClone(tabs), repoUsed: {}, removing: [] });
@@ -1057,55 +1056,69 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
     byId('filter').dispatchEvent({ type: 'input' });
   };
   const cards = () => list.querySelectorAll('.session-card');
-  const headings = () => list.querySelectorAll('.session-group');
+  const shortcuts = () => list.querySelectorAll('.session-shortcut');
+  const firstThree = () => cards().slice(0, 3).map((card) => card.querySelector('.session-name').textContent);
   search('feature');
   byId('sessions-view').click();
   assert.equal(byId('repos').hidden, true);
   assert.equal(localStorage.getItem('showSessions'), 'true');
   assert.equal(byId('filter').value, '');
-  assert.equal(headings().length, 3);
-  assert.equal(cards().length, 2);
+  assert.deepEqual(firstThree(), ['First', 'Second', 'Archive']);
+  assert.equal(cards().length, 20);
+  assert.match(cards()[0].textContent, /one\/demo/);
+  assert.match(cards()[1].textContent, /WSL · Ubuntu.*two\/demo.*main/);
+  assert.equal(shortcuts().length, 1);
   const waiting = byId('session-counts').querySelector('button');
   assert.ok(waiting.querySelector('.dot.waiting'));
   assert.equal(waiting.querySelector('.session-count').classList.contains('empty'), false);
+  assert.equal(waiting.textContent, '1');
   assert.ok(byId('session-counts').querySelector('.session-count.empty .dot.working'));
   assert.ok(cards()[0].querySelector('.dot.waiting'));
-  waiting.click();
-  assert.equal(headings().length, 2);
-  assert.match(cards()[0].textContent, /feature/);
-  assert.match(cards()[1].textContent, /WSLfix/);
-  cards()[0].click();
-  cards()[1].click();
-  assert.deepEqual(revealed, [['a', 'same'], ['b', 'same']]);
-  waiting.click();
-  headings()[0].click();
-  search('saved');
-  assert.match(cards()[0].textContent, /Saved/);
-  search('archive');
-  assert.match(cards()[0].textContent, /Archive/);
-  search('');
-  assert.equal(cards().length, 1);
-  headings()[0].click();
-  list.querySelector('.session-idle').click();
-  assert.equal(cards().length, 3);
+  shortcuts()[0].click();
+  const result = cards()[1];
   list.scrollTop = 24;
+  result.focus();
+  result.dispatchEvent({ type: 'pointerover' });
+  result.click();
+  assert.deepEqual(revealed, [['a', 'same'], ['b', 'same']]);
+  assert.match(result.textContent, /unread/);
+  tabs[1].active = true;
+  Object.assign(tabs[1].conversations[0], { unread: false, shown: true });
+  update(snapshot());
+  list.dispatchEvent({ type: 'pointerleave' });
+  assert.equal(cards()[1], result);
+  assert.equal(result.getAttribute('aria-current'), 'true');
+  assert.match(result.textContent, /Idle/);
+  assert.equal(document.activeElement, result);
+  assert.equal(list.scrollTop, 24);
+  tabs[0].conversations[0].state = 'working';
+  tabs[2].conversations[0].state = 'error';
+  update(snapshot());
+  assert.equal(shortcuts().length, 0);
+  assert.equal(waiting.textContent, '0');
+  assert.deepEqual(firstThree(), ['First', 'Second', 'Archive']);
+  tabs[2].conversations[0].lastPromptAt = 105;
+  update(snapshot());
+  assert.deepEqual(firstThree(), ['Archive', 'First', 'Second']);
+  assert.equal(cards()[2], result);
+  assert.equal(document.activeElement, result);
+  assert.equal(list.scrollTop, 24);
+  waiting.click();
+  assert.equal(cards().length, 0);
+  waiting.click();
+  search('Saved 17');
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0].textContent, /Saved 17/);
+  search('');
+  assert.equal(cards().length, 20);
+  assert.deepEqual(firstThree(), ['Archive', 'First', 'Second']);
+  list.querySelector('.session-older').click();
+  assert.equal(cards().length, 21);
   byId('explorer-view').click();
   assert.equal(byId('filter').value, 'feature');
-  byId('sessions-view').click();
-  const first = cards()[0];
-  first.focus();
-  first.dispatchEvent({ type: 'pointerover' });
-  tabs[0].conversations[0].state = 'working';
-  update(snapshot());
-  assert.equal(cards()[0], first);
-  assert.match(first.textContent, /Working/);
-  list.dispatchEvent({ type: 'pointerleave' });
-  assert.equal(cards()[1], first);
-  assert.equal(document.activeElement, first);
-  assert.equal(list.scrollTop, 24);
   const restored = await loadSidebar({ host, localStorageValues: {
-    showSessions: true, sessionGroups: JSON.parse(localStorage.getItem('sessionGroups')),
+    showSessions: true, olderSessions: JSON.parse(localStorage.getItem('olderSessions')),
   } });
   assert.equal(restored.document.getElementById('repos').hidden, true);
-  assert.equal(restored.document.querySelectorAll('.session-card').length, 3);
+  assert.equal(restored.document.querySelectorAll('.session-card').length, 21);
 });

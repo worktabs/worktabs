@@ -10,9 +10,11 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
-**Sessions** groups conversations from open tabs by repository, or by folder outside Git. Click a card to open the conversation and keep the list handy. Each card shows the agent, branch and state. Subagents stay with their parent. Repositories with waits or errors come first, then unread results, work in progress and idle sessions. The longest wait comes first in each repository.
+**Sessions** shows the 20 most recent conversations across open tabs. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
 
-Click a count to filter by state and click it again to clear it. Search includes idle conversations. Idle sections and idle-only repositories start collapsed. Click a heading to change that. Clearing the filters restores your choices.
+**Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
+
+Expand **Older sessions** to see the rest. Click a count to filter by state and click it again to clear it. Search and filters include older sessions and preserve the underlying order. Conversations saved before Worktabs recorded prompt times follow those with known times.
 
 Explorer, Sessions and Activity use the same conversation state and timing. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The time next to the label measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The conversation still counts as working. Opening a result clears the unread mark and keeps the last outcome.
 

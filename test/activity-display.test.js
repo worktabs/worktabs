@@ -3,7 +3,7 @@ const test = require('node:test');
 const path = require('node:path');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { sessionOverview } = require('../src/window/session-overview');
-const { sessionGroups } = require('../src/sidebar/model');
+const { sessionCards } = require('../src/sidebar/model');
 const { activityText } = require('../src/sidebar/time');
 
 function fixture() {
@@ -21,8 +21,8 @@ function fixture() {
   function read(tabId) {
     const rows = (id) => store.displayRows(id);
     const explorer = rows(tabId)[0];
-    const compact = sessionGroups(tabs.map((tab) => ({ ...tab, conversations: rows(tab.id) })))
-      .flatMap((group) => group.cards).find((card) => card.tab.id === tabId);
+    const compact = sessionCards(tabs.map((tab) => ({ ...tab, conversations: rows(tab.id) })))
+      .find((card) => card.tab.id === tabId);
     const full = sessionOverview(tabs[0], tabs, rows).find((entry) => entry.tabId === tabId);
     assert.equal(compact.key, full.card.key);
     assert.equal(full.sessionId, explorer.id);

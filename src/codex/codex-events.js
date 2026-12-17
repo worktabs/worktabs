@@ -253,6 +253,7 @@ class CodexObserver {
       if (!p.turn?.id) return;
       if (thread.turnId !== p.turn.id) {
         thread.pulses?.clear();
+        thread.promptItems?.clear();
         if (thread.turnId) thread.retired.add(thread.turnId);
         this.clearCollaborations(id);
         thread.pending.clear();
@@ -311,7 +312,16 @@ class CodexObserver {
     } else {
       if (!thread.terminal && p.item?.type === 'collabAgentToolCall') this.collaboration(thread, p.item, method === 'item/completed');
       if (p.item?.type === 'subAgentActivity') this.subAgentActivity(thread, p.item);
+      let submitted = false;
       if (p.item?.type === 'userMessage') {
+        // A resume can carry the exact same prompt as a live message. Only
+        // live items count, once across start and finish, including steering.
+        const itemId = p.item.id;
+        const items = thread.promptItems ??= new Set();
+        if (!thread.terminal && !thread.subagent && (itemId ? !items.has(itemId) : method === 'item/started')) {
+          if (itemId) items.add(itemId);
+          submitted = true;
+        }
         thread.prompt = promptOf(p.item.content);
         thread.promptSource = 'user';
         thread.conversation = true;
@@ -323,8 +333,9 @@ class CodexObserver {
       }
       if (!thread.terminal && thread.state !== 'idle') {
         thread.state = this.waiting(thread) ? 'waiting' : 'working';
-        return this.emit(thread, activityEvent(thread, method, p.item));
+        return this.emit(thread, submitted ? { submitted } : activityEvent(thread, method, p.item));
       }
+      if (submitted) return this.emit(thread, { submitted });
     }
     this.emit(thread, method === 'turn/started' ? { started: true } : {});
   }

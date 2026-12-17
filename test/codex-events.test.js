@@ -14,6 +14,36 @@ function setup() {
   return { tracker, observer, events, send, state };
 }
 
+test('only new live user messages advance Codex prompt order, once per item', () => {
+  const { send, observer, tracker, events } = setup();
+  let now = 10;
+  tracker.now = () => now;
+  const item = { type: 'userMessage', id: 'm1', content: [{ type: 'text', text: 'private' }] };
+  observer.client({ id: 2, method: 'thread/resume', params: { threadId: 'thread' } });
+  observer.server({ id: 2, result: { thread: { id: 'thread', turns: [{ id: 'old', items: [item] }] } } });
+  const stamp = () => tracker.displayRows('tab')[0].lastPromptAt;
+  assert.equal(stamp(), 0);
+  send('turn/started', { turn: { id: 'turn' } });
+  assert.equal(stamp(), 0);
+  send('item/started', { item, turnId: 'turn' });
+  assert.equal(stamp(), 10);
+  now = 20;
+  send('item/completed', { item, turnId: 'turn' });
+  send('thread/name/updated', { threadName: 'Sample' });
+  assert.equal(stamp(), 10);
+  send('item/started', { item: { ...item, id: 'follow-up' }, turnId: 'turn' });
+  assert.equal(stamp(), 20);
+  now = 30;
+  send('turn/completed', { turn: { id: 'turn', status: 'completed' } });
+  send('item/completed', { item: { ...item, id: 'late' }, turnId: 'turn' });
+  assert.equal(events.filter((event) => event.submitted).length, 2);
+  const history = tracker.history('tab');
+  assert.doesNotMatch(JSON.stringify(history), /private/);
+  const restored = new ConversationStore();
+  restored.restoreHistory('tab', history);
+  assert.equal(restored.displayRows('tab')[0].lastPromptAt, 20);
+});
+
 test('Codex turns share badges, counters, unread results and archiving with Claude', (t) => {
   const { tracker, send, state } = setup(t);
   send('thread/started', { thread: { id: 'thread', cwd: '/repo', status: { type: 'idle' } } });
