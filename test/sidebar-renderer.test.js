@@ -278,6 +278,13 @@ test('a selected worktree stays selected across a theme switch and a child appro
   check('working', '#eee0cf');
 });
 
+test('the Codex mark uses its gradient without a background', () => {
+  const svg = fs.readFileSync(path.join(__dirname, '../src/assets/codex.svg'), 'utf8');
+  assert.deepEqual(svg.match(/<(?:path|rect|circle|ellipse|polygon)\b/g), ['<path']);
+  assert.match(svg, /fill="url\(#.+?\)"/);
+  assert.deepEqual([...svg.matchAll(/stop-color="([^"]+)"/g)].map((stop) => stop[1]), ['#B1A7FF', '#7A9DFF', '#3941FF']);
+});
+
 test('conversation providers and labels stay separate from state badges across updates', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const states = ['idle', 'working', 'waiting', 'done', 'error'];

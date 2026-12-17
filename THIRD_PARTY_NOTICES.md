@@ -21,7 +21,7 @@ The installer also includes [yauzl](https://github.com/thejoshwolfe/yauzl) (MIT)
 Worktabs uses the Claude starburst and Codex app icon to identify the two providers. These marks belong to Anthropic and OpenAI, respectively, and are not covered by Worktabs' MIT License. Worktabs is not affiliated with or endorsed by either company.
 
 - Claude: the original 24px path from `resources/claude-logo.svg` in Anthropic's Claude Code extension, version 2.1.286 ([official distribution](https://open-vsx.org/extension/Anthropic/claude-code)).
-- Codex: the unmodified [Codex color SVG](https://github.com/lobehub/lobe-icons/blob/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons/codex-color.svg) from LobeHub Icons, distributed under the [MIT License](https://github.com/lobehub/lobe-icons/blob/c71762f85b4eb965f369de91a1063cd5cebbd623/LICENSE). The icon identifies the connected product. The software license does not grant trademark rights. See [OpenAI brand guidelines](https://openai.com/brand/).
+- Codex: the [Codex color SVG](https://github.com/lobehub/lobe-icons/blob/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons/codex-color.svg) from LobeHub Icons, distributed under the [MIT License](https://github.com/lobehub/lobe-icons/blob/c71762f85b4eb965f369de91a1063cd5cebbd623/LICENSE). Worktabs removes the white background and keeps the original gradient. The icon identifies the connected product. The software license does not grant trademark rights. See [OpenAI brand guidelines](https://openai.com/brand/).
 
 ```text
 MIT License
