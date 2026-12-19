@@ -10,6 +10,8 @@ function createDelivery(observer, write, receipt) {
   const submitting = new Map();
   const opened = new Map();
   let partial = false;
+  // Writes that waited for the extension to finish a line it had begun on the same stdin.
+  const deferred = [];
 
   function client(message) {
     if (message.method === 'turn/start') submitting.set(message.id, message.params?.threadId);
@@ -67,8 +69,11 @@ function createDelivery(observer, write, receipt) {
     let turnRpc = null;
     // A reply that comes after this is not passed on to the extension, which never asked. Without
     // the turn/start sent, nothing runs.
+    let send = null;
     const timer = setTimeout(() => {
-      late.add(turnRpc || rpc);
+      // A turn/start still waiting for the line to end is dropped, so nothing runs.
+      if (send && deferred.includes(send)) deferred.splice(deferred.indexOf(send), 1);
+      else late.add(turnRpc || rpc);
       finish(turnRpc ? 'uncertain' : 'unavailable');
     }, 8000);
     function finish(status, turn = undefined, thread = undefined) {
@@ -82,15 +87,20 @@ function createDelivery(observer, write, receipt) {
     pending.set(rpc, { reply(message) {
       const thread = message.result?.thread?.id;
       if (typeof thread !== 'string' || !thread) return finish('unavailable');
-      pending.delete(rpc);
-      turnRpc = rpc + '-turn';
-      pending.set(turnRpc, { threadId: thread, reply(answer) {
-        const turn = answer.result?.turn?.id;
-        finish(turn ? 'delivered' : 'unavailable', turn, thread);
-      } });
-      write(JSON.stringify({ id: turnRpc, method: 'turn/start', params: {
-        threadId: thread, input: [{ type: 'text', text }],
-      } }) + '\n');
+      send = () => {
+        pending.delete(rpc);
+        turnRpc = rpc + '-turn';
+        pending.set(turnRpc, { threadId: thread, reply(answer) {
+          const turn = answer.result?.turn?.id;
+          finish(turn ? 'delivered' : 'unavailable', turn, thread);
+        } });
+        write(JSON.stringify({ id: turnRpc, method: 'turn/start', params: {
+          threadId: thread, input: [{ type: 'text', text }],
+        } }) + '\n');
+      };
+      // The extension may have begun a line since thread/start was written.
+      if (partial) deferred.push(send);
+      else send();
     } });
     write(JSON.stringify({ id: rpc, method: 'thread/start', params: {
       cwd, approvalPolicy: 'on-request', permissions: ':workspace',
@@ -130,7 +140,16 @@ function createDelivery(observer, write, receipt) {
     } }) + '\n');
   }
 
-  return { client, server, dispatch, boundary: complete => { partial = !complete; } };
+  // The wrapper reports the boundary before the chunk goes on to stdin, so waiting writes go
+  // after it, once the current data event is over.
+  function boundary(complete) {
+    partial = !complete;
+    if (complete && deferred.length) queueMicrotask(() => {
+      if (!partial) for (const send of deferred.splice(0)) send();
+    });
+  }
+
+  return { client, server, dispatch, boundary };
 }
 
 // Pass the original bytes through. Consume only our own RPC replies. An
