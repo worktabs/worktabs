@@ -2,6 +2,35 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.25.0] - 2026-12-19
+
+### Features
+- start Codex child assignments without a draft ([#407](https://github.com/worktabs/worktabs/pull/407))
+- report failed extension installs per extension and retry them from Settings ([#405](https://github.com/worktabs/worktabs/pull/405))
+- start Claude assignments without a draft to submit ([#403](https://github.com/worktabs/worktabs/pull/403))
+- choose where repositories are listed from in Settings ([#404](https://github.com/worktabs/worktabs/pull/404))
+- clone any repository by its URL from the plus menu ([#401](https://github.com/worktabs/worktabs/pull/401))
+- show extensions held back by the minimum release age ([#402](https://github.com/worktabs/worktabs/pull/402))
+- deliver agent messages to Claude Code through its inbox ([#398](https://github.com/worktabs/worktabs/pull/398))
+- scan only the WSL distros chosen, asking about new ones in the sidebar ([#399](https://github.com/worktabs/worktabs/pull/399))
+- manage local MCP access and test connections in Settings ([#395](https://github.com/worktabs/worktabs/pull/395))
+- delay code-server and extension updates with a minimum release age ([#390](https://github.com/worktabs/worktabs/pull/390))
+- clone into ghq's layout without ghq, asking for the root once ([#394](https://github.com/worktabs/worktabs/pull/394))
+
+### Bug fixes
+- pin only the top-level extension for the minimum release age ([#397](https://github.com/worktabs/worktabs/pull/397))
+- give immediate feedback when users activate Worktabs buttons ([#393](https://github.com/worktabs/worktabs/pull/393))
+- offer every WSL distribution as a clone destination ([#389](https://github.com/worktabs/worktabs/pull/389))
+- log which processes block a Worktabs update on Windows ([#386](https://github.com/worktabs/worktabs/pull/386))
+- skip unsupported Codex Audio installs and updates ([#384](https://github.com/worktabs/worktabs/pull/384))
+- allow Open VSX installs for unmanaged extensions ([#361](https://github.com/worktabs/worktabs/pull/361))
+
+### Documentation
+- sync the Japanese documents with the English ones ([#406](https://github.com/worktabs/worktabs/pull/406))
+- fast-forward the main worktree after a merge ([#391](https://github.com/worktabs/worktabs/pull/391))
+- explain how to connect to local WSL with or without an SSH server ([#387](https://github.com/worktabs/worktabs/pull/387))
+- delete merged task branches after cleanup ([#385](https://github.com/worktabs/worktabs/pull/385))
+
 ## [0.24.0] - 2026-12-17
 
 ### Features
