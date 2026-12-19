@@ -74,7 +74,7 @@ class WslCodeServerManager extends InstanceManager {
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
-   *   galleryInstallPlan?: (id: string, target: string) => Promise<string[] | null>,
+   *   galleryInstallPlan?: (id: string, target: string, version?: string) => Promise<string[] | null>,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -92,9 +92,9 @@ class WslCodeServerManager extends InstanceManager {
     // Readies the snapshots of the distribution's target (agents from Open VSX) before the
     // extensions are synced. Known only once the distribution has said its architecture.
     this.beforeSync = options.beforeSync;
-    // How to install a gallery extension that Windows has no version of: the pinned specs past
-    // its minimum release age, its dependencies first, or null for the ID as it is
-    // (galleryInstallPlan in extension-management.js).
+    // How to install a gallery extension (at the Windows tabs' version, when they have one): the
+    // pinned specs past its minimum release age, its dependencies first, or null for the ID as it
+    // is (galleryInstallPlan in extension-management.js).
     this.galleryInstallPlan = options.galleryInstallPlan;
     this.unpinnedExtensions = options.unpinnedExtensions;
     this.restrictExtensionGallery = options.restrictExtensionGallery;
@@ -394,8 +394,9 @@ class WslCodeServerManager extends InstanceManager {
       const unpinned = Boolean(this.unpinnedExtensions?.includes(id));
       const version = unpinned ? null : wanted.get(id);
       const behind = unpinned && have.has(id) && !force;
-      // Without a version from Windows, code-server would take the latest release.
-      const plan = !version && this.galleryInstallPlan ? await this.galleryInstallPlan(extension, this.target) : null;
+      // Without a version from Windows, code-server would take the latest release; with one, its
+      // Linux build can still be newer than the Windows build.
+      const plan = this.galleryInstallPlan ? await this.galleryInstallPlan(extension, this.target, version || '') : null;
       if (plan && !plan.length) continue;
       onStage({ phase: 'install', ...item });
       try {

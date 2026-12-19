@@ -338,15 +338,21 @@ test('WSL snapshot installs suppress automatic pack members without changing gal
   assert.ok(!calls[1].includes('--vscode-option'));
 });
 
-test('a WSL extension that Windows has no version of is installed by its plan, or left out for now', async (t) => {
-  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three'], windows: [['acme.three', '3.0.0']], have: [['acme.base', '0.8.0']] });
+test('a WSL extension is installed by its plan, at the Windows version when there is one, or left out for now', async (t) => {
+  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three', 'acme.four'], windows: [['acme.three', '3.0.0'], ['acme.four', '4.0.0']], have: [['acme.base', '0.8.0']] });
   const asked = [];
   const flags = [];
   const exec = f.manager.wsl.exec;
   f.manager.wsl.exec = async (command, args, options) => { flags.push(args.includes('do-not-include-pack-dependencies')); return exec(command, args, options); };
-  f.manager.galleryInstallPlan = async (id, target) => { asked.push([id, target]); return id === 'acme.one' ? ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.one@1.4.0'] : []; };
+  const plans = { 'acme.one': ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.one@1.4.0'], 'acme.two': [], 'acme.three': ['acme.three@3.0.0'], 'acme.four': [] };
+  f.manager.galleryInstallPlan = async (id, target, version) => { asked.push([id, target, version]); return plans[id]; };
   await f.manager.syncExtensions();
-  assert.deepEqual(asked, [['acme.one', 'linux-x64'], ['acme.two', 'linux-x64']]);
+  assert.deepEqual(asked, [['acme.one', 'linux-x64', ''], ['acme.two', 'linux-x64', ''], ['acme.three', 'linux-x64', '3.0.0'], ['acme.four', 'linux-x64', '4.0.0']]);
   assert.deepEqual(f.installs(), ['install acme.dep@1.0.0', 'install acme.one@1.4.0', 'install acme.three@3.0.0']);
-  assert.deepEqual(flags, [true, true, false]);
+  assert.deepEqual(flags, [true, true, true]);
+  // Without a plan (no minimum age), the Windows version is installed as before.
+  const plain = distro(t, { windows: [['acme.one', '1.0.0']] });
+  plain.manager.galleryInstallPlan = async () => null;
+  await plain.manager.syncExtensions();
+  assert.deepEqual(plain.installs(), ['install acme.one@1.0.0']);
 });

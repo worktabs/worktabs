@@ -4,13 +4,13 @@ const { codeServerProgress, createAppUpdates } = require('../src/code-server/app
 
 const update = { kind: 'extension', id: 'a.b', from: '1.0.0', to: '1.1.0' };
 
-function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], ensure = undefined } = {}) {
+function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], ensure = undefined, server = {} } = {}) {
   const calls = [];
   const logged = [];
   const config = { agents, codeServerVersion: '4.0.0', resolvedExtensions: [], resolvedExtensionsDir: '/ext' };
   const updates = createAppUpdates({
     config, saveConfig: () => {}, dataDir: '/data', tabs: new Map(tabs.map((tab) => [tab.id, tab])),
-    servers: () => ({ codeServerDir }), wslServers: new Map(), openVsx,
+    servers: () => ({ codeServerDir, ...server }), wslServers: new Map(), openVsx,
     // `records`: this target's, or a function of the target.
     extensionImports: { localUpdates: () => [...local], records: (each = target) => (typeof records === 'function' ? records(each) : each === target ? records : []), prune: () => [],
       stageChecked: async () => { throw new Error('offline'); } },
@@ -283,4 +283,19 @@ test('the check is given each minimum release age, and a code-server update is d
   await updates.startUpdate();
   assert.equal(ensured[0].version, '4.1.0');
   assert.equal(ensured[0].sha256, 'b'.repeat(64));
+});
+
+test('a gallery update installs through its pinned plan, and stops when part of it is not old enough yet', async () => {
+  const asked = [];
+  for (const [plan, status] of [[true, 'done'], [false, 'failed']]) {
+    asked.length = 0;
+    const { updates } = setup({ found: { updates: [update], errors: [] },
+      server: { installGallery: async (spec) => { asked.push(spec); return plan; } } });
+    await updates.checkForUpdates();
+    await updates.startUpdate();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(updates.coordinator.state.status, status);
+    if (!plan) assert.match(updates.coordinator.state.detail, /a\.b@1\.1\.0, or an extension it needs, is not old enough yet \(minimumReleaseAge\)/);
+    assert.equal(asked[0], 'a.b@1.1.0');
+  }
 });

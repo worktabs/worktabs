@@ -396,8 +396,10 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // (they wait as long as it does), then the extension. They are installed without code-server's
   // own dependency installs. An empty list when a release is not old enough yet (logged; the next
   // start or sync tries again). A failed lookup throws, as code-server's own install would.
+  // `version`: the one to take (WSL takes the Windows tabs' version). Open VSX times each target's
+  // build on its own, so that version's build for `target` must be old enough too.
   /** @param {string} spec @returns {Promise<string[] | null>} */
-  async function galleryInstallPlan(spec, target = localTarget()) {
+  async function galleryInstallPlan(spec, target = localTarget(), version = '') {
     if (typeof spec !== 'string' || !EXTENSION_ID.test(spec)) return null;
     const days = releaseAgeDays(config, spec);
     if (!openVsx || !(days > 0)) return null;
@@ -406,13 +408,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const seen = new Set();
     // Depth first, so each package comes after what it needs. Bounded against a registry that
     // answers with an endless or cyclic graph.
-    const visit = async (id) => {
+    const visit = async (id, exact = '') => {
       if (seen.has(id)) return true;
       seen.add(id);
       if (seen.size > 50) throw new Error(t('{name} needs too many other extensions.', { name: spec }));
-      const found = await openVsx.latestRelease(id, target, vscode, days);
-      if (!found) {
-        log(`${spec} for ${target} not installed: Open VSX has no compatible release of ${id} ${days} days old yet (minimumReleaseAge)`);
+      const found = exact ? await openVsx.releaseOf(id, exact, target) : await openVsx.latestRelease(id, target, vscode, days);
+      if (!found || (exact && !oldEnough(found.published, days, now()))) {
+        log(`${spec} for ${target} not installed: Open VSX has no compatible release of ${id}${exact ? ` ${exact}` : ''} ${days} days old yet (minimumReleaseAge)`);
         return false;
       }
       for (const member of [...(found.dependencies || []), ...found.bundled]) {
@@ -422,7 +424,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       plan.push(`${found.id}@${found.version}`);
       return true;
     };
-    return (await visit(spec.toLowerCase())) ? plan : [];
+    return (await visit(spec.toLowerCase(), version)) ? plan : [];
   }
 
   // Read the inventory again after waiting for tabs. A stale click must never replace a

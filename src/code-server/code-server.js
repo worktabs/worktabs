@@ -44,16 +44,36 @@ async function isInstalled(dir, entries, id, version) {
   return false;
 }
 
+// Installs `spec` (a VSIX, an ID, or <id>@<version>) by its gallery plan where the manager has
+// one: what the extension needs first, then the extension, each pinned to a release past the
+// minimum release age and without code-server's own dependency installs, which would take the
+// latest. What it needs and has already (in `entries`, the active index) is kept. Resolves false
+// when a release is not old enough yet, and nothing was installed.
+/** @param {{ extensionsDir: string, installExtension: Function, galleryInstallPlan?: (id: string, version?: string) => Promise<string[] | null> }} manager
+ * @param {string} spec @param {any[]} entries @returns {Promise<boolean>} */
+async function installByPlan(manager, spec, entries) {
+  const gallery = !spec.toLowerCase().endsWith('.vsix');
+  const [id, version = ''] = gallery ? spec.split('@') : [spec];
+  const plan = gallery && manager.galleryInstallPlan ? await manager.galleryInstallPlan(id, version) : null;
+  if (!plan) { await manager.installExtension(spec); return true; }
+  if (!plan.length) return false;
+  for (const [index, each] of plan.entries()) {
+    if (index < plan.length - 1 && await isInstalled(manager.extensionsDir, entries, each.split('@')[0], undefined)) continue;
+    await manager.installExtension(each, { dependencies: false });
+  }
+  return true;
+}
+
 class CodeServerManager extends InstanceManager {
   // options: codeServerDir, extensionsDir, dataDir, env (extra environment for every
   // instance), managedSettings (claudeCode.* settings forced into every instance), locale
-  // (VS Code display language; '' leaves it to code-server), galleryInstallPlan(id) (the pinned
-  // specs that install a missing gallery extension past its minimum release age, its
-  // dependencies first; null to install the ID as it is: extension-management.js)
+  // (VS Code display language; '' leaves it to code-server), galleryInstallPlan(id, version)
+  // (the pinned specs that install a gallery extension past its minimum release age, its
+  // dependencies first; null to install it as it is: extension-management.js)
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
-   *   galleryInstallPlan?: (id: string) => Promise<string[] | null> }} options
+   *   galleryInstallPlan?: (id: string, version?: string) => Promise<string[] | null> }} options
    */
   constructor(options) {
     super();
@@ -103,15 +123,16 @@ class CodeServerManager extends InstanceManager {
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const { entries } = parseExtensionIndex(text);
     const pending = await pendingExtensions(extensions, (id, version) => isInstalled(this.extensionsDir, entries, id, version));
-    for (const spec of pending) {
-      const plan = this.galleryInstallPlan ? await this.galleryInstallPlan(spec) : null;
-      if (!plan) { await this.installExtension(spec); continue; }
-      // The extension itself comes last; what it needs is kept where already installed.
-      for (const [index, each] of plan.entries()) {
-        if (index < plan.length - 1 && await isInstalled(this.extensionsDir, entries, each.split('@')[0], undefined)) continue;
-        await this.installExtension(each, { dependencies: false });
-      }
-    }
+    for (const spec of pending) await installByPlan(this, spec, entries);
+  }
+
+  // Installs `spec` (a VSIX, an ID, or <id>@<version>) by its gallery plan (installByPlan).
+  /** @param {string} spec @returns {Promise<boolean>} */
+  async installGallery(spec) {
+    let text;
+    try { text = await fs.promises.readFile(path.join(this.extensionsDir, 'extensions.json'), 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    return installByPlan(this, spec, parseExtensionIndex(text).entries);
   }
 
   // Installs an extension into extensionsDir: an id, <id>@<version> (also to go back to an

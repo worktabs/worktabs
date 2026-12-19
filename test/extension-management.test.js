@@ -1092,6 +1092,14 @@ test('a missing gallery extension is planned at the newest releases past its min
   assert.deepEqual(await service.galleryInstallPlan('acme.pack', 'linux-x64'), ['acme.base@0.9.0', 'acme.member@1.1.0', 'acme.pack@2.0.0']);
   assert.deepEqual(asked.map(([id, target, , days]) => `${id} ${target} ${days}`), ['acme.pack linux-x64 3', 'acme.base linux-x64 3', 'acme.member linux-x64 3']);
   assert.deepEqual(await service.galleryInstallPlan('acme.cycle'), ['acme.cycle@1.0.0']);
+  // A version that is asked for (WSL's, from Windows) is checked by the time of its build for the target.
+  const NOW = Date.parse('2026-12-19T00:00:00Z');
+  const ago = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+  const exact = openVsxSetup({ now: () => NOW, openVsx: { ...openVsx, releaseOf: async (id, version) => ({ ...release(id, version), published: ago(id === 'acme.linux-new' ? 1 : 10) }) } });
+  exact.config.minimumReleaseAge = { default: 7 };
+  assert.deepEqual(await exact.service.galleryInstallPlan('acme.old', 'linux-x64', '3.0.0'), ['acme.old@3.0.0']);
+  assert.deepEqual(await exact.service.galleryInstallPlan('acme.linux-new', 'linux-x64', '3.0.0'), []);
+  assert.ok(exact.lines.includes('acme.linux-new for linux-x64 not installed: Open VSX has no compatible release of acme.linux-new 3.0.0 7 days old yet (minimumReleaseAge)'));
   // Nothing is installed when any package is not old enough yet.
   assert.deepEqual(await service.galleryInstallPlan('acme.young', 'linux-x64'), []);
   assert.deepEqual(await service.galleryInstallPlan('acme.needs-young'), []);

@@ -111,7 +111,7 @@ const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
 const { createCloneCoordinator } = require('./repos/clone-coordinator');
 const { checkedTask, describeTask, firstPrompt, suggestBranch } = require('./repos/task');
-const { codeServerSha256, findUpdates, getJson, startupExtensions } = require('./code-server/updates');
+const { codeServerBuildSha256, findUpdates, getJson, startupExtensions } = require('./code-server/updates');
 const { releaseAgeDays } = require('./code-server/release-age');
 const { createSelfUpdate } = require('./self-update/self-update');
 const { fetchReleases, newestRelease } = require('./self-update/releases');
@@ -565,21 +565,15 @@ function openTab(folder, options) {
   return lifecycle.open(folder, options);
 }
 
-// The SHA-256 GitHub publishes for a code-server build that no update check looked up (the first
-// start, WSL). Not being able to ask GitHub (its limit for an address not signed in to gh, say)
-// leaves the download unchecked, as before, rather than keeping code-server from starting. A
-// build replaced on GitHub too recently stops the download.
-async function lookupCodeServerSha256(version, name) {
-  try {
-    const sha256 = await codeServerSha256(version, name, (args) => runAt(null, 'gh', args, 20000),
-      { minimumDays: releaseAgeDays(config, 'code-server') });
-    if (!sha256) logUpdate(`GitHub has no SHA-256 for ${name}; downloading it unchecked`);
-    return sha256;
-  } catch (error) {
-    if (error.code === 'BUILD_TOO_NEW') throw error;
-    logUpdate(`could not read the SHA-256 of ${name} from GitHub; downloading it unchecked: ${error.message}`);
-    return '';
-  }
+// The SHA-256 a code-server build is checked against when no update check is downloading it
+// (the first start, WSL): codeServerBuildSha256 in updates.js.
+function lookupCodeServerSha256(version, name) {
+  return codeServerBuildSha256(version, name, {
+    recorded: config.codeServerSha256,
+    minimumDays: releaseAgeDays(config, 'code-server'),
+    runGh: (args) => runAt(null, 'gh', args, 20000),
+    log: logUpdate,
+  });
 }
 
 // The code-server manager of a WSL distribution's tabs (server-registry.js makes one per
@@ -604,7 +598,7 @@ function createWslServers(distro) {
         await ensureAgent(agent, target, { whenIdle: true }).catch((error) => logUpdate(`${name} for ${target} not taken: ${error.message}`));
       }
     },
-    galleryInstallPlan: (id, target) => galleryInstallPlan(id, target),
+    galleryInstallPlan: (id, target, version) => galleryInstallPlan(id, target, version),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
@@ -1379,7 +1373,7 @@ app.whenReady().then(async () => {
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
-        galleryInstallPlan: (id) => galleryInstallPlan(id),
+        galleryInstallPlan: (id, version) => galleryInstallPlan(id, undefined, version),
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);
