@@ -1209,7 +1209,7 @@ test('a pack member waits as long as its pack, also at the pack\'s own version',
 
 test('a failed gallery install is recorded per target, listed for the side bar, and cleared by an install, a later lookup or the settings', async () => {
   let pushes = 0;
-  const { service, config, lines } = openVsxSetup({ changed: () => pushes++ });
+  const { service, config, lines, records } = openVsxSetup({ changed: () => pushes++ });
   config.resolvedExtensions = ['golang.go', 'acme.tool'];
   const message = service.galleryFailed('golang.go', 'win32-x64', '0.48.0',
     new Error("golang.go@0.48.0: EPERM: rename 'C:\\Users\\me\\x' https://u:p@open-vsx.org/api/x?token=1"));
@@ -1242,7 +1242,11 @@ test('a failed gallery install is recorded per target, listed for the side bar, 
   assert.equal(await held.service.galleryInstallSpec('golang.go'), null);
   assert.equal(held.service.extensionState().rows.find((row) => row.id === 'golang.go').missing.reason, 'held');
   assert.deepEqual(held.service.failedInstalls(), []);
-  // An ID taken out of `extensions` is forgotten.
+  // An ID taken out of `extensions`, or imported as a snapshot since, is forgotten.
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('x'));
+  records.push({ id: 'acme.tool', version: '1.0.0', file: 'snapshot/acme.tool.vsix' });
+  assert.deepEqual(service.failedInstalls().map((item) => item.id), ['golang.go']);
+  records.length = 0;
   config.resolvedExtensions = ['golang.go'];
   assert.deepEqual(service.failedInstalls(), [{ id: 'golang.go', target: 'win32-x64', local: true }]);
   config.resolvedExtensions = [];

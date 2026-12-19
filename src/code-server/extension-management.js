@@ -458,14 +458,19 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   }
 
   // The failures the side bar's card lists, unless it was closed since the last one. An ID no
-  // longer in `extensions` is forgotten.
+  // longer in `extensions`, or one a snapshot now installs (an import), is forgotten.
   function failedInstalls() {
     const configured = new Set(config.resolvedExtensions.map((each) => each.toLowerCase()));
     const items = [];
     for (const [target, byId] of missingByTarget) {
+      let imported = null;
       for (const [id, missing] of byId) {
         if (missing.reason !== 'failed') continue;
-        if (!configured.has(id)) byId.delete(id);
+        if (!imported) {
+          try { imported = new Set(extensionImports.records(target).map((record) => record.id)); }
+          catch { imported = new Set(); }
+        }
+        if (!configured.has(id) || imported.has(id)) byId.delete(id);
         else items.push({ id, target, local: target === localTarget(), ...(missing.distros ? { distros: missing.distros } : {}) });
       }
     }
