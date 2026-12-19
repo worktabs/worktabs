@@ -651,6 +651,8 @@ test('SessionStart passes on the Claude inbox the wrapper sends, and the token s
     { 'X-Wrapper-Proc': '43', 'X-Claude-Inbox': '/tmp/cc.sock', 'X-Claude-Inbox-Token': 't' }), 200);
   assert.deepEqual(inboxes, [['tab1', '42', 's1', { socket: pipe, token }, 'startup'],
     ['tab1', '43', 's2', { socket: '/tmp/cc.sock', token: 't' }, 'resume']]);
+  // The log is written asynchronously, one line per hook posted.
+  await waitFor(() => fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8').split('\n').length > 8);
   const log = fs.readFileSync(logFile, 'utf8');
   assert.match(log, /SessionStart/);
   assert.doesNotMatch(log, /secret-inbox-token|cc-msg-test/);
