@@ -1,0 +1,102 @@
+// A repository's URL as "Clone repository…" takes it, and where ghq would put it. The URL is cloned
+// over the protocol it names, as `ghq get <url>` does without -p. Runs no Electron code, so the
+// tests can load it.
+const { t } = require('../i18n');
+const { hostOf, isGithubHost } = require('./github-remote');
+
+// git's scp-like form for SSH: [user@]host:path. The host has two characters or more, so that a
+// drive letter (C:repo) is not taken for one, and no "//" follows the colon (a URL's scheme).
+const SCP_URL = /^(?:([^@\s/:]+)@)?([^@\s/:\\]{2,}):(?!\/\/)(.+)$/;
+// A host name or an IPv4 address, as a folder name under the root.
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
+// Names that cannot be folders on Windows, or that would leave the root.
+const BAD_NAME = /[<>:"|?*\\\x00-\x1f]|^\.\.?$/;
+
+/**
+ * @typedef {{ url: string, host: string, path: string[], owner: string, name: string, key: string,
+ *   ssh: boolean }} CloneUrl
+ */
+
+// What `text` (a URL typed or pasted) clones: { url: what git or ghq is given, host: the folder
+// under the root (lowercase, without a port, as ghq names it), path: the folders under it
+// (owner/name, or group/subgroup/name on GitLab), owner: all of them but the last, name: the
+// last, key: host/path lowercase, as the listed remotes are told by (an SSH host standing for
+// GitHub's, ssh.github.com, is github.com there), ssh: whether it goes over SSH }; or { error }.
+// Takes https://, ssh:// and git@host:owner/name, on any host; not owner/name alone. A page of a
+// repository on GitHub (/tree/main, /pull/1) clones the repository, as does one on GitLab
+// (/-/tree/main). `githubHosts`: the hosts that GitHub is on besides github.com and github.*.
+/**
+ * @param {string} text
+ * @param {{ githubHosts?: string[] }} [options]
+ * @returns {CloneUrl | { error: string }}
+ */
+function parseCloneUrl(text, { githubHosts = [] } = {}) {
+  const typed = String(text || '').trim();
+  if (!typed) return { error: t('Enter the URL of the repository') };
+  const invalid = { error: t('Enter a URL that starts with https:// or ssh://, or is git@host:owner/repo') };
+  if (/\s/.test(typed)) return invalid;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(typed);
+  if (scheme) {
+    const protocol = scheme[1].toLowerCase();
+    if (protocol !== 'https' && protocol !== 'ssh') return invalid;
+    let parsed;
+    try {
+      parsed = new URL(typed);
+    } catch {
+      return invalid;
+    }
+    // A token in the URL would be kept in the clone's .git/config and in the logs.
+    if (parsed.password) return { error: t('Leave the password or token out of the URL') };
+    const path = repoPath(parsed.pathname.split('/'), parsed.hostname, githubHosts);
+    if (!path || !HOST.test(parsed.hostname)) return invalid;
+    const user = parsed.username ? `${parsed.username}@` : '';
+    const url = `${protocol}://${user}${parsed.host}/${path.names.map(encodeURIComponent).join('/')}${gitSuffix(parsed.pathname, path)}`;
+    return made(url, parsed.hostname, path.names, protocol === 'ssh');
+  }
+  const scp = SCP_URL.exec(typed);
+  if (!scp || !HOST.test(scp[2])) return invalid;
+  const path = repoPath(scp[3].split('/'), scp[2], githubHosts);
+  if (!path) return invalid;
+  const user = scp[1] ? `${scp[1]}@` : '';
+  return made(`${user}${scp[2]}:${path.names.join('/')}${gitSuffix(scp[3], path)}`, scp[2], path.names, true);
+}
+
+// ".git" when the typed path ended with it at the repository: git is given what was typed.
+function gitSuffix(typed, path) {
+  return !path.trimmed && /\.git\/*$/i.test(typed) ? '.git' : '';
+}
+
+// The repository's folders in a URL's path (`names`, split at "/"), without .git: { names,
+// trimmed: whether a page's part after the repository was left out }, or null when there are
+// not two at least or one cannot be a folder.
+function repoPath(names, host, githubHosts) {
+  let list;
+  try {
+    list = names.filter(Boolean).map((name) => decodeURIComponent(name));
+  } catch {
+    return null;
+  }
+  let trimmed = false;
+  // GitHub has no subgroups: what follows owner/name is a page of the repository.
+  if (isGithubHost(host.toLowerCase(), githubHosts) && list.length > 2) {
+    list = list.slice(0, 2);
+    trimmed = true;
+  }
+  // GitLab puts its pages after "/-/".
+  const dash = list.indexOf('-');
+  if (dash >= 0) {
+    list = list.slice(0, dash);
+    trimmed = true;
+  }
+  if (list.length) list[list.length - 1] = list[list.length - 1].replace(/\.git$/i, '');
+  if (list.length < 2 || list.some((name) => !name || BAD_NAME.test(name))) return null;
+  return { names: list, trimmed };
+}
+
+function made(url, host, names, ssh) {
+  const folderHost = host.toLowerCase();
+  const key = `${hostOf({ ssh, host: folderHost })}/${names.join('/')}`.toLowerCase();
+  return { url, host: folderHost, path: names, owner: names.slice(0, -1).join('/'), name: names[names.length - 1], key, ssh };
+}
+
+module.exports = { parseCloneUrl };

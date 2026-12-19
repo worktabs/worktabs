@@ -1007,5 +1007,8 @@
   "Message": "メッセージ",
   "Show the agent message Claude received without your review": "確認なしで Claude に届いたエージェントのメッセージを表示",
   "Claude received these agent messages without your review": "次のエージェントのメッセージが確認なしで Claude に届きました",
-  "From {client} through Worktabs:\n{message}": "{client} から Worktabs 経由:\n{message}"
+  "From {client} through Worktabs:\n{message}": "{client} から Worktabs 経由:\n{message}",
+  "Enter the URL of the repository": "リポジトリの URL を入れてください",
+  "Enter a URL that starts with https:// or ssh://, or is git@host:owner/repo": "https:// か ssh:// で始まる URL、または git@host:owner/repo の形で入れてください",
+  "Leave the password or token out of the URL": "URL にパスワードやトークンを入れないでください"
 }
