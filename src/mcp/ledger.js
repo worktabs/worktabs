@@ -21,7 +21,7 @@ class Ledger {
       for (const entry of entries) {
         if (typeof entry?.key !== 'string' || !/^[a-f0-9]{64}$/.test(entry.key) ||
             typeof entry.id !== 'string' || typeof entry.status !== 'string' || this.entries.has(entry.key)) throw Error();
-        if (['opening', 'creating', 'review_required'].includes(entry.status)) entry.status = 'interrupted';
+        if (['opening', 'creating', 'review_required', 'pending'].includes(entry.status)) entry.status = 'interrupted';
         if (entry.reply?.state === 'sending') entry.reply.state = 'uncertain';
         this.entries.set(entry.key, entry);
       }

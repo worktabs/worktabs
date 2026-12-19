@@ -229,6 +229,16 @@ async function newConversation(body = {}) {
   if (agentOf(body) === 'codex') {
     return oneAtATime(() => newCodexConversation(vscode));
   }
+  // { fresh: true }: an empty conversation in the side bar, in place of the one it shows, for
+  // the app to give its first message through the session's inbox (local MCP assignments).
+  if (body.fresh === true) {
+    await oneAtATime(async () => {
+      await focusSidebarChat();
+      // The extension's own New Session acts on the chat that has the focus (2.1.353).
+      await vscode.commands.executeCommand('claude-vscode.newConversation');
+    });
+    return;
+  }
   if (typeof prompt !== 'string' || !prompt) {
     await focusSidebarChat();
     return;

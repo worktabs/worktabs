@@ -1360,6 +1360,18 @@ app.whenReady().then(async () => {
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   tabsRestored = true;
+  // Waits up to 90 seconds for a tab's helper extension, while the tab keeps the same server run
+  // and `current` holds. Resolves the check to repeat later, or null.
+  const helperReady = async (tab, current) => {
+    const run = lifecycle.runs.get(tab.id);
+    const ready = () => current() && lifecycle.runs.get(tab.id) === run;
+    for (const end = Date.now() + 90000; ready() && Date.now() < end;) {
+      if (tab.server === 'running' && helpers.has(tab.id)) return ready;
+      if (!['starting', 'running'].includes(tab.server)) break;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return null;
+  };
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
@@ -1369,16 +1381,15 @@ app.whenReady().then(async () => {
         refreshGit([], [repo]);
       },
       first: async (tab, prompt, provider, current) => {
-        const run = lifecycle.runs.get(tab.id);
-        const ready = () => current() && lifecycle.runs.get(tab.id) === run;
-        for (const end = Date.now() + 90000; ready() && Date.now() < end;) {
-          if (tab.server === 'running' && helpers.has(tab.id)) {
-            return startFirstConversation(tab, prompt, { provider, current: ready });
-          }
-          if (!['starting', 'running'].includes(tab.server)) break;
-          await new Promise(resolve => setTimeout(resolve, 250));
-        }
-        return false;
+        const ready = await helperReady(tab, current);
+        return ready ? startFirstConversation(tab, prompt, { provider, current: ready }) : false;
+      },
+      // An empty Claude conversation in the tab's side bar, whose first message comes through its
+      // inbox. Null when the tab's VS Code never got ready, which a draft would wait for in vain.
+      fresh: async (tab, current) => {
+        const ready = await helperReady(tab, current);
+        if (!ready) return null;
+        return await callHelper(tab.id, '/new-conversation', { agent: 'claude', fresh: true }) && ready();
       },
     });
     localMcpServer = mcp;

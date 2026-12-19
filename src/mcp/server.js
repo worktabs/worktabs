@@ -128,7 +128,10 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
     const capture = replies.capture.bind(replies);
     const schedule = () => replies.schedule();
     const observe = (session, records) => delivery.observe(session, records);
-    const observePeer = (session, records) => delivery.observePeer(session, records);
+    const observePeer = (session, records) => {
+      delivery.observePeer(session, records);
+      assignments.observePeer(session, records);
+    };
     const remember = (tabId, proc, sessionId, inbox) => delivery.claude.remember(tabId, proc, sessionId, inbox);
     server.once('listening', () => {
       runtime.hooks.delivery = delivery;

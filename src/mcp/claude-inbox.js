@@ -8,6 +8,7 @@
 // says otherwise. Claude Code tells the sender nothing about a held or
 // refused message, so Worktabs reads that setting first and leaves those
 // sessions to the review flow.
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -17,11 +18,14 @@ const path = require('node:path');
  * @typedef {{ tabId: string, proc: string, socket: string, token: string }} Inbox
  */
 
-class ClaudeInboxes {
+// Emits 'session' (tabId, proc, sessionId) for each inbox it learns: a new assignment waits
+// for the one of the conversation it opened (assignments.js).
+class ClaudeInboxes extends EventEmitter {
   /**
    * @param {{ connect?: (socket: string) => import('node:net').Socket, timeout?: number }} [options]
    */
   constructor({ connect = socket => net.connect(socket), timeout = 5000 } = {}) {
+    super();
     /** @type {Map<string, Inbox>} */
     this.sessions = new Map();
     this.connect = connect;
@@ -37,6 +41,7 @@ class ClaudeInboxes {
   remember(tabId, proc, sessionId, { socket, token }) {
     this.sessions.set(sessionId, { tabId, proc, socket, token });
     if (this.sessions.size > 1024) this.sessions.delete(this.sessions.keys().next().value);
+    this.emit('session', tabId, proc, sessionId);
   }
 
   /** @param {string} tabId */
