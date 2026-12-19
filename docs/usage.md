@@ -537,5 +537,6 @@ The app does not update code-server or the extensions (Claude Code and the langu
 - Before restarting tabs, the app starts one instance of the new version in the background and checks it: no login screen, the folder opens, the display is in the display language, and Claude Code starts. When code-server itself changes and Codex is installed, it also opens the Codex chat and checks that it starts within 60 seconds without VS Code stopping responding. If these checks fail, it goes back to the previous version.
 - Finally, running tabs restart with the new version. Suspended tabs start with the new version the next time you open them.
 - Only the one previous version of code-server is kept. To go back by hand, set `codeServerVersion` in the settings file to the previous version and restart.
+- Updates are offered only once a release has been public for a few days: 2 days for Claude Code and Codex, 7 days for code-server and other extensions. Worktabs offers the newest release that is old enough. The code-server download is checked against the SHA-256 that GitHub publishes. `minimumReleaseAge` changes the delays ([extensions.md](extensions.md#minimum-release-age)).
 
 Why versions are pinned, and how the update works, is in [architecture.md](architecture.md#updates).

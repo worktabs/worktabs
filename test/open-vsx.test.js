@@ -109,3 +109,64 @@ test('a download is kept only when it matches the published SHA-256, and reports
   await assert.rejects(createOpenVsx({ fetch: gone.fetch }).download(release, other), /HTTP 503/);
   assert.deepEqual(fs.readdirSync(root), ['codex.vsix']);
 });
+
+// ---- The minimum release age (#368)
+
+const NOW = Date.parse('2026-12-19T00:00:00Z');
+const daysAgo = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+const claude = (version, days, options = {}) => ({ ...entry(version, { namespace: 'anthropic', name: 'claude-code', ...options }), timestamp: daysAgo(days) });
+
+test('the newest release at least the minimum age old is taken, not the latest', async () => {
+  const platform = query('anthropic.claude-code', 'win32-x64');
+  const { fetch, asked } = fakeFetch({
+    [platform]: { extensions: [claude('2.1.353', 0.5)] },
+    [`${platform}&includeAllVersions=true`]: { extensions: [
+      claude('2.1.353', 0.5), claude('2.1.352', 1.5), claude('2.1.351', 2.5), claude('2.1.350', 2.6, { preRelease: true }), claude('2.1.349', 3),
+    ] },
+  });
+  const openVsx = createOpenVsx({ fetch, now: () => NOW });
+  const release = await openVsx.latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 2);
+  assert.equal(release.version, '2.1.351');
+  assert.equal(release.published, daysAgo(2.5));
+  // The newer release held back, for the log.
+  assert.equal(release.heldBack, '2.1.353');
+  assert.equal(asked.length, 2);
+  // Without a minimum, the latest is taken at once, from the small answer.
+  const now = await openVsx.latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 0);
+  assert.equal(now.version, '2.1.353');
+  assert.equal(now.heldBack, undefined);
+  assert.equal(asked.length, 3);
+});
+
+test('a latest release old enough needs no full list, and one with no time is never old enough', async () => {
+  const platform = query('anthropic.claude-code', 'win32-x64');
+  const old = fakeFetch({ [platform]: { extensions: [claude('2.1.340', 10)] } });
+  assert.equal((await createOpenVsx({ fetch: old.fetch, now: () => NOW }).latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 7)).version, '2.1.340');
+  assert.equal(old.asked.length, 1);
+  const untimed = { ...claude('2.1.340', 10) };
+  delete untimed.timestamp;
+  const none = fakeFetch({ [platform]: { extensions: [untimed] }, [`${platform}&includeAllVersions=true`]: { extensions: [untimed] } });
+  assert.equal(await createOpenVsx({ fetch: none.fetch, now: () => NOW }).latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 1), null);
+});
+
+test('platform builds that are all too new fall back to an old enough universal release', async () => {
+  const platform = query('acme.tool', 'win32-x64');
+  const tool = (version, days, platformName) => ({ ...entry(version, { namespace: 'acme', name: 'tool', platform: platformName }), timestamp: daysAgo(days) });
+  const { fetch } = fakeFetch({
+    [platform]: { extensions: [tool('3.0.0', 1, 'win32-x64')] },
+    [`${platform}&includeAllVersions=true`]: { extensions: [tool('3.0.0', 1, 'win32-x64')] },
+    [query('acme.tool', 'universal')]: { extensions: [tool('2.0.0', 30, 'universal')] },
+  });
+  const release = await createOpenVsx({ fetch, now: () => NOW }).latestRelease('acme.tool', 'win32-x64', '1.145.2', 7);
+  assert.equal(release.version, '2.0.0');
+  assert.equal(release.targetPlatform, 'universal');
+});
+
+test('a failure to read the version times fails the lookup instead of taking the latest', async () => {
+  const platform = query('anthropic.claude-code', 'win32-x64');
+  const { fetch } = fakeFetch({
+    [platform]: { extensions: [claude('2.1.353', 0.5)] },
+    [`${platform}&includeAllVersions=true`]: () => new Response('busy', { status: 503 }),
+  });
+  await assert.rejects(createOpenVsx({ fetch, now: () => NOW }).latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 2), /HTTP 503/);
+});

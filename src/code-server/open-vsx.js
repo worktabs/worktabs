@@ -8,6 +8,7 @@ const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const semver = require('semver');
 const { t } = require('../i18n');
+const { oldEnough } = require('./release-age');
 
 const API = 'https://open-vsx.org/api';
 // As for any import: a VSIX is read whole, and Node cannot read 2 GiB or more into one buffer.
@@ -15,7 +16,7 @@ const MAX_DOWNLOAD_BYTES = 2 * 1024 ** 3 - 1;
 
 /**
  * @typedef {{ kind: 'openvsx', id: string, name: string, version: string, targetPlatform: string, download: string,
- *   sha256: string, bundled: string[], page: string }} Release
+ *   sha256: string, bundled: string[], dependencies: string[], page: string, published: string, heldBack?: string }} Release
  * @typedef {(url: string, options?: { signal?: AbortSignal }) => Promise<Response>} Fetch
  */
 
@@ -36,12 +37,16 @@ function release(entry) {
     download: entry.files?.download,
     sha256: entry.files?.sha256,
     bundled: (entry.bundledExtensions || []).map((item) => `${item.namespace}.${item.extension}`.toLowerCase()),
+    // extensionDependencies, which code-server installs with it from the gallery.
+    dependencies: (entry.dependencies || []).map((item) => `${item.namespace}.${item.extension}`.toLowerCase()),
     page: `https://open-vsx.org/extension/${entry.namespace}/${entry.name}`,
+    // When Open VSX published this version (its `timestamp`), for the minimum release age.
+    published: typeof entry.timestamp === 'string' ? entry.timestamp : '',
   };
 }
 
-/** @param {{ fetch: Fetch, timeout?: number }} options */
-function createOpenVsx({ fetch, timeout = 20000 }) {
+/** @param {{ fetch: Fetch, timeout?: number, now?: () => number }} options */
+function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
   async function get(url) {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
@@ -58,22 +63,28 @@ function createOpenVsx({ fetch, timeout = 20000 }) {
     return res.json();
   }
 
-  // The newest release of `id` for `target` whose engines.vscode accepts `vscode`, or null. An
-  // extension built once for every platform is published as universal, which a query for a
-  // platform does not return, so universal is asked next, also when the platform builds are only
-  // pre-releases or need a newer VS Code. The full version list is large (about 1 MB), so it is
-  // read only when the latest version does not qualify.
+  // The newest release of `id` for `target` whose engines.vscode accepts `vscode` and that Open
+  // VSX published at least `minimumDays` ago (release-age.js), or null. An extension built once
+  // for every platform is published as universal, which a query for a platform does not return,
+  // so universal is asked next, also when the platform builds are only pre-releases, need a newer
+  // VS Code, or are all too new. The full version list is large (about 1 MB), so it is read only
+  // when the latest version does not qualify. It carries each version's time, so the age needs no
+  // request per version; it holds the newest 100 versions (Open VSX's default page), far more
+  // than a minimum age of days skips. `heldBack` names a newer release that is not old enough yet.
   /** @returns {Promise<Release | null>} */
-  async function latestRelease(id, target, vscode) {
+  async function latestRelease(id, target, vscode, minimumDays = 0) {
+    const at = now();
     for (const platform of [target, 'universal']) {
       const query = `${API}/-/query?extensionId=${encodeURIComponent(id)}&targetPlatform=${platform}`;
       const usable = (entry) => !entry.preRelease && entry.files?.download && engineAccepts(entry.engines?.vscode, vscode);
+      const aged = (entry) => oldEnough(entry.timestamp, minimumDays, at);
       const latest = (await json(query)).extensions || [];
       if (!latest.length) continue;
-      if (usable(latest[0])) return release(latest[0]);
+      if (usable(latest[0]) && aged(latest[0])) return release(latest[0]);
       const all = (await json(`${query}&includeAllVersions=true`)).extensions || [];
-      const found = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version))[0];
-      if (found) return release(found);
+      const newest = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version));
+      const found = newest.find(aged);
+      if (found) return { ...release(found), ...(newest[0] !== found ? { heldBack: newest[0].version } : {}) };
     }
     return null;
   }

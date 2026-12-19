@@ -74,3 +74,35 @@ test('CLI and language-pack boundaries distinguish bad data from transport failu
   assert.equal(reads, 2);
   for (const text of [null, '{}', 'broken']) await writeLanguagePacks({ ...files, read: async () => text }, root, root);
 });
+
+test('a missing gallery extension is installed by its plan, without code-server\'s own dependency installs', async (t) => {
+  const extensions = tempDir(t);
+  fs.mkdirSync(path.join(extensions, 'base'));
+  fs.writeFileSync(path.join(extensions, 'base', 'package.json'), JSON.stringify({ publisher: 'acme', name: 'base', version: '0.8.0' }));
+  // acme.broken was left by an interrupted install: listed, with no folder.
+  fs.writeFileSync(path.join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id: 'acme.base' }, version: '0.8.0', relativeLocation: 'base' },
+    { identifier: { id: 'acme.broken' }, version: '1.0.0', relativeLocation: 'broken' }]));
+  const installed = [];
+  const plans = { 'acme.new': ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.new@1.2.0'], 'acme.young': [], 'acme.plain': null };
+  const manager = { extensionsDir: extensions, installExtension: async (id, options) => installed.push([id, options]),
+    galleryInstallPlan: async (id, _version, installed) => { assert.deepEqual([...installed], ['acme.base']); return plans[id]; } };
+  await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.new', 'acme.young', 'acme.plain']);
+  // What it needs and has already is kept; one with no plan goes as before.
+  assert.deepEqual(installed, [['acme.dep@1.0.0', { dependencies: false }], ['acme.new@1.2.0', { dependencies: false }], ['acme.plain', undefined]]);
+});
+
+test('each missing gallery extension is planned with what the ones before it installed', async (t) => {
+  const extensions = tempDir(t);
+  const seen = [];
+  const manager = { extensionsDir: extensions,
+    // Installing writes the index, as code-server does.
+    installExtension: async (spec) => {
+      const [id, version] = spec.split('@');
+      fs.mkdirSync(path.join(extensions, id));
+      fs.writeFileSync(path.join(extensions, id, 'package.json'), JSON.stringify({ publisher: id.split('.')[0], name: id.split('.')[1], version }));
+      fs.writeFileSync(path.join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id }, version, relativeLocation: id }]));
+    },
+    galleryInstallPlan: async (id, _version, installed) => { seen.push([id, [...installed]]); return [`${id}@1.0.0`]; } };
+  await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.base', 'acme.parent']);
+  assert.deepEqual(seen, [['acme.base', []], ['acme.parent', ['acme.base']]]);
+});

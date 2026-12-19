@@ -13,6 +13,7 @@ const { idleWaitReason, workingExtensions, localTarget } = require('./extension-
 const { ensureCodeServer, removeOldCodeServers } = require('./install');
 const { runAt } = require('../commands');
 const { progressReporter, sleep } = require('../util');
+const { releaseAgeDays } = require('./release-age');
 
 // The onProgress and onExtract of ensureCodeServer. Each hands on report(detail, progress) at most
 // once a second, `progress` being the part of the download or of the extracting done (null when
@@ -87,6 +88,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
           ...extensionImports.records(target()).map((record) => record.id),
         ],
         runGh: (args) => runAt(null, 'gh', args, 20000),
+        releaseAge: (id) => releaseAgeDays(config, id),
       });
       items.push(...found.updates);
       errors = found.errors;
@@ -161,7 +163,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     const codeServer = items.find((item) => item.kind === 'code-server');
     const extensions = items.filter((item) => item.kind === 'extension');
     const local = servers();
-    const previous = { dir: local.codeServerDir, version: config.codeServerVersion };
+    const previous = { dir: local.codeServerDir, version: config.codeServerVersion, builds: config.codeServerSha256 || {} };
     const run = coordinator.begin(items, t('Installing the new versions…'));
     return coordinator.execute(run, {
       applying: t('Installing the new versions…'),
@@ -173,18 +175,23 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
         const dir = await ensure({
           dataDir,
           version: codeServer.to,
+          // From the check: the build of this release must match it.
+          sha256: codeServer.sha256 || '',
           ...codeServerProgress(codeServer.to, (detail, progress) => report({ status: 'preparing', items, detail, progress })),
         });
-        return { dir, version: codeServer.to };
+        return { dir, version: codeServer.to, builds: codeServer.builds || {} };
       },
       apply: (next, report) => applyGalleryUpdate({
         items, extensions, next, previous, report, log,
-        install: (spec) => local.installExtension(spec),
+        // Pinned with what it needs, past the minimum release age (installGallery in code-server.js).
+        install: async (spec) => {
+          if (!(await local.installGallery(spec))) throw new Error(t('{spec}, or an extension it needs, is not old enough yet (minimumReleaseAge).', { spec }));
+        },
         use: useCodeServer,
         // A new code-server can stop the Codex chat from starting; the gallery extensions cannot.
         probe: () => probe([], { codex: Boolean(next) }),
         commit: () => {
-          saveConfig(config, ['codeServerVersion']);
+          saveConfig(config, ['codeServerVersion', 'codeServerSha256']);
           removeOld(dataDir, [next.dir, previous.dir]);
         },
         wsl: () => wslServers.values(),
@@ -228,9 +235,11 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   }
 
   // Instances started from now on run this code-server ({ dir, version }).
-  function useCodeServer({ dir, version }) {
+  function useCodeServer({ dir, version, builds = {} }) {
     servers().codeServerDir = dir;
     config.codeServerVersion = version;
+    // WSL downloads the Linux build of this version later, checked against these.
+    config.codeServerSha256 = builds;
   }
 
   function cancelUpdate() {

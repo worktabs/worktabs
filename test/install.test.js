@@ -132,3 +132,34 @@ test('removeOldCodeServers removes the releases it is not told to keep, and noth
   // No code-server folder yet: nothing to do.
   removeOldCodeServers(path.join(dataDir, 'missing'), []);
 });
+
+test('downloadRelease checks the download, and an archive kept from before, against the SHA-256 GitHub publishes', async (t) => {
+  const dataDir = tempDir(t);
+  const name = 'code-server-4.150.0-linux-amd64';
+  const archive = path.join(dataDir, 'code-server', `${name}.tar.gz`);
+  const body = 'the real archive';
+  const sha256 = crypto.createHash('sha256').update(body).digest('hex');
+  const asked = [];
+  const fetch = async (url) => { asked.push(url); return new Response(body, { status: 200 }); };
+
+  assert.equal(await downloadRelease({ dataDir, version: '4.150.0', name, sha256, fetch }), archive);
+  assert.equal(fs.readFileSync(archive, 'utf8'), body);
+  assert.deepEqual(asked, [`https://github.com/coder/code-server/releases/download/v4.150.0/${name}.tar.gz`]);
+
+  // A kept archive that does not match (left by a run that did not check) is downloaded again.
+  fs.writeFileSync(archive, 'something else');
+  const lookups = [];
+  assert.equal(await downloadRelease({ dataDir, version: '4.150.0', name, fetch, lookupSha256: async (...args) => { lookups.push(args); return sha256.toUpperCase(); } }), archive);
+  assert.equal(fs.readFileSync(archive, 'utf8'), body);
+  assert.deepEqual(lookups, [['4.150.0', name]]);
+  assert.equal(asked.length, 2);
+
+  // A download that does not match is refused and leaves nothing behind.
+  fs.rmSync(archive);
+  await assert.rejects(downloadRelease({ dataDir, version: '4.150.0', name, sha256: 'e'.repeat(64), fetch }),
+    /does not match the SHA-256 that GitHub publishes for code-server-4\.150\.0-linux-amd64\.tar\.gz/);
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, 'code-server')), []);
+
+  // With no SHA-256 to check against, the download is used as before.
+  assert.equal(await downloadRelease({ dataDir, version: '4.150.0', name, fetch }), archive);
+});

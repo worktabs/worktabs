@@ -74,6 +74,7 @@ class WslCodeServerManager extends InstanceManager {
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
+   *   galleryInstallPlan?: (id: string, target: string, version?: string, installed?: Set<string>) => Promise<string[] | null>,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -91,6 +92,10 @@ class WslCodeServerManager extends InstanceManager {
     // Readies the snapshots of the distribution's target (agents from Open VSX) before the
     // extensions are synced. Known only once the distribution has said its architecture.
     this.beforeSync = options.beforeSync;
+    // How to install a gallery extension (at the Windows tabs' version, when they have one): the
+    // pinned specs past its minimum release age, its dependencies first, or null for the ID as it
+    // is (galleryInstallPlan in extension-management.js).
+    this.galleryInstallPlan = options.galleryInstallPlan;
     this.unpinnedExtensions = options.unpinnedExtensions;
     this.restrictExtensionGallery = options.restrictExtensionGallery;
     this.windowsExtensionsDir = options.windowsExtensionsDir;
@@ -389,9 +394,22 @@ class WslCodeServerManager extends InstanceManager {
       const unpinned = Boolean(this.unpinnedExtensions?.includes(id));
       const version = unpinned ? null : wanted.get(id);
       const behind = unpinned && have.has(id) && !force;
+      // Without a version from Windows, code-server would take the latest release; with one, its
+      // Linux build can still be newer than the Windows build.
+      const plan = this.galleryInstallPlan ? await this.galleryInstallPlan(extension, this.target, version || '', new Set(have.keys())) : null;
+      if (plan && !plan.length) continue;
       onStage({ phase: 'install', ...item });
       try {
-        await this.installExtension(version ? `${extension}@${version}` : extension);
+        if (plan) {
+          // The extension itself comes last; what it needs is kept where already installed.
+          for (const [index, each] of plan.entries()) {
+            const [eachId, eachVersion] = each.split('@');
+            if (index < plan.length - 1 && have.has(eachId)) continue;
+            await this.installExtension(each, { dependencies: false });
+            // A later plan in this sync keeps what this one installed.
+            have.set(eachId, eachVersion);
+          }
+        } else await this.installExtension(version ? `${extension}@${version}` : extension);
       } catch (error) {
         if (!behind) throw error;
         this.log?.(`WSL ${this.distro}: ${extension} not updated: ${error.message}`);
@@ -407,11 +425,15 @@ class WslCodeServerManager extends InstanceManager {
   // Installs an extension into the distribution's extensions folder: an id, <id>@<version>, or
   // the path of a VSIX in the distribution. With the user's shell environment, which may set a
   // proxy, and with Node trusting the distribution's CA store (cleanEnv in code-server-launch.js).
-  installExtension(extension) {
-    return this.trackInstall(() => this.runInstall(extension));
+  // `dependencies: false` leaves out the extension's pack members and dependencies, which the
+  // caller installs itself at pinned versions (a VSIX always leaves them out).
+  /** @param {string} extension @param {{ dependencies?: boolean }} [options] */
+  installExtension(extension, { dependencies = true } = {}) {
+    return this.trackInstall(() => this.runInstall(extension, { dependencies }));
   }
 
-  async runInstall(extension) {
+  /** @param {string} extension @param {{ dependencies?: boolean }} [options] */
+  async runInstall(extension, { dependencies = true } = {}) {
     const args = [
       ...Object.entries(SYSTEM_CA_ENV).map(([key, value]) => `${key}=${value}`),
       this.nodeExe,
@@ -422,7 +444,7 @@ class WslCodeServerManager extends InstanceManager {
       '--install-extension', extension,
       '--force',
       // Snapshot pack members are selected by Worktabs, rather than the gallery.
-      ...(extension.toLowerCase().endsWith('.vsix') ? ['--vscode-option', 'do-not-include-pack-dependencies'] : []),
+      ...(!dependencies || extension.toLowerCase().endsWith('.vsix') ? ['--vscode-option', 'do-not-include-pack-dependencies'] : []),
     ];
     try {
       await this.wsl.exec('env', args, { timeout: INSTALL_TIMEOUT, shellEnv: true });

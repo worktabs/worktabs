@@ -111,7 +111,8 @@ const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
 const { createCloneCoordinator } = require('./repos/clone-coordinator');
 const { checkedTask, describeTask, firstPrompt, suggestBranch } = require('./repos/task');
-const { findUpdates, getJson, startupExtensions } = require('./code-server/updates');
+const { codeServerBuildSha256, findUpdates, getJson, startupExtensions } = require('./code-server/updates');
+const { releaseAgeDays } = require('./code-server/release-age');
 const { createSelfUpdate } = require('./self-update/self-update');
 const { fetchReleases, newestRelease } = require('./self-update/releases');
 const { updateTarget } = require('./self-update/target');
@@ -564,6 +565,17 @@ function openTab(folder, options) {
   return lifecycle.open(folder, options);
 }
 
+// The SHA-256 a code-server build is checked against when no update check is downloading it
+// (the first start, WSL): codeServerBuildSha256 in updates.js.
+function lookupCodeServerSha256(version, name) {
+  return codeServerBuildSha256(version, name, {
+    recorded: config.codeServerSha256,
+    minimumDays: releaseAgeDays(config, 'code-server'),
+    runGh: (args) => runAt(null, 'gh', args, 20000),
+    log: logUpdate,
+  });
+}
+
 // The code-server manager of a WSL distribution's tabs (server-registry.js makes one per
 // distribution).
 function createWslServers(distro) {
@@ -573,7 +585,7 @@ function createWslServers(distro) {
     dataDir,
     version: () => config.codeServerVersion,
     customDir: host ? '' : config.wslCodeServerDir,
-    download: (options) => downloadRelease({ dataDir, ...options }),
+    download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
     extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
     // A Linux package is prepared per architecture and installed by the distribution.
@@ -586,6 +598,7 @@ function createWslServers(distro) {
         await ensureAgent(agent, target, { whenIdle: true }).catch((error) => logUpdate(`${name} for ${target} not taken: ${error.message}`));
       }
     },
+    galleryInstallPlan: (id, target, version, installed) => galleryInstallPlan(id, target, version, installed),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
@@ -731,7 +744,7 @@ const probeInstance = createUpdateProbe({
 const {
   coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
-  ensureAgent, hasAgent,
+  ensureAgent, hasAgent, galleryInstallPlan,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
@@ -1354,7 +1367,7 @@ app.whenReady().then(async () => {
 
   const servers = await prepareCodeServer({
     config, show: harness.showEmpty, startup,
-    ensureCodeServer: (options) => ensureCodeServer({ dataDir, ...options }),
+    ensureCodeServer: (options) => ensureCodeServer({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
     createServers: (codeServerDir) => {
       const manager = new CodeServerManager({
         codeServerDir,
@@ -1366,6 +1379,7 @@ app.whenReady().then(async () => {
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
+        galleryInstallPlan: (id, version, installed) => galleryInstallPlan(id, undefined, version, installed),
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);

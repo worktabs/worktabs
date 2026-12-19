@@ -68,6 +68,46 @@ Checking for updates asks Open VSX about local gallery installs of enabled agent
 
 Update checks offer neither the extension of an agent that `agents` leaves out nor the rest of its supported extension pack. Codex Audio is always excluded, including separate imports from VS Code. The tabs do not install them then, and applying such an update would still restart every tab. An update offered before the agent was left out goes at the next check (every minute while `updateCheck` is on).
 
+## Minimum release age
+
+Worktabs offers and installs a release of code-server or an extension only after it has been public for a set number of days. A compromised release then has time to be noticed and withdrawn before Worktabs takes it. Worktabs picks the newest release that is at least that old, not the latest release once it is old enough. Claude Code and Codex release almost daily, so waiting for the latest release would never offer an update.
+
+| Release | Default minimum age |
+|---|---|
+| Claude Code (`anthropic.claude-code`) and Codex (`openai.chatgpt`) | 2 days |
+| code-server and every other extension, including the language pack | 7 days |
+
+Agents get a short delay because updating them is how new models arrive. Set `minimumReleaseAge` in the [settings file](config.md#settings-file) to change the delays. There is no settings screen for it yet.
+
+```json
+"minimumReleaseAge": { "default": 7, "code-server": 14, "anthropic.claude-code": 1 }
+```
+
+- Keys are `"default"`, `"code-server"` or an extension ID (case-insensitive). Values are days and may be fractions. Keys you leave out keep their defaults.
+- A single number, such as `"minimumReleaseAge": 3`, applies to code-server and every extension.
+- A value that is not a number of days zero or more is ignored and keeps the default. A typo does not turn off the delay.
+- Open VSX supplies the time of each extension version. For code-server, Worktabs uses the time GitHub published the release. The build's upload must be at least as old, so a file replaced in an old release waits too.
+- A release without a readable time never counts as old enough. If Open VSX or GitHub cannot be reached, the check reports the error and offers nothing from that source. Worktabs keeps the installed versions. It never falls back to the latest release.
+- The age also applies to first installs. This covers a missing agent, a missing extension from `extensions` or the language pack (on this computer and in WSL), and a version you choose in the **Open VSX** column. The column shows the newest compatible release that is old enough. If no compatible release is old enough, installing fails and says so, and the column shows a dash.
+- When Worktabs installs, updates or repairs an extension from the gallery, it also pins the extension's dependencies and pack members to releases that are old enough by the extension's minimum age. Worktabs installs these itself instead of letting code-server take their latest releases. In WSL, the version that Windows has must also have a Linux build that is old enough. A missing extension is left out and logged when it, or anything it needs, has no release old enough yet. The next start tries again. An update in that state fails and keeps the previous versions.
+- `updates.log` names a newer release that is held back and the release offered instead.
+- Pack members use their pack's minimum age. A member comes at the pack's version only when that member release is old enough. Otherwise Worktabs takes the member's newest release that is old enough.
+
+**Existing installs.** The delay applies from this version on, without any change to the settings file. Nothing is removed or downgraded. A release newer than your installed version is offered once it is old enough. If you already run a release newer than the one the delay picks, Worktabs offers nothing until a newer release is old enough. To keep the previous behavior and take new releases at once, set `"minimumReleaseAge": 0`.
+
+**Urgent fixes.** When waiting is the larger risk, for example for a security fix, set the age of that one extension (or `"code-server"`) to `0`. Restart Worktabs, choose **Check for updates** and apply the update. Then remove the exception so later releases wait again. Exceptions apply to the whole extension, not to one version.
+
+### Checksums and signatures
+
+- Open VSX downloads are checked against the SHA-256 that Open VSX publishes for each version and target platform ([Taking releases from Open VSX](#taking-releases-from-open-vsx)).
+- code-server downloads are checked against a SHA-256. An update uses the digest GitHub reported for each build when the check chose the release, and records the digests for later WSL downloads. The first download of the version Worktabs is tested with uses digests built into Worktabs. Other first and WSL downloads read the digest from the release on GitHub. With a minimum age, a release whose build has no digest on GitHub is not offered as an update. A mismatch deletes the download and stops the update or start with an error. The installed code-server stays in place.
+- GitHub uploads a release's builds before the release is published. If a build was uploaded later and is younger than the code-server minimum age, Worktabs refuses the download until it is old enough. A replaced file must wait like a new release.
+- If Worktabs has to ask GitHub and cannot (for example, when GitHub rate-limits an address that is not signed in to `gh`), it refuses the download while code-server has a minimum age. Try again later, or sign in with `gh auth login`. With a code-server minimum age of `0`, the download continues unchecked, as before. A release with no digest on GitHub also continues unchecked. `updates.log` records both cases.
+- code-server downloads extensions other than the agents', such as the language pack and IDs in `extensions`, from the gallery. Worktabs does not check their hashes. It pins each one, and what it needs, to a release that is old enough.
+- Checksums and signatures come from the same server as the download. They detect damaged or substituted downloads, not a compromised registry or release. The minimum age covers compromised releases. Worktabs does not yet verify Open VSX signatures (`.sigzip` with the publisher's public key) or GitHub artifact attestations. Verifying signatures would need a separate verifier, and it would not catch a release published with valid credentials.
+
+Rollback uses what Worktabs already keeps. Each extension snapshot keeps one previous snapshot for **Restore** ([Applying and restoring](#applying-and-restoring)). After an update, Worktabs also keeps the previous code-server release on disk ([usage.md](usage.md#updating-code-server-and-extensions)).
+
 ## Applying and restoring
 
 Local imports are immutable cached snapshots with SHA-256 hashes. Updates wait for Claude and Codex turns to finish and edits to be saved, then restart idle tabs. An extension update may bypass the Codex proxy, so a tab where Codex has started but its proxy has not reported in must be closed first; the sidebar names it. The proxy is set up wherever the Codex extension is installed, also when `agents` leaves Codex out, so such a tab is rare. A Codex status that Worktabs does not know counts as working. The sidebar can cancel a waiting update. Before changing shared extensions, Worktabs stops idle instances and blocks new starts.

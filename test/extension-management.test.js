@@ -531,6 +531,8 @@ function openVsxSetup(options = {}) {
   const context = setup({
     validateBatch: () => {}, now: () => (clock += 5000), log: (line) => lines.push(line), ...options,
   });
+  // The fake clock starts in 1970: tests of the minimum release age set their own.
+  context.config.minimumReleaseAge = { default: 0 };
   context.importer.stage = async (item, _target, { download } = {}) => {
     if (item.kind === 'openvsx') await download(item, `snapshot/${item.id}-${item.version}.vsix`);
     context.calls.push(['stage', item.id, item.version]);
@@ -1048,4 +1050,119 @@ test('existing Audio snapshots are never installed or checked for updates on loc
     for (const kind of ['import', 'openvsx', 'extension']) assert.equal(service.offered({ kind, id: 'OpenAI.codex-audio', target }), false);
   }
   assert.ok(!openVsx.asked.some(([, id]) => id === 'openai.codex-audio'));
+});
+
+test('Open VSX lookups take each extension\'s minimum release age, and say when none is old enough', async () => {
+  const asked = [];
+  const latest = { 'openai.chatgpt': { ...release('openai.chatgpt', '26.1209.41427'), heldBack: '26.1215.40051' } };
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, _target, _vscode, days) => { asked.push([id, days]); return latest[id] || null; } };
+  const { service, records, config, lines } = openVsxSetup({ openVsx });
+  config.minimumReleaseAge = { default: 7, 'openai.chatgpt': 2, 'acme.now': 0 };
+  records.push(
+    { id: 'openai.chatgpt', name: 'Codex', version: '26.1204.51411', source: { kind: 'openvsx' } },
+    { id: 'acme.tool', name: 'Tool', version: '1.0.0', source: { kind: 'openvsx' } },
+  );
+  const { updates, errors } = await service.openVsxUpdates();
+  assert.deepEqual(updates.map((item) => `${item.id} ${item.from} -> ${item.to}`), ['openai.chatgpt 26.1204.51411 -> 26.1209.41427']);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(asked.sort(), [['acme.tool', 7], ['openai.chatgpt', 2]]);
+  assert.ok(lines.includes('openai.chatgpt 26.1215.40051 for win32-x64 is not 2 days old yet; 26.1209.41427 is the newest that is'));
+  // Installing names the age when no release is old enough; with no age, the message stays as before.
+  await assert.rejects(service.useOpenVsx(['acme.tool']), /Open VSX has no release of acme\.tool for win32-x64 that runs on VS Code 1\.140\.0 and is at least 7 days old \(minimumReleaseAge\)\./);
+  await assert.rejects(service.useOpenVsx(['acme.now']), /Open VSX has no release of acme\.now for win32-x64 that runs on VS Code 1\.140\.0\.$/);
+});
+
+test('a missing gallery extension is planned at the newest releases past its minimum age, dependencies first', async () => {
+  const asked = [];
+  const latest = {
+    'ms-ceintl.vscode-language-pack-ja': release('ms-ceintl.vscode-language-pack-ja', '1.140.3'),
+    'acme.pack': { ...release('acme.pack', '2.0.0', ['acme.member', 'openai.codex-audio']), dependencies: ['acme.base'] },
+    'acme.member': { ...release('acme.member', '1.1.0'), dependencies: ['acme.base'] },
+    'acme.base': release('acme.base', '0.9.0'),
+    'acme.cycle': { ...release('acme.cycle', '1.0.0'), dependencies: ['acme.cycle'] },
+    'acme.needs-young': { ...release('acme.needs-young', '1.0.0'), dependencies: ['acme.young'] },
+  };
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, target, vscode, days) => { asked.push([id, target, vscode, days]); return latest[id] || null; } };
+  const { service, config, lines } = openVsxSetup({ openVsx });
+  config.minimumReleaseAge = { default: 7, 'acme.pack': 3, 'acme.now': 0 };
+  assert.deepEqual(await service.galleryInstallPlan('MS-CEINTL.vscode-language-pack-ja'), ['ms-ceintl.vscode-language-pack-ja@1.140.3']);
+  assert.deepEqual(asked, [['ms-ceintl.vscode-language-pack-ja', 'win32-x64', '1.140.0', 7]]);
+  // Dependencies and pack members come first, each once, at the pack's age; unsupported members are left out.
+  asked.length = 0;
+  assert.deepEqual(await service.galleryInstallPlan('acme.pack', 'linux-x64'), ['acme.base@0.9.0', 'acme.member@1.1.0', 'acme.pack@2.0.0']);
+  assert.deepEqual(asked.map(([id, target, , days]) => `${id} ${target} ${days}`), ['acme.pack linux-x64 3', 'acme.base linux-x64 3', 'acme.member linux-x64 3']);
+  assert.deepEqual(await service.galleryInstallPlan('acme.cycle'), ['acme.cycle@1.0.0']);
+  // What the target has already is kept, so it needs no release (an import, or one too new).
+  assert.deepEqual(await service.galleryInstallPlan('acme.needs-young', 'win32-x64', '', new Set(['acme.young'])), ['acme.needs-young@1.0.0']);
+  // A version that is asked for (WSL's, from Windows) is checked by the time of its build for the target.
+  const NOW = Date.parse('2026-12-19T00:00:00Z');
+  const ago = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+  const exact = openVsxSetup({ now: () => NOW, openVsx: { ...openVsx, releaseOf: async (id, version) => ({ ...release(id, version), published: ago(id === 'acme.linux-new' ? 1 : 10) }) } });
+  exact.config.minimumReleaseAge = { default: 7 };
+  assert.deepEqual(await exact.service.galleryInstallPlan('acme.old', 'linux-x64', '3.0.0'), ['acme.old@3.0.0']);
+  assert.deepEqual(await exact.service.galleryInstallPlan('acme.linux-new', 'linux-x64', '3.0.0'), []);
+  assert.ok(exact.lines.includes('acme.linux-new for linux-x64 not installed: Open VSX has no compatible release of acme.linux-new 3.0.0 7 days old yet (minimumReleaseAge)'));
+  // A universal build old enough does not stand for a newer build of the same version for the target.
+  const universal = openVsxSetup({ now: () => NOW, openVsx: {
+    latestRelease: async (id) => ({ ...release(id, '2.0.0'), targetPlatform: 'universal', published: ago(30) }),
+    releaseOf: async (id, version) => ({ ...release(id, version), targetPlatform: id === 'acme.split' ? 'win32-x64' : 'universal', published: ago(id === 'acme.split' ? 1 : 30) }),
+  } });
+  universal.config.minimumReleaseAge = { default: 7 };
+  assert.deepEqual(await universal.service.galleryInstallPlan('acme.split'), []);
+  assert.deepEqual(await universal.service.galleryInstallPlan('acme.same'), ['acme.same@2.0.0']);
+  // Nothing is installed when any package is not old enough yet.
+  assert.deepEqual(await service.galleryInstallPlan('acme.young', 'linux-x64'), []);
+  assert.deepEqual(await service.galleryInstallPlan('acme.needs-young'), []);
+  assert.ok(lines.includes('acme.young for linux-x64 not installed: Open VSX has no compatible release of acme.young 7 days old yet (minimumReleaseAge)'));
+  assert.ok(lines.includes('acme.needs-young for win32-x64 not installed: Open VSX has no compatible release of acme.young 7 days old yet (minimumReleaseAge)'));
+  // With no minimum, files and specs already pinned are installed as they are.
+  asked.length = 0;
+  for (const spec of ['acme.now', 'acme.tool@1.0.0', 'C:\\vsix\\acme.tool-1.0.0.vsix']) assert.equal(await service.galleryInstallPlan(spec), null);
+  assert.equal(asked.length, 0);
+  // A failed lookup fails the install, as code-server's own would.
+  const failing = openVsxSetup({ openVsx: fakeOpenVsx({ fail: 'acme.down' }) });
+  failing.config.minimumReleaseAge = { default: 7 };
+  await assert.rejects(failing.service.galleryInstallPlan('acme.down'), /HTTP 503/);
+});
+
+test('a pack member waits as long as its pack, also at the pack\'s own version', async () => {
+  const NOW = Date.parse('2026-12-19T00:00:00Z');
+  const ago = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+  const pack = { ...release('acme.pack', '2.0.0', ['acme.member']), published: ago(3) };
+  const asked = [];
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, _target, _vscode, days) => {
+    asked.push([id, days]);
+    return id === 'acme.pack' ? pack : { ...release('acme.member', '1.9.0'), published: ago(5) };
+  } };
+  for (const [memberAge, expected] of [[2.5, '1.9.0'], [3, '2.0.0']]) {
+    asked.length = 0;
+    const { service, config, coordinator } = openVsxSetup({ openVsx: { ...openVsx,
+      releaseOf: async (id, version) => ({ ...release(id, version), published: ago(memberAge) }) }, now: () => NOW });
+    config.minimumReleaseAge = { default: 7, 'acme.pack': 3 };
+    await service.useOpenVsx(['acme.pack']);
+    assert.deepEqual(coordinator.state.items.map((item) => `${item.id} ${item.to}`), [`acme.member ${expected}`, 'acme.pack 2.0.0']);
+    // The member is looked up with the pack's age, not its own default.
+    assert.deepEqual(asked, expected === '1.9.0' ? [['acme.pack', 3], ['acme.member', 3]] : [['acme.pack', 3]]);
+  }
+});
+
+test('repair of a gallery release goes through its pinned plan, and stops when it is not old enough', async (t) => {
+  for (const planned of [true, false]) {
+    const context = repairSetup(t, 'gallery');
+    const { scheduled, calls, id, version, repair } = context;
+    const install = context.servers.installExtension;
+    context.servers.installGallery = async (spec) => {
+      calls.push(['gallery', spec]);
+      if (planned) await install(spec);
+      return planned;
+    };
+    await repair();
+    await scheduled.shift()();
+    assert.deepEqual(calls[0], ['gallery', `${id}@${version}`]);
+    if (planned) assert.deepEqual(calls.at(-1), ['probe', [id]]);
+    else {
+      assert.equal(calls.some(([op]) => op === 'probe'), false);
+      assert.match(context.coordinator.state.detail, /is not old enough yet \(minimumReleaseAge\)/);
+    }
+  }
 });

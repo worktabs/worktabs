@@ -6,6 +6,8 @@ const { replaceFileSync } = require('./replace-file');
 const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
+const { defaultReleaseAge, normalizeReleaseAge } = require('./code-server/release-age');
+const { normalizeBuildSha256 } = require('./code-server/code-server-sha256');
 
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (`ghq list`),
@@ -18,6 +20,9 @@ const DEFAULTS = {
   // codeServerVersion into <userData>/code-server on first start.
   codeServerDir: '',
   codeServerVersion: '4.139.1',
+  // The SHA-256 of each build of codeServerVersion, written with it by an update (from the check
+  // that chose it), so that WSL's later download of a Linux build is checked against them.
+  codeServerSha256: /** @type {Record<string, string>} */ ({}),
   // For the tabs in WSL: an extracted Linux release of code-server in the distribution (its
   // Linux path; contains lib/node). Empty: the app puts codeServerVersion's Linux release into
   // ~/.worktabs/code-server there on the first such tab.
@@ -25,6 +30,11 @@ const DEFAULTS = {
   // Look for newer code-server and extension versions at start (GitHub and Open VSX) and offer
   // them in the side bar. Nothing is updated without asking.
   updateCheck: true,
+  // Days a release of code-server or an extension must have been public before it is offered or
+  // installed: the newest release at least that old is taken (release-age.js). A number for all,
+  // or { default, "code-server", <extension ID>: days } over these defaults. 0 takes new releases
+  // at once, the way out for an urgent fix.
+  minimumReleaseAge: defaultReleaseAge(),
   // Extensions directory shared by every code-server; defaults to <userData>/extensions.
   extensionsDir: '',
   // Installed from Open VSX into extensionsDir when missing, with the language pack of VS Code's
@@ -133,6 +143,8 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.branchAgent = normalizeBranchAgent(config.branchAgent, config.agents, config.defaultAgent);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
+  config.minimumReleaseAge = normalizeReleaseAge(user.minimumReleaseAge);
+  config.codeServerSha256 = normalizeBuildSha256(user.codeServerSha256);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
@@ -158,7 +170,7 @@ function settingsTarget(file) {
 }
 
 // Writes settings back to the config file (creating it if needed): the user-editable ones, or
-// only `keys`. codeServerVersion is written only by an update, so that until then a newer app
+// only `keys`. codeServerVersion (with codeServerSha256) is written only by an update, so that until then a newer app
 // brings its own tested version.
 function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};
