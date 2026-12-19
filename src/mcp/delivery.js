@@ -55,6 +55,13 @@ function eligible(target) {
   return null;
 }
 
+// Whether a pending entry may already have reached its recipient, so it must not be cancelled or
+// sent again. A message posted to a Claude inbox cannot be recalled, even before the transcript
+// confirms it.
+function irreversible(entry) {
+  return entry.status === 'uncertain' || entry.via === 'inbox';
+}
+
 class Delivery {
   constructor({ read, port, discover, changed, ask, inspect = panel, claude = null, policy = inboundPolicy, wait = 300000 }) {
     this.links = new DeliveryLinks();
@@ -110,7 +117,7 @@ class Delivery {
       const rest = list.filter(item => item.tabId !== tabId);
       if (rest.length) this.delivered.set(session, rest); else this.delivered.delete(session);
     }
-    for (const entry of this.inbox.values()) if (entry.tabId === tabId) this.finish(entry, entry.status === 'uncertain' ? 'uncertain' : 'unavailable');
+    for (const entry of this.inbox.values()) if (entry.tabId === tabId) this.finish(entry, irreversible(entry) ? 'uncertain' : 'unavailable');
   }
 
   link(target) {
@@ -353,4 +360,4 @@ class Delivery {
   }
 }
 
-module.exports = { Delivery, sameFolder, eligible };
+module.exports = { Delivery, sameFolder, eligible, irreversible };

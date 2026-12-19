@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { addWorktree, mainWorktree, repoRoot, currentBranch } = require('../repos/worktrees');
-const { sameFolder } = require('./delivery');
+const { sameFolder, irreversible } = require('./delivery');
 const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
 
@@ -79,7 +79,7 @@ class Assignments {
     if (!entry?.returns || !this.replies.client(entry) || !this.access(client, entry)) return { status: 'unavailable' };
     if (entry.reply?.state === 'sending') {
       const pending = [...this.delivery.inbox.values()].find(item => item.assignment === entry.id);
-      if (!pending || pending.status === 'uncertain') return { status: 'sending' };
+      if (!pending || irreversible(pending)) return { status: 'sending' };
       this.delivery.finish(pending, 'cancelled');
     }
     if (!['delivered', 'uncertain'].includes(entry.reply?.state)) {

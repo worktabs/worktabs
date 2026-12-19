@@ -347,3 +347,13 @@ test('a slow settings read neither lets a second message replace the first nor p
     assert.equal(g.delivery.inbox.size, 0);
   }
 });
+
+test('stopping the tab after a message reached the inbox leaves its receipt uncertain, not unavailable', async t => {
+  const f = await inboxFixture(t);
+  const receipts = [];
+  const target = f.delivery.find(client, (await f.list.run()).find(row => row.destination).id);
+  const entry = { hash: 'h', status: 'checking', complete: (status, turn) => receipts.push([status, turn]) };
+  assert.equal((await f.delivery.dispatch(entry, client, f.args, target, f.frame)).status, 'pending');
+  f.delivery.clear('tab');
+  assert.deepEqual(receipts, [['uncertain', undefined]]);
+});
