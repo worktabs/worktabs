@@ -4,7 +4,8 @@
 // conversation), so it cannot happen while the app runs. It is a script of the system's own
 // shell, as neither version of the app can run while their folders are renamed.
 //
-// The script writes { version, ok, error } to `result` for the next start to show.
+// The script writes { version, ok, error } to `result` for the next start to show. On Windows it
+// adds { step, log, processes } for updates.log (readSwapResult).
 
 const POWERSHELL = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -12,10 +13,19 @@ $ErrorActionPreference = 'Stop'
 $values = $env:WORKTABS_SWAP | ConvertFrom-Json
 Remove-Item -LiteralPath Env:WORKTABS_SWAP
 $AppPid = $values.pid; $AppDir = $values.appPath; $Staged = $values.staged; $Container = $values.container
-$Old = $values.old; $Version = $values.version; $Result = $values.result; $Relaunch = $values.relaunch; $Tries = $values.tries
+$Old = $values.old; $Version = $values.version; $Result = $values.result; $Relaunch = $values.relaunch; $Tries = $values.tries; $Wait = $values.wait
+# What the next start writes to updates.log (readSwapResult): the step that failed, what happened
+# when, and the processes still running from the app's folder. Lines are prefixed with the time
+# since the swap started, which gives how long each wait took.
+$Step = ''; $Log = New-Object Collections.ArrayList; $Procs = New-Object Collections.ArrayList
+$Clock = [Diagnostics.Stopwatch]::StartNew()
+function Note($text) { try { [void]$Log.Add("$($Clock.ElapsedMilliseconds) ms: $text") } catch {} }
 function Write-Result($ok, $message) {
-  @{ version = $Version; ok = $ok; error = $message } | ConvertTo-Json -Compress |
-    Set-Content -LiteralPath $Result -Encoding UTF8
+  $out = @{ version = $Version; ok = $ok; error = $message }
+  $json = $out | ConvertTo-Json -Compress
+  # The diagnostics never take the place of the result.
+  try { $out.step = $Step; $out.log = $Log; $out.processes = $Procs; $json = $out | ConvertTo-Json -Compress -Depth 4 } catch {}
+  Set-Content -LiteralPath $Result -Value $json -Encoding UTF8
 }
 function Move-Retrying($from, $to) {
   # Antivirus and the search indexer hold files for a moment after a program exits. A rename
@@ -36,42 +46,75 @@ function Fail($message) {
   Start-App
   exit 1
 }
-try { Wait-Process -Id $AppPid -Timeout 120 -ErrorAction SilentlyContinue } catch {}
+function Alive { try { [bool](Get-Process -Id $AppPid -ErrorAction SilentlyContinue) } catch { 'unknown' } }
+# The start time tells processes started during the swap from those left over.
+Note "started $((Get-Date).ToUniversalTime().ToString('o')), app pid $AppPid running: $(Alive)"
+$Step = 'wait'
+try { Wait-Process -Id $AppPid -Timeout $Wait -ErrorAction SilentlyContinue } catch {}
+Note "app running after its wait: $(Alive)"
 $prefix = $AppDir.TrimEnd('\') + '\'
-$deadline = (Get-Date).AddMinutes(2)
+$deadline = (Get-Date).AddSeconds($Wait)
 while ($true) {
   $left = @(Get-CimInstance Win32_Process | Where-Object {
     $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
   if ($left.Count -eq 0) { break }
-  if ((Get-Date) -gt $deadline) { Fail ('Still running: ' + (($left | ForEach-Object { $_.Name } | Sort-Object -Unique) -join ', ')) }
+  if ((Get-Date) -gt $deadline) {
+    Note "timed out: $($left.Count) processes left in the app folder"
+    # Each one, as the app's processes share one name. Of the command line only the Electron
+    # process type: the rest holds paths and settings.
+    foreach ($p in $left) {
+      try {
+        $type = $null
+        if ($null -ne $p.CommandLine) { $type = ''; if ($p.CommandLine -match '--type=([\w-]+)') { $type = $Matches[1] } }
+        $created = $null
+        if ($p.CreationDate) { $created = $p.CreationDate.ToUniversalTime().ToString('o') }
+        [void]$Procs.Add(@{ name = $p.Name; pid = $p.ProcessId; parent = $p.ParentProcessId; created = $created; type = $type })
+      } catch {}
+    }
+    Fail ('Still running: ' + (($left | ForEach-Object { $_.Name } | Sort-Object -Unique) -join ', '))
+  }
   Start-Sleep -Seconds 1
 }
-if (Test-Path -LiteralPath $Old) { Remove-Item -LiteralPath $Old -Recurse -Force }
+Note 'app folder free'
+$Step = 'remove-old'
+try { if (Test-Path -LiteralPath $Old) { Remove-Item -LiteralPath $Old -Recurse -Force } } catch { Fail $_.Exception.Message }
+$Step = 'move-app'
 try { Move-Retrying $AppDir $Old } catch { Fail $_.Exception.Message }
+Note 'app moved aside'
+$Step = 'move-new'
 try { Move-Retrying $Staged $AppDir } catch {
   $message = $_.Exception.Message
-  try { Move-Retrying $Old $AppDir } catch { $message += ' ' + $_.Exception.Message }
+  try { Move-Retrying $Old $AppDir } catch { $message += ' ' + $_.Exception.Message; $Step = 'move-back' }
   Fail $message
 }
-# The installer's entry in "Apps & features" shows the version it installed.
-Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object {
-  $entry = Get-ItemProperty -LiteralPath $_.PSPath
-  $location = [string]$entry.InstallLocation
-  $uninstall = [string]$entry.UninstallString
-  if (($location -and $location.TrimEnd('\') -ieq $AppDir.TrimEnd('\')) -or $uninstall.ToLower().Contains($prefix.ToLower())) {
-    Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayVersion -Value $Version
+Note 'new version moved in'
+$Step = ''
+# The installer's entry in "Apps & features" shows the version it installed. The new version is
+# in place, so a failure here only goes to the log.
+try {
+  Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object {
+    $entry = Get-ItemProperty -LiteralPath $_.PSPath
+    $location = [string]$entry.InstallLocation
+    $uninstall = [string]$entry.UninstallString
+    if (($location -and $location.TrimEnd('\') -ieq $AppDir.TrimEnd('\')) -or $uninstall.ToLower().Contains($prefix.ToLower())) {
+      Set-ItemProperty -LiteralPath $_.PSPath -Name DisplayVersion -Value $Version
+    }
   }
-}
+} catch { Note "registry: $($_.Exception.Message)" }
 Write-Result $true ''
 Start-App
 Remove-Item -LiteralPath $Old -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $Container -Recurse -Force -ErrorAction SilentlyContinue
 `;
 
-// Without its comments and indentation: cmd takes at most 8191 characters (swapCommand), and
-// -EncodedCommand is almost three times as long as the script.
-const POWERSHELL_ENCODED = Buffer.from(
-  POWERSHELL.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#')).join('\n'), 'utf16le',
+// Without its comments and indentation, as the environment holds at most 32767 characters for
+// each value.
+const POWERSHELL_TEXT = POWERSHELL.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#')).join('\n');
+
+// What -EncodedCommand runs: the script, from the environment (swapCommand). Invoke-Expression
+// runs it in this scope, so its `exit` ends PowerShell as the script's own would.
+const LOADER = Buffer.from(
+  '$s = $env:WORKTABS_SWAP_SCRIPT; Remove-Item -LiteralPath Env:WORKTABS_SWAP_SCRIPT; Invoke-Expression $s', 'utf16le',
 ).toString('base64');
 
 // On macOS a running program does not hold its folder, so only the app's own exit is waited for.
@@ -115,23 +158,28 @@ rm -rf "$old" "$container"
  * The command that swaps in the staged app, as { command, args, env, verbatim }: `env` goes into
  * its environment, and `verbatim` is spawn's windowsVerbatimArguments.
  * @param {{ platform?: string, pid: number, appPath: string, staged: string, container: string,
- *   old: string, version: string, result: string, relaunch: boolean, script?: string, tries?: number }} options
+ *   old: string, version: string, result: string, relaunch: boolean, script?: string, tries?: number, wait?: number }} options
  *   `script`: on macOS, the file the shell script was written to (swapScript). `tries`: on
- *   Windows, how many times each folder is renamed before giving up, half a second apart.
+ *   Windows, how many times each folder is renamed before giving up, half a second apart. `wait`: on
+ *   Windows, how many seconds it waits for the app, and then for what runs from its folder.
  * @returns {{ command: string, args: string[], env: Record<string, string>, verbatim: boolean }}
  */
-function swapCommand({ platform = process.platform, pid, appPath, staged, container, old, version, result, relaunch, script, tries = 60 }) {
+function swapCommand({ platform = process.platform, pid, appPath, staged, container, old, version, result, relaunch, script, tries = 60, wait = 120 }) {
   if (platform === 'win32') {
     // Windows PowerShell started without a console (spawn's `detached`) exits at once and runs
     // nothing, and one started with the app's console is in the app's job, which ends it when the
-    // app quits. cmd's `start` gives it a console of its own. The script goes in as
+    // app quits. cmd's `start` gives it a console of its own. The script runs from
     // -EncodedCommand: a policy that allows only signed script files does not apply to a command.
-    // cmd takes at most 8191 characters and the script takes most of them, so the values go in
-    // the environment. The arguments then need no quoting, and cmd does not read Node's quotes.
+    // cmd takes at most 8191 characters, and -EncodedCommand is almost three times as long as
+    // what it runs, so the script and its values go in the environment and the command only
+    // starts the script. The arguments then need no quoting, and cmd does not read Node's quotes.
     return {
       command: 'cmd.exe',
-      args: ['/d', '/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', POWERSHELL_ENCODED],
-      env: { WORKTABS_SWAP: JSON.stringify({ pid: Number(pid), appPath, staged, container, old, version, result, relaunch, tries }) },
+      args: ['/d', '/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', LOADER],
+      env: {
+        WORKTABS_SWAP: JSON.stringify({ pid: Number(pid), appPath, staged, container, old, version, result, relaunch, tries, wait }),
+        WORKTABS_SWAP_SCRIPT: POWERSHELL_TEXT,
+      },
       verbatim: true,
     };
   }
@@ -143,13 +191,53 @@ function swapScript() {
   return SH;
 }
 
-// What the swap wrote, as { version, ok, error }, or null when it wrote nothing readable.
+/**
+ * What the swap wrote, or null when it wrote nothing readable. `details` are the lines for
+ * updates.log: empty from the macOS script and from versions before the Windows one recorded them.
+ * @param {unknown} text
+ * @returns {{ version: string, ok: boolean, error: string, details: string[] } | null}
+ */
 function readSwapResult(text) {
+  let result;
+  try { result = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return null; }
+  if (!result || typeof result.version !== 'string' || typeof result.ok !== 'boolean') return null;
+  return { version: result.version, ok: result.ok, error: typeof result.error === 'string' ? result.error : '', details: swapDetails(result) };
+}
+
+// At most this many lines, so a damaged result cannot flood the log.
+const MAX_DETAILS = 60;
+
+// One line each, short, without the line breaks that would split an entry of the log.
+function oneLine(value, length = 300) {
+  return String(value).replace(/\s+/g, ' ').trim().slice(0, length);
+}
+
+/**
+ * The step that failed, what happened when, and each process left in the app's folder. Whatever
+ * is missing or not of its type is "unknown": reading these never hides the result itself.
+ * @param {{ ok: boolean, step?: unknown, log?: unknown, processes?: unknown }} result
+ * @returns {string[]}
+ */
+function swapDetails(result) {
   try {
-    const result = JSON.parse(String(text).replace(/^\uFEFF/, ''));
-    return result && typeof result.version === 'string' && typeof result.ok === 'boolean'
-      ? { version: result.version, ok: result.ok, error: typeof result.error === 'string' ? result.error : '' } : null;
-  } catch { return null; }
+    const lines = [];
+    if (!result.ok && typeof result.step === 'string' && /^[a-z-]+$/.test(result.step)) lines.push(`failed at: ${result.step}`);
+    // PowerShell writes a list of one as the item itself.
+    const list = (value) => (Array.isArray(value) ? value : value == null ? [] : [value]);
+    for (const line of list(result.log)) if (typeof line === 'string' && line.trim()) lines.push(oneLine(line));
+    const text = (value) => (typeof value === 'string' && value.trim() ? oneLine(value, 80) : 'unknown');
+    const id = (value) => (Number.isSafeInteger(value) && value >= 0 ? String(value) : 'unknown');
+    for (const entry of list(result.processes)) {
+      const item = entry && typeof entry === 'object' ? entry : {};
+      // The executable's name, never a path.
+      const name = text(typeof item.name === 'string' ? item.name.replace(/^.*[\\/]/, '') : null);
+      // The type is the only part of the command line the script keeps: "" when it has none, and
+      // null when the command line could not be read.
+      const type = typeof item.type !== 'string' ? 'unknown' : !item.type ? 'none' : /^[\w-]{1,40}$/.test(item.type) ? item.type : 'unknown';
+      lines.push(`still running: ${name}, pid ${id(item.pid)}, parent ${id(item.parent)}, started ${text(item.created)}, type ${type}`);
+    }
+    return lines.slice(0, MAX_DETAILS);
+  } catch { return []; }
 }
 
 module.exports = { readSwapResult, swapCommand, swapScript };
