@@ -70,7 +70,7 @@ class Assignments {
       'Create the exact new branch and worktree configured for the destination alias. Reuse the request ID on retry.',
       request, args => this.start(client, 'create_worktree', args)));
     if (allowed('start_conversation')) tools.push(operation('start_conversation',
-      'Open a new conversation with an attributed first message. Claude receives it as a message from another session; a Claude whose settings hold those, and Codex, get a draft a human submits. Repeat the same request for its actual conversation reference.',
+      'Open a new conversation with an attributed first message. Claude receives it as a message from another session; Codex starts a new thread with it. When that cannot happen, as for a Claude whose settings hold those messages, the target gets a draft a human submits. Repeat the same request for its actual conversation reference.',
       { ...request, provider: { type: 'string', enum: ['codex', 'claude'] }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
       args => this.start(client, 'start_conversation', args)));
     if (allowed('return_events')) tools.push(operation('cancel_assignment',
@@ -218,6 +218,7 @@ class Assignments {
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();
     if (entry.provider === 'claude' && this.delivery.claude && await this.inboxStart(entry, pending, prompt, current)) return;
+    if (entry.provider === 'codex' && this.runtime.showCodex && await this.codexStart(entry, pending, prompt, current)) return;
     if (entry.status !== 'opening') return;
     const opened = await this.runtime.first(tab, prompt, entry.provider, current);
     if (entry.status !== 'opening') return;
@@ -278,6 +279,54 @@ class Assignments {
     return true;
   }
 
+  // A Codex child starts in a new thread that its wrapper opens (codex-delivery.js), with the
+  // assignment as its first message, so nobody has to submit a draft. Resolves false to fall back
+  // to the draft: when the tab's Codex is not connected to Worktabs, as with a wrapper from before
+  // this version or more than one Codex process, or when nothing could start.
+  async codexStart(entry, pending, prompt, current) {
+    const { tab } = pending;
+    const shown = await this.runtime.showCodex(tab, current);
+    if (shown === null) {
+      this.finish(entry, 'inspect_target');
+      return true;
+    }
+    if (!shown) return false;
+    let found = null;
+    for (const end = Date.now() + this.timing.limit; current() && Date.now() < end;) {
+      const links = this.delivery.links.runs.get(tab.id)?.links;
+      if (links && links.size > 1) return false;
+      if (links?.size === 1) {
+        found = [...links][0];
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (!found || !current() || entry.status !== 'opening') return false;
+    const [proc, link] = found;
+    const result = await link.send({ type: 'start', cwd: tab.folder, text: prompt });
+    if (entry.status !== 'opening') return true;
+    if (['unavailable', 'busy'].includes(result.status)) return false;
+    // It may have started: a draft could start the same work twice.
+    if (result.status !== 'delivered' || !result.thread || !current()) {
+      this.finish(entry, 'inspect_target');
+      return true;
+    }
+    // The conversation store keys a Codex thread by its tab as well.
+    Object.assign(pending, { session: `codex:${tab.id}:${result.thread}`, proc, turn: result.turn, direct: true });
+    this.runtime.reveal?.(tab, result.thread);
+    this.claim(pending);
+    if (entry.status !== 'opening') return true;
+    pending.timer = setTimeout(() => this.finish(entry, 'inspect_target'), this.timing.confirm);
+    pending.timer.unref();
+    this.ledger.save(entry, { status: 'pending' });
+    return true;
+  }
+
+  // The thread of a Codex start turns up in the tab's conversations a little after its receipt.
+  changed(tabId) {
+    for (const pending of this.pending.values()) if (pending.direct && pending.tab.id === tabId) this.claim(pending);
+  }
+
   // Peer records from a Claude transcript (claude-observer.js): the one with an assignment's
   // marker shows that its conversation took it.
   observePeer(session, records) {
@@ -296,7 +345,7 @@ class Assignments {
   // confirms the assignment: a quick child can report before that.
   ended(tabId, session, proc, turn, outcome, text) {
     for (const pending of this.pending.values()) {
-      if (pending.marker && pending.tab.id === tabId && pending.session === session && pending.proc === proc) {
+      if ((pending.marker || pending.direct) && pending.tab.id === tabId && pending.session === session && pending.proc === proc) {
         pending.ended = [tabId, session, proc, turn, outcome, text];
       }
     }
@@ -310,7 +359,7 @@ class Assignments {
     if (!pending.turn || this.pending.get(entry.id) !== pending) return;
     const target = [...this.discover.conversations(client, entry.action)].find(t => t.tab === tab && t.row.id === pending.session);
     if (!target || !active() || target.live.seq <= after || target.live.owner !== pending.proc ||
-        target.live.turnId !== pending.turn || target.provider !== 'claude' || !sameFolder(target.row.cwd, tab.folder)) return;
+        target.live.turnId !== pending.turn || target.provider !== entry.provider || !sameFolder(target.row.cwd, tab.folder)) return;
     entry.child = identity(target);
     entry.childTurn = digest(target.live.turnId);
     this.finish(entry, 'started');
@@ -326,11 +375,12 @@ class Assignments {
     if (!this.pending.size || typeof prompt !== 'string') return;
     for (const pending of this.pending.values()) {
       const { entry, tab, client, after, fingerprint, active } = pending;
-      // An assignment sent to an inbox is claimed by its marker, once the turn it started is known.
+      // An assignment sent to an inbox is claimed by its marker, once the turn it started is known;
+      // one a Codex wrapper started, by the turn it reported.
       // The prompt of that turn can carry the marker before the transcript does.
-      if (pending.marker) {
+      if (pending.marker || pending.direct) {
         if (tab.id !== tabId || pending.session !== sessionId || proc !== pending.proc) continue;
-        if (prompt.includes(pending.marker)) pending.turn = this.sessions.sessions.get(sessionId)?.turnId;
+        if (pending.marker && prompt.includes(pending.marker)) pending.turn = this.sessions.sessions.get(sessionId)?.turnId;
         this.claim(pending);
         continue;
       }

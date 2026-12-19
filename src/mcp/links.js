@@ -33,7 +33,8 @@ class DeliveryLinks {
     req.resume();
     if (req.url === '/receipt') {
       const link = run.links.get(proc);
-      link?.receipt(req.headers['x-delivery-id'], req.headers['x-delivery-status'], req.headers['x-delivery-turn']);
+      link?.receipt(req.headers['x-delivery-id'], req.headers['x-delivery-status'], req.headers['x-delivery-turn'],
+        req.headers['x-delivery-thread']);
       return res.writeHead(204).end();
     }
     if (run.links.has(proc)) return res.writeHead(409).end();
@@ -52,9 +53,11 @@ class DeliveryLinks {
         pending.set(id, finish);
         res.write(JSON.stringify({ ...command, id, until: Date.now() + 3000 }) + '\n');
       }),
-      receipt(id, status, turn) {
-        if (status === 'delivered' && typeof turn === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(turn)) {
-          pending.get(id)?.({ status, turn });
+      // A started conversation (codex-delivery.js) names its thread as well.
+      receipt(id, status, turn, thread) {
+        const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
+        if (status === 'delivered' && valid(turn)) {
+          pending.get(id)?.(valid(thread) ? { status, turn, thread } : { status, turn });
         } else if (['busy', 'unavailable', 'uncertain'].includes(status)) pending.get(id)?.({ status });
       },
       close() {

@@ -128,6 +128,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
     // A report can end a turn before the transcript confirms the assignment that started it.
     const capture = (...end) => { replies.capture(...end); assignments.ended(...end); };
     const schedule = () => replies.schedule();
+    const changed = tabId => assignments.changed(tabId);
     const observe = (session, records) => delivery.observe(session, records);
     const observePeer = (session, records) => {
       delivery.observePeer(session, records);
@@ -140,6 +141,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
       sessions.on('submitted', submitted);
       sessions.on('assignment-end', capture);
       sessions.on('change', schedule);
+      sessions.on('change', changed);
       delivery.links.connected = schedule;
       schedule();
       sessions.on('transcript-attachments', observe);
@@ -152,6 +154,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
       sessions.off('submitted', submitted);
       sessions.off('assignment-end', capture);
       sessions.off('change', schedule);
+      sessions.off('change', changed);
       delivery.links.connected = null;
       replies.closed = true;
       sessions.off('transcript-attachments', observe);

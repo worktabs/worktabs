@@ -1415,6 +1415,14 @@ app.whenReady().then(async () => {
         if (!ready) return null;
         return await callHelper(tab.id, '/new-conversation', { agent: 'claude', fresh: true }) && ready();
       },
+      // The tab's Codex chat, shown so that its process starts and connects to Worktabs. Null
+      // when the tab's VS Code never got ready.
+      showCodex: async (tab, current) => {
+        const ready = await helperReady(tab, current);
+        if (!ready) return null;
+        return await callHelper(tab.id, '/show-chat', { agent: 'codex' }) && ready();
+      },
+      reveal: (tab, threadId) => callHelper(tab.id, '/reveal', { agent: 'codex', sessionId: threadId }),
     });
     localMcpServer = mcp;
     if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
