@@ -15,7 +15,7 @@ const { readGrants, inspectGrants } = require('../src/mcp/grants');
 const { discovery } = require('../src/mcp/discovery');
 const { LocalMcpSettings } = require('../src/mcp/settings');
 const { startLocalMcp, listenerStatus } = require('../src/mcp/server');
-const { AgentTokens, agentLauncher, launchArgs, perTab, serverName, tokenEnv, withAgents } = require('../src/mcp/agent-tokens');
+const { AgentTokens, agentLauncher, keyEnv, launchArgs, perTab, serverName, tokenEnv, withAgents } = require('../src/mcp/agent-tokens');
 
 const root = path.resolve('work');
 const repo = path.join(root, 'app');
@@ -51,16 +51,18 @@ function request(url, headers, body) {
   });
 }
 
-// What a wrapper does at launch: ask the hook server for its agent's token.
-async function launch(hooks, agent, procId, tab = 'a', token = hooks.token) {
-  const reply = await request(new URL('/agent-token', hooks.url), { 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId }, { agent });
+// What a wrapper does at launch: ask the hook server for its agent's token, with its key.
+async function launch(hooks, agent, procId, tab = 'a', token = hooks.token, key = hooks.keys?.[agent]) {
+  const reply = await request(new URL('/agent-token', hooks.url),
+    { 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId, 'X-Agent-Key': key || '' }, { agent });
   if (reply.status !== 200) return { status: reply.status };
   const [value, ...args] = reply.body.split('\n');
   return { status: reply.status, token: value, args };
 }
 
-async function release(hooks, agent, procId, tab = 'a') {
-  return (await request(new URL('/agent-token/release', hooks.url), { 'X-Wrapper-Token': hooks.token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId }, { agent })).status;
+async function release(hooks, agent, procId, tab = 'a', key = hooks.keys?.[agent]) {
+  return (await request(new URL('/agent-token/release', hooks.url),
+    { 'X-Wrapper-Token': hooks.token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId, 'X-Agent-Key': key || '' }, { agent })).status;
 }
 
 // What the agent then does with it: list the tools it may call.
@@ -86,6 +88,8 @@ async function setup(t) {
   t.after(() => hooks.close());
   const localTab = tabId => tabId === 'a';
   hooks.agentTokens = agentLauncher({ tokens, read: () => readGrants(file), listener, localTab });
+  // What the tab's environment gives each wrapper.
+  hooks.keys = tokens.keys;
   const start = async () => {
     // A runtime, so that the listener offers send_message as the app's does.
     server = startLocalMcp(file, null, tabs, sessions, { hooks: {}, changed: () => {} }, tokens);
@@ -126,6 +130,12 @@ test('the wrappers are told to name the token by variable, never to pass it', ()
   // The wrappers run on their own and keep a copy of the name.
   assert.equal(require('../src/agents/mac-claude-wrap').TOKEN_ENV, tokenEnv);
   assert.equal(require('../src/codex/codex-wrap').TOKEN_ENV, tokenEnv);
+  // And of the keys, so that both are removed from either agent's environment.
+  assert.deepEqual(require('../src/agents/mac-claude-wrap').KEY_ENVS, [keyEnv.claude, keyEnv.codex]);
+  assert.deepEqual(require('../src/codex/codex-wrap').KEY_ENVS, [keyEnv.claude, keyEnv.codex]);
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'native', 'ClaudeWrap.cs'), 'utf8');
+  assert.match(cs, new RegExp(`const string KeyEnv = "${keyEnv.claude}";`));
+  assert.match(cs, new RegExp(`KeyEnvs = \\{ KeyEnv, "${keyEnv.codex}" \\}`));
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'native', 'ClaudeWrap.cs'), 'utf8'), new RegExp(`const string TokenEnv = "${tokenEnv}";`));
 });
 
@@ -191,6 +201,9 @@ test('a token stops with its process or its tab, and goes only to the tabs Workt
   assert.equal(await release(hooks, 'claude', '400'), 204);
   assert.equal(await tools(port, one.token), 401);
   assert.deepEqual(await tools(port, two.token), ['list_conversations', 'list_workspaces']);
+  // A release needs the agent's key as well.
+  assert.equal(await release(hooks, 'claude', '401', 'a', tokens.keys.codex), 204);
+  assert.deepEqual(await tools(port, two.token), ['list_conversations', 'list_workspaces']);
   tokens.dropTab('a');
   assert.equal(await tools(port, two.token), 401);
 
@@ -204,6 +217,20 @@ test('a token stops with its process or its tab, and goes only to the tabs Workt
   const three = await launch(hooks, 'claude', '405');
   assert.equal((await settings.addClient('Script', 'view')).issued.id, 'script');
   assert.equal((await settings.test('script', three.token)).result, 'wrong-token');
+});
+
+test('a process gets a token only for the agent whose key it holds', async t => {
+  const { port, settings, hooks, start, tokens } = await setup(t);
+  // Codex may send; Claude Code is off. Every process in the tab has the hook token.
+  settings.setAgent('codex', { enabled: true, preset: 'send' });
+  await start();
+  assert.equal((await launch(hooks, 'codex', '500', 'a', hooks.token, tokens.keys.claude)).status, 204);
+  assert.equal((await launch(hooks, 'codex', '500', 'a', hooks.token, '')).status, 204);
+  assert.equal((await launch(hooks, 'codex', '500', 'a', hooks.token, tokens.keys.codex.slice(1))).status, 204);
+  assert.equal((await launch(hooks, 'claude', '500', 'a', hooks.token, tokens.keys.codex)).status, 204);
+  const codex = await launch(hooks, 'codex', '500');
+  assert.deepEqual(await tools(port, codex.token), ['list_conversations', 'list_workspaces', 'send_message']);
+  assert.notEqual(tokens.keys.claude, tokens.keys.codex);
 });
 
 test('a tab holds a bounded number of tokens, dropping the oldest', () => {

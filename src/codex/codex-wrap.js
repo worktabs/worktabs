@@ -39,6 +39,10 @@ function jsonScanner(onMessage, maxBytes = 4 * 1024 * 1024) {
 // The variable agent-tokens.js names in the overrides it hands out. This file is copied out with
 // only its two neighbours, so it cannot require that module; the tests check that they agree.
 const TOKEN_ENV = 'WORKTABS_AGENT_MCP_TOKEN';
+// Its key, which proves to the app that Codex's wrapper asks, and Claude Code's. Neither goes on
+// to Codex, so nothing Codex runs can ask for either agent's token.
+const KEY_ENV = 'WORKTABS_CODEX_MCP_KEY';
+const KEY_ENVS = ['WORKTABS_CLAUDE_MCP_KEY', KEY_ENV];
 
 // Asks the app for Codex's local MCP token. Resolves with the token and the arguments to put
 // before app-server, or null: the agent is off, or the app does not answer in time.
@@ -49,7 +53,8 @@ function agentToken(procId, route = 'agent-token') {
   return new Promise((resolve) => {
     const req = http.request(new URL(route, url), {
       method: 'POST', timeout: 2000,
-      headers: { 'Content-Type': 'application/json', 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId },
+      headers: { 'Content-Type': 'application/json', 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId,
+        'X-Agent-Key': process.env[KEY_ENV] || '' },
     }, (res) => {
       let text = '';
       res.setEncoding('utf8');
@@ -119,6 +124,7 @@ async function run({ binary, args, input = process.stdin, output = process.stdou
   const env = { ...process.env };
   // Only the token the app gave this launch; never one inherited from another session.
   delete env[TOKEN_ENV];
+  for (const name of KEY_ENVS) delete env[name];
   if (mcp) env[TOKEN_ENV] = mcp.token;
   const child = spawn(binary, launch, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
   const delivery = watching && deliveryKey ? require('./codex-delivery').connectDelivery(
@@ -167,4 +173,4 @@ if (require.main === module) {
     .then((code) => process.exit(code));
 }
 
-module.exports = { TOKEN_ENV, agentToken, eventQueue, jsonScanner, run };
+module.exports = { KEY_ENVS, TOKEN_ENV, agentToken, eventQueue, jsonScanner, run };

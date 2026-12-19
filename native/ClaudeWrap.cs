@@ -78,6 +78,7 @@ static class ClaudeWrap
         info.EnvironmentVariables["WORKTABS_PROC_ID"] = procId;
         // Only the token the app gave this launch; never one inherited from another session.
         info.EnvironmentVariables.Remove(TokenEnv);
+        foreach (string name in KeyEnvs) info.EnvironmentVariables.Remove(name);
         if (mcp != null) info.EnvironmentVariables[TokenEnv] = mcp[0];
         // Not disposed: the threads below may still use it as the wrapper exits.
         var usageLines = new BlockingCollection<byte[]>();
@@ -101,7 +102,7 @@ static class ClaudeWrap
             pump.Start();
             child.WaitForExit();
             // The token stops working with claude.
-            if (mcp != null) Post("agent-token/release", AgentBody, procId);
+            if (mcp != null) AgentToken(procId, "agent-token/release");
             // The pipe may still hold claude's last output. A process claude started that keeps
             // the pipe open must not hold this one up (the job ends it when this one exits).
             pump.Join(5000);
@@ -201,6 +202,10 @@ static class ClaudeWrap
     // The variable src/mcp/agent-tokens.js names in the --mcp-config it hands out; the tests check
     // that the two agree.
     const string TokenEnv = "WORKTABS_AGENT_MCP_TOKEN";
+    // Its key, which proves to the app that Claude Code's wrapper asks, and Codex's. Neither goes
+    // on to claude, so nothing claude runs can ask for either agent's token.
+    const string KeyEnv = "WORKTABS_CLAUDE_MCP_KEY";
+    static readonly string[] KeyEnvs = { KeyEnv, "WORKTABS_CODEX_MCP_KEY" };
     static readonly byte[] AgentBody = Encoding.UTF8.GetBytes("{\"agent\":\"claude\"}");
 
     // Asks the app for claude's local MCP token. Returns the token and then the arguments to put
@@ -221,6 +226,7 @@ static class ClaudeWrap
             request.Headers.Add("X-Wrapper-Token", Environment.GetEnvironmentVariable("WORKTABS_HOOK_TOKEN") ?? "");
             request.Headers.Add("X-Wrapper-Tab", Environment.GetEnvironmentVariable("WORKTABS_TAB_ID") ?? "");
             request.Headers.Add("X-Wrapper-Proc", procId);
+            request.Headers.Add("X-Agent-Key", Environment.GetEnvironmentVariable(KeyEnv) ?? "");
             request.ContentLength = AgentBody.Length;
             using (Stream stream = request.GetRequestStream()) stream.Write(AgentBody, 0, AgentBody.Length);
             using (var response = (HttpWebResponse)request.GetResponse())

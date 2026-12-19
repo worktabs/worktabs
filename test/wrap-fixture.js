@@ -4,7 +4,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { launchArgs, tokenEnv } = require('../src/mcp/agent-tokens');
+const { keyEnv, launchArgs, tokenEnv } = require('../src/mcp/agent-tokens');
 
 // As claude 2.1.283 writes it.
 const USAGE = JSON.stringify({
@@ -107,20 +107,22 @@ function settingsCases(settings) {
 // get the arguments first and the token only in its environment, and the token goes back when
 // claude ends. An agent that is off gets nothing, and a token claude inherits must not reach it.
 const MCP_TOKEN = 'ab'.repeat(32);
+// The keys in the tab's environment: the wrapper sends its own, and claude gets neither.
+const MCP_KEYS = { [keyEnv.claude]: 'claude-key', [keyEnv.codex]: 'codex-key' };
 const MCP_ARGS = launchArgs('claude', 'http://127.0.0.1:9/mcp');
 function serveAgentToken(server, { on = true } = {}) {
   const calls = [];
   server.agentTokens = {
-    issue: (agent, tabId, procId) => {
-      calls.push(['issue', agent, tabId, procId]);
+    issue: (agent, tabId, procId, key) => {
+      calls.push(['issue', agent, tabId, procId, key]);
       return on ? { token: MCP_TOKEN, args: MCP_ARGS } : null;
     },
-    release: (agent, tabId, procId) => calls.push(['release', agent, tabId, procId]),
+    release: (agent, tabId, procId, key) => calls.push(['release', agent, tabId, procId, key]),
   };
   return calls;
 }
 
 module.exports = {
-  MCP_ARGS, MCP_TOKEN, serveAgentToken, tokenEnv,
+  MCP_ARGS, MCP_KEYS, MCP_TOKEN, keyEnv, serveAgentToken, tokenEnv,
   CHILD, EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, FIRST, REORDERED, REST, USAGE, runWrapper, settingsCases, writeChild,
 };

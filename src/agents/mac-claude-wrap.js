@@ -39,6 +39,10 @@ const POST_TIMEOUT = 2000;
 // The variable agent-tokens.js names in the --mcp-config it hands out. This file runs on its
 // own, so it cannot require that module; the tests check that the two agree.
 const TOKEN_ENV = 'WORKTABS_AGENT_MCP_TOKEN';
+// Its key, which proves to the app that Claude Code's wrapper asks, and Codex's. Neither goes on
+// to claude, so nothing claude runs can ask for either agent's token.
+const KEY_ENV = 'WORKTABS_CLAUDE_MCP_KEY';
+const KEY_ENVS = [KEY_ENV, 'WORKTABS_CODEX_MCP_KEY'];
 
 // Single quotes for sh: everything but a single quote is literal inside them.
 function shellQuote(value) {
@@ -174,6 +178,7 @@ function agentToken(procId, route = 'agent-token') {
         'X-Wrapper-Token': process.env.WORKTABS_HOOK_TOKEN || '',
         'X-Wrapper-Tab': process.env.WORKTABS_TAB_ID || '',
         'X-Wrapper-Proc': procId,
+        'X-Agent-Key': process.env[KEY_ENV] || '',
       },
     }, (res) => {
       let text = '';
@@ -221,6 +226,7 @@ async function run(argv) {
   delete env.ELECTRON_RUN_AS_NODE;
   // Only the token the app gave this launch; never one inherited from another session.
   delete env[TOKEN_ENV];
+  for (const name of KEY_ENVS) delete env[name];
   if (mcp) env[TOKEN_ENV] = mcp.token;
 
   const child = spawn(claude, args, { stdio: ['inherit', 'pipe', 'inherit'], env });
@@ -271,4 +277,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { TOKEN_ENV, installWrapper, shellQuote, usageScanner, wrapperScript };
+module.exports = { KEY_ENVS, TOKEN_ENV, installWrapper, shellQuote, usageScanner, wrapperScript };

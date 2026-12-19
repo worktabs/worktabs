@@ -12,6 +12,11 @@ const agents = /** @type {const} */ (['claude', 'codex']);
 const serverName = 'worktabs-app';
 // A new name: main.js deletes the WORKTABS_MCP_TOKEN of an old prototype from its environment.
 const tokenEnv = 'WORKTABS_AGENT_MCP_TOKEN';
+// Every process in a tab inherits the hook token, including the agents and the commands they
+// run, so it cannot tell which agent asks. Each agent's wrapper proves it with its own key,
+// given in the tab's environment, and removes both keys from its agent's environment: neither
+// agent, nor anything it runs, can get a token for the other one.
+const keyEnv = { claude: 'WORKTABS_CLAUDE_MCP_KEY', codex: 'WORKTABS_CODEX_MCP_KEY' };
 // What the tools see as the client. Hand-made client IDs cannot contain "@", so these never
 // match one in local-mcp.json.
 const clientIds = { claude: 'claude-code@worktabs', codex: 'codex@worktabs' };
@@ -57,6 +62,14 @@ class AgentTokens {
     // processes share one client, so they share a value no token hashes to.
     /** @type {Record<Agent, string>} */
     this.hashes = { claude: random(32).toString('hex'), codex: random(32).toString('hex') };
+    /** @type {Record<Agent, string>} each wrapper's key, for the tabs' environment (keyEnv) */
+    this.keys = { claude: random(32).toString('hex'), codex: random(32).toString('hex') };
+  }
+
+  /** @param {Agent} agent @param {unknown} key */
+  keyOf(agent, key) {
+    const expected = Buffer.from(this.keys[agent]);
+    return typeof key === 'string' && key.length === expected.length && crypto.timingSafeEqual(Buffer.from(key), expected);
   }
 
   /**
@@ -128,20 +141,20 @@ function withAgents(config, tokens) {
  */
 function agentLauncher({ tokens, read, listener, localTab }) {
   return {
-    /** @param {string} agent @param {string} tabId @param {string} procId */
-    issue(agent, tabId, procId) {
-      if (!isAgent(agent) || !localTab(tabId)) return null;
+    /** @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key the wrapper's key */
+    issue(agent, tabId, procId, key) {
+      if (!isAgent(agent) || !tokens.keyOf(agent, key) || !localTab(tabId)) return null;
       const config = read();
       if (!config?.agents?.[agent]?.enabled) return null;
       const status = listener();
       if (status?.state !== 'listening' || status.port !== config.port) return null;
       return { token: tokens.issue(agent, tabId, procId), args: launchArgs(agent, `http://127.0.0.1:${config.port}/mcp`) };
     },
-    /** @param {string} agent @param {string} tabId @param {string} procId */
-    release(agent, tabId, procId) {
-      if (isAgent(agent)) tokens.release(agent, tabId, procId);
+    /** @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key */
+    release(agent, tabId, procId, key) {
+      if (isAgent(agent) && tokens.keyOf(agent, key)) tokens.release(agent, tabId, procId);
     },
   };
 }
 
-module.exports = { AgentTokens, agentLauncher, agents, clientIds, isAgent, launchArgs, names, perTab, serverName, tokenEnv, withAgents };
+module.exports = { AgentTokens, agentLauncher, agents, clientIds, isAgent, keyEnv, launchArgs, names, perTab, serverName, tokenEnv, withAgents };

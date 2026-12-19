@@ -40,7 +40,7 @@ const { startLocalMcp, listenerStatus } = require('./mcp/server');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
-const { AgentTokens, agentLauncher } = require('./mcp/agent-tokens');
+const { AgentTokens, agentLauncher, keyEnv: agentKeyEnv } = require('./mcp/agent-tokens');
 const { readGrants } = require('./mcp/grants');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
@@ -1534,7 +1534,10 @@ app.whenReady().then(async () => {
         dataDir,
         deliveryKey: id => tabs.has(id) ? hooks.delivery?.prepare(tabs.get(id)) : undefined,
         codexLauncher: path.join(NATIVE_DIR, 'codex-wrap.exe'),
-        env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, EXTENSIONS_GALLERY: undefined },
+        // Each agent's wrapper proves which agent asks for a local MCP token with its key, and
+        // removes both from its agent's environment (agent-tokens.js).
+        env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, EXTENSIONS_GALLERY: undefined,
+          [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,

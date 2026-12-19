@@ -22,7 +22,7 @@ Only the agent that asks needs access. For example, if Codex asks Claude Code to
 
 Nothing needs to be copied or edited. Each time Worktabs launches the agent in a tab, it gives that process its own token:
 
-- The agent's wrapper asks Worktabs for the token at launch and puts it only in the agent's environment. The token never goes to disk, logs, command lines, project files or your agent settings. Worktabs keeps only its digest, in memory.
+- The agent's wrapper asks Worktabs for the token at launch and proves which agent it runs with a key of its own. Neither agent, nor a command it runs, can get the other agent's token. The wrapper puts the token only in the agent's environment. The token never goes to disk, logs, command lines, project files or your agent settings. Worktabs keeps only its digest, in memory.
 - Claude Code gets an `--mcp-config` argument and Codex gets `-c` overrides. Both name a server `worktabs-app`, which reads the token from that environment. `~/.claude.json` and `~/.codex/config.toml` are not changed. Claude Code or Codex started outside Worktabs gets no access.
 - The token works only while the agent's switch and local MCP are on. Turning either off stops access at once. A token also stops when its process ends or its tab stops.
 - A session started before you turned the agent on has no access. The page shows how many have access and how many started earlier. Claude Code starts a new process for each conversation, so start a new conversation. Codex runs one process per tab, so restart the tab. After you turn local MCP off and on again, start them again as well.

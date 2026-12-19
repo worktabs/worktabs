@@ -32,8 +32,8 @@ class HookServer extends EventEmitter {
     this.port = 0;
     this.delivery = null;
     this.assignments = null;
-    /** @type {{ issue: (agent: string, tabId: string, procId: string) => { token: string, args: string[] } | null,
-     *   release: (agent: string, tabId: string, procId: string) => void } | null} */
+    /** @type {{ issue: (agent: string, tabId: string, procId: string, key: unknown) => { token: string, args: string[] } | null,
+     *   release: (agent: string, tabId: string, procId: string, key: unknown) => void } | null} */
     this.agentTokens = null;
     this.logFile = logFile;
   }
@@ -105,14 +105,16 @@ class HookServer extends EventEmitter {
     req.on('end', () => {
       const procId = String(req.headers['x-wrapper-proc'] || '');
       const tabId = req.headers['x-wrapper-tab'];
+      // The agent's own key (agent-tokens.js): the hook token alone does not say which agent asks.
+      const key = req.headers['x-agent-key'];
       let agent = null;
       try { agent = JSON.parse(raw)?.agent; } catch { /* Answered with no token below. */ }
       if (!this.agentTokens || typeof tabId !== 'string' || !tabId || !/^\d+$/.test(procId) || typeof agent !== 'string') return done(204);
       if (req.url === '/agent-token/release') {
-        this.agentTokens.release(agent, tabId, procId);
+        this.agentTokens.release(agent, tabId, procId, key);
         return done(204);
       }
-      const grant = this.agentTokens.issue(agent, tabId, procId);
+      const grant = this.agentTokens.issue(agent, tabId, procId, key);
       if (!grant) return done(204);
       done(200, [grant.token, ...grant.args].join('\n'));
     });

@@ -7,7 +7,7 @@ const path = require('path');
 const test = require('node:test');
 const { HookServer } = require('../src/conversations/hooks');
 const { tempDir } = require('./support');
-const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, MCP_ARGS, MCP_TOKEN, REORDERED, USAGE, runWrapper, serveAgentToken, settingsCases, tokenEnv,
+const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, MCP_ARGS, MCP_KEYS, MCP_TOKEN, keyEnv, REORDERED, USAGE, runWrapper, serveAgentToken, settingsCases, tokenEnv,
   writeChild } = require('./wrap-fixture');
 
 const CSC = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
@@ -84,9 +84,10 @@ test('claude-wrap.exe --hook passes on the session inbox that claude gives hooks
   assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: pipe, token: 'tok' }, 'startup']]);
 });
 
-// Writes its arguments, then the token variable it got ("-" for none), a line each.
+// Writes its arguments, then the token variable and both keys it got ("-" for none), a line each.
 const ENV_CHILD = 'static class EnvChild { static void Main(string[] args) { foreach (string arg in args) System.Console.Write(arg + "\\n"); '
-  + 'System.Console.Write((System.Environment.GetEnvironmentVariable("' + tokenEnv + '") ?? "-") + "\\n"); } }';
+  + 'foreach (string name in new[] { "' + [tokenEnv, keyEnv.claude, keyEnv.codex].join('", "') + '" }) '
+  + 'System.Console.Write((System.Environment.GetEnvironmentVariable(name) ?? "-") + "\\n"); } }';
 
 test('claude-wrap.exe gets claude its local MCP token, only in its environment, and gives it back', { skip, timeout: 60000 }, async (t) => {
   const dir = tempDir(t);
@@ -102,7 +103,7 @@ test('claude-wrap.exe gets claude its local MCP token, only in its environment, 
 
   const run = () => new Promise((resolve) => {
     const env = { ...process.env, WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab1',
-      WORKTABS_CLAUDE_SETTINGS: settings, [tokenEnv]: 'cd'.repeat(32) };
+      WORKTABS_CLAUDE_SETTINGS: settings, [tokenEnv]: 'cd'.repeat(32), ...MCP_KEYS };
     const proc = spawn(exe, [child, 'auth', 'status', '--json'], { env });
     let out = '';
     proc.stdout.on('data', (chunk) => (out += chunk));
@@ -112,11 +113,12 @@ test('claude-wrap.exe gets claude its local MCP token, only in its environment, 
   let calls = serveAgentToken(server);
   const on = await run();
   // In front of a subcommand too, which takes it there as --settings.
-  assert.deepEqual(on.lines, [...MCP_ARGS, '--settings', settings, 'auth', 'status', '--json', MCP_TOKEN]);
-  assert.deepEqual(calls, [['issue', 'claude', 'tab1', on.pid], ['release', 'claude', 'tab1', on.pid]]);
+  // Neither key reaches claude.
+  assert.deepEqual(on.lines, [...MCP_ARGS, '--settings', settings, 'auth', 'status', '--json', MCP_TOKEN, '-', '-']);
+  assert.deepEqual(calls, [['issue', 'claude', 'tab1', on.pid, 'claude-key'], ['release', 'claude', 'tab1', on.pid, 'claude-key']]);
 
   calls = serveAgentToken(server, { on: false });
   const off = await run();
-  assert.deepEqual(off.lines, ['--settings', settings, 'auth', 'status', '--json', '-']);
-  assert.deepEqual(calls, [['issue', 'claude', 'tab1', off.pid]]);
+  assert.deepEqual(off.lines, ['--settings', settings, 'auth', 'status', '--json', '-', '-', '-']);
+  assert.deepEqual(calls, [['issue', 'claude', 'tab1', off.pid, 'claude-key']]);
 });
