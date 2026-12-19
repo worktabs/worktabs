@@ -145,11 +145,15 @@ function cloneRoots(repos) {
 // The folder `repo` (an entry of readOwnedRepos, or a repository from a URL, urlRepo in
 // clone-coordinator.js, with its host and every folder of its path) is cloned into under `root`:
 // as ghq would put it (<root>/<host>/<owner>/<name>, <root>/<host>/<group>/<subgroup>/<name>), or
-// by its name.
+// by its name. Each name is one folder: one that would make another (a "/" or "..", say, from a
+// URL a page gave) throws, as git would write the clone outside the root.
 function cloneDestination(root, ghq, repo) {
   const api = pathApi(root);
-  if (!ghq) return api.join(root, repo.name);
-  return repo.path ? api.join(root, repo.host, ...repo.path) : api.join(root, new URL(repo.url).hostname, repo.owner, repo.name);
+  const names = !ghq ? [repo.name] : repo.path ? [repo.host, ...repo.path] : [new URL(repo.url).hostname, repo.owner, repo.name];
+  if (names.some((name) => !name || /[/\\]/.test(name) || name === '.' || name === '..')) {
+    throw new Error(`Not a folder name: ${names.join('/')}`);
+  }
+  return api.join(root, ...names);
 }
 
 // How the messages name `repo`: owner/name, or every folder of a URL's path (group/sub/name).

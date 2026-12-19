@@ -67,6 +67,13 @@ test('parseCloneUrl refuses other forms', () => {
     'https://example.com/o/../r',
     'https://example.com/o/r%3Ab',
     'https://exa_mple.com/o/r',
+    // Folders that would leave the root once decoded.
+    'https://evil.example/o/..%2F..%2F..%2F..%2Ftmp/payload',
+    'https://evil.example/o/a%2Fb',
+    'https://evil.example/o/a%5Cb',
+    'https://evil.example/%2e%2e/%2e%2e/r',
+    'git@evil.example:o/..%2F..%2Fr',
+    'git@evil.example:../../r',
   ]) {
     assert.ok(parseCloneUrl(text).error, text);
   }

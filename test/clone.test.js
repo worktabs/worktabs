@@ -199,6 +199,11 @@ test('cloneDestination puts a repository in ghq order under a ghq root, else by 
   assert.equal(cloneDestination('/Users/me/src', false, repo), '/Users/me/src/app');
   // A GitHub Enterprise Server's folder is its host, without a port.
   assert.equal(cloneDestination('/srv', true, owned('team', 'x', { url: 'https://ghe.example.com:8443/team/x' })), '/srv/ghe.example.com/team/x');
+  // A name that would make another folder, or leave the root, is never joined.
+  for (const folders of [['o', '../../tmp'], ['..', 'r'], ['o', 'a\\b'], ['o', '']]) {
+    assert.throws(() => cloneDestination('/srv', true, { host: 'example.com', path: folders, name: folders[folders.length - 1] }), /Not a folder name/);
+  }
+  assert.throws(() => cloneDestination('/srv', false, { name: '..' }), /Not a folder name/);
 });
 
 test('rootChoices offers the ghq roots the listed repositories are in, then ~/ghq', () => {
