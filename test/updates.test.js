@@ -157,6 +157,21 @@ test('gallery extensions are offered at the newest release past their minimum ag
   assert.equal(requests.length, 2);
 });
 
+test('after a release installed without waiting (#396), only a newer release old enough is offered, never an older one', async (t) => {
+  const root = codeServerRoot(t);
+  fs.writeFileSync(path.join(root, 'extensions.json'), JSON.stringify([{ identifier: { id: 'acme.tool' }, version: '1.3.0', metadata: { targetPlatform: 'win32-x64' } }]));
+  let versions = [];
+  const { findUpdates } = updatesWith((url) => ({ ok: true, json: async () => ({ extensions: url.includes('includeAllVersions') ? versions : versions.slice(0, 1) }) }), []);
+  const check = async (list) => {
+    versions = list.map(([version, days]) => ({ version, timestamp: daysAgo(days), engines: { vscode: '^1.90.0' } }));
+    const { updates } = await findUpdates({ codeServerVersion: null, codeServerDir: root, extensionsDir: root, extensions: ['acme.tool'], releaseAge: () => 7, now: NOW });
+    return [...updates].map((item) => `${item.from} -> ${item.to}`);
+  };
+  assert.deepEqual(await check([['1.3.0', 2], ['1.2.0', 8]]), []);
+  assert.deepEqual(await check([['1.4.0', 1], ['1.3.0', 3], ['1.2.0', 9]]), []);
+  assert.deepEqual(await check([['1.4.0', 8], ['1.3.0', 10]]), ['1.3.0 -> 1.4.0']);
+});
+
 test('the SHA-256 of a code-server build is read from its release, through gh first', async () => {
   const release = codeServerRelease('4.139.1', 100, 'd');
   const requests = [];

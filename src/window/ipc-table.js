@@ -191,6 +191,9 @@ function appIpcRoutes(app) {
         if (typeof id !== 'string' || typeof target !== 'string' || typeof version !== 'string' || !version) throw new Error(t('Invalid extension selection.'));
         return app.useOpenVsx([id], target, [], version);
       }),
+      // A configured extension the minimum release age holds back, this once; installHeldExtension
+      // checks the ID, the target and that the version is still the newest.
+      'extensions:install-held': fromSettings((id, target, version) => app.installHeldExtension(id, target, version)),
       'extensions:repair': fromSettings(app.repairExtension),
       'extensions:rollback': fromSettings(app.rollbackExtension),
       'extensions:open-code': fromSettings(app.openDesktopCode),

@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('host', {
     browse: (kind) => ipcRenderer.invoke('extensions:browse', kind),
     import: (keys, target) => ipcRenderer.invoke('extensions:import', keys, target),
     openVsx: (id, target, version) => ipcRenderer.invoke('extensions:open-vsx', id, target, version),
+    installHeld: (id, target, version) => ipcRenderer.invoke('extensions:install-held', id, target, version),
     repair: (id, target, version) => ipcRenderer.invoke('extensions:repair', id, target, version),
     rollback: (id, target, version) => ipcRenderer.invoke('extensions:rollback', id, target, version),
     openCode: () => ipcRenderer.invoke('extensions:open-code'),

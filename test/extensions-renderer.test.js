@@ -41,8 +41,9 @@ function setup(overrides = {}, translate = null) {
   const document = {
     getElementById: (id) => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
     createElement: (tag) => new Element(tag),
+    createElementNS: (_ns, tag) => new Element(tag),
   };
-  const context = vm.createContext({ document, settingsDialog: { id: 'settings-1' }, runPending,
+  const context = vm.createContext({ document, settingsDialog: { id: 'settings-1' }, runPending, pageLanguage: 'en',
     t: translate || ((text, args = {}) => text.replace(/\{(\w+)\}/g, (_, key) => args[key])),
     window: { host: {
       answer: (...args) => calls.push(['answer', ...args]),
@@ -362,4 +363,68 @@ test('while Settings checks for extension updates, the actions that would wait a
   ui.context.window.host.extensions.page = async () => ({ error: 'No browser' });
   await ui.element('extension-installed').children[0].children[0].children[0].listeners.click();
   assert.equal(ui.element('extension-status').textContent, 'No browser');
+});
+
+test('a configured extension that is not installed says why, and a held-back one can install its release this once (#396)', async () => {
+  const installs = [];
+  let finish;
+  const ui = setup({ installHeld: (...args) => { installs.push(args); return new Promise((resolve) => { finish = resolve; }); } });
+  const published = new Date(Date.now() - 2.5 * 24 * 60 * 60 * 1000).toISOString();
+  const eligibleAt = Date.parse('2026-12-24T00:00:00Z');
+  ui.data.rows = [
+    { id: 'esbenp.prettier-vscode', name: 'Prettier', active: '', version: '', release: null, missing: { reason: 'held', days: 7, version: '3.6.1', published, eligibleAt } },
+    { id: 'ms-python.vscode-pylance', name: 'Pylance', active: '', version: '', release: null, missing: { reason: 'unavailable', vscode: '1.104.2' } },
+    { id: 'acme.other', name: 'Other', active: '', version: '', release: null, missing: null },
+  ];
+  ui.context.window.host.settings = { openFile: async () => { ui.calls.push(['openFile']); return { error: 'no editor' }; } };
+  ui.run('showExtensionManager()');
+  await tick();
+  const rows = ui.element('extension-installed').children;
+  const nameCell = (row) => row.children[0].children;
+  // Held back: the clock, the age and when it installs; the release and its date in the tooltip.
+  const [, held, when] = nameCell(rows[0]);
+  assert.equal(held.className, 'extension-state held');
+  assert.equal(held.children[1].textContent, 'Waiting 7 days after release');
+  assert.match(held.title, /^3\.6\.1 was released on .+\. Worktabs installs a release once it is 7 days old \(minimumReleaseAge\)\.$/);
+  assert.equal(when.textContent, `Installs on the first start after ${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(eligibleAt)}`);
+  // Its details hold the one-off install and how to stop waiting for it altogether.
+  const details = rows[1];
+  assert.equal(details.className, 'extension-details');
+  assert.equal(details.hidden, true);
+  const [now, always] = details.children[0].children;
+  const [install, note] = now.children;
+  assert.equal(install.textContent, 'Install 3.6.1 without waiting');
+  assert.ok(!install.className.includes('primary'));
+  assert.equal(note.textContent, 'Released 2 days ago · this time only. Settings stay unchanged.');
+  assert.deepEqual(always.children.map((part) => part.textContent ?? part), [
+    'To always install this extension without waiting, add ', '"esbenp.prettier-vscode": 0', ' to minimumReleaseAge in the settings file.', ' ', 'Open settings file']);
+  await always.children[4].listeners.click();
+  await tick();
+  assert.deepEqual(ui.calls.pop(), ['openFile']);
+  assert.equal(ui.element('extension-status').textContent, 'no editor');
+  // Not on Open VSX: a grey state, no details, no button; any other missing row says "Not installed".
+  const unavailable = rows[2];
+  assert.equal(nameCell(unavailable)[1].className, 'extension-state unavailable');
+  assert.equal(nameCell(unavailable)[1].children[1].textContent, 'Not on Open VSX');
+  assert.equal(nameCell(unavailable)[1].title, 'Open VSX has no release of ms-python.vscode-pylance for win32-x64 that runs on VS Code 1.104.2.');
+  assert.equal(unavailable.children[3].children.length, 0);
+  assert.equal(nameCell(rows[3])[1].textContent, 'Not installed');
+
+  // Pending until the install ends, then the list is read again; a failure shows and leaves it usable.
+  const pending = install.listeners.click();
+  assert.deepEqual(installs, [['esbenp.prettier-vscode', 'win32-x64', '3.6.1']]);
+  assert.equal(install.textContent, 'Installing…');
+  assert.equal(install.attributes['aria-busy'], 'true');
+  assert.equal(install.disabled, false);
+  finish({ error: 'The Open VSX release changed. Check for updates again.' });
+  await pending;
+  assert.equal(install.textContent, 'Install 3.6.1 without waiting');
+  assert.equal(install.disabled, false);
+  assert.equal(ui.element('extension-status').textContent, 'The Open VSX release changed. Check for updates again.');
+  let reads = 0;
+  ui.context.window.host.extensions.list = async () => { reads++; return ui.data; };
+  const again = install.listeners.click();
+  finish({ installed: true });
+  await again;
+  assert.equal(reads, 1);
 });

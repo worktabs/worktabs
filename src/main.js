@@ -605,6 +605,7 @@ function createWslServers(distro) {
       }
     },
     galleryInstallSpec: (id, target) => galleryInstallSpec(id, target),
+    galleryInstalled: (id, target) => galleryInstalled(id, target),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
@@ -750,7 +751,7 @@ const probeInstance = createUpdateProbe({
 const {
   coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
-  ensureAgent, hasAgent, galleryInstallSpec,
+  ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, installHeldExtension,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
@@ -1296,7 +1297,7 @@ registerIpc(ipcMain, appIpcRoutes({
     },
     copy: (text) => clipboard.writeText(text),
     restart: () => { setTimeout(restartApp, 0); },
-  }, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, openDesktopCode,
+  }, queueExtensionImports, useOpenVsx, installHeldExtension, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(applyOfferedUpdate, 0),

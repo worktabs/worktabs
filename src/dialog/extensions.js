@@ -29,11 +29,12 @@ function extensionNode(tag, text, className) {
   return node;
 }
 
-function extensionButton(label, action) {
+// `pending`: the label the button shows, busy, until the action ends (runPending).
+function extensionButton(label, action, pending = '') {
   const button = /** @type {HTMLButtonElement} */ (extensionNode('button', label, 'button'));
   button.type = 'button';
   button.disabled = extensionBusy;
-  button.addEventListener('click', () => extensionAction(action));
+  button.addEventListener('click', () => pending ? runPending(button, pending, () => extensionAction(action)) : extensionAction(action));
   extensionRowButtons.push(button);
   return button;
 }
@@ -47,8 +48,8 @@ function extensionControls() {
   extensionProgressEl.setAttribute('aria-hidden', String(!extensionBusy));
   extensionTargetEl.disabled = extensionBusy;
   extensionImportEl.disabled = extensionBusy || !extensionPermissionEl.checked || !extensionSelection().length;
-  for (const button of [...extensionToolButtons, ...extensionRowButtons]) button.disabled = extensionBusy;
-  // The check pending its own result keeps the focus (runPending); the others are disabled.
+  // A button pending its own result keeps the focus (runPending); the others are disabled.
+  for (const button of [...extensionToolButtons, ...extensionRowButtons]) button.disabled = extensionBusy && button.getAttribute('aria-busy') !== 'true';
   extensionCheckEl.disabled = extensionUpdating || (extensionBusy && extensionCheckEl.getAttribute('aria-busy') !== 'true');
   for (const listener of extensionBusyListeners) listener(extensionBusy);
 }
@@ -75,6 +76,67 @@ function renderImports(items) {
   }));
   if (!items.length) extensionCandidatesEl.append(extensionNode('div', t('No local extension source found.'), 'hint'));
   extensionControls();
+}
+
+const EXTENSION_SVG = 'http://www.w3.org/2000/svg';
+// A clock for an extension that waits for the minimum release age, a minus for one Open VSX lacks.
+const MISSING_ICONS = { held: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M6 3.2V6l1.9 1.3' }]],
+  unavailable: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M3.5 6h5' }]] };
+const extensionDate = new Intl.DateTimeFormat(pageLanguage, { month: 'short', day: 'numeric' });
+
+// Why a configured extension is not installed, in place of "Not installed" (#396).
+function missingLines(item, target) {
+  const missing = item.missing;
+  if (missing?.reason !== 'held' && missing?.reason !== 'unavailable') return [extensionNode('div', t('Not installed'), 'extension-muted')];
+  const held = missing.reason === 'held';
+  const state = extensionNode('div', '', `extension-state ${missing.reason}`);
+  const icon = document.createElementNS(EXTENSION_SVG, 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('viewBox', '0 0 12 12');
+  icon.setAttribute('aria-hidden', 'true');
+  for (const [tag, attributes] of MISSING_ICONS[missing.reason]) {
+    const part = document.createElementNS(EXTENSION_SVG, tag);
+    for (const [key, value] of Object.entries(attributes)) part.setAttribute(key, String(value));
+    icon.append(part);
+  }
+  state.append(icon, extensionNode('span', held ? t('Waiting {days} days after release', { days: missing.days }) : t('Not on Open VSX')));
+  const published = Date.parse(missing.published);
+  state.title = held
+    ? t('{version} was released on {date}. Worktabs installs a release once it is {days} days old (minimumReleaseAge).',
+      { version: missing.version, date: Number.isFinite(published) ? extensionDate.format(published) : '?', days: missing.days })
+    : t('Open VSX has no release of {id} for {target} that runs on VS Code {version}.', { id: item.id, target, version: missing.vscode });
+  if (!held || !Number.isFinite(missing.eligibleAt)) return [state];
+  return [state, extensionNode('div', t('Installs on the first start after {date}', { date: extensionDate.format(missing.eligibleAt) }), 'extension-when')];
+}
+
+// In the details of a held-back row: installing the shown release this once, and how to stop
+// waiting for this extension altogether.
+function heldDetails(item, target) {
+  const missing = item.missing;
+  const cell = extensionNode('td');
+  cell.colSpan = 3;
+  const now = extensionNode('div', '', 'extension-install-now');
+  const install = extensionButton(t('Install {version} without waiting', { version: missing.version }),
+    () => window.host.extensions.installHeld(item.id, target, missing.version).then(async (result) => {
+      if (result?.error) throw new Error(result.error);
+      await refreshExtensions();
+    }), t('Installing…'));
+  install.classList.add('extension-install-now-button');
+  const published = Date.parse(missing.published);
+  const days = Number.isFinite(published) ? Math.floor((Date.now() - published) / (24 * 60 * 60 * 1000)) : '?';
+  now.append(install, extensionNode('span', t('Released {days} days ago · this time only. Settings stay unchanged.', { days }), 'extension-install-note'));
+  const always = extensionNode('div', '', 'extension-release-age');
+  const [before, after] = t('To always install this extension without waiting, add {setting} to minimumReleaseAge in the settings file.', { setting: '\u0000' }).split('\u0000');
+  const file = /** @type {HTMLButtonElement} */ (extensionNode('button', t('Open settings file'), 'extension-link extension-settings-file'));
+  file.type = 'button';
+  file.addEventListener('click', () => window.host.settings.openFile().then((result) => {
+    if (result?.error) throw new Error(result.error);
+  }).catch(showExtensionError));
+  always.append(before, extensionNode('code', `"${item.id}": 0`), after, ' ', file);
+  cell.append(now, always);
+  const row = extensionNode('tr', '', 'extension-details');
+  row.append(cell, extensionNode('td'));
+  return row;
 }
 
 // The target and the version belong to the same read as the button. A target
@@ -169,7 +231,7 @@ function extensionRows(item, target, members = []) {
     const other = extensionNode('div', t('{source} · {version}', { source, version }), 'extension-muted');
     other.title = item.location;
     name.append(other);
-  } else if (!item.version) name.append(extensionNode('div', t('Not installed'), 'extension-muted'));
+  } else if (!item.version) name.append(...missingLines(item, target));
 
   const other = extensionNode('td');
   const desktop = extensionNode('td');
@@ -186,6 +248,7 @@ function extensionRows(item, target, members = []) {
   }
 
   const extra = [];
+  if (!item.version && item.missing?.reason === 'held') extra.push(heldDetails(item, target));
   if (other.children.length || desktop.children.length || openVsx.children.length) {
     const details = extensionNode('tr', '', 'extension-details');
     details.append(other, desktop, openVsx, extensionNode('td'));

@@ -8,7 +8,7 @@ const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const semver = require('semver');
 const { t } = require('../i18n');
-const { oldEnough } = require('./release-age');
+const { DAY, oldEnough } = require('./release-age');
 
 const API = 'https://open-vsx.org/api';
 // As for any import: a VSIX is read whole, and Node cannot read 2 GiB or more into one buffer.
@@ -17,6 +17,8 @@ const MAX_DOWNLOAD_BYTES = 2 * 1024 ** 3 - 1;
 /**
  * @typedef {{ kind: 'openvsx', id: string, name: string, version: string, targetPlatform: string, download: string,
  *   sha256: string, bundled: string[], page: string, published: string, heldBack?: string }} Release
+ * @typedef {{ version: string, published: string, eligibleAt: number | null }} Waiting The newest compatible
+ *   release when none is old enough yet, and when the first of them will be (null: no time).
  * @typedef {(url: string, options?: { signal?: AbortSignal }) => Promise<Response>} Fetch
  */
 
@@ -69,9 +71,13 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
   // when the latest version does not qualify. It carries each version's time, so the age needs no
   // request per version; it holds the newest 100 versions (Open VSX's default page), far more
   // than a minimum age of days skips. `heldBack` names a newer release that is not old enough yet.
-  /** @returns {Promise<Release | null>} */
-  async function latestRelease(id, target, vscode, minimumDays = 0) {
+  // When compatible releases exist but none is old enough, `onWaiting` is told the newest of them
+  // and when the oldest of them reaches the age: the first that will install.
+  /** @param {(waiting: Waiting) => void} [onWaiting] @returns {Promise<Release | null>} */
+  async function latestRelease(id, target, vscode, minimumDays = 0, onWaiting = undefined) {
     const at = now();
+    // Compatible releases that are all too new, of the platform and of universal.
+    const young = [];
     for (const platform of [target, 'universal']) {
       const query = `${API}/-/query?extensionId=${encodeURIComponent(id)}&targetPlatform=${platform}`;
       const usable = (entry) => !entry.preRelease && entry.files?.download && engineAccepts(entry.engines?.vscode, vscode);
@@ -83,6 +89,12 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
       const newest = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version));
       const found = newest.find(aged);
       if (found) return { ...release(found), ...(newest[0] !== found ? { heldBack: newest[0].version } : {}) };
+      young.push(...newest);
+    }
+    if (young.length && onWaiting) {
+      const newest = young.reduce((a, b) => (semver.gt(b.version, a.version) ? b : a));
+      const times = young.map((entry) => Date.parse(entry.timestamp)).filter(Number.isFinite);
+      onWaiting({ version: newest.version, published: release(newest).published, eligibleAt: times.length ? Math.min(...times) + minimumDays * DAY : null });
     }
     return null;
   }

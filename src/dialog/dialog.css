@@ -711,6 +711,25 @@ body {
   cursor: pointer;
 }
 .extension-table .extension-details .button { max-width: calc(100% - 15px); }
+/* Why a configured extension is not installed, in place of "Not installed" (#396). */
+.extension-state { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--text-muted); }
+.extension-state .icon { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+/* Held back is expected and ends by itself, so only the clock carries the warning color. */
+.extension-state.held .icon { stroke: var(--warning-icon); }
+.extension-when { margin: 1px 0 0 16px; color: var(--text-muted); font-size: 11px; }
+/* Installing a held-back release this once is never the main action: it installs by itself later. */
+.extension-install-now { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.extension-table .extension-details .button.extension-install-now-button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.extension-install-note { color: var(--text-muted); font-size: 11px; }
+.extension-details .extension-install-now + .extension-release-age { margin-top: 8px; }
+.extension-details .extension-release-age { color: var(--text-muted); font-size: 11px; line-height: 16px; user-select: text; }
+.extension-release-age code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--dialog-text) 8%, transparent);
+  font: 11px Consolas, "Cascadia Mono", Menlo, monospace;
+}
+.extension-table .extension-details button.extension-settings-file { font-size: 11px; color: var(--accent); }
 .extension-candidates { border-top: 1px solid var(--input-border); }
 .extension-candidate { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .extension-candidate > span { overflow-wrap: anywhere; }

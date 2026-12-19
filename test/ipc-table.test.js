@@ -152,6 +152,9 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(settings.calls.pop(), ['useOpenVsx', ['acme.demo'], 'linux-x64', [], '1.0.0']);
   await settings.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0');
   assert.deepEqual(settings.calls.pop(), ['repairExtension', 'acme.demo', 'win32-x64', '1.0.0']);
+  await settings.call('extensions:install-held', 'acme.demo', 'linux-x64', '1.2.0');
+  assert.deepEqual(settings.calls.pop(), ['installHeldExtension', 'acme.demo', 'linux-x64', '1.2.0']);
+  assert.deepEqual(await elsewhere.call('extensions:install-held', 'acme.demo', 'win32-x64', '1.2.0'), { error: 'Open Settings first.' });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });
   assert.deepEqual(await settings.call('extensions:update'), { error: 'No updates are available.' });
   await settings.call('settings:open-file');

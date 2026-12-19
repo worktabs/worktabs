@@ -10,7 +10,7 @@ const CODEX = AGENTS.codex.extension.toLowerCase();
 
 function createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions,
   vscodeVersion, checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate,
-  extensionCandidates, releasesByTarget }) {
+  extensionCandidates, releasesByTarget, missingByTarget = new Map() }) {
   // Gallery installs predate snapshots. Older Claude installs can lack source metadata.
   // Codex was never installed from the gallery by default.
   function galleryAgent(item) {
@@ -148,6 +148,8 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
         desktop, desktopNewer: active === 'vscode' && newer(desktop?.version),
         release, releaseNewer: active === 'openvsx' && newer(release),
         canTake: Boolean(!pack && !managed && !gallery && release && (active !== 'openvsx' || newer(release) || damaged)),
+        // Why a configured gallery extension is not installed (galleryInstallSpec), until it is.
+        missing: !version && !damaged ? missingByTarget.get(target)?.get(id) || null : null,
       };
     });
     const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscode || '?' }) : config.codeServerVersion;
