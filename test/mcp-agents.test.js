@@ -415,7 +415,9 @@ test('an agent with Delegate lists its tools at once, and Claude Code delegates 
   assert.equal(parentOf(token), 'claude:fresh');
 });
 
-test('a conversation in WSL is the caller of its calls, but cannot delegate: its report could not come back', async t => {
+// A WSL folder is a Windows path (\\wsl.localhost\...), which other systems do not take as absolute.
+test('a conversation in WSL is the caller of its calls, but cannot delegate: its report could not come back',
+  { skip: process.platform !== 'win32' && 'WSL tabs run on Windows only' }, async t => {
   const { port, settings, hooks, start, sessions, file, tokens, listener } = await setup(t);
   settings.setAgent('claude', { enabled: true, preset: 'delegate' });
   await start();
