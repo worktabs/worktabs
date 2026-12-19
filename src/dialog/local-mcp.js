@@ -24,7 +24,7 @@ function mcpPresetLabel(preset) {
 }
 
 function mcpPresetHelp(preset) {
-  if (preset === 'delegate') return t('Also starts new conversations in Claude Code or Codex and gets each one\'s report back in the conversation that started it, while Worktabs keeps running.');
+  if (preset === 'delegate') return t('Also creates branches with their worktrees, starts new conversations in Claude Code or Codex there or in other folders, and gets each one\'s report back in the conversation that started it, while Worktabs keeps running.');
   return preset === 'send'
     ? t('Lists conversations and sends them messages. Codex receives a message directly; Claude Code asks you first.')
     : t('Lists open repositories, folders and the state of their conversations.');

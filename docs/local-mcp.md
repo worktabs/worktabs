@@ -32,11 +32,12 @@ Worktabs leaves the agents' own MCP settings alone. If an agent also has a `work
 
 ### Let Claude Code delegate
 
-With **View, send and delegate**, Claude Code can also [start a new assignment](#start-a-new-assignment) in Claude Code or Codex in any granted folder, and gets [one report](#return-one-report-to-the-parent) back from each. It gets `start_conversation` and `cancel_assignment` as well. It cannot use `create_worktree`, which needs a branch named in [a grant made by hand](#grants-made-by-hand).
+With **View, send and delegate**, Claude Code can also create a branch with its worktree, [start a new assignment](#start-a-new-assignment) in Claude Code or Codex in any granted folder, and get [one report](#return-one-report-to-the-parent) back from each. It gets `create_worktree`, `start_conversation` and `cancel_assignment` as well.
 
 - The parent is the conversation that calls. One claude process runs one conversation at a time, and its hooks tell Worktabs which one, so there is no parent to configure. After `/clear`, the new conversation becomes the parent.
 - The tools show up only once the process has reported its conversation, and only while that conversation's folder is granted. Exclude a folder to keep its conversations from delegating.
 - Each conversation sees and cancels only the assignments it started, although all Claude Code conversations share one client.
+- `create_worktree` takes `{"repository":"<alias>","branch":"feat/export","requestId":"checkout-1"}`, where the alias is a repository's own folder from `list_workspaces`, not one of its worktrees. Claude Code names the branch. Worktabs checks the name with Git, creates the branch from the default branch, and picks the folder next to the repository as the side bar does (`api-feat-export`). It refuses a branch or folder that exists with `branch_unavailable`, and copies no `.worktreeinclude` files. Git can run the repository's hooks. The new worktree's tab opens without taking focus, and the receipt has its `alias` for `start_conversation`. One turn of a conversation can create up to five worktrees. After that, the receipt is `limit`. Worktabs never removes them: remove the ones you no longer need from the side bar.
 - A child starts without your review, as with any client allowed to start conversations. Its report can start a new turn in the parent. Choose this only for folders you trust, keep approval checks on, and exclude the rest.
 - Reports arrive while Worktabs keeps running. A report that is still waiting when Worktabs quits, or when the parent's tab closes, is not delivered: its `reply` state becomes `revoked`.
 - Codex cannot delegate yet. One Codex process runs many threads, so its token does not say which thread calls.

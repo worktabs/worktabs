@@ -8,8 +8,9 @@ const presetActions = {
   view: ['list_workspaces', 'list_conversations'],
   send: ['list_workspaces', 'list_conversations', 'send_message'],
   // Starts a conversation in any granted folder, with either provider, and gets its report back.
-  // Only for Claude Code, whose parent conversation Worktabs knows (grants.js).
-  delegate: ['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'return_events'],
+  // Creates a branch and worktree, named by the agent, from a granted repository. Only for Claude
+  // Code, whose parent conversation Worktabs knows (grants.js).
+  delegate: ['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'return_events', 'create_worktree'],
 };
 
 /** @param {string} folder */

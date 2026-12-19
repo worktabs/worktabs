@@ -7,6 +7,8 @@ const actions = new Set(['list_workspaces', 'list_conversations', 'send_message'
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
 const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
 const presets = ['view', 'send'];
+// Git checks a branch name as well. This keeps options and odd characters out first.
+const branchName = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,120}$/;
 // Delegating needs a parent conversation to report to. Worktabs knows it only for a Claude Code
 // process it launched: one claude process runs one conversation at a time.
 const agentPresets = { claude: [...presets, 'delegate'], codex: presets };
@@ -24,8 +26,7 @@ function assignmentScope(scope) {
   const checkout = scope.checkout;
   if (!scope.actions.includes('create_worktree')) return checkout === undefined;
   return onlyKeys(checkout, ['repository', 'branch']) && typeof checkout.repository === 'string' &&
-    name.test(checkout.repository) && typeof checkout.branch === 'string' &&
-    /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,120}$/.test(checkout.branch);
+    name.test(checkout.repository) && typeof checkout.branch === 'string' && branchName.test(checkout.branch);
 }
 
 function validParent(client) {
@@ -147,4 +148,4 @@ function authenticate(read, port, authorization, tokens = null, caller = null) {
   return agent ? withParent(agent, caller?.(holder)) : null;
 }
 
-module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets, agentPresets };
+module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets, agentPresets, branchName };

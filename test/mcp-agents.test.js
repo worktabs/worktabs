@@ -8,7 +8,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
-const { tempDir } = require('./support');
+const { git, makeRepo, tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { HookServer } = require('../src/conversations/hooks');
 const { readGrants, inspectGrants, authenticate } = require('../src/mcp/grants');
@@ -310,7 +310,7 @@ function claudeTurn(sessions, tab, folder, session, turn, proc, end = false) {
 
 test('Claude Code with Delegate starts conversations from the one its process runs, and only from there', async t => {
   const { port, settings, hooks, start, sessions } = await setup(t);
-  const assignments = ['cancel_assignment', 'list_conversations', 'list_workspaces', 'send_message', 'start_conversation'];
+  const assignments = ['cancel_assignment', 'create_worktree', 'list_conversations', 'list_workspaces', 'send_message', 'start_conversation'];
   settings.setAgent('claude', { enabled: true, preset: 'delegate' });
   await start();
   const { token } = await launch(hooks, 'claude', '100');
@@ -332,7 +332,8 @@ test('Claude Code with Delegate starts conversations from the one its process ru
   assert.equal(callerOf(sessions, openTabs(), { agent: 'claude', tabId: 'w', procId: '100' }), null);
 });
 
-test('a Claude Code parent gets its child\'s report through its inbox, and another conversation cannot touch the assignment', async t => {
+// Assignments of a delegating Claude Code, whose conversation "boss" runs in process 100 of tab b.
+function delegating(t) {
   const dir = tempDir(t);
   const folders = { boss: path.join(dir, 'boss'), kid: path.join(dir, 'kid') };
   for (const folder of Object.values(folders)) fs.mkdirSync(folder);
@@ -365,16 +366,24 @@ test('a Claude Code parent gets its child\'s report through its inbox, and anoth
       return tabs.get(folder);
     },
     async first(tab, prompt) { opened.push({ tab, prompt }); return true; },
+    refresh() {},
+    add(folder) { tabs.set(folder, { id: folder, folder, server: 'running' }); },
   };
   const router = new Assignments({ file: path.join(dir, 'mcp-assignments.json'), delivery, tabs, sessions, runtime });
   sessions.on('submitted', router.submitted.bind(router));
   sessions.on('assignment-end', (...end) => router.replies.capture(...end));
-  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
   const caller = holder => callerOf(sessions, tabs, holder);
   const clientOf = token => authenticate(read, 4000, 'Bearer ' + token, tokens, caller);
   const boss = tokens.issue('claude', 'b', '100');
   claudeTurn(sessions, 'b', folders.boss, 'boss', 'turn-1', '100');
-  const client = clientOf(boss);
+  // What boss's next request authenticates as: the grant expands over the tabs open then.
+  return { dir, folders, tabs, tokens, sessions, discover, router, opened, posted, clientOf, me: () => clientOf(boss) };
+}
+
+test('a Claude Code parent gets its child\'s report through its inbox, and another conversation cannot touch the assignment', async t => {
+  const { dir, folders, tabs, tokens, sessions, discover, router, opened, posted, clientOf, me } = delegating(t);
+  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
+  const client = me();
   assert.equal(client.parent.conversation, 'claude:boss');
   const kid = [...discover.workspaces(client, 'start_conversation')].find(item => item.scope.folder === folders.kid).scope.alias;
   const call = { workspace: kid, provider: 'codex', message: 'Private prompt', requestId: 'job' };
@@ -403,4 +412,41 @@ test('a Claude Code parent gets its child\'s report through its inbox, and anoth
   // The ledger keeps digests: neither the parent's folder and conversation nor the assignment.
   const ledger = fs.readFileSync(path.join(dir, 'mcp-assignments.json'), 'utf8');
   for (const secret of ['boss', 'Private prompt']) assert.ok(!ledger.includes(secret), secret);
+});
+
+test('a delegating Claude Code creates the branch it names next to a granted repository, opens its tab and starts a child there', async t => {
+  const { dir, tabs, discover, router, opened, me } = delegating(t);
+  const repo = makeRepo(dir, 'api');
+  tabs.set('r', { id: 'r', folder: repo, server: 'running' });
+  const tool = name => router.tools(me()).find(item => item.name === name);
+  const alias = [...discover.workspaces(me(), 'create_worktree')].find(item => item.scope.folder === repo).scope.alias;
+  // The arguments never take a path, and a branch name never an option.
+  assert.equal(tool('create_worktree').valid({ requestId: 'x', repository: alias, branch: '-b' }), false);
+  assert.equal(tool('create_worktree').valid({ requestId: 'x', repository: alias, branch: 'a', folder: dir }), false);
+  const call = { requestId: 'job', repository: alias, branch: 'feat/export' };
+  const created = await tool('create_worktree').run(call);
+  const folder = path.join(dir, 'api-feat-export');
+  assert.equal(created.status, 'created');
+  assert.equal(created.alias, 'api-feat-export');
+  assert.ok(created.workspace);
+  assert.equal(git(folder, 'branch', '--show-current'), 'feat/export');
+  assert.equal(tabs.get(folder).folder, folder);
+  assert.deepEqual(await tool('create_worktree').run(call), created);
+  assert.equal((await tool('create_worktree').run({ ...call, branch: 'feat/other' })).status, 'conflict');
+  // A branch or folder that exists, or a name Git refuses, changes nothing.
+  for (const branch of ['feat/export', 'main', 'bad..name']) {
+    assert.equal((await tool('create_worktree').run({ requestId: branch.replace(/\W/g, ''), repository: alias, branch })).status, 'branch_unavailable', branch);
+  }
+  // Only from a repository's own folder, not from one of its worktrees.
+  assert.equal((await tool('create_worktree').run({ requestId: 'nested', repository: created.alias, branch: 'nested' })).status, 'unavailable');
+  const started = await tool('start_conversation').run({ requestId: 'child', workspace: created.alias, provider: 'codex', message: 'Export it.' });
+  assert.equal(started.status, 'review_required');
+  assert.equal(opened[0].tab.folder, folder);
+  // A bounded number per turn of the parent.
+  for (const n of [1, 2, 3, 4]) assert.equal((await tool('create_worktree').run({ requestId: 'n' + n, repository: alias, branch: 'n' + n })).status, 'created');
+  assert.equal((await tool('create_worktree').run({ requestId: 'n5', repository: alias, branch: 'n5' })).status, 'limit');
+  assert.equal(fs.existsSync(path.join(dir, 'api-n5')), false);
+  const ledger = fs.readFileSync(path.join(dir, 'mcp-assignments.json'), 'utf8');
+  // Aliases are kept as for any grant; the branch, folder and message are not.
+  for (const secret of ['feat/export', folder.replace(/\\/g, '\\\\'), 'Export it']) assert.ok(!ledger.includes(secret), secret);
 });
