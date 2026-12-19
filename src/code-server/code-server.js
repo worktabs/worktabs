@@ -44,6 +44,14 @@ async function isInstalled(dir, entries, id, version) {
   return false;
 }
 
+// The lowercase IDs in `entries` whose folder holds their manifest: an entry left by an
+// interrupted install is not one, and is planned again.
+async function workingIds(dir, entries) {
+  const ids = new Set();
+  for (const entry of entries) if (entry.id && !ids.has(entry.id) && await isInstalled(dir, entries, entry.id, undefined)) ids.add(entry.id);
+  return ids;
+}
+
 // Installs `spec` (a VSIX, an ID, or <id>@<version>) by its gallery plan where the manager has
 // one: what the extension needs first, then the extension, each pinned to a release past the
 // minimum release age and without code-server's own dependency installs, which would take the
@@ -54,8 +62,7 @@ async function isInstalled(dir, entries, id, version) {
 async function installByPlan(manager, spec, entries) {
   const gallery = !spec.toLowerCase().endsWith('.vsix');
   const [id, version = ''] = gallery ? spec.split('@') : [spec];
-  const installed = new Set(entries.filter((entry) => entry.id && entry.validLocation).map((entry) => entry.id));
-  const plan = gallery && manager.galleryInstallPlan ? await manager.galleryInstallPlan(id, version, installed) : null;
+  const plan = gallery && manager.galleryInstallPlan ? await manager.galleryInstallPlan(id, version, await workingIds(manager.extensionsDir, entries)) : null;
   if (!plan) { await manager.installExtension(spec); return true; }
   if (!plan.length) return false;
   for (const [index, each] of plan.entries()) {

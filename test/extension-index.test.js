@@ -79,7 +79,9 @@ test('a missing gallery extension is installed by its plan, without code-server\
   const extensions = tempDir(t);
   fs.mkdirSync(path.join(extensions, 'base'));
   fs.writeFileSync(path.join(extensions, 'base', 'package.json'), JSON.stringify({ publisher: 'acme', name: 'base', version: '0.8.0' }));
-  fs.writeFileSync(path.join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id: 'acme.base' }, version: '0.8.0', relativeLocation: 'base' }]));
+  // acme.broken was left by an interrupted install: listed, with no folder.
+  fs.writeFileSync(path.join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id: 'acme.base' }, version: '0.8.0', relativeLocation: 'base' },
+    { identifier: { id: 'acme.broken' }, version: '1.0.0', relativeLocation: 'broken' }]));
   const installed = [];
   const plans = { 'acme.new': ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.new@1.2.0'], 'acme.young': [], 'acme.plain': null };
   const manager = { extensionsDir: extensions, installExtension: async (id, options) => installed.push([id, options]),

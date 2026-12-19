@@ -1102,6 +1102,14 @@ test('a missing gallery extension is planned at the newest releases past its min
   assert.deepEqual(await exact.service.galleryInstallPlan('acme.old', 'linux-x64', '3.0.0'), ['acme.old@3.0.0']);
   assert.deepEqual(await exact.service.galleryInstallPlan('acme.linux-new', 'linux-x64', '3.0.0'), []);
   assert.ok(exact.lines.includes('acme.linux-new for linux-x64 not installed: Open VSX has no compatible release of acme.linux-new 3.0.0 7 days old yet (minimumReleaseAge)'));
+  // A universal build old enough does not stand for a newer build of the same version for the target.
+  const universal = openVsxSetup({ now: () => NOW, openVsx: {
+    latestRelease: async (id) => ({ ...release(id, '2.0.0'), targetPlatform: 'universal', published: ago(30) }),
+    releaseOf: async (id, version) => ({ ...release(id, version), targetPlatform: id === 'acme.split' ? 'win32-x64' : 'universal', published: ago(id === 'acme.split' ? 1 : 30) }),
+  } });
+  universal.config.minimumReleaseAge = { default: 7 };
+  assert.deepEqual(await universal.service.galleryInstallPlan('acme.split'), []);
+  assert.deepEqual(await universal.service.galleryInstallPlan('acme.same'), ['acme.same@2.0.0']);
   // Nothing is installed when any package is not old enough yet.
   assert.deepEqual(await service.galleryInstallPlan('acme.young', 'linux-x64'), []);
   assert.deepEqual(await service.galleryInstallPlan('acme.needs-young'), []);

@@ -414,7 +414,11 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       seen.add(id);
       if (seen.size > 50) throw new Error(t('{name} needs too many other extensions.', { name: spec }));
       const found = exact ? await openVsx.releaseOf(id, exact, target) : await openVsx.latestRelease(id, target, vscode, days);
-      if (!found || (exact && !oldEnough(found.published, days, now()))) {
+      // code-server installs `id@version` as the build for the machine where there is one, so a
+      // universal build that is old enough does not stand for a newer build of the same version.
+      const own = found && found.targetPlatform !== target ? await openVsx.releaseOf(id, found.version, target) : null;
+      if (!found || (exact && !oldEnough(found.published, days, now())) ||
+          (own?.targetPlatform === target && !oldEnough(own.published, days, now()))) {
         log(`${spec} for ${target} not installed: Open VSX has no compatible release of ${id}${exact ? ` ${exact}` : ''} ${days} days old yet (minimumReleaseAge)`);
         return false;
       }
