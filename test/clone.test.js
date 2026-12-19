@@ -1,19 +1,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  checkDestination,
+  checkRoot,
   cloneCommand,
   cloneDestination,
   cloneFailure,
   cloneRoots,
   clonedKeys,
-  defaultDestination,
-  destinationIn,
+  firstRoot,
   folderKey,
   isHiddenOwner,
   mergeOwned,
+  linuxPathOf,
   repoKey,
-  rootOf,
+  rootChoices,
   unclonedGroups,
 } = require('../src/repos/clone');
 const { windowsPath } = require('../src/wsl/wsl');
@@ -199,51 +199,63 @@ test('cloneDestination puts a repository in ghq order under a ghq root, else by 
   assert.equal(cloneDestination('/srv', true, owned('team', 'x', { url: 'https://ghe.example.com:8443/team/x' })), '/srv/ghe.example.com/team/x');
 });
 
-test('destinationIn follows the choice at a folder, else whether it is a ghq root', () => {
-  const repo = owned('o', 'app');
+test('rootChoices offers the ghq roots the listed repositories are in, then ~/ghq', () => {
   const roots = [
     { root: 'C:\\repos', ghq: true, count: 3 },
     { root: 'C:\\work', ghq: false, count: 2 },
+    { root: 'C:\\Users\\me\\ghq', ghq: true, count: 1 },
   ];
-  const nothing = () => false;
-  assert.equal(destinationIn('c:\\Repos\\', roots, repo, nothing), 'c:\\Repos\\github.com\\o\\app');
-  assert.equal(destinationIn('C:\\work', roots, repo, nothing), 'C:\\work\\app');
-  // A folder picked that already has a folder of a host in it.
-  const seen = [];
-  const ghqRoot = (p) => {
-    seen.push(p);
-    return p === 'D:\\src\\github.com';
+  assert.deepEqual(rootChoices(roots, 'C:\\Users\\me\\ghq'), [{ root: 'C:\\repos', count: 3 }, { root: 'C:\\Users\\me\\ghq', count: 1 }]);
+  assert.deepEqual(rootChoices(roots.slice(0, 2), 'c:\\users\\me\\ghq\\'), [{ root: 'C:\\repos', count: 3 }, { root: 'c:\\users\\me\\ghq\\', count: 0 }]);
+  assert.deepEqual(rootChoices([], '/home/me/ghq'), []);
+  assert.deepEqual(rootChoices([{ root: '/home/me/src', ghq: false, count: 2 }], '/home/me/ghq'), []);
+});
+
+test('firstRoot starts from cloneRoot only when it is a root in ghq layout, else ~/ghq', () => {
+  const home = 'C:\\Users\\me\\ghq';
+  const roots = [{ root: 'C:\\repos', ghq: true, count: 3 }, { root: 'C:\\work', ghq: false, count: 2 }];
+  const entry = (name, folder = true) => ({ name, isDirectory: () => folder });
+  const readdir = (p) => {
+    if (p === 'D:\\src') return [entry('github.com'), entry('notes.txt', false)];
+    if (p === 'D:\\flat') return [entry('app'), entry('gitlab.com', false)];
+    throw new Error('ENOENT');
   };
-  assert.equal(destinationIn('D:\\src', roots, repo, ghqRoot), 'D:\\src\\github.com\\o\\app');
-  assert.equal(destinationIn('D:\\other', roots, repo, ghqRoot), 'D:\\other\\app');
-  assert.deepEqual(seen, ['D:\\src\\github.com', 'D:\\other\\github.com']);
+  assert.equal(firstRoot('', roots, home, readdir), home);
+  assert.equal(firstRoot('c:\\repos\\', roots, home, readdir), 'c:\\repos\\');
+  // A parent folder of repositories is not a root: cloning there would change its layout.
+  assert.equal(firstRoot('C:\\work', roots, home, readdir), home);
+  assert.equal(firstRoot('D:\\src', roots, home, readdir), 'D:\\src');
+  assert.equal(firstRoot('D:\\flat', roots, home, readdir), home);
+  assert.equal(firstRoot('E:\\gone', roots, home, readdir), home);
 });
 
-test('rootOf and defaultDestination start the next clone where the last one went', () => {
+test('checkRoot wants a full path to a folder, and says where the repository goes under it', () => {
   const repo = owned('o', 'app');
-  const next = owned('o', 'next');
-  assert.equal(rootOf('D:\\src\\github.com\\O\\app', repo), 'D:\\src');
-  assert.equal(rootOf('D:\\src\\app', repo), 'D:\\src');
-  assert.equal(rootOf('/Users/me/ghq/github.com/o/app', repo), '/Users/me/ghq');
-  const roots = [{ root: 'C:\\work', ghq: false, count: 2 }];
-  assert.equal(defaultDestination(roots, 'D:\\src', next, (p) => p === 'D:\\src\\github.com'), 'D:\\src\\github.com\\o\\next');
-  assert.equal(defaultDestination(roots, null, next), 'C:\\work\\next');
-  assert.equal(defaultDestination([], null, next), '');
+  const files = new Set(['C:\\file', '/Users/me/file']);
+  const folders = new Set(['C:\\repos', 'C:\\repos\\github.com\\o\\app', 'C:\\taken\\github.com\\o\\app', 'C:\\repos\\github.com\\o\\app\\.git']);
+  const exists = (p) => files.has(p) || folders.has(p);
+  const isFolder = (p) => folders.has(p);
+  const win = { exists, isFolder, platform: 'win32' };
+  assert.deepEqual(checkRoot('  C:\\new  ', repo, win), { root: 'C:\\new', dest: 'C:\\new\\github.com\\o\\app', error: null });
+  // A git repository already where it goes is fine: it joins the list as it is.
+  assert.deepEqual(checkRoot('C:\\repos', repo, win), { root: 'C:\\repos', dest: 'C:\\repos\\github.com\\o\\app', error: null });
+  assert.equal(checkRoot('\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq', repo, win).dest, '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\o\\app');
+  assert.match(checkRoot('', repo, win).error, /Enter the root folder/);
+  assert.match(checkRoot('ghq', repo, win).error, /full path/);
+  assert.match(checkRoot('\\ghq', repo, win).error, /full path/);
+  assert.match(checkRoot('C:\\file', repo, win).error, /a file/);
+  assert.match(checkRoot('C:\\taken', repo, win).error, /already exists and is not a git repository/);
+  const mac = { exists, isFolder, platform: 'darwin' };
+  assert.deepEqual(checkRoot('/Users/me/ghq', repo, mac), { root: '/Users/me/ghq', dest: '/Users/me/ghq/github.com/o/app', error: null });
+  assert.match(checkRoot('~/ghq', repo, mac).error, /full path/);
+  assert.match(checkRoot('/Users/me/file', repo, mac).error, /a file/);
 });
 
-test('checkDestination wants a full path to a folder that is not there yet', () => {
-  const exists = (p) => p === 'C:\\repos\\app' || p === '/Users/me/app';
-  const win = { exists, platform: 'win32' };
-  assert.deepEqual(checkDestination('  C:\\repos\\new  ', win), { dest: 'C:\\repos\\new', error: null });
-  assert.deepEqual(checkDestination('\\\\wsl.localhost\\Ubuntu\\home\\me\\new', win), { dest: '\\\\wsl.localhost\\Ubuntu\\home\\me\\new', error: null });
-  assert.match(checkDestination('', win).error, /Enter the folder/);
-  assert.match(checkDestination('repos\\new', win).error, /full path/);
-  assert.match(checkDestination('\\repos\\new', win).error, /full path/);
-  assert.match(checkDestination('C:\\repos\\app', win).error, /already exists/);
-  const mac = { exists, platform: 'darwin' };
-  assert.deepEqual(checkDestination('/Users/me/new', mac), { dest: '/Users/me/new', error: null });
-  assert.match(checkDestination('~/new', mac).error, /full path/);
-  assert.match(checkDestination('/Users/me/app', mac).error, /already exists/);
+test('linuxPathOf gives the path git in WSL sees', () => {
+  assert.equal(linuxPathOf(windowsPath('Ubuntu', '/home/me/ghq')), '/home/me/ghq');
+  assert.equal(linuxPathOf('C:\\repos\\github.com'), '/mnt/c/repos/github.com');
+  assert.equal(linuxPathOf('D:\\'), '/mnt/d');
+  assert.equal(linuxPathOf('/home/me'), '/home/me');
 });
 
 test('cloneCommand clones with ghq, or with git into the folder, over https or SSH', () => {
@@ -265,6 +277,8 @@ test('cloneCommand clones with ghq, or with git into the folder, over https or S
     'https://github.com/o/app.git',
     '/home/me/src/app',
   ]);
+  // A distribution's root on a Windows drive (/mnt/c, kept as C:\): still git in that distribution.
+  assert.equal(cloneCommand(repo, { ghq: false, ssh: false, dest: 'C:\\repos\\github.com\\o\\app', distro: 'Ubuntu' }).args[3], '/mnt/c/repos/github.com/o/app');
   // GitHub Enterprise Server: its own host (and https port).
   const enterprise = owned('team', 'x', { host: 'ghe.example.com', url: 'https://ghe.example.com:8443/team/x' });
   assert.deepEqual(cloneCommand(enterprise, { ghq: true, ssh: false }).args, ['get', 'ghe.example.com:8443/team/x']);

@@ -159,7 +159,7 @@ test('the dialog that adds a worktree offers issues only for a repository on Git
   assert.equal(worktreeDialog({ repo: 'C:\\repos\\a', name: 'a', github: false }).github, false);
 });
 
-test('the dialog that asks where to clone waits its turn, with its folder and choices', async () => {
+test('the dialog that asks for the root to clone under waits its turn, with its root and choices', async () => {
   const { queue } = recordedQueue();
   const message = queue.open({ message: 'first' });
   const cloning = queue.open({
@@ -167,8 +167,8 @@ test('the dialog that asks where to clone waits its turn, with its folder and ch
     url: 'https://github.com/o/app',
     slug: 'o/app',
     place: 'WSL: Ubuntu',
-    dest: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\o\\app',
-    choices: [{ dest: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\o\\app', count: 12 }, { dest: 'x', count: '2' }, null],
+    root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq',
+    choices: [{ root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src', count: 12 }, { root: 'x', count: '2' }, null],
   });
   queue.answer(queue.current.id, 0);
   await message;
@@ -180,13 +180,13 @@ test('the dialog that asks where to clone waits its turn, with its folder and ch
       url: 'https://github.com/o/app',
       slug: 'o/app',
       place: 'WSL: Ubuntu',
-      dest: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\o\\app',
+      root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq',
       choices: [
-        { dest: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq\\github.com\\o\\app', count: 12 },
-        { dest: 'x', count: 2 },
-        { dest: '', count: 0 },
+        { root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src', count: 12 },
+        { root: 'x', count: 2 },
+        { root: '', count: 0 },
       ],
-      buttons: ['Clone', 'Cancel'],
+      buttons: ['Save and clone', 'Cancel'],
       defaultId: 0,
       cancelId: 1,
       checkboxLabel: '',

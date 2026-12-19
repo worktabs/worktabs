@@ -60,9 +60,10 @@ function createControlHandlers({
     // The repositories of the accounts not cloned, as the side bar gets them, and where one can be
     // cloned.
     uncloned: () => uncloned(),
-    // Brings up the dialog that asks where to clone a repository of the account (its address on
-    // GitHub) into the distribution `distro`, or here. `clone` clones it as its row's button does
-    // there: with ghq if it is installed, else through that dialog.
+    // Brings up the dialog that asks for the root to clone a repository of the account (its
+    // address on GitHub) under, in the distribution `distro` or here, even where a root is set
+    // already. `clone` clones it as its row's button does there: with ghq if it is installed,
+    // else under the root, asked for in that dialog the first time.
     cloneDialog: ({ url, distro = null }) => {
       openCloneDialog(accountRepo(url), distro);
     },

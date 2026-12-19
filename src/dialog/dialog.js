@@ -2,7 +2,7 @@
 // front. The main process shows this page over the whole window while a dialog is up, and hides
 // it once none is left. dialogKey comes from keys.js; the form of the dialog that adds a
 // worktree (showAddForm, hideAddForm, addFormKey) from add-worktree.js, that of the one that
-// asks where to clone (showCloneForm, hideCloneForm, cloneFormKey) from clone.js, and the
+// asks for the root to clone under (showCloneForm, hideCloneForm, cloneFormKey) from clone.js, and the
 // settings form from settings.js.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -41,7 +41,7 @@ const buttonsEl = document.getElementById('buttons');
 
 // The dialog on the page ({ id, kind, type, message, detail, buttons, defaultId, cancelId,
 // checkboxLabel, checkboxChecked }, of kind 'worktree' { id, kind, repo, name, github, ... }, or
-// of kind 'clone' { id, kind, url, slug, place, dest, choices, ... }), null once it has been
+// of kind 'clone' { id, kind, url, slug, place, root, choices, ... }), null once it has been
 // answered.
 let shown = null;
 

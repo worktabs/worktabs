@@ -135,7 +135,7 @@ function standInExtension(serverDir, dir) {
 }
 
 // gh signed in to github.com with one repository of its own, and ghq listing one repository.
-function standInCommands(bin, ghqRepo) {
+function standInCommands(bin, ghqRepo, clones) {
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh
 case "$1 $2" in
@@ -149,7 +149,7 @@ esac
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'ghq'), `#!/bin/sh
 case "$1" in
-  list) echo '${ghqRepo}' ;;
+  list) echo '${ghqRepo}'; find '${clones}' -mindepth 4 -maxdepth 4 -name .git -type d -exec dirname {} \\; 2>/dev/null; true ;;
   root) echo '${path.dirname(path.dirname(path.dirname(ghqRepo)))}' ;;
   *) exit 1 ;;
 esac
@@ -301,19 +301,21 @@ async function checks({ repo, ghqRepo, configFile }) {
   check('the account\'s repository is listed as not cloned, cloned here', uncloned && uncloned.places.length === 1);
   await call('cloneDialog', { url: helloUrl });
   check('the clone dialog opens', await waitFor('the clone dialog', async () => (await pageText('dialog'))?.includes('octocat/Hello-World')));
-  const dest = path.join(WORK, 'clones', 'Hello-World');
+  const cloneRoot = path.join(WORK, 'clones');
+  const dest = path.join(cloneRoot, 'github.com', 'octocat', 'Hello-World');
   check('the clone dialog refuses a relative path', (await inPage('dialog', "window.host.clone.check('relative')")).error === 'Enter a full path');
-  const good = await inPage('dialog', `window.host.clone.check(${JSON.stringify(dest)})`);
-  check('the clone dialog takes a new folder', good.error === null && good.dest === dest);
+  const good = await inPage('dialog', `window.host.clone.check(${JSON.stringify(cloneRoot)})`);
+  check('the clone dialog puts the repository under the root in ghq layout', good.error === null && good.dest === dest);
   if (OFFLINE) {
     await call('key', { id: 'dialog', keyCode: 'Escape' });
     log('skip: cloning (--offline)');
   } else {
-    await call('eval', { id: 'dialog', js: `(() => { const el = document.getElementById('clone-dest'); el.value = ${JSON.stringify(dest)}; el.dispatchEvent(new Event('input')); document.getElementById('clone-start').click(); })()` });
+    await call('eval', { id: 'dialog', js: `(() => { const el = document.getElementById('clone-root'); el.value = ${JSON.stringify(cloneRoot)}; el.dispatchEvent(new Event('input')); document.getElementById('clone-start').click(); })()` });
     check('the repository is cloned', await waitFor('cloned', () => fs.existsSync(path.join(dest, '.git')), 120000));
     check('the cloned repository joins the list', await waitFor('listed', async () => JSON.stringify((await inPage('sidebar', 'window.host.getRepos()')).repos).includes('Hello-World')));
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-    check('where it was cloned is kept', config.cloneRoot === path.dirname(dest) && config.repos.includes(dest));
+    const roots = execFileSync('git', ['config', '--file', path.join(WORK, 'gitconfig'), '--get-all', 'ghq.root'], { encoding: 'utf8' }).trim();
+    check('the root is saved as ghq.root, not in the settings', roots === cloneRoot && !config.cloneRoot && !config.repos.includes(dest), roots);
     check('it is no longer marked as being cloned', (await call('state')).cloning.length === 0);
   }
   check('the clone page is released', await waitFor('clone closed', async () => (await pageText('dialog')) === null));
@@ -434,7 +436,7 @@ async function main() {
   fs.mkdirSync(ghqRepo, { recursive: true });
   git(ghqRepo, 'init', '-q', '-b', 'main');
   const bin = path.join(WORK, 'bin');
-  standInCommands(bin, ghqRepo);
+  standInCommands(bin, ghqRepo, path.join(WORK, 'clones'));
 
   const configFile = path.join(WORK, 'config.json');
   fs.writeFileSync(configFile, JSON.stringify({
@@ -449,6 +451,8 @@ async function main() {
     WORKTABS_CONFIG: configFile,
     WORKTABS_CONTROL_PORT: String(PORT),
     WORKTABS_CONTROL_TOKEN: process.env.WORKTABS_CONTROL_TOKEN,
+    // The clone dialog adds its root to ghq.root in git's global settings: this run's own file.
+    GIT_CONFIG_GLOBAL: path.join(WORK, 'gitconfig'),
   };
   const command = process.env.DISPLAY ? [electron, '--no-sandbox', ROOT] : ['xvfb-run', '-a', '-s', '-screen 0 1600x1000x24', electron, '--no-sandbox', ROOT];
   const appLog = fs.openSync(path.join(WORK, 'app.log'), 'w');

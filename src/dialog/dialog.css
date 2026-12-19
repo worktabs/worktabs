@@ -393,10 +393,20 @@ body {
   padding-left: 0;
 }
 
-/* The dialog that asks where to clone: the folder, with a line under it that says where it goes
-   (or what is wrong), and the places where the listed repositories are, to pick from. */
+/* The dialog that asks for the root to clone under: the root, with a line under it that says where
+   the repository goes (or what is wrong) and the git command that saves the root, and the roots
+   the listed repositories are in, to pick from. */
 .box.clone {
   width: min(640px, 100%);
+}
+
+/* The command is shown as it runs, so that what changes in git's settings is plain. */
+.command {
+  min-height: 16px;
+  color: var(--text-muted);
+  font: 11px/16px Consolas, "Cascadia Mono", Menlo, monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .box.settings {
