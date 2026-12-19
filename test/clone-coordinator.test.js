@@ -353,8 +353,11 @@ test('Save and clone into WSL makes the root and writes ghq.root with git in the
   });
   // The root must be where the dialog is for: not another distribution.
   assert.equal(coordinator.dialogRequests.check('\\\\wsl.localhost\\Debian\\home\\me\\ghq').error, 'Choose a folder in WSL: Ubuntu');
-  // A Windows drive is the distribution's /mnt, however it is written (the folder picker gives C:\).
-  for (const text of ['\\\\wsl.localhost\\Ubuntu\\mnt\\c\\repos', 'C:\\repos']) {
+  // Nor a network share, which has no path there.
+  assert.equal(coordinator.dialogRequests.check('\\\\server\\share\\repos').error, 'Choose a folder in WSL: Ubuntu');
+  // A Windows drive is the distribution's /mnt, however it is written (the folder picker gives
+  // C:\). Only Windows resolves C:\ as a drive.
+  for (const text of process.platform === 'win32' ? ['\\\\wsl.localhost\\Ubuntu\\mnt\\c\\repos', 'C:\\repos'] : []) {
     assert.deepEqual(coordinator.dialogRequests.check(text), {
       root: 'C:\\repos',
       dest: 'C:\\repos\\github.com\\octo\\hello',
@@ -377,7 +380,7 @@ test('Save and clone into WSL makes the root and writes ghq.root with git in the
   assert.deepEqual(config.repos, [`${ghq}\\github.com\\octo\\hello`]);
 });
 
-test('Save and clone into WSL with a root on a Windows drive writes its /mnt path in the distribution', async () => {
+test('Save and clone into WSL with a root on a Windows drive writes its /mnt path in the distribution', { skip: process.platform !== 'win32' && 'only Windows resolves C:\\ as a drive' }, async () => {
   const seen = [];
   const { coordinator, calls } = setup({
     platform: 'win32',

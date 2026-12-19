@@ -260,7 +260,9 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     const root = normalizeFolder(checked.root);
     const wsl = parseWslPath(root);
     const distro = shownDistro(shown);
-    if (distro ? wsl && wsl.distro.toLowerCase() !== distro.toLowerCase() : wsl) {
+    // A network share (\\server\share) has no path in a distribution to save or clone into.
+    const elsewhere = distro ? (wsl ? wsl.distro.toLowerCase() !== distro.toLowerCase() : !/^[a-z]:[\\/]/i.test(root)) : wsl;
+    if (elsewhere) {
       return { root, dest: checked.dest, ...none, error: t('Choose a folder in {place}', { place: placeLabel(distro) }) };
     }
     const dest = cloneDestination(root, true, repo);
