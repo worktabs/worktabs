@@ -531,6 +531,8 @@ function openVsxSetup(options = {}) {
   const context = setup({
     validateBatch: () => {}, now: () => (clock += 5000), log: (line) => lines.push(line), ...options,
   });
+  // The fake clock starts in 1970: tests of the minimum release age set their own.
+  context.config.minimumReleaseAge = { default: 0 };
   context.importer.stage = async (item, _target, { download } = {}) => {
     if (item.kind === 'openvsx') await download(item, `snapshot/${item.id}-${item.version}.vsix`);
     context.calls.push(['stage', item.id, item.version]);
@@ -1068,4 +1070,44 @@ test('Open VSX lookups take each extension\'s minimum release age, and say when 
   // Installing names the age when no release is old enough; with no age, the message stays as before.
   await assert.rejects(service.useOpenVsx(['acme.tool']), /Open VSX has no release of acme\.tool for win32-x64 that runs on VS Code 1\.140\.0 and is at least 7 days old \(minimumReleaseAge\)\./);
   await assert.rejects(service.useOpenVsx(['acme.now']), /Open VSX has no release of acme\.now for win32-x64 that runs on VS Code 1\.140\.0\.$/);
+});
+
+test('a missing gallery extension is pinned to the newest release past its minimum age', async () => {
+  const asked = [];
+  const latest = { 'ms-ceintl.vscode-language-pack-ja': release('ms-ceintl.vscode-language-pack-ja', '1.140.3') };
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, target, vscode, days) => { asked.push([id, target, vscode, days]); return latest[id] || null; } };
+  const { service, config, lines } = openVsxSetup({ openVsx });
+  config.minimumReleaseAge = { default: 7, 'acme.now': 0 };
+  assert.equal(await service.galleryInstallSpec('MS-CEINTL.vscode-language-pack-ja'), 'MS-CEINTL.vscode-language-pack-ja@1.140.3');
+  assert.equal(await service.galleryInstallSpec('acme.young', 'linux-x64'), null);
+  assert.ok(lines.includes('acme.young for linux-x64 not installed: Open VSX has no compatible release 7 days old yet (minimumReleaseAge)'));
+  assert.deepEqual(asked, [['ms-ceintl.vscode-language-pack-ja', 'win32-x64', '1.140.0', 7], ['acme.young', 'linux-x64', '1.140.0', 7]]);
+  // With no minimum, files, and specs already pinned, code-server installs them as they are.
+  for (const spec of ['acme.now', 'acme.tool@1.0.0', 'C:\\vsix\\acme.tool-1.0.0.vsix']) assert.equal(await service.galleryInstallSpec(spec), spec);
+  assert.equal(asked.length, 2);
+  // A failed lookup fails the install, as code-server's own would.
+  const failing = openVsxSetup({ openVsx: fakeOpenVsx({ fail: 'acme.down' }) });
+  failing.config.minimumReleaseAge = { default: 7 };
+  await assert.rejects(failing.service.galleryInstallSpec('acme.down'), /HTTP 503/);
+});
+
+test('a pack member waits as long as its pack, also at the pack\'s own version', async () => {
+  const NOW = Date.parse('2026-12-19T00:00:00Z');
+  const ago = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+  const pack = { ...release('acme.pack', '2.0.0', ['acme.member']), published: ago(3) };
+  const asked = [];
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, _target, _vscode, days) => {
+    asked.push([id, days]);
+    return id === 'acme.pack' ? pack : { ...release('acme.member', '1.9.0'), published: ago(5) };
+  } };
+  for (const [memberAge, expected] of [[2.5, '1.9.0'], [3, '2.0.0']]) {
+    asked.length = 0;
+    const { service, config, coordinator } = openVsxSetup({ openVsx: { ...openVsx,
+      releaseOf: async (id, version) => ({ ...release(id, version), published: ago(memberAge) }) }, now: () => NOW });
+    config.minimumReleaseAge = { default: 7, 'acme.pack': 3 };
+    await service.useOpenVsx(['acme.pack']);
+    assert.deepEqual(coordinator.state.items.map((item) => `${item.id} ${item.to}`), [`acme.member ${expected}`, 'acme.pack 2.0.0']);
+    // The member is looked up with the pack's age, not its own default.
+    assert.deepEqual(asked, expected === '1.9.0' ? [['acme.pack', 3], ['acme.member', 3]] : [['acme.pack', 3]]);
+  }
 });

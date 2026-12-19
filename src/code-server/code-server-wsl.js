@@ -74,6 +74,7 @@ class WslCodeServerManager extends InstanceManager {
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
+   *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -91,6 +92,9 @@ class WslCodeServerManager extends InstanceManager {
     // Readies the snapshots of the distribution's target (agents from Open VSX) before the
     // extensions are synced. Known only once the distribution has said its architecture.
     this.beforeSync = options.beforeSync;
+    // What installs a gallery extension that Windows has no version of: its ID pinned to a
+    // release past the minimum release age, or null to leave it out for now.
+    this.galleryInstallSpec = options.galleryInstallSpec;
     this.unpinnedExtensions = options.unpinnedExtensions;
     this.restrictExtensionGallery = options.restrictExtensionGallery;
     this.windowsExtensionsDir = options.windowsExtensionsDir;
@@ -389,9 +393,12 @@ class WslCodeServerManager extends InstanceManager {
       const unpinned = Boolean(this.unpinnedExtensions?.includes(id));
       const version = unpinned ? null : wanted.get(id);
       const behind = unpinned && have.has(id) && !force;
+      // Without a version from Windows, code-server would take the latest release.
+      const spec = version ? `${extension}@${version}` : this.galleryInstallSpec ? await this.galleryInstallSpec(extension, this.target) : extension;
+      if (!spec) continue;
       onStage({ phase: 'install', ...item });
       try {
-        await this.installExtension(version ? `${extension}@${version}` : extension);
+        await this.installExtension(spec);
       } catch (error) {
         if (!behind) throw error;
         this.log?.(`WSL ${this.distro}: ${extension} not updated: ${error.message}`);

@@ -337,3 +337,12 @@ test('WSL snapshot installs suppress automatic pack members without changing gal
   await manager.runInstall('acme.pack');
   assert.ok(!calls[1].includes('--vscode-option'));
 });
+
+test('a WSL extension that Windows has no version of is pinned past its minimum release age, or left out for now', async (t) => {
+  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three'], windows: [['acme.three', '3.0.0']] });
+  const asked = [];
+  f.manager.galleryInstallSpec = async (id, target) => { asked.push([id, target]); return id === 'acme.one' ? `${id}@1.4.0` : null; };
+  await f.manager.syncExtensions();
+  assert.deepEqual(asked, [['acme.one', 'linux-x64'], ['acme.two', 'linux-x64']]);
+  assert.deepEqual(f.installs(), ['install acme.one@1.4.0', 'install acme.three@3.0.0']);
+});

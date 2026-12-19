@@ -47,10 +47,13 @@ async function isInstalled(dir, entries, id, version) {
 class CodeServerManager extends InstanceManager {
   // options: codeServerDir, extensionsDir, dataDir, env (extra environment for every
   // instance), managedSettings (claudeCode.* settings forced into every instance), locale
-  // (VS Code display language; '' leaves it to code-server)
+  // (VS Code display language; '' leaves it to code-server), galleryInstallSpec(id) (what
+  // installs a missing gallery extension: its ID pinned to a release past the minimum release
+  // age, or null to leave it out for now)
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
-   *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[] }} options
+   *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
+   *   galleryInstallSpec?: (id: string) => Promise<string | null> }} options
    */
   constructor(options) {
     super();
@@ -59,6 +62,7 @@ class CodeServerManager extends InstanceManager {
     this.dataDir = options.dataDir;
     this.env = options.env;
     this.gallerySpecs = options.gallerySpecs;
+    this.galleryInstallSpec = options.galleryInstallSpec;
     this.managedSettings = options.managedSettings;
     this.locale = options.locale;
     this.codexLauncher = options.codexLauncher;
@@ -99,7 +103,10 @@ class CodeServerManager extends InstanceManager {
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const { entries } = parseExtensionIndex(text);
     const pending = await pendingExtensions(extensions, (id, version) => isInstalled(this.extensionsDir, entries, id, version));
-    for (const spec of pending) await this.installExtension(spec);
+    for (const spec of pending) {
+      const install = this.galleryInstallSpec ? await this.galleryInstallSpec(spec) : spec;
+      if (install) await this.installExtension(install);
+    }
   }
 
   // Installs an extension into extensionsDir: an id, <id>@<version> (also to go back to an

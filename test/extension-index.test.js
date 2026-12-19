@@ -74,3 +74,14 @@ test('CLI and language-pack boundaries distinguish bad data from transport failu
   assert.equal(reads, 2);
   for (const text of [null, '{}', 'broken']) await writeLanguagePacks({ ...files, read: async () => text }, root, root);
 });
+
+test('a missing gallery extension is installed as its pinned spec, or left out when none is old enough', async (t) => {
+  const extensions = tempDir(t);
+  const installed = [];
+  const asked = [];
+  const manager = { extensionsDir: extensions, installExtension: async (id) => installed.push(id),
+    galleryInstallSpec: async (id) => { asked.push(id); return id === 'acme.new' ? 'acme.new@1.2.0' : null; } };
+  await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.new', 'acme.young']);
+  assert.deepEqual(asked, ['acme.new', 'acme.young']);
+  assert.deepEqual(installed, ['acme.new@1.2.0']);
+});

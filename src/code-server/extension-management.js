@@ -6,7 +6,7 @@ const { AGENTS, agentFor, isAgentExtension, UNSUPPORTED_EXTENSIONS } = require('
 const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
 const { mapLimit, progressReporter } = require('../util');
-const { releaseAgeDays } = require('./release-age');
+const { oldEnough, releaseAgeDays } = require('./release-age');
 
 const { createExtensionInventory, PROTECTED_IDS, EXTENSION_ID } = require('./extension-inventory');
 // How long installing an agent waits for another update to end (one that waits for busy tabs can take long).
@@ -103,7 +103,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // pack. A member comes at the pack's version when Open VSX has that release (Codex and Codex
   // Audio share their versions), else at its newest release, so that installing the pack does
   // not fetch a member of another version from the gallery. Each release is the newest one past
-  // its minimum release age (release-age.js).
+  // the minimum release age of the extension (release-age.js), or for a member, of its pack.
   async function resolveReleases(ids, target, vscode) {
     const releases = [];
     const add = (item) => { if (!releases.some((entry) => entry.id === item.id)) releases.push(item); };
@@ -118,8 +118,10 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       for (const member of main.bundled) {
         if (UNSUPPORTED_EXTENSIONS.includes(member.toLowerCase())) continue;
         if (releases.some((entry) => entry.id === member)) continue;
-        // At the pack's version, which passed the pack's age; else on its own age.
-        const match = await openVsx.releaseOf(member, main.version, target) || await openVsx.latestRelease(member, target, vscode, releaseAgeDays(config, member));
+        // Members wait as long as their pack. One can be published at the pack's version later
+        // than the pack, so its own time must pass too, else an older member is taken.
+        const same = await openVsx.releaseOf(member, main.version, target);
+        const match = (same && oldEnough(same.published, days, now()) ? same : null) || await openVsx.latestRelease(member, target, vscode, days);
         if (!match) throw new Error(t('Open VSX has no release of {id}, which {name} includes.', { id: member, name: main.name }));
         add(match);
       }
@@ -387,6 +389,22 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return { updates, errors };
   }
 
+  // What installs a configured gallery extension that is missing (an ID code-server would take
+  // at its latest release): `<id>@<version>` at the newest release past its minimum age, so that
+  // a first install waits as an update does. Null when no compatible release is old enough yet
+  // (logged; the next start or sync tries again). A failed lookup throws, as code-server's own
+  // install from the same gallery would. Anything else, or no minimum, is installed as it is.
+  /** @param {string} spec @returns {Promise<string | null>} */
+  async function galleryInstallSpec(spec, target = localTarget()) {
+    if (typeof spec !== 'string' || !EXTENSION_ID.test(spec)) return spec;
+    const days = releaseAgeDays(config, spec);
+    if (!openVsx || !(days > 0)) return spec;
+    const found = await openVsx.latestRelease(spec.toLowerCase(), target, vscodeVersion(), days);
+    if (found) return `${spec}@${found.version}`;
+    log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
+    return null;
+  }
+
   // Read the inventory again after waiting for tabs. A stale click must never replace a
   // working extension or switch to a different package.
   function repairSource(id, target, version) {
@@ -464,7 +482,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(candidates.map((candidate) => rememberCandidate(candidate).key), target);
   }
 
-  return { extensionSpecs, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
+  return { extensionSpecs, galleryInstallSpec, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
 }
 
 module.exports = { createExtensionManagement };
