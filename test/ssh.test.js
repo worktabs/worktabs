@@ -94,7 +94,7 @@ test('only explicit SSH aliases run, with pinned hosts and no interactive login'
 test('a malformed SSH entry leaves other repositories and local clone destinations intact', async () => {
   const settings = { repos: [folder, 'ssh://oops'], repoSources: ['ssh:-bad'] };
   configureSsh(settings);
-  const catalog = await repoCatalog(settings, [], { wslGhq: assert.fail });
+  const catalog = await repoCatalog(settings, [], { wslGhq: assert.fail, distros: async () => ({ names: [], error: null }) });
   assert.deepEqual(catalog.repos.map((repo) => repo.path), [folder]);
   assert.equal(catalog.problems.length, 2);
   assert.equal(configuredFolder('ssh://oops/project'), false);
@@ -103,13 +103,15 @@ test('a malformed SSH entry leaves other repositories and local clone destinatio
 
 test('SSH sources keep their own ghq cache and work without WSL or local ghq', async () => {
   for (const platform of ['win32', 'darwin']) {
-    const found = await repoCatalog(config, [], { platform, distros: assert.fail, wslGhq: async (name) => {
+    // No WSL: wsl.exe fails, which is no problem of the SSH source.
+    const distros = async () => ({ names: [], error: Object.assign(new Error('spawn wsl.exe ENOENT'), { code: 'ENOENT' }) });
+    const found = await repoCatalog(config, [], { platform, distros, wslGhq: async (name) => {
       assert.equal(name, 'ssh:lab');
       return { ghq: true, repos: [{ path: 'ssh://lab/home/me/project', git: true }] };
     } });
     assert.equal(found.repos.length, 2);
     assert.ok(found.repos.every((repo) => repo.git));
-    const retry = await repoCatalog(config, found.repos, { platform, wslGhq: async () => { throw new Error('offline'); } });
+    const retry = await repoCatalog(config, found.repos, { platform, distros, wslGhq: async () => { throw new Error('offline'); } });
     assert.deepEqual(retry.repos, found.repos);
     assert.equal(retry.problems[0].message, 'offline');
   }

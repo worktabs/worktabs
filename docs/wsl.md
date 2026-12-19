@@ -8,11 +8,19 @@ To use SSH for this distribution or one on another PC, see [SSH repositories](ss
 
 ## Opening them
 
-- If you manage repositories with ghq in WSL, they appear in the list without any settings. For each installed distro (`wsl.exe -l -q`, which does not start WSL), the app reads `ghq list` inside it. Distros without ghq and Docker Desktop's distros show nothing.
-  - To choose which distros to read, write `"wsl:<distro>"` instead of `"wsl"` in the `repoSources` setting (for example, `["ghq", "wsl:Ubuntu-24.04"]`).
-  - If the settings file has `repoSources`, the default `["ghq", "wsl"]` is not used. In earlier versions, "Add repository…" wrote `"repoSources": ["ghq"]`. To show WSL repositories, add `"wsl"` or delete that line.
-  - At startup, the app starts the agent ([architecture.md](architecture.md)) only in the distros that had repositories last time. Other distros are only read when the list is reloaded.
-  - On a PC without WSL, `"wsl"` does nothing (no error, and startup is not slower).
+- The list reads the distros you choose, written as `"wsl:<distro>"` in the `repoSources` setting (for example, `["ghq", "wsl:Ubuntu-24.04"]`).
+  - In each distro, the app runs `ghq list` if ghq is installed there. ghq may also be one that the shell's startup files put on the PATH (such as `~/go/bin`).
+  - Without ghq, the app finds the repositories under ghq's roots in that distro, as it does on Windows ([usage.md](usage.md#repositories)). The roots are `GHQ_ROOT`, otherwise every `ghq.root`, otherwise `~/ghq`, plus the `ghq.<url>.root` folders. They are read with the shell's environment.
+  - Both run as one `sh` script that the app passes in each time. Nothing is installed or written in the distro, which needs only `sh`, `find` and `git`.
+- When a distro is installed that you have not chosen yet, a card at the top of the sidebar asks whether to scan it. The app lists the installed distros with `wsl.exe -l -q`, which does not start WSL. Docker Desktop's distros are left out. With several new distros, the card asks about one at a time and says how many more are waiting.
+  - "Scan" adds `"wsl:<distro>"` to `repoSources` and reads the distro now.
+  - "Don't scan" adds `"wsl:<distro>"` to the `ignoredRepoSources` setting, and the app does not ask again.
+  - × closes the card until the next start.
+  - To change an answer later, edit `repoSources` or `ignoredRepoSources` in the settings file.
+- Earlier versions read every distro (`"wsl"` in `repoSources`, also part of the default `["ghq", "wsl"]`). On the first start after upgrading, the app replaces `"wsl"` with `"wsl:<distro>"` for each distro the last list had repositories from, and saves that. The same repositories show, and the card asks about the other distros. From then on, `"wsl"` reads nothing. If the settings file has `"repoSources": ["ghq"]` (written by "Add repository…" in earlier versions), the card asks about each distro once.
+- A chosen distro that is no longer installed stays in `repoSources` but is not read, and its repositories leave the list. When `wsl.exe` does not answer, the chosen distros are read anyway.
+- At startup, the app starts the agent ([architecture.md](architecture.md)) only in the distros that had repositories last time. Other distros are only read when the list is reloaded.
+- On a PC without WSL, nothing is asked or read (no error, and startup is not slower).
 - You can also pick a folder inside WSL from "Linux" in Explorer with "Add repository…" or "Open folder…".
 
 In the sidebar, WSL repository rows show "WSL" (hover to see the distro name). Windows repositories do not. Windows and WSL repositories of one owner share one owner row ([usage.md](usage.md#owners)).
@@ -25,9 +33,8 @@ You can also clone into WSL from "Repositories not cloned" in the sidebar ([usag
   - The WSL choices are every distro installed (`wsl.exe -l -q`, without Docker Desktop's), whether or not ghq is installed in it and whatever `repoSources` says. The app reads them at startup and again each time the menu opens, so a distro installed meanwhile appears from the next time. Listing them does not start WSL.
   - If Windows is the only choice, no menu appears and the app clones into Windows right away.
 - If ghq is installed, the app runs `ghq get` inside WSL. ghq may also be one that the shell's startup files put on the PATH (such as `~/go/bin`).
-  - If `repoSources` does not read that distro, the cloned folder is added to the `repos` setting.
 - Without ghq, the app runs `git clone` with git inside WSL, into ghq's layout under the root ghq would use in that distro (`GHQ_ROOT` or `ghq.root` there, read with the shell's environment). The first clone into a distro without a root asks for one in the [root dialog](usage.md#root-dialog), starting with `~/ghq` of that distro, and saves it with `git config --global --add ghq.root` inside the distro. Later clones go there without asking. With no folder in the field, "Browse…" opens in the distro's `/home`. The field holds a `\\wsl.localhost\<distro>\...` path, and the Linux path is shown below it.
-  - Without ghq, the app does not read the list of repositories in WSL, so a repository cloned this way is added to the `repos` setting to show.
+- Cloning into a distro you have not chosen chooses it: the app adds `"wsl:<distro>"` to `repoSources` (and removes it from `ignoredRepoSources`), so the repository keeps showing. If the settings file cannot be written, the cloned folder is added to the `repos` setting instead.
 - https or SSH follows the gh setting inside WSL (`gh config get git_protocol`). Without gh, it is https.
 - Authentication uses the git settings inside WSL. They are separate from the gh sign-in and Git Credential Manager on Windows, so for private repositories, run `gh auth login` and `gh auth setup-git` inside WSL, or set up git in WSL to use the Git Credential Manager on Windows.
 - The list of repositories itself comes from gh on Windows (not gh inside WSL). Whether a repository is already cloned is checked against both Windows and WSL repositories.

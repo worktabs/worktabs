@@ -7,7 +7,7 @@ const PAGE_SHARED = ['createSessionDates', 'pageLanguage', 'activityText', 't', 
 const SIDEBAR_SHARED = [
   'sidebarModel', 'SidebarData', 'elapsedText', 'sinceText', 'listText', 'recentChecks', 'ownChecks',
   'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'createSidebarSessions', 'createSidebarRows', 'createGithubBar',
-  'createUpdateCard', 'createAppUpdateCard', 'createUsageFooter', 'attachSidebarResize', 'createPageTheme', 'createIcons',
+  'createUpdateCard', 'createAppUpdateCard', 'createDistroCard', 'createUsageFooter', 'attachSidebarResize', 'createPageTheme', 'createIcons',
   'createPullSelectors', 'createUnclonedSection',
 ];
 const DIALOG_SHARED = [

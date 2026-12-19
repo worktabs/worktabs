@@ -120,6 +120,34 @@ const SETTINGS_SCRIPT = [
   'if [ -n "$1" ]; then git config --path --get-urlmatch ghq.root "$1" | while IFS= read -r p; do printf "match %s\\n" "$p"; done; fi',
 ].join('; ');
 
+// The repositories of a WSL distribution or an SSH host, as one POSIX sh script passed with
+// `sh -c` on each read, so that nothing is installed there: it needs sh, find and git. With ghq
+// it prints "ghq", then the repositories of `ghq list --full-path`. Without ghq it finds the
+// roots as resolveGhqRoots does (GHQ_ROOT, else every ghq.root, else ~/ghq; and the
+// ghq.<url>.root folders) and scans them as scanRoots does: a folder with a VCS_MARKERS entry is a
+// repository, the scan does not look inside one, leaves out a linked worktree (a .git file) and
+// stops SCAN_DEPTH levels below a root. It scans a level at a time, so that a level costs two
+// `find` runs rather than a process for each folder. Each repository is a line: "g <path>" for
+// git, "- <path>" for another version control system. No line break inside: the script reaches
+// sh through wsl.exe's command line.
+const REPOS_SCRIPT = [
+  'cd ~ 2>/dev/null',
+  'if command -v ghq >/dev/null 2>&1; then echo ghq; ghq list --full-path | while IFS= read -r p; do if [ -d "$p/.git" ]; then printf "g %s\\n" "$p"; elif [ ! -e "$p/.git" ]; then printf -- "- %s\\n" "$p"; fi; done; exit 0; fi',
+  'nl=$(printf "\\nx"); nl=${nl%x}; roots=""',
+  // An absolute root, `~` expanded, without a slash at its end, as resolveGhqRoots keeps them.
+  'add() { a=$1; case $a in "~") a=$HOME;; "~/"*) a=$HOME/${a#"~/"};; esac; while case $a in ?*/) true;; *) false;; esac; do a=${a%/}; done; case $a in /*) roots=$roots$a$nl;; esac; }',
+  'old=$IFS; set -f',
+  'if [ -n "$GHQ_ROOT" ]; then IFS=:; for r in $GHQ_ROOT; do add "$r"; done; else IFS=$nl; for r in $(git config --path --get-all ghq.root 2>/dev/null); do add "$r"; done; fi',
+  '[ -n "$roots" ] || add "$HOME/ghq"',
+  'IFS=$nl; for l in $(git config --path --get-regexp "^ghq\\..+\\.root$" 2>/dev/null); do add "${l#* }"; done',
+  'IFS=$old; set +f',
+  // A level a turn: its folders ("d <path>") and their other entries ("f <path>"). awk prints the
+  // repositories among the level's folders, and after "n " the folders of the next level.
+  `level=0; front=$roots; while [ -n "$front" ]; do out=$(printf "%s" "$front" | tr "\\n" "\\000" | xargs -0 sh -c 'find -L "$@" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed "s/^/d /"; find -L "$@" -mindepth 1 -maxdepth 1 ! -type d 2>/dev/null | sed "s/^/f /"' sh)`,
+  `res=$(printf "%s\\n" "$out" | awk -v level=$level -v max=${SCAN_DEPTH} 'length($0) < 3 { next } { t = substr($0, 1, 1); p = substr($0, 3); n = p; sub(/.*\\//, "", n); d = substr(p, 1, length(p) - length(n) - 1); if (level > 0) { k = 0; if (n == ".git") k = (t == "d") ? 3 : 2; else if ((t == "d" && (n == ".svn" || n == ".hg" || n == "_darcs" || n == ".bzr")) || n == ".fslckout" || n == "_FOSSIL_") k = 1; if (k > kind[d]) kind[d] = k } if (t == "d") { c++; cp[c] = p; cd[c] = d } } END { for (d in kind) if (kind[d] == 3) print "g " d; else if (kind[d] == 1) print "- " d; if (level < max) for (i = 1; i <= c; i++) if (!kind[cd[i]]) print "n " cp[i] }')`,
+  'printf "%s\\n" "$res" | sed -n "/^[g-] /p"; front=$(printf "%s\\n" "$res" | sed -n "s/^n //p"); level=$((level + 1)); done',
+].join('; ');
+
 // GhqSettings from what SETTINGS_SCRIPT printed.
 function parseSettingsOutput(out) {
   const tagged = (tag) => String(out).split(/\r?\n/).filter((line) => line.startsWith(`${tag} `)).map((line) => line.slice(tag.length + 1));
@@ -218,6 +246,7 @@ async function scanRoots(roots, { readdir = fs.promises.readdir, stat = fs.promi
 
 module.exports = {
   SCAN_DEPTH,
+  REPOS_SCRIPT,
   SETTINGS_SCRIPT,
   ghqRootsAt,
   parseSettingsOutput,

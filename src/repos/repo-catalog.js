@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseSshPath, sshHost } = require('../wsl/ssh');
 const { run } = require('../commands');
-const { readGhqSettings, resolveGhqRoots, scanRoots } = require('./ghq-roots');
+const { REPOS_SCRIPT, readGhqSettings, resolveGhqRoots, scanRoots } = require('./ghq-roots');
 const { oneLine } = require('../util');
 const { listDistros, normalizeFolder, windowsPath, wslDistro } = require('../wsl/wsl');
 
@@ -49,16 +49,15 @@ async function ghqRepos({ list = run, settings = readGhqSettings, scan = scanRoo
   return { ghq: true, repos };
 }
 
-// Repositories under the ghq root of a WSL distribution, as ghqRepos. ghq is often installed
-// where only the shell's start-up files put it on PATH (~/go/bin, say). Whether each is a git
-// repository is seen there too: through \\wsl.localhost, each look would take a round trip.
-// Without ghq the script still succeeds, without the line that says ghq is there; it rejects
-// when wsl.exe fails or times out. `distroOf` gives the distribution to run in (wslDistro).
+// Repositories of a WSL distribution or an SSH host ("ssh:<alias>"), as ghqRepos: with ghq
+// there, `ghq list`; without it, the roots ghq would use there, scanned (REPOS_SCRIPT in
+// ghq-roots.js), so that nothing has to be installed there. ghq is often installed where only the
+// shell's start-up files put it on PATH (~/go/bin, say), and GHQ_ROOT is often set there too.
+// Whether each is a git repository is seen there too: through \\wsl.localhost, each look would
+// take a round trip. Rejects when wsl.exe or ssh fails or times out. `distroOf` gives the
+// distribution or host to run in (wslDistro).
 async function wslGhqRepos(distro, { distroOf = wslDistro } = {}) {
-  // "ghq" once ghq is found, then "g <path>" for a git repository, "- <path>" for another version
-  // control system; a linked worktree (a .git file) is left out.
-  const script = 'command -v ghq >/dev/null 2>&1 || exit 0; echo ghq; ghq list --full-path | while IFS= read -r p; do if [ -d "$p/.git" ]; then printf "g %s\\n" "$p"; elif [ ! -e "$p/.git" ]; then printf -- "- %s\\n" "$p"; fi; done';
-  const out = await distroOf(distro).exec('sh', ['-c', script], { timeout: 30000, shellEnv: true });
+  const out = await distroOf(distro).exec('sh', ['-c', REPOS_SCRIPT], { timeout: 30000, shellEnv: true });
   const lines = out.split('\n');
   const repos = lines.filter((line) => /^[g-] \//.test(line)).map((line) => ({ path: windowsPath(distro, line.slice(2)), git: line[0] === 'g' }));
   return { ghq: lines.some((line) => line.trim() === 'ghq'), repos };
@@ -86,36 +85,42 @@ function usableSources(sources, platform = process.platform) {
 }
 
 // Every repository for the side bar, from the sources in config.repoSources and config.repos,
-// without duplicates. Sources: "ghq", "wsl:<distribution>" for ghq in that WSL distribution, and
-// "wsl" for ghq in each distribution installed. Each entry records where it came from (from
-// "wsl", as the "wsl:<distribution>" it is in), and whether it is a git repository (`git`; see
-// isGitFolder).
+// without duplicates. Sources: "ghq" (ghq's roots here), "wsl:<distribution>" (those of that WSL
+// distribution) and "ssh:<alias>" (those of that SSH host); "wsl" reads nothing (see
+// repoSources in config.js). Each entry records where it came from, and whether it is a git
+// repository (`git`; see isGitFolder).
+//
+// On Windows the distributions installed are read too (`wsl.exe -l -q`, which does not start
+// WSL), for the side bar to ask about those not chosen yet. A distribution chosen but no longer
+// installed is not read, and its repositories drop out; when wsl.exe could not be read, every
+// one chosen is read.
 //
 // A source that could not be read (ghq or wsl.exe failed, or took too long) keeps what it listed
 // in `previous`, the last list, so that its repositories do not drop out of the side bar for a
-// while. When the distributions are not known, so do those of every distribution. Resolves
-// { repos, problems, ghq }: what went wrong, as [{ source, message }] for the log, and the
-// sources read whose ghq is installed ("ghq", "wsl:<distribution>"), where a repository can be
-// cloned with it (an empty one lists nothing). `list` replaces how the sources are read, for the
-// tests: each reader resolves { ghq, repos } as ghqRepos does.
+// while. Resolves { repos, problems, ghq, distros }: what went wrong, as [{ source, message }] for
+// the log; the sources read whose ghq is installed ("ghq", "wsl:<distribution>"), where a
+// repository can be cloned with it (an empty one lists nothing); and the distributions installed,
+// or null when they are not known (wsl.exe failed, or not Windows). `list` replaces how the
+// sources are read, for the tests: each reader resolves { ghq, repos } as ghqRepos does.
 async function repoCatalog(config, previous = [], list = {}) {
-  const { ghq = ghqRepos, wslGhq = wslGhqRepos, distros = listDistros, platform } = list;
+  const { ghq = ghqRepos, wslGhq = wslGhqRepos, distros = listDistros, platform = process.platform } = list;
   const sources = usableSources(config.repoSources || [], platform);
   const problems = [];
-  // Lowercase name -> name, those named in the settings first.
+  // Lowercase name -> name, as the settings spell it.
   const names = new Map();
   for (const source of sources) {
     const wsl = /^wsl:(.+)$/i.exec(source);
     if (wsl && !names.has(wsl[1].toLowerCase())) names.set(wsl[1].toLowerCase(), wsl[1]);
   }
-  let distrosKnown = true;
-  if (sources.some((source) => source.toLowerCase() === 'wsl')) {
+  let installed = null;
+  if (platform === 'win32') {
     const found = await distros();
-    if (found.error) problems.push({ source: 'wsl', message: oneLine(found.error) });
-    distrosKnown = found.names !== null;
-    for (const name of found.names || []) if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    // Without WSL, wsl.exe fails at once: nothing is chosen there, so nothing is wrong.
+    if (found.error && names.size) problems.push({ source: 'wsl', message: oneLine(found.error) });
+    if (!found.error && found.names) installed = found.names;
   }
-  const reads = [...names.values()].map((name) => ({ source: `wsl:${name}`, read: () => wslGhq(name) }));
+  const present = installed && new Set(installed.map((name) => name.toLowerCase()));
+  const reads = [...names].filter(([key]) => !present || present.has(key)).map(([, name]) => ({ source: `wsl:${name}`, read: () => wslGhq(name) }));
   for (const source of new Set(sources)) {
     if (/^ssh:/i.test(source)) reads.push({ source, read: () => wslGhq('ssh:' + sshHost(source)) });
   }
@@ -132,14 +137,9 @@ async function repoCatalog(config, previous = [], list = {}) {
   );
 
   const entries = new Map();
-  const done = new Set(listed.map(({ source }) => source.toLowerCase()));
   const failed = new Set(listed.filter(({ repos }) => !repos).map(({ source }) => source.toLowerCase()));
-  const kept = (source) => {
-    const key = source.toLowerCase();
-    return failed.has(key) || (!distrosKnown && key.startsWith('wsl:') && !done.has(key));
-  };
   for (const { source, repos } of listed) for (const repo of repos || []) addEntry(entries, repo, source);
-  for (const repo of previous) for (const source of repo.sources.filter(kept)) addEntry(entries, repo, source);
+  for (const repo of previous) for (const source of repo.sources.filter((name) => failed.has(name.toLowerCase()))) addEntry(entries, repo, source);
   for (const repo of config.repos) {
     try {
       addEntry(entries, { path: normalizeFolder(repo) }, 'config');
@@ -147,7 +147,7 @@ async function repoCatalog(config, previous = [], list = {}) {
       problems.push({ source: 'config', message: oneLine(error) });
     }
   }
-  return { repos: [...entries.values()], problems, ghq: listed.filter((read) => read.ghq).map(({ source }) => source) };
+  return { repos: [...entries.values()], problems, ghq: listed.filter((read) => read.ghq).map(({ source }) => source), distros: installed };
 }
 
 // The list with `folder` in it, from `source` (a repository just added shows at once).

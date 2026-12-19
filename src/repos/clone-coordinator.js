@@ -10,6 +10,7 @@ const { checkRoot, cloneDestination, cloneFailure, cloneRoots, firstRoot, hidden
 const { gitMessage, runAt: runCommandAt } = require('../commands');
 const { ghqRootsAt: readRootsAt } = require('./ghq-roots');
 const { saveRepository } = require('./save-repository');
+const { saveSourceChoice } = require('./repo-sources');
 const { oneLine } = require('../util');
 const { normalizeFolder, parseWslPath } = require('../wsl/wsl');
 const { usableSources } = require('./worktrees');
@@ -48,8 +49,8 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   // Where a repository can be cloned: here, and on Windows every WSL distribution installed, and
   // those the list has repositories or ghq in (when wsl.exe could not be read). ghq and
-  // repoSources do not decide it: without ghq a distribution must still be offered, and a
-  // repository cloned where the list does not read is added to config.repos (addClonedRepo).
+  // repoSources do not decide it: without ghq a distribution must still be offered, and cloning
+  // into a distribution not chosen chooses it (addClonedRepo).
   // [{ label, distro }], distro null for here.
   function clonePlaces() {
     const here = { label: platform === 'win32' ? 'Windows' : '', distro: null };
@@ -136,7 +137,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       return;
     }
     if (exists(pathApi(dest).join(dest, '.git'))) {
-      addClonedRepo(normalizeFolder(dest), repo, { ghq: false, distro }).finally(() => {
+      addClonedRepo(normalizeFolder(dest), repo, { distro }).finally(() => {
         cloning.delete(key);
         pushState();
       });
@@ -170,7 +171,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       return;
     }
     try {
-      await addClonedRepo(clonedFolder, repo, { ghq, distro: place });
+      await addClonedRepo(clonedFolder, repo, { distro: place });
     } finally {
       cloning.delete(key);
       pushState();
@@ -179,16 +180,24 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   // Puts a repository just cloned into the list, as one of the other repositories: shown at once,
   // with its remote known, so that its row goes from the section of those not cloned. The list
-  // reads it when it reads ghq there (repoSources): ghq's list, or here without ghq the scan of
-  // ghq's roots, which the clone went under. WSL is not scanned without ghq (#366), so a clone
-  // there without ghq, like one the list does not read, is added to config.repos, as "Add
-  // repository" does. `distro`: where it was cloned (null here), as a folder of a distribution
-  // under /mnt is kept as a Windows path. The side bar expands it to show its primary; the sources
-  // are read again behind it.
-  async function addClonedRepo(folder, repo, { ghq, distro = null }) {
+  // reads it when it reads ghq's roots there (repoSources), with ghq or without, which the clone
+  // went under. A clone into a WSL distribution not chosen yet chooses it ("wsl:<distribution>",
+  // saveSourceChoice), so that the repository keeps showing; when that cannot be saved, or here
+  // without "ghq" in repoSources, it is added to config.repos, as "Add repository" does.
+  // `distro`: where it was cloned (null here), as a folder of a distribution under /mnt is kept
+  // as a Windows path. The side bar expands it to show its primary; the sources are read again
+  // behind it.
+  async function addClonedRepo(folder, repo, { distro = null }) {
     const sources = usableSources(config.repoSources || [], platform).map((source) => source.toLowerCase());
-    const read = distro ? ghq && (sources.includes('wsl') || sources.includes(`wsl:${distro.toLowerCase()}`)) : sources.includes('ghq');
-    const source = read ? (distro ? `wsl:${distro}` : 'ghq') : 'config';
+    let source = distro ? `wsl:${distro}` : 'ghq';
+    if (distro && !sources.includes(source.toLowerCase())) {
+      try {
+        saveSourceChoice({ config, saveConfig }, source, true);
+      } catch (error) {
+        log(`repoSources: ${oneLine(error)}`);
+        source = 'config';
+      }
+    } else if (!distro && !sources.includes('ghq')) source = 'config';
     if (source === 'config' && !await saveRepository(folder, { config, saveConfig, messageBox, cloned: true })) return;
     repositories.add(folder, source, { provider: 'github', url: repo.url, visibility: repo.visibility, current: null });
     cloned(folder);

@@ -33,6 +33,16 @@ test('what a page sends is taken only with the expected types', () => {
   assert.deepEqual(calls, [['showRepoMenu', null, ['t1', 't2']], ['closeTabsTogether', [], 'Other folders'], ['revealNext', 'waiting']]);
 });
 
+test('the card about a new WSL distribution answers only with a name and a yes or no', () => {
+  const { call, calls } = setup();
+  call('repos:answer-distro', 'Debian', true);
+  call('repos:answer-distro', 'Debian', 'yes');
+  call('repos:answer-distro', ['Debian'], false);
+  call('repos:answer-distro', 'Alpine', false);
+  call('repos:put-off-distros');
+  assert.deepEqual(calls, [['answerDistro', 'Debian', true], ['answerDistro', 'Alpine', false], ['putOffDistros']]);
+});
+
 test('tool links only open known projects from a trusted main frame', async () => {
   const sender = { mainFrame: {} };
   const event = { sender, senderFrame: sender.mainFrame };

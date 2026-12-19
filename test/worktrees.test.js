@@ -447,7 +447,7 @@ test('ignoredOnlyHere tells files of the same size apart by their content', asyn
 test('repoCatalog lists the configured repositories once each', async (t) => {
   const dir = tempDir(t);
   const repo = makeRepo(dir);
-  const { repos: catalog } = await worktrees.repoCatalog({ repoSources: [], repos: [repo, `${repo}${path.sep}`] });
+  const { repos: catalog } = await worktrees.repoCatalog({ repoSources: [], repos: [repo, `${repo}${path.sep}`] }, [], { distros: async () => ({ names: [], error: null }) });
   assert.deepEqual(catalog, [{ path: repo, name: 'repo', owner: path.basename(dir), git: true, sources: ['config'] }]);
 });
 
@@ -459,7 +459,7 @@ test('repoCatalog tells git repositories from checkouts of other version control
   const svn = path.join(dir, 'svn-checkout');
   fs.mkdirSync(path.join(svn, '.svn'), { recursive: true });
 
-  const { repos: catalog } = await worktrees.repoCatalog({ repoSources: [], repos: [repo, linked, svn] });
+  const { repos: catalog } = await worktrees.repoCatalog({ repoSources: [], repos: [repo, linked, svn] }, [], { distros: async () => ({ names: [], error: null }) });
   assert.deepEqual(
     catalog.map((entry) => [entry.name, entry.git]),
     [
@@ -481,7 +481,7 @@ test('repoCatalog keeps what a source that failed listed last, and drops what a 
   const debianOld = windowsPath('Debian', '/home/me/old');
   const debianNew = windowsPath('Debian', '/home/me/new');
   const previous = [listed(a, 'ghq'), listed(ubuntu, 'wsl:Ubuntu'), listed(debianOld, 'wsl:Debian')];
-  const { repos, problems, ghq } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl'], repos: [] }, previous, {
+  const { repos, problems, ghq } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl:Ubuntu', 'wsl:Debian'], repos: [] }, previous, {
     platform: 'win32',
     ghq: async () => {
       throw new Error('Command failed: ghq list\nsomething broke');
@@ -506,7 +506,7 @@ test('repoCatalog keeps what a source that failed listed last, and drops what a 
 });
 
 test('repoCatalog says which sources have ghq, with repositories or without', async () => {
-  const { repos, ghq } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl'], repos: [] }, [], {
+  const { repos, ghq } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl:Ubuntu', 'wsl:Debian', 'wsl:Alpine'], repos: [] }, [], {
     platform: 'win32',
     ghq: async () => ({ ghq: false, repos: [] }),
     distros: async () => ({ names: ['Ubuntu', 'Debian', 'Alpine'], error: null }),
@@ -516,47 +516,58 @@ test('repoCatalog says which sources have ghq, with repositories or without', as
   assert.deepEqual(ghq, ['wsl:Ubuntu', 'wsl:Debian']);
 });
 
-test('repoCatalog reads ghq in each distribution for "wsl", once each', async () => {
+test('repoCatalog reads only the distributions chosen and installed, once each, and gives those installed', async () => {
   const read = [];
-  const { repos } = await worktrees.repoCatalog({ repoSources: ['wsl:ubuntu', 'wsl'], repos: [] }, [], {
+  const gone = windowsPath('Gone', '/home/me/r');
+  const { repos, distros, problems } = await worktrees.repoCatalog({ repoSources: ['wsl:ubuntu', 'wsl', 'WSL:Ubuntu', 'wsl:Gone'], repos: [] }, [listed(gone, 'wsl:Gone')], {
     platform: 'win32',
     distros: async () => ({ names: ['Ubuntu', 'Debian'], error: null }),
     wslGhq: async (name) => {
       read.push(name);
-      return { ghq: true, repos: [{ path: windowsPath(name, '/home/me/r'), git: true }] };
+      return { ghq: false, repos: [{ path: windowsPath(name, '/home/me/r'), git: true }] };
     },
   });
-  // The spelling in the settings wins.
-  assert.deepEqual(read, ['ubuntu', 'Debian']);
-  assert.deepEqual(
-    repos.map((repo) => repo.sources),
-    [['wsl:ubuntu'], ['wsl:Debian']],
-  );
+  // The spelling in the settings wins; "wsl" reads nothing; one no longer installed is not read
+  // and what it listed drops out.
+  assert.deepEqual(read, ['ubuntu']);
+  assert.deepEqual(repos.map((repo) => repo.sources), [['wsl:ubuntu']]);
+  assert.deepEqual(distros, ['Ubuntu', 'Debian']);
+  assert.deepEqual(problems, []);
 });
 
-test('repoCatalog keeps the repositories of every distribution while the distributions are not known', async () => {
+test('repoCatalog reads the distributions chosen while the installed ones are not known', async () => {
   const ubuntu = windowsPath('Ubuntu', '/home/me/u');
   const timedOut = Object.assign(new Error('Command failed: wsl.exe -l -q'), { killed: true });
-  const { repos, problems } = await worktrees.repoCatalog({ repoSources: ['wsl'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
+  const read = [];
+  const { repos, problems, distros } = await worktrees.repoCatalog({ repoSources: ['wsl:Ubuntu', 'wsl:Debian'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
     platform: 'win32',
     distros: async () => ({ names: null, error: timedOut }),
-    wslGhq: async () => assert.fail('no distribution to read'),
+    wslGhq: async (name) => {
+      read.push(name);
+      if (name === 'Ubuntu') throw new Error('timed out');
+      return { ghq: false, repos: [] };
+    },
   });
+  assert.deepEqual(read, ['Ubuntu', 'Debian']);
+  // Ubuntu could not be read: it keeps what it listed last.
   assert.deepEqual(pathsAndSources(repos), [[ubuntu, ['wsl:Ubuntu']]]);
-  assert.deepEqual(problems, [{ source: 'wsl', message: 'Command failed: wsl.exe -l -q' }]);
+  assert.deepEqual(problems.map(({ source }) => source).sort(), ['wsl', 'wsl:Ubuntu']);
+  assert.equal(distros, null);
 });
 
-test('repoCatalog lists nothing from WSL without it, and drops what its distributions listed', async () => {
+test('repoCatalog says nothing about WSL on a PC without it, and drops what its distributions listed', async () => {
   const a = path.resolve('/repos/a');
   const ubuntu = windowsPath('Ubuntu', '/home/me/u');
   const missing = Object.assign(new Error('spawn wsl.exe ENOENT'), { code: 'ENOENT' });
-  const { repos, problems } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
+  const { repos, problems, distros } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
     platform: 'win32',
     ghq: async () => ({ ghq: true, repos: [{ path: a, git: true }] }),
     distros: async () => ({ names: [], error: missing }),
+    wslGhq: async () => assert.fail('read a distribution'),
   });
   assert.deepEqual(pathsAndSources(repos), [[a, ['ghq']]]);
-  assert.deepEqual(problems, [{ source: 'wsl', message: 'spawn wsl.exe ENOENT' }]);
+  assert.deepEqual(problems, []);
+  assert.equal(distros, null);
 });
 
 test('repoCatalog drops what ghq listed once ghq lists nothing', async () => {

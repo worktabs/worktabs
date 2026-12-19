@@ -1,6 +1,6 @@
 {
   "repos": [],
-  "repoSources": ["ghq", "wsl"],
+  "repoSources": ["ghq"],
   "agents": ["codex"],
   "defaultAgent": "codex",
   "branchAgent": "codex",

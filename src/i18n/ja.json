@@ -995,5 +995,13 @@
   "local-mcp.json has an entry Worktabs cannot read. Open the file to fix it.": "local-mcp.json に Worktabs が読めない項目があります。ファイルを開いて直してください。",
   "Choose a port from 1024 to 65535 that Worktabs does not use for its control server.": "1024 から 65535 までで、Worktabs の制御用サーバーが使っていないポートを選んでください。",
   "This client is set up in local-mcp.json. Change its access there.": "このクライアントは local-mcp.json で設定されています。権限はそのファイルで変更してください。",
-  "Invalid client.": "クライアントの指定が正しくありません。"
+  "Invalid client.": "クライアントの指定が正しくありません。",
+  "New WSL distribution": "新しい WSL ディストリビューション",
+  "New WSL distributions": "新しい WSL ディストリビューション",
+  "Ask again at the next start": "次の起動時にまた確認する",
+  "{count} more": "ほかに {count} 件",
+  "Scan": "スキャンする",
+  "Don't scan": "スキャンしない",
+  "Scan for repositories and list them?": "リポジトリをスキャンして一覧に表示しますか？",
+  "Could not save the choice for WSL {distro}.": "WSL の {distro} についての選択を保存できませんでした。"
 }

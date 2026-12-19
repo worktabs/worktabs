@@ -98,6 +98,12 @@ function appIpcRoutes(app) {
       // they are read again. The first start, without repos.json, waits for the list.
       'repos:get': async () => app.reposWithWorktrees(),
       'repos:refresh': () => app.refreshReposAgain(),
+      // The card that asks about a WSL distribution found installed: scan it or not, or ask again
+      // at the next start.
+      'repos:answer-distro': (name, scan) => {
+        if (typeof name === 'string' && typeof scan === 'boolean') return app.answerDistro(name, scan);
+      },
+      'repos:put-off-distros': () => app.putOffDistros(),
       // Resolves { error } with what git said: a rejection reaches the side bar as Electron's
       // "Error invoking remote method ..." with git's whole output. A list that could not be read
       // leaves the last one for the next start: WSL may only have been slow to start.

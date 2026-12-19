@@ -145,6 +145,7 @@ test('failed catalog sources retain prior entries; a successful empty read clear
   saved.worktrees[folder('a').toLowerCase()] = [{ path: folder('a') }];
   let fails = true;
   const { service, config } = setup(saved, { catalog: (settings, previous) => repoCatalog(settings, previous, {
+    platform: 'linux',
     ghq: async () => { if (fails) throw new Error('offline'); return { ghq: true, repos: [] }; },
   }) });
   config.repoSources = ['ghq'];
@@ -427,4 +428,25 @@ test('failed WSL source reads keep clone destinations; successful reads replace 
   deps.catalog = async () => ({ repos: [], ghq: ['wsl:Debian'], problems: [] });
   await service.refresh();
   assert.deepEqual([...service.ghqDistros.values()], ['Debian']);
+});
+
+test('the distributions installed and not chosen are asked about, until put off for this run', async () => {
+  let installed = ['Ubuntu', 'Debian', 'Alpine'];
+  const { service, config } = setup(null, { catalog: async () => ({ repos: [], ghq: [], problems: [], distros: installed }) });
+  config.repoSources = ['ghq', 'wsl:ubuntu'];
+  config.ignoredRepoSources = ['wsl:Alpine'];
+  // Not known before the first read.
+  assert.deepEqual(service.message().newDistros, []);
+  await service.refresh();
+  assert.deepEqual(service.message().newDistros, ['Debian']);
+  // A read that cannot tell keeps what the last one said.
+  installed = null;
+  await service.refresh();
+  assert.deepEqual(service.newDistros(), ['Debian']);
+  service.putOffDistros();
+  assert.deepEqual(service.newDistros(), []);
+  // One installed later is asked about.
+  installed = ['Ubuntu', 'Debian', 'Alpine', 'Kali'];
+  await service.refresh();
+  assert.deepEqual(service.newDistros(), ['Kali']);
 });

@@ -127,8 +127,8 @@ Choose **Worktabs settings** → **Open settings file**. Merge the entries you n
 ```
 
 - Give each Git repository's absolute Linux path. Write spaces literally. Keep the user, port and key location in your OpenSSH configuration.
-- To list all repositories managed by ghq on a host, add a source such as `"ssh:build-linux"` to `repoSources`. Worktabs runs `ghq list --full-path` there. Explicit entries in `repos` work without ghq.
-- The example keeps local ghq and turns off automatic WSL discovery. For SSH only, set `repoSources` to `[]` or list only SSH sources. Close existing direct WSL tabs and remove any direct WSL paths from `repos` before restarting if you want to avoid opening WSL directly. To keep both connection methods, include `"wsl"` too.
+- To list all repositories under ghq's roots on a host, add a source such as `"ssh:build-linux"` to `repoSources`. Worktabs passes one `sh` script over SSH each time. It runs `ghq list --full-path` when ghq is installed there. Otherwise it finds the repositories under ghq's roots there (`GHQ_ROOT`, otherwise every `ghq.root`, otherwise `~/ghq`, plus the `ghq.<url>.root` folders), as on Windows ([usage.md](usage.md#repositories)). Nothing is installed or written on the host, which needs only `sh`, `find` and `git`. Explicit entries in `repos` work without ghq or a scan.
+- The example keeps local ghq and reads no WSL distro directly. For SSH only, set `repoSources` to `[]` or list only SSH sources. The sidebar may still ask whether to scan each installed WSL distro ([wsl.md](wsl.md#opening-them)). Choose "Don't scan" to keep it out. Close existing direct WSL tabs and remove any direct WSL paths from `repos` before restarting if you want to avoid opening WSL directly. To keep both connection methods, include `"wsl:<distro>"` too.
 - Only configure trusted hosts. Worktabs can connect on startup, tab restore or repository refresh. It uses the host's Git credentials and GitHub CLI sign-in. Sign in to Claude Code or Codex on the host where you use it.
 
 ## Open and reconnect

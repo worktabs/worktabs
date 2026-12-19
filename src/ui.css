@@ -141,6 +141,12 @@
   font: inherit;
 }
 
+/* A card's background is close to --border in dark themes, which hid the border of its secondary
+   buttons there. Their border follows their text instead, so it shows on any theme. */
+:where(.update) .text-button {
+  border-color: color-mix(in srgb, var(--button2-text) 30%, transparent);
+}
+
 :where(.update) .text-button:hover, :where(.box) .button:hover {
   background-color: var(--button2-hover);
 }

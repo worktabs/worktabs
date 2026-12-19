@@ -9,10 +9,15 @@ const { editorOverrides } = require('./code-server/editor-defaults');
 const { defaultReleaseAge, normalizeReleaseAge } = require('./code-server/release-age');
 
 const DEFAULTS = {
-  // Where the side bar's repository list comes from, besides `repos`: "ghq" (`ghq list`),
-  // "wsl:<distribution>" (`ghq list` in that WSL distribution), and "wsl" (`ghq list` in each
-  // distribution installed; none without WSL), or "ssh:<alias>" (ghq on a trusted SSH host).
+  // Where the side bar's repository list comes from, besides `repos`: "ghq" (ghq's roots here,
+  // with `ghq list` or scanned without ghq), "wsl:<distribution>" (the same in that WSL
+  // distribution) and "ssh:<alias>" (the same on a trusted SSH host). "wsl" (every distribution,
+  // as versions before read it) is replaced at start by the distributions the last list had
+  // repositories from (migrateWslSource in repo-sources.js); left over, it reads nothing.
   repoSources: ['ghq', 'wsl'],
+  // WSL distributions answered "Don't scan" in the side bar ("wsl:<distribution>"): not read,
+  // and not asked about again.
+  ignoredRepoSources: [],
   // Repositories added by hand, including ssh://alias/absolute/path entries.
   repos: [],
   // Extracted code-server release directory (contains lib/node.exe). Empty: the app downloads
@@ -86,6 +91,7 @@ const DEFAULTS = {
 // Keys written back when the app saves the file (e.g. after "Add repository").
 const SAVED_KEYS = [
   'repoSources',
+  'ignoredRepoSources',
   'repos',
   'sidebarWidth',
   'githubHosts',
@@ -134,6 +140,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   // Copies, so adding a repository never changes DEFAULTS.
   config.repos = [...config.repos];
   config.repoSources = [...config.repoSources];
+  config.ignoredRepoSources = Array.isArray(config.ignoredRepoSources) ? config.ignoredRepoSources.filter((source) => typeof source === 'string') : [];
   config.agents = normalizeAgents(config.agents);
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
   config.branchAgent = normalizeBranchAgent(config.branchAgent, config.agents, config.defaultAgent);
