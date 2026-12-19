@@ -61,14 +61,18 @@ test('Codex rollouts count each change of the total once, with the turn model an
     tokens(now + 3, 5300.5, [1, 0, 0]),
   ), state);
   assert.deepEqual(calls, [
-    { time: now, cwd: '/work/start', model: '', input: 40, output: 10, cacheRead: 60, cacheWrite: 0 },
-    { time: now + 1, cwd: '/work/app', model: 'gpt-5-codex', input: 90, output: 10, cacheRead: 200, cacheWrite: 0 },
+    { time: now, cwd: '/work/start', model: '', input: 40, output: 10, cacheRead: 60, cacheWrite: 0, key: `codex:${at(now)}:5000:40:10` },
+    { time: now + 1, cwd: '/work/app', model: 'gpt-5-codex', input: 90, output: 10, cacheRead: 200, cacheWrite: 0, key: `codex:${at(now + 1)}:5300:90:10` },
   ]);
   assert.deepEqual(state, { cwd: '/work/app', model: 'gpt-5-codex', total: 5300 });
   // Later reads continue from the state kept for the file.
   const write = JSON.stringify({ type: 'event_msg', timestamp: at(now + 4), payload: { type: 'token_count', info: {
     total_token_usage: { total_tokens: 5400 }, last_token_usage: { input_tokens: 90, cached_input_tokens: 40, cache_write_input_tokens: 30, output_tokens: 10 } } } });
-  assert.deepEqual(codexCalls(write, state), [{ time: now + 4, cwd: '/work/app', model: 'gpt-5-codex', input: 20, output: 10, cacheRead: 40, cacheWrite: 30 }]);
+  assert.deepEqual(codexCalls(write, state), [{ time: now + 4, cwd: '/work/app', model: 'gpt-5-codex', input: 20, output: 10, cacheRead: 40, cacheWrite: 30, key: `codex:${at(now + 4)}:5400:20:10` }]);
+  // A deep folder is kept whole, in both logs: a cut one would be another folder.
+  const deep = '/work/' + 'nested/'.repeat(60) + 'app';
+  assert.equal(codexCalls(lines(turn(now, 'gpt-5-codex', deep), tokens(now + 5, 6000, [10, 0, 1])), state)[0].cwd, deep);
+  assert.equal(claudeCalls(assistant(now, 'msg_deep', [1, 1, 1, 1], { cwd: deep }))[0].cwd, deep);
   assert.deepEqual(codexCalls(lines('{"type":"turn_context" broken', JSON.stringify({ type: 'turn_context' }), JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: null } })), state), []);
 });
 
@@ -158,6 +162,13 @@ test('subagent copies, resumed copies and moved files are counted once', async (
   assert.equal(Object.values(counts).reduce((total, item) => total + item[4], 0), 5);
   assert.deepEqual(counts[`${dayOf(old)} /work/app codex gpt-5-codex`], [40, 10, 50, 0, 1]);
   assert.equal(later.state.sources.local.files[path.join(logs, 'rollout-1.jsonl')], undefined);
+  // A rollout moved to the archive minutes after a read: its recent calls are not counted again.
+  fs.writeFileSync(path.join(logs, 'rollout-1.jsonl'), lines(turn(clock - 120000), tokens(clock - 120000, 400, [30, 20, 5])));
+  assert.equal(await later.refresh(0), true);
+  clock += 60000;
+  fs.renameSync(path.join(logs, 'rollout-1.jsonl'), path.join(logs, 'rollout-2.jsonl'));
+  assert.equal(await later.refresh(0), false);
+  assert.deepEqual(totals(later)[`${dayOf(clock)} /work/app codex gpt-5-codex`], [10, 5, 20, 0, 1]);
   // A call written up to MARGIN after it started is still counted.
   fs.appendFileSync(path.join(logs, 'parent.jsonl'), lines(assistant(clock - MARGIN + 60000, 'msg_slow', [1, 0, 0, 0])));
   clock += 60000;

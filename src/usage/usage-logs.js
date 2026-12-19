@@ -8,6 +8,9 @@ const PARTS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 const text = (value) => (typeof value === 'string' && value ? value.slice(0, 200) : '');
+// A folder is kept whole: a cut one would land in another folder or none. The cap only guards
+// against a broken line.
+const folderOf = (value) => (typeof value === 'string' && value.length <= 32768 ? value : '');
 
 /**
  * The API calls in complete lines of a Claude Code transcript. Claude Code writes one line per
@@ -30,7 +33,7 @@ function claudeCalls(chunk) {
     // Claude Code writes <synthetic> replies itself (an interrupted turn, an API error) without a call.
     if (!model || model === '<synthetic>' || !Number.isFinite(time)) continue;
     const call = {
-      time, cwd: text(record.cwd), model,
+      time, cwd: folderOf(record.cwd), model,
       input: count(usage.input_tokens), output: count(usage.output_tokens),
       cacheRead: count(usage.cache_read_input_tokens), cacheWrite: count(usage.cache_creation_input_tokens),
     };
@@ -50,7 +53,9 @@ function claudeCalls(chunk) {
 /**
  * The calls in complete lines of a Codex rollout file. A token_count event carries the last
  * call's usage and the session's running total; Codex repeats the event with an unchanged total
- * (when only the rate limits changed), which is not another call.
+ * (when only the rate limits changed), which is not another call. The calls carry `key`, their
+ * time and totals, so a rollout read again under another name (moved to archived_sessions, or
+ * copied into a forked session) is not counted twice.
  * @param {string} chunk @param {CodexState} state updated in place
  * @returns {Call[]}
  */
@@ -64,12 +69,12 @@ function codexCalls(chunk, state) {
     const payload = record?.payload;
     if (!payload || typeof payload !== 'object') continue;
     if (record.type === 'session_meta') {
-      state.cwd ||= text(payload.cwd);
+      state.cwd ||= folderOf(payload.cwd);
       continue;
     }
     if (record.type === 'turn_context') {
       state.model = text(payload.model) || state.model;
-      state.cwd = text(payload.cwd) || state.cwd;
+      state.cwd = folderOf(payload.cwd) || state.cwd;
       continue;
     }
     if (record.type !== 'event_msg' || payload.type !== 'token_count') continue;
@@ -86,7 +91,7 @@ function codexCalls(chunk, state) {
       time, cwd: state.cwd || '', model: state.model || '',
       input: Math.max(0, count(last.input_tokens) - cacheRead - cacheWrite), output: count(last.output_tokens), cacheRead, cacheWrite,
     };
-    if (PARTS.some((part) => call[part])) calls.push(call);
+    if (PARTS.some((part) => call[part])) calls.push({ ...call, key: `codex:${record.timestamp}:${total}:${call.input}:${call.output}` });
   }
   return calls;
 }

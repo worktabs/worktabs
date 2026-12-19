@@ -5,7 +5,8 @@
 // The logs are read from where the last read stopped, so opening the Dashboard does not parse
 // them again. A call is counted once:
 // - Claude Code writes a call once per content block, and a forked subagent's transcript starts
-//   with a copy of its parent's calls. Calls with a message ID are counted once by that ID.
+//   with a copy of its parent's calls. Claude calls are counted once by their message ID, and
+//   Codex calls by their time and totals (a rollout moved to archived_sessions right after a read).
 // - A resumed or forked conversation, or a log moved to an archive, can start a new file with
 //   a copy of older calls. After a source's first read, a call older than that read (less a
 //   margin for calls still being written then) can only be such a copy.

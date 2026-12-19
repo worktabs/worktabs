@@ -55,10 +55,11 @@ function guessRepo(folder, repos) {
 }
 
 /**
- * Places each folder in a repository and a worktree, in this order: the folders Worktabs knows
- * (the longest that holds it), what was found before (a worktree removed since), git for a folder
- * on this machine, a removed worktree's name (guessRepo). Otherwise the folder is unknown and its
- * repository is ''. What the first and third find is kept in `saved` for when the folder is gone.
+ * Places each folder in a repository and a worktree, in this order: a folder Worktabs knows that
+ * is the folder itself, what was found before (a worktree removed since), git for a folder on this
+ * machine, the longest folder Worktabs knows that holds it, a removed worktree's name (guessRepo).
+ * Otherwise the folder is unknown and its repository is ''. What the first and third find is kept
+ * in `saved` for when the folder is gone.
  * @param {string[]} folders
  * @param {{ known: KnownFolder[], saved: Record<string, Place>, gitPlace?: (folder: string) => Promise<Place | null>,
  *   exists?: (folder: string) => boolean, misses?: Set<string> }} options
@@ -77,7 +78,11 @@ async function placeFolders(folders, { known, saved, gitPlace, exists = fs.exist
     }
     const key = keyOf(folder);
     const match = sorted.find((item) => within(key, item.key));
-    let place = match ? { repo: match.repo, worktree: match.folder } : saved[key] || null;
+    let place = match?.key === key ? { repo: match.repo, worktree: match.folder } : null;
+    // A known folder that only holds this one may hold a worktree Worktabs has not read, such as
+    // an agent's .claude/worktrees/<task>: what git found, now or before, places it more exactly.
+    const prior = saved[key];
+    if (!place && prior && (!match || within(keyOf(prior.worktree), match.key))) place = prior;
     if (!place && gitPlace && !misses.has(key) && !parseLinuxPath(folder) && exists(folder)) {
       place = await gitPlace(folder).catch(() => null);
       if (!place) misses.add(key);
@@ -86,6 +91,8 @@ async function placeFolders(folders, { known, saved, gitPlace, exists = fs.exist
       saved[key] = place;
       changed = true;
     }
+    // Not saved: once Worktabs reads the worktree, it is known exactly.
+    if (!place && match) place = { repo: match.repo, worktree: match.folder };
     places.set(folder, place || { repo: guessRepo(folder, repos), worktree: folder });
   }
   return { places, changed };

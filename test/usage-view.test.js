@@ -19,18 +19,26 @@ test('folders are placed by the known folders, what was found before, git and a 
     { folder: path.join(repo, '.claude', 'worktrees', 'x'), repo },
     { folder: other, repo: other },
   ];
-  const saved = { [keyOf(path.join(root, 'gone'))]: { repo: other, worktree: path.join(root, 'gone') } };
+  const nested = path.join(repo, '.claude', 'worktrees', 'y');
+  const removed = path.join(repo, '.claude', 'worktrees', 'z');
+  const saved = {
+    [keyOf(path.join(root, 'gone'))]: { repo: other, worktree: path.join(root, 'gone') },
+    // An agent's worktree git placed before it was removed: not the main worktree that holds it.
+    [keyOf(removed)]: { repo, worktree: removed },
+  };
   const asked = [];
   const misses = new Set();
-  const exists = (folder) => !folder.endsWith('missing');
+  const exists = (folder) => !folder.endsWith('missing') && folder !== removed;
   const place = async (folder) => {
     asked.push(folder);
+    if (folder.startsWith(nested)) return { repo, worktree: nested };
     return folder.endsWith('elsewhere') ? { repo: path.join(root, 'outside'), worktree: folder } : null;
   };
   const folders = [
     path.join(repo, 'src'), path.join(repo, '.claude', 'worktrees', 'x', 'pkg'), sibling.toUpperCase(),
     path.join(root, 'gone'), path.join(root, 'elsewhere'), path.join(root, 'plain'),
     path.join(root, 'app-issue2-missing'), path.join(root, 'home', '.codex', 'worktrees', 'abcd', 'lib-missing'), '',
+    path.join(nested, 'src'), removed,
   ];
   const { places, changed } = await placeFolders(folders, { known, saved, gitPlace: place, exists, misses });
   const shown = Object.fromEntries([...places].map(([folder, item]) => [folder, [item.repo, item.worktree]]));
@@ -44,16 +52,26 @@ test('folders are placed by the known folders, what was found before, git and a 
     [path.join(root, 'app-issue2-missing')]: [repo, path.join(root, 'app-issue2-missing')],
     [path.join(root, 'home', '.codex', 'worktrees', 'abcd', 'lib-missing')]: ['', path.join(root, 'home', '.codex', 'worktrees', 'abcd', 'lib-missing')],
     '': ['', ''],
+    // A worktree Worktabs has not read yet, inside a known one: git places it, not the known folder.
+    [path.join(nested, 'src')]: [repo, nested],
+    [removed]: [repo, removed],
   });
   assert.equal(changed, true);
-  assert.deepEqual(asked, [path.join(root, 'elsewhere'), path.join(root, 'plain')]);
+  // Git is asked for existing folders that are not known exactly, and not for the removed worktree.
+  assert.deepEqual(asked, [
+    path.join(repo, 'src'), path.join(repo, '.claude', 'worktrees', 'x', 'pkg'),
+    path.join(root, 'elsewhere'), path.join(root, 'plain'), path.join(nested, 'src'),
+  ]);
   // Found by git or by the known folders: kept for when the folder is gone. Not asked again.
   assert.deepEqual(saved[keyOf(path.join(root, 'elsewhere'))], { repo: path.join(root, 'outside'), worktree: path.join(root, 'elsewhere') });
   assert.ok(saved[keyOf(sibling)]);
   assert.equal(saved[keyOf(path.join(root, 'plain'))], undefined);
+  assert.deepEqual(saved[keyOf(path.join(nested, 'src'))], { repo, worktree: nested });
+  // A known folder's place inside it is not saved: once Worktabs reads that worktree, it is exact.
+  assert.equal(saved[keyOf(path.join(repo, 'src'))], undefined);
   const again = await placeFolders([path.join(root, 'plain'), path.join(repo, 'src')], { known, saved, gitPlace: place, exists, misses });
   assert.equal(again.changed, false);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 5);
 });
 
 test('a removed worktree is guessed from its name next to the repository, or Codex\'s worktree folder', () => {
@@ -117,11 +135,11 @@ test('usageData places the recorded folders and keeps what it found', async (t) 
   const dir = tempDir(t);
   const now = new Date(2026, 11, 20, 12).getTime();
   const usage = new TokenUsage({ dataDir: dir, sources: () => [], now: () => now });
-  usage.state.days[dayOf(now)] = { [path.join(repo, 'src')]: { claude: { m: [1, 2, 3, 4, 1] } } };
+  usage.state.days[dayOf(now)] = { [repo]: { claude: { m: [1, 2, 3, 4, 1] } } };
   const data = await usageData(usage, { known: [{ folder: repo, repo }], active: { repo, folder: repo } });
   assert.deepEqual(data.rows, [[dayOf(now), 0, 0, 0, 3, 1, 2, 3, 4]]);
   assert.equal(data.reading, false);
   assert.equal(usage.dirty, true);
   usage.save();
-  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'token-usage.json'), 'utf8')).folders[keyOf(path.join(repo, 'src'))]);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'token-usage.json'), 'utf8')).folders[keyOf(repo)]);
 });
