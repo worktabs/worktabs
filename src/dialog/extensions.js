@@ -142,7 +142,10 @@ function extensionRows(item, target, members = []) {
   // Opening the official page does not wait for the other actions.
   const link = /** @type {HTMLButtonElement} */ (extensionNode('button', item.name, 'extension-link extension-name'));
   link.type = 'button';
-  link.addEventListener('click', () => window.host.extensions.page(item.id).catch(showExtensionError));
+  // The route resolves { error } when the browser cannot open it.
+  link.addEventListener('click', () => window.host.extensions.page(item.id).then((result) => {
+    if (result?.error) throw new Error(result.error);
+  }).catch(showExtensionError));
   link.title = t('Open the official page for {name}', { name: item.name });
   name.append(link);
   row.append(name);

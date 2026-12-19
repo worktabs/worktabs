@@ -357,4 +357,9 @@ test('while Settings checks for extension updates, the actions that would wait a
     assert.ok(rowButtons().every((button) => !button.disabled));
   }
   assert.equal(ui.element('extension-status').textContent, 'offline');
+
+  // A page the browser could not open still says so.
+  ui.context.window.host.extensions.page = async () => ({ error: 'No browser' });
+  await ui.element('extension-installed').children[0].children[0].children[0].listeners.click();
+  assert.equal(ui.element('extension-status').textContent, 'No browser');
 });
