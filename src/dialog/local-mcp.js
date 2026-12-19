@@ -19,10 +19,12 @@ function mcpSetupWhere(kind) {
 }
 
 function mcpPresetLabel(preset) {
+  if (preset === 'delegate') return t('View, send and delegate');
   return preset === 'send' ? t('View and send') : t('View only');
 }
 
 function mcpPresetHelp(preset) {
+  if (preset === 'delegate') return t('Also creates branches with their worktrees, starts new conversations in Claude Code or Codex there or in other folders, and gets each one\'s report back in the conversation that started it, while Worktabs keeps running.');
   return preset === 'send'
     ? t('Lists conversations and sends them messages. Codex receives a message directly; Claude Code asks you first.')
     : t('Lists open repositories, folders and the state of their conversations.');
@@ -234,7 +236,9 @@ function mcpAgentCard(state, agent) {
   const label = mcpEl('label', 'agent-name');
   label.append(mcpCheckbox(info.enabled, (on) => change({ enabled: on })),
     agent === 'claude' ? t('Allow Claude Code to use Worktabs tools') : t('Allow Codex to use Worktabs tools'));
-  const preset = mcpPresetSelect(info.preset, (value) => change({ preset: value }));
+  // Only Claude Code can delegate: Worktabs knows which conversation each of its processes runs.
+  const preset = mcpPresetSelect(info.preset, (value) => change({ preset: value }),
+    agent === 'claude' ? ['view', 'send', 'delegate'] : undefined);
   preset.disabled = !info.enabled;
   preset.setAttribute('aria-label', t('Access for {agent}', { agent: MCP_AGENT_NAMES[agent] }));
   head.append(label, preset);
@@ -328,9 +332,9 @@ function mcpPortRow(state) {
   return row;
 }
 
-function mcpPresetSelect(value, onChange) {
+function mcpPresetSelect(value, onChange, presets = ['view', 'send']) {
   const select = /** @type {HTMLSelectElement} */ (mcpEl('select', 'field'));
-  for (const preset of ['view', 'send']) {
+  for (const preset of presets) {
     const item = /** @type {HTMLOptionElement} */ (mcpEl('option', '', mcpPresetLabel(preset)));
     item.value = preset;
     select.append(item);

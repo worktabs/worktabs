@@ -543,6 +543,7 @@ module.exports = {
   localPath,
   mainRemote,
   mainWorktree,
+  planCheckout,
   repositoryOf,
   planWorktree,
   readRepoCache,

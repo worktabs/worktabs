@@ -131,6 +131,40 @@ function withAgents(config, tokens) {
   return extra.length ? { ...config, clients: [...config.clients, ...extra] } : config;
 }
 
+/** @typedef {{ folder: string, conversation: string }} Caller */
+
+/**
+ * The conversation a Claude Code process runs now, as its hooks report it (X-Wrapper-Proc): one
+ * claude process runs one conversation at a time, so its token names that one. A Codex
+ * app-server runs many threads, so its token names none.
+ * @param {{ procs: Map<string, string>, sessions: Map<string, any> }} sessions the conversation store
+ * @param {Map<string, { folder: string }>} tabs
+ * @param {Holder} holder
+ * @returns {Caller | null}
+ */
+function callerOf(sessions, tabs, holder) {
+  if (holder.agent !== 'claude') return null;
+  const id = sessions.procs.get(holder.procId);
+  const session = id && sessions.sessions.get(id);
+  const tab = tabs.get(holder.tabId);
+  if (!session || !tab || session.provider === 'codex' || session.tabId !== holder.tabId ||
+      session.owner !== holder.procId || !/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return null;
+  return { folder: tab.folder, conversation: 'claude:' + id };
+}
+
+/**
+ * An agent's client with the conversation that called as its parent, while that conversation's
+ * folder is granted. The parent keeps its folder: aliases change as tabs open and close.
+ * Delivery rebuilds the same client from it to check that the grant still holds.
+ * @param {any} client an agent's client after expandGrants
+ * @param {Caller | null | undefined} caller
+ */
+function withParent(client, caller) {
+  const scope = caller && client.workspaces?.find(/** @param {any} s */ s =>
+    s.folder === caller.folder && s.actions.includes('list_conversations'));
+  return scope ? { ...client, parent: { workspace: scope.alias, conversation: caller.conversation, folder: caller.folder } } : client;
+}
+
 /**
  * What the hook server answers a wrapper (HookServer.agentToken). A token goes out only while
  * local MCP is on and listening on its port, the agent is on, and the tab is one whose agents
@@ -157,4 +191,5 @@ function agentLauncher({ tokens, read, listener, localTab }) {
   };
 }
 
-module.exports = { AgentTokens, agentLauncher, agents, clientIds, isAgent, keyEnv, launchArgs, names, perTab, serverName, tokenEnv, withAgents };
+module.exports = { AgentTokens, agentLauncher, agents, callerOf, clientIds, isAgent, keyEnv, launchArgs, names, perTab,
+  serverName, tokenEnv, withAgents, withParent };

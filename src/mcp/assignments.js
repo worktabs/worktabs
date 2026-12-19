@@ -1,14 +1,19 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { addWorktree, mainWorktree, repoRoot, currentBranch } = require('../repos/worktrees');
+const { addWorktree, mainWorktree, planCheckout, repoRoot, currentBranch } = require('../repos/worktrees');
 const { sameFolder, irreversible } = require('./delivery');
 const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
 const { inboxText } = require('./claude-inbox');
+const { withParent } = require('./agent-tokens');
+const { branchName } = require('./grants');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
 const request = { requestId: id, workspace: id };
+// How many worktrees one turn of an agent's conversation may create: enough to fan work out, not
+// enough for a loop to fill the disk with checkouts.
+const branchesPerTurn = 5;
 
 function operation(name, description, properties, run) {
   const required = Object.keys(properties);
@@ -38,12 +43,18 @@ function identity(target) {
   return digest(target.tab.folder, selector(target));
 }
 
-function scopeKey(scope) {
+function scopeKey(scope, client) {
+  // An agent's scopes are the open folders, whose aliases change as folders with the same name
+  // open and close: its assignments follow the folder.
+  if (client?.agent) return digest('folder', scope.folder);
   return digest(scope.alias, scope.folder, scope.checkout?.repository, scope.checkout?.branch);
 }
 
 function ownerKey(client) {
-  return digest(client.id, client.parent.workspace, client.parent.conversation);
+  const { parent } = client;
+  // An agent's parent is a conversation in a folder, whatever alias that folder has now.
+  if (client.agent) return digest(client.id, 'folder', parent.folder, parent.conversation);
+  return digest(client.id, parent.workspace, parent.conversation);
 }
 
 // A conversation title from an assignment: its first line, shortened.
@@ -65,6 +76,10 @@ class Assignments {
     this.sessions = sessions;
     this.runtime = runtime;
     this.pending = new Map();
+    // The parent an agent's conversation asked from, by ledger key (agent-tokens.js). Only memory
+    // holds it: the ledger keeps digests, and an agent's client is new in each run anyway.
+    /** @type {Map<string, { folder: string, conversation: string }>} */
+    this.callers = new Map();
     this.replies = new Replies(this, identity);
   }
 
@@ -72,7 +87,10 @@ class Assignments {
     if (!client.parent) return [];
     const allowed = name => client.workspaces.some(scope => scope.actions.includes(name));
     const tools = [];
-    if (allowed('create_worktree')) tools.push(operation('create_worktree',
+    if (allowed('create_worktree')) tools.push(client.agent ? operation('create_worktree',
+      'Create a new branch, and its worktree next to a listed repository, from the default branch. Opens its tab without focusing it; the result has the new workspace alias for start_conversation. Reuse the request ID on retry.',
+      { requestId: id, repository: id, branch: { type: 'string', pattern: branchName.source } },
+      args => this.start(client, 'create_worktree', args)) : operation('create_worktree',
       'Create the exact new branch and worktree configured for the destination alias. Reuse the request ID on retry.',
       request, args => this.start(client, 'create_worktree', args)));
     if (allowed('start_conversation')) tools.push(operation('start_conversation',
@@ -100,6 +118,11 @@ class Assignments {
     return this.result(client, entry);
   }
 
+  // The client as its assignment's parent conversation saw it.
+  owner(client, entry) {
+    return client.agent ? withParent(client, this.callers.get(entry.key)) : client;
+  }
+
   parent(client) {
     return [...this.discover.conversations(client, 'list_conversations')].find(target =>
       target.workspace.alias === client.parent.workspace && selector(target) === client.parent.conversation);
@@ -111,8 +134,9 @@ class Assignments {
 
   authorized(current, entry) {
     if (!current?.parent || ownerKey(current) !== entry.owner) return;
-    const scope = current.workspaces.find(s => s.alias === entry.alias && s.actions.includes(entry.action));
-    if (!scope || scopeKey(scope) !== entry.scope || (entry.provider && !scope.providers?.includes(entry.provider))) return;
+    const scope = current.workspaces.find(s => (current.agent ? scopeKey(s, current) === entry.scope : s.alias === entry.alias) &&
+      s.actions.includes(entry.action));
+    if (!scope || scopeKey(scope, current) !== entry.scope || (entry.provider && !scope.providers?.includes(entry.provider))) return;
     const root = current.workspaces.find(s => s.alias === current.parent.workspace);
     if (!root || digest(root.folder, current.parent.conversation) !== entry.parent) return;
     return { scope, current };
@@ -122,31 +146,46 @@ class Assignments {
     const access = this.access(client, entry);
     if (!access) return { status: 'unavailable' };
     const { current } = access;
-    const workspace = [...this.discover.workspaces(current, entry.action)].find(item => item.workspace.alias === entry.alias);
+    // A worktree an agent named is its own workspace once its tab is open.
+    const workspace = entry.created
+      ? [...this.discover.workspaces(current, 'list_workspaces')].find(item => digest(item.tab.folder) === entry.created)
+      : [...this.discover.workspaces(current, entry.action)].find(item =>
+        current.agent ? scopeKey(item.scope, current) === entry.scope : item.workspace.alias === entry.alias);
     const target = entry.child && [...this.discover.conversations(current, entry.action)].find(t => identity(t) === entry.child);
     return { assignment: entry.id, status: this.ledger.failed ? 'storage_error' : entry.status,
       ...(entry.returns ? { reply: entry.reply?.state || (entry.status === 'started' ? 'waiting' : null) } : {}),
-      workspace: workspace?.workspace.id || null, conversation: target?.id || null };
+      workspace: workspace?.workspace.id || null, ...(entry.created ? { alias: workspace?.workspace.alias || null } : {}),
+      conversation: target?.id || null };
   }
 
   async start(client, action, args) {
     const owner = ownerKey(client);
     const key = digest(owner, args.requestId);
-    const hash = digest(action, args.workspace, args.provider, args.message);
+    // A branch an agent names is part of its request. Requests without one keep their old digest.
+    const hash = digest(action, args.workspace, args.provider, args.message, ...(args.branch === undefined ? [] : [args.repository, args.branch]));
     const existing = this.ledger.entries.get(key);
     if (existing) return existing.hash === hash ? this.result(client, existing) : { status: 'conflict' };
-    const scope = client.workspaces.find(s => s.alias === args.workspace && s.actions.includes(action));
+    const scope = client.workspaces.find(s => s.alias === (args.repository ?? args.workspace) && s.actions.includes(action));
     const parent = this.parent(client);
     if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
         !sameFolder(parent.row.cwd, parent.tab.folder) || !local(parent.tab.folder)) return { status: 'unavailable' };
     if (args.provider && (!scope.providers?.includes(args.provider) || !this.runtime.providers().includes(args.provider))) {
       return { status: 'unsupported_provider' };
     }
-    const entry = { key, hash, owner, action, alias: scope.alias, scope: scopeKey(scope), provider: args.provider,
+    const entry = { key, hash, owner, action, alias: scope.alias, scope: scopeKey(scope, client), provider: args.provider,
       id: crypto.randomUUID(), parent: identity(parent), parentTurn: digest(parent.live.turnId) };
+    if (client.agent && action === 'create_worktree' && [...this.ledger.entries.values()].filter(other => other.owner === owner &&
+        other.action === action && other.parentTurn === entry.parentTurn && !['unavailable', 'branch_unavailable'].includes(other.status)).length >= branchesPerTurn) {
+      return { status: 'limit' };
+    }
+    if (client.agent) this.callers.set(key, { folder: client.parent.folder, conversation: client.parent.conversation });
+    const refuse = () => {
+      this.callers.delete(key);
+      return { status: 'unavailable' };
+    };
     if (args.provider && scope.actions.includes('return_events')) {
       entry.returns = digest(client.tokenHash);
-      if (!this.replies.client(entry)) return { status: 'unavailable' };
+      if (!this.replies.client(entry)) return refuse();
     }
     const valid = () => {
       if (entry.status === 'cancelled') return false;
@@ -157,11 +196,12 @@ class Assignments {
       if (!live || live.tab.server !== 'running' || !sameFolder(live.row.cwd, live.tab.folder)) return false;
       return live?.id === parent.id && live.live.owner === parent.live.owner && digest(live.live.turnId) === entry.parentTurn;
     };
-    if (!valid()) return { status: 'unavailable' };
+    if (!valid()) return refuse();
     const create = action === 'create_worktree';
     if (!this.ledger.save(entry, { status: create ? 'creating' : 'opening' })) return { status: 'storage_error' };
     try {
-      if (create) await this.checkout(client, scope, entry, valid);
+      if (create && client.agent) await this.branch(client, scope, entry, valid, args.branch);
+      else if (create) await this.checkout(client, scope, entry, valid);
       else await this.open(client, scope, entry, valid, args.message);
     } catch {
       // A failed command can leave a branch, tab or draft behind.
@@ -192,6 +232,28 @@ class Assignments {
     const created = await addWorktree(root.folder, branch, null, guard);
     this.finish(entry, 'created');
     this.runtime.refresh(root.folder, created.folder);
+  }
+
+  // A branch an agent names, from a repository it may list. Worktabs picks the folder, as for a
+  // worktree added from the side bar, and refuses a branch or folder that exists. Only the
+  // folder's digest is kept. Its tab opens, so that the agent can start a conversation there.
+  async branch(client, scope, entry, valid, wanted) {
+    const root = scope.folder;
+    if (!local(root) || !sameFolder(await mainWorktree(root), root) || !sameFolder(await repoRoot(root), root)) {
+      return this.finish(entry, 'unavailable');
+    }
+    const plan = await planCheckout(root, wanted).catch(() => null);
+    if (!plan?.branch || plan.from !== 'new' || plan.branch !== wanted) return this.finish(entry, 'branch_unavailable');
+    const guard = next => valid() && this.access(client, entry)?.scope.folder === root && local(root) &&
+      next.from === 'new' && next.branch === wanted && next.folder === plan.folder &&
+      !fs.lstatSync(next.folder, { throwIfNoEntry: false });
+    const created = await addWorktree(root, wanted, null, guard);
+    entry.created = digest(created.folder);
+    this.runtime.refresh(root, created.folder);
+    // With exclusions, a tab is granted only once Worktabs knows its repository: the receipt
+    // waits for that, so that it has the alias.
+    await this.runtime.add(created.folder).catch(() => {});
+    this.finish(entry, 'created');
   }
 
   async open(client, scope, entry, valid, message) {

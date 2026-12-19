@@ -6,7 +6,7 @@
 // switches: Worktabs connects the processes it launches (agent-tokens.js).
 const crypto = require('node:crypto');
 const http = require('node:http');
-const { inspectGrants, validGrants, presets } = require('./grants');
+const { inspectGrants, validGrants, presets, agentPresets } = require('./grants');
 const { expandGrants, presetActions } = require('./access');
 const { replaceFileSync } = require('../replace-file');
 const { agents, isAgent } = require('./agent-tokens');
@@ -199,7 +199,7 @@ class LocalMcpSettings {
       if (item.row.display?.state === 'waiting') waiting++;
     }
     const actions = new Set([...client.workspaces.flatMap(/** @param {any} s */ s => s.actions),
-      ...(client.access ? presetActions[/** @type {'view' | 'send'} */ (client.access.preset)] : [])]);
+      ...(client.access ? presetActions[/** @type {keyof typeof presetActions} */ (client.access.preset)] : [])]);
     return { repositories: repositories.size, workspaces, conversations, waiting,
       tools: ['list_workspaces', 'list_conversations', 'send_message'].filter(name => actions.has(name)).length };
   }
@@ -230,7 +230,7 @@ class LocalMcpSettings {
     const saved = config.agents?.[agent];
     const preset = changes.preset ?? saved?.access.preset ?? 'view';
     const exclude = changes.exclude ?? saved?.access.exclude ?? [];
-    if (!presets.includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');
+    if (!agentPresets[agent].includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');
     const enabled = changes.enabled ?? saved?.enabled ?? false;
     config.agents = { ...config.agents, [agent]: { enabled: !!enabled, access: { preset, exclude: [...new Set(exclude)] } } };
     this.save(config);

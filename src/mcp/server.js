@@ -4,7 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { readGrants, authenticate } = require('./grants');
 const { expandGrants } = require('./access');
-const { withAgents } = require('./agent-tokens');
+const { callerOf, withAgents } = require('./agent-tokens');
 const { discovery } = require('./discovery');
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -53,7 +53,7 @@ async function respond(message, tools) {
   }
 }
 
-function createMcpServer(read, tools, tokens = null) {
+function createMcpServer(read, tools, tokens = null, caller = null) {
   return http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
     const reject = status => {
       res.writeHead(status, { Connection: 'close' }).end();
@@ -63,7 +63,7 @@ function createMcpServer(read, tools, tokens = null) {
     if (req.headers.origin !== undefined || req.headers.host !== '127.0.0.1:' + port ||
         req.headersDistinct.host?.length !== 1) return reject(403);
     if (req.url !== '/mcp') return reject(404);
-    const grant = () => authenticate(read, port, req.headers.authorization, tokens);
+    const grant = () => authenticate(read, port, req.headers.authorization, tokens, caller);
     if (req.headersDistinct.authorization?.length !== 1 || !grant()) return reject(401);
     if (req.method !== 'POST') return reject(405);
     if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return reject(415);
@@ -125,7 +125,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
     file: path.join(path.dirname(file), 'mcp-assignments.json') });
   const server = createMcpServer(read, client => [
     ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []),
-  ], tokens);
+  ], tokens, holder => callerOf(sessions, tabs, holder));
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);
     const { replies } = assignments;

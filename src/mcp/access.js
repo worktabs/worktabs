@@ -7,6 +7,10 @@ const path = require('node:path');
 const presetActions = {
   view: ['list_workspaces', 'list_conversations'],
   send: ['list_workspaces', 'list_conversations', 'send_message'],
+  // Starts a conversation in any granted folder, with either provider, and gets its report back.
+  // Creates a branch and worktree, named by the agent, from a granted repository. Only for Claude
+  // Code, whose parent conversation Worktabs knows (grants.js).
+  delegate: ['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'return_events', 'create_worktree'],
 };
 
 /** @param {string} folder */
@@ -61,9 +65,10 @@ function expandGrants(config, tabs) {
     // `access` stays on the client: its tools must not depend on which tabs are open when a
     // client first lists them.
     const { access } = client;
-    const actions = presetActions[access.preset];
+    const actions = presetActions[/** @type {keyof typeof presetActions} */ (access.preset)];
+    const providers = actions.includes('start_conversation') ? { providers: ['claude', 'codex'] } : {};
     return { ...client, workspaces: folders.filter(folder => !excluded(byFolder.get(folder), access.exclude))
-      .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*' })) };
+      .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*', ...providers })) };
   }) };
 }
 

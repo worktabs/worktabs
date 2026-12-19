@@ -1429,6 +1429,9 @@ app.whenReady().then(async () => {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
+      // A worktree an agent created, in a tab of its own so that it can start a conversation
+      // there. The tab the user is in stays in front.
+      add: async folder => { await tabs.get(openTab(folder, { activate: false }))?.repoLookup; },
       refresh: repo => {
         sidebar.webContents.send('worktrees:added', repo);
         refreshGit([], [repo]);
