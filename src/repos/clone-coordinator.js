@@ -219,11 +219,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       }
     } else if (!distro && !sources.includes('ghq')) source = 'config';
     if (source === 'config' && !await saveRepository(folder, { config, saveConfig, messageBox, cloned: true })) return;
-    // A repository from a URL may be on another host than GitHub; its key tells it from then on.
-    // An SSH URL's host may be a Host of ~/.ssh/config: without a key, the next read of the
-    // remotes asks ssh -G which host it stands for (readRemotes), and keeps what it finds.
+    // A repository from a URL shows at once with what its URL says, but without a key, so that the
+    // next read of the remotes (readRemotes) tells what it is and keeps that: the host an SSH Host
+    // of ~/.ssh/config stands for, or a GitHub host gh is signed in to that the URL did not tell.
+    // Until then, a URL for it finds it by its folder (listedClone).
     const remote = repo.remote
-      ? { provider: repo.provider, url: repo.github, owner: { host: repo.key.split('/')[0], owner: repo.owner }, ...(repo.ssh ? {} : { key: repo.key }), visibility: null, current: null }
+      ? { provider: repo.provider, url: repo.github, owner: { host: repo.key.split('/')[0], owner: repo.owner }, visibility: null, current: null }
       : { provider: 'github', url: repo.url, visibility: repo.visibility, current: null };
     repositories.add(folder, source, remote);
     cloned(folder);

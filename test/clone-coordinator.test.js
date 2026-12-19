@@ -544,8 +544,9 @@ test('a URL clone with a root set goes into ghq layout with every folder of the 
   assert.deepEqual(await coordinator.dialogRequests.check({ url: `${lab}/-/tree/main`, place: 0 }), { slug: 'g/sub/p', ghq: false, dest, distro: null, linux: null });
   assert.deepEqual(await coordinator.dialogRequests.start({ url: `${lab}/-/tree/main`, place: 0 }), {});
   assert.deepEqual(seen, [lab, [lab, { folder: null, ghq: false, ssh: false, dest, distro: null }]]);
+  // Without a key: the next read of the remotes tells what the host is (a GitHub host gh signs in to, say).
   assert.deepEqual(calls.find((call) => call[0] === 'add'), ['add', dest, 'ghq', {
-    provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g/sub' }, key: 'gitlab.com/g/sub/p', visibility: null, current: null,
+    provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g/sub' }, visibility: null, current: null,
   }]);
   assert.ok(calls.some((call) => call[0] === 'cloned' && call[1] === dest));
   assert.equal(cloning.size, 0);
