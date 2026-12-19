@@ -438,14 +438,14 @@ body {
 }
 
 .box.settings {
-  width: min(680px, 100%);
-  height: min(460px, 100%);
+  width: min(860px, 100%);
+  height: min(560px, 100%);
   max-width: 100%;
   max-height: 100%;
   padding: 0;
 }
 
-.box.settings:has(.update:not([hidden])) { height: min(610px, 100%); }
+.box.settings:has(.update:not([hidden])) { height: min(680px, 100%); }
 .settings .update { overflow-wrap: anywhere; margin: 0 0 10px; user-select: text; }
 .settings .update-items li { white-space: normal; }
 .settings .update-detail { white-space: pre-line; }
@@ -562,6 +562,34 @@ body {
 /* Keep the same footer height when actions wrap on narrow screens. */
 #settings-save[hidden] { display: block !important; visibility: hidden; }
 
+/* Sections are listed down the left, which leaves room for more of them.
+   A narrow window keeps them in rows above the section. */
+@media (min-width: 560px) {
+  .settings .form {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  }
+  .settings .form > * { grid-column: 1 / -1; }
+  #settings-update-status { grid-row: 2; }
+  #settings-app-update { grid-row: 3; }
+  #settings-error { grid-row: 5; }
+  .settings .form > .settings-tabs {
+    grid-row: 4;
+    grid-column: 1;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 4px 10px 12px 22px;
+    overflow: hidden auto;
+    border-bottom: 0;
+    border-right: 1px solid var(--input-border);
+  }
+  .settings-tabs .button { padding: 6px 10px; text-align: left; white-space: normal; border-radius: var(--control-radius); }
+  .settings-tabs [aria-selected='true'] { background-color: var(--button2-hover); box-shadow: inset 2px 0 var(--accent); }
+  .settings .form > [role="tabpanel"] { grid-row: 4; grid-column: 2; }
+}
+
 @media (max-width: 480px) {
   .settings-heading { padding: 10px 12px 4px; }
   .settings-tabs { padding: 0 12px; gap: 2px 8px; }
@@ -621,6 +649,53 @@ body {
 @media (max-width: 480px) {
   .editor-field { grid-template-columns: 1fr; gap: 4px; }
 }
+
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 10px 0 6px;
+  border: 0;
+  border-top: 1px solid var(--input-border);
+}
+.theme-cards legend { float: left; grid-column: 1 / -1; width: 100%; padding: 0 0 2px; font-weight: 600; }
+.theme-cards:disabled { opacity: 0.45; }
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 6px 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.theme-cards:disabled .theme-card { cursor: default; }
+.theme-card:hover { background-color: var(--button2-hover); }
+.theme-card:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.theme-card:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.theme-card:has(:checked) > span:last-child::after { content: '✓'; float: right; color: var(--accent); }
+/* The radio stays focusable for the keyboard; the card shows its state. */
+.theme-card input { position: absolute; opacity: 0; pointer-events: none; }
+.theme-preview {
+  display: grid;
+  grid-template-columns: 10px 44px 1fr;
+  grid-template-rows: 9px 1fr 7px;
+  height: 66px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.theme-title, .theme-status { grid-column: 1 / -1; }
+.theme-title, .theme-activity { background: var(--bars); }
+.theme-title { border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
+.theme-side, .theme-status { background: var(--side); }
+.theme-side { border-right: 1px solid rgba(127, 127, 127, 0.25); }
+.theme-status { border-top: 1px solid rgba(127, 127, 127, 0.2); }
+.theme-editor { display: flex; flex-direction: column; gap: 5px; padding: 7px 8px; background: var(--editor); }
+.theme-editor i { display: block; height: 4px; border-radius: 2px; background: var(--fg); opacity: 0.55; width: 90%; }
+.theme-editor i:first-child { background: var(--accent); opacity: 1; width: 70%; }
+.theme-editor i:last-child { opacity: 0.35; width: 55%; }
 .extension-toolbar, .extension-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .extension-toolbar:first-child { margin-top: 0; }
 .extension-toolbar .field { width: auto; flex: 1; min-width: 150px; }

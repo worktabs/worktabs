@@ -271,9 +271,10 @@ function parseJson(text) {
 async function writeSettings({ files, userDataDir, userDir, managed, shareSettings }) {
   const settings = { ...APPEARANCE_DEFAULTS, ...managed };
   // A Machine copy redirects VS Code's global updates away from the
-  // watched User file. Remove any stale copy of these two selectors.
+  // watched User file. Remove any stale copy of these selectors.
   await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, {
     ...settings, 'worktabs.colorTheme': undefined, 'worktabs.colorScheme': undefined,
+    'worktabs.darkTheme': undefined, 'worktabs.lightTheme': undefined,
   });
   if (shareSettings) return shareSettings({ files, userDir, managed: settings });
   await mergeSettings(files, files.join(userDataDir, 'User', 'settings.json'), DEFAULT_SETTINGS, settings);

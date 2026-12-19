@@ -70,10 +70,11 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // without a ready helper get the same values at their next start.
     const next = effectiveEditorSettings(config.editorSettings);
     const editorChanges = changedSettings(previous, next);
-    // A helper can miss a previous save. A family switch with unchanged
-    // brightness must still tell it which member to select.
-    if ('worktabs.colorTheme' in editorChanges || 'worktabs.colorScheme' in editorChanges) {
-      for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'window.autoDetectColorScheme']) {
+    // A helper can miss a previous save. Any change to the theme choice
+    // sends the whole choice, so the helper can select the right theme.
+    const themeKeys = ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme'];
+    if (themeKeys.some(key => key in editorChanges)) {
+      for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme', 'window.autoDetectColorScheme']) {
         editorChanges[key] = next[key];
       }
     }

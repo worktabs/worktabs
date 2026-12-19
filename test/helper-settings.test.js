@@ -22,7 +22,9 @@ const auto = 'window.autoDetectColorScheme';
 const active = 'workbench.colorTheme';
 const dark = 'workbench.preferredDarkColorTheme';
 const light = 'workbench.preferredLightColorTheme';
-const select = (name, mode) => ({ [family]: name, [scheme]: mode, [auto]: mode === 'system' });
+const darkTheme = 'worktabs.darkTheme';
+const lightTheme = 'worktabs.lightTheme';
+const select = (name, mode, themes = {}) => ({ [family]: name, [scheme]: mode, [auto]: mode === 'system', ...themes });
 
 function tab(initial) {
   const values = { ...initial };
@@ -46,29 +48,30 @@ test('palette changes serialize, survive restart and restore absent keys indepen
     const { values, writes, api, apply } = tab(user);
     await apply();
     assert.deepEqual(writes, []);
-    await Promise.all([apply(select('Carbon', 'dark')), apply(select('Paper', 'light'))]);
+    await Promise.all([apply(select('worktabs', 'dark', { [darkTheme]: 'Topaz' })), apply(select('worktabs', 'light', { [lightTheme]: 'Sky' }))]);
     assert.equal(writes[0], backup);
     assert.equal(writes.filter(key => key === backup).length, 1);
-    assert.equal(values[active], 'Worktabs Paper Light');
-    await apply(select('Fjord', 'system'));
-    assert.equal(values[dark], 'Worktabs Fjord Dark');
-    assert.equal(values[light], 'Worktabs Fjord Light');
+    assert.equal(values[active], 'Worktabs Sky');
+    await apply(select('worktabs', 'system'));
+    assert.equal(values[dark], 'Worktabs Topaz');
+    assert.equal(values[light], 'Worktabs Sky');
     assert.equal(values[auto], true);
     const restart = themeSettings(api);
     await restart();
     await restart({ [family]: 'vscode', [scheme]: 'system', [auto]: false });
-    assert.deepEqual(values, { ...user, [family]: 'vscode', [scheme]: 'system', [auto]: false });
+    assert.deepEqual(values, { ...user, [family]: 'vscode', [scheme]: 'system', [auto]: false, [darkTheme]: 'Topaz', [lightTheme]: 'Sky' });
   }
 });
 
 test('a restricted startup applies only explicit global choices and retries interrupted restores', async () => {
+  // A family from before v0.26 selects the first dark theme.
   const { values, writes, api, apply } = tab({ ...select('Paper', 'dark'), [light]: 'My Light' });
   api.fail = backup;
   await assert.rejects(apply(), /write failed/);
   assert.deepEqual(writes, []);
   api.fail = null;
   await apply();
-  assert.equal(values[active], 'Worktabs Paper Dark');
+  assert.equal(values[active], 'Worktabs Jade');
   api.fail = dark;
   await assert.rejects(apply(select('vscode', 'system')), /write failed/);
   assert.equal(values[backup].preferredLightColorTheme, 'My Light');

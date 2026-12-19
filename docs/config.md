@@ -35,7 +35,7 @@
 | `extensionsDir` | The extensions folder shared by all instances. If empty, `extensions` in the data folder |
 | `extensions` | Extra IDs to install from Open VSX when missing, unless locked to an import. The language pack is added automatically ([extensions.md](extensions.md)) |
 | `restrictExtensionGallery` | Pin Worktabs-managed extension versions in the embedded Open VSX gallery (default `true`); other extensions can be installed freely |
-| `editorSettings` | [VS Code settings for all tabs](#vs-code-settings-for-all-tabs), including WSL. Only values that differ from the defaults are saved |
+| `editorSettings` | [Appearance](#appearance) and [VS Code settings for all tabs](#vs-code-settings-for-all-tabs), including WSL. Only values that differ from the defaults are saved |
 | `agents` | Providers to open. `["claude"]` is the default. Use `["codex"]` or `["claude", "codex"]` for Codex. Claude and Codex install from Open VSX by default |
 | `defaultAgent` | Agent opened in new tabs when more than one agent is enabled (`"claude"` or `"codex"`) |
 | `branchAgent` | Agent used for branch name suggestions (`"claude"`, `"codex"`, or `"default"` to follow `defaultAgent`) |
@@ -72,29 +72,48 @@ For a WSL repository, suggestions use the Linux extension installed in that repo
 
 The add-worktree dialog explains how to fix missing extension files and how to sign in when authentication is missing or expired. Sign in through the provider's chat panel in a local Worktabs tab, or in a tab in the matching WSL distribution. Other execution failures keep the CLI's error message. Startup and settings-save warnings for Codex branch suggestions check the local extension executable; the suggestion checks the environment of the selected repository.
 
+## Appearance
+
+Open **Worktabs settings > Appearance** to choose the colors of the Worktabs window and of VS Code in every tab, including WSL. The sections of Worktabs settings are listed down the left of the dialog.
+
+**Color theme** starts at **Follow VS Code**. Each repository keeps its VS Code theme choices. Turn off **Follow system colors** to use a single theme in VS Code without switching when the system changes.
+
+Choose **Worktabs themes** to use one of the Worktabs themes in every tab. Pick one dark theme and one light theme from the cards. **Light and dark** can follow the system or keep the dark or light theme.
+
+| Dark themes | Light themes |
+|---|---|
+| Jade: charcoal with teal (default) | Linen: off-white with wine red (default) |
+| Sapphire: charcoal with blue | Mint: white with teal |
+| Amethyst: charcoal with violet | Sky: white with blue |
+| Topaz: charcoal with amber | Lilac: white with violet |
+| Rose Quartz: charcoal with rose | Honey: white with amber |
+| Midnight: deep indigo | Blossom: white with rose |
+
+The Carbon, Fjord and Paper families of earlier versions are gone. A saved family now selects the Worktabs themes with Jade and Linen. A theme picked by name in VS Code's own theme picker is not changed: choose it again, or choose **Worktabs themes** here.
+
+Worktabs remembers the independent **Follow system colors** switch. Choose **Follow VS Code** and save to restore the previous themes, including settings that were unset. **Cancel** discards the draft. **Restore defaults** resets this section in the draft.
+
+A ready helper applies a saved change immediately. Reopen a tab if it was still starting, in Restricted Mode or missing the helper. Suspended tabs pick up the choice when they resume. A failed restore keeps the original choices for the next start.
+
 ## VS Code settings for all tabs
 
 Open **Worktabs settings > VS Code** in Worktabs. These settings apply to every repository and folder, including WSL. Click **Save** to send changes to open tabs. Some changes take effect when you reopen a tab. To undo your choices, click **Restore defaults**, then **Save**.
 
 The menu bar appears across the top except in full screen (`classic`). Choose **Side bar button** (`compact`) for the old layout. You can also keep the menu visible in full screen, show it on demand, or hide it.
 
-**Color theme** starts at **Follow VS Code**. Each repository keeps its VS Code theme choices. Turn off **Follow system colors** to use a single theme in VS Code without switching when the system changes.
-
-Choose **Carbon**, **Fjord** or **Paper** to use a Worktabs theme in every tab. **Appearance** can follow the system or keep the dark or light version. Worktabs remembers the independent **Follow system colors** switch. Choose **Follow VS Code** and save to restore the previous themes, including settings that were unset. **Cancel** discards the draft. **Restore defaults** resets both brightness controls in the draft.
-
-A ready helper applies a saved change immediately. Reopen a tab if it was still starting, in Restricted Mode or missing the helper. Suspended tabs pick up the choice when they resume. A failed restore keeps the original choices for the next start.
-
 **Agent launch buttons** defaults to **Hidden (recommended)**. It hides the Claude Code and Codex launch buttons above an editor. Markdown preview, Split Editor, diff actions, shortcuts and the right chat pane remain available. **Show** restores the buttons that Worktabs hid. Individual menu customizations still apply.
 
 On upgrade, the previous **Editor actions → Hidden** choice returns the toolbar to the tab bar and hides just the two launch buttons. An explicit **Title bar** choice stays in place. Worktabs saves **Show** as `editorSettings.agentLaunchButtons` set to `"show"` in `config.json`. Each open workbench gets the choice on save. New and suspended tabs apply it when they load.
 
-Worktabs applies these settings each time a tab starts. Other preferences, such as what to open on startup, stay with each repository. Worktabs leaves the project's `.vscode/settings.json` alone.
+Worktabs applies these settings and the [appearance](#appearance) each time a tab starts. Other preferences, such as what to open on startup, stay with each repository. Worktabs leaves the project's `.vscode/settings.json` alone.
 
 | VS Code setting | Worktabs default |
 |---|---|
 | `window.menuBarVisibility` | `"classic"` |
-| `worktabs.colorTheme` | `"vscode"` (also accepts `"Carbon"`, `"Fjord"` and `"Paper"`) |
+| `worktabs.colorTheme` | `"vscode"` (also accepts `"worktabs"`) |
 | `worktabs.colorScheme` | `"system"` (also accepts `"dark"` and `"light"`) |
+| `worktabs.darkTheme` | `"Jade"` (or another dark theme above) |
+| `worktabs.lightTheme` | `"Linen"` (or another light theme above) |
 | `window.autoDetectColorScheme` | `true` when following VS Code. A Worktabs theme uses its own appearance choice |
 | `workbench.editor.editorActionsLocation` | `"default"` |
 

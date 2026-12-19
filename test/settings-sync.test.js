@@ -459,19 +459,19 @@ test('two-way sync isolates in-flight themes, keeps font changes live and resume
   await env.setSettings('ta', { [THEME]: 'Abyss' });
   await env.start('tb');
   await env.setSettings('ta', { [backup]: original });
-  await env.setSettings('ta', { [family]: 'Paper', [THEME]: 'Worktabs Paper Dark', 'editor.fontSize': 15 });
+  await env.setSettings('ta', { [family]: 'worktabs', [THEME]: 'Worktabs Rose Quartz', 'editor.fontSize': 15 });
   assert.equal(env.settings('tb')[THEME], 'Abyss');
   assert.equal(env.settings('tb')['editor.fontSize'], 15);
   await env.setSettings('tb', { [THEME]: 'Monokai', 'editor.fontSize': 19 });
-  assert.equal(env.settings('ta')[THEME], 'Worktabs Paper Dark');
+  assert.equal(env.settings('ta')[THEME], 'Worktabs Rose Quartz');
   assert.equal(env.settings('ta')['editor.fontSize'], 19);
   await env.setSettings('ta', { [family]: 'vscode' });
-  assert.equal(env.settings('ta')[THEME], 'Worktabs Paper Dark');
+  assert.equal(env.settings('ta')[THEME], 'Worktabs Rose Quartz');
   await env.setSettings('ta', { [THEME]: 'Abyss', [backup]: undefined });
   assert.equal(env.settings('ta')[THEME], 'Monokai');
   await env.setSettings('ta', { [THEME]: 'Nord' });
   assert.equal(env.settings('tb')[THEME], 'Nord');
-  assert.doesNotMatch(env.store('settings.json'), /Worktabs Paper|worktabs\./);
+  assert.doesNotMatch(env.store('settings.json'), /Worktabs Rose|worktabs\./);
 });
 
 test('linked tabs, a suspended tab and another repository restore their own global themes after restart', async t => {
@@ -500,23 +500,24 @@ test('linked tabs, a suspended tab and another repository restore their own glob
     if (saved[id]) oldTab(env, id, 100, saved[id]);
     await start(id, follow);
   }
-  for (const { select } of tabs.values()) await select(choices('Fjord', 'light'));
+  for (const { select } of tabs.values()) await select({ ...choices('worktabs', 'light'), 'worktabs.lightTheme': 'Sky' });
   tabs.get('sibling').handle.stop();
   tabs.delete('sibling');
   await env.sync.settled();
   for (const { select, handle } of tabs.values()) {
-    await select(choices('Paper', 'system'));
+    await select(choices('worktabs', 'system'));
     handle.stop();
   }
   await env.sync.settled();
   for (const id of Object.keys(linked)) {
-    await start(id, choices('Carbon', 'dark'));
-    assert.equal(env.settings(id)['workbench.colorTheme'], 'Worktabs Carbon Dark');
+    await start(id, { ...choices('worktabs', 'dark'), 'worktabs.darkTheme': 'Midnight' });
+    assert.equal(env.settings(id)['workbench.colorTheme'], 'Worktabs Midnight');
     assert.doesNotMatch(env.store('settings.json', linked[id]), /Worktabs |worktabs\./);
   }
   for (const [id, { select }] of tabs) {
     await select(follow);
-    assert.deepEqual(env.settings(id), { ...DEFAULTS, ...saved[linked[id]], ...APPEARANCE_DEFAULTS, ...follow });
+    // The chosen theme stays for the next time the Worktabs themes are on.
+    assert.deepEqual(env.settings(id), { ...DEFAULTS, ...saved[linked[id]], ...APPEARANCE_DEFAULTS, ...follow, 'worktabs.darkTheme': 'Midnight' });
   }
   assert.deepEqual(env.logs, []);
 });

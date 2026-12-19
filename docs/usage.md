@@ -264,7 +264,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
 - Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor. [**GitHub**](#github-pages) opens the active repository in Worktabs.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
-- In **Worktabs settings**, **Agents** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
+- In **Worktabs settings**, **Agents**, **Appearance** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
 - **Worktabs settings > Open source** lists code-server and the two optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
 - The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
@@ -281,7 +281,7 @@ Drag the right edge of the sidebar to change its width. Hover there for a moment
 
 ### Colors
 
-Use [Worktabs settings > VS Code > Color theme](config.md#vs-code-settings-for-all-tabs) to use one family everywhere. Choose **Follow VS Code** to get your previous settings back. In that mode, run **Preferences: Color Theme** in a tab and search for **Worktabs** to try Carbon, Fjord or Paper. Each has a dark and a light version. The helper installs them without changing your selected theme, fonts or syntax overrides. In Restricted Mode you can still choose a theme. The helper commands and local server stay off until you trust the workspace.
+Use [Worktabs settings > Appearance](config.md#appearance) to use the Worktabs themes everywhere, with one dark and one light theme. Choose **Follow VS Code** to get your previous settings back. In that mode, run **Preferences: Color Theme** in a tab and search for **Worktabs** to try the six dark and six light themes. The helper installs them without changing your selected theme, fonts or syntax overrides. In Restricted Mode you can still choose a theme. The helper commands and local server stay off until you trust the workspace.
 
 The sidebar's colors follow the VS Code theme of the tab in front (background, text, borders, selected row, input field, count badges). They change when you switch tabs and when you change the theme in VS Code. The screen shown while a tab gets ready uses the same colors.
 

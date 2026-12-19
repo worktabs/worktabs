@@ -335,11 +335,12 @@ test('theme controls only live in User, including after a Machine copy and befor
   const userDataDir = tempDir(t);
   const machine = path.join(userDataDir, 'Machine', 'settings.json');
   const user = path.join(userDataDir, 'User', 'settings.json');
-  const managed = { 'worktabs.colorTheme': 'Paper', 'worktabs.colorScheme': 'light', 'window.autoDetectColorScheme': false };
+  const managed = { 'worktabs.colorTheme': 'worktabs', 'worktabs.colorScheme': 'light', 'worktabs.darkTheme': 'Topaz',
+    'worktabs.lightTheme': 'Sky', 'window.autoDetectColorScheme': false };
   await localFiles.write(machine, JSON.stringify({ ...managed, 'editor.fontSize': 19 }));
   await writeSettings({ files: localFiles, userDataDir, managed });
   const settings = JSON.parse(await localFiles.read(machine));
-  for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme']) {
+  for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme']) {
     assert.equal(Object.hasOwn(settings, key), false);
     assert.equal(JSON.parse(await localFiles.read(user))[key], managed[key]);
   }
