@@ -83,6 +83,8 @@ GitHub settings (Settings → General → Pull Requests):
 
 Branch rules (Settings → Rules → Rulesets, "main"): main takes changes only through pull requests, and only when their `Test (ubuntu-latest)` and `Test (windows-latest)` checks passed. It cannot be deleted or force-pushed.
 
+After merging, remove the task worktree and delete the local and remote task branches when safe. Keep branches with unmerged work or an active worktree. Follow the [cleanup procedure](../docs/agents/pull-requests.md#delete-merged-task-branches), including exact head checks for squash merges. Closed PRs that were not merged keep their branches.
+
 ## 5. Releases
 
 - A `v*` tag marks "everything up to here has been distributed". When changes pile up on main and the maintainer decides to distribute them, they become one version. The version is not bumped per commit.
