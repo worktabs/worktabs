@@ -551,6 +551,24 @@ test('a URL clone with a root set goes into ghq layout with every folder of the 
   assert.equal(cloning.size, 0);
 });
 
+test('a URL clone deeper than the scan without ghq looks is kept in config.repos; ghq lists one at any depth', async () => {
+  const src = path.join(root, 'src');
+  const deep = 'https://gitlab.com/g/a/b/c/d/p';
+  const dest = path.join(src, 'gitlab.com', 'g', 'a', 'b', 'c', 'd', 'p');
+  const clone = async (overrides) => {
+    const run = setup({ ghqRootsAt: async () => chosen(src), cloneRepo: async () => dest, ...overrides });
+    await run.coordinator.openUrlDialog();
+    assert.deepEqual(await run.coordinator.dialogRequests.start({ url: deep, place: 0 }), {});
+    return run;
+  };
+  const git = await clone({});
+  assert.equal(git.calls.find((call) => call[0] === 'add')[2], 'config');
+  assert.deepEqual(git.config.repos, [dest]);
+  const ghq = await clone({ hasGhq: async () => true });
+  assert.equal(ghq.calls.find((call) => call[0] === 'add')[2], 'ghq');
+  assert.deepEqual(ghq.config.repos, []);
+});
+
 test('a URL clone with ghq there runs ghq get with the URL, and asks git for the root of an scp-like URL as ssh://', async () => {
   const seen = [];
   const folder = path.join(ghqHome, 'github.com', 'octo', 'other');
@@ -591,7 +609,7 @@ test('a URL whose repository is listed is not cloned: the start shows it in the 
 });
 
 test('a URL clone without ghq or a root asks for the root in the dialog, saves it, then clones', async () => {
-  const { coordinator, calls } = setup({ platform: 'win32', cloneRepo: async (_r, options) => options.dest }, {
+  const { coordinator, calls } = setup({ platform: process.platform, cloneRepo: async (_r, options) => options.dest }, {
     list: [{ path: path.join(root, 'src', 'github.com', 'a', 'one'), git: true }],
   });
   await coordinator.openUrlDialog();

@@ -10,7 +10,7 @@ const { t } = require('../i18n');
 const { checkRoot, cloneDestination, cloneFailure, cloneKey, cloneRoots, firstRoot, hiddenOwnerName, isHiddenOwner, linuxPathOf, pathApi, placeOf, repoKey, repoSlug, rootChoices } = require('./clone');
 const { cloneUrlKey, parseCloneUrl } = require('./clone-url');
 const { gitMessage, runAt: runCommandAt } = require('../commands');
-const { ghqRootsAt: readRootsAt } = require('./ghq-roots');
+const { SCAN_DEPTH, ghqRootsAt: readRootsAt } = require('./ghq-roots');
 const { saveRepository } = require('./save-repository');
 const { saveSourceChoice } = require('./repo-sources');
 const { oneLine } = require('../util');
@@ -146,7 +146,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     if (!exists(dest)) return cloneNow(repo, { dest, distro });
     if (exists(pathApi(dest).join(dest, '.git'))) {
       try {
-        await addClonedRepo(normalizeFolder(dest), repo, { distro });
+        await addClonedRepo(normalizeFolder(dest), repo, { distro, ghq: false });
       } finally {
         cloning.delete(key);
         pushState();
@@ -183,7 +183,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       return false;
     }
     try {
-      await addClonedRepo(clonedFolder, repo, { distro: place });
+      await addClonedRepo(clonedFolder, repo, { distro: place, ghq });
     } finally {
       cloning.delete(key);
       pushState();
@@ -196,14 +196,18 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // reads it when it reads ghq's roots there (repoSources), with ghq or without, which the clone
   // went under. A clone into a WSL distribution not chosen yet chooses it ("wsl:<distribution>",
   // saveSourceChoice), so that the repository keeps showing; when that cannot be saved, or here
-  // without "ghq" in repoSources, it is added to config.repos, as "Add repository" does.
-  // `distro`: where it was cloned (null here), as a folder of a distribution under /mnt is kept
-  // as a Windows path. The side bar expands it to show its primary; the sources are read again
-  // behind it.
-  async function addClonedRepo(folder, repo, { distro = null }) {
+  // without "ghq" in repoSources, it is added to config.repos, as "Add repository" does. So is
+  // one cloned with git deeper than the scan without ghq looks (a URL's long GitLab subgroups):
+  // the next read would not find it. `distro`: where it was cloned (null here), as a folder of a
+  // distribution under /mnt is kept as a Windows path. `ghq`: whether ghq cloned it, so that
+  // ghq lists it. The side bar expands it to show its primary; the sources are read again behind
+  // it.
+  async function addClonedRepo(folder, repo, { distro = null, ghq = false }) {
     const sources = usableSources(config.repoSources || [], platform).map((source) => source.toLowerCase());
     let source = distro ? `wsl:${distro}` : 'ghq';
-    if (distro && !sources.includes(source.toLowerCase())) {
+    // The host is the first level under the root, and the scan finds repositories down to SCAN_DEPTH.
+    if (!ghq && repo.path && repo.path.length + 1 > SCAN_DEPTH) source = 'config';
+    else if (distro && !sources.includes(source.toLowerCase())) {
       try {
         saveSourceChoice({ config, saveConfig }, source, true);
       } catch (error) {
