@@ -514,3 +514,80 @@ test('a Claude child whose tab never gets ready asks for inspection without wait
   assert.equal((await send.run(args('notes', 'claude'))).status, 'inspect_target');
   assert.equal(opened.length, 0);
 });
+
+// A Codex tab whose wrapper connected to Worktabs as process 51 (or several processes) and answers
+// a start with `answer`.
+function codexSetup(t, { answer = { status: 'delivered', thread: 'th', turn: 'first' }, procs = ['51'], shown = true, base = setup, early = null } = {}) {
+  const f = base(t);
+  const starts = [], revealed = [];
+  f.runtime.showCodex = async (tab, current) => {
+    assert.equal(current(), true);
+    const links = new Map(procs.map(proc => [proc, { send: async command => { starts.push([proc, command]); await early?.(command); return answer; } }]));
+    f.router.delivery.links.runs.set(tab.id, { key: 'k', links });
+    return shown;
+  };
+  f.runtime.reveal = (tab, thread) => revealed.push(thread);
+  const router = new Assignments({ file: f.file, delivery: f.router.delivery, tabs: f.tabs, sessions: f.sessions, runtime: f.runtime,
+    timing: { quiet: 30, limit: 1000, confirm: 1000 } });
+  f.sessions.on('submitted', router.submitted.bind(router));
+  f.sessions.on('change', router.changed.bind(router));
+  f.sessions.on('assignment-end', (...end) => { router.replies.capture(...end); router.ended(...end); });
+  const send = router.tools(f.client)[1];
+  const thread = input => f.sessions.handleCodex(f.folders.app, { cwd: f.folders.app, threadId: 'th', turnId: 'first', ...input }, '51');
+  return { ...f, router, send, starts, revealed, thread };
+}
+
+test('a Codex child starts in a thread its wrapper opens, with no draft, and is the turn the wrapper reports', async t => {
+  const { send, args, starts, revealed, opened, thread, folders } = codexSetup(t);
+  const call = args('app', 'codex');
+  const first = await send.run(call);
+  assert.equal(first.status, 'pending');
+  assert.equal(opened.length, 0);
+  const [[proc, command]] = starts;
+  assert.equal(proc, '51');
+  assert.equal(command.type, 'start');
+  assert.equal(command.cwd, folders.app);
+  assert.match(command.text, new RegExp(`^\\[Worktabs assignment ${first.assignment} from main\\] Private prompt$`));
+  assert.deepEqual(revealed, ['th']);
+  // Another turn of that thread is not the assignment's.
+  thread({ turnId: 'other', state: 'working', started: true });
+  assert.equal((await send.run(call)).status, 'pending');
+  thread({ state: 'working', started: true });
+  const started = await send.run(call);
+  assert.equal(started.status, 'started');
+  assert.ok(started.conversation);
+});
+
+test('a Codex child gets a draft when its wrapper cannot start it, and asks for inspection when it may have started', async t => {
+  for (const options of [{ answer: { status: 'unavailable' } }, { answer: { status: 'busy' } }, { procs: [] }, { procs: ['51', '52'] }, { shown: false }]) {
+    const { send, args, opened } = codexSetup(t, options);
+    assert.equal((await send.run(args('app', 'codex'))).status, 'review_required');
+    assert.equal(opened.length, 1);
+  }
+  for (const options of [{ answer: { status: 'uncertain' } }, { shown: null }]) {
+    const { send, args, opened } = codexSetup(t, options);
+    assert.equal((await send.run(args('app', 'codex'))).status, 'inspect_target');
+    assert.equal(opened.length, 0);
+  }
+});
+
+test('a Codex child is shown even when its prompt turns up before the receipt', async t => {
+  // The thread's events and the receipt come over separate requests.
+  const f = codexSetup(t, { early: command => f.thread({ state: 'working', started: true, submitted: true, prompt: command.text }) });
+  assert.equal((await f.send.run(f.args('app', 'codex'))).status, 'started');
+  assert.deepEqual(f.revealed, ['th']);
+});
+
+test('a Codex child that reports before its thread turns up keeps the report', async t => {
+  const f = codexSetup(t, { base: returns });
+  f.parent();
+  await f.flush(f.router);
+  const call = f.args('app', 'codex');
+  const { assignment, status } = await f.send.run(call);
+  assert.equal(status, 'pending');
+  f.thread({ started: true, state: 'done', outcome: 'completed', report: `Worktabs ${assignment} result: done early` });
+  assert.equal((await f.send.run(call)).status, 'started');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].content.message, /result: done early/);
+});

@@ -193,6 +193,76 @@ test('only a completed prior turn on an explicitly idle Codex resume can receive
   }
 });
 
+test('the Codex wrapper starts an assignment in a new thread with the default permissions, and says which', t => {
+  const { wrapper, written, receipts } = ready();
+  const start = (fields = {}) => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000, ...fields });
+  start();
+  const [thread] = written;
+  assert.equal(thread.method, 'thread/start');
+  assert.deepEqual(thread.params, { cwd: 'C:\\work', approvalPolicy: 'on-request', permissions: ':workspace' });
+  assert.equal(wrapper.server({ id: thread.id, result: { thread: { id: 'new' } } }), true);
+  const [, turn] = written;
+  assert.deepEqual([turn.method, turn.params], ['turn/start', { threadId: 'new', input: [{ type: 'text', text: 'Assignment' }] }]);
+  assert.equal(wrapper.server({ id: turn.id, result: { turn: { id: 'first' } } }), true);
+  assert.deepEqual(receipts, [['op', 'delivered', 'first', 'new']]);
+
+  // Nothing starts from a late, partial or incomplete command, or when the thread cannot start.
+  written.length = 0;
+  receipts.length = 0;
+  start({ until: 0 });
+  start({ text: '' });
+  wrapper.boundary(false);
+  start();
+  wrapper.boundary(true);
+  start();
+  wrapper.server({ id: written[0].id, error: { code: -32600 } });
+  assert.equal(written.length, 1);
+  assert.deepEqual(receipts.map(item => item[1]), ['unavailable', 'unavailable', 'unavailable', 'unavailable']);
+
+  // A start that gives up waiting keeps its late replies from the extension, and is uncertain once
+  // its turn was asked for.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const stage of ['thread', 'turn']) {
+    written.length = 0;
+    receipts.length = 0;
+    start({ until: Date.now() + 1000 });
+    if (stage === 'turn') wrapper.server({ id: written[0].id, result: { thread: { id: 'slow' } } });
+    t.mock.timers.tick(8000);
+    assert.equal(wrapper.server({ id: written.at(-1).id, result: {} }), true);
+    assert.deepEqual(receipts.map(item => item[1]), [stage === 'turn' ? 'uncertain' : 'unavailable']);
+    assert.equal(written.length, stage === 'turn' ? 2 : 1);
+  }
+});
+
+test('the Codex wrapper writes the first turn only after a line the extension had begun', async t => {
+  const { wrapper, written, receipts } = ready();
+  const start = () => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000 });
+  start();
+  wrapper.boundary(false);
+  wrapper.server({ id: written[0].id, result: { thread: { id: 'new' } } });
+  assert.equal(written.length, 1);
+  // The chunk that ends the line goes to stdin after the boundary is reported.
+  wrapper.boundary(true);
+  assert.equal(written.length, 1);
+  await Promise.resolve();
+  assert.equal(written[1].method, 'turn/start');
+  wrapper.server({ id: written[1].id, result: { turn: { id: 'first' } } });
+  assert.deepEqual(receipts, [['op', 'delivered', 'first', 'new']]);
+
+  // A turn that waited too long is never sent.
+  written.length = 0;
+  receipts.length = 0;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  start();
+  wrapper.boundary(false);
+  wrapper.server({ id: written[0].id, result: { thread: { id: 'slow' } } });
+  t.mock.timers.tick(8000);
+  wrapper.boundary(true);
+  await Promise.resolve();
+  assert.equal(written.length, 1);
+  assert.deepEqual(receipts.map(item => item[1]), ['unavailable']);
+});
+
 test('the wrapper preserves bytes and suppresses only its own response', async () => {
   const stream = serverOutput(value => value.id === 'ours');
   const chunks = [];
