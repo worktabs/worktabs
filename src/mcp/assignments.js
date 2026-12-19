@@ -304,7 +304,11 @@ class Assignments {
     if (!found || !current() || entry.status !== 'opening') return false;
     const [proc, link] = found;
     const result = await link.send({ type: 'start', cwd: tab.folder, text: prompt });
-    if (entry.status !== 'opening') return true;
+    if (entry.status !== 'opening') {
+      // Its prompt can turn up before the receipt and start the assignment first: show it all the same.
+      if (entry.status === 'started' && result.status === 'delivered' && result.thread) this.runtime.reveal?.(tab, result.thread);
+      return true;
+    }
     if (['unavailable', 'busy'].includes(result.status)) return false;
     // It may have started: a draft could start the same work twice.
     if (result.status !== 'delivered' || !result.thread || !current()) {

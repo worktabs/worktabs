@@ -517,12 +517,12 @@ test('a Claude child whose tab never gets ready asks for inspection without wait
 
 // A Codex tab whose wrapper connected to Worktabs as process 51 (or several processes) and answers
 // a start with `answer`.
-function codexSetup(t, { answer = { status: 'delivered', thread: 'th', turn: 'first' }, procs = ['51'], shown = true, base = setup } = {}) {
+function codexSetup(t, { answer = { status: 'delivered', thread: 'th', turn: 'first' }, procs = ['51'], shown = true, base = setup, early = null } = {}) {
   const f = base(t);
   const starts = [], revealed = [];
   f.runtime.showCodex = async (tab, current) => {
     assert.equal(current(), true);
-    const links = new Map(procs.map(proc => [proc, { send: async command => { starts.push([proc, command]); return answer; } }]));
+    const links = new Map(procs.map(proc => [proc, { send: async command => { starts.push([proc, command]); await early?.(command); return answer; } }]));
     f.router.delivery.links.runs.set(tab.id, { key: 'k', links });
     return shown;
   };
@@ -569,6 +569,13 @@ test('a Codex child gets a draft when its wrapper cannot start it, and asks for 
     assert.equal((await send.run(args('app', 'codex'))).status, 'inspect_target');
     assert.equal(opened.length, 0);
   }
+});
+
+test('a Codex child is shown even when its prompt turns up before the receipt', async t => {
+  // The thread's events and the receipt come over separate requests.
+  const f = codexSetup(t, { early: command => f.thread({ state: 'working', started: true, submitted: true, prompt: command.text }) });
+  assert.equal((await f.send.run(f.args('app', 'codex'))).status, 'started');
+  assert.deepEqual(f.revealed, ['th']);
 });
 
 test('a Codex child that reports before its thread turns up keeps the report', async t => {
