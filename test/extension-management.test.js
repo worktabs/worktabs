@@ -1084,19 +1084,92 @@ test('a missing gallery extension is pinned to the newest release past its minim
   asked.length = 0;
   for (const spec of ['acme.now', 'acme.tool@1.0.0', 'C:\\vsix\\acme.tool-1.0.0.vsix']) assert.equal(await service.galleryInstallSpec(spec), spec);
   assert.equal(asked.length, 0);
-  // None old enough yet, and none at all, are left out and told apart in the log.
-  latest['acme.young'] = release('acme.young', '1.0.0');
-  openVsx.latestRelease = async (id, _target, _vscode, days) => (days ? null : latest[id] || null);
+  // None old enough yet, and none at all, are left out and told apart in the log and in Settings.
+  const waiting = { version: '1.0.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: Date.parse('2026-12-24T00:00:00Z') };
+  openVsx.latestRelease = async (id, _target, _vscode, _days, onWaiting) => {
+    if (id === 'acme.young') onWaiting(waiting);
+    return null;
+  };
+  config.resolvedExtensions = ['acme.young', 'acme.gone'];
   assert.equal(await service.galleryInstallSpec('acme.young', 'linux-x64'), null);
   assert.equal(await service.galleryInstallSpec('acme.gone'), null);
   assert.deepEqual(lines.filter((line) => / not installed: /.test(line)), [
     'acme.young for linux-x64 not installed: Open VSX has no compatible release 7 days old yet (minimumReleaseAge)',
     'acme.gone for win32-x64 not installed: Open VSX has no compatible release of it at any age',
   ]);
+  const missing = (target) => Object.fromEntries(service.extensionState(target).rows.map((row) => [row.id, row.missing]));
+  assert.deepEqual(missing('linux-x64'), { 'acme.young': { reason: 'held', days: 7, ...waiting }, 'acme.gone': null });
+  assert.deepEqual(missing('win32-x64'), { 'acme.young': null, 'acme.gone': { reason: 'unavailable', vscode: '1.140.0' } });
+  // Installed by a later start or a WSL sync, the reason goes.
+  openVsx.latestRelease = async (id) => release(id, '1.0.0');
+  assert.equal(await service.galleryInstallSpec('acme.gone'), 'acme.gone@1.0.0');
+  service.galleryInstalled('ACME.young', 'linux-x64');
+  assert.deepEqual(missing('linux-x64'), { 'acme.young': null, 'acme.gone': null });
+  assert.equal(missing('win32-x64')['acme.gone'], null);
   // A failed lookup fails the install, as code-server's own would.
   const failing = openVsxSetup({ openVsx: fakeOpenVsx({ fail: 'acme.down' }) });
   failing.config.minimumReleaseAge = { default: 7 };
   await assert.rejects(failing.service.galleryInstallSpec('acme.down'), /HTTP 503/);
+});
+
+test('a held-back extension installs this once through the gallery at the shown version, without saving anything', async () => {
+  const NOW = Date.parse('2026-12-19T00:00:00Z');
+  const waiting = { version: '3.6.1', published: '2026-12-17T00:00:00.000Z', eligibleAt: Date.parse('2026-12-24T00:00:00Z') };
+  let newest = waiting;
+  const asked = [];
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, target, _vscode, days, onWaiting) => {
+    asked.push([id, target, days]);
+    onWaiting?.(newest);
+    return null;
+  } };
+  const installed = [];
+  const { service, config, calls, servers } = openVsxSetup({ openVsx, now: () => NOW, localExtensions: () => installed });
+  config.minimumReleaseAge = { default: 7 };
+  config.resolvedExtensions = ['esbenp.prettier-vscode', 'acme.other'];
+  const before = JSON.stringify(config);
+  assert.equal(await service.galleryInstallSpec('esbenp.prettier-vscode'), null);
+
+  // Bad IDs and targets, and an ID that is not configured or not held back, are refused.
+  await assert.rejects(service.installHeldExtension('../evil', 'win32-x64', '3.6.1'), /Invalid extension selection/);
+  await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', 'latest'), /Invalid extension selection/);
+  await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'darwin-arm64', '3.6.1'), /Unsupported extension target/);
+  await assert.rejects(service.installHeldExtension('acme.unlisted', 'win32-x64', '3.6.1'), /The extension changed/);
+  await assert.rejects(service.installHeldExtension('acme.other', 'win32-x64', '3.6.1'), /The extension changed/);
+  // A newer release since the list was read is refused, and the row then offers it.
+  newest = { ...waiting, version: '3.6.2' };
+  await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), /The extension changed/);
+  assert.equal(calls.filter(([op]) => op === 'install').length, 0);
+  assert.equal(service.extensionState().rows.find((row) => row.id === 'esbenp.prettier-vscode').missing.version, '3.6.2');
+  newest = waiting;
+  servers.installExtension = async (spec) => { calls.push(['install', spec]); installed.push({ id: 'esbenp.prettier-vscode', version: '3.6.1' }); };
+  assert.deepEqual(await service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), { installed: true });
+  // The gallery install a start makes once the release is old enough: the ID at that version.
+  assert.deepEqual(calls.filter(([op]) => op === 'install'), [['install', 'esbenp.prettier-vscode@3.6.1']]);
+  // The age is still asked for, and nothing is saved: the next lookup waits as before.
+  assert.deepEqual(asked.at(-1), ['esbenp.prettier-vscode', 'win32-x64', 7]);
+  assert.equal(JSON.stringify(config), before);
+  assert.equal(service.extensionState().rows.find((row) => row.id === 'esbenp.prettier-vscode').missing, null);
+  await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), /The extension changed/);
+});
+
+test('a held-back extension for a Linux target installs in the ready WSL distributions of that target, not on SSH hosts', async () => {
+  const waiting = { version: '1.2.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: null };
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (_id, _target, _vscode, _days, onWaiting) => { onWaiting?.(waiting); return null; } };
+  const installs = [];
+  const distro = (name, target, ready = true) => ({ distro: name, target, ready: () => ready, extensionInstalls: 0,
+    installExtension: async (spec) => installs.push([name, spec]) });
+  const wslServers = new Map();
+  const { service, config } = openVsxSetup({ openVsx, wslServers });
+  config.minimumReleaseAge = { default: 7 };
+  config.resolvedExtensions = ['acme.tool'];
+  assert.equal(await service.galleryInstallSpec('acme.tool', 'linux-x64'), null);
+  await assert.rejects(service.installHeldExtension('acme.tool', 'linux-x64', '1.2.0'), /Open a WSL tab for linux-x64 first/);
+  wslServers.set('Ubuntu', distro('Ubuntu', 'linux-x64'));
+  wslServers.set('Arm', distro('Arm', 'linux-arm64'));
+  wslServers.set('Stopped', distro('Stopped', 'linux-x64', false));
+  wslServers.set('ssh:box', { ...distro('ssh:box', 'linux-x64'), host: 'box' });
+  await service.installHeldExtension('acme.tool', 'linux-x64', '1.2.0');
+  assert.deepEqual(installs, [['Ubuntu', 'acme.tool@1.2.0']]);
 });
 
 test('only the top-level gallery extension is pinned, so a pack member Open VSX lacks does not block it', async () => {

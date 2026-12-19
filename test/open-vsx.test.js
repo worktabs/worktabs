@@ -138,6 +138,25 @@ test('the newest release at least the minimum age old is taken, not the latest',
   assert.equal(asked.length, 3);
 });
 
+test('when no compatible release is old enough, the newest is told with when the oldest of them is (#396)', async () => {
+  const platform = query('anthropic.claude-code', 'win32-x64');
+  const { fetch } = fakeFetch({
+    [platform]: { extensions: [claude('2.1.353', 0.5)] },
+    [`${platform}&includeAllVersions=true`]: { extensions: [
+      claude('2.1.353', 0.5), claude('2.1.352', 1.5, { preRelease: true }), claude('2.1.351', 3), claude('2.1.350', 4, { engine: '^1.999.0' }),
+    ] },
+  });
+  const told = [];
+  const openVsx = createOpenVsx({ fetch, now: () => NOW });
+  assert.equal(await openVsx.latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 7, (waiting) => told.push(waiting)), null);
+  // 2.1.351, three days old, is the first to reach seven days: in four days, not seven after the newest.
+  assert.deepEqual(told, [{ version: '2.1.353', published: daysAgo(0.5), eligibleAt: NOW + 4 * 24 * 60 * 60 * 1000 }]);
+  // No compatible release at all is not waiting.
+  told.length = 0;
+  assert.equal(await createOpenVsx({ fetch: fakeFetch({}).fetch }).latestRelease('acme.missing', 'win32-x64', '1.145.2', 7, (waiting) => told.push(waiting)), null);
+  assert.deepEqual(told, []);
+});
+
 test('a latest release old enough needs no full list, and one with no time is never old enough', async () => {
   const platform = query('anthropic.claude-code', 'win32-x64');
   const old = fakeFetch({ [platform]: { extensions: [claude('2.1.340', 10)] } });

@@ -74,7 +74,7 @@ class WslCodeServerManager extends InstanceManager {
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
-   *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>,
+   *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>, galleryInstalled?: (id: string, target: string) => void,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -95,6 +95,9 @@ class WslCodeServerManager extends InstanceManager {
     // What installs a gallery extension that Windows has no version of: its ID pinned to a
     // release past the minimum release age, or null to leave it out for now.
     this.galleryInstallSpec = options.galleryInstallSpec;
+    // Told of each gallery extension installed, also at the Windows version, so that Settings no
+    // longer says why it is missing.
+    this.galleryInstalled = options.galleryInstalled;
     this.unpinnedExtensions = options.unpinnedExtensions;
     this.restrictExtensionGallery = options.restrictExtensionGallery;
     this.windowsExtensionsDir = options.windowsExtensionsDir;
@@ -412,6 +415,7 @@ class WslCodeServerManager extends InstanceManager {
         this.log?.(`WSL ${this.distro}: ${extension} not updated: ${error.message}`);
         continue;
       }
+      this.galleryInstalled?.(id, this.target);
       if (unpinned && wanted.has(id)) {
         taken.set(id, wanted.get(id));
         await this.wsl.writeFile(takenFile, `${JSON.stringify(Object.fromEntries(taken), null, 2)}\n`);

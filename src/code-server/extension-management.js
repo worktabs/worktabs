@@ -25,9 +25,12 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   const extensionCandidates = new Map();
   // A missing entry means not checked, null means no compatible release.
   const releasesByTarget = new Map();
+  // Why galleryInstallSpec left a configured gallery extension out, by target and ID, for Settings.
+  /** @type {Map<string, Map<string, { reason: 'held', days: number, version: string, published: string, eligibleAt: number | null } | { reason: 'unavailable', vscode: string }>>} */
+  const missingByTarget = new Map();
   const { extensionState, extensionSpecs, offered, leftOutIds, configuredIds, packMembers, bundledIds, galleryAgent, canRepair } =
     createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions, vscodeVersion,
-      checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget });
+      checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget, missingByTarget });
   // Snapshots that no record keeps: those replaced twice, and those of a batch that failed. Only
   // while no batch stages or applies, as a staged snapshot has no record yet.
   function pruneSnapshots() {
@@ -394,24 +397,73 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // a first install waits as an update does. Only the extension itself is pinned: code-server
   // installs what it needs and its pack members at their latest releases, as without a minimum
   // age, and skips the ones Open VSX does not have. Null when Open VSX has no compatible release
-  // old enough yet, or none at all (logged; the next start or sync tries again). A failed lookup
-  // throws, as code-server's own install from the same gallery would. Anything else, or no
-  // minimum, is installed as it is.
+  // old enough yet, or none at all (logged and kept for Settings; the next start or sync tries
+  // again). A failed lookup throws, as code-server's own install from the same gallery would.
+  // Anything else, or no minimum, is installed as it is.
   /** @param {string} spec @returns {Promise<string | null>} */
   async function galleryInstallSpec(spec, target = localTarget()) {
     if (typeof spec !== 'string' || !EXTENSION_ID.test(spec)) return spec;
+    const id = spec.toLowerCase();
     const days = releaseAgeDays(config, spec);
     if (!openVsx || !(days > 0)) return spec;
-    const id = spec.toLowerCase();
     const vscode = vscodeVersion();
-    const found = await openVsx.latestRelease(id, target, vscode, days);
+    let waiting = null;
+    const found = await openVsx.latestRelease(id, target, vscode, days, (each) => { waiting = each; });
+    rememberMissing(id, target, found ? null : waiting ? { reason: 'held', days, ...waiting } : { reason: 'unavailable', vscode });
     if (found) return `${spec}@${found.version}`;
-    if (await openVsx.latestRelease(id, target, vscode)) {
-      log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
-    } else {
-      log(`${spec} for ${target} not installed: Open VSX has no compatible release of it at any age`);
-    }
+    if (waiting) log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
+    else log(`${spec} for ${target} not installed: Open VSX has no compatible release of it at any age`);
     return null;
+  }
+
+  function rememberMissing(id, target, reason) {
+    if (!missingByTarget.has(target)) missingByTarget.set(target, new Map());
+    if (reason) missingByTarget.get(target).set(id, reason);
+    else missingByTarget.get(target).delete(id);
+  }
+
+  // An install of `id` for `target` went through: Settings no longer says why it is missing.
+  function galleryInstalled(id, target) {
+    missingByTarget.get(target)?.delete(String(id).toLowerCase());
+  }
+
+  // Installs a configured gallery extension that the minimum release age holds back, at the
+  // version Settings showed, this once (#396). It goes the way a start installs it once old
+  // enough: `<id>@<version>` through the gallery, with what it needs, on this computer or in the
+  // ready WSL distributions of `target`. The age is skipped for this call only, and nothing is
+  // saved: updates of it then wait as usual. The version must still be the newest compatible one.
+  async function installHeldExtension(id, target, version) {
+    if (typeof id !== 'string' || !EXTENSION_ID.test(id) || typeof version !== 'string' || !semver.valid(version)) {
+      throw new Error(t('Invalid extension selection.'));
+    }
+    const local = target === localTarget();
+    if (!local && !(platform === 'win32' && ['linux-x64', 'linux-arm64'].includes(target))) throw new Error(t('Unsupported extension target.'));
+    if (!openVsx) throw new Error(t('Downloading from Open VSX is not available.'));
+    id = id.toLowerCase();
+    // Only a gallery ID from `extensions` that no snapshot or agent owns, and that is still missing.
+    const configured = config.resolvedExtensions.some((each) => each.toLowerCase() === id);
+    if (!configured || agentFor([id]) || PROTECTED_IDS.includes(id) || extensionImports.records(target).some((record) => record.id === id) ||
+        missingByTarget.get(target)?.get(id)?.reason !== 'held' || (local && localExtensions(config.resolvedExtensionsDir).some((item) => item.id === id))) {
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    assertIdle();
+    // SSH hosts share the map but are not WSL distributions: they take nothing from here.
+    const managers = local ? [getServers()] : [...wslServers.values()].filter((manager) => !manager.host && !manager.shuttingDown && manager.ready() && manager.target === target);
+    if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target }));
+    // A newer release, or one old enough by now, makes the shown version stale. The row then
+    // shows what this lookup found, so the next try offers the current release.
+    let waiting = null;
+    const days = releaseAgeDays(config, id);
+    const found = await openVsx.latestRelease(id, target, vscodeVersion(), days, (each) => { waiting = each; });
+    if ((found ? found.heldBack || found.version : waiting?.version) !== version) {
+      rememberMissing(id, target, !found && waiting ? { reason: 'held', days, ...waiting } : null);
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    assertIdle();
+    if (managers.some((manager) => manager.extensionInstalls)) throw new Error(t('Another update is in progress.'));
+    for (const manager of managers) await manager.installExtension(`${id}@${version}`);
+    galleryInstalled(id, target);
+    return { installed: true };
   }
 
   // Read the inventory again after waiting for tabs. A stale click must never replace a
@@ -491,7 +543,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(candidates.map((candidate) => rememberCandidate(candidate).key), target);
   }
 
-  return { extensionSpecs, galleryInstallSpec, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
+  return { extensionSpecs, galleryInstallSpec, galleryInstalled, installHeldExtension, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
 }
 
 module.exports = { createExtensionManagement };

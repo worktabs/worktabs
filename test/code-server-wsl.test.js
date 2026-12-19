@@ -342,10 +342,14 @@ test('a WSL extension that Windows has no version of is pinned past its minimum 
   const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three'], windows: [['acme.three', '3.0.0']] });
   const asked = [];
   f.manager.galleryInstallSpec = async (id, target) => { asked.push([id, target]); return id === 'acme.one' ? `${id}@1.4.0` : null; };
+  const installed = [];
+  f.manager.galleryInstalled = (id, target) => installed.push([id, target]);
   await f.manager.syncExtensions();
   assert.deepEqual(asked, [['acme.one', 'linux-x64'], ['acme.two', 'linux-x64']]);
   // Pinned or not, code-server installs what the extension needs as usual.
   assert.deepEqual(f.installs(), ['install acme.one@1.4.0', 'install acme.three@3.0.0']);
+  // Each install, also at the Windows version, clears why Settings said it was missing.
+  assert.deepEqual(installed, [['acme.one', 'linux-x64'], ['acme.three', 'linux-x64']]);
 });
 
 test('a failed Open VSX lookup leaves one WSL extension out and the sync goes on', async (t) => {
