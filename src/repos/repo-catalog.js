@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseSshPath, sshHost } = require('../wsl/ssh');
 const { run } = require('../commands');
+const { readGhqSettings, resolveGhqRoots, scanRoots } = require('./ghq-roots');
 const { oneLine } = require('../util');
 const { listDistros, normalizeFolder, windowsPath, wslDistro } = require('../wsl/wsl');
 
@@ -27,15 +28,18 @@ function isGitFolder(folder) {
 }
 
 // Repositories under the ghq root (`ghq list --full-path`), of any version control system:
-// { ghq: whether ghq is installed, repos }. Rejects when ghq fails.
+// { ghq: whether ghq is installed, repos }. Without ghq, the roots ghq would use are scanned
+// instead (scanRoots in ghq-roots.js), so that the list does not depend on ghq being installed.
+// Rejects when ghq fails, or without it when git's settings cannot be read.
 // Worktrees made next to a repository there are listed under that repository instead.
-async function ghqRepos() {
+async function ghqRepos({ list = run, settings = readGhqSettings, scan = scanRoots, platform = process.platform } = {}) {
   let out;
   try {
-    out = await run('ghq', ['list', '--full-path']);
+    out = await list('ghq', ['list', '--full-path']);
   } catch (error) {
-    if (error.code === 'ENOENT') return { ghq: false, repos: [] };
-    throw error;
+    if (error.code !== 'ENOENT') throw error;
+    const { roots, urlRoots } = resolveGhqRoots(await settings(), platform);
+    return { ghq: false, repos: await scan([...roots, ...urlRoots]) };
   }
   const repos = out
     .split(/\r?\n/)

@@ -1,7 +1,7 @@
 // The repositories of the accounts gh is signed in to that are not cloned (readOwnedRepos in
 // github.js), for the side bar's section of them, and cloning one: with ghq where ghq is, else
-// with git into a folder the dialog asks for (src/dialog/clone.js). Runs no Electron code, so
-// the tests can load it.
+// with git into ghq's layout under the root ghq would use (ghq-roots.js), which the first clone
+// at a place asks for (src/dialog/clone.js). Runs no Electron code, so the tests can load it.
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
@@ -151,51 +151,77 @@ function cloneDestination(root, ghq, repo) {
 
 const rootKey = (p) => p.toLowerCase().replace(/[\\/]+$/, '');
 
-// Where `repo` goes under a folder that was chosen (or the one cloned into last): as the choice
-// of `roots` (cloneRoots) at that folder does, else in ghq's order when the folder has one of a
-// host already (a ghq root), else by its name.
-function destinationIn(root, roots, repo, exists = fs.existsSync) {
-  const known = roots.find((choice) => rootKey(choice.root) === rootKey(root));
-  const ghq = known ? known.ghq : exists(pathApi(root).join(root, new URL(repo.url).hostname));
-  return cloneDestination(root, ghq, repo);
+// The roots the dialog offers for the first clone without ghq at a place: the ghq roots that the
+// listed repositories there are in (`roots`, from cloneRoots), the most first, then `home` (that
+// place's ~/ghq, ghq's default) unless it is one of them. None when there is no such root: the
+// field starts with ~/ghq then, and a list of that one alone would say nothing. [{ root, count }]
+function rootChoices(roots, home) {
+  const choices = roots.filter((choice) => choice.ghq).map(({ root, count }) => ({ root, count }));
+  if (choices.length && !choices.some((choice) => rootKey(choice.root) === rootKey(home))) choices.push({ root: home, count: 0 });
+  return choices;
 }
 
-// The folder a clone into `dest` went under, to start from next time (cloneRoot in config.json):
-// the root of ghq's order when `dest` is in it, else its parent.
-function rootOf(dest, repo) {
-  const api = pathApi(dest);
-  return folderKey(dest) === repoKey(repo.url) ? api.dirname(api.dirname(api.dirname(dest))) : api.dirname(dest);
+// The root the dialog starts with: the folder cloned into last before roots were asked for
+// (`remembered`, cloneRoot in config.json, when it is at the same place), when it is a root in
+// ghq's layout (a listed repository there is in that layout, or it has a folder named as a host);
+// else `home`, that place's ~/ghq.
+function firstRoot(remembered, roots, home, readdir = fs.readdirSync) {
+  if (!remembered) return home;
+  if (roots.some((choice) => choice.ghq && rootKey(choice.root) === rootKey(remembered))) return remembered;
+  try {
+    if (readdir(remembered, { withFileTypes: true }).some((entry) => entry.isDirectory() && HOST_NAME.test(entry.name))) return remembered;
+  } catch {}
+  return home;
 }
 
-// What the dialog starts with: under the folder cloned into last (`remembered`, when it is at the
-// same place), else the first of `roots`; '' when there is neither.
-function defaultDestination(roots, remembered, repo, exists = fs.existsSync) {
-  if (remembered) return destinationIn(remembered, roots, repo, exists);
-  return roots.length ? cloneDestination(roots[0].root, roots[0].ghq, repo) : '';
+// Whether the root written in the dialog can take `repo`: { root (trimmed), dest: where the
+// repository goes under it, error: what is wrong, or null }. A destination that is a git
+// repository already is fine: it joins the list as it is, as `ghq get` says "exists" and goes on.
+/**
+ * @param {string} text
+ * @param {{ url: string, owner: string, name: string }} repo
+ * @param {{ exists?: (p: string) => boolean, isFolder?: (p: string) => boolean, platform?: string }} [options]
+ * @returns {{ root: string, dest: string, error: string | null }}
+ */
+function checkRoot(text, repo, { exists = fs.existsSync, isFolder = folderAt, platform = process.platform } = {}) {
+  const root = String(text || '').trim();
+  if (!root) return { root, dest: '', error: t('Enter the root folder') };
+  const absolute = platform === 'win32' ? /^[a-z]:[\\/]|^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/i.test(root) : root.startsWith('/');
+  if (!absolute) return { root, dest: '', error: t('Enter a full path') };
+  if (exists(root) && !isFolder(root)) return { root, dest: '', error: t('This is a file, not a folder') };
+  const dest = cloneDestination(root, true, repo);
+  if (exists(dest) && !exists(pathApi(dest).join(dest, '.git'))) return { root, dest, error: t('{path} already exists and is not a git repository', { path: dest }) };
+  return { root, dest, error: null };
 }
 
-// Whether a repository can be cloned into the folder written in the dialog: { dest (trimmed),
-// error: what is wrong with it, or null }. git makes the folders on the way; the folder itself
-// must not be there yet.
-function checkDestination(text, { exists = fs.existsSync, platform = process.platform } = {}) {
-  const dest = String(text || '').trim();
-  if (!dest) return { dest, error: t('Enter the folder to clone into') };
-  const absolute = platform === 'win32' ? /^[a-z]:[\\/]|^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/i.test(dest) : dest.startsWith('/');
-  if (!absolute) return { dest, error: t('Enter a full path') };
-  if (exists(dest)) return { dest, error: t('This folder already exists. Choose another place') };
-  return { dest, error: null };
+function folderAt(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 // ---- Cloning -------------------------------------------------------------------------------
 
+// A folder as git in a WSL distribution sees it: the Linux path of a \\wsl.localhost folder, or
+// /mnt/<drive>/... for a Windows drive (the app keeps a distribution's /mnt/c as C:\, see
+// windowsPath in wsl.js).
+function linuxPathOf(folder) {
+  const wsl = parseWslPath(folder);
+  if (wsl) return wsl.path;
+  const drive = /^([a-z]):[\\/]*(.*)$/i.exec(folder);
+  return drive ? path.posix.join('/mnt', drive[1].toLowerCase(), drive[2].replace(/\\/g, '/')) : folder;
+}
+
 // The command that clones `repo`: `ghq get` (-p for SSH; ghq decides where), or `git clone` into
-// `dest` (as the commands see it: its Linux path in WSL). `ssh`: over SSH, else https.
-function cloneCommand(repo, { ghq, ssh, dest = null }) {
+// `dest` (as the commands see it: its Linux path when git runs in the WSL distribution
+// `distro`, or for a folder in WSL). `ssh`: over SSH, else https.
+function cloneCommand(repo, { ghq, ssh, dest = null, distro = null }) {
   const at = new URL(repo.url);
   if (ghq) return { command: 'ghq', args: ['get', ...(ssh ? ['-p'] : []), `${at.host}/${repo.owner}/${repo.name}`] };
   const remote = ssh ? `git@${at.hostname}:${repo.owner}/${repo.name}.git` : `https://${at.host}/${repo.owner}/${repo.name}.git`;
-  const wsl = parseWslPath(dest);
-  return { command: 'git', args: ['clone', '--', remote, wsl ? wsl.path : dest] };
+  return { command: 'git', args: ['clone', '--', remote, distro || parseWslPath(dest) ? linuxPathOf(dest) : dest] };
 }
 
 // Whether ghq is installed where `folder` is (its root in WSL, or null here): `ghq root` works.
@@ -222,12 +248,14 @@ async function ghqFolder(folder, repo) {
   return localPath(folder, found);
 }
 
-// Clones `repo` where `folder` is (see hasGhq) with ghq, or into `dest` with git (where `dest`
-// is: in its distribution for a folder in WSL). Resolves the folder it is in. Rejects with the
-// output of the command that failed.
-async function cloneRepo(repo, { folder = null, ghq, ssh, dest = null }) {
-  const { command, args } = cloneCommand(repo, { ghq, ssh, dest });
-  const at = ghq ? folder : placeFolder(parseWslPath(dest)?.distro);
+// Clones `repo` where `folder` is (see hasGhq) with ghq, or into `dest` with git: git in the WSL
+// distribution `distro` when given (a root there may be on a Windows drive, /mnt/c, which the app
+// keeps as C:\, and the clone must still use that distribution's git and credentials), else
+// where `dest` is. Resolves the folder it is in. Rejects with the output of the command that
+// failed.
+async function cloneRepo(repo, { folder = null, ghq, ssh, dest = null, distro = null }) {
+  const { command, args } = cloneCommand(repo, { ghq, ssh, dest, distro });
+  const at = ghq ? folder : placeFolder(distro || parseWslPath(dest)?.distro);
   // ghq is often on PATH only through the shell's start-up files in WSL (see wslGhqRepos).
   await runAt(at, command, args, CLONE_TIMEOUT, { shellEnv: ghq, env: CLONE_ENV });
   return ghq ? ghqFolder(folder, repo) : dest;
@@ -265,24 +293,24 @@ function cloneFailure(error, repo, { ssh = false, ghq = false } = {}) {
 
 module.exports = {
   CLONE_TIMEOUT,
-  checkDestination,
+  checkRoot,
   cloneCommand,
   cloneDestination,
   cloneFailure,
   cloneRepo,
   cloneRoots,
   clonedKeys,
-  defaultDestination,
-  destinationIn,
+  firstRoot,
   folderKey,
   hasGhq,
   hiddenOwnerName,
   isHiddenOwner,
+  linuxPathOf,
   mergeOwned,
   pathApi,
   placeFolder,
   placeOf,
   repoKey,
-  rootOf,
+  rootChoices,
   unclonedGroups,
 };

@@ -63,6 +63,14 @@ In "Open repositories" and "Other repositories", the repositories are under a ro
 
 The list shows repositories from ghq (including inside WSL), repositories you added by hand, and the repositories of open tabs.
 
+Without ghq on Windows or macOS, the app finds the repositories under ghq's roots itself, so that they appear without installing ghq:
+
+- The roots are found the way ghq finds them: `GHQ_ROOT` (several separated by `;` on Windows and `:` on macOS, the first is primary), otherwise every `ghq.root` in git's settings (the last is primary), otherwise `~/ghq`. Folders named by `ghq.<url>.root` are read too.
+- A folder counts as a repository when it has `.git`, `.svn`, `.hg`, `_darcs`, `.bzr`, `.fslckout`, or `_FOSSIL_`, as in ghq. The app does not look inside a repository, so GitLab subgroups (`<host>/<group>/<subgroup>/<name>`) are found too. It looks at most 6 folders deep under a root.
+- With ghq installed, the list still comes from `ghq list`, so nothing changes for ghq users.
+- Inside WSL, the list still needs ghq in that distro ([wsl.md](wsl.md)).
+
+
 - The list is kept in `repos.json` in the data folder. On start, the app first shows the previous list, reloads it in the background, and replaces it when done. While it reloads, the circular arrow at the top spins. Worktree rows of expanded repositories also show the previous ones first.
   - Only on the first start, when there is no `repos.json`, the list appears after it is loaded.
   - If Worktabs cannot save a repository location, choose **Retry** to save it again. A completed clone stays on disk. Retrying only saves its location. If you cancel, use **Add repository…** later and select the existing folder.
@@ -125,26 +133,29 @@ This lists the repositories you own (including your forks) and the repositories 
   - Clone with the button that appears on hover (a down arrow), or "Clone" in the right-click menu. The right-click menu also has "Open on GitHub" and "Copy URL".
 - How it clones:
   - If ghq is available (`ghq root` works), it clones with `ghq get`. ghq decides where.
-  - Without ghq, a dialog asks where to clone, and it clones with `git clone` (see "[Clone destination dialog](#clone-destination-dialog)" below).
+  - Without ghq, it clones with `git clone` into ghq's layout, `<root>/<host>/<owner>/<name>`, under the root ghq would use: the primary root, or the root `ghq.<url>.root` names for that address (`git config --get-urlmatch ghq.root <url>`, as ghq does). If no root is set yet at that place (neither `GHQ_ROOT` nor `ghq.root`), a dialog asks for one first (see "[Root dialog](#root-dialog)" below). After that, clones go there without asking.
+  - If a git repository is already in that folder, it is added to the list as it is, as `ghq get` says "exists". Any other folder there stops the clone.
+  - A repository whose remote is already a listed repository's is not cloned again. A dialog says where it is.
   - Whether to use https or SSH follows the gh setting (`gh config get git_protocol`, which you chose in `gh auth login`), the same as `gh repo clone`. For SSH it uses `ghq get -p` or `git@<host>:<owner>/<name>.git`.
   - On Windows, you can also clone into a WSL distro. Pressing the button opens a menu to choose the destination from "Windows" and "WSL: <distro name>" ([wsl.md](wsl.md#cloning)). If Windows is the only choice, there is no menu and cloning starts at once. On macOS, cloning also starts at once.
 - While cloning, the row shows "Cloning…" and no button. Large repositories exist, so it waits up to 10 minutes.
 - When done, the repository moves to "Other repositories" and expands to show its primary row.
-  - When it was cloned with ghq and the `repoSources` setting does not read ghq (for WSL, does not read that distro), or when it was cloned with `git clone`, the folder is added to the `repos` setting (the same as "Add repository…").
+  - When the `repoSources` setting does not read ghq there (for WSL, does not read that distro), or when it was cloned into WSL without ghq, the folder is added to the `repos` setting (the same as "Add repository…"). Without ghq on Windows or macOS, `"ghq"` reads the clone from the roots.
 - On failure, a dialog shows the output of ghq or git.
   - When https authentication fails, the dialog also shows how to give git your GitHub credentials (Git Credential Manager or `gh auth setup-git`). Signing in to gh and git credentials are separate.
   - When the SSH key is rejected or the host key has not been accepted, the dialog tells you to run `ssh -T git@github.com` once in a terminal. The app has no place to ask whether to accept a host key.
 
-#### Clone destination dialog
+#### Root dialog
 
-When ghq is not available, this dialog asks where to clone.
+Without ghq, the first clone at a place (Windows, macOS, or a WSL distro) asks for the root to keep repositories under. It is asked only once per place.
 
-- The field holds the full path of the folder to clone into. If a folder already exists there, you cannot clone (shown in red below the field).
-- Below the field, the places where cloned repositories in the list live are shown, the place with the most repositories first. Press one to put the path for cloning there into the field.
-  - For a place with repositories in the ghq layout (`<root>/<host>/<owner>/<name>`), it clones into `<root>` in the same layout. For other places, it clones into `<parent folder>/<name>`.
-  - When cloning into WSL, the places of that distro's repositories are shown.
-- You can also pick a folder with "Browse…". With no folder in the field, it opens in your home folder (for WSL, the distro's `/home`). The repository goes into `<name>` under the picked folder. If the picked folder has a host folder (such as `github.com`), the ghq layout is used.
-- The last place you cloned into is remembered in the `cloneRoot` setting, and the next clone starts there.
+- The field holds the root. It starts with the folder you last cloned into with an earlier version (the `cloneRoot` setting) when that folder is a root in ghq's layout, otherwise with `~/ghq` of that place (ghq's default).
+- Below the field, the line says where the repository will go (`<root>/<host>/<owner>/<name>`), and the next line shows the command that saves the root.
+- Below that, the roots of the repositories in the list that follow ghq's layout are shown, the root with the most repositories first, and `~/ghq` ("New" when it has none). Without such a root, there is no list. Press one to put it into the field. You can also pick a folder with "Browse…".
+- The root must be at the place you clone into. For a WSL distro, that is a folder in it (`\\wsl.localhost\<distro>\...`) or a folder on a Windows drive, which the distro sees under `/mnt` (`C:\repos` is saved as `/mnt/c/repos`). For Windows, it is a Windows folder.
+- "Save and clone" makes the folder, runs `git config --global --add ghq.root <root>` there (git inside WSL for a distro), and then clones. If the folder cannot be made or git cannot save the setting, the dialog shows why, and nothing is cloned.
+- The root is kept in git's settings, not in Worktabs' own, so ghq uses the same root if you install it later. To change the root later, add another `ghq.root` (the last one is primary). Repositories under the old root stay in the list.
+- Repositories you cloned before are not moved, and those in the `repos` setting keep showing.
 - Enter clones, Esc cancels. The dialog closes when cloning starts.
 
 ### Worktrees

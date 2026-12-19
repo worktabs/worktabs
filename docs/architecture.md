@@ -339,16 +339,23 @@ In addition, `gitlab.com` and hosts starting with `gitlab.` are treated as GitLa
   - Owners in `hiddenGithubOwners` are also removed here.
 - Order: grouped by owner, with your account first (github.com first), then organizations (by name). Within an owner, by last push.
 - Cloning (`startClone`):
-  - The destination candidates are here (Windows or macOS) and, on Windows, the WSL distros. The distros are those read through `repoSources` that either have repositories in the list or have ghq installed (when reading the list, the app marks whether `ghq` exists; `ghq` in `repoCatalog`).
+  - The destinations are here (Windows or macOS) and, on Windows, every installed WSL distro (`wsl.exe -l -q`, without Docker Desktop's), plus the distros that have repositories in the list or ghq.
+  - A repository whose remote (or current URL) is already a listed repository's is not cloned again (`listedClone`).
   - If ghq is available (`ghq root` runs), the app runs `ghq get [-p] <host>/<owner>/<name>` and finds the cloned folder from `ghq list --full-path`. With `ghq.<url>.root`, a repository may go into a root other than `ghq root`.
-  - Without ghq, the app asks with the clone destination dialog (`src/dialog/clone.js`) and runs `git clone -- <URL> <folder>`. git runs where the folder is (inside that distro for a WSL folder).
+  - Without ghq, the app reads the roots ghq would use at that place (`ghqRootsAt` in `src/repos/ghq-roots.js`) and runs `git clone -- <URL> <root>/<host>/<owner>/<name>`. git runs at the place chosen: inside that distro for WSL, even for a root on a Windows drive (`/mnt/c/...`, which the app keeps as `C:\...`), so that the distro's git settings and credentials are used.
   - Whether to use https or SSH is decided by `gh config get git_protocol -h <host>` (`gitProtocol`; https if gh is missing). This is the same as `gh repo clone`.
   - It runs with `GIT_TERMINAL_PROMPT=0`. If git asks for a user name where there is no terminal, it waits until the timeout (10 minutes). Git Credential Manager asks in its own window. Inside WSL, environment variables are not passed, so the command runs as `env GIT_TERMINAL_PROMPT=0 <command>` (`env` in `runAt`).
   - When it finishes, the app adds the folder to the list and puts its remote URL into `remotes` as known (`addClonedRepo`). The row then leaves "Repositories not cloned" without waiting for the list to be read again.
-- Candidates in the clone destination dialog (`cloneRoots`): derived from the repositories in the list at the destination (Windows or that distro).
-  - If the last three names of a folder equal the remote's `<host>/<owner>/<name>`, it is treated as the ghq layout and `<root>` becomes a candidate (clone in the same layout). If the remote is not on GitHub or has not been read, this is decided by whether the name three levels up looks like a host name (contains `.`).
-  - Otherwise, the parent folder becomes a candidate (clone into `<parent>/<name>`).
-  - Candidates are ordered by how many repositories they hold. If the last clone destination (`cloneRoot`) is at the same location, it is put into the field first. A folder chosen with "Browse…" and `cloneRoot` use the layout of the matching candidate if there is one; otherwise they use the ghq layout only when a host folder (such as `github.com`) exists below them.
+- ghq's roots without ghq (`src/repos/ghq-roots.js`):
+  - Here, git is asked from the home folder (so a repository's own settings do not count): `git config --path --get-all ghq.root`, `--get-regexp '^ghq\..+\.root$'`, and for a clone `--get-urlmatch ghq.root <url>`. Exit code 1 means "not set". Any other failure stops the clone with an error, because taking it for "not set" would ask for a root again.
+  - In a WSL distro, one POSIX `sh` script does the same with the shell's environment (`SETTINGS_SCRIPT`). The address goes in as `$1`, never into the script's text. Each output line is tagged, because shell startup files may print lines of their own.
+  - `resolveGhqRoots` follows ghq: `GHQ_ROOT` replaces `ghq.root` and its first entry is primary; of several `ghq.root` the last is primary; neither gives `~/ghq`. A clone goes to the `--get-urlmatch` result unless `GHQ_ROOT` is set. A root counts as chosen (`configured`) when `GHQ_ROOT`, `ghq.root`, or a matching `ghq.<url>.root` names it.
+  - The repository list without ghq (`ghqRepos` when `ghq` is not found): `scanRoots` reads the roots and the `ghq.<url>.root` folders. A folder with `.git/`, `.svn/`, `.hg/`, `_darcs/`, `.bzr/`, `.fslckout`, or `_FOSSIL_` is a repository, and the scan does not descend into it. A folder with a `.git` file (a linked worktree) is skipped. Symbolic links to folders are followed, as ghq does. The scan stops 6 folders below a root.
+- The root dialog (`openCloneDialog`, `src/dialog/clone.js`): only when no root is chosen at that place.
+  - Candidates (`rootChoices`): the roots of the repositories in the list at that place that follow ghq's layout (`cloneRoots`: the last three names of the folder equal the remote's `<host>/<owner>/<name>`, or, without a remote read, the name three levels up looks like a host name), the most repositories first, then `~/ghq`. Without such a root, none are offered.
+  - It starts with `cloneRoot` (written by earlier versions) when that folder is at the same place and is such a root or has a folder named like a host, otherwise with `~/ghq` (`firstRoot`).
+  - The root must be at the place the dialog is for (`checkCloneRoot`). For a distro, a folder on a Windows drive counts too, written as `C:\...` or `\\wsl.localhost\<distro>\mnt\c\...`; its `/mnt` path is what is saved and given to git there. "Save and clone" first makes the folder (`mkdir -p` inside WSL), then runs `git config --global --add ghq.root <root>` there, then clones. Making the folder first keeps a root that cannot be made out of git's settings. A failure is shown in the dialog and nothing is cloned.
+  - `cloneRoot` is no longer written.
 
 ## The claude wrapper
 
@@ -589,7 +596,7 @@ On Windows, the app builds the toast (XML). Clicks reach the app by two paths:
 
 ## Shell environment (macOS)
 
-The PATH of an app started from Finder, the Dock, or Launchpad is only launchd's (`/usr/bin:/bin:/usr/sbin:/sbin`). What shell startup files add, such as Homebrew's `/opt/homebrew/bin` and `~/go/bin`, is missing, so ghq, gh, and claude are not found. Without ghq, the repository list is empty.
+The PATH of an app started from Finder, the Dock, or Launchpad is only launchd's (`/usr/bin:/bin:/usr/sbin:/sbin`). What shell startup files add, such as Homebrew's `/opt/homebrew/bin` and `~/go/bin`, is missing, so ghq, gh, and claude are not found, and `GHQ_ROOT` set in a startup file is missing too.
 
 - As VS Code does, the app reads environment variables from a login shell (`$SHELL -i -l -c`) at start and takes them into its own environment (`src/shell-env.js`). The shell's PATH comes first, and folders only the app has are added after it.
 - This is read in parallel with creating the window, and the app waits for it before running the first command (the repository list). If the shell does not answer within 10 seconds, the app keeps its own environment.
