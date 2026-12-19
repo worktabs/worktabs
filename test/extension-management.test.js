@@ -1280,14 +1280,20 @@ test('Retry checks the extension and the target, and installs it again where a s
 test('Retry keeps the minimum release age: the extension may turn out held back, or its lookup fail again', async () => {
   const waiting = { version: '1.0.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: null };
   let lookup = async (_id, _target, _vscode, _days, onWaiting) => { onWaiting(waiting); return null; };
-  const { service, config, calls } = openVsxSetup({ openVsx: { ...fakeOpenVsx(), latestRelease: (...args) => lookup(...args) } });
+  const { service, config, calls, servers } = openVsxSetup({ openVsx: { ...fakeOpenVsx(), latestRelease: (...args) => lookup(...args) } });
   config.minimumReleaseAge = { default: 7 };
   config.resolvedExtensions = ['golang.go'];
   service.galleryFailed('golang.go', 'win32-x64', null, new Error('x'));
   assert.deepEqual(await service.retryExtension('golang.go', 'win32-x64'), { installed: false });
   assert.equal(service.extensionState().rows[0].missing.reason, 'held');
   assert.equal(calls.filter(([op]) => op === 'install').length, 0);
+  // Another install running refuses the retry, and the failure stays for the next one.
   service.galleryFailed('golang.go', 'win32-x64', null, new Error('x'));
+  lookup = async (id) => release(id, '1.0.0');
+  servers.extensionInstalls = 1;
+  await assert.rejects(service.retryExtension('golang.go', 'win32-x64'), /Another update is in progress/);
+  assert.equal(service.extensionState().rows[0].missing.reason, 'failed');
+  servers.extensionInstalls = 0;
   lookup = async () => { throw new Error('Open VSX: HTTP 503'); };
   assert.deepEqual(await service.retryExtension('golang.go', 'win32-x64'), { error: 'Open VSX: HTTP 503' });
   assert.deepEqual(service.extensionState().rows[0].missing, { reason: 'failed', version: null, error: 'Open VSX: HTTP 503' });

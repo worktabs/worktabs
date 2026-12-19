@@ -414,7 +414,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const vscode = vscodeVersion();
     let waiting = null;
     const found = await openVsx.latestRelease(id, target, vscode, days, (each) => { waiting = each; });
-    rememberMissing(id, target, found ? null : waiting ? { reason: 'held', days, ...waiting } : { reason: 'unavailable', vscode });
+    // A release found is not installed yet: a failure stays until the install goes through.
+    if (!found) rememberMissing(id, target, waiting ? { reason: 'held', days, ...waiting } : { reason: 'unavailable', vscode });
+    else if (missingByTarget.get(target)?.get(id)?.reason !== 'failed') rememberMissing(id, target, null);
     if (found) return `${spec}@${found.version}`;
     if (waiting) log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
     else log(`${spec} for ${target} not installed: Open VSX has no compatible release of it at any age`);
