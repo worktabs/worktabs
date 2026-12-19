@@ -171,7 +171,7 @@ test('newer imports of Codex and Codex Audio are not offered while agents leaves
   // Offered while Codex was enabled, and gone at the next local check once it is left out.
   const used = setup({ found: { updates: [update], errors: [] }, local: [codex, audio] });
   await used.updates.checkForUpdates();
-  assert.deepEqual(used.updates.coordinator.state.items, [codex, audio, update]);
+  assert.deepEqual(used.updates.coordinator.state.items, [codex, update]);
   used.config.agents = ['claude'];
   used.updates.checkLocalExtensionUpdates();
   assert.deepEqual(used.updates.coordinator.state.items, [update]);

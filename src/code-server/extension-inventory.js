@@ -34,7 +34,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     const locked = new Set(records.map((record) => record.id));
     const left = leftOutIds(target, records);
     // Agent extensions and their pack members are installed only as target-specific snapshots.
-    const configured = config.resolvedExtensions.filter((id) => !locked.has(id.toLowerCase()) && !agentFor([id]));
+    const configured = config.resolvedExtensions.filter((id) => !left.has(id.toLowerCase()) && !locked.has(id.toLowerCase()) && !agentFor([id]));
     // An installed extension needs only its identity. Verify the archive just before use.
     const snapshots = records.filter((record) => !left.has(record.id)).map((record) => ({
       id: record.id, version: record.version, resolve: () => extensionImports.package(record),

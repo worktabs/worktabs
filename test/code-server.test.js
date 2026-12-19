@@ -102,3 +102,19 @@ test('unproxiedUrl leaves other links alone', () => {
   }
   assert.equal(unproxiedUrl('http://127.0.0.1:58049/proxy/5173/', 'about:blank'), null);
 });
+
+test('snapshot installs exclude automatic pack members while gallery installs retain dependencies', async (t) => {
+  const dir = tempDir(t);
+  const script = path.join(dir, 'installer.js');
+  const output = path.join(dir, 'args.json');
+  fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)));`);
+  const manager = new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions') });
+  Object.defineProperty(manager, 'nodeExe', { value: process.execPath });
+  manager.baseArgs = () => [script];
+  await manager.runInstall(path.join(dir, 'codex.VSIX'));
+  let args = JSON.parse(fs.readFileSync(output, 'utf8'));
+  assert.equal(args[args.indexOf('--vscode-option') + 1], 'do-not-include-pack-dependencies');
+  await manager.runInstall('acme.pack');
+  args = JSON.parse(fs.readFileSync(output, 'utf8'));
+  assert.ok(!args.includes('--vscode-option'));
+});
