@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const net = require('node:net');
 const path = require('node:path');
 const test = require('node:test');
-const { once } = require('node:events');
+const { EventEmitter, once } = require('node:events');
 const { ClaudeInboxes, inboundPolicy, inboundSettingsFiles, inboxText } = require('../src/mcp/claude-inbox');
 const { tempDir } = require('./support');
 
@@ -37,7 +37,9 @@ test('an inbox post writes the auth line and one user message, then closes', asy
 test('an inbox post rejects when nothing listens or the connection never opens', async t => {
   const inboxes = new ClaudeInboxes({ timeout: 50 });
   await assert.rejects(inboxes.post({ tabId: 'tab', proc: '42', socket: address(t), token: 'tok' }, 'x'));
-  const stuck = new ClaudeInboxes({ timeout: 50, connect: () => new net.Socket() });
+  // A connection that never opens, with a timer of its own that keeps the test alive.
+  const never = () => Object.assign(new EventEmitter(), { setTimeout: (ms, fn) => setTimeout(fn, ms), destroy() {}, end() {} });
+  const stuck = new ClaudeInboxes({ timeout: 50, connect: /** @type {any} */ (never) });
   await assert.rejects(stuck.post({ tabId: 'tab', proc: '42', socket: 'unused', token: 'tok' }, 'x'), /timeout/);
 });
 

@@ -317,3 +317,33 @@ test('an unconfirmed inbox message becomes uncertain and is never resent', async
   assert.equal((await f.send.run(f.args)).status, 'uncertain');
   assert.equal(f.posted.length, 1);
 });
+
+test('a slow settings read neither lets a second message replace the first nor posts to a changed target', async t => {
+  const deferred = f => {
+    const reads = [];
+    f.delivery.policy = () => new Promise(resolve => reads.push(() => resolve('accept')));
+    return reads;
+  };
+  const f = await inboxFixture(t);
+  const reads = deferred(f);
+  const first = f.send.run(f.args);
+  const second = f.send.run({ ...f.args, requestId: 'second' });
+  await new Promise(resolve => setImmediate(resolve));
+  for (const release of reads) release();
+  assert.deepEqual([await first, await second], [{ status: 'pending' }, { status: 'busy' }]);
+  assert.equal(f.posted.length, 1);
+  f.delivery.observePeer(f.session(), [f.record()]);
+  assert.deepEqual(await f.send.run(f.args), { status: 'delivered' });
+  for (const change of [x => { x.tab.server = 'sleeping'; }, x => { x.tabs.delete('tab'); }, x => { x.delivery.read = () => null; },
+    x => x.sessions.handle('tab', { session_id: 'session', hook_event_name: 'SessionStart', source: 'resume', cwd: folder }, '43')]) {
+    const g = await inboxFixture(t);
+    const held = deferred(g);
+    const sent = g.send.run(g.args);
+    await new Promise(resolve => setImmediate(resolve));
+    change(g);
+    held[0]();
+    assert.ok(['unavailable', 'busy', 'waiting'].includes((await sent).status));
+    assert.equal(g.posted.length, 0);
+    assert.equal(g.delivery.inbox.size, 0);
+  }
+});

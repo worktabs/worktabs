@@ -187,8 +187,19 @@ class Delivery {
     }
     if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
     const inbox = this.inboxFor(target);
-    if (inbox && await this.policy(tab.folder).catch(() => 'unknown') === 'accept' && !this.inbox.has(row.id)) {
-      return this.post(entry, client, content, target, inbox);
+    if (inbox) {
+      const policy = await this.policy(tab.folder).catch(() => 'unknown');
+      // While the settings were read, another request may have taken the session, or the tab,
+      // its conversation or the grant may have changed: check them all again.
+      if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
+      const now = this.find(client, target.id);
+      if (!now || now.tab !== tab || now.tab.server !== 'running' || this.address(now, frame) !== args.destination) {
+        return this.finish(entry, 'unavailable');
+      }
+      const reason = this.blocked(now);
+      if (reason) return this.finish(entry, reason);
+      if (policy === 'accept' && this.inboxFor(now) === inbox) return this.post(entry, client, content, now, inbox);
+      target = now;
     }
     if (eligible(target)) return this.finish(entry, eligible(target));
     Object.assign(entry, { client, content, frame, destination: args.destination, session: row.id, tabId: tab.id,
