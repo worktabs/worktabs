@@ -471,13 +471,13 @@ test('the card of failed extension installs lists each with where it failed, lin
   const card = createInstallFailuresCard({ element, host, dom: { el }, t });
   card.render([]);
   assert.equal(element.hidden, true);
-  card.render([{ id: 'golang.go', target: 'win32-x64', local: true }, { id: 'rust-lang.rust-analyzer', target: 'linux-x64', local: false }]);
+  card.render([{ id: 'golang.go', target: 'win32-x64', local: true }, { id: 'rust-lang.rust-analyzer', target: 'linux-x64', local: false, distros: ['Ubuntu', 'Debian'] }]);
   assert.equal(element.hidden, false);
   assert.equal(element.className, 'update failed');
   assert.equal(element.querySelector('.update-title').textContent, 'Could not install extensions');
   const rows = element.querySelectorAll('.update-items li');
   assert.deepEqual(rows.map((row) => [row.querySelector('.name').textContent, row.querySelector('.detail').textContent, row.querySelector('.detail').title]),
-    [['golang.go', 'This computer', 'This computer (win32-x64)'], ['rust-lang.rust-analyzer', 'WSL', 'WSL (linux-x64)']]);
+    [['golang.go', 'This computer', 'This computer (win32-x64)'], ['rust-lang.rust-analyzer', 'WSL', 'WSL (linux-x64): Ubuntu, Debian']]);
   const [extensions] = element.querySelectorAll('.update-actions button');
   assert.equal(extensions.textContent, 'Extensions and updates');
   extensions.click();

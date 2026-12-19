@@ -28,7 +28,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   const releasesByTarget = new Map();
   // Why a configured gallery extension is not installed, by target and ID, for Settings: left out
   // by galleryInstallSpec, or its lookup or install failed (#400). Kept in memory only.
-  /** @type {Map<string, Map<string, { reason: 'held', days: number, version: string, published: string, eligibleAt: number | null } | { reason: 'unavailable', vscode: string } | { reason: 'failed', version: string | null, error: string }>>} */
+  // A failure in WSL also names the distributions it failed in: the others of the same target may
+  // have it.
+  /** @type {Map<string, Map<string, { reason: 'held', days: number, version: string, published: string, eligibleAt: number | null } | { reason: 'unavailable', vscode: string } | { reason: 'failed', version: string | null, error: string, distros?: string[] }>>} */
   const missingByTarget = new Map();
   // Failures recorded, and how many of them the side bar's card was closed after.
   let failures = 0;
@@ -432,19 +434,26 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     if (failed) changed();
   }
 
-  // An install of `id` for `target` went through: Settings no longer says why it is missing.
-  function galleryInstalled(id, target) {
-    rememberMissing(String(id).toLowerCase(), target, null);
+  // An install of `id` for `target` went through (in WSL, in `distro`): Settings no longer says
+  // why it is missing, unless it failed in another distribution of the target.
+  function galleryInstalled(id, target, distro = null) {
+    id = String(id).toLowerCase();
+    const missing = missingByTarget.get(target)?.get(id);
+    const left = distro && missing?.reason === 'failed' ? (missing.distros || []).filter((each) => each !== distro) : [];
+    rememberMissing(id, target, left.length ? { ...missing, distros: left } : null);
   }
 
-  // The lookup or the install of a configured gallery extension failed for `target` (#400). The
-  // start goes on without it; Settings and the side bar show the error until it installs.
-  // Resolves the error as recorded and logged: without paths or secrets.
-  function galleryFailed(id, target, version, error) {
+  // The lookup or the install of a configured gallery extension failed for `target` (in WSL, in
+  // `distro`) (#400). The start goes on without it; Settings and the side bar show the error until
+  // it installs. Resolves the error as recorded and logged: without paths or secrets.
+  function galleryFailed(id, target, version, error, distro = null) {
+    id = String(id).toLowerCase();
     const message = sanitizedError(error?.message ?? error);
-    log(`${id} for ${target} not installed: ${message}`);
+    log(`${id} for ${distro ? `${target} (${distro})` : target} not installed: ${message}`);
     failures++;
-    rememberMissing(String(id).toLowerCase(), target, { reason: 'failed', version: version || null, error: message });
+    const previous = missingByTarget.get(target)?.get(id);
+    const distros = [...new Set([...(previous?.reason === 'failed' && previous.distros || []), ...(distro ? [distro] : [])])];
+    rememberMissing(id, target, { reason: 'failed', version: version || null, error: message, ...(distros.length ? { distros } : {}) });
     return message;
   }
 
@@ -457,7 +466,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       for (const [id, missing] of byId) {
         if (missing.reason !== 'failed') continue;
         if (!configured.has(id)) byId.delete(id);
-        else items.push({ id, target, local: target === localTarget() });
+        else items.push({ id, target, local: target === localTarget(), ...(missing.distros ? { distros: missing.distros } : {}) });
       }
     }
     return failures === dismissedFailures ? [] : items;
@@ -500,6 +509,11 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // instead. A new failure is recorded and resolves { error }.
   async function retryExtension(id, target) {
     const checked = missingTarget(id, target, 'failed');
+    // In WSL, only the distributions it failed in.
+    const recorded = missingByTarget.get(target).get(checked.id);
+    const failing = recorded.reason === 'failed' ? recorded.distros : undefined;
+    const managers = failing ? checked.managers.filter((manager) => failing.includes(manager.distro)) : checked.managers;
+    if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target: failing.join(', ') }));
     const windows = target === localTarget() ? null : localExtensions(config.resolvedExtensionsDir).find((item) => item.id === checked.id)?.version;
     let spec;
     try {
@@ -508,14 +522,17 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       return { error: galleryFailed(checked.id, target, null, error) };
     }
     if (!spec) return { installed: false };
-    assertNoInstalls(checked.managers);
-    try {
-      for (const manager of checked.managers) await manager.installExtension(spec);
-    } catch (error) {
-      return { error: galleryFailed(checked.id, target, spec.split('@')[1], error) };
+    assertNoInstalls(managers);
+    let failed = null;
+    for (const manager of managers) {
+      try {
+        await manager.installExtension(spec);
+        galleryInstalled(checked.id, target, manager.distro);
+      } catch (error) {
+        failed = galleryFailed(checked.id, target, spec.split('@')[1], error, manager.distro);
+      }
     }
-    galleryInstalled(checked.id, target);
-    return { installed: true };
+    return failed ? { error: failed } : { installed: true };
   }
 
   // Installs a configured gallery extension that the minimum release age holds back, at the

@@ -1330,3 +1330,35 @@ test('Retry in WSL takes the version this computer has, as a WSL start does', as
   assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { installed: true });
   assert.deepEqual(installs, ['acme.tool@1.0.0']);
 });
+
+test('a WSL failure is kept per distribution: another one of the target installing it leaves it, and Retry goes only where it failed', async () => {
+  const installs = [];
+  const distro = (name) => ({ distro: name, target: 'linux-x64', ready: () => true, extensionInstalls: 0,
+    installExtension: async (spec) => installs.push([name, spec]) });
+  const wslServers = new Map([['Debian', distro('Debian')]]);
+  const { service, config, lines } = openVsxSetup({ wslServers });
+  config.resolvedExtensions = ['acme.tool'];
+  service.galleryFailed('acme.tool', 'linux-x64', '1.0.0', new Error('read ECONNRESET'), 'Ubuntu');
+  assert.equal(lines.at(-1), 'acme.tool for linux-x64 (Ubuntu) not installed: read ECONNRESET');
+  const missing = () => service.extensionState('linux-x64').rows.find((row) => row.id === 'acme.tool').missing;
+  // Debian installing it leaves Ubuntu's failure.
+  service.galleryInstalled('acme.tool', 'linux-x64', 'Debian');
+  assert.deepEqual(missing().distros, ['Ubuntu']);
+  assert.deepEqual(service.failedInstalls(), [{ id: 'acme.tool', target: 'linux-x64', local: false, distros: ['Ubuntu'] }]);
+  // Retry needs a tab of a distribution it failed in, and installs only there.
+  await assert.rejects(service.retryExtension('acme.tool', 'linux-x64'), /Open a WSL tab for Ubuntu first/);
+  service.galleryFailed('acme.tool', 'linux-x64', '1.0.0', new Error('read ECONNRESET'), 'Kali');
+  wslServers.set('Ubuntu', distro('Ubuntu'));
+  wslServers.get('Ubuntu').installExtension = async () => { throw new Error('acme.tool: EACCES'); };
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { error: 'acme.tool: EACCES' });
+  assert.deepEqual(installs, []);
+  assert.deepEqual(missing().distros, ['Ubuntu', 'Kali']);
+  wslServers.get('Ubuntu').installExtension = async (spec) => installs.push(['Ubuntu', spec]);
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { installed: true });
+  assert.deepEqual(installs, [['Ubuntu', 'acme.tool']]);
+  assert.deepEqual(missing().distros, ['Kali']);
+  // The last one installing it clears the failure.
+  service.galleryInstalled('acme.tool', 'linux-x64', 'Kali');
+  assert.equal(missing(), null);
+  assert.deepEqual(service.failedInstalls(), []);
+});

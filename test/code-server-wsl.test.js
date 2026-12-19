@@ -359,14 +359,14 @@ test('a failed Open VSX lookup or install leaves one WSL extension out, recorded
     return `${id}@1.0.0`;
   };
   const told = [];
-  f.manager.galleryFailed = (id, target, version, error) => told.push([id, target, version, error.message]);
-  f.manager.galleryInstalled = (id, target) => told.push([id, target]);
+  f.manager.galleryFailed = (id, target, version, error, name) => told.push([id, target, version, error.message, name]);
+  f.manager.galleryInstalled = (id, target, name) => told.push([id, target, name]);
   await f.manager.syncExtensions();
   assert.deepEqual(f.installs(), ['install acme.broken@1.0.0', 'install acme.up@1.0.0']);
   assert.deepEqual(told, [
-    ['acme.down', 'linux-x64', null, 'https://open-vsx.org/api/-/query?extensionId=acme.down: HTTP 503'],
-    ['acme.broken', 'linux-x64', '1.0.0', 'acme.broken@1.0.0: Error: acme.broken@1.0.0 is not reachable'],
-    ['acme.up', 'linux-x64'],
+    ['acme.down', 'linux-x64', null, 'https://open-vsx.org/api/-/query?extensionId=acme.down: HTTP 503', 'Ubuntu'],
+    ['acme.broken', 'linux-x64', '1.0.0', 'acme.broken@1.0.0: Error: acme.broken@1.0.0 is not reachable', 'Ubuntu'],
+    ['acme.up', 'linux-x64', 'Ubuntu'],
   ]);
 });
 

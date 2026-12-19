@@ -74,8 +74,8 @@ class WslCodeServerManager extends InstanceManager {
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
-   *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>, galleryInstalled?: (id: string, target: string) => void,
-   *   galleryFailed?: (id: string, target: string, version: string | null, error: Error) => void,
+   *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>, galleryInstalled?: (id: string, target: string, distro: string) => void,
+   *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -418,11 +418,11 @@ class WslCodeServerManager extends InstanceManager {
       } catch (error) {
         if (behind) this.log?.(`WSL ${this.distro}: ${extension} not updated: ${sanitizedError(error.message)}`);
         else if (this.host) this.log?.(`WSL ${this.distro}: ${extension} not installed: ${sanitizedError(error.message)}`);
-        else if (this.galleryFailed) this.galleryFailed(id, this.target, spec?.split('@')[1] || null, error);
+        else if (this.galleryFailed) this.galleryFailed(id, this.target, spec?.split('@')[1] || null, error, this.distro);
         else blocking.push(error);
         continue;
       }
-      if (!this.host) this.galleryInstalled?.(id, this.target);
+      if (!this.host) this.galleryInstalled?.(id, this.target, this.distro);
       if (unpinned && wanted.has(id)) {
         taken.set(id, wanted.get(id));
         await this.wsl.writeFile(takenFile, `${JSON.stringify(Object.fromEntries(taken), null, 2)}\n`);

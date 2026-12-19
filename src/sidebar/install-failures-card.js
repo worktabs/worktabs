@@ -18,7 +18,7 @@ function createInstallFailuresCard({ element, host, dom, t }) {
     return button;
   }
 
-  /** @param {{ id: string, target: string, local: boolean }[] | null | undefined} items */
+  /** @param {{ id: string, target: string, local: boolean, distros?: string[] }[] | null | undefined} items */
   function render(items) {
     element.hidden = !items || !items.length;
     if (element.hidden) {
@@ -35,7 +35,8 @@ function createInstallFailuresCard({ element, host, dom, t }) {
     for (const item of items) {
       const row = el('li');
       const where = el('span', 'detail', item.local ? t('This computer') : 'WSL');
-      where.title = item.local ? t('This computer ({target})', { target: item.target }) : t('WSL ({target})', { target: item.target });
+      where.title = item.local ? t('This computer ({target})', { target: item.target })
+        : item.distros?.length ? t('WSL ({target}): {distros}', { target: item.target, distros: item.distros.join(', ') }) : t('WSL ({target})', { target: item.target });
       row.append(el('span', 'name', item.id), where);
       list.append(row);
     }

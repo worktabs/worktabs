@@ -694,6 +694,7 @@
   "Could not install extensions": "拡張をインストールできませんでした",
   "Extensions that could not be installed": "インストールできなかった拡張",
   "This computer": "このコンピュータ",
+  "WSL ({target}): {distros}": "WSL（{target}）: {distros}",
   "Available: {version}": "利用可能: {version}",
   "Prepared": "準備済み",
   "In use": "使用中",

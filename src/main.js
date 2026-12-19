@@ -609,8 +609,8 @@ function createWslServers(distro) {
       }
     },
     galleryInstallSpec: (id, target) => galleryInstallSpec(id, target),
-    galleryInstalled: (id, target) => galleryInstalled(id, target),
-    galleryFailed: (id, target, version, error) => galleryFailed(id, target, version, error),
+    galleryInstalled: (id, target, distro) => galleryInstalled(id, target, distro),
+    galleryFailed: (id, target, version, error, distro) => galleryFailed(id, target, version, error, distro),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
