@@ -40,13 +40,25 @@ async function gitWorktrees(repo) {
 
 // The main worktree of the repository containing `folder` (where the shared .git lives).
 async function mainWorktree(folder) {
+  return (await repositoryOf(folder)).repo;
+}
+
+// The main worktree as mainWorktree gives it, and whether Git said `folder` is in no repository.
+// Both a plain folder and a failed Git (not installed, a WSL distribution that is not running)
+// give no repository; only `outside` tells them apart. Git's messages are read in English.
+/**
+ * @param {string} folder
+ * @param {{ git?: (folder: string, args: string[]) => Promise<string> }} [deps]
+ * @returns {Promise<{ repo: string | null, outside: boolean }>}
+ */
+async function repositoryOf(folder, { git = (at, args) => runAt(at, 'git', ['-C', hostPath(at), ...args], 15000, { env: { LC_ALL: 'C' } }) } = {}) {
   try {
-    const common = (await runGit(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
-    if (!common) return null;
+    const common = (await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+    if (!common) return { repo: null, outside: false };
     const resolved = localPath(folder, common);
-    return path.basename(resolved).toLowerCase() === '.git' ? path.dirname(resolved) : resolved;
-  } catch {
-    return null;
+    return { repo: path.basename(resolved).toLowerCase() === '.git' ? path.dirname(resolved) : resolved, outside: false };
+  } catch (error) {
+    return { repo: null, outside: /not a git repository/i.test(String(/** @type {any} */ (error)?.stderr || '')) };
   }
 }
 
@@ -531,6 +543,7 @@ module.exports = {
   localPath,
   mainRemote,
   mainWorktree,
+  repositoryOf,
   planWorktree,
   readRepoCache,
   recentBranches,

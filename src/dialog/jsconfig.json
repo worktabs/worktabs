@@ -21,6 +21,8 @@
     "../sidebar/update-card.js",
     "../sidebar/app-update-card.js",
     "settings-updates.js",
+    "mcp-setup.js",
+    "local-mcp.js",
     "settings.js",
     "dialog.js"
   ],

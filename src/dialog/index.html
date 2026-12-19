@@ -83,6 +83,7 @@
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="Agents"></button>
             <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
+            <button id="settings-mcp-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-mcp" data-i18n="Local MCP"></button>
             <button id="settings-credits-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-credits" data-i18n="Open source"></button>
           </div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
@@ -155,6 +156,7 @@
             </label>
             <button id="extension-import" class="button primary" type="button" data-i18n="Import selected" disabled></button>
           </div>
+          <div id="settings-mcp" role="tabpanel" aria-labelledby="settings-mcp-tab" hidden></div>
           <div id="settings-credits" role="tabpanel" aria-labelledby="settings-credits-tab" hidden>
             <div class="note" data-i18n="Thank the people behind these tools by starring their projects on GitHub."></div>
             <div id="project-list"></div>
@@ -180,6 +182,8 @@
     <script src="../sidebar/update-card.js"></script>
     <script src="../sidebar/app-update-card.js"></script>
     <script src="settings-updates.js"></script>
+    <script src="mcp-setup.js"></script>
+    <script src="local-mcp.js"></script>
     <script src="settings.js"></script>
     <script src="dialog.js"></script>
   </body>

@@ -4,42 +4,91 @@ Worktabs can answer “Which conversations need my input?” on the same machine
 
 For example instructions and repeatable checks, see [Handoffs across workspaces](mcp-handoffs.md).
 
-## Give one client access
+## Turn it on in Settings
 
-1. Pick an unused local TCP port. Generate a different random credential per client in a private terminal. This Node command creates a new owner-only file in the current directory and prints the digest. Use a private folder outside any project or synced directory. On Windows restrict its permissions to your account.
+1. Open Settings and choose **Local MCP**. Check **Turn on local MCP**. The default port is 48741. Change it first if another program uses that port.
+2. Worktabs creates a first client named “Claude Code” that can only view, and shows its token. **The token is shown only until you close Settings.** Worktabs stores only its SHA-256 digest.
+3. Choose **Restart now**. The listener starts with the app, so turning it on or changing the port takes effect after a restart. The setting is kept, and the listener starts again with every later start. If the port is taken, the page says so and Worktabs listens nowhere until you choose another port and restart.
 
-   ```sh
-   node -e "const c=require('node:crypto'), t=c.randomBytes(32).toString('hex'); require('node:fs').writeFileSync('worktabs.token',t,{mode:384,flag:'wx'}); console.log(c.createHash('sha256').update(t).digest('hex'))"
-   ```
+Every other change applies at once without a restart, because Worktabs reads `local-mcp.json` again for each request. Unchecking **Turn on local MCP** refuses every request immediately and keeps the clients. Issuing a new token stops the old one at once. Removing a client stops its access.
 
-2. Create `local-mcp.json` beside `tabs.json` in the [data folder](config.md). Save it as UTF-8. Put the printed digest in `tokenHash`. Copy each exact absolute `folder` value from `tabs.json`, including case and JSON escaping. Choose aliases that are safe to share. Replace the example IDs with the `sessionId` or `threadId` in that tab’s saved `conversations`.
+## Connect a client
 
-   ```json
-   {
-     "port": 48741,
-     "clients": [{
-       "id": "reviewer",
-       "tokenHash": "<64 lowercase hex characters>",
-       "workspaces": [{
-         "alias": "api",
-         "folder": "C:\\src\\api",
-         "actions": ["list_workspaces", "list_conversations"],
-         "conversations": ["claude:example-session", "codex:example-thread"]
-       }]
-     }]
-   }
-   ```
+Each client card has **Setup** with the settings for Claude Code, Codex and other clients. Copy them into that client's private settings while the token is shown:
 
-3. Restart Worktabs. In the intended client’s private MCP settings, add an HTTP server named `worktabs` at `http://127.0.0.1:48741/mcp` with an `Authorization` header of `Bearer <contents of worktabs.token>`. Use the client’s secret store where available. Keep credentials out of shared settings, shell profiles, project files and command lines. Remove the temporary token file after provisioning the client. Worktabs uses the digest only. It never configures other clients for you.
-4. Ask that client to call `list_conversations` and show rows with `attention.state` equal to `waiting`. A new client needs a separate entry and credential. A shared client configuration gives **every** user of that configuration the same grant. Only use this feature with trusted local programs. Anyone who can edit your profile can change the grants. Do not forward the port or connect while Worktabs is stopped.
+- **Claude Code**: add the `worktabs` entry to `"mcpServers"` in `~/.claude.json`. It is an `http` server with an `Authorization: Bearer <token>` header.
+- **Codex**: add `[mcp_servers.worktabs]` to `~/.codex/config.toml` with the `url` and `http_headers`.
+- **Other**: an HTTP (Streamable HTTP) MCP server with the URL and the `Authorization` header.
+
+Use the client's secret store where available. Keep the token out of shared settings, shell profiles, project files and command lines. Use a separate client, with its own token, for each program. A shared client configuration gives **every** user of that configuration the same access. Only use this feature with trusted local programs. Anyone who can edit your profile can change the grants. Do not forward the port. If you lose a token, issue a new one.
+
+## What a client can do
+
+Choose one of these for each client:
+
+- **View only**: `list_workspaces` and `list_conversations`.
+- **View and send**: also `send_message`. Sending can start work with the recipient's tools and access. See [Send to an existing conversation](#send-to-an-existing-conversation).
+
+A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees. While the client has any exclusion, a tab stays hidden until Worktabs knows its repository, and a folder outside Git shows only once Git has said so. A folder whose Git lookup failed stays hidden. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
+
+## Test a connection
+
+**Test connection** uses the token shown since the client was added or since its token was last issued. It sends what a client sends: `initialize`, `tools/list`, `list_workspaces` and `list_conversations`. It reports the tools, workspaces and conversations the client sees, and how many conversations wait for you. It never sends a message, starts a tab or changes a conversation.
+
+Once Settings has been closed, the test checks that the listener answers and refuses a request without a token, and counts what the client would see. It says **Token not checked**. Choose **Test with a token…** and paste the client's token to check that token as well. A token for another client is reported without being sent.
+
+## Grants made by hand
+
+**Open local-mcp.json** in the Local MCP page opens the file beside `tabs.json` in the [data folder](config.md). Settings writes clients in this form:
+
+```json
+{
+  "enabled": true,
+  "port": 48741,
+  "clients": [{
+    "id": "claude-code",
+    "name": "Claude Code",
+    "tokenHash": "<64 lowercase hex characters>",
+    "access": { "preset": "view", "exclude": ["C:\\src\\private-notes"] }
+  }]
+}
+```
+
+`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`. Each entry in `exclude` is an absolute folder of a repository or a plain folder, spelled as in `tabs.json`.
+
+A client can list exact folders and conversations in `workspaces` instead of `access`. Settings shows such a client as **Set up in local-mcp.json**. It can test it, issue it a new token, rename it or remove it, and leaves its scopes alone. Use this form to limit a client to some conversations or to [start new assignments](#start-a-new-assignment). Generate the token in a private terminal. This Node command creates a new owner-only file in the current directory and prints the digest:
+
+```sh
+node -e "const c=require('node:crypto'), t=c.randomBytes(32).toString('hex'); require('node:fs').writeFileSync('worktabs.token',t,{mode:384,flag:'wx'}); console.log(c.createHash('sha256').update(t).digest('hex'))"
+```
+
+Put the digest in `tokenHash`. Copy each exact absolute `folder` value from `tabs.json`, including case and JSON escaping. Choose aliases that are safe to share. Replace the example IDs with the `sessionId` or `threadId` in that tab’s saved `conversations`. Remove the token file after giving the token to the client.
+
+```json
+{
+  "port": 48741,
+  "clients": [{
+    "id": "reviewer",
+    "tokenHash": "<64 lowercase hex characters>",
+    "workspaces": [{
+      "alias": "api",
+      "folder": "C:\\src\\api",
+      "actions": ["list_workspaces", "list_conversations"],
+      "conversations": ["claude:example-session", "codex:example-thread"]
+    }]
+  }]
+}
+```
+
+Settings refuses to change a file it cannot read, so a mistake by hand never gets overwritten. Until the file is fixed, local MCP refuses every request.
 
 ## Scope and lifetime
 
-- Each entry covers one open folder, including a plain folder or a linked worktree. Grant each worktree separately. A different checkout at the same path inherits the grant. Remove stale entries before reusing a path. Client IDs and aliases use 1–64 ASCII letters, digits, underscores or hyphens. Keep aliases and folders unique per client.
+- In `workspaces`, each entry covers one open folder, including a plain folder or a linked worktree. Grant each worktree separately. A different checkout at the same path inherits the grant. Remove stale entries before reusing a path. Client IDs and aliases use 1–64 ASCII letters, digits, underscores or hyphens. Keep aliases and folders unique per client.
 - `list_workspaces` returns the alias, an opaque ID, server state, kind and an opaque repository grouping when known. The kind may be `unknown` until Worktabs identifies the repository. Listing reads memory only. It never starts a sleeping server or probes WSL.
 - `list_conversations` independently permits the alias, workspace reference and status of the selected conversations. Use `[]` for none. The string `"*"` includes all current and future visible parent conversations in that folder, including restored rows. The response omits paths, titles, prompts, transcripts and provider IDs. Closed tabs, archived rows, internal threads and separate child rows are excluded.
 - `state` reports live work. `outcome` records the last known turn result. `activity` is a category and timestamps are Unix milliseconds. `attention` includes active child counts and distinguishes known approvals from questions. Zero counts while waiting mean the reason is unknown. A restored row can be idle and disconnected.
-- Edit the file to remove a grant or rotate a digest. Worktabs checks permissions on each request and again when the body arrives. Invalid settings or deleting the file deny further access. Restart to close the socket, change ports or start a listener that was off. Rediscover references after a restart, a credential change or closing and reopening a tab.
+- Worktabs checks permissions on each request and again when the body arrives. Turning local MCP off, invalid settings or deleting the file deny further access. Restart to close the socket, change ports or start a listener that was off. Rediscover references after a restart, a credential change or closing and reopening a tab.
 
 ## Reproduce the client check
 
@@ -54,7 +103,7 @@ Each check creates a disposable home, a temporary credential, synthetic conversa
 
 ## Send to an existing conversation
 
-Sending is a separate permission. It can start work with the recipient’s tools and access. Only grant it to a trusted client. Prefer a short list of exact conversation IDs. Add `"send_message"` alongside `"list_conversations"` in the selected workspace’s `actions`. Restart the tab’s local server after enabling delivery so the Codex wrapper can join. No client credential goes into that wrapper.
+Sending is a separate permission. It can start work with the recipient’s tools and access. Only grant it to a trusted client. Choose **View and send** in Settings, or add `"send_message"` alongside `"list_conversations"` in a workspace’s `actions` to limit it to a short list of exact conversation IDs. While the listener runs, every local tab starts with a delivery key for the Codex wrapper, even while local MCP is turned off. Granting send later needs no restart of the tab. Restart the tabs that were already open when the listener first started. No client credential goes into that wrapper.
 
 1. Open the recipient in the extension and allow its current turn to finish. Call `list_conversations` again. Look for a `destination` on the intended row. If several rows are hard to tell apart, narrow the grant. Never guess by title or response text.
 2. Call `send_message` with a new request ID, for example `{"destination":"<destination from the row>","requestId":"api-example-1","message":"The API returns [] for no matches."}`. Use 1–64 ASCII letters, digits, underscores or hyphens for the ID. Keep messages under 4,096 characters and the whole HTTP request within 16 KiB.
@@ -106,7 +155,7 @@ For example, these fields grant one parent permission to start work on a new bra
 
 ## Return one report to the parent
 
-This is optional. A child can put untrusted text into a new parent turn, which may have broader access. Choose trusted workspaces and keep approval checks enabled. Grant `send_message` on the exact parent and add `return_events` alongside `start_conversation` on a child. Restart both local servers before delegating. The parent can finish its turn after opening the draft.
+This is optional. A child can put untrusted text into a new parent turn, which may have broader access. Choose trusted workspaces and keep approval checks enabled. Grant `send_message` on the exact parent and add `return_events` alongside `start_conversation` on a child. The parent can finish its turn after opening the draft.
 
 The first draft now asks for one final line. Use the assignment ID in that draft, for example `Worktabs 01234567-89ab-cdef-0123-456789abcdef question: Which API version?`. Use `result` for a summary or artifact reference, `question` for a decision, or `failure` for an explanation. Keep the text after the space to 512 characters. Do not include secrets or transcripts.
 

@@ -4,7 +4,9 @@ const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
-const settingsSections = ['general', 'editor', 'extensions', 'credits'];
+const settingsSections = ['general', 'editor', 'extensions', 'mcp', 'credits'];
+const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
+let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
@@ -73,9 +75,10 @@ function showAppearanceField() {
   }
 }
 
-document.getElementById('settings-file').addEventListener('click', async () => {
+// On the Local MCP page the button opens that page's own file.
+settingsFileEl.addEventListener('click', async () => {
   const dialog = settingsDialog;
-  const result = await window.host.settings.openFile();
+  const result = settingsSection === 'mcp' ? await window.host.mcp.openFile() : await window.host.settings.openFile();
   if (dialog === settingsDialog && result?.error) {
     settingsErrorEl.textContent = result.error;
     settingsErrorEl.hidden = false;
@@ -137,21 +140,27 @@ function hideSettingsForm() {
   settingsDialog = null;
   settingsEl.hidden = true;
   hideExtensionManager();
+  resetLocalMcp();
 }
 
 function showSettingsSection(section) {
   const extensions = section === 'extensions';
+  settingsSection = section;
   for (const name of settingsSections) {
     const panel = document.getElementById(`settings-${name}`);
     panel.hidden = section !== name;
     if (!panel.hidden) panel.scrollTop = 0;
     document.getElementById(`settings-${name}-tab`).setAttribute('aria-selected', String(section === name));
   }
-  settingsSaveEl.hidden = extensions || section === 'credits';
+  settingsSaveEl.hidden = extensions || section === 'credits' || section === 'mcp';
+  settingsFileEl.textContent = section === 'mcp' ? t('Open local-mcp.json') : t('Open settings file');
+  // Local MCP saves each change at once, so there is nothing to cancel there.
+  settingsCancelEl.textContent = section === 'mcp' ? t('Close') : t('Cancel');
   if (extensions) showExtensionManager();
   else {
     hideExtensionManager();
     if (section === 'credits') showCredits();
+    else if (section === 'mcp') showLocalMcp();
     else if (section === 'editor') editorInputs[0].select.focus({ preventScroll: true });
     else settingsDefaultAgentEl.focus({ preventScroll: true });
   }

@@ -154,6 +154,29 @@ function appIpcRoutes(app) {
       'settings:check-app': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
+      // The Local MCP page. Changes are saved at once and resolve with the new state; a token
+      // comes back only from the change that issued it.
+      'mcp:state': fromSettings(() => app.localMcp.state()),
+      'mcp:enable': fromSettings((on) => app.localMcp.enable(on === true)),
+      'mcp:port': fromSettings((port) => app.localMcp.port(Number(port))),
+      'mcp:add': fromSettings((name, preset) => app.localMcp.add(String(name), String(preset))),
+      'mcp:update': fromSettings((id, changes) => {
+        if (typeof id !== 'string' || !changes || typeof changes !== 'object') throw new Error(t('Invalid client.'));
+        const { name, preset, exclude } = changes;
+        return app.localMcp.update(id, {
+          ...(typeof name === 'string' ? { name } : {}),
+          ...(typeof preset === 'string' ? { preset } : {}),
+          ...(Array.isArray(exclude) ? { exclude: stringList(exclude) } : {}),
+        });
+      }),
+      'mcp:rotate': fromSettings((id) => app.localMcp.rotate(String(id))),
+      'mcp:remove': fromSettings((id) => app.localMcp.remove(String(id))),
+      'mcp:test': fromSettings((id, token) => app.localMcp.test(String(id), typeof token === 'string' && token ? token : null)),
+      'mcp:open-file': fromSettings(() => app.localMcp.openFile()),
+      'mcp:copy': fromSettings((text) => {
+        if (typeof text === 'string' && text.length <= 4096) app.localMcp.copy(text);
+      }),
+      'mcp:restart': fromSettings(() => app.localMcp.restart()),
       'extensions:list': fromSettings(app.extensionState),
       'extensions:browse': fromSettings(app.browseExtensionSource),
       'extensions:import': fromSettings((keys, target) => app.queueExtensionImports(keys, target)),
