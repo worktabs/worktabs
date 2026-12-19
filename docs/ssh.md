@@ -4,9 +4,9 @@ Worktabs can run a tab on Linux over OpenSSH. The host can be a WSL distribution
 
 ## Set up a host
 
-Use a trusted host with an x64 or arm64 Linux environment supported by code-server, a POSIX-compatible login shell, Git and tar. Its SSH server must allow local forwarding to Unix sockets (`AllowStreamLocalForwarding local` or `yes`). Keep non-interactive shell startup silent. Worktabs uses the OpenSSH client on your computer.
+Use a trusted host with an x64 or arm64 Linux environment supported by code-server, a POSIX-compatible login shell, Git and tar. Its SSH server must allow local forwarding to Unix sockets (`AllowStreamLocalForwarding local` or `yes`). OpenSSH also refuses these forwards when `AllowTcpForwarding` is `no` or `remote`, or `DisableForwarding` is `yes`. Keep non-interactive shell startup silent. Worktabs uses the OpenSSH client on your computer.
 
-The target WSL distribution and its SSH server must be running and reachable. You can close a terminal window if the server stays running. Shutting down WSL stops the connection. For another PC, use an SSH address that already reaches the Linux shell on that PC. A connection to a Windows shell will not work.
+For WSL on this PC, start with [Connect to WSL on this PC](#connect-to-wsl-on-this-pc). A server that listens on a port must be running and reachable. You can close a terminal window if the server stays running. Shutting down WSL stops the connection. For another PC, use an SSH address that already reaches the Linux shell on that PC. A connection to a Windows shell will not work.
 
 Give each destination a separate alias in `~/.ssh/config` on the computer running Worktabs. Replace the example names, addresses, ports and users with your own. The first example assumes the local distribution already accepts SSH on port 2222.
 
@@ -29,6 +29,87 @@ Host build-linux
 Use aliases starting with a letter or digit and containing only letters, digits, dots, underscores and hyphens. Worktabs uses lowercase aliases. Keep interactive commands and additional forwarding rules out of these entries.
 
 First connect in a terminal and verify the host key with the host owner. Check that `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes wsl-here uname -s` prints `Linux` without prompting. Repeat for each alias you use. Worktabs requires a known host key and non-interactive authentication, for example a key available through your SSH agent. It does not prompt for passwords or forward your agent.
+
+## Connect to WSL on this PC
+
+Choose a path by whether Windows can already connect to the distribution over SSH. Run the Windows commands in PowerShell, which uses the same OpenSSH client as Worktabs. Both paths end with the same alias check as above and the shared steps in [Add repositories](#add-repositories).
+
+### Windows can already connect
+
+If `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes <alias> uname -s` prints `Linux` for an existing alias, use that alias. You can skip the dedicated server, keys, `launch` script and `ProxyCommand` below. If you connect with an address such as `ssh -p 2222 dev@127.0.0.1`, give it an alias like `wsl-here` in the example above. Use `127.0.0.1` and the port the server actually listens on. In the distribution, `ss -ltn` lists the listening ports.
+
+Check that the server allows the forwarding described in [Set up a host](#set-up-a-host). For the system server, `sudo sshd -T | grep -Ei 'forwarding'` in the distribution shows the effective values.
+
+### No SSH server is listening
+
+This setup needs no administrator rights on Windows, no listening port and no service. In WSL it runs as your user without `sudo`. For each connection, OpenSSH runs `wsl.exe` as a `ProxyCommand`. That starts a private `sshd -i` as your WSL user, which talks over standard input and output and exits with the connection. It uses its own host key and `authorized_keys` and leaves your existing SSH files alone. The commands are for Ubuntu 24.04. Replace `Ubuntu-24.04` with the name from `wsl.exe -l -v` and `dev` with your WSL user name (`whoami`).
+
+1. In the distribution, download and unpack OpenSSH server into `~/.worktabs-sshd` without installing it, and create a host key. If `apt-get` cannot find the packages, the package lists are out of date. Refreshing them with `sudo apt update` is the only step that needs root.
+
+   ```sh
+   mkdir -m 700 ~/.worktabs-sshd && cd ~/.worktabs-sshd
+   apt-get download openssh-server libwrap0
+   for f in ./*.deb; do dpkg-deb -x "$f" root; done
+   ssh-keygen -q -t ed25519 -N '' -f host_ed25519_key
+   ```
+
+2. Still in `~/.worktabs-sshd`, create the server settings and a `launch` script that finds the unpacked libraries. `LD_LIBRARY_PATH=$(echo root/usr/lib/*-linux-gnu) ldd root/usr/sbin/sshd | grep 'not found'` should print nothing. If it lists a library, download and unpack its package the same way.
+
+   ```sh
+   cat > sshd_config <<EOF
+   HostKey $HOME/.worktabs-sshd/host_ed25519_key
+   AuthorizedKeysFile $HOME/.worktabs-sshd/authorized_keys
+   PasswordAuthentication no
+   KbdInteractiveAuthentication no
+   AllowStreamLocalForwarding local
+   AllowAgentForwarding no
+   X11Forwarding no
+   EOF
+   cat > launch <<'EOF'
+   #!/bin/sh
+   d="$HOME/.worktabs-sshd"
+   LD_LIBRARY_PATH=$(echo "$d"/root/usr/lib/*-linux-gnu) exec "$d/root/usr/sbin/sshd" -i -f "$d/sshd_config"
+   EOF
+   chmod 700 launch
+   ```
+
+3. On Windows, create a key for this connection. Press Enter at the passphrase prompts, or set a passphrase and add the key to the OpenSSH agent.
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
+   ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\worktabs_wsl"
+   ```
+
+4. In the distribution, allow that key. Replace `<you>` with your Windows user folder name.
+
+   ```sh
+   cp /mnt/c/Users/<you>/.ssh/worktabs_wsl.pub ~/.worktabs-sshd/authorized_keys
+   chmod 600 ~/.worktabs-sshd/authorized_keys
+   ```
+
+5. Add the alias to `~/.ssh/config` on Windows. It has no `HostName` or `Port` because OpenSSH never opens a network connection. `wsl.exe` runs as the default user of the distribution, so `User` must be that user. A server started this way cannot log in as anyone else.
+
+   ```sshconfig
+   Host wsl-here
+       User dev
+       IdentityFile ~/.ssh/worktabs_wsl
+       IdentitiesOnly yes
+       ProxyCommand wsl.exe -d Ubuntu-24.04 --exec /home/dev/.worktabs-sshd/launch
+   ```
+
+6. Run `ssh wsl-here uname -s` once. Before accepting the host key, compare its fingerprint with `ssh-keygen -lf ~/.worktabs-sshd/host_ed25519_key.pub` in the distribution. Then run the non-interactive check from [Set up a host](#set-up-a-host).
+
+Worktabs starts the distribution when it connects. Each connection runs its own server, which exits when the connection closes.
+
+If the distribution already has OpenSSH server installed (`/usr/sbin/sshd` exists) but nothing listens, reuse it instead of unpacking another copy. From steps 1 and 2, run only the `mkdir`, `ssh-keygen` and `sshd_config` commands. The server needs its own host key because the system host keys are readable only by root. Then point `ProxyCommand` at the installed server.
+
+```sshconfig
+    ProxyCommand wsl.exe -d Ubuntu-24.04 --exec /usr/sbin/sshd -i -f /home/dev/.worktabs-sshd/sshd_config
+```
+
+To use your existing `~/.ssh/authorized_keys` in WSL, remove the `AuthorizedKeysFile` line. If that file already allows a key on Windows, skip steps 3 and 4 and set `IdentityFile` to that key. Do not add `Port`. With `sshd -i` the server uses standard input and output, and setting `Port` alone does not create a listener.
+
+To undo this setup, remove the `Host wsl-here` entry from `~/.ssh/config` and run `ssh-keygen -R wsl-here` on Windows. This removes only that host key from `known_hosts` and keeps the previous file as `known_hosts.old`. Delete `worktabs_wsl` and `worktabs_wsl.pub` from your Windows `.ssh` folder. In the distribution, run `rm -rf ~/.worktabs-sshd`. Worktabs keeps its editor files for the alias under `~/.worktabs/ssh/wsl-here`. Delete that folder after removing the repositories from the settings file if you no longer need them. Other files in either `.ssh` folder stay unchanged.
 
 ## Add repositories
 
