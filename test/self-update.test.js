@@ -179,14 +179,17 @@ test('the Windows swap starts PowerShell through cmd, with its values in the env
   assert.deepEqual(args.slice(0, 6), ['/d', '/c', 'start', '""', '/min', 'powershell.exe']);
   assert.equal(args.at(-2), '-EncodedCommand');
   assert.equal(verbatim, true);
-  assert.match(Buffer.from(args.at(-1), 'base64').toString('utf16le'), /DisplayVersion/);
+  assert.match(Buffer.from(args.at(-1), 'base64').toString('utf16le'), /Invoke-Expression \$s/);
+  assert.match(env.WORKTABS_SWAP_SCRIPT, /DisplayVersion/);
   assert.deepEqual(JSON.parse(env.WORKTABS_SWAP), {
     pid: 42, appPath: "C:\\Programs\\Work'tabs", staged: "C:\\Programs\\Work'tabs.update", container: 'C:\\c', old: 'C:\\o',
-    version: '1.0.0', result: 'C:\\r.json', relaunch: true, tries: 60,
+    version: '1.0.0', result: 'C:\\r.json', relaunch: true, tries: 60, wait: 120,
   });
-  // cmd refuses a command line longer than 8191 characters, so it must not grow with the paths.
+  // cmd refuses a command line longer than 8191 characters, so it must not grow with the paths
+  // or the script. Windows holds at most 32767 characters in each value of the environment.
   assert.deepEqual(swapCommand({ ...options, appPath: `C:\\${'x'.repeat(240)}` }).args, args);
   assert.ok([command, ...args].join(' ').length < 8191);
+  for (const value of Object.values(env)) assert.ok(value.length < 32767);
 });
 
 // The PowerShell script itself, started as main.js starts it. It reports before it removes what
@@ -218,8 +221,12 @@ test('the PowerShell swap waits for the app to exit, then puts the new folder in
   let exited = 0;
   running.on('exit', () => { exited = Date.now(); });
   const outcome = await windowsSwap({ pid: running.pid, appPath: app, staged: container, container, old: `${app}.old`, result }, () => !fs.existsSync(`${app}.old`));
-  assert.deepEqual(outcome, { version: '9.9.9', ok: true, error: '' });
+  assert.deepEqual({ ...outcome, details: [] }, { version: '9.9.9', ok: true, error: '', details: [] });
   assert.ok(exited && fs.statSync(result).mtimeMs >= exited, 'it waited for the app');
+  // Each line has the time since the swap started.
+  assert.match(outcome.details[0], new RegExp(`^\\d+ ms: started \\S+Z, app pid ${running.pid} running: True$`));
+  assert.deepEqual(outcome.details.slice(1).map((line) => line.replace(/^\d+ ms: /, '')),
+    ['app running after its wait: False', 'app folder free', 'app moved aside', 'new version moved in']);
   assert.equal(fs.readFileSync(path.join(app, 'version'), 'utf8'), 'new');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['Worktabs', 'result.json']);
 });
@@ -256,15 +263,90 @@ test('the PowerShell swap leaves the app whole when a file in it is held', { ski
   }
   assert.equal(outcome.ok, false);
   assert.ok(outcome.error);
+  assert.doesNotMatch(outcome.error, /Still running/);
+  // A folder that could not be renamed, not a process that kept running.
+  assert.equal(outcome.details[0], 'failed at: move-app');
+  assert.match(outcome.details.at(-1), /^\d+ ms: app folder free$/);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['Worktabs', 'result.json']);
   for (const file of files) assert.equal(fs.readFileSync(path.join(app, file), 'utf8'), 'old');
 });
 
+test('the PowerShell swap names each process still running from the app folder', { skip: process.platform !== 'win32' }, async (t) => {
+  const dir = tempDir(t);
+  const app = path.join(dir, 'Worktabs');
+  const container = `${app}.update`;
+  fs.mkdirSync(app);
+  fs.mkdirSync(container);
+  // Node under the app's name, as Electron's main process and its children share one.
+  const exe = path.join(app, 'Worktabs.exe');
+  try { fs.linkSync(process.execPath, exe); } catch { fs.copyFileSync(process.execPath, exe); }
+  const keep = 'setInterval(() => {}, 1000)';
+  const secret = path.join(dir, 'private-folder');
+  const children = [
+    spawn(exe, ['-e', keep, '--', '--type=renderer', `--user-data-dir=${secret}`], { stdio: 'ignore', env: { ...process.env, SECRET_VALUE: 'hidden-value' } }),
+    spawn(exe, ['-e', keep], { stdio: 'ignore' }),
+  ];
+  t.after(() => { for (const child of children) child.kill(); });
+  await Promise.all(children.map((child) => new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); })));
+  const result = path.join(dir, 'result.json');
+  const outcome = await windowsSwap({ pid: 999999, appPath: app, staged: container, container, old: `${app}.old`, result, wait: 2 }, () => !fs.existsSync(container));
+  // The card stays as it was.
+  assert.deepEqual({ ...outcome, details: [] }, { version: '9.9.9', ok: false, error: 'Still running: Worktabs.exe', details: [] });
+  assert.equal(outcome.details[0], 'failed at: wait');
+  assert.ok(outcome.details.some((line) => /^\d+ ms: timed out: 2 processes left in the app folder$/.test(line)));
+  const left = outcome.details.filter((line) => line.startsWith('still running: ')).sort();
+  const expected = [[children[0].pid, 'renderer'], [children[1].pid, 'none']].map(([pid, type]) => (
+    new RegExp(`^still running: Worktabs\\.exe, pid ${pid}, parent ${process.pid}, started \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z, type ${type}$`)));
+  assert.equal(left.length, 2);
+  for (const pattern of expected) assert.ok(left.some((line) => pattern.test(line)), `${pattern} in ${left.join('\n')}`);
+  // Neither the rest of the command line, the paths nor the environment.
+  const written = fs.readFileSync(result, 'utf8');
+  for (const text of [outcome.details.join('\n'), written]) {
+    for (const hidden of ['private-folder', 'user-data-dir', 'hidden-value', 'setInterval', dir.replace(/\\/g, '\\\\'), dir]) assert.ok(!text.includes(hidden), hidden);
+  }
+  assert.equal(fs.readFileSync(path.join(app, 'Worktabs.exe')).length > 0, true, 'the app stays');
+});
+
 test('the swap result is read, with or without a byte order mark', () => {
-  assert.deepEqual(readSwapResult('\uFEFF{"version":"1.0.0","ok":false,"error":"Still running: claude-wrap.exe"}'), { version: '1.0.0', ok: false, error: 'Still running: claude-wrap.exe' });
-  assert.deepEqual(readSwapResult('{"version":"1.0.0","ok":true}'), { version: '1.0.0', ok: true, error: '' });
+  // As versions before the details wrote it, and as the macOS script still does.
+  assert.deepEqual(readSwapResult('\uFEFF{"version":"1.0.0","ok":false,"error":"Still running: claude-wrap.exe"}'), { version: '1.0.0', ok: false, error: 'Still running: claude-wrap.exe', details: [] });
+  assert.deepEqual(readSwapResult('{"version":"1.0.0","ok":true}'), { version: '1.0.0', ok: true, error: '', details: [] });
+  assert.deepEqual(readSwapResult('{"version":"1.0.0","ok":false,"error":"wait"}'), { version: '1.0.0', ok: false, error: 'wait', details: [] });
   assert.equal(readSwapResult('{"ok":true}'), null);
   assert.equal(readSwapResult('not json'), null);
+});
+
+test('the details of a swap mark what is missing as unknown', () => {
+  const read = (value) => readSwapResult(JSON.stringify({ version: '1.0.0', ok: false, error: 'Still running: Worktabs.exe', ...value }));
+  assert.deepEqual(read({
+    step: 'wait',
+    log: ['10 ms: started', 'line\nbreak', 7, ''],
+    processes: [
+      { name: 'Worktabs.exe', pid: 10, parent: 4, created: '2026-01-02T03:04:05.0000000Z', type: 'gpu-process' },
+      { name: 'Worktabs.exe', pid: 11, parent: null, created: null, type: null },
+      { name: 'C:\\Users\\me\\Worktabs\\claude-wrap.exe', pid: -1, type: 'renderer --secret=x' },
+      null,
+    ],
+  }).details, [
+    'failed at: wait',
+    '10 ms: started',
+    'line break',
+    'still running: Worktabs.exe, pid 10, parent 4, started 2026-01-02T03:04:05.0000000Z, type gpu-process',
+    'still running: Worktabs.exe, pid 11, parent unknown, started unknown, type unknown',
+    'still running: claude-wrap.exe, pid unknown, parent unknown, started unknown, type unknown',
+    'still running: unknown, pid unknown, parent unknown, started unknown, type unknown',
+  ]);
+  // PowerShell writes a list of one as the item itself.
+  assert.deepEqual(read({ log: 'one', processes: { name: 'Worktabs.exe', pid: 1, parent: 2, created: 'x', type: '' } }).details,
+    ['one', 'still running: Worktabs.exe, pid 1, parent 2, started x, type none']);
+  // A step it does not know is left out, and a successful swap names none.
+  assert.deepEqual(read({ step: 'wait; rm -rf /' }).details, []);
+  assert.deepEqual(readSwapResult('{"version":"1.0.0","ok":true,"step":"move-app"}').details, []);
+  // A damaged result does not flood the log or hide the result.
+  assert.equal(read({ log: Array.from({ length: 500 }, () => 'x'.repeat(1000)) }).details.length, 60);
+  assert.ok(read({ log: ['x'.repeat(1000)] }).details[0].length <= 300);
+  assert.deepEqual(read({ log: { not: 'a list' }, processes: 'text' }).details,
+    ['still running: unknown, pid unknown, parent unknown, started unknown, type unknown']);
 });
 
 // The macOS script itself, with /bin/sh: it waits for the app, swaps, and reports.
@@ -291,7 +373,7 @@ test('the shell swap waits for the app to exit, then puts the new app in place',
   assert.ok(Date.now() - started >= 400, 'it waited for the app');
   assert.equal(fs.readFileSync(path.join(app, 'version'), 'utf8'), 'new');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['Worktabs.app', 'result.json', 'swap.sh']);
-  assert.deepEqual(readSwapResult(fs.readFileSync(result, 'utf8')), { version: '9.9.9', ok: true, error: '' });
+  assert.deepEqual(readSwapResult(fs.readFileSync(result, 'utf8')), { version: '9.9.9', ok: true, error: '', details: [] });
 });
 
 test('the shell swap puts the app back when the new one cannot move in', { skip: process.platform === 'win32' }, (t) => {
@@ -306,7 +388,7 @@ test('the shell swap puts the app back when the new one cannot move in', { skip:
   const out = spawnSync(command, args, { encoding: 'utf8' });
   assert.equal(out.status, 1);
   assert.equal(fs.readFileSync(path.join(app, 'version'), 'utf8'), 'old');
-  assert.deepEqual(readSwapResult(fs.readFileSync(result, 'utf8')), { version: '9.9.9', ok: false, error: 'move' });
+  assert.deepEqual(readSwapResult(fs.readFileSync(result, 'utf8')), { version: '9.9.9', ok: false, error: 'move', details: [] });
 });
 
 function service(overrides = {}) {
@@ -468,6 +550,19 @@ test('the last swap is reported once at the next start', async () => {
   failed.update.showLastResult();
   assert.equal(failed.update.state.status, 'failed');
   assert.match(failed.update.state.detail, /did not quit in time/);
+  // The details go to the log after the restart, and the card stays short.
+  const lines = [];
+  const detailed = service({
+    log: (line) => lines.push(line),
+    lastResult: () => ({ version: '0.6.0', ok: false, error: 'Still running: Worktabs.exe', details: ['failed at: wait', 'still running: Worktabs.exe, pid 1, parent 2, started x, type renderer'] }),
+  });
+  detailed.update.showLastResult();
+  assert.deepEqual(lines, [
+    'swap to 0.6.0: failed: Still running: Worktabs.exe',
+    'swap to 0.6.0: failed at: wait',
+    'swap to 0.6.0: still running: Worktabs.exe, pid 1, parent 2, started x, type renderer',
+  ]);
+  assert.equal(detailed.update.state.detail, 'Still running: Worktabs.exe. The previous version stays.');
   for (const error of ["Access to the path 'C:\\W' is denied.", "パス 'C:\\W' へのアクセスが拒否されました。"]) {
     const denied = service({ lastResult: () => ({ version: '0.6.0', ok: false, error }) });
     denied.update.showLastResult();

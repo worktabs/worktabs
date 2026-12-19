@@ -16,7 +16,7 @@ const BUSY = ['downloading', 'ready', 'waiting'];
  *   find: () => Promise<any>, stage: (release: any, onProgress: (mb: number, totalMb: number) => void) => Promise<{ staged: string, container: string }>,
  *   swap: (staged: { staged: string, container: string }, version: string, relaunch: boolean) => void,
  *   risks: () => Promise<{ busy: string[], unobserved: boolean }>, quit: () => void,
- *   skipped: () => string, skip: (version: string) => void, lastResult: () => ({ version: string, ok: boolean, error: string } | null),
+ *   skipped: () => string, skip: (version: string) => void, lastResult: () => ({ version: string, ok: boolean, error: string, details?: string[] } | null),
  *   changed: () => void, log: (line: string) => void,
  *   sleep?: (ms: number) => Promise<void>, now?: () => number }} deps
  */
@@ -44,6 +44,8 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     const result = lastResult();
     if (!result) return;
     log(`swap to ${result.version}: ${result.ok ? 'done' : `failed: ${result.error}`}`);
+    // What the swap recorded on the way, which the card leaves out.
+    for (const line of result.details || []) log(`swap to ${result.version}: ${line}`);
     const notesUrl = `https://github.com/worktabs/worktabs/releases/tag/v${result.version}`;
     if (result.ok && result.version === currentVersion) {
       report({ status: 'done', version: result.version, from: '', notesUrl });
