@@ -140,7 +140,7 @@ const {
   ignoredOnlyHere,
   isGitFolder,
   listWorktrees,
-  mainWorktree,
+  repositoryOf,
   planWorktree,
   readRepoCache,
   removableWorktree,
@@ -518,8 +518,9 @@ function tabDependencies() {
     },
     restoredWslRepo: (folder, saved) => repositories.restoredWslRepo(folder, saved),
     lookupRepo: async (tab) => {
-      const [repo, root] = await Promise.all([mainWorktree(tab.folder), repoRoot(tab.folder)]);
-      return { repo, root, linkedWorktree: isOtherWorktree(root, repo) };
+      const [{ repo, outside }, root] = await Promise.all([repositoryOf(tab.folder), repoRoot(tab.folder)]);
+      // Local MCP exclusions show a tab without a repository only when Git said so (access.js).
+      return { repo, root, linkedWorktree: isOtherWorktree(root, repo), outsideGit: outside };
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
     used: (tab) => tabStore.markTabUsed(tab),

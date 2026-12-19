@@ -29,7 +29,7 @@ Choose one of these for each client:
 - **View only**: `list_workspaces` and `list_conversations`.
 - **View and send**: also `send_message`. Sending can start work with the recipient's tools and access. See [Send to an existing conversation](#send-to-an-existing-conversation).
 
-A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees. A tab whose repository Worktabs has not identified yet stays hidden while the client has any exclusion. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
+A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees. While the client has any exclusion, a tab stays hidden until Worktabs knows its repository, and a folder outside Git shows only once Git has said so. A folder whose Git lookup failed stays hidden. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
 
 ## Test a connection
 
@@ -103,7 +103,7 @@ Each check creates a disposable home, a temporary credential, synthetic conversa
 
 ## Send to an existing conversation
 
-Sending is a separate permission. It can start work with the recipient’s tools and access. Only grant it to a trusted client. Choose **View and send** in Settings, or add `"send_message"` alongside `"list_conversations"` in a workspace’s `actions` to limit it to a short list of exact conversation IDs. While local MCP is on, every local tab starts with a delivery key for the Codex wrapper, so granting send later needs no restart of the tab. Restart the tabs that were already open when you turned local MCP on. No client credential goes into that wrapper.
+Sending is a separate permission. It can start work with the recipient’s tools and access. Only grant it to a trusted client. Choose **View and send** in Settings, or add `"send_message"` alongside `"list_conversations"` in a workspace’s `actions` to limit it to a short list of exact conversation IDs. While the listener runs, every local tab starts with a delivery key for the Codex wrapper, even while local MCP is turned off. Granting send later needs no restart of the tab. Restart the tabs that were already open when the listener first started. No client credential goes into that wrapper.
 
 1. Open the recipient in the extension and allow its current turn to finish. Call `list_conversations` again. Look for a `destination` on the intended row. If several rows are hard to tell apart, narrow the grant. Never guess by title or response text.
 2. Call `send_message` with a new request ID, for example `{"destination":"<destination from the row>","requestId":"api-example-1","message":"The API returns [] for no matches."}`. Use 1–64 ASCII letters, digits, underscores or hyphens for the ID. Keep messages under 4,096 characters and the whole HTTP request within 16 KiB.

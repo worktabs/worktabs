@@ -25,7 +25,7 @@ function openTabs() {
   return new Map([
     ['a', { id: 'a', folder: repo, repo, server: 'running' }],
     ['b', { id: 'b', folder: linked, repo, linkedWorktree: true, server: 'running' }],
-    ['c', { id: 'c', folder: notes, repo: '', server: 'running' }],
+    ['c', { id: 'c', folder: notes, repo: null, outsideGit: true, server: 'running' }],
   ]);
 }
 
@@ -87,6 +87,17 @@ test('access covers every open folder, including ones opened later, except exclu
   assert.ok(!folders().includes(path.join(root, 'pending')));
   config.clients[0].access.exclude = [];
   assert.ok(folders().includes(path.join(root, 'pending')));
+  // A failed lookup also leaves no repository. Only Git saying a folder is in none shows it.
+  const failed = path.join(root, 'app-failed');
+  tabs.set('f', { id: 'f', folder: failed, repo: null, outsideGit: false, server: 'sleeping' });
+  assert.ok(folders().includes(failed));
+  config.clients[0].access.exclude = [repo];
+  assert.ok(!folders().includes(failed));
+  assert.ok(folders().includes(notes));
+  config.clients[0].access.exclude = [notes];
+  assert.ok(!folders().includes(notes));
+  tabs.delete('f');
+  config.clients[0].access.exclude = [];
   const scope = expandGrants(config, tabs).clients[0].workspaces.find(s => s.folder === notes);
   assert.deepEqual(scope, { folder: notes, alias: 'notes', actions: ['list_workspaces', 'list_conversations'], conversations: '*' });
   config.clients[0].access.preset = 'send';
@@ -238,12 +249,17 @@ test('a second listener on a taken port reports the port in use', async t => {
   assert.equal(startLocalMcp(file.replace('local-mcp', 'none'), null, tabs, sessions), undefined);
 });
 
-test('every tab gets a delivery key while local MCP is on, and none while it is off', () => {
-  let config = { port: 4000, clients: [] };
-  const delivery = new Delivery({ read: () => config, port: 4000, discover: null });
+test('every tab gets a delivery key while the listener runs, even while local MCP is off', () => {
+  const delivery = new Delivery({ read: () => null, port: 4000, discover: null });
   assert.match(delivery.prepare({ id: 'a', folder: notes }), /^[0-9a-f]{64}$/);
-  config = null;
-  assert.equal(delivery.prepare({ id: 'b', folder: notes }), undefined);
+});
+
+test('a folder is outside Git only when Git says so, not when Git fails', async () => {
+  const { repositoryOf } = require('../src/repos/worktrees');
+  const fail = stderr => async () => { throw Object.assign(new Error('failed'), { stderr }); };
+  assert.deepEqual(await repositoryOf(notes, { git: fail('fatal: not a git repository (or any of the parent directories): .git\n') }), { repo: null, outside: true });
+  assert.deepEqual(await repositoryOf(notes, { git: fail('') }), { repo: null, outside: false });
+  assert.deepEqual(await repositoryOf(linked, { git: async () => path.join(repo, '.git') + '\n' }), { repo, outside: false });
 });
 
 test('Settings offers known repositories, open folders and past exclusions to exclude', () => {

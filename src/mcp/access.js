@@ -32,20 +32,23 @@ function aliases(folders) {
 }
 
 /**
- * A tab is shown unless its folder or its repository is excluded. While a
- * tab's repository is still unknown, any exclusion keeps it out.
- * @param {{ folder: string, repo?: string | null }} tab
+ * A tab is shown unless its folder or its repository is excluded. While there
+ * are exclusions, a tab whose repository is unknown stays out: one not looked
+ * up yet, or one with no repository unless Git said it is in none (a failed
+ * lookup could hide a worktree of an excluded repository).
+ * @param {{ folder: string, repo?: string | null, outsideGit?: boolean }} tab
  * @param {string[]} exclude
  */
 function excluded(tab, exclude) {
   if (!exclude.length) return false;
-  if (tab.repo === undefined) return true;
-  return exclude.includes(tab.folder) || (!!tab.repo && exclude.includes(tab.repo));
+  if (exclude.includes(tab.folder)) return true;
+  if (tab.repo) return exclude.includes(tab.repo);
+  return tab.outsideGit !== true;
 }
 
 /**
  * @param {any} config the result of readGrants
- * @param {Map<string, { folder: string, repo?: string | null }>} tabs
+ * @param {Map<string, { folder: string, repo?: string | null, outsideGit?: boolean }>} tabs
  */
 function expandGrants(config, tabs) {
   if (!config || !config.clients.some(client => client.access)) return config;
@@ -68,7 +71,7 @@ function expandGrants(config, tabs) {
  * What Settings offers to exclude: known repositories, open folders that are
  * not in one, and anything already excluded, even if it is gone now.
  * @param {{ path: string, git?: boolean }[]} known
- * @param {Map<string, { folder: string, repo?: string | null }>} tabs
+ * @param {Map<string, { folder: string, repo?: string | null, outsideGit?: boolean }>} tabs
  * @param {string[]} exclude
  */
 function exclusionTargets(known, tabs, exclude) {
@@ -81,7 +84,8 @@ function exclusionTargets(known, tabs, exclude) {
   for (const item of known) if (item.git && path.isAbsolute(item.path)) add(item.path, 'repository');
   for (const tab of tabs.values()) {
     if (tab.repo) add(tab.repo, 'repository').open++;
-    else if (tab.repo === '' && path.isAbsolute(tab.folder)) add(tab.folder, 'folder').open++;
+    // Worktabs keeps null for a folder outside Git.
+    else if (tab.repo !== undefined && path.isAbsolute(tab.folder)) add(tab.folder, 'folder').open++;
   }
   for (const folder of exclude) add(folder, 'other');
   return [...items.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));

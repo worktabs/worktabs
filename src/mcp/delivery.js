@@ -75,12 +75,12 @@ class Delivery {
     return config?.port === this.port && config.clients.find(c => c.id === client.id && c.tokenHash === client.tokenHash);
   }
 
-  // Every local tab gets a key while local MCP is on. Granting send later,
-  // or opening a folder a grant covers, then needs no restart of the tab.
-  // The key alone delivers nothing: each message is checked against the
-  // grants when it is sent.
+  // Every local tab gets a key while the listener runs, even while local MCP
+  // is turned off. Granting send later, turning it on again or opening a
+  // folder a grant covers then needs no restart of the tab. The key alone
+  // delivers nothing: each message is checked against the grants when sent.
   prepare(tab) {
-    if (this.read()) return this.links.prepare(tab.id);
+    return this.links.prepare(tab.id);
   }
 
   clear(tabId) {
