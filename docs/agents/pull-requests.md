@@ -61,6 +61,14 @@ After GitHub confirms that a PR is `MERGED`, delete its local and remote task br
 - Pass branch names and repository URLs as arguments, never as shell text. Delete the remote branch using `git push` with an explicit lease for that ref and expected SHA, for example arguments `["push", "--force-with-lease=refs/heads/" + branch + ":" + headSha, remote, ":refs/heads/" + branch]`. Do not use an unconditional force push. Delete the local ref with compare-and-swap arguments `["update-ref", "-d", "refs/heads/" + branch, headSha]`. Recheck worktree use immediately before local deletion.
 - Verify that the selected refs are gone and report deleted and retained branches with reasons. Do not delete tags. For a separately authorized bulk cleanup, apply these checks to each branch and merged PR; do not infer merge status from age or a shared name.
 
+## Update the main worktree
+
+After the cleanup of a merged PR, fast-forward the local default branch so the main worktree includes the merge. New task worktrees branch from `origin/main` and do not need this, but people read and run the app from the main worktree. This is the only change the procedure makes there. Skip it for a closed PR without a merge and for status-only requests.
+
+1. Take the main worktree from the first entry of `git worktree list --porcelain -z` as `mainPath`. Proceed only if it is on the default branch (`refs/heads/main`), not detached, and `execFileSync("git", ["-C", mainPath, "status", "--porcelain", "-z", "--untracked-files=no"])` returns empty output. Otherwise leave it as it is.
+2. Run `execFileSync("git", ["-C", mainPath, "pull", "--ff-only", "origin", "main"])`. If it fails because local main has its own commits or because the update would overwrite untracked files, stop. Never merge, rebase, reset or stash in the main worktree.
+3. Report the commit main moved to, that it was already up to date, or why you left it.
+
 ## After the session ends
 
 Neither the shared instructions nor the skill starts a background watcher. If the user requests continued monitoring, use a supported scheduler in that environment. Specify the repository, PR number, checks, reporting criteria and when to stop. Stop when the checks and reviews finish, the PR closes or the user cancels. Only promise background monitoring after confirming the task is active.
