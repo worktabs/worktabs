@@ -400,6 +400,34 @@ body {
   width: min(640px, 100%);
 }
 
+/* "Clone repository…": the URL and the place come first; the root part, when the place has no
+   root yet, comes under them, set apart by a line. A repository already cloned is said in the
+   text's color, as it is not an error. The progress shows while the repository is cloned. */
+.clone-root {
+  display: flex;
+  flex-direction: column;
+}
+
+.clone-url {
+  display: flex;
+  flex-direction: column;
+}
+
+.clone.by-url .clone-root {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--dialog-border);
+}
+
+.hint.notice {
+  color: var(--dialog-text);
+}
+
+.clone .progress {
+  flex: none;
+  margin: 6px 0 0;
+}
+
 /* The command is shown as it runs, so that what changes in git's settings is plain. */
 .command {
   min-height: 16px;

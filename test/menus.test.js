@@ -108,9 +108,18 @@ test("an owner's menu opens the owner's page and hides the owner", () => {
   assert.deepEqual(calls, [['external', 'https://github.com/Octo'], ['hideOwner', 'github.com', 'Octo']]);
 });
 
+test('the "+" menu adds a repository, clones one by its URL, or opens a folder', async () => {
+  const { menus, shown, calls } = setup({ cloneByUrl: (...args) => calls.push(['cloneByUrl', ...args]) });
+  menus.showAddMenu();
+  assert.deepEqual(labels(shown[0]), ['Add repository…', 'Clone repository…', 'Open folder…']);
+  shown[0][0].click();
+  shown[0][1].click();
+  assert.deepEqual(calls, [['addRepository'], ['cloneByUrl']]);
+});
+
 test('Open folder opens the folder picked', async () => {
   const { menus, shown, calls } = setup();
   menus.showAddMenu();
-  await shown[0][1].click();
+  await shown[0][2].click();
   assert.deepEqual(calls, [['openTab', path.resolve('picked')]]);
 });

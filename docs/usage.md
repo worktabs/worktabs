@@ -160,6 +160,21 @@ Without ghq, the first clone at a place (Windows, macOS, or a WSL distro) asks f
 - Repositories you cloned before are not moved, and those in the `repos` setting keep showing.
 - Enter clones, Esc cancels. The dialog closes when cloning starts.
 
+### Clone by URL
+
+"Clone repository…" in the "＋" menu at the top of the sidebar clones any repository by its URL, on any host, not only your own on GitHub.
+
+- The URL can be `https://<host>/<owner>/<name>`, `ssh://[user@]<host>[:port]/<owner>/<name>`, or `git@<host>:<owner>/<name>`, with or without `.git`. `owner/name` alone is not taken. A URL with a password or token in it is refused, because git would keep it in the clone's settings.
+  - A page of a repository on GitHub (`.../tree/main`, `.../pull/1`) clones the repository. On GitLab, the part from `/-/` on is left out.
+- It clones over the protocol the URL names (https or SSH), not the one gh is set up for.
+- "Clone to" chooses the place: "Windows" or "WSL: <distro>" on Windows ([wsl.md](wsl.md#cloning)). On macOS, and on Windows without WSL, there is no choice.
+- Below it, the dialog says where the repository will go, as ghq puts it: `<root>/<host>/<path>`. A GitLab subgroup nests (`<root>/gitlab.com/<group>/<subgroup>/<name>`). The host is written without its port.
+  - With ghq at that place, it runs `ghq get <URL>` (without `-p`, so ghq keeps the URL's protocol).
+  - Without ghq, it runs `git clone` into that folder. If no root is set at that place yet, the [root dialog](#root-dialog)'s field, choices, and command come up in the same dialog, and "Save and clone" saves the root first. A repository more than five folders below the host (deep GitLab subgroups) is also added to the `repos` setting, because the scan without ghq does not look that deep.
+- If a repository in the list already has that remote, the dialog says where it is, and "Show in list" shows that repository in the sidebar instead of cloning. An SSH host from `~/.ssh/config` (`git@github-work:...`) counts as the host it stands for. A repository whose remote is not read yet counts when its folder ends with `<host>/<path>`.
+- The dialog stays up while the repository is cloned, with a progress bar. "Close" closes it and the clone goes on. When the clone is done, the repository shows in "Other repositories". Cloning into a WSL distro that you have not chosen chooses it, as in "[Repositories not cloned](#repositories-not-cloned)". On failure, a dialog shows the output of ghq or git. The hints about GitHub credentials show only for a repository on GitHub.
+- Cloning onto an SSH host is not offered.
+
 ### Worktrees
 
 A row shows the folder name and, next to it, the branch name.
@@ -241,7 +256,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - **Worktabs settings > Open source** lists code-server and the two optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
 - The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
-  - "＋": "Add repository…" (adds the git repository of the picked folder to the settings) and "Open folder…" (also opens folders not under git).
+  - "＋": "Add repository…" (adds the git repository of the picked folder to the settings), "Clone repository…" (clones any repository by its URL; see "[Clone by URL](#clone-by-url)" below), and "Open folder…" (also opens folders not under git).
 
 ### Width
 

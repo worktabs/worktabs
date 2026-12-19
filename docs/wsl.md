@@ -27,7 +27,7 @@ In the sidebar, WSL repository rows show "WSL" (hover to see the distro name). W
 
 ## Cloning
 
-You can also clone into WSL from "Repositories not cloned" in the sidebar ([usage.md](usage.md#repositories-not-cloned)).
+You can also clone into WSL from "Repositories not cloned" in the sidebar ([usage.md](usage.md#repositories-not-cloned)), or any repository by its URL with "Clone repository…" in the "＋" menu ([usage.md](usage.md#clone-by-url)), choosing "WSL: <distro>" in "Clone to".
 
 - Pressing the clone button shows a menu to choose the destination: "Windows" or "WSL: <distro>".
   - The WSL choices are every distro installed (`wsl.exe -l -q`, without Docker Desktop's), whether or not ghq is installed in it and whatever `repoSources` says. The app reads them at startup and again each time the menu opens, so a distro installed meanwhile appears from the next time. Listing them does not start WSL.

@@ -489,13 +489,13 @@ test('readRemotes looks up SSH hosts, and asks gh only for the hosts their names
   // The owner is on the host an SSH alias stands for; on GitLab, a group with its subgroups; on a
   // Bitbucket Server, the project, without the /scm/ of its web address.
   assert.deepEqual(Object.fromEntries(found), {
-    [alias]: { provider: 'github', url: 'https://github.com/o/alias', owner: { host: 'github.com', owner: 'o' } },
-    [enterprise]: { provider: 'github', url: 'https://git.example.co.jp/team/enterprise', owner: { host: 'git.example.co.jp', owner: 'team' } },
-    [configured]: { provider: 'github', url: 'https://code.example.com/team/configured', owner: { host: 'code.example.com', owner: 'team' } },
-    [github]: { provider: 'github', url: 'https://github.com/o/github', owner: { host: 'github.com', owner: 'o' } },
-    [gitlab]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g/sub' } },
-    [bitbucket]: { provider: 'bitbucket', url: null, owner: { host: 'bitbucket.example.com', owner: 'proj' } },
-    [other]: { provider: 'other', url: null, owner: { host: 'git.example.com', owner: 'o' } },
+    [alias]: { provider: 'github', url: 'https://github.com/o/alias', owner: { host: 'github.com', owner: 'o' }, key: 'github.com/o/alias' },
+    [enterprise]: { provider: 'github', url: 'https://git.example.co.jp/team/enterprise', owner: { host: 'git.example.co.jp', owner: 'team' }, key: 'git.example.co.jp/team/enterprise' },
+    [configured]: { provider: 'github', url: 'https://code.example.com/team/configured', owner: { host: 'code.example.com', owner: 'team' }, key: 'code.example.com/team/configured' },
+    [github]: { provider: 'github', url: 'https://github.com/o/github', owner: { host: 'github.com', owner: 'o' }, key: 'github.com/o/github' },
+    [gitlab]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g/sub' }, key: 'gitlab.com/g/sub/gitlab' },
+    [bitbucket]: { provider: 'bitbucket', url: null, owner: { host: 'bitbucket.example.com', owner: 'proj' }, key: 'bitbucket.example.com/scm/proj/bitbucket' },
+    [other]: { provider: 'other', url: null, owner: { host: 'git.example.com', owner: 'o' }, key: 'git.example.com/o/other' },
   });
   // ssh for the SSH remotes only; gh for git.example.co.jp and git.example.com.
   assert.deepEqual(asked, { ssh: ['github-work', 'gitlab-work'], gh: 2 });
@@ -517,10 +517,10 @@ test('readRemotes reads where the remote of each folder is, and leaves out those
   assert.deepEqual(
     [...found].sort(([a], [b]) => a.localeCompare(b)),
     [
-      [github, { provider: 'github', url: 'https://github.com/o/a', owner: { host: 'github.com', owner: 'o' } }],
-      [elsewhere, { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'o' } }],
-      [local, { provider: 'none', url: null, owner: null }],
-      [nearby, { provider: 'other', url: null, owner: null }],
+      [github, { provider: 'github', url: 'https://github.com/o/a', owner: { host: 'github.com', owner: 'o' }, key: 'github.com/o/a' }],
+      [elsewhere, { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'o' }, key: 'gitlab.com/o/b' }],
+      [local, { provider: 'none', url: null, owner: null, key: null }],
+      [nearby, { provider: 'other', url: null, owner: null, key: null }],
     ],
   );
 });

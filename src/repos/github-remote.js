@@ -78,6 +78,13 @@ function remoteOf(parts, options = {}) {
   return { provider, github, owner: ownerOf(parts, provider, options.hostname) };
 }
 
+// What a remote's repository is told by when cloning by URL: host/path, lowercase, the host as
+// hostOf takes it (`hostname`: see hostOf) and without a port, as ghq names its folders; null
+// for a path or another form. The same as cloneUrlKey in clone-url.js.
+function remoteKey(parts, hostname = null) {
+  return parts ? `${hostOf(parts, hostname)}/${parts.path}`.toLowerCase() : null;
+}
+
 // The web address and owner/name of a remote's repository on GitHub, or null (see githubOf).
 function parseRemote(remote, options = {}) {
   return githubOf(remoteParts(remote), options);
@@ -111,4 +118,4 @@ function statusHosts(output) {
   return [...String(output).matchAll(/\blog(?:ged)? in to (\S+)/gi)].map((match) => match[1].toLowerCase());
 }
 
-module.exports = { hostOf, hostnameIn, isGithubHost, jsonHosts, ownerOf, parseRemote, providerOf, remoteOf, remoteParts, serviceOf, statusHosts };
+module.exports = { hostOf, hostnameIn, isGithubHost, jsonHosts, ownerOf, parseRemote, providerOf, remoteKey, remoteOf, remoteParts, serviceOf, statusHosts };

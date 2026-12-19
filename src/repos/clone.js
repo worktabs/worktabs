@@ -142,11 +142,33 @@ function cloneRoots(repos) {
   return [...roots.values()].sort((a, b) => b.count - a.count || byName(a.root, b.root));
 }
 
-// The folder `repo` (an entry of readOwnedRepos) is cloned into under `root`: as ghq would put it
-// (<root>/<host>/<owner>/<name>), or by its name.
+// The folder `repo` (an entry of readOwnedRepos, or a repository from a URL, urlRepo in
+// clone-coordinator.js, with its host and every folder of its path) is cloned into under `root`:
+// as ghq would put it (<root>/<host>/<owner>/<name>, <root>/<host>/<group>/<subgroup>/<name>), or
+// by its name. Each name is one folder: one that would make another (a "/" or "..", say, from a
+// URL a page gave) throws, as git would write the clone outside the root. Windows drops the dots
+// and spaces a name ends with, so ".. " is ".." there.
 function cloneDestination(root, ghq, repo) {
   const api = pathApi(root);
-  return ghq ? api.join(root, new URL(repo.url).hostname, repo.owner, repo.name) : api.join(root, repo.name);
+  const names = !ghq ? [repo.name] : repo.path ? [repo.host, ...repo.path] : [new URL(repo.url).hostname, repo.owner, repo.name];
+  const dest = api.join(root, ...names);
+  const inside = api.relative(root, dest);
+  if (names.some((name) => !name || /[/\\]/.test(name) || /^[. ]*$/.test(name))
+    || !inside || inside.startsWith('..') || api.isAbsolute(inside)) {
+    throw new Error(`Not a folder name: ${names.join('/')}`);
+  }
+  return dest;
+}
+
+// How the messages name `repo`: owner/name, or every folder of a URL's path (group/sub/name).
+function repoSlug(repo) {
+  return repo.path ? repo.path.join('/') : `${repo.owner}/${repo.name}`;
+}
+
+// What the clones of `repo` are told by while being cloned (main.js's `cloning`): repoKey of its
+// address, or a URL's key (cloneUrlKey in clone-url.js), which is the same for one on GitHub.
+function cloneKey(repo) {
+  return repo.key || repoKey(repo.url);
 }
 
 const rootKey = (p) => p.toLowerCase().replace(/[\\/]+$/, '');
@@ -216,12 +238,16 @@ function linuxPathOf(folder) {
 
 // The command that clones `repo`: `ghq get` (-p for SSH; ghq decides where), or `git clone` into
 // `dest` (as the commands see it: its Linux path when git runs in the WSL distribution
-// `distro`, or for a folder in WSL). `ssh`: over SSH, else https.
+// `distro`, or for a folder in WSL). `ssh`: over SSH, else https. A repository from a URL
+// (`remote`) is cloned from that URL as it is, over the protocol it names: ghq without -p keeps
+// it too.
 function cloneCommand(repo, { ghq, ssh, dest = null, distro = null }) {
+  const where = () => (distro || parseWslPath(dest) ? linuxPathOf(dest) : dest);
+  if (repo.remote) return ghq ? { command: 'ghq', args: ['get', repo.remote] } : { command: 'git', args: ['clone', '--', repo.remote, where()] };
   const at = new URL(repo.url);
   if (ghq) return { command: 'ghq', args: ['get', ...(ssh ? ['-p'] : []), `${at.host}/${repo.owner}/${repo.name}`] };
   const remote = ssh ? `git@${at.hostname}:${repo.owner}/${repo.name}.git` : `https://${at.host}/${repo.owner}/${repo.name}.git`;
-  return { command: 'git', args: ['clone', '--', remote, distro || parseWslPath(dest) ? linuxPathOf(dest) : dest] };
+  return { command: 'git', args: ['clone', '--', remote, where()] };
 }
 
 // Whether ghq is installed where `folder` is (its root in WSL, or null here): `ghq root` works.
@@ -239,12 +265,14 @@ async function hasGhq(folder) {
 // not list it.
 async function ghqFolder(folder, repo) {
   const out = await runAt(folder, 'ghq', ['list', '--full-path'], 30000, { shellEnv: true });
-  const key = repoKey(repo.url);
+  // host/path, as ghq names the folders: a URL's SSH host as it was written.
+  const key = repo.path ? [repo.host, ...repo.path].join('/').toLowerCase() : repoKey(repo.url);
+  const depth = key.split('/').length;
   const found = out
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .find((line) => line && folderKey(line) === key);
-  if (!found) throw new Error(t('ghq list does not have {repo}', { repo: `${repo.owner}/${repo.name}` }));
+    .find((line) => line && line.split(/[\\/]/).filter(Boolean).slice(-depth).join('/').toLowerCase() === key);
+  if (!found) throw new Error(t('ghq list does not have {repo}', { repo: repoSlug(repo) }));
   return localPath(folder, found);
 }
 
@@ -263,6 +291,7 @@ async function cloneRepo(repo, { folder = null, ghq, ssh, dest = null, distro = 
 
 // What failing to clone `repo` says (options of showMessageBox): what ghq or git wrote, and when
 // it reads as a refusal of the credentials, how to give git some. `ssh`: whether it went over SSH.
+// The hints name GitHub, so a repository from a URL on another host has none.
 function cloneFailure(error, repo, { ssh = false, ghq = false } = {}) {
   const command = ghq ? 'ghq' : 'git';
   // ghq indents the lines of its log.
@@ -272,21 +301,22 @@ function cloneFailure(error, repo, { ssh = false, ghq = false } = {}) {
   else if (error.killed) said = [t('Stopped it, as it had not finished in {minutes} minutes.', { minutes: CLONE_TIMEOUT / 60000 }), ...said];
   const text = output.join('\n');
   const hints = [];
-  if (!ssh && /authentication failed|could not read (username|password)|terminal prompts disabled|repository not found|invalid username or password|error: 40[13]/i.test(text)) {
+  const github = !repo.remote || Boolean(repo.github);
+  if (github && !ssh && /authentication failed|could not read (username|password)|terminal prompts disabled|repository not found|invalid username or password|error: 40[13]/i.test(text)) {
     hints.push(
       t('Could not authenticate over https. Give git your GitHub credentials: use Git Credential Manager (it comes with Git for Windows), or run gh auth setup-git in a terminal (in WSL, inside WSL).'),
     );
   }
-  if (ssh && /permission denied \(publickey|host key verification failed|could not read from remote repository/i.test(text)) {
+  if (github && ssh && /permission denied \(publickey|host key verification failed|could not read from remote repository/i.test(text)) {
     hints.push(
       t('Could not connect over SSH. Check that your SSH key is registered on GitHub. For a host not connected to before, run ssh -T git@{host} once in a terminal to accept its host key.', {
-        host: new URL(repo.url).hostname,
+        host: repo.host || new URL(repo.url).hostname,
       }),
     );
   }
   return {
     type: 'error',
-    message: t('Could not clone {repo}.', { repo: `${repo.owner}/${repo.name}` }),
+    message: t('Could not clone {repo}.', { repo: repoSlug(repo) }),
     detail: [...said, ...(hints.length ? ['', ...hints] : [])].join('\n'),
   };
 }
@@ -296,6 +326,7 @@ module.exports = {
   checkRoot,
   cloneCommand,
   cloneDestination,
+  cloneKey,
   cloneFailure,
   cloneRepo,
   cloneRoots,
@@ -311,6 +342,7 @@ module.exports = {
   placeFolder,
   placeOf,
   repoKey,
+  repoSlug,
   rootChoices,
   unclonedGroups,
 };

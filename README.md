@@ -60,7 +60,7 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 - Create a worktree from a GitHub issue or a short task: your selected agent suggests the branch name, and the instruction becomes an editable draft in a new conversation. From a PR number, it checks out the PR branch into a worktree for review. Worktabs does not send the task automatically.
 - Each worktree row shows the state of the branch's PR (draft, open, merged, closed) and its CI result, plus the CI on main after the merge and the CI of the release tag. A red dot on a repository's icon marks your own PRs there that are approved but not merged yet, even those without a worktree.
 - Repository rows mark private and internal GitHub repositories with an icon.
-- The repositories of your GitHub account and your organizations that are not cloned yet are listed by owner, and clone with one click (with ghq if it is installed, else with git into ghq's layout under a root you choose once; on Windows, into Windows or WSL).
+- The repositories of your GitHub account and your organizations that are not cloned yet are listed by owner, and clone with one click (with ghq if it is installed, else with git into ghq's layout under a root you choose once; on Windows, into Windows or WSL). Any other repository clones by its URL from the "＋" menu.
 - Idle tabs are suspended to free memory. The tabs open at exit are restored on the next start.
 - Claude and Codex subscription usage is shown at the bottom of the sidebar when available.
 - Repositories inside WSL open as tabs the same way (Windows only).

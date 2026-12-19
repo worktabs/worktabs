@@ -8,7 +8,7 @@ function createControlHandlers({
   tabs, views, focusedContents, viewState, sessionsSnapshot, sessions, language,
   openTab, activateTab, closeTab, closeTabsTogether, suspendTab, stopRisks, checkForUpdates,
   revealSession, archiveSession, windowState, setWindowBounds, layout,
-  addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, startClone,
+  addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, openUrlDialog = async () => {}, startClone,
   startFirstConversation, firstPrompt, describeTask, suggestBranch, removalCheck, removeWorktreeNow,
   messageBox, callHelper, quit, closeWindow, screenshotDir, writeFile, webviewFrame,
   openHarness = (_repo) => {}, closeHarness = () => {},
@@ -68,6 +68,9 @@ function createControlHandlers({
       openCloneDialog(accountRepo(url), distro);
     },
     clone: ({ url, distro = null }) => startClone(accountRepo(url), { label: '', distro }),
+    // Brings up "Clone repository…" from the "+" menu: the dialog that clones any repository by
+    // its URL.
+    cloneUrlDialog: () => openUrlDialog(),
     firstConversation: ({ id, task }) => startFirstConversation(tabs.get(id), firstPrompt(task)),
     describeTask: ({ repo, text }) => describeTask(repo, text),
     suggestBranch: ({ repo, task }) => suggestBranch(repo, checkedTask(task)),

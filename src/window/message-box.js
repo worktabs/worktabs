@@ -55,15 +55,30 @@ function worktreeDialog({ repo, name, github } = {}) {
   };
 }
 
-// The dialog that asks, where there is no ghq, for the root to clone a repository with git under
-// in ghq's layout, the first time at a place (see openCloneDialog in clone-coordinator.js), with a
-// form of its own (src/dialog/clone.js). `url`: the repository's address on GitHub; `slug`:
-// owner/name; `place`: where it goes ('Windows', 'WSL: Ubuntu', or '' on macOS); `root`: the root
-// it starts with; `choices`: roots to pick from ([{ root, count }], count 0 for ~/ghq when it has
-// no repository yet). Its page answers 0 once the clone has started; closed without one, it
-// answers 1.
-/** @param {{ url?: string, slug?: string, place?: string, root?: string, choices?: { root: string, count: number }[] }} [options] */
-function cloneDialog({ url, slug, place, root, choices } = {}) {
+// The clone dialog (see openCloneDialog and openUrlDialog in clone-coordinator.js), with a form of
+// its own (src/dialog/clone.js). Of mode 'root', it asks, where there is no ghq, for the root to
+// clone a repository of the accounts with git under in ghq's layout, the first time at a place:
+// `url`: the repository's address on GitHub; `slug`: owner/name; `place`: where it goes
+// ('Windows', 'WSL: Ubuntu', or '' on macOS); `root`: the root it starts with; `choices`: roots to
+// pick from ([{ root, count }], count 0 for ~/ghq when it has no repository yet). Of mode 'url'
+// ("Clone repository…"), it asks for a repository's URL and the place to clone it at (`places`:
+// their labels, the first chosen), and for the root too when that place has none yet. Its page
+// answers 0 once the clone has started (or, by URL, ended), or the repository was shown in the
+// list; closed without one, it answers 1.
+/** @param {{ mode?: string, url?: string, slug?: string, place?: string, root?: string, choices?: { root: string, count: number }[], places?: string[] }} [options] */
+function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
+  if (mode === 'url') {
+    return {
+      kind: 'clone',
+      mode: 'url',
+      places: (Array.isArray(places) ? places : []).map(text),
+      buttons: [t('Clone'), t('Cancel')],
+      defaultId: 0,
+      cancelId: 1,
+      checkboxLabel: '',
+      checkboxChecked: false,
+    };
+  }
   return {
     kind: 'clone',
     url: text(url),

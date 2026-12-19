@@ -58,6 +58,7 @@ const {
   gitProtocol,
   githubRepo,
   hasBranchPage,
+  lookup: githubLookup,
   mergedAtHead,
   ownedRepos,
   pageUrl,
@@ -1000,7 +1001,7 @@ const { removalCheck, confirmRemoveWorktree, removeWorktreeNow } = createWorktre
 
 // Where to clone, cloning, and the dialog that asks where are in clone-coordinator.js; the menus
 // and the native folder picker are here.
-const { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone, openCloneDialog, dialogRequests: cloneRequests } = createCloneCoordinator({
+const { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone, openCloneDialog, openUrlDialog, dialogRequests: cloneRequests } = createCloneCoordinator({
   config, saveConfig, repositories, cloning, dialogs, messageBox, pushState, sendRepos, refreshRepos,
   cloned: (folder) => {
     if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('repos:cloned', folder);
@@ -1012,6 +1013,10 @@ const { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone
   },
   windowOpen: () => Boolean(win),
   hasGhq, gitProtocol, cloneRepo, placeFolder, listDistros,
+  // A URL over SSH may name a Host of ~/.ssh/config; the listed remotes are read by the host it
+  // stands for.
+  sshHostname: (folder, host) => githubLookup.sshHostname(folder, host),
+  githubHosts: () => (Array.isArray(config.githubHosts) ? config.githubHosts : []),
 });
 
 // ---- GitHub and menus ----------------------------------------------------------------------
@@ -1032,7 +1037,7 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
-  ownedRepo, isCloning, startClone, hideOwner,
+  ownedRepo, isCloning, startClone, hideOwner, cloneByUrl: () => openUrlDialog(),
   // A distribution installed since the last read shows from the next menu: reading it first would
   // hold the menu up for wsl.exe.
   clonePlaces: () => { refreshDistros(); return clonePlaces(); },
@@ -1211,7 +1216,7 @@ function controlHandlers() {
     }),
     addWorktreeTab, addWorktreeDialog, checkedTask,
     uncloned: () => ({ groups: unclonedView(), places: clonePlaces(), ghqDistros: [...repositories.ghqDistros.values()] }),
-    ownedRepo, openCloneDialog, startClone, startFirstConversation, firstPrompt, describeTask,
+    ownedRepo, openCloneDialog, openUrlDialog, startClone, startFirstConversation, firstPrompt, describeTask,
     suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
     removalCheck, removeWorktreeNow, messageBox, callHelper,
     quit: () => {

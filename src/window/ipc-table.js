@@ -151,10 +151,11 @@ function appIpcRoutes(app) {
       'uncloned:owner-menu': (key) => {
         if (typeof key === 'string') app.showOwnerMenu(key);
       },
-      // The dialog that asks where to clone. Each resolves { error } when it cannot be done.
-      'clone:check': fromDialog((text) => app.cloneRequests.check(text)),
-      'clone:browse': fromDialog((text) => app.cloneRequests.browse(text)),
-      'clone:start': fromDialog((text) => app.cloneRequests.start(text)),
+      // The clone dialog: the root dialog sends the root written, the URL dialog its form. Each
+      // resolves { error } when it cannot be done.
+      'clone:check': fromDialog((sent) => app.cloneRequests.check(sent)),
+      'clone:browse': fromDialog((sent) => app.cloneRequests.browse(sent)),
+      'clone:start': fromDialog((sent) => app.cloneRequests.start(sent)),
 
       // ---- Settings and extensions
       'settings:check-app': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true }) : null),
