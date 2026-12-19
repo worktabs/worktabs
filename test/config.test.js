@@ -193,9 +193,3 @@ test('config applies the default minimum release age and merges exceptions over 
     { default: 7, 'anthropic.claude-code': 0, 'openai.chatgpt': 2, 'code-server': 14 });
   assert.deepEqual(configFrom(t, { minimumReleaseAge: 0 }).minimumReleaseAge, { default: 0 });
 });
-
-test('config keeps only well-formed recorded code-server SHA-256 values', (t) => {
-  assert.deepEqual(configFrom(t).codeServerSha256, {});
-  assert.deepEqual(configFrom(t, { codeServerSha256: { 'code-server-4.150.0-linux-amd64': 'A'.repeat(64), 'code-server-x': 'short', '../evil': 'a'.repeat(64) } }).codeServerSha256,
-    { 'code-server-4.150.0-linux-amd64': 'a'.repeat(64) });
-});

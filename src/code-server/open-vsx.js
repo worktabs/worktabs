@@ -16,7 +16,7 @@ const MAX_DOWNLOAD_BYTES = 2 * 1024 ** 3 - 1;
 
 /**
  * @typedef {{ kind: 'openvsx', id: string, name: string, version: string, targetPlatform: string, download: string,
- *   sha256: string, bundled: string[], dependencies: string[], page: string, published: string, heldBack?: string }} Release
+ *   sha256: string, bundled: string[], page: string, published: string, heldBack?: string }} Release
  * @typedef {(url: string, options?: { signal?: AbortSignal }) => Promise<Response>} Fetch
  */
 
@@ -37,8 +37,6 @@ function release(entry) {
     download: entry.files?.download,
     sha256: entry.files?.sha256,
     bundled: (entry.bundledExtensions || []).map((item) => `${item.namespace}.${item.extension}`.toLowerCase()),
-    // extensionDependencies, which code-server installs with it from the gallery.
-    dependencies: (entry.dependencies || []).map((item) => `${item.namespace}.${item.extension}`.toLowerCase()),
     page: `https://open-vsx.org/extension/${entry.namespace}/${entry.name}`,
     // When Open VSX published this version (its `timestamp`), for the minimum release age.
     published: typeof entry.timestamp === 'string' ? entry.timestamp : '',

@@ -44,52 +44,16 @@ async function isInstalled(dir, entries, id, version) {
   return false;
 }
 
-// The entries of the active index of `dir` (none when it has no extensions.json yet).
-async function indexEntries(dir) {
-  let text;
-  try { text = await fs.promises.readFile(path.join(dir, 'extensions.json'), 'utf8'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  return parseExtensionIndex(text).entries;
-}
-
-// The lowercase IDs in `entries` whose folder holds their manifest: an entry left by an
-// interrupted install is not one, and is planned again.
-async function workingIds(dir, entries) {
-  const ids = new Set();
-  for (const entry of entries) if (entry.id && !ids.has(entry.id) && await isInstalled(dir, entries, entry.id, undefined)) ids.add(entry.id);
-  return ids;
-}
-
-// Installs `spec` (a VSIX, an ID, or <id>@<version>) by its gallery plan where the manager has
-// one: what the extension needs first, then the extension, each pinned to a release past the
-// minimum release age and without code-server's own dependency installs, which would take the
-// latest. What it needs and has already (in `entries`, the active index) is kept. Resolves false
-// when a release is not old enough yet, and nothing was installed.
-/** @param {{ extensionsDir: string, installExtension: Function, galleryInstallPlan?: (id: string, version?: string, installed?: Set<string>) => Promise<string[] | null> }} manager
- * @param {string} spec @param {any[]} entries @returns {Promise<boolean>} */
-async function installByPlan(manager, spec, entries) {
-  const gallery = !spec.toLowerCase().endsWith('.vsix');
-  const [id, version = ''] = gallery ? spec.split('@') : [spec];
-  const plan = gallery && manager.galleryInstallPlan ? await manager.galleryInstallPlan(id, version, await workingIds(manager.extensionsDir, entries)) : null;
-  if (!plan) { await manager.installExtension(spec); return true; }
-  if (!plan.length) return false;
-  for (const [index, each] of plan.entries()) {
-    if (index < plan.length - 1 && await isInstalled(manager.extensionsDir, entries, each.split('@')[0], undefined)) continue;
-    await manager.installExtension(each, { dependencies: false });
-  }
-  return true;
-}
-
 class CodeServerManager extends InstanceManager {
   // options: codeServerDir, extensionsDir, dataDir, env (extra environment for every
   // instance), managedSettings (claudeCode.* settings forced into every instance), locale
-  // (VS Code display language; '' leaves it to code-server), galleryInstallPlan(id, version)
-  // (the pinned specs that install a gallery extension past its minimum release age, its
-  // dependencies first; null to install it as it is: extension-management.js)
+  // (VS Code display language; '' leaves it to code-server), galleryInstallSpec(id) (what
+  // installs a missing gallery extension: its ID pinned to a release past the minimum release
+  // age, or null to leave it out for now: extension-management.js)
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
-   *   galleryInstallPlan?: (id: string, version?: string, installed?: Set<string>) => Promise<string[] | null> }} options
+   *   galleryInstallSpec?: (id: string) => Promise<string | null> }} options
    */
   constructor(options) {
     super();
@@ -98,7 +62,7 @@ class CodeServerManager extends InstanceManager {
     this.dataDir = options.dataDir;
     this.env = options.env;
     this.gallerySpecs = options.gallerySpecs;
-    this.galleryInstallPlan = options.galleryInstallPlan;
+    this.galleryInstallSpec = options.galleryInstallSpec;
     this.managedSettings = options.managedSettings;
     this.locale = options.locale;
     this.codexLauncher = options.codexLauncher;
@@ -134,40 +98,37 @@ class CodeServerManager extends InstanceManager {
     this.interruptedFolders = (await fs.promises.readdir(this.extensionsDir, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory() && /^\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(entry.name))
       .map((entry) => entry.name);
-    const entries = await indexEntries(this.extensionsDir);
+    let text;
+    try { text = await fs.promises.readFile(path.join(this.extensionsDir, 'extensions.json'), 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const { entries } = parseExtensionIndex(text);
     const pending = await pendingExtensions(extensions, (id, version) => isInstalled(this.extensionsDir, entries, id, version));
-    // Read again after an install: it can have installed what the next one needs.
-    for (const [index, spec] of pending.entries()) await installByPlan(this, spec, index ? await indexEntries(this.extensionsDir) : entries);
-  }
-
-  // Installs `spec` (a VSIX, an ID, or <id>@<version>) by its gallery plan (installByPlan).
-  /** @param {string} spec @returns {Promise<boolean>} */
-  async installGallery(spec) {
-    return installByPlan(this, spec, await indexEntries(this.extensionsDir));
+    for (const spec of pending) {
+      const install = this.galleryInstallSpec ? await this.galleryInstallSpec(spec) : spec;
+      if (install) await this.installExtension(install);
+    }
   }
 
   // Installs an extension into extensionsDir: an id, <id>@<version> (also to go back to an
   // older version), or a VSIX path. A version it replaces is marked obsolete, and the next
   // code-server that serves a page deletes its folder.
-  // `dependencies: false` leaves out the extension's pack members and dependencies, which the
-  // caller installs itself at pinned versions (a VSIX always leaves them out).
-  /** @param {string} extension @param {{ dependencies?: boolean }} [options] @returns {Promise<void>} */
-  installExtension(extension, { dependencies = true } = {}) {
+  /** @returns {Promise<void>} */
+  installExtension(extension) {
     const id = extension.toLowerCase().endsWith('.vsix')
       ? path.basename(extension).replace(/-\d+\.\d+\.\d+.*\.vsix$/i, '')
       : extension.split('@')[0];
-    return this.trackInstall(() => installWithRepair(this.extensionsDir, id.toLowerCase(), () => this.runInstall(extension, { dependencies })));
+    return this.trackInstall(() => installWithRepair(this.extensionsDir, id.toLowerCase(), () => this.runInstall(extension)));
   }
 
-  /** @param {string} extension @param {{ dependencies?: boolean }} [options] @returns {Promise<void>} */
-  runInstall(extension, { dependencies = true } = {}) {
+  /** @returns {Promise<void>} */
+  runInstall(extension) {
     // Worktabs selects snapshot pack members itself, including unsupported exclusions.
     const name = extension.toLowerCase().endsWith('.vsix') ? path.basename(extension) : extension;
     return new Promise((resolve, reject) => {
       execFile(
         this.nodeExe,
         [...this.baseArgs(path.join(this.dataDir, 'install')), '--install-extension', extension, '--force',
-          ...(!dependencies || extension.toLowerCase().endsWith('.vsix') ? ['--vscode-option', 'do-not-include-pack-dependencies'] : [])],
+          ...(extension.toLowerCase().endsWith('.vsix') ? ['--vscode-option', 'do-not-include-pack-dependencies'] : [])],
         { env: cleanEnv({ EXTENSIONS_GALLERY: undefined }), windowsHide: true, timeout: INSTALL_TIMEOUT },
         (error, _stdout, stderr) => {
           if (!error) return resolve();

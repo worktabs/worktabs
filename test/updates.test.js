@@ -126,13 +126,7 @@ test('code-server is offered at the newest release past its minimum age, with th
   const check = (releaseAge) => findUpdates({ codeServerVersion: '4.149.1', codeServerDir: root, extensionsDir: root, extensions: [],
     runGh: async () => JSON.stringify(releases), releaseAge, now: NOW });
   const aged = await check((id) => (id === 'code-server' ? 7 : 0));
-  assert.deepEqual(JSON.parse(JSON.stringify(aged.updates)), [{ kind: 'code-server', id: 'code-server', name: 'code-server', from: '4.149.1', to: '4.150.0', sha256: 'b'.repeat(64),
-    // Every build's, for WSL's Linux download later; not other packages.
-    builds: { 'code-server-4.150.0-linux-amd64': 'f'.repeat(64), 'code-server-4.150.0-windows-amd64': 'b'.repeat(64) } }]);
-  // A build uploaded again recently is not recorded, so WSL checks it again when it downloads it.
-  releases[1].assets[0].updated_at = daysAgo(1);
-  assert.deepEqual(JSON.parse(JSON.stringify((await check((id) => (id === 'code-server' ? 7 : 0))).updates[0].builds)), { 'code-server-4.150.0-windows-amd64': 'b'.repeat(64) });
-  delete releases[1].assets[0].updated_at;
+  assert.deepEqual(JSON.parse(JSON.stringify(aged.updates)), [{ kind: 'code-server', id: 'code-server', name: 'code-server', from: '4.149.1', to: '4.150.0', sha256: 'b'.repeat(64) }]);
   // An age of 0 takes the latest at once, as before.
   assert.equal((await check(() => 0)).updates[0].to, '4.151.0');
   // A build uploaded again since (a replaced file) is as new as its upload: the release is passed over.
@@ -194,20 +188,24 @@ test('a code-server build uploaded again after its release is refused until it i
   assert.equal(await lookup(replaced, 0), 'c'.repeat(64));
 });
 
-test('a first or WSL download is checked against a trusted SHA-256 first, and refused when GitHub cannot be asked', async () => {
+test('a first or WSL download is checked against the app\'s own SHA-256 first, and goes ahead unchecked when GitHub cannot be asked', async () => {
   const requests = [];
   const offline = updatesWith(() => { throw new Error('getaddrinfo ENOTFOUND api.github.com'); }, requests);
   const logged = [];
   const log = (line) => logged.push(line);
-  // The app's own for its tested version, and what an update recorded, need no request.
+  // The app's own for its tested version needs no request.
   assert.equal(await offline.codeServerBuildSha256('4.139.1', 'code-server-4.139.1-linux-arm64', { minimumDays: 7, log }), '0edb4b60d9c4744b2dd14b0911e3c2e6dd8c6f3c13bd58bda23ae744e59e7df1');
-  assert.equal(await offline.codeServerBuildSha256('4.150.0', 'code-server-4.150.0-linux-amd64', { recorded: { 'code-server-4.150.0-linux-amd64': 'e'.repeat(64) }, minimumDays: 7, log }), 'e'.repeat(64));
   assert.deepEqual(requests, []);
-  // Otherwise GitHub is asked; failing that, the download is refused while there is a minimum age.
-  await assert.rejects(offline.codeServerBuildSha256('4.150.0', 'code-server-4.150.0-linux-arm64', { minimumDays: 7, log }),
-    /Could not read the SHA-256 of code-server-4\.150\.0-linux-arm64\.tar\.gz from GitHub, so it was not downloaded: getaddrinfo ENOTFOUND/);
-  assert.equal(await offline.codeServerBuildSha256('4.150.0', 'code-server-4.150.0-linux-arm64', { minimumDays: 0, log }), '');
-  assert.match(logged.at(-1), /downloading it unchecked: getaddrinfo ENOTFOUND/);
+  // Otherwise GitHub is asked; failing that, the download goes ahead unchecked and the log says so.
+  for (const minimumDays of [7, 0]) {
+    assert.equal(await offline.codeServerBuildSha256('4.150.0', 'code-server-4.150.0-linux-arm64', { minimumDays, log }), '');
+    assert.match(logged.at(-1), /could not read the SHA-256 of code-server-4\.150\.0-linux-arm64 from GitHub; downloading it unchecked: getaddrinfo ENOTFOUND/);
+  }
   const online = updatesWith(() => ({ ok: true, json: async () => codeServerRelease('4.150.0', 30, 'b') }));
   assert.equal(await online.codeServerBuildSha256('4.150.0', 'code-server-4.150.0-windows-amd64', { minimumDays: 7, now: NOW }), 'b'.repeat(64));
+  // A build replaced recently is still refused.
+  const replaced = codeServerRelease('4.150.0', 30, 'b');
+  replaced.assets[2].updated_at = daysAgo(2);
+  const lookup = updatesWith(() => ({ ok: true, json: async () => replaced }));
+  await assert.rejects(lookup.codeServerBuildSha256('4.150.0', 'code-server-4.150.0-windows-amd64', { minimumDays: 7, now: NOW, log }), (error) => error.code === 'BUILD_TOO_NEW');
 });

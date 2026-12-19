@@ -338,33 +338,23 @@ test('WSL snapshot installs suppress automatic pack members without changing gal
   assert.ok(!calls[1].includes('--vscode-option'));
 });
 
-test('a WSL extension is installed by its plan, at the Windows version when there is one, or left out for now', async (t) => {
-  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three', 'acme.four'], windows: [['acme.three', '3.0.0'], ['acme.four', '4.0.0']], have: [['acme.base', '0.8.0']] });
+test('a WSL extension that Windows has no version of is pinned past its minimum release age, or left out for now', async (t) => {
+  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three'], windows: [['acme.three', '3.0.0']] });
   const asked = [];
-  const flags = [];
-  const exec = f.manager.wsl.exec;
-  f.manager.wsl.exec = async (command, args, options) => { flags.push(args.includes('do-not-include-pack-dependencies')); return exec(command, args, options); };
-  const plans = { 'acme.one': ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.one@1.4.0'], 'acme.two': [], 'acme.three': ['acme.three@3.0.0'], 'acme.four': [] };
-  f.manager.galleryInstallPlan = async (id, target, version, installed) => { asked.push([id, target, version]); assert.ok(installed.has('acme.base')); return plans[id]; };
+  f.manager.galleryInstallSpec = async (id, target) => { asked.push([id, target]); return id === 'acme.one' ? `${id}@1.4.0` : null; };
   await f.manager.syncExtensions();
-  assert.deepEqual(asked, [['acme.one', 'linux-x64', ''], ['acme.two', 'linux-x64', ''], ['acme.three', 'linux-x64', '3.0.0'], ['acme.four', 'linux-x64', '4.0.0']]);
-  assert.deepEqual(f.installs(), ['install acme.dep@1.0.0', 'install acme.one@1.4.0', 'install acme.three@3.0.0']);
-  assert.deepEqual(flags, [true, true, true]);
-  // Without a plan (no minimum age), the Windows version is installed as before.
-  const plain = distro(t, { windows: [['acme.one', '1.0.0']] });
-  plain.manager.galleryInstallPlan = async () => null;
-  await plain.manager.syncExtensions();
-  assert.deepEqual(plain.installs(), ['install acme.one@1.0.0']);
+  assert.deepEqual(asked, [['acme.one', 'linux-x64'], ['acme.two', 'linux-x64']]);
+  // Pinned or not, code-server installs what the extension needs as usual.
+  assert.deepEqual(f.installs(), ['install acme.one@1.4.0', 'install acme.three@3.0.0']);
 });
 
-test('each WSL plan keeps what the plans before it in the same sync installed', async (t) => {
-  const f = distro(t, { extensions: ['acme.base', 'acme.parent'] });
-  const seen = [];
-  f.manager.galleryInstallPlan = async (id, _target, _version, installed) => {
-    seen.push([id, [...installed]]);
-    return id === 'acme.parent' && !installed.has('acme.base') ? [] : [`${id}@1.0.0`];
+test('a failed Open VSX lookup leaves one WSL extension out and the sync goes on', async (t) => {
+  const f = distro(t, { extensions: ['acme.down', 'acme.up'] });
+  f.manager.galleryInstallSpec = async (id) => {
+    if (id === 'acme.down') throw new Error('https://open-vsx.org/api/-/query?extensionId=acme.down: HTTP 503');
+    return `${id}@1.0.0`;
   };
   await f.manager.syncExtensions();
-  assert.deepEqual(seen, [['acme.base', []], ['acme.parent', ['acme.base']]]);
-  assert.deepEqual(f.installs(), ['install acme.base@1.0.0', 'install acme.parent@1.0.0']);
+  assert.deepEqual(f.installs(), ['install acme.up@1.0.0']);
+  assert.match(f.logs[0], /^WSL Ubuntu: acme\.down not installed: .*HTTP 503/);
 });

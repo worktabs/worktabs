@@ -7,7 +7,7 @@ const { net } = require('electron');
 const { t } = require('../i18n');
 const { releaseName } = require('./install');
 const { oldEnough } = require('./release-age');
-const { trustedBuildSha256 } = require('./code-server-sha256');
+const { BUILD_SHA256 } = require('./code-server-sha256');
 
 // Short names for the side bar; other extensions show their id.
 function extensionName(id) {
@@ -71,13 +71,19 @@ function assetSha256(asset) {
   return match ? match[1].toLowerCase() : '';
 }
 
+// Whether build `asset` of `release` was uploaded again after the release was published, less
+// than `minimumDays` ago. Builds are uploaded before their release is published; a maintainer can
+// replace the file of an old release later, and its digest then describes the new file.
+function replacedRecently(release, asset, minimumDays, now) {
+  const published = Date.parse(release.published_at);
+  return [asset?.created_at, asset?.updated_at].some((time) => typeof time === 'string' && Date.parse(time) > published && !oldEnough(time, minimumDays, now));
+}
+
 // The newest code-server release with a build for this machine (some releases have no Windows
-// build) that was published at least `minimumDays` ago, as { version, sha256, builds } (sha256 of
-// the build, '' when GitHub has none; builds: the SHA-256 of each build by name, for WSL's
-// Linux builds later), or null. A build's own upload must be as old: a maintainer can replace the
-// file of an old release, and the digest then describes the new file.
+// build) that was published at least `minimumDays` ago and whose build was not replaced since
+// (replacedRecently), as { version, sha256 } (sha256 of the build, '' when GitHub has none), or
+// null.
 async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
-  const uploadedLongAgo = (asset) => minimumDays <= 0 || [asset.created_at, asset.updated_at].every((time) => oldEnough(time, minimumDays, now));
   const releases = await codeServerReleases(runGh);
   for (const release of releases) {
     if (release.draft || release.prerelease) continue;
@@ -87,24 +93,18 @@ async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
     const asset = name && release.assets.find((each) => each.name === `${name}.tar.gz`);
     // With a minimum age, a build GitHub reports no digest for could be replaced before it is
     // downloaded unchecked; it is not offered.
-    if (!asset || !uploadedLongAgo(asset) || (minimumDays > 0 && !assetSha256(asset))) continue;
-    /** @type {Record<string, string>} */
-    const builds = {};
-    for (const each of release.assets) {
-      const build = /^(code-server-.+-(?:linux|macos|windows)-(?:amd64|arm64))\.tar\.gz$/.exec(each.name)?.[1];
-      if (build && assetSha256(each) && uploadedLongAgo(each)) builds[build] = assetSha256(each);
-    }
-    return { version, sha256: assetSha256(asset), builds };
+    if (!asset || replacedRecently(release, asset, minimumDays, now) || (minimumDays > 0 && !assetSha256(asset))) continue;
+    return { version, sha256: assetSha256(asset) };
   }
   return null;
 }
 
 // The SHA-256 of the build `name` of code-server `version` on GitHub, or '' when GitHub reports
-// none. For downloads that no update check looked up: the first start, and WSL. A build is
-// uploaded before its release is published; one uploaded after it was replaced, and is refused
-// (an error with the code BUILD_TOO_NEW) until it is `minimumDays` old, as an update would be.
-// A release that is new itself is not held back here: the version was chosen already, by the
-// app (tested) or by an update check (old enough).
+// none. For downloads that no update check looked up (WSL, and the first start of a version the
+// app has no SHA-256 of). A build replaced recently (replacedRecently) is refused with an error
+// whose code is BUILD_TOO_NEW until it is `minimumDays` old, as an update would be. A release
+// that is new itself is not held back here: the version was chosen already, by the app (tested)
+// or by an update check (old enough).
 async function codeServerSha256(version, name, runGh, { minimumDays = 0, now = Date.now() } = {}) {
   const route = `repos/coder/code-server/releases/tags/v${encodeURIComponent(version)}`;
   let release;
@@ -114,9 +114,7 @@ async function codeServerSha256(version, name, runGh, { minimumDays = 0, now = D
   }
   release ||= await getJson(`https://api.github.com/${route}`);
   const asset = (release.assets || []).find((each) => each.name === `${name}.tar.gz`);
-  const published = Date.parse(release.published_at);
-  const replaced = [asset?.created_at, asset?.updated_at].filter((time) => typeof time === 'string' && Date.parse(time) > published);
-  if (replaced.some((time) => !oldEnough(time, minimumDays, now))) {
+  if (replacedRecently(release, asset, minimumDays, now)) {
     throw Object.assign(new Error(t('{name} of code-server {version} was uploaded again after its release was published, less than {days} days ago. It is not downloaded until it is that old (minimumReleaseAge).',
       { name: `${name}.tar.gz`, version, days: minimumDays })), { code: 'BUILD_TOO_NEW' });
   }
@@ -178,7 +176,7 @@ async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, ex
     try {
       const latest = await latestCodeServer(runGh, releaseAge('code-server'), now);
       if (latest && compareVersions(latest.version, codeServerVersion) > 0) {
-        updates.push({ kind: 'code-server', id: 'code-server', name: 'code-server', from: codeServerVersion, to: latest.version, sha256: latest.sha256, builds: latest.builds });
+        updates.push({ kind: 'code-server', id: 'code-server', name: 'code-server', from: codeServerVersion, to: latest.version, sha256: latest.sha256 });
       }
     } catch (error) { errors.push(error.message); }
   }
@@ -200,24 +198,20 @@ async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, ex
 }
 
 // The SHA-256 to check a download of build `name` of code-server `version` against, when no
-// update check is downloading it (the first start, WSL). The app's own for its tested version, or
-// the one an update recorded (`recorded`), needs no request. Else GitHub is asked
-// (codeServerSha256). If it cannot be asked, the download is refused while code-server has a
-// minimum release age (minimumDays), as the file could then be anything; with none it goes
-// ahead unchecked, as before. A release with no digest on GitHub goes ahead unchecked (logged).
+// update check is downloading it (the first start, WSL). The app's own for its tested version
+// (code-server-sha256.js) needs no request. Else GitHub is asked (codeServerSha256). If it cannot
+// be asked (its limit for an address not signed in to gh, say), the download goes ahead
+// unchecked, as it would with no digest on GitHub, rather than keeping code-server from starting
+// (logged): the digest comes from the same GitHub that serves the file.
 /** @param {string} version @param {string} name
- * @param {{ recorded?: Record<string, string>, minimumDays?: number, runGh?: ((args: string[]) => Promise<string>) | null, log?: (line: string) => void, now?: number }} options */
-async function codeServerBuildSha256(version, name, { recorded = {}, minimumDays = 0, runGh = null, log = () => {}, now = Date.now() } = {}) {
-  const trusted = trustedBuildSha256(name, recorded);
-  if (trusted) return trusted;
+ * @param {{ minimumDays?: number, runGh?: ((args: string[]) => Promise<string>) | null, log?: (line: string) => void, now?: number }} options */
+async function codeServerBuildSha256(version, name, { minimumDays = 0, runGh = null, log = () => {}, now = Date.now() } = {}) {
+  if (Object.hasOwn(BUILD_SHA256, name)) return BUILD_SHA256[name];
   let sha256;
   try {
     sha256 = await codeServerSha256(version, name, runGh, { minimumDays, now });
   } catch (error) {
     if (error.code === 'BUILD_TOO_NEW') throw error;
-    if (minimumDays > 0) {
-      throw new Error(t('Could not read the SHA-256 of {name} from GitHub, so it was not downloaded: {error}', { name: `${name}.tar.gz`, error: error.message }), { cause: error });
-    }
     log(`could not read the SHA-256 of ${name} from GitHub; downloading it unchecked: ${error.message}`);
     return '';
   }
