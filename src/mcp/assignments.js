@@ -172,6 +172,7 @@ class Assignments {
     if (existing) return existing.hash === hash ? this.result(client, existing) : { status: 'conflict' };
     const scope = client.workspaces.find(s => s.alias === (args.repository ?? args.workspace) && s.actions.includes(action));
     const parent = this.parent(client);
+    // The parent must run on this machine: Delivery cannot bring a report to a conversation in WSL.
     if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
         !sameFolder(parent.row.cwd, parent.tab.folder) || !local(parent.tab.folder)) return { status: 'unavailable' };
     if (args.provider && (!scope.providers?.includes(args.provider) || !this.runtime.providers().includes(args.provider))) {

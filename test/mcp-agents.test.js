@@ -415,6 +415,25 @@ test('an agent with Delegate lists its tools at once, and Claude Code delegates 
   assert.equal(parentOf(token), 'claude:fresh');
 });
 
+test('a conversation in WSL is the caller of its calls, but cannot delegate: its report could not come back', async t => {
+  const { port, settings, hooks, start, sessions, file, tokens, listener } = await setup(t);
+  settings.setAgent('claude', { enabled: true, preset: 'delegate' });
+  await start();
+  const relay = wslRelay({ manager: ubuntu, tokens, hooks, listener });
+  const [token] = (await relayed(relay, ask('claude', 'w', 'wsl:Ubuntu:900', tokens.keys.claude))).body.split('\n');
+  claudeTurn(sessions, 'w', wsl, 'boss', 'turn-1', 'wsl:Ubuntu:900');
+  const read = () => expandGrants(withAgents(readGrants(file), tokens), openTabs());
+  assert.equal(authenticate(read, port, 'Bearer ' + token, tokens, holder => callerOf(sessions, openTabs(), holder, null, tokens))?.parent?.conversation,
+    'claude:boss');
+  // Worktabs cannot deliver to a conversation in WSL yet, so it starts nothing for one.
+  const workspaces = await invoke(port, token, 'list_workspaces', {});
+  assert.equal(workspaces.length, 2);
+  const alias = workspaces[0].alias;
+  assert.deepEqual(await invoke(port, token, 'start_conversation', { requestId: 'job', workspace: alias, provider: 'claude', message: 'Work' }),
+    { status: 'unavailable' });
+  assert.deepEqual(await invoke(port, token, 'create_worktree', { requestId: 'branch', repository: alias, branch: 'feat/x' }), { status: 'unavailable' });
+});
+
 test('Codex with Delegate delegates from the thread that makes the call, as its wrapper reports it', async t => {
   const { port, settings, hooks, start, sessions, file, tokens } = await setup(t);
   settings.setAgent('codex', { enabled: true, preset: 'delegate' });
