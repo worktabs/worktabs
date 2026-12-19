@@ -11,8 +11,9 @@ const SCP_URL = /^(?:([^@\s/:-][^@\s/:]*)@)?([^@\s/:\\]{2,}):(?!\/\/)(.+)$/;
 // A host name or an IPv4 address, as a folder name under the root.
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
 // Names that cannot be folders on Windows, or that would leave the root: a "/" can come in
-// encoded (%2F), as a folder of a URL is decoded.
-const BAD_NAME = /[<>:"|?*\\/\x00-\x1f]|^\.\.?$/;
+// encoded (%2F), as a folder of a URL is decoded, and Windows drops the dots and spaces a name
+// ends with (".. " would be "..").
+const BAD_NAME = /[<>:"|?*\\/\x00-\x1f]|[. ]$|^ /;
 
 /**
  * @typedef {{ url: string, matchUrl: string, host: string, path: string[], owner: string, name: string,

@@ -146,14 +146,18 @@ function cloneRoots(repos) {
 // clone-coordinator.js, with its host and every folder of its path) is cloned into under `root`:
 // as ghq would put it (<root>/<host>/<owner>/<name>, <root>/<host>/<group>/<subgroup>/<name>), or
 // by its name. Each name is one folder: one that would make another (a "/" or "..", say, from a
-// URL a page gave) throws, as git would write the clone outside the root.
+// URL a page gave) throws, as git would write the clone outside the root. Windows drops the dots
+// and spaces a name ends with, so ".. " is ".." there.
 function cloneDestination(root, ghq, repo) {
   const api = pathApi(root);
   const names = !ghq ? [repo.name] : repo.path ? [repo.host, ...repo.path] : [new URL(repo.url).hostname, repo.owner, repo.name];
-  if (names.some((name) => !name || /[/\\]/.test(name) || name === '.' || name === '..')) {
+  const dest = api.join(root, ...names);
+  const inside = api.relative(root, dest);
+  if (names.some((name) => !name || /[/\\]/.test(name) || /^[. ]*$/.test(name))
+    || !inside || inside.startsWith('..') || api.isAbsolute(inside)) {
     throw new Error(`Not a folder name: ${names.join('/')}`);
   }
-  return api.join(root, ...names);
+  return dest;
 }
 
 // How the messages name `repo`: owner/name, or every folder of a URL's path (group/sub/name).

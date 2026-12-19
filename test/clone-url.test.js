@@ -78,6 +78,10 @@ test('parseCloneUrl refuses other forms', () => {
     'https://evil.example/%2e%2e/%2e%2e/r',
     'git@evil.example:o/..%2F..%2Fr',
     'git@evil.example:../../r',
+    // Windows drops the dots and spaces a name ends with: '.. ' is '..' there.
+    'https://evil.example/o/..%20/..%20/payload',
+    'https://evil.example/o/r.',
+    'https://evil.example/o/%20r',
     // An option to ghq, or to ssh as its user.
     '-oProxyCommand=calc@evil.example:o/r',
   ]) {
