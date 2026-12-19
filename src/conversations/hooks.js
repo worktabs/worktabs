@@ -18,7 +18,8 @@ const RECORD_ONLY_EVENTS = new Set(['InstructionsLoaded']);
 // Loopback HTTP endpoint for the hooks (/hook), for the rate_limit_event lines that
 // claude-wrap.exe picks out of claude's output (/usage), and for the helper extension in each
 // tab to say where it listens (/helper), to have a file shown in File Explorer (/explore) and to
-// say that its VS Code's color theme has changed (/theme).
+// say that its VS Code's color theme has changed (/theme). The agent wrappers ask it for their
+// local MCP token at launch and give it back when their agent ends (/agent-token).
 // Every request must carry the per-run token, so other local processes cannot fake tab states.
 // The tabs in WSL cannot reach it; their requests come through the distribution's agent
 // instead (receive).
@@ -31,6 +32,9 @@ class HookServer extends EventEmitter {
     this.port = 0;
     this.delivery = null;
     this.assignments = null;
+    /** @type {{ issue: (agent: string, tabId: string, procId: string, key: unknown) => { token: string, args: string[] } | null,
+     *   release: (agent: string, tabId: string, procId: string, key: unknown) => void } | null} */
+    this.agentTokens = null;
     this.logFile = logFile;
   }
 
@@ -45,6 +49,7 @@ class HookServer extends EventEmitter {
         const proc = String(req.headers['x-wrapper-proc'] || '');
         return this.delivery.links.accept(req, res, req.headers['x-wrapper-tab'], /^\d+$/.test(proc) ? proc : null);
       }
+      if (req.method === 'POST' && ['/agent-token', '/agent-token/release'].includes(req.url)) return this.agentToken(req, res);
       const route = ['/hook', '/codex', '/usage', '/helper', '/explore', '/theme'].includes(req.url) ? req.url.slice(1) : null;
       if (req.method !== 'POST' || !route || req.headers['x-wrapper-token'] !== this.token) {
         res.writeHead(404);
@@ -78,6 +83,41 @@ class HookServer extends EventEmitter {
       this.port = /** @type {import('net').AddressInfo} */ (server.address()).port;
       resolve(this.port);
     }));
+  }
+
+  // A wrapper's request for its agent's token, or its release. The answer is the token, then the
+  // arguments to put before the agent's own, one per line (none has a line break), so that the
+  // Windows wrapper needs no JSON parser. 204 means none: the agent is off, local MCP is off or
+  // not listening, or the tab is not one Worktabs connects. Never logged.
+  /** @param {import('http').IncomingMessage} req @param {import('http').ServerResponse} res */
+  agentToken(req, res) {
+    const done = (/** @type {number} */ status, body = '') => {
+      res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(body);
+    };
+    if (req.headers['x-wrapper-token'] !== this.token || req.headers.origin !== undefined) {
+      req.resume();
+      return done(404);
+    }
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => { if (raw.length < 1024) raw += chunk; });
+    req.on('end', () => {
+      const procId = String(req.headers['x-wrapper-proc'] || '');
+      const tabId = req.headers['x-wrapper-tab'];
+      // The agent's own key (agent-tokens.js): the hook token alone does not say which agent asks.
+      const key = req.headers['x-agent-key'];
+      let agent = null;
+      try { agent = JSON.parse(raw)?.agent; } catch { /* Answered with no token below. */ }
+      if (!this.agentTokens || typeof tabId !== 'string' || !tabId || !/^\d+$/.test(procId) || typeof agent !== 'string') return done(204);
+      if (req.url === '/agent-token/release') {
+        this.agentTokens.release(agent, tabId, procId, key);
+        return done(204);
+      }
+      const grant = this.agentTokens.issue(agent, tabId, procId, key);
+      if (!grant) return done(204);
+      done(200, [grant.token, ...grant.args].join('\n'));
+    });
   }
 
   // Takes a request whose token has been checked: its route (hook, usage, helper, explore,

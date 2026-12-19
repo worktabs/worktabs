@@ -122,29 +122,32 @@ test('folders with the same name get distinct aliases that do not depend on orde
   assert.match(first[one], /^api-[0-9a-f]{8}$/);
 });
 
-test('turning on creates a view client whose token is shown once and stored only as a digest', t => {
+test('turning on creates no client: the agents have their own switches', t => {
   const { settings, json, file } = setup(t);
+  const off = { enabled: false, preset: 'view', exclude: [], connected: 0, earlier: 0 };
   assert.deepEqual({ ...settings.status(), clients: undefined }, {
     file: 'missing', enabled: false, port: defaultPort, defaultPort, state: 'off',
-    endpoint: `http://127.0.0.1:${defaultPort}/mcp`, clients: undefined,
+    endpoint: `http://127.0.0.1:${defaultPort}/mcp`, clients: undefined, agents: { claude: off, codex: off },
   });
-  const { issued } = settings.setEnabled(true);
+  assert.deepEqual(settings.setEnabled(true), {});
+  assert.deepEqual(json(), { enabled: true, port: defaultPort, clients: [] });
+  assert.equal(settings.status().state, 'restart');
+  // A client is added on purpose, its token shown once and stored only as a digest.
+  const { issued } = settings.addClient('Script', 'view');
   assert.match(issued.token, /^[0-9a-f]{64}$/);
   assert.ok(!fs.readFileSync(file, 'utf8').includes(issued.token));
-  const saved = json();
-  assert.equal(saved.enabled, true);
-  assert.deepEqual(saved.clients, [{ id: 'claude-code', name: 'Claude Code', tokenHash: hash(issued.token), access: { preset: 'view', exclude: [] } }]);
-  assert.equal(settings.status().state, 'restart');
-  // Off and on again keeps the client and issues nothing new.
-  assert.equal(settings.setEnabled(false).issued, null);
+  assert.deepEqual(json().clients, [{ id: 'script', name: 'Script', tokenHash: hash(issued.token), access: { preset: 'view', exclude: [] } }]);
+  // Off and on again keeps the client.
+  settings.setEnabled(false);
   assert.equal(readGrants(file), null);
-  assert.equal(settings.setEnabled(true).issued, null);
+  settings.setEnabled(true);
   assert.equal(json().clients.length, 1);
 });
 
 test('clients can be added, changed, rotated and removed', t => {
   const { settings, json } = setup(t);
   settings.setEnabled(true);
+  assert.equal(settings.addClient('Claude Code', 'view').issued.id, 'claude-code');
   const { issued } = settings.addClient('Claude Code', 'send');
   assert.equal(issued.id, 'claude-code-2');
   settings.updateClient(issued.id, { name: 'Reviewer', preset: 'view', exclude: [notes, notes] });
@@ -213,7 +216,8 @@ test('the connection test checks a token the way a client would, and never sends
   let server;
   const settings = new LocalMcpSettings({ file, tabs, discover: discovery(tabs, sessions), listener: () => listenerStatus(server) });
   settings.setPort(port);
-  const { token } = settings.setEnabled(true).issued;
+  settings.setEnabled(true);
+  const { token } = settings.addClient('Claude Code', 'view').issued;
   assert.equal((await settings.test('claude-code')).result, 'restart');
   server = startLocalMcp(file, null, tabs, sessions);
   t.after(() => server.close());

@@ -5,7 +5,8 @@ const path = require('path');
 const { PassThrough } = require('stream');
 const test = require('node:test');
 const { prepareCodex } = require('../src/codex/codex-launch');
-const { eventQueue, jsonScanner, run } = require('../src/codex/codex-wrap');
+const { agentToken, eventQueue, jsonScanner, run } = require('../src/codex/codex-wrap');
+const { keyEnv, launchArgs, tokenEnv } = require('../src/mcp/agent-tokens');
 const { HookServer } = require('../src/conversations/hooks');
 const { localFiles } = require('../src/code-server/code-server');
 const { tempDir } = require('./support');
@@ -117,6 +118,67 @@ test('the Codex node proxy preserves arguments, decisions, output, stderr and ex
   assert.equal(events.at(-1).buckets[0].primary.usedPercent, 42);
   assert.doesNotMatch(JSON.stringify(events), /PRIVATE_CREDITS/);
   assert.equal(events[0].title, '日本語');
+});
+
+// Writes its arguments and the token variable it got, as JSON.
+const ENV_CHILD = `process.stdout.write(JSON.stringify({ args: process.argv.slice(2), token: process.env[${JSON.stringify(tokenEnv)}] || '-',
+  keys: [process.env[${JSON.stringify(keyEnv.claude)}] || '-', process.env[${JSON.stringify(keyEnv.codex)}] || '-'] }));`;
+
+test('the app-server gets its local MCP token before the subcommand, only in its environment, and gives it back', { timeout: 15000 }, async (t) => {
+  const dir = tempDir(t);
+  const script = path.join(dir, 'env-child.js');
+  fs.writeFileSync(script, ENV_CHILD);
+  const mcp = { token: 'ab'.repeat(32), args: launchArgs('codex', 'http://127.0.0.1:9/mcp') };
+  const launch = async (args, on) => {
+    const calls = [];
+    const token = async (procId, route = 'agent-token') => { calls.push([route, procId]); return on ? mcp : null; };
+    const input = new PassThrough(), output = new PassThrough();
+    let out = '';
+    output.setEncoding('utf8').on('data', (text) => { out += text; });
+    // A token Codex would inherit from another session must not reach it, nor either key.
+    const names = [tokenEnv, keyEnv.claude, keyEnv.codex];
+    const saved = names.map(name => process.env[name]);
+    Object.assign(process.env, { [tokenEnv]: 'cd'.repeat(32), [keyEnv.claude]: 'claude-key', [keyEnv.codex]: 'codex-key' });
+    t.after(() => names.forEach((name, n) => { if (saved[n] === undefined) delete process.env[name]; else process.env[name] = saved[n]; }));
+    const done = run({ binary: process.execPath, args: [script, ...args], input, output, error: new PassThrough(), send: async () => {}, procId: '77', token });
+    // Closing the input would stop the app-server before it writes.
+    await done;
+    input.destroy();
+    return { ...JSON.parse(out), calls };
+  };
+  const on = await launch(['app-server', '--listen', 'stdio://'], true);
+  // -c goes before the subcommand, as an option of codex's own.
+  assert.deepEqual(on.args, [...mcp.args, 'app-server', '--listen', 'stdio://']);
+  assert.equal(on.token, mcp.token);
+  assert.deepEqual(on.keys, ['-', '-']);
+  assert.deepEqual(on.calls, [['agent-token', '77'], ['agent-token/release', '77']]);
+  const off = await launch(['app-server'], false);
+  assert.deepEqual(off, { args: ['app-server'], token: '-', keys: ['-', '-'], calls: [['agent-token', '77']] });
+  // Other subcommands run no conversation and get no access.
+  const other = await launch(['login', 'status'], true);
+  assert.deepEqual(other, { args: ['login', 'status'], token: '-', keys: ['-', '-'], calls: [] });
+});
+
+test('the Codex wrapper asks the hook server for its token with the tab and process', async (t) => {
+  const server = new HookServer();
+  await server.listen();
+  t.after(() => server.close());
+  const calls = [];
+  server.agentTokens = {
+    issue: (...args) => { calls.push(['issue', ...args]); return { token: 'ab'.repeat(32), args: ['-c', 'x="1 2"'] }; },
+    release: (...args) => calls.push(['release', ...args]),
+  };
+  const saved = { ...process.env };
+  t.after(() => { for (const key of ['WORKTABS_HOOK_URL', 'WORKTABS_HOOK_TOKEN', 'WORKTABS_TAB_ID', keyEnv.codex]) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; });
+  Object.assign(process.env, { WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab', [keyEnv.codex]: 'codex-key' });
+  assert.deepEqual(await agentToken('55'), { token: 'ab'.repeat(32), args: ['-c', 'x="1 2"'] });
+  assert.equal(await agentToken('55', 'agent-token/release'), null);
+  // With Codex's own key, which proves which agent asks.
+  assert.deepEqual(calls, [['issue', 'codex', 'tab', '55', 'codex-key'], ['release', 'codex', 'tab', '55', 'codex-key']]);
+  server.agentTokens = null;
+  assert.equal(await agentToken('55'), null);
+  process.env.WORKTABS_HOOK_TOKEN = 'wrong';
+  assert.equal(await agentToken('55'), null);
 });
 
 test('prepareCodex selects the extension CLI and installs a quoted macOS/WSL launcher', async () => {

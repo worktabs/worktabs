@@ -67,6 +67,7 @@ interface DialogHost {
   mcp: {
     state(): Promise<any>;
     enable(on: boolean): Promise<any>;
+    agent(agent: string, changes: { enabled?: boolean, preset?: string, exclude?: string[] }): Promise<any>;
     port(port: number): Promise<any>;
     add(name: string, preset: string): Promise<any>;
     update(id: string, changes: { name?: string, preset?: string, exclude?: string[] }): Promise<any>;

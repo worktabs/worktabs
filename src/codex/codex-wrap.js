@@ -1,6 +1,8 @@
 // The Codex extension runs this in place of its bundled CLI. Pipes and arguments stay the
 // extension's. A local launch can also opt into Worktabs tool output.
-// The extension still handles all approvals.
+// The extension still handles all approvals. When Settings lets Codex use local MCP, the app
+// gives the app-server a token at launch (src/mcp/agent-tokens.js). It goes only into Codex's
+// environment, with -c overrides that name the variable, and is given back when Codex ends.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
@@ -32,6 +34,41 @@ function jsonScanner(onMessage, maxBytes = 4 * 1024 * 1024) {
       start = newline + 1;
     }
   };
+}
+
+// The variable agent-tokens.js names in the overrides it hands out. This file is copied out with
+// only its two neighbours, so it cannot require that module; the tests check that they agree.
+const TOKEN_ENV = 'WORKTABS_AGENT_MCP_TOKEN';
+// Its key, which proves to the app that Codex's wrapper asks, and Claude Code's. Neither goes on
+// to Codex, so nothing Codex runs can ask for either agent's token.
+const KEY_ENV = 'WORKTABS_CODEX_MCP_KEY';
+const KEY_ENVS = ['WORKTABS_CLAUDE_MCP_KEY', KEY_ENV];
+
+// Asks the app for Codex's local MCP token. Resolves with the token and the arguments to put
+// before app-server, or null: the agent is off, or the app does not answer in time.
+/** @param {string} procId @returns {Promise<{ token: string, args: string[] } | null>} */
+function agentToken(procId, route = 'agent-token') {
+  const { WORKTABS_HOOK_URL: url, WORKTABS_HOOK_TOKEN: token, WORKTABS_TAB_ID: tab } = process.env;
+  if (!url || !token || !tab) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const req = http.request(new URL(route, url), {
+      method: 'POST', timeout: 2000,
+      headers: { 'Content-Type': 'application/json', 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId,
+        'X-Agent-Key': process.env[KEY_ENV] || '' },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
+      res.on('end', () => {
+        const [value, ...args] = text.split('\n');
+        resolve(res.statusCode === 200 && /^[0-9a-f]{64}$/.test(value) ? { token: value, args } : null);
+      });
+      res.on('error', () => resolve(null));
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => req.destroy());
+    req.end(JSON.stringify({ agent: 'codex' }));
+  });
 }
 
 function post(event, procId) {
@@ -74,11 +111,22 @@ function eventQueue(send) {
   return { push, flush: () => draining || Promise.resolve() };
 }
 
-function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, deliveryKey = undefined, procId = String(process.pid) }) {
+async function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, deliveryKey = undefined,
+  procId = String(process.pid), token = agentToken }) {
   const events = eventQueue((event) => send(event, procId));
   const observer = new CodexObserver(events.push, events.push, !!deliveryKey);
   const watching = args.includes('app-server');
-  const child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  // Only the app-server runs the conversations; other subcommands get no access.
+  const mcp = watching ? await token(procId) : null;
+  // -c goes before the subcommand, as an option of codex's own.
+  const at = args.indexOf('app-server');
+  const launch = mcp ? [...args.slice(0, at), ...mcp.args, ...args.slice(at)] : args;
+  const env = { ...process.env };
+  // Only the token the app gave this launch; never one inherited from another session.
+  delete env[TOKEN_ENV];
+  for (const name of KEY_ENVS) delete env[name];
+  if (mcp) env[TOKEN_ENV] = mcp.token;
+  const child = spawn(binary, launch, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
   const delivery = watching && deliveryKey ? require('./codex-delivery').connectDelivery(
     deliveryKey, procId, observer, line => child.stdin.write(line), jsonScanner) : null;
   const scan = jsonScanner(msg => delivery ? delivery.client(msg) : observer.client(msg));
@@ -111,6 +159,8 @@ function run({ binary, args, input = process.stdin, output = process.stdout, err
       child.stdout.removeListener('data', onServer);
       input.unpipe(child.stdin);
       delivery?.close();
+      // The token stops working with Codex.
+      if (mcp) await token(procId, 'agent-token/release');
       await events.flush();
       resolve(code ?? 1);
     });
@@ -123,4 +173,4 @@ if (require.main === module) {
     .then((code) => process.exit(code));
 }
 
-module.exports = { eventQueue, jsonScanner, run };
+module.exports = { KEY_ENVS, TOKEN_ENV, agentToken, eventQueue, jsonScanner, run };

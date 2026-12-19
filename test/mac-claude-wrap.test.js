@@ -8,7 +8,8 @@ const test = require('node:test');
 const { HookServer } = require('../src/conversations/hooks');
 const { installWrapper, shellQuote, usageScanner, wrapperScript } = require('../src/agents/mac-claude-wrap');
 const { tempDir } = require('./support');
-const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, REORDERED, USAGE, runWrapper, settingsCases, writeChild } = require('./wrap-fixture');
+const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, MCP_ARGS, MCP_KEYS, MCP_TOKEN, keyEnv, REORDERED, USAGE, runWrapper, serveAgentToken, settingsCases, tokenEnv,
+  writeChild } = require('./wrap-fixture');
 
 // The script is sh, and the program runs on whatever node started the test.
 const skip = process.platform === 'win32' ? 'needs a POSIX shell' : false;
@@ -19,6 +20,8 @@ process.stdout.write(JSON.stringify({
   args: process.argv.slice(2),
   procId: process.env.WORKTABS_PROC_ID,
   electron: process.env.ELECTRON_RUN_AS_NODE || '',
+  token: process.env[${JSON.stringify(tokenEnv)}] || '-',
+  keys: [process.env[${JSON.stringify(keyEnv.claude)}] || '-', process.env[${JSON.stringify(keyEnv.codex)}] || '-'],
 }));
 `;
 
@@ -95,8 +98,40 @@ test('the wrapper puts the app\'s settings before claude\'s arguments, and names
       procId: String(proc.pid),
       // Set for the wrapper alone; claude must not run as node.
       electron: '',
+      token: '-',
+      keys: ['-', '-'],
     });
   }
+});
+
+test('the wrapper gets claude its local MCP token, only in its environment, and gives it back', { skip, timeout: 30000 }, async (t) => {
+  const dir = tempDir(t);
+  const wrapper = installWrapper({ dir, exe: process.execPath });
+  const child = writeArgsChild(dir);
+  const settings = path.join(dir, 'hook settings.json');
+  const server = await hookServer(t);
+  const run = async () => {
+    // A token claude would inherit from another session must not reach it.
+    const proc = spawn(wrapper, [child, 'auth', 'status'], { env: wrapperEnv(server, { WORKTABS_CLAUDE_SETTINGS: settings, [tokenEnv]: 'cd'.repeat(32), ...MCP_KEYS }) });
+    let out = '';
+    proc.stdout.on('data', (chunk) => (out += chunk));
+    await new Promise((resolve) => proc.on('close', resolve));
+    return { ...JSON.parse(out), pid: String(proc.pid) };
+  };
+
+  let calls = serveAgentToken(server);
+  const on = await run();
+  assert.deepEqual(on.args, [...MCP_ARGS, '--settings', settings, 'auth', 'status']);
+  assert.equal(on.token, MCP_TOKEN);
+  // Neither key reaches claude.
+  assert.deepEqual(on.keys, ['-', '-']);
+  assert.deepEqual(calls, [['issue', 'claude', 'tab1', on.pid, 'claude-key'], ['release', 'claude', 'tab1', on.pid, 'claude-key']]);
+
+  calls = serveAgentToken(server, { on: false });
+  const off = await run();
+  assert.deepEqual(off.args, ['--settings', settings, 'auth', 'status']);
+  assert.equal(off.token, '-');
+  assert.deepEqual(calls, [['issue', 'claude', 'tab1', off.pid, 'claude-key']]);
 });
 
 test('--hook posts what it is given to the app, and says nothing to claude', { skip, timeout: 30000 }, async (t) => {

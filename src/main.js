@@ -40,6 +40,8 @@ const { startLocalMcp, listenerStatus } = require('./mcp/server');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
+const { AgentTokens, agentLauncher, keyEnv: agentKeyEnv } = require('./mcp/agent-tokens');
+const { readGrants } = require('./mcp/grants');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
 const { createGithubPages } = require('./repos/github-pages');
@@ -692,6 +694,7 @@ function cycleTab(step) {
 // Runtime state is cleared for both agents. Conversation rows stay, idle, for a stopped open tab;
 // closing removes them. Reveal timers are cleared by the lifecycle on the captured tab.
 function clearTabRuntime(tab, { keepRows }) {
+  agentTokens.dropTab(tab.id);
   hooks.assignments?.clear(tab.id);
   hooks.delivery?.clear(tab.id);
   sessions.clearTab(tab.id, { keepRows });
@@ -931,9 +934,34 @@ const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensio
 const LOCAL_MCP_FILE = path.join(dataDir, 'local-mcp.json');
 /** @type {import('node:http').Server | undefined} */
 let localMcpServer;
+// The tokens of the agent processes Worktabs connects to local MCP (Settings → Local MCP).
+const agentTokens = new AgentTokens();
+// WSL and SSH tabs are left out for now: their agents cannot reach the listener on this
+// machine's 127.0.0.1 (#415).
+const agentTab = (/** @type {string} */ tabId) => {
+  const tab = tabs.get(tabId);
+  return !!tab && !parseLinuxPath(tab.folder) && !parseSshPath(tab.folder);
+};
+// The agents' processes that run in those tabs now, as their hooks and events name them.
+function agentProcs() {
+  /** @type {import('./mcp/settings').AgentProc[]} */
+  const procs = [];
+  for (const [procId, sessionId] of sessions.procs) {
+    const tabId = sessions.sessions.get(sessionId)?.tabId;
+    if (tabId && agentTab(tabId)) procs.push({ agent: 'claude', tabId, procId: String(procId) });
+  }
+  for (const [procId, threads] of sessions.codexProcs) {
+    const tabId = [...threads].map((id) => sessions.sessions.get(id)?.tabId).find(Boolean);
+    if (tabId && agentTab(tabId)) procs.push({ agent: 'codex', tabId, procId: String(procId) });
+  }
+  return procs;
+}
 const localMcp = new LocalMcpSettings({
   file: LOCAL_MCP_FILE, controlPort: config.controlPort, tabs, discover: mcpDiscovery(tabs, sessions),
-  listener: () => listenerStatus(localMcpServer),
+  listener: () => listenerStatus(localMcpServer), tokens: agentTokens, agentProcs,
+});
+hooks.agentTokens = agentLauncher({
+  tokens: agentTokens, read: () => readGrants(LOCAL_MCP_FILE), listener: () => listenerStatus(localMcpServer), localTab: agentTab,
 });
 const localMcpErrors = {
   invalid: () => t('local-mcp.json has an entry Worktabs cannot read. Open the file to fix it.'),
@@ -953,7 +981,7 @@ const localMcpAction = (action) => async (...args) => {
 };
 function localMcpState() {
   const state = localMcp.status();
-  const exclude = state.clients.flatMap((client) => client.exclude);
+  const exclude = [...state.clients.flatMap((client) => client.exclude), ...Object.values(state.agents).flatMap((agent) => agent.exclude)];
   return { ...state, targets: exclusionTargets(repositories.list || [], tabs, exclude) };
 }
 
@@ -1308,6 +1336,7 @@ registerIpc(ipcMain, appIpcRoutes({
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
+    agent: localMcpAction((agent, changes) => localMcp.setAgent(agent, changes)),
     port: localMcpAction((port) => localMcp.setPort(port)),
     add: localMcpAction((name, preset) => localMcp.addClient(name, preset)),
     update: localMcpAction((id, changes) => localMcp.updateClient(id, changes)),
@@ -1423,7 +1452,7 @@ app.whenReady().then(async () => {
         return await callHelper(tab.id, '/show-chat', { agent: 'codex' }) && ready();
       },
       reveal: (tab, threadId) => callHelper(tab.id, '/reveal', { agent: 'codex', sessionId: threadId }),
-    });
+    }, agentTokens);
     localMcpServer = mcp;
     if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
   }
@@ -1505,7 +1534,10 @@ app.whenReady().then(async () => {
         dataDir,
         deliveryKey: id => tabs.has(id) ? hooks.delivery?.prepare(tabs.get(id)) : undefined,
         codexLauncher: path.join(NATIVE_DIR, 'codex-wrap.exe'),
-        env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, EXTENSIONS_GALLERY: undefined },
+        // Each agent's wrapper proves which agent asks for a local MCP token with its key, and
+        // removes both from its agent's environment (agent-tokens.js).
+        env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, EXTENSIONS_GALLERY: undefined,
+          [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,

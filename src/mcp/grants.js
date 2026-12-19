@@ -72,10 +72,19 @@ function validClients(clients) {
   return Array.isArray(clients) && clients.every(validClient) && unique(clients, 'id') && unique(clients, 'tokenHash');
 }
 
+// The agents Worktabs connects by itself (agent-tokens.js). No token or digest is stored: each
+// launch gets its own, kept in memory.
+function validAgents(agents) {
+  return agents === undefined || (!!agents && typeof agents === 'object' && !Array.isArray(agents) &&
+    onlyKeys(agents, ['claude', 'codex']) && Object.values(agents).every(agent =>
+      !!agent && typeof agent === 'object' && onlyKeys(agent, ['enabled', 'access']) &&
+      typeof agent.enabled === 'boolean' && validAccess(agent.access)));
+}
+
 /** @param {any} data */
 function validGrants(data) {
-  return onlyKeys(data, ['enabled', 'port', 'clients']) && (data.enabled === undefined || typeof data.enabled === 'boolean') &&
-    Number.isInteger(data.port) && data.port > 0 && data.port <= 65535 && validClients(data.clients);
+  return onlyKeys(data, ['enabled', 'port', 'clients', 'agents']) && (data.enabled === undefined || typeof data.enabled === 'boolean') &&
+    Number.isInteger(data.port) && data.port > 0 && data.port <= 65535 && validClients(data.clients) && validAgents(data.agents);
 }
 
 /**
@@ -109,13 +118,25 @@ function readGrants(file) {
   return config && config.enabled !== false ? config : null;
 }
 
-function authenticate(read, port, authorization) {
+/**
+ * The client a bearer token belongs to: one in local-mcp.json, or the agent whose process
+ * Worktabs gave the token, while that agent is on (agent-tokens.js).
+ * @param {() => any} read
+ * @param {number} port
+ * @param {string | undefined} authorization
+ * @param {InstanceType<typeof import('./agent-tokens').AgentTokens> | null} [tokens]
+ */
+function authenticate(read, port, authorization, tokens = null) {
   const match = /^Bearer ([0-9a-f]{64})$/i.exec(authorization || '');
   if (!match) return null;
   const config = read();
   if (!config || config.port !== port) return null;
   const hash = crypto.createHash('sha256').update(match[1]).digest();
-  return config.clients.find(client => crypto.timingSafeEqual(Buffer.from(client.tokenHash, 'hex'), hash)) || null;
+  const client = config.clients.find(client => !client.agent && crypto.timingSafeEqual(Buffer.from(client.tokenHash, 'hex'), hash));
+  if (client) return client;
+  const holder = tokens?.match(hash);
+  // The agent's client exactly as configured: delivery compares it with the current grant.
+  return holder && config.clients.find(client => client.agent === holder.agent) || null;
 }
 
 module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets };
