@@ -324,6 +324,20 @@ test('the Codex wrapper names a thread it started once its turn has started, and
   }
 });
 
+test('the Codex wrapper names a thread only after a line the extension had begun', async () => {
+  const { wrapper, written } = ready();
+  wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000, title: 'Title' });
+  wrapper.server({ id: written[0].id, result: { thread: { id: 'new' } } });
+  wrapper.boundary(false);
+  wrapper.server({ id: written[1].id, result: { turn: { id: 'first' } } });
+  assert.equal(written.length, 2);
+  wrapper.boundary(true);
+  assert.equal(written.length, 2);
+  await Promise.resolve();
+  assert.equal(written[2].method, 'thread/name/set');
+  assert.equal(wrapper.server({ id: written[2].id, result: {} }), true);
+});
+
 test('the Codex wrapper writes the first turn only after a line the extension had begun', async t => {
   const { wrapper, written, receipts } = ready();
   const start = () => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000 });

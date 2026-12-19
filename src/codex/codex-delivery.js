@@ -129,8 +129,13 @@ function createDelivery(observer, write, receipt) {
   // ours, and a failure leaves the thread as it is.
   function name(threadId, rpc, title) {
     if (typeof title !== 'string' || !title.trim()) return;
-    late.add(rpc);
-    write(JSON.stringify({ id: rpc, method: 'thread/name/set', params: { threadId, name: title.trim().slice(0, 200) } }) + '\n');
+    const send = () => {
+      late.add(rpc);
+      write(JSON.stringify({ id: rpc, method: 'thread/name/set', params: { threadId, name: title.trim().slice(0, 200) } }) + '\n');
+    };
+    // Like the first turn, it waits for a line the extension has begun.
+    if (partial) deferred.push(send);
+    else send();
   }
 
   function dispatch(command) {
