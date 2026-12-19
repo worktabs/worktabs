@@ -65,7 +65,9 @@ function parseCloneUrl(text, { githubHosts = [] } = {}) {
   const path = repoPath(scp[3].split('/'), scp[2], githubHosts);
   if (!path) return invalid;
   const user = scp[1] ? `${scp[1]}@` : '';
-  const names = path.names.join('/');
+  // host:/path is from the root of the host, host:path from the user's home there: git is given
+  // the same. The folders under the root are the path's either way, as ghq names them.
+  const names = (scp[3].startsWith('/') ? '/' : '') + path.names.join('/');
   const git = gitSuffix(scp[3], path);
   return made(`${user}${scp[2]}:${names}${git}`, `ssh://${user}${scp[2]}/${path.names.map(encodeURIComponent).join('/')}${git}`, scp[2], path.names, true, githubHosts);
 }

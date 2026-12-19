@@ -24,6 +24,10 @@ test('parseCloneUrl takes the scp-like form and ssh:// over SSH', () => {
   const scp = parseCloneUrl('git@github.com:octocat/linguist.git');
   assert.equal(scp.url, 'git@github.com:octocat/linguist.git');
   assert.deepEqual([scp.host, scp.owner, scp.name, scp.ssh], ['github.com', 'octocat', 'linguist', true]);
+  // A path from the root of the host keeps its leading slash; its folders are the same.
+  const absolute = parseCloneUrl('git@git.example.com:/srv/git/team/project.git');
+  assert.equal(absolute.url, 'git@git.example.com:/srv/git/team/project.git');
+  assert.deepEqual(absolute.path, ['srv', 'git', 'team', 'project']);
   const ssh = parseCloneUrl('ssh://git@example.com:2222/grp/sub/repo.git');
   assert.equal(ssh.url, 'ssh://git@example.com:2222/grp/sub/repo.git');
   // ghq names the folder by the host without its port.
