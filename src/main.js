@@ -598,7 +598,7 @@ function createWslServers(distro) {
         await ensureAgent(agent, target, { whenIdle: true }).catch((error) => logUpdate(`${name} for ${target} not taken: ${error.message}`));
       }
     },
-    galleryInstallPlan: (id, target, version) => galleryInstallPlan(id, target, version),
+    galleryInstallPlan: (id, target, version, installed) => galleryInstallPlan(id, target, version, installed),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
@@ -1373,7 +1373,7 @@ app.whenReady().then(async () => {
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
-        galleryInstallPlan: (id, version) => galleryInstallPlan(id, undefined, version),
+        galleryInstallPlan: (id, version, installed) => galleryInstallPlan(id, undefined, version, installed),
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);

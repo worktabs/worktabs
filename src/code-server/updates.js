@@ -85,7 +85,9 @@ async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
     const version = release.tag_name.replace(/^v/, '');
     const name = releaseName(version);
     const asset = name && release.assets.find((each) => each.name === `${name}.tar.gz`);
-    if (!asset || !uploadedLongAgo(asset)) continue;
+    // With a minimum age, a build GitHub reports no digest for could be replaced before it is
+    // downloaded unchecked; it is not offered.
+    if (!asset || !uploadedLongAgo(asset) || (minimumDays > 0 && !assetSha256(asset))) continue;
     /** @type {Record<string, string>} */
     const builds = {};
     for (const each of release.assets) {

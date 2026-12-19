@@ -139,6 +139,12 @@ test('code-server is offered at the newest release past its minimum age, with th
   releases[1].assets[2].updated_at = daysAgo(1);
   assert.deepEqual([...(await check((id) => (id === 'code-server' ? 7 : 0))).updates], []);
   delete releases[1].assets[2].updated_at;
+  // With a minimum age, a build without a digest is not offered.
+  const digest150 = releases[1].assets[2].digest;
+  delete releases[1].assets[2].digest;
+  assert.deepEqual([...(await check((id) => (id === 'code-server' ? 7 : 0))).updates], []);
+  assert.equal((await check(() => 0)).updates[0].to, '4.151.0');
+  releases[1].assets[2].digest = digest150;
   // Nothing old enough and newer than the current version: no offer, and no error.
   const none = await check(() => 30);
   assert.deepEqual([...none.updates], []);

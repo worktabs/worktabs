@@ -345,7 +345,7 @@ test('a WSL extension is installed by its plan, at the Windows version when ther
   const exec = f.manager.wsl.exec;
   f.manager.wsl.exec = async (command, args, options) => { flags.push(args.includes('do-not-include-pack-dependencies')); return exec(command, args, options); };
   const plans = { 'acme.one': ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.one@1.4.0'], 'acme.two': [], 'acme.three': ['acme.three@3.0.0'], 'acme.four': [] };
-  f.manager.galleryInstallPlan = async (id, target, version) => { asked.push([id, target, version]); return plans[id]; };
+  f.manager.galleryInstallPlan = async (id, target, version, installed) => { asked.push([id, target, version]); assert.ok(installed.has('acme.base')); return plans[id]; };
   await f.manager.syncExtensions();
   assert.deepEqual(asked, [['acme.one', 'linux-x64', ''], ['acme.two', 'linux-x64', ''], ['acme.three', 'linux-x64', '3.0.0'], ['acme.four', 'linux-x64', '4.0.0']]);
   assert.deepEqual(f.installs(), ['install acme.dep@1.0.0', 'install acme.one@1.4.0', 'install acme.three@3.0.0']);

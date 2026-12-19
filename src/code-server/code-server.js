@@ -49,12 +49,13 @@ async function isInstalled(dir, entries, id, version) {
 // minimum release age and without code-server's own dependency installs, which would take the
 // latest. What it needs and has already (in `entries`, the active index) is kept. Resolves false
 // when a release is not old enough yet, and nothing was installed.
-/** @param {{ extensionsDir: string, installExtension: Function, galleryInstallPlan?: (id: string, version?: string) => Promise<string[] | null> }} manager
+/** @param {{ extensionsDir: string, installExtension: Function, galleryInstallPlan?: (id: string, version?: string, installed?: Set<string>) => Promise<string[] | null> }} manager
  * @param {string} spec @param {any[]} entries @returns {Promise<boolean>} */
 async function installByPlan(manager, spec, entries) {
   const gallery = !spec.toLowerCase().endsWith('.vsix');
   const [id, version = ''] = gallery ? spec.split('@') : [spec];
-  const plan = gallery && manager.galleryInstallPlan ? await manager.galleryInstallPlan(id, version) : null;
+  const installed = new Set(entries.filter((entry) => entry.id && entry.validLocation).map((entry) => entry.id));
+  const plan = gallery && manager.galleryInstallPlan ? await manager.galleryInstallPlan(id, version, installed) : null;
   if (!plan) { await manager.installExtension(spec); return true; }
   if (!plan.length) return false;
   for (const [index, each] of plan.entries()) {
@@ -73,7 +74,7 @@ class CodeServerManager extends InstanceManager {
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
-   *   galleryInstallPlan?: (id: string, version?: string) => Promise<string[] | null> }} options
+   *   galleryInstallPlan?: (id: string, version?: string, installed?: Set<string>) => Promise<string[] | null> }} options
    */
   constructor(options) {
     super();

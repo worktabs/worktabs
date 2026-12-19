@@ -397,9 +397,10 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // own dependency installs. An empty list when a release is not old enough yet (logged; the next
   // start or sync tries again). A failed lookup throws, as code-server's own install would.
   // `version`: the one to take (WSL takes the Windows tabs' version). Open VSX times each target's
-  // build on its own, so that version's build for `target` must be old enough too.
-  /** @param {string} spec @returns {Promise<string[] | null>} */
-  async function galleryInstallPlan(spec, target = localTarget(), version = '') {
+  // build on its own, so that version's build for `target` must be old enough too. `installed`:
+  // lowercase IDs the target has, which are kept, so they need no release on Open VSX (an import).
+  /** @param {string} spec @param {Set<string>} [installed] @returns {Promise<string[] | null>} */
+  async function galleryInstallPlan(spec, target = localTarget(), version = '', installed = new Set()) {
     if (typeof spec !== 'string' || !EXTENSION_ID.test(spec)) return null;
     const days = releaseAgeDays(config, spec);
     if (!openVsx || !(days > 0)) return null;
@@ -418,7 +419,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
         return false;
       }
       for (const member of [...(found.dependencies || []), ...found.bundled]) {
-        if (UNSUPPORTED_EXTENSIONS.includes(member)) continue;
+        if (UNSUPPORTED_EXTENSIONS.includes(member) || installed.has(member)) continue;
         if (!(await visit(member))) return false;
       }
       plan.push(`${found.id}@${found.version}`);
@@ -462,7 +463,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
         // Reuse the verified package directly. Staging another import would rotate the
         // previous version and could change the source of a bundled extension.
         const spec = current ? await extensionImports.package(current) : `${id}@${version}`;
-        await getServers().installExtension(spec);
+        // A gallery version goes through its pinned plan, so what it needs is past the minimum
+        // release age too (installGallery in code-server.js).
+        const servers = getServers();
+        if (current || !servers.installGallery) await servers.installExtension(spec);
+        else if (!(await servers.installGallery(spec))) {
+          throw new Error(t('{spec}, or an extension it needs, is not old enough yet (minimumReleaseAge).', { spec }));
+        }
         if (!installedFor(target).some((item) => item.id === id && item.version === version)) {
           throw new Error(t('Could not verify {name} {version} after repair.', { name, version }));
         }

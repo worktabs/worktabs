@@ -1092,6 +1092,8 @@ test('a missing gallery extension is planned at the newest releases past its min
   assert.deepEqual(await service.galleryInstallPlan('acme.pack', 'linux-x64'), ['acme.base@0.9.0', 'acme.member@1.1.0', 'acme.pack@2.0.0']);
   assert.deepEqual(asked.map(([id, target, , days]) => `${id} ${target} ${days}`), ['acme.pack linux-x64 3', 'acme.base linux-x64 3', 'acme.member linux-x64 3']);
   assert.deepEqual(await service.galleryInstallPlan('acme.cycle'), ['acme.cycle@1.0.0']);
+  // What the target has already is kept, so it needs no release (an import, or one too new).
+  assert.deepEqual(await service.galleryInstallPlan('acme.needs-young', 'win32-x64', '', new Set(['acme.young'])), ['acme.needs-young@1.0.0']);
   // A version that is asked for (WSL's, from Windows) is checked by the time of its build for the target.
   const NOW = Date.parse('2026-12-19T00:00:00Z');
   const ago = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
@@ -1133,5 +1135,26 @@ test('a pack member waits as long as its pack, also at the pack\'s own version',
     assert.deepEqual(coordinator.state.items.map((item) => `${item.id} ${item.to}`), [`acme.member ${expected}`, 'acme.pack 2.0.0']);
     // The member is looked up with the pack's age, not its own default.
     assert.deepEqual(asked, expected === '1.9.0' ? [['acme.pack', 3], ['acme.member', 3]] : [['acme.pack', 3]]);
+  }
+});
+
+test('repair of a gallery release goes through its pinned plan, and stops when it is not old enough', async (t) => {
+  for (const planned of [true, false]) {
+    const context = repairSetup(t, 'gallery');
+    const { scheduled, calls, id, version, repair } = context;
+    const install = context.servers.installExtension;
+    context.servers.installGallery = async (spec) => {
+      calls.push(['gallery', spec]);
+      if (planned) await install(spec);
+      return planned;
+    };
+    await repair();
+    await scheduled.shift()();
+    assert.deepEqual(calls[0], ['gallery', `${id}@${version}`]);
+    if (planned) assert.deepEqual(calls.at(-1), ['probe', [id]]);
+    else {
+      assert.equal(calls.some(([op]) => op === 'probe'), false);
+      assert.match(context.coordinator.state.detail, /is not old enough yet \(minimumReleaseAge\)/);
+    }
   }
 });

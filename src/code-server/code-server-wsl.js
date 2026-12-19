@@ -74,7 +74,7 @@ class WslCodeServerManager extends InstanceManager {
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
-   *   galleryInstallPlan?: (id: string, target: string, version?: string) => Promise<string[] | null>,
+   *   galleryInstallPlan?: (id: string, target: string, version?: string, installed?: Set<string>) => Promise<string[] | null>,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -396,7 +396,7 @@ class WslCodeServerManager extends InstanceManager {
       const behind = unpinned && have.has(id) && !force;
       // Without a version from Windows, code-server would take the latest release; with one, its
       // Linux build can still be newer than the Windows build.
-      const plan = this.galleryInstallPlan ? await this.galleryInstallPlan(extension, this.target, version || '') : null;
+      const plan = this.galleryInstallPlan ? await this.galleryInstallPlan(extension, this.target, version || '', new Set(have.keys())) : null;
       if (plan && !plan.length) continue;
       onStage({ phase: 'install', ...item });
       try {
