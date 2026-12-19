@@ -484,6 +484,44 @@ test('a canceled quit after restarting only installs at the next quit', async ()
   assert.deepEqual(calls, [['quit'], ['swap', '/s', '0.6.0', false]]);
 });
 
+test('a second restart while the tabs are checked waits for the same check', async () => {
+  const finishes = [];
+  const { update, calls } = service({ risks: () => new Promise((resolve) => finishes.push(resolve)) });
+  await update.check();
+  await update.start();
+  // "Restart now" in the side bar, then in Settings, before the first check answers.
+  const first = update.restart();
+  const second = update.restart();
+  assert.equal(first, second);
+  assert.equal(finishes.length, 1);
+  finishes[0]({ busy: [], unobserved: false });
+  await Promise.all([first, second]);
+  assert.deepEqual(calls, [['quit']]);
+
+  // Once that run has ended (the quit was canceled), another restart checks again.
+  update.quitCanceled();
+  const again = update.restart();
+  assert.equal(finishes.length, 2);
+  finishes[1]({ busy: [], unobserved: false });
+  await again;
+  assert.deepEqual(calls, [['quit'], ['quit']]);
+});
+
+test('a restart after a canceled wait starts a new check', async () => {
+  const finishes = [];
+  const { update } = service({ risks: () => new Promise((resolve) => finishes.push(resolve)) });
+  await update.check();
+  await update.start();
+  const first = update.restart();
+  // Install on quit ends the first run while its check is still out.
+  update.installOnQuit();
+  const second = update.restart();
+  assert.notEqual(first, second);
+  assert.equal(finishes.length, 2);
+  for (const finish of finishes) finish({ busy: [], unobserved: false });
+  await Promise.all([first, second]);
+});
+
 test('choosing install on quit supersedes an outstanding restart risk check', async () => {
   let finish;
   const { update, calls } = service({ risks: () => new Promise((resolve) => { finish = resolve; }) });

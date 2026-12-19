@@ -53,7 +53,6 @@
 - The list includes only the accounts that gh on Windows or macOS is signed in to. Accounts that only gh inside WSL is signed in to are not listed.
 - The list asks GitHub only when the list is read again (at startup, with the circular arrow, or after "Add repository…"). After you create a repository on GitHub, read it again with the circular arrow.
 - A repository cloned into a folder that is not in the list (a folder outside the ghq layout that you have not added with "Add repository…") is not recognized as cloned.
-- The distros offered as WSL clone destinations are only the ones read through `repoSources` ([wsl.md](wsl.md#cloning)). If `"repoSources": ["ghq"]`, written by an earlier version, is still there, WSL is not offered.
 - A clone cannot be stopped until it finishes (it times out after 10 minutes). It cannot answer the prompt to accept the host key when SSH connects to a host for the first time, so run `ssh -T git@<host>` once in a terminal first.
 
 ## VS Code settings

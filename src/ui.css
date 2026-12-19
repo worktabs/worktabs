@@ -136,28 +136,96 @@
   padding: 4px var(--control-padding);
   border: 1px solid var(--border, var(--button-border));
   border-radius: var(--control-radius);
-  background: var(--button2-bg);
+  background-color: var(--button2-bg);
   color: var(--button2-text);
   font: inherit;
 }
 
 :where(.update) .text-button:hover, :where(.box) .button:hover {
-  background: var(--button2-hover);
+  background-color: var(--button2-hover);
 }
 
 :where(.update) .text-button.primary, :where(.box) .button.primary {
   border-color: var(--button-border);
-  background: var(--button-bg);
+  background-color: var(--button-bg);
   color: var(--button-text);
 }
 
 :where(.update) .text-button.primary:hover, :where(.box) .button.primary:hover {
-  background: var(--button-hover);
+  background-color: var(--button-hover);
 }
 
 :where(.update) .text-button:focus-visible, :where(.box) .button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Disabled card actions look unavailable, like the dialogs' buttons, and do not react to hover. */
+:where(.update) .text-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:where(.update) .text-button:is(:disabled, [aria-busy='true']):hover {
+  background-color: var(--button2-bg);
+}
+
+:where(.update) .text-button.primary:is(:disabled, [aria-busy='true']):hover {
+  background-color: var(--button-bg);
+}
+
+/* Every button shows that it was pressed (button-feedback.js adds .key-pressed for Enter): a
+   stronger tint than hover laid over its own background, and a slight inset shadow. Hover keeps
+   its flat tint and focus its outline, so the three read differently and can combine. Hover rules
+   set background-color, not the shorthand, so they leave the tint in place. */
+:root {
+  --press-tint: color-mix(in srgb, currentColor 18%, transparent);
+  --press-shadow: inset 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+:root[data-scheme='dark'] {
+  --press-shadow: inset 0 1px 3px rgb(0 0 0 / 0.6);
+}
+
+:where(.update) .text-button.primary, :where(.box) .button.primary, #graph button {
+  --press-tint: rgb(0 0 0 / 0.3);
+}
+
+button:not(:disabled, [aria-disabled='true']):is(:active, .key-pressed), button[data-pending='press'] {
+  background-image: linear-gradient(var(--press-tint), var(--press-tint));
+  box-shadow: var(--press-shadow);
+}
+
+/* A pending action (runPending in button-feedback.js) keeps the focus and full opacity, so it does
+   not read as unavailable. With a label of its own ("Checking tabs…") a ring turns before it. */
+/* !important: the pages' own cursor rules for their buttons are more specific. */
+button[aria-busy='true'] {
+  cursor: progress !important;
+}
+
+button[data-pending='label'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+button[data-pending='label']::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: status-turn 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button[data-pending='label']::before {
+    animation: none;
+  }
 }
 
 /* The same provider mark accompanies its text alternative on every surface. */

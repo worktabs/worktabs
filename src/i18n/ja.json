@@ -395,6 +395,8 @@
   "Release page": "リリースページ",
   "Skip this version": "このバージョンをスキップ",
   "Restart now": "今すぐ再起動",
+  "Checking tabs…": "タブを確認中…",
+  "Saving…": "保存しています…",
   "Install on quit": "終了時にインストール",
   "Cancel the restart": "再起動をキャンセル",
   "Wait for work to finish and save changes before restarting.": "作業が終わるまで待ち、変更を保存してから再起動してください。",

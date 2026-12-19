@@ -4,6 +4,8 @@
 
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
+declare const runPending: typeof import('../button-feedback.js').runPending;
+declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPresses;
 declare const createPageTheme: typeof import('../sidebar/page-theme.js').createPageTheme;
 declare const createSessionDates: typeof import('../sidebar/session-dates.js').createSessionDates;
 declare const activityText: typeof import('../sidebar/time.js').activityText;

@@ -35,7 +35,10 @@ test('activity text and quota marks remain legible on light and dark surfaces', 
 test('only live activity marks move and reduced motion preserves their shapes', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.css'), 'utf8');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*animation: status-([^{}]+))\}/g)];
-  assert.equal(rules.length, 3);
+  assert.equal(rules.length, 4);
+  // The ring of a pending button (button-feedback.js) turns as the working mark does, and stops too.
+  assert.match(rules[3][1], /button\[data-pending='label'\]::before/);
+  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*button\[data-pending='label'\]::before\s*\{\s*animation: none/);
   for (const [state, animation] of [['working', 'turn 0.9s'], ['waiting', 'pulse']]) {
     const [selector] = rules.filter((match) => match[3].startsWith(animation)).map((match) => match[1]);
     assert.ok(selector.includes('#repos, #sessions') && selector.includes('.dot.' + state));

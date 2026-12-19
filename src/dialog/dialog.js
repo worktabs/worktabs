@@ -188,6 +188,8 @@ darkMode.addEventListener('change', () => {
 });
 applyTheme(null);
 
+showKeyPresses(document);
+
 window.host.onShow((dialog, theme) => {
   applyTheme(theme);
   show(dialog);

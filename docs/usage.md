@@ -143,7 +143,7 @@ When ghq is not available, this dialog asks where to clone.
 - Below the field, the places where cloned repositories in the list live are shown, the place with the most repositories first. Press one to put the path for cloning there into the field.
   - For a place with repositories in the ghq layout (`<root>/<host>/<owner>/<name>`), it clones into `<root>` in the same layout. For other places, it clones into `<parent folder>/<name>`.
   - When cloning into WSL, the places of that distro's repositories are shown.
-- You can also pick a folder with "Browse…". The repository goes into `<name>` under the picked folder. If the picked folder has a host folder (such as `github.com`), the ghq layout is used.
+- You can also pick a folder with "Browse…". With no folder in the field, it opens in your home folder (for WSL, the distro's `/home`). The repository goes into `<name>` under the picked folder. If the picked folder has a host folder (such as `github.com`), the ghq layout is used.
 - The last place you cloned into is remembered in the `cloneRoot` setting, and the next clone starts there.
 - Enter clones, Esc cancels. The dialog closes when cloning starts.
 
@@ -507,7 +507,7 @@ At start and twice a day after it, Worktabs asks GitHub for its newest release. 
 
 - "Release notes" opens the release on GitHub. "Skip this version" stops offering that version (the menu still finds it).
 - "Update" downloads the zip of the release, checks it against `SHA256SUMS.txt`, and extracts it next to the app. The app keeps running meanwhile. The bar in the card fills as the download goes.
-- Then the card says the new version is ready. Choose **Install on quit** in Settings to confirm the default. Closing Settings also leaves the download ready for the next quit. "Restart now" waits until no tab is working or waiting for approval and there are no unsaved edits, then quits and starts the new version. The tabs come back as after any restart.
+- Then the card says the new version is ready. Choose **Install on quit** in Settings to confirm the default. Closing Settings also leaves the download ready for the next quit. "Restart now" waits until no tab is working or waiting for approval and there are no unsaved edits, then quits and starts the new version. While it checks the tabs, the button reads "Checking tabs…". Choosing it again in the sidebar or in Settings does not start a second check. The tabs come back as after any restart.
 - After Worktabs quits, a small script waits for it and for everything started from its folder to exit, moves the app aside, moves the new one in, and deletes the old one. If it cannot, the previous version stays, and the card says why at the next start.
 - On Windows, the next start also writes the swap's details to `logs\updates.log` in the data folder. They give the app's process ID, how long each wait took, and the step that failed: waiting for processes (`wait`), removing an earlier `.old` folder (`remove-old`), moving the app aside (`move-app`), moving the new version in (`move-new`), or moving the app back (`move-back`). If processes kept running from the app's folder, each one gets a line with its executable name, process ID, parent process ID, start time and Electron process type (such as `renderer`). Anything that could not be read says `unknown`. From each command line it keeps only the process type, never the arguments, the executable's path or environment variables. The card keeps its short message.
 

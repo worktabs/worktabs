@@ -7,6 +7,7 @@ The main process's modules are grouped by what they deal with, one folder each u
 - `src/main.js`: Electron's main process. Wires the modules below together. Cannot be loaded without Electron
 - `src/config.js`, `src/commands.js`, `src/shell-env.js`: The settings file, running commands (and git's messages), and on mac the login shell's environment (Homebrew's PATH and so on) for an app started from Finder and the like
 - `src/util.js`: Small helpers several modules share (`sleep`, `oneLine`, `samePath`, `coalesce`, `mapLimit`, `progressReporter`, `countingStream`). `wsl/wsl-agent.js` keeps its own, as it runs inside WSL by itself
+- `src/button-feedback.js`: The pressed look for keyboard activation and the pending state of buttons (`runPending`), shared by the sidebar, dialog and Harness view pages. Their look is in `src/ui.css`
 - `src/window/`: The window and what the side bar asks of it. Testable without Electron
   - `window-startup.js` creates the main window, loads its persistent pages, restores the session and connects layout saving to the close guard.
   - `window-layout.js`: Laying out the views, dragging the side bar's edge, and window.json. `sidebar-width.js`: the side bar's width (minimum, maximum, and the width that fits the window)

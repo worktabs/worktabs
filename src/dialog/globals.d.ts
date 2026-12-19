@@ -6,6 +6,8 @@ declare const createAppUpdateCard: typeof import('../sidebar/app-update-card.js'
 declare const createUpdateCard: typeof import('../sidebar/update-card.js').createUpdateCard;
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
+declare const runPending: typeof import('../button-feedback.js').runPending;
+declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPresses;
 declare const dialogKey: typeof import('./keys.js').dialogKey;
 declare const formKey: typeof import('./keys.js').formKey;
 declare const readAgentChoices: typeof import('./settings-choice.js').readAgentChoices;

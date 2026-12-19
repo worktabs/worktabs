@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  background: transparent;
+  background-color: transparent;
   color: var(--text-muted);
   text-align: left;
   white-space: nowrap;
@@ -50,7 +50,7 @@
 }
 
 #tools [aria-pressed=true] .icon { color: var(--accent); }
-#graph :is(#tools, #overview-scope) button:enabled:hover { background: var(--row-hover); color: var(--text); }
+#graph :is(#tools, #overview-scope) button:enabled:hover { background-color: var(--row-hover); color: var(--text); }
 #graph :is(#tools, #overview-scope) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 #tool-credit {
@@ -79,7 +79,7 @@
 #overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
 #graph #overview-scope [aria-pressed=true] {
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
   box-shadow: inset 0 -2px var(--accent);
 }
 
@@ -120,7 +120,7 @@
 #download-icon svg { width: 25px; height: 25px; stroke-width: 1.6; }
 #download h2 { font-size: 20px; line-height: 1.4; margin: 0; }
 #download small { font-size: 13px; font-weight: 400; color: var(--text-muted); }
-#graph #download-source { padding: 0; background: transparent; color: var(--accent); font-size: 12px; text-align: left; }
+#graph #download-source { padding: 0; background-color: transparent; color: var(--accent); font-size: 12px; text-align: left; }
 #graph #download-source:hover { text-decoration: underline; }
 #download-scope { margin: 18px 0; }
 #download-detail { border-top: 1px solid var(--border); padding-top: 14px; color: var(--text-muted); font-size: 12px; }
@@ -224,13 +224,13 @@
   font-weight: 600;
   font-size: 12px;
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+  background-color: color-mix(in srgb, var(--text) 5%, transparent);
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
 }
 
-#overview-list button.session-group:hover { background: var(--row-hover); }
+#overview-list button.session-group:hover { background-color: var(--row-hover); }
 .timeline-line .subject-line { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .timeline-line .prompt-date { margin-left: auto; }
 .family { border-bottom: 1px solid var(--border); }
@@ -282,7 +282,7 @@
   text-align: left;
   padding: 4px 0;
   border: 0;
-  background: transparent;
+  background-color: transparent;
   color: var(--text-muted);
 }
 
