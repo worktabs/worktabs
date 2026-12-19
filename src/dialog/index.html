@@ -55,17 +55,18 @@
             <span id="clone-repo" class="repo"></span>
           </div>
           <div id="clone-note" class="note"></div>
-          <label class="label" for="clone-dest" data-i18n="Folder to clone into"></label>
+          <label class="label" for="clone-root" data-i18n="Root folder for repositories (ghq.root)"></label>
           <div class="field-row">
-            <input id="clone-dest" class="field" type="text" autocomplete="off" spellcheck="false" />
+            <input id="clone-root" class="field" type="text" autocomplete="off" spellcheck="false" />
             <button id="clone-browse" class="button" type="button" data-i18n="Browse…"></button>
           </div>
           <div id="clone-hint" class="hint" aria-live="polite"></div>
-          <div id="clone-choices-label" class="label" data-i18n="Or pick where cloned repositories are"></div>
+          <div id="clone-command" class="command"></div>
+          <div id="clone-choices-label" class="label" data-i18n="Or pick a root that has repositories"></div>
           <div id="clone-choices" class="choices"></div>
         </div>
         <div class="buttons">
-          <button id="clone-start" class="button primary" type="button" data-i18n="Clone"></button>
+          <button id="clone-start" class="button primary" type="button" data-i18n="Save and clone"></button>
           <button id="clone-cancel" class="button" type="button" data-i18n="Cancel"></button>
         </div>
       </div>

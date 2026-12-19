@@ -33,9 +33,9 @@ interface DialogHost {
     create(repo: string, name: string, task: any): Promise<any>;
   };
   clone: {
-    check(dest: string): Promise<any>;
-    browse(dest: string): Promise<any>;
-    start(dest: string): Promise<any>;
+    check(root: string): Promise<any>;
+    browse(root: string): Promise<any>;
+    start(root: string): Promise<any>;
   };
   settings: {
     updates(): Promise<any>;

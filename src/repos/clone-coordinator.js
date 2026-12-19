@@ -1,23 +1,14 @@
 // Cloning the account's repositories, apart from Electron: where a repository can be cloned,
-// cloning it (ghq or git), the dialog that asks where, and putting the new repository in the list.
-// Menus and the native folder picker stay in main.js and come in as `pickFolder`.
+// cloning it (ghq, or git into ghq's layout), the dialog that asks for the root the first time,
+// and putting the new repository in the list. Menus and the native folder picker stay in main.js
+// and come in as `pickFolder`.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { t } = require('../i18n');
-const {
-  checkDestination,
-  cloneDestination,
-  cloneFailure,
-  cloneRoots,
-  defaultDestination,
-  destinationIn,
-  hiddenOwnerName,
-  isHiddenOwner,
-  placeOf,
-  repoKey,
-  rootOf,
-} = require('./clone');
+const { checkRoot, cloneDestination, cloneFailure, cloneRoots, firstRoot, hiddenOwnerName, isHiddenOwner, pathApi, placeOf, repoKey, rootChoices } = require('./clone');
+const { gitMessage, runAt: runCommandAt } = require('../commands');
+const { ghqRootsAt: readRootsAt } = require('./ghq-roots');
 const { saveRepository } = require('./save-repository');
 const { oneLine } = require('../util');
 const { normalizeFolder, parseWslPath } = require('../wsl/wsl');
@@ -25,7 +16,9 @@ const { usableSources } = require('./worktrees');
 
 function createCloneCoordinator({ config, saveConfig, repositories, cloning, dialogs, messageBox, pushState,
   sendRepos, refreshRepos, cloned, log, pickFolder, windowOpen, hasGhq, gitProtocol, cloneRepo, placeFolder,
-  listDistros = async () => ({ names: [] }), platform = process.platform, exists = fs.existsSync, homedir = os.homedir }) {
+  listDistros = async () => ({ names: [] }), platform = process.platform, exists = fs.existsSync, homedir = os.homedir,
+  ghqRootsAt = readRootsAt, runAt = runCommandAt, makeFolder = (folder) => fs.promises.mkdir(folder, { recursive: true }),
+  isFolder = undefined }) {
   // The repository of the accounts at `url` (an entry of ownedList), or null: the side bar names
   // it by its address, and only those GitHub listed are cloned.
   function ownedRepo(url) {
@@ -82,11 +75,27 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     sendRepos();
   }
 
+  // The listed repository whose remote is `repo`'s (by its address now, for one GitHub renamed or
+  // moved), or null: a second clone of it would only be a duplicate to tell apart.
+  function listedClone(repo) {
+    const key = repoKey(repo.url);
+    return (repositories.list || []).find((entry) => {
+      const remote = repositories.remotes.get(entry.path.toLowerCase());
+      return remote && [remote.url, remote.current].some((url) => url && repoKey(url) === key);
+    }) || null;
+  }
+
   // Clones `repo` at `place` (clonePlaces): with ghq where it is installed (ghq decides where),
-  // else into a folder that the dialog asks for.
+  // else with git into ghq's layout under the root ghq would use there. Without a root chosen
+  // there yet (no GHQ_ROOT or ghq.root), the dialog asks for one first.
   async function startClone(repo, place) {
     const key = repoKey(repo.url);
     if (cloning.has(key) || dialogs.has((dialog) => dialog.kind === 'clone')) return;
+    const listed = listedClone(repo);
+    if (listed) {
+      messageBox({ type: 'info', message: t('{repo} is already cloned.', { repo: `${repo.owner}/${repo.name}` }), detail: listed.path });
+      return;
+    }
     const folder = placeFolder(place.distro);
     // At once: asking for ghq takes a moment for a distribution that is not running.
     cloning.add(key);
@@ -95,9 +104,46 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       cloneNow(repo, { folder, ghq: true });
       return;
     }
+    const roots = await readRoots(repo, place.distro);
+    if (roots && roots.configured) {
+      cloneInto(repo, cloneDestination(roots.forUrl, true, repo));
+      return;
+    }
     cloning.delete(key);
     pushState();
-    openCloneDialog(repo, place.distro);
+    if (roots) openCloneDialog(repo, place.distro, roots);
+  }
+
+  // The roots ghq would use where `distro` is (ghqRootsAt in ghq-roots.js), or null after saying
+  // why they could not be read: taking a failed read for "no root" would ask for one again.
+  async function readRoots(repo, distro) {
+    try {
+      return await ghqRootsAt(distro, repo.url);
+    } catch (error) {
+      log(`ghq.root${distro ? ` (WSL: ${distro})` : ''}: ${oneLine(error.message)}`);
+      messageBox({ type: 'error', message: t("Could not read ghq.root from git's settings."), detail: oneLine(gitMessage(error)) });
+      return null;
+    }
+  }
+
+  // Clones `repo` into `dest` with git. A git repository already there joins the list as it is,
+  // as `ghq get` says "exists" and goes on; any other folder there stops it.
+  function cloneInto(repo, dest) {
+    const key = repoKey(repo.url);
+    if (!exists(dest)) {
+      cloneNow(repo, { dest });
+      return;
+    }
+    if (exists(pathApi(dest).join(dest, '.git'))) {
+      addClonedRepo(normalizeFolder(dest), repo, { ghq: false }).finally(() => {
+        cloning.delete(key);
+        pushState();
+      });
+      return;
+    }
+    cloning.delete(key);
+    pushState();
+    messageBox({ type: 'error', message: t('Could not clone {repo}.', { repo: `${repo.owner}/${repo.name}` }), detail: t('{path} already exists and is not a git repository', { path: dest }) });
   }
 
   // Clones `repo`, marked as being cloned meanwhile: with ghq where `folder` is, or with git into
@@ -129,15 +175,17 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   }
 
   // Puts a repository just cloned into the list, as one of the other repositories: shown at once,
-  // with its remote known, so that its row goes from the section of those not cloned. ghq lists it
-  // when the list reads ghq there (repoSources); else it is added to config.repos, as "Add
+  // with its remote known, so that its row goes from the section of those not cloned. The list
+  // reads it when it reads ghq there (repoSources): ghq's list, or here without ghq the scan of
+  // ghq's roots, which the clone went under. WSL is not scanned without ghq (#366), so a clone
+  // there without ghq, like one the list does not read, is added to config.repos, as "Add
   // repository" does. The side bar expands it to show its primary; the sources are read again
   // behind it.
   async function addClonedRepo(folder, repo, { ghq }) {
     const wsl = parseWslPath(folder);
     const sources = usableSources(config.repoSources || [], platform).map((source) => source.toLowerCase());
-    const read = wsl ? sources.includes('wsl') || sources.includes(`wsl:${wsl.distro.toLowerCase()}`) : sources.includes('ghq');
-    const source = ghq && read ? (wsl ? `wsl:${wsl.distro}` : 'ghq') : 'config';
+    const read = wsl ? ghq && (sources.includes('wsl') || sources.includes(`wsl:${wsl.distro.toLowerCase()}`)) : sources.includes('ghq');
+    const source = read ? (wsl ? `wsl:${wsl.distro}` : 'ghq') : 'config';
     if (source === 'config' && !await saveRepository(folder, { config, saveConfig, messageBox, cloned: true })) return;
     repositories.add(folder, source, { provider: 'github', url: repo.url, visibility: repo.visibility, current: null });
     cloned(folder);
@@ -156,41 +204,63 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // dialog's options keep only what its page shows.
   let dialogDistro = { url: '', distro: null };
 
-  // Asks where to clone `repo` with git, in the distribution `distro` or here (null), in the dialog
-  // for it (src/dialog/clone.js): from where the listed repositories there are, the folder cloned
-  // into last first. The page starts the clone (clone:start).
-  function openCloneDialog(repo, distro) {
+  // Asks for the root to clone `repo` under, in the distribution `distro` or here (null), in the
+  // dialog for it (src/dialog/clone.js), once per place: the answer goes into git's ghq.root there.
+  // It starts from the folder cloned into last before roots were asked for when that is a root in
+  // ghq's layout (cloneRoot in config.json), else ~/ghq there; the roots the listed repositories
+  // there are in can be picked. `roots`: ghqRootsAt's answer, read here when not given. The page
+  // starts the clone (clone:start).
+  async function openCloneDialog(repo, distro, roots = null) {
     if (!windowOpen() || dialogs.has((dialog) => dialog.kind === 'clone')) return;
+    const read = roots || (await readRoots(repo, distro));
+    if (!read || !windowOpen() || dialogs.has((dialog) => dialog.kind === 'clone')) return;
     const place = distro ? distro.toLowerCase() : '';
     dialogDistro = { url: repo.url, distro };
-    const roots = cloneRoots(reposAt(place));
+    const listed = cloneRoots(reposAt(place));
     const remembered = config.cloneRoot && placeOf(config.cloneRoot) === place ? config.cloneRoot : null;
     dialogs.open({
       kind: 'clone',
       url: repo.url,
       slug: `${repo.owner}/${repo.name}`,
-      place: distro ? `WSL: ${distro}` : platform === 'win32' ? 'Windows' : '',
-      dest: defaultDestination(roots, remembered, repo),
-      choices: roots.slice(0, 10).map((root) => ({ dest: cloneDestination(root.root, root.ghq, repo), count: root.count })),
+      place: placeLabel(distro),
+      root: read.configured ? read.forUrl : firstRoot(remembered, listed, read.primary),
+      choices: rootChoices(listed, read.primary).slice(0, 10),
     });
   }
 
-  // The dialog that asks where to clone, when it is in front: what its page asks is done for it
-  // only.
+  const placeLabel = (distro) => (distro ? `WSL: ${distro}` : platform === 'win32' ? 'Windows' : '');
+
+  // The dialog that asks for the root, when it is in front: what its page asks is done for it only.
   function cloneDialogInFront() {
     const current = dialogs.current;
     return current && current.kind === 'clone' ? current : null;
   }
 
-  // Whether the repository can be cloned into the folder written in the dialog (checkDestination in
-  // clone.js): { dest: as the app keeps it, distro and linux: its distribution and path in WSL (else
-  // null), error }.
-  function checkCloneDestination(text) {
-    const { dest, error } = checkDestination(text, { platform });
-    if (error) return { dest, distro: null, linux: null, error };
-    const folder = normalizeFolder(dest);
-    const wsl = parseWslPath(folder);
-    return { dest: folder, distro: wsl ? wsl.distro : null, linux: wsl ? wsl.path : null, error: null };
+  // The distribution the dialog in front was opened for (null here).
+  function shownDistro(shown) {
+    return dialogDistro.url === shown.url ? dialogDistro.distro : null;
+  }
+
+  // Whether the root written in the dialog can take the repository (checkRoot in clone.js):
+  // { root and dest: as the app keeps them, distro: its distribution in WSL (else null), linux and
+  // rootLinux: their Linux paths there (else null), error }. The root must be where the dialog
+  // was opened for: its ghq.root goes into git's settings there.
+  function checkCloneRoot(text) {
+    const shown = cloneDialogInFront();
+    const repo = shown && ownedRepo(shown.url);
+    const none = { distro: null, linux: null, rootLinux: null };
+    if (!repo) return { root: '', dest: '', ...none, error: t('This repository is no longer in the list') };
+    const checked = checkRoot(text, repo, { exists, platform, ...(isFolder ? { isFolder } : {}) });
+    if (checked.error) return { ...checked, ...none };
+    const root = normalizeFolder(checked.root);
+    const wsl = parseWslPath(root);
+    const distro = shownDistro(shown);
+    if ((wsl ? wsl.distro.toLowerCase() : null) !== (distro ? distro.toLowerCase() : null)) {
+      return { root, dest: checked.dest, ...none, error: t('Choose a folder in {place}', { place: placeLabel(distro) }) };
+    }
+    const dest = cloneDestination(root, true, repo);
+    const linux = wsl ? parseWslPath(dest).path : null;
+    return { root, dest, distro: wsl ? wsl.distro : null, linux, rootLinux: wsl ? wsl.path : null, error: null };
   }
 
   // The nearest folder above `p` (or `p` itself) that is there, for the folder picker to open in;
@@ -206,43 +276,57 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     return fallback;
   }
 
-  // "Browse…" in the dialog: picks a folder, and resolves where the repository goes under it
-  // (destinationIn in clone.js): { dest }, null when none was picked.
-  async function browseCloneDestination(current) {
+  // "Browse…" in the dialog: picks the root: { root }, null when none was picked.
+  async function browseCloneRoot(current) {
     const shown = cloneDialogInFront();
     const repo = shown && ownedRepo(shown.url);
-    if (!repo) return { dest: null };
+    if (!repo) return { root: null };
     const text = typeof current === 'string' ? current.trim() : '';
     // With no folder written, a dialog for WSL starts in that distribution's /home, not here.
-    const distro = dialogDistro.url === shown.url ? dialogDistro.distro : null;
+    const distro = shownDistro(shown);
     const start = distro ? existingFolder(path.win32.join(placeFolder(distro), 'home'), placeFolder(distro)) : homedir();
     const picked = await pickFolder({
-      title: t('Where to clone {repo}', { repo: shown.slug }),
-      defaultPath: text ? existingFolder(path.dirname(text)) : start,
+      title: t('Root folder for repositories (ghq.root)'),
+      defaultPath: text ? existingFolder(text, start) : start,
     });
-    if (!picked || cloneDialogInFront() !== shown) return { dest: null };
-    const folder = normalizeFolder(picked);
-    return { dest: destinationIn(folder, cloneRoots(reposAt(placeOf(folder))), repo) };
+    if (!picked || cloneDialogInFront() !== shown) return { root: null };
+    return { root: normalizeFolder(picked) };
   }
 
-  // "Clone" in the dialog: starts cloning into the folder written there, and keeps where it went
-  // for next time (cloneRoot in config.json). Resolves { error } when it cannot; the page closes
-  // once it has started, and the row says it is being cloned.
-  function cloneFromDialog(text) {
+  // "Save and clone" in the dialog: makes the root, adds it to ghq.root in git's global settings
+  // where it is (git in the distribution for WSL), then clones into it. The root is made first so
+  // that a folder that cannot be made is not left in git's settings. Resolves { error } when it
+  // cannot, with nothing cloned; the page closes once the clone has started, and the row says it
+  // is being cloned.
+  async function cloneFromDialog(text) {
     const shown = cloneDialogInFront();
     const repo = shown && ownedRepo(shown.url);
     if (!repo) return { error: t('This repository is no longer in the list') };
     if (isCloning(repo)) return { error: t('This repository is being cloned') };
-    const checked = checkCloneDestination(text);
+    const checked = checkCloneRoot(text);
     if (checked.error) return checked;
-    const cloneRoot = rootOf(checked.dest, repo);
+    const key = repoKey(repo.url);
+    const at = placeFolder(checked.distro);
+    cloning.add(key);
+    pushState();
+    const stop = (error) => {
+      cloning.delete(key);
+      pushState();
+      return { error };
+    };
     try {
-      saveConfig({ ...config, cloneRoot }, ['cloneRoot']);
+      if (checked.rootLinux) await runAt(at, 'mkdir', ['-p', '--', checked.rootLinux]);
+      else await makeFolder(checked.root);
     } catch (error) {
-      return { error: error.message };
+      return stop(t('Could not create {path}: {message}', { path: checked.root, message: oneLine(gitMessage(error)) }));
     }
-    config.cloneRoot = cloneRoot;
-    cloneNow(repo, { dest: checked.dest });
+    try {
+      await runAt(at, 'git', ['config', '--global', '--add', 'ghq.root', checked.rootLinux || checked.root]);
+    } catch (error) {
+      return stop(t('Could not save ghq.root: {message}', { message: oneLine(gitMessage(error)) }));
+    }
+    log(`ghq.root${checked.distro ? ` (WSL: ${checked.distro})` : ''}: added ${checked.rootLinux || checked.root}`);
+    cloneInto(repo, checked.dest);
     return {};
   }
 
@@ -251,8 +335,8 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   const notCloning = () => ({ error: t('The dialog that asks where to clone is closed') });
   const fromDialog = (request) => (text) => (cloneDialogInFront() ? request(text) : notCloning());
   const dialogRequests = {
-    check: fromDialog(checkCloneDestination),
-    browse: fromDialog(browseCloneDestination),
+    check: fromDialog(checkCloneRoot),
+    browse: fromDialog(browseCloneRoot),
     start: fromDialog(cloneFromDialog),
   };
 

@@ -9,9 +9,14 @@ const { repoKey } = require('../src/repos/clone');
 
 const repo = { url: 'https://github.com/octo/hello', host: 'github.com', owner: 'octo', name: 'hello', visibility: 'private' };
 const root = path.resolve('test-clones');
+const ghqHome = path.join(root, 'ghq');
+// GhqRoots (ghq-roots.js) with no root chosen: ghq's default ~/ghq.
+const unset = (home = ghqHome) => ({ roots: [home], primary: home, urlRoots: [], forUrl: home, configured: false });
+const chosen = (at) => ({ roots: [at], primary: at, urlRoots: [], forUrl: at, configured: true });
+const wslHome = (distro) => `\\\\wsl.localhost\\${distro}\\home\\me\\ghq`;
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDistros = [] } = {}) {
+function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDistros = [], remotes = [] } = {}) {
   const calls = [];
   const opened = [];
   let current = null;
@@ -20,7 +25,7 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
     owned: [repo],
     ghqDistros: new Map(ghqDistros),
     list,
-    remotes: new Map(),
+    remotes: new Map(remotes),
     add: (...args) => calls.push(['add', ...args]),
   };
   const cloning = new Set();
@@ -48,6 +53,10 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
     platform: 'linux',
     exists: () => false,
     homedir: () => root,
+    ghqRootsAt: async (distro) => unset(distro ? wslHome(distro) : ghqHome),
+    runAt: async (folder, command, args) => { calls.push(['runAt', folder, command, args]); return ''; },
+    makeFolder: async (folder) => { calls.push(['mkdir', folder]); },
+    isFolder: () => true,
     ...overrides,
   });
   return { coordinator, calls, opened, config, cloning, dialogs };
@@ -97,27 +106,6 @@ test('refreshDistros reads nothing outside Windows, and once at a time on Window
   const { coordinator } = setup({ platform: 'win32', listDistros });
   await Promise.all([coordinator.refreshDistros(), coordinator.refreshDistros()]);
   assert.equal(reads, 1);
-});
-
-test('a clone into a distribution the list does not read is added to config.repos', async () => {
-  const dest = '\\\\wsl.localhost\\Ubuntu\\home\\me\\hello';
-  const { coordinator, calls, dialogs } = setup({ platform: 'win32', exists: () => false }, { config: { repoSources: ['ghq'] } });
-  coordinator.openCloneDialog(repo, 'Ubuntu');
-  assert.equal(dialogs.current.place, 'WSL: Ubuntu');
-  assert.deepEqual(coordinator.dialogRequests.start(dest), {});
-  await settle();
-  const add = calls.find((call) => call[0] === 'add');
-  assert.equal(add[2], 'config');
-});
-
-test('the dialog checks a folder as full or not by the platform it was given, not the one it runs on', () => {
-  const dest = '\\\\wsl.localhost\\Ubuntu\\home\\me\\hello';
-  const windows = setup({ platform: 'win32' });
-  windows.coordinator.openCloneDialog(repo, 'Ubuntu');
-  assert.deepEqual(windows.coordinator.dialogRequests.check(dest), { dest, distro: 'Ubuntu', linux: '/home/me/hello', error: null });
-  const linux = setup({ platform: 'linux' });
-  linux.coordinator.openCloneDialog(repo, null);
-  assert.equal(linux.coordinator.dialogRequests.check(dest).error, 'Enter a full path');
 });
 
 test('startClone clones with ghq where it is installed, and the repository joins the list from ghq', async () => {
@@ -178,47 +166,6 @@ test('a completed clone retries only the settings write, including after another
   assert.equal(fs.readFileSync(path.join(folder, 'README.md'), 'utf8'), 'hello\n');
 });
 
-test('canceling a save leaves the clone on disk and clears the busy state', async (t) => {
-  const dir = tempDir(t);
-  const folder = path.join(dir, 'hello');
-  // Real folders of this machine, so they are checked as its own paths.
-  const { coordinator, config, calls, cloning, dialogs } = setup({
-    platform: process.platform,
-    cloneRepo: async () => makeRepo(dir, 'hello'),
-    saveConfig: (_next, keys) => { if (keys.includes('repos')) throw new Error('disk full'); },
-  });
-  dialogs.open({ kind: 'clone', url: repo.url });
-  assert.deepEqual(coordinator.dialogRequests.start(folder), {});
-  await settle();
-  assert.equal(cloning.size, 0);
-  assert.deepEqual(config.repos, []);
-  assert.equal(calls.some(([name]) => name === 'add' || name === 'cloned'), false);
-  assert.equal(fs.existsSync(path.join(folder, '.git')), true);
-});
-
-test('a failed destination save leaves the previous root in place and the clone dialog usable', () => {
-  const { coordinator, config, dialogs } = setup({ platform: process.platform, saveConfig: () => { throw new Error('disk full'); } });
-  dialogs.open({ kind: 'clone', url: repo.url });
-  assert.match(coordinator.dialogRequests.start(path.join(root, 'hello')).error, /disk full/);
-  assert.equal(config.cloneRoot, '');
-  assert.equal(coordinator.isCloning(repo), false);
-});
-
-test('startClone without ghq asks where in the dialog, from where the listed repositories are', async () => {
-  const list = [{ path: path.join(root, 'work', 'one'), git: true }, { path: path.join(root, 'work', 'two'), git: true }];
-  const { coordinator, opened, cloning } = setup({}, { list });
-  await coordinator.startClone(repo, { label: '', distro: null });
-  assert.equal(cloning.size, 0);
-  assert.equal(opened.length, 1);
-  assert.equal(opened[0].kind, 'clone');
-  assert.equal(opened[0].slug, 'octo/hello');
-  assert.equal(opened[0].dest, path.join(root, 'work', 'hello'));
-  assert.deepEqual(opened[0].choices, [{ dest: path.join(root, 'work', 'hello'), count: 2 }]);
-  // While it is up, another clone does not start.
-  await coordinator.startClone(repo, { label: '', distro: null });
-  assert.equal(opened.length, 1);
-});
-
 test('a failed clone says what git said and is no longer marked as being cloned', async () => {
   const error = Object.assign(new Error('clone failed'), { stderr: 'fatal: repository not found\n' });
   const { coordinator, calls, cloning } = setup({ hasGhq: async () => true, cloneRepo: async () => { throw error; } });
@@ -234,37 +181,214 @@ test('the dialog requests answer only while the clone dialog is in front', async
   const { coordinator } = setup();
   const closed = { error: 'The dialog that asks where to clone is closed' };
   assert.deepEqual(coordinator.dialogRequests.check('/x'), closed);
-  assert.deepEqual(coordinator.dialogRequests.start('/x'), closed);
+  assert.deepEqual(await coordinator.dialogRequests.start('/x'), closed);
   assert.deepEqual(await coordinator.dialogRequests.browse('/x'), closed);
 });
 
-test('Clone in the dialog checks the folder, remembers its root, and clones there once', async () => {
-  const { coordinator, calls, config, dialogs } = setup({ platform: process.platform });
-  dialogs.open({ kind: 'clone', url: repo.url, slug: 'octo/hello' });
-  assert.equal(coordinator.dialogRequests.check('').error, 'Enter the folder to clone into');
-  assert.equal(coordinator.dialogRequests.check('relative').error, 'Enter a full path');
-  const dest = path.join(root, 'work', 'hello');
-  assert.deepEqual(coordinator.dialogRequests.check(dest), { dest, distro: null, linux: null, error: null });
-  assert.deepEqual(coordinator.dialogRequests.start(dest), {});
-  assert.equal(config.cloneRoot, path.join(root, 'work'));
-  assert.deepEqual(coordinator.dialogRequests.start(dest), { error: 'This repository is being cloned' });
-  await settle();
-  assert.equal(calls.find((call) => call[0] === 'add')[1], dest);
-  assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
+test('startClone without ghq or a root asks for the root once, from ~/ghq and the ghq roots in the list', async () => {
+  const list = [
+    { path: path.join(root, 'src', 'github.com', 'a', 'one'), git: true },
+    { path: path.join(root, 'work', 'two'), git: true },
+  ];
+  const { coordinator, opened, cloning, calls } = setup({}, { list });
+  await coordinator.startClone(repo, { label: '', distro: null });
+  assert.equal(cloning.size, 0);
+  assert.equal(opened.length, 1);
+  assert.deepEqual(opened[0], {
+    kind: 'clone',
+    url: repo.url,
+    slug: 'octo/hello',
+    place: '',
+    root: ghqHome,
+    choices: [{ root: path.join(root, 'src'), count: 1 }, { root: ghqHome, count: 0 }],
+  });
+  assert.ok(!calls.some(([name]) => name === 'runAt' || name === 'mkdir'));
+  // While it is up, another clone does not start.
+  await coordinator.startClone(repo, { label: '', distro: null });
+  assert.equal(opened.length, 1);
 });
 
-test('Browse in the dialog opens near the folder written, and puts the repository under the one picked', async () => {
+test('the root dialog starts from cloneRoot when it is a ghq root, else ~/ghq', async () => {
+  const src = path.join(root, 'src');
+  const list = [{ path: path.join(src, 'github.com', 'a', 'one'), git: true }];
+  const ghqRoot = setup({}, { list, config: { cloneRoot: src } });
+  await ghqRoot.coordinator.startClone(repo, { distro: null });
+  assert.equal(ghqRoot.opened[0].root, src);
+  const parent = setup({}, { list, config: { cloneRoot: path.join(root, 'work') } });
+  await parent.coordinator.startClone(repo, { distro: null });
+  assert.equal(parent.opened[0].root, ghqHome);
+  // cloneRoot in WSL is not a root here.
+  const elsewhere = setup({ platform: 'win32' }, { list, config: { cloneRoot: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src' } });
+  await elsewhere.coordinator.startClone(repo, { distro: null });
+  assert.equal(elsewhere.opened[0].root, ghqHome);
+  assert.equal(elsewhere.opened[0].place, 'Windows');
+});
+
+test('startClone with a root set clones straight into ghq layout, and the scan lists it', async () => {
+  const src = path.join(root, 'src');
+  const seen = [];
+  const { coordinator, calls, opened, config, cloning } = setup({
+    ghqRootsAt: async (distro, url) => { seen.push([distro, url]); return chosen(src); },
+  });
+  await coordinator.startClone(repo, { label: '', distro: null });
+  await settle();
+  const dest = path.join(src, 'github.com', 'octo', 'hello');
+  assert.deepEqual(seen, [[null, repo.url]]);
+  assert.equal(opened.length, 0);
+  assert.equal(calls.find((call) => call[0] === 'add')[1], dest);
+  assert.equal(calls.find((call) => call[0] === 'add')[2], 'ghq');
+  assert.deepEqual(config.repos, []);
+  assert.equal(config.cloneRoot, '');
+  assert.equal(cloning.size, 0);
+});
+
+test('a clone with a root set goes to the root git picks for its address', async () => {
+  const work = path.join(root, 'work');
+  const { coordinator, calls } = setup({ ghqRootsAt: async () => ({ ...chosen(path.join(root, 'src')), forUrl: work }) });
+  await coordinator.startClone(repo, { distro: null });
+  await settle();
+  assert.equal(calls.find((call) => call[0] === 'add')[1], path.join(work, 'github.com', 'octo', 'hello'));
+});
+
+test('a git repository already where the clone goes joins the list; another folder there stops it', async () => {
+  const src = path.join(root, 'src');
+  const dest = path.join(src, 'github.com', 'octo', 'hello');
+  let clones = 0;
+  const cloneRepo = async () => { clones += 1; return dest; };
+  const there = setup({ ghqRootsAt: async () => chosen(src), cloneRepo, exists: (p) => p === dest || p === path.join(dest, '.git') });
+  await there.coordinator.startClone(repo, { distro: null });
+  await settle();
+  assert.equal(clones, 0);
+  assert.equal(there.calls.find((call) => call[0] === 'add')[1], dest);
+  assert.equal(there.cloning.size, 0);
+  const other = setup({ ghqRootsAt: async () => chosen(src), cloneRepo, exists: (p) => p === dest });
+  await other.coordinator.startClone(repo, { distro: null });
+  await settle();
+  assert.equal(clones, 0);
+  assert.deepEqual(other.calls.filter((call) => call[0] === 'message').map((call) => call[1]), ['Could not clone octo/hello.']);
+  assert.ok(!other.calls.some((call) => call[0] === 'add'));
+  assert.equal(other.cloning.size, 0);
+});
+
+test('a repository listed with the same remote is not cloned again', async () => {
+  const listed = path.join(root, 'elsewhere', 'hello');
+  // By the remote's address, or by where GitHub has a renamed one now.
+  for (const remote of [{ url: 'https://github.com/Octo/Hello.git', current: null }, { url: 'https://github.com/octo/old-name', current: repo.url }]) {
+    let asked = 0;
+    const { coordinator, calls, cloning } = setup({ hasGhq: async () => { asked += 1; return true; } },
+      { list: [{ path: listed, git: true }], remotes: [[listed.toLowerCase(), remote]] });
+    await coordinator.startClone(repo, { distro: null });
+    await settle();
+    assert.equal(asked, 0);
+    assert.equal(cloning.size, 0);
+    assert.deepEqual(calls.filter((call) => call[0] === 'message').map((call) => call[1]), ['octo/hello is already cloned.']);
+    assert.ok(!calls.some((call) => call[0] === 'add' || call[0] === 'push'));
+  }
+});
+
+test('roots that cannot be read are not taken for none: the clone stops and says why', async () => {
+  const error = Object.assign(new Error('git config failed'), { stderr: 'fatal: bad config line 3 in file ~/.gitconfig\n' });
+  const { coordinator, calls, opened, cloning } = setup({ ghqRootsAt: async () => { throw error; } });
+  await coordinator.startClone(repo, { distro: null });
+  assert.equal(opened.length, 0);
+  assert.equal(cloning.size, 0);
+  assert.deepEqual(calls.filter((call) => call[0] === 'message').map((call) => call[1]), ["Could not read ghq.root from git's settings."]);
+  assert.ok(calls.some((call) => call[0] === 'log' && /bad config|git config failed/.test(call[1])));
+});
+
+test('Save and clone makes the root, adds it to ghq.root, and clones under it once', async () => {
+  const { coordinator, calls, config, cloning, dialogs } = setup({ platform: process.platform });
+  await coordinator.openCloneDialog(repo, null);
+  assert.equal(dialogs.current.root, ghqHome);
+  assert.equal(coordinator.dialogRequests.check('').error, 'Enter the root folder');
+  assert.equal(coordinator.dialogRequests.check('relative').error, 'Enter a full path');
+  const dest = path.join(ghqHome, 'github.com', 'octo', 'hello');
+  assert.deepEqual(coordinator.dialogRequests.check(ghqHome), { root: ghqHome, dest, distro: null, linux: null, rootLinux: null, error: null });
+  const started = coordinator.dialogRequests.start(ghqHome);
+  assert.equal(cloning.size, 1);
+  assert.deepEqual(await coordinator.dialogRequests.start(ghqHome), { error: 'This repository is being cloned' });
+  assert.deepEqual(await started, {});
+  await settle();
+  const steps = calls.filter(([name]) => ['mkdir', 'runAt', 'add'].includes(name)).map((call) => call.slice(0, 4));
+  assert.deepEqual(steps, [
+    ['mkdir', ghqHome],
+    ['runAt', null, 'git', ['config', '--global', '--add', 'ghq.root', ghqHome]],
+    ['add', dest, 'ghq', { provider: 'github', url: repo.url, visibility: 'private', current: null }],
+  ]);
+  // cloneRoot is no longer written: ghq.root is where the root is kept.
+  assert.equal(config.cloneRoot, '');
+  assert.ok(!calls.some((call) => call[0] === 'save'));
+  assert.equal(cloning.size, 0);
+});
+
+test('Save and clone into WSL makes the root and writes ghq.root with git in the distribution', async () => {
+  const ghq = wslHome('Ubuntu');
+  const { coordinator, calls, config } = setup({ platform: 'win32' }, { config: { repoSources: ['ghq', 'wsl'] } });
+  await coordinator.startClone(repo, { label: 'WSL: Ubuntu', distro: 'Ubuntu' });
+  assert.deepEqual(coordinator.dialogRequests.check(ghq), {
+    root: ghq,
+    dest: `${ghq}\\github.com\\octo\\hello`,
+    distro: 'Ubuntu',
+    linux: '/home/me/ghq/github.com/octo/hello',
+    rootLinux: '/home/me/ghq',
+    error: null,
+  });
+  // The root must be where the dialog is for.
+  assert.equal(coordinator.dialogRequests.check('C:\\src').error, 'Choose a folder in WSL: Ubuntu');
+  assert.deepEqual(await coordinator.dialogRequests.start(ghq), {});
+  await settle();
+  const at = '\\\\wsl.localhost\\Ubuntu\\';
+  assert.deepEqual(calls.filter((call) => call[0] === 'runAt'), [
+    ['runAt', at, 'mkdir', ['-p', '--', '/home/me/ghq']],
+    ['runAt', at, 'git', ['config', '--global', '--add', 'ghq.root', '/home/me/ghq']],
+  ]);
+  assert.ok(!calls.some((call) => call[0] === 'mkdir'));
+  // WSL is not scanned without ghq (#366): the clone is kept in config.repos to show.
+  assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
+  assert.deepEqual(config.repos, [`${ghq}\\github.com\\octo\\hello`]);
+});
+
+test('a dialog here refuses a root in WSL', async () => {
+  const { coordinator } = setup({ platform: 'win32' });
+  await coordinator.openCloneDialog(repo, null);
+  assert.equal(coordinator.dialogRequests.check(wslHome('Ubuntu')).error, 'Choose a folder in Windows');
+});
+
+test('a root that cannot be made or saved stops before cloning, and the dialog stays usable', async () => {
+  const failing = (what) => async () => { throw Object.assign(new Error(`${what} failed`), { stderr: `error: could not lock config file\n` }); };
+  const made = setup({ platform: process.platform, makeFolder: async () => { throw new Error('mkdir failed'); } });
+  await made.coordinator.openCloneDialog(repo, null);
+  assert.match((await made.coordinator.dialogRequests.start(ghqHome)).error, /^Could not create .*: mkdir failed$/);
+  assert.ok(!made.calls.some((call) => call[0] === 'runAt'));
+  const saved = setup({ platform: process.platform, runAt: failing('git') });
+  await saved.coordinator.openCloneDialog(repo, null);
+  assert.deepEqual(await saved.coordinator.dialogRequests.start(ghqHome), { error: 'Could not save ghq.root: could not lock config file' });
+  for (const { calls, cloning, coordinator } of [made, saved]) {
+    assert.equal(cloning.size, 0);
+    assert.ok(!calls.some((call) => call[0] === 'add'));
+    assert.equal(coordinator.isCloning(repo), false);
+  }
+});
+
+test('the dialog opened by the control port with a root set starts from that root', async () => {
+  const src = path.join(root, 'src');
+  const { coordinator, dialogs } = setup({ ghqRootsAt: async () => chosen(src) });
+  await coordinator.openCloneDialog(repo, null);
+  assert.equal(dialogs.current.root, src);
+});
+
+test('Browse in the dialog picks the root, opening near the root written', async () => {
   const picked = [];
   const near = path.join(root, 'work');
-  const { coordinator, dialogs } = setup({
+  const { coordinator } = setup({
     exists: (folder) => folder === near,
     pickFolder: async (options) => { picked.push(options); return picked.length === 1 ? path.join(root, 'elsewhere') : null; },
   });
-  dialogs.open({ kind: 'clone', url: repo.url, slug: 'octo/hello' });
-  assert.deepEqual(await coordinator.dialogRequests.browse(path.join(near, 'missing', 'hello')), { dest: path.join(root, 'elsewhere', 'hello') });
+  await coordinator.openCloneDialog(repo, null);
+  assert.deepEqual(await coordinator.dialogRequests.browse(path.join(near, 'missing')), { root: path.join(root, 'elsewhere') });
   assert.equal(picked[0].defaultPath, near);
-  assert.equal(picked[0].title, 'Where to clone octo/hello');
-  assert.deepEqual(await coordinator.dialogRequests.browse(''), { dest: null });
+  assert.equal(picked[0].title, 'Root folder for repositories (ghq.root)');
+  assert.deepEqual(await coordinator.dialogRequests.browse(''), { root: null });
   assert.equal(picked[1].defaultPath, root);
 });
 
@@ -273,17 +397,17 @@ test('Browse in a dialog for WSL starts in that distribution\'s /home when no fo
   const home = '\\\\wsl.localhost\\Ubuntu\\home';
   const options = (exists) => ({ platform: 'win32', exists, pickFolder: async (o) => { picked.push(o); return null; } });
   const first = setup(options((folder) => folder === home));
-  first.coordinator.openCloneDialog(repo, 'Ubuntu');
+  await first.coordinator.openCloneDialog(repo, 'Ubuntu');
   await first.coordinator.dialogRequests.browse('');
   assert.equal(picked[0].defaultPath, home);
   // The distribution's root when /home cannot be seen.
   const second = setup(options(() => false));
-  second.coordinator.openCloneDialog(repo, 'Ubuntu');
+  await second.coordinator.openCloneDialog(repo, 'Ubuntu');
   await second.coordinator.dialogRequests.browse('');
   assert.equal(picked[1].defaultPath, '\\\\wsl.localhost\\Ubuntu\\');
   // A dialog for here still starts in the home folder.
   const here = setup(options(() => false));
-  here.coordinator.openCloneDialog(repo, null);
+  await here.coordinator.openCloneDialog(repo, null);
   await here.coordinator.dialogRequests.browse('');
   assert.equal(picked[2].defaultPath, root);
 });

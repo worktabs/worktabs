@@ -55,22 +55,23 @@ function worktreeDialog({ repo, name, github } = {}) {
   };
 }
 
-// The dialog that asks where to clone a repository with git, where there is no ghq to decide (see
-// openCloneDialog in main.js), with a form of its own (src/dialog/clone.js). `url`: the
-// repository's address on GitHub; `slug`: owner/name; `place`: where it goes ('Windows', 'WSL:
-// Ubuntu', or '' on macOS); `dest`: the folder it starts with; `choices`: other folders, from
-// where the listed repositories are ([{ dest, count }]). Its page answers 0 once the clone has
-// started; closed without one, it answers 1.
-/** @param {{ url?: string, slug?: string, place?: string, dest?: string, choices?: { dest: string, count: number }[] }} [options] */
-function cloneDialog({ url, slug, place, dest, choices } = {}) {
+// The dialog that asks, where there is no ghq, for the root to clone a repository with git under
+// in ghq's layout, the first time at a place (see openCloneDialog in clone-coordinator.js), with a
+// form of its own (src/dialog/clone.js). `url`: the repository's address on GitHub; `slug`:
+// owner/name; `place`: where it goes ('Windows', 'WSL: Ubuntu', or '' on macOS); `root`: the root
+// it starts with; `choices`: roots to pick from ([{ root, count }], count 0 for ~/ghq when it has
+// no repository yet). Its page answers 0 once the clone has started; closed without one, it
+// answers 1.
+/** @param {{ url?: string, slug?: string, place?: string, root?: string, choices?: { root: string, count: number }[] }} [options] */
+function cloneDialog({ url, slug, place, root, choices } = {}) {
   return {
     kind: 'clone',
     url: text(url),
     slug: text(slug),
     place: text(place),
-    dest: text(dest),
-    choices: (Array.isArray(choices) ? choices : []).map((choice) => ({ dest: text(choice && choice.dest), count: Number(choice && choice.count) || 0 })),
-    buttons: [t('Clone'), t('Cancel')],
+    root: text(root),
+    choices: (Array.isArray(choices) ? choices : []).map((choice) => ({ root: text(choice && choice.root), count: Number(choice && choice.count) || 0 })),
+    buttons: [t('Save and clone'), t('Cancel')],
     defaultId: 0,
     cancelId: 1,
     checkboxLabel: '',
@@ -202,7 +203,7 @@ class DialogQueue {
 
   // Resolves { response, checkboxChecked } as dialog.showMessageBox does. Options of kind
   // 'worktree' make the dialog that adds a worktree (worktreeDialog), of kind 'clone' the one
-  // that asks where to clone (cloneDialog), and of kind 'settings' the app settings dialog.
+  // that asks for the root to clone under (cloneDialog), and of kind 'settings' the app settings dialog.
   open(options) {
     const kind = options && options.kind;
     const dialog =
