@@ -113,8 +113,8 @@ async function codeServerSha256(version, name, runGh, { minimumDays = 0, now = D
   release ||= await getJson(`https://api.github.com/${route}`);
   const asset = (release.assets || []).find((each) => each.name === `${name}.tar.gz`);
   const published = Date.parse(release.published_at);
-  const replaced = [asset?.created_at, asset?.updated_at].find((time) => typeof time === 'string' && Date.parse(time) > published);
-  if (replaced && !oldEnough(replaced, minimumDays, now)) {
+  const replaced = [asset?.created_at, asset?.updated_at].filter((time) => typeof time === 'string' && Date.parse(time) > published);
+  if (replaced.some((time) => !oldEnough(time, minimumDays, now))) {
     throw Object.assign(new Error(t('{name} of code-server {version} was uploaded again after its release was published, less than {days} days ago. It is not downloaded until it is that old (minimumReleaseAge).',
       { name: `${name}.tar.gz`, version, days: minimumDays })), { code: 'BUILD_TOO_NEW' });
   }

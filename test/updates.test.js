@@ -181,6 +181,9 @@ test('a code-server build uploaded again after its release is refused until it i
   const replaced = codeServerRelease('4.151.0', 30, 'c');
   replaced.assets[2].updated_at = daysAgo(2);
   await assert.rejects(lookup(replaced, 7), (error) => error.code === 'BUILD_TOO_NEW' && /uploaded again after its release was published, less than 7 days ago/.test(error.message));
+  // Both times count: created long after the release, then updated recently.
+  replaced.assets[2].created_at = daysAgo(10);
+  await assert.rejects(lookup(replaced, 7), (error) => error.code === 'BUILD_TOO_NEW');
   assert.equal(await lookup(replaced, 1), 'c'.repeat(64));
   assert.equal(await lookup(replaced, 0), 'c'.repeat(64));
 });
