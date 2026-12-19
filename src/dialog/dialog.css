@@ -915,6 +915,20 @@ body {
 .mcp-list .agent-row + .agent-row { border-top: 1px solid var(--dialog-border); }
 .mcp-list .meta { margin-left: auto; color: var(--text-muted); font-size: 12px; }
 .mcp-empty { padding: 6px 9px; margin: 0; }
+.settings .hint.mcp-lead { margin: -2px 0 8px; }
+.mcp-agent { border: 1px solid var(--input-border); border-radius: 4px; padding: 8px 11px; margin-bottom: 8px; }
+.mcp-agent.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--input-border)); }
+.mcp-agent-head { display: flex; align-items: center; gap: 8px; }
+.mcp-agent-head .agent-name { display: flex; align-items: center; gap: 8px; font-weight: 600; flex: 1; margin: 0; }
+.settings .mcp-agent-head select.field { width: 150px; margin: 0; }
+.mcp-agent-head select.field:disabled { opacity: 0.5; }
+.mcp-agent .facts { margin: 5px 0 0 26px; font-size: 12px; display: grid; gap: 2px; }
+.mcp-agent .facts .muted { color: var(--text-muted); }
+.mcp-agent .link { border: 0; background: transparent; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+.mcp-agent .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mcp-agent-status { display: flex; gap: 6px; align-items: center; }
+.mcp-agent .mcp-grid { margin-left: 26px; }
+.mcp-conflict { margin: 0 0 8px; padding: 7px 10px; border: 1px solid var(--dialog-border); border-left: 3px solid var(--warning-icon); border-radius: 4px; font-size: 12px; }
 
 /* ---- Settings: Repositories. A section for each place repositories are listed from: the roots
    here, WSL distributions (Windows only) and SSH hosts, each a bordered list of rows. */

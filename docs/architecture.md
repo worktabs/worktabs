@@ -395,6 +395,11 @@ In addition, `gitlab.com` and hosts starting with `gitlab.` are treated as GitLa
 - SessionStart alone cannot be an http hook, so `claude-wrap --hook` forwards it.
 - The wrapper passes its own process ID to claude as `WORKTABS_PROC_ID`, and the hooks add it as a header (`X-Wrapper-Proc`). The extension starts one claude per conversation opened in a panel (even within one panel, each conversation has its own claude), so this tells apart the conversations of each panel.
 - The receiver listens on a random port on `127.0.0.1` and checks a token generated per start.
+- When Settings lets Claude Code use [local MCP](local-mcp.md#let-claude-code-and-codex-use-worktabs-tools), the wrapper asks the receiver for a token before it starts claude (`/agent-token`, `src/mcp/agent-tokens.js`). It puts the token only in claude's environment (`WORKTABS_AGENT_MCP_TOKEN`) and adds `--mcp-config=<JSON>` in front of everything else. The JSON names the variable in its `Authorization` header (`Bearer ${WORKTABS_AGENT_MCP_TOKEN}`), so the token is not on the command line. When claude ends, the wrapper gives the token back (`/agent-token/release`).
+  - The `=` form is one argument. `--mcp-config` takes several values, so the separate form takes a subcommand after it (`auth status`) as one of them.
+  - The server is called `worktabs-app`. A server of the same name in the user's settings would be replaced by `--mcp-config` (checked with claude 2.1.353), and the setup help names a hand-made entry `worktabs`.
+  - The Codex wrapper (`src/codex/codex-wrap.js`) does the same for an app-server. It adds `-c mcp_servers.worktabs-app.url=…` and `-c mcp_servers.worktabs-app.bearer_token_env_var="WORKTABS_AGENT_MCP_TOKEN"` before `app-server`. Its other subcommands get no token.
+  - The receiver answers in lines (the token, then one argument per line), so the Windows wrapper needs no JSON parser. The WSL wrapper does not ask yet: an agent in WSL cannot reach the listener on Windows' `127.0.0.1` ([#415](https://github.com/worktabs/worktabs/issues/415)).
 
 ## Usage
 

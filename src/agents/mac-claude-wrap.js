@@ -10,6 +10,9 @@
 //     WORKTABS_PROC_ID (this process's id) goes to claude's environment, and from there into
 //     every hook: one extension panel runs one claude, so the app can tell the panels'
 //     conversations apart and see a panel's claude end.
+//     When Settings lets Claude Code use local MCP, the app gives this process a token at launch
+//     (agent-tokens.js). It goes only into claude's environment, with an --mcp-config argument
+//     that names the variable, and is given back when claude ends.
 //
 //   claude-wrap --hook
 //     Command hook for events that cannot use http hooks (SessionStart). Posts stdin unchanged
@@ -33,6 +36,9 @@ const USAGE_TYPE = '"type":"rate_limit_event"';
 const MAX_USAGE_LINE = 64 * 1024;
 // Neither mode may hold up the session when the app is gone.
 const POST_TIMEOUT = 2000;
+// The variable agent-tokens.js names in the --mcp-config it hands out. This file runs on its
+// own, so it cannot require that module; the tests check that the two agree.
+const TOKEN_ENV = 'WORKTABS_AGENT_MCP_TOKEN';
 
 // Single quotes for sh: everything but a single quote is literal inside them.
 function shellQuote(value) {
@@ -146,6 +152,45 @@ function post(route, body, procId, inbox = false) {
   });
 }
 
+// Asks the app for claude's local MCP token. Resolves with the token and the arguments to put
+// before claude's own, or null: the agent is off, or the app does not answer in time.
+/** @param {string} procId @returns {Promise<{ token: string, args: string[] } | null>} */
+function agentToken(procId, route = 'agent-token') {
+  return new Promise((resolve) => {
+    let url;
+    try {
+      url = new URL(route, process.env.WORKTABS_HOOK_URL);
+    } catch {
+      resolve(null);
+      return;
+    }
+    const body = Buffer.from(JSON.stringify({ agent: 'claude' }));
+    const req = http.request(url, {
+      method: 'POST',
+      timeout: POST_TIMEOUT,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': body.length,
+        'X-Wrapper-Token': process.env.WORKTABS_HOOK_TOKEN || '',
+        'X-Wrapper-Tab': process.env.WORKTABS_TAB_ID || '',
+        'X-Wrapper-Proc': procId,
+      },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
+      res.on('end', () => {
+        const [token, ...args] = text.split('\n');
+        resolve(res.statusCode === 200 && /^[0-9a-f]{64}$/.test(token) ? { token, args } : null);
+      });
+      res.on('error', () => resolve(null));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+    req.end(body);
+  });
+}
+
 // --hook: the hook's input reaches the app unchanged, and claude is never told to wait.
 function postHook() {
   const chunks = [];
@@ -159,7 +204,7 @@ function postHook() {
 }
 
 // Runs claude and copies its output through. `argv` is claude's path and its arguments.
-function run(argv) {
+async function run(argv) {
   const [claude, ...rest] = argv;
   const settings = process.env.WORKTABS_CLAUDE_SETTINGS;
   // --settings goes before the extension's arguments. claude takes it there as an option of its
@@ -167,12 +212,16 @@ function run(argv) {
   // "auth status --json" to check the sign-in, and "--setting-sources user workspace-trust --json"
   // to ask whether the folder is trusted. Telling a session from a subcommand by its first
   // argument failed on the latter. A subcommand starts no session, so the hooks do not run there.
-  const args = settings ? ['--settings', settings, ...rest] : rest;
   const procId = String(process.pid);
+  const mcp = await agentToken(procId);
+  const args = [...(mcp ? mcp.args : []), ...(settings ? ['--settings', settings] : []), ...rest];
   /** @type {NodeJS.ProcessEnv} */
   const env = { ...process.env, WORKTABS_PROC_ID: procId };
   // Set for this process alone (see wrapperScript); claude must not run as node.
   delete env.ELECTRON_RUN_AS_NODE;
+  // Only the token the app gave this launch; never one inherited from another session.
+  delete env[TOKEN_ENV];
+  if (mcp) env[TOKEN_ENV] = mcp.token;
 
   const child = spawn(claude, args, { stdio: ['inherit', 'pipe', 'inherit'], env });
   child.on('error', (error) => {
@@ -207,6 +256,8 @@ function run(argv) {
   // Whatever usage is still being posted holds the process until it is sent or times out.
   child.on('exit', (code) => {
     process.exitCode = code === null ? 1 : code;
+    // The token stops working with claude. The request holds the process until it is sent.
+    if (mcp) agentToken(procId, 'agent-token/release');
   });
 }
 
@@ -220,4 +271,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { installWrapper, shellQuote, usageScanner, wrapperScript };
+module.exports = { TOKEN_ENV, installWrapper, shellQuote, usageScanner, wrapperScript };

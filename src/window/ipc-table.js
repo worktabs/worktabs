@@ -175,6 +175,15 @@ function appIpcRoutes(app) {
       // comes back only from the change that issued it.
       'mcp:state': fromSettings(() => app.localMcp.state()),
       'mcp:enable': fromSettings((on) => app.localMcp.enable(on === true)),
+      'mcp:agent': fromSettings((agent, changes) => {
+        if (typeof agent !== 'string' || !changes || typeof changes !== 'object') throw new Error(t('Invalid agent.'));
+        const { enabled, preset, exclude } = changes;
+        return app.localMcp.agent(agent, {
+          ...(typeof enabled === 'boolean' ? { enabled } : {}),
+          ...(typeof preset === 'string' ? { preset } : {}),
+          ...(Array.isArray(exclude) ? { exclude: stringList(exclude) } : {}),
+        });
+      }),
       'mcp:port': fromSettings((port) => app.localMcp.port(Number(port))),
       'mcp:add': fromSettings((name, preset) => app.localMcp.add(String(name), String(preset))),
       'mcp:update': fromSettings((id, changes) => {

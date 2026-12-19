@@ -2,18 +2,21 @@
 // written to local-mcp.json at once. The listener reads that file on each
 // request, so turning access off, revoking a token or changing what a
 // client may do applies without a restart. Only starting the listener or
-// moving it to another port needs one.
+// moving it to another port needs one. Claude Code and Codex get their own
+// switches: Worktabs connects the processes it launches (agent-tokens.js).
 const crypto = require('node:crypto');
 const http = require('node:http');
 const { inspectGrants, validGrants, presets } = require('./grants');
 const { expandGrants, presetActions } = require('./access');
 const { replaceFileSync } = require('../replace-file');
+const { agents, isAgent } = require('./agent-tokens');
 
 const defaultPort = 48741;
 
 /**
  * @typedef {{ port: number, state: 'starting' | 'listening' | 'failed', code: string | null }} ListenerStatus
  * @typedef {{ id: string, token: string }} Issued
+ * @typedef {{ agent: 'claude' | 'codex', tabId: string, procId: string }} AgentProc
  */
 
 /** @param {string} value */
@@ -63,9 +66,12 @@ class LocalMcpSettings {
   /**
    * @param {{ file: string, controlPort?: number | string | null, tabs: Map<string, any>,
    *   discover: { conversations: (client: any, action: string) => Iterable<any> },
-   *   listener: () => ListenerStatus | null, random?: (size: number) => Buffer, request?: typeof post }} options
+   *   listener: () => ListenerStatus | null, random?: (size: number) => Buffer, request?: typeof post,
+   *   tokens?: InstanceType<typeof import('./agent-tokens').AgentTokens> | null, agentProcs?: () => AgentProc[] }} options
+   *   agentProcs: the agents' processes running now in the tabs whose agents Worktabs connects
    */
-  constructor({ file, controlPort = null, tabs, discover, listener, random = crypto.randomBytes, request = post }) {
+  constructor({ file, controlPort = null, tabs, discover, listener, random = crypto.randomBytes, request = post,
+    tokens = null, agentProcs = () => [] }) {
     this.file = file;
     this.controlPort = Number(controlPort) || null;
     this.tabs = tabs;
@@ -73,6 +79,8 @@ class LocalMcpSettings {
     this.listener = listener;
     this.random = random;
     this.request = request;
+    this.tokens = tokens;
+    this.agentProcs = agentProcs;
   }
 
   /** Refuse to rewrite a file Worktabs cannot read: it may hold hand-made grants. */
@@ -148,6 +156,27 @@ class LocalMcpSettings {
         exclude: client.access?.exclude ?? [],
         visible: this.visible(expanded.clients.find(/** @param {any} c */ c => c.id === client.id)),
       })),
+      agents: Object.fromEntries(agents.map(agent => [agent, this.agentStatus(config, agent)])),
+    };
+  }
+
+  /**
+   * An agent's switch, and which of its processes have access. A process started before the
+   * agent was turned on has none until it starts again: Claude Code in a new conversation,
+   * Codex when its tab restarts.
+   * @param {any} config @param {'claude' | 'codex'} agent
+   */
+  agentStatus(config, agent) {
+    const saved = config?.agents?.[agent];
+    const holders = this.tokens ? this.tokens.holders(agent) : [];
+    const held = new Set(holders.map(h => h.tabId + '\0' + h.procId));
+    const running = this.agentProcs().filter(p => p.agent === agent);
+    return {
+      enabled: !!saved?.enabled,
+      preset: saved?.access.preset ?? 'view',
+      exclude: saved?.access.exclude ?? [],
+      connected: holders.length,
+      earlier: running.filter(p => !held.has(p.tabId + '\0' + p.procId)).length,
     };
   }
 
@@ -176,18 +205,37 @@ class LocalMcpSettings {
   }
 
   /**
-   * Turning on with no client creates one, so there is something to connect
-   * with. Its token is returned this once and never stored.
+   * Turning on creates no client: the agents have their own switches, and
+   * a client is only for another program. Turning off also drops the
+   * agents' tokens, so their sessions need to start again after turning on.
    * @param {boolean} enabled
-   * @returns {{ issued: Issued | null }}
    */
   setEnabled(enabled) {
     const config = this.load();
-    let issued = null;
     config.enabled = !!enabled;
-    if (enabled && !config.clients.length) issued = this.add(config, 'Claude Code', 'view');
     this.save(config);
-    return { issued };
+    if (!enabled) this.tokens?.dropAll();
+    return {};
+  }
+
+  /**
+   * Turns an agent on or off, or changes what it may do. Off keeps its
+   * access for the next time and drops its tokens at once.
+   * @param {string} agent
+   * @param {{ enabled?: boolean, preset?: string, exclude?: string[] }} changes
+   */
+  setAgent(agent, changes) {
+    if (!isAgent(agent)) throw new Error('invalid');
+    const config = this.load();
+    const saved = config.agents?.[agent];
+    const preset = changes.preset ?? saved?.access.preset ?? 'view';
+    const exclude = changes.exclude ?? saved?.access.exclude ?? [];
+    if (!presets.includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');
+    const enabled = changes.enabled ?? saved?.enabled ?? false;
+    config.agents = { ...config.agents, [agent]: { enabled: !!enabled, access: { preset, exclude: [...new Set(exclude)] } } };
+    this.save(config);
+    if (!enabled) this.tokens?.dropAgent(agent);
+    return {};
   }
 
   /** For "Open local-mcp.json": a missing file is written off, as Settings would. */

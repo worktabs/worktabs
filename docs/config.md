@@ -64,7 +64,7 @@ When Codex is enabled, Worktabs also manages a few Codex editor settings in each
 
 Worktabs also sets `chatgpt.runCodexInWindowsSubsystemForLinux` to `false`. Worktabs chooses Windows or WSL by opening either a Windows tab or a WSL tab. It does not let the Codex extension redirect a Windows tab into WSL.
 
-Worktabs does not write Codex's `config.toml`. The Codex model, approval policy, sandbox mode, MCP servers, personalization, and login stay in Codex. This keeps Worktabs from mixing Claude Code's permission mode with Codex's own approval and sandbox model.
+Worktabs does not write Codex's `config.toml`. The Codex model, approval policy, sandbox mode, MCP servers, personalization, and login stay in Codex. This keeps Worktabs from mixing Claude Code's permission mode with Codex's own approval and sandbox model. When [local MCP](local-mcp.md#let-claude-code-and-codex-use-worktabs-tools) lets Codex use Worktabs tools, Worktabs adds its server to each app-server it launches with `-c` overrides, and `config.toml` stays as it is.
 
 Branch name suggestions use the selected provider's executable bundled in its active Worktabs extension. Neither provider needs a separate `codex` or `claude` on `PATH`. Enable Claude and open a tab to install its Open VSX extension. For Codex, import an extension for this computer through **Worktabs settings > Extensions and updates**. Updates, re-imports, and restores also replace the executable used by subsequent suggestions ([extensions.md](extensions.md)).
 

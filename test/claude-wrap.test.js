@@ -7,7 +7,8 @@ const path = require('path');
 const test = require('node:test');
 const { HookServer } = require('../src/conversations/hooks');
 const { tempDir } = require('./support');
-const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, REORDERED, USAGE, runWrapper, settingsCases, writeChild } = require('./wrap-fixture');
+const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, MCP_ARGS, MCP_TOKEN, REORDERED, USAGE, runWrapper, serveAgentToken, settingsCases, tokenEnv,
+  writeChild } = require('./wrap-fixture');
 
 const CSC = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
 const skip = process.platform !== 'win32' || !fs.existsSync(CSC) ? 'needs Windows and its C# compiler' : false;
@@ -81,4 +82,41 @@ test('claude-wrap.exe --hook passes on the session inbox that claude gives hooks
   assert.equal(await new Promise((resolve) => proc.on('close', resolve)), 0);
   assert.deepEqual(hooks, [['tab1', input, '4242']]);
   assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: pipe, token: 'tok' }, 'startup']]);
+});
+
+// Writes its arguments, then the token variable it got ("-" for none), a line each.
+const ENV_CHILD = 'static class EnvChild { static void Main(string[] args) { foreach (string arg in args) System.Console.Write(arg + "\\n"); '
+  + 'System.Console.Write((System.Environment.GetEnvironmentVariable("' + tokenEnv + '") ?? "-") + "\\n"); } }';
+
+test('claude-wrap.exe gets claude its local MCP token, only in its environment, and gives it back', { skip, timeout: 60000 }, async (t) => {
+  const dir = tempDir(t);
+  const exe = buildWrapper(dir);
+  const source = path.join(dir, 'env-child.cs');
+  fs.writeFileSync(source, ENV_CHILD);
+  const child = path.join(dir, 'env-child.exe');
+  execFileSync(CSC, ['-nologo', '-target:exe', `-out:${child}`, source]);
+  const settings = path.join(dir, 'hook settings.json');
+  const server = new HookServer();
+  await server.listen();
+  t.after(() => server.close());
+
+  const run = () => new Promise((resolve) => {
+    const env = { ...process.env, WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab1',
+      WORKTABS_CLAUDE_SETTINGS: settings, [tokenEnv]: 'cd'.repeat(32) };
+    const proc = spawn(exe, [child, 'auth', 'status', '--json'], { env });
+    let out = '';
+    proc.stdout.on('data', (chunk) => (out += chunk));
+    proc.on('close', () => resolve({ lines: out.split('\n').slice(0, -1), pid: String(proc.pid) }));
+  });
+
+  let calls = serveAgentToken(server);
+  const on = await run();
+  // In front of a subcommand too, which takes it there as --settings.
+  assert.deepEqual(on.lines, [...MCP_ARGS, '--settings', settings, 'auth', 'status', '--json', MCP_TOKEN]);
+  assert.deepEqual(calls, [['issue', 'claude', 'tab1', on.pid], ['release', 'claude', 'tab1', on.pid]]);
+
+  calls = serveAgentToken(server, { on: false });
+  const off = await run();
+  assert.deepEqual(off.lines, ['--settings', settings, 'auth', 'status', '--json', '-']);
+  assert.deepEqual(calls, [['issue', 'claude', 'tab1', off.pid]]);
 });

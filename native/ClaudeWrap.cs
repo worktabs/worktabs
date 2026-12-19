@@ -11,6 +11,9 @@
 //     WORKTABS_PROC_ID (this process's id) goes to claude's environment, and from there
 //     into every hook: one extension panel runs one claude, so the app can tell the
 //     panels' conversations apart and see a panel's claude end.
+//     When Settings lets Claude Code use local MCP, the app gives this process a token at
+//     launch (src/mcp/agent-tokens.js). It goes only into claude's environment, with an
+//     --mcp-config argument that names the variable, and is given back when claude ends.
 //
 //   claude-wrap.exe --hook
 //     Command hook for events that cannot use http hooks (SessionStart). Posts stdin
@@ -34,6 +37,7 @@ using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 static class ClaudeWrap
@@ -51,6 +55,10 @@ static class ClaudeWrap
         }
 
         var claudeArgs = new StringBuilder();
+        string procId = Process.GetCurrentProcess().Id.ToString();
+        // The token, then the arguments that go before everything else; null when there is none.
+        string[] mcp = AgentToken(procId, "agent-token");
+        if (mcp != null) for (int i = 1; i < mcp.Length; i++) AppendArg(claudeArgs, mcp[i]);
         string settings = Environment.GetEnvironmentVariable("WORKTABS_CLAUDE_SETTINGS");
         // --settings goes before the extension's arguments. claude takes it there as an option of
         // its own, also in front of a subcommand, and rejects it after one: the extension runs
@@ -67,8 +75,10 @@ static class ClaudeWrap
 
         IntPtr job = CreateKillOnCloseJob();
         var info = new ProcessStartInfo(args[0], claudeArgs.ToString()) { UseShellExecute = false, RedirectStandardOutput = true };
-        string procId = Process.GetCurrentProcess().Id.ToString();
         info.EnvironmentVariables["WORKTABS_PROC_ID"] = procId;
+        // Only the token the app gave this launch; never one inherited from another session.
+        info.EnvironmentVariables.Remove(TokenEnv);
+        if (mcp != null) info.EnvironmentVariables[TokenEnv] = mcp[0];
         // Not disposed: the threads below may still use it as the wrapper exits.
         var usageLines = new BlockingCollection<byte[]>();
         using (Process child = Process.Start(info))
@@ -90,6 +100,8 @@ static class ClaudeWrap
             poster.Start();
             pump.Start();
             child.WaitForExit();
+            // The token stops working with claude.
+            if (mcp != null) Post("agent-token/release", AgentBody, procId);
             // The pipe may still hold claude's last output. A process claude started that keeps
             // the pipe open must not hold this one up (the job ends it when this one exits).
             pump.Join(5000);
@@ -184,6 +196,48 @@ static class ClaudeWrap
             // The app being down must never fail or delay the session.
         }
         return 0;
+    }
+
+    // The variable src/mcp/agent-tokens.js names in the --mcp-config it hands out; the tests check
+    // that the two agree.
+    const string TokenEnv = "WORKTABS_AGENT_MCP_TOKEN";
+    static readonly byte[] AgentBody = Encoding.UTF8.GetBytes("{\"agent\":\"claude\"}");
+
+    // Asks the app for claude's local MCP token. Returns the token and then the arguments to put
+    // before claude's own, one per line of the answer, or null: the agent is off, or the app
+    // does not answer in time.
+    static string[] AgentToken(string procId, string route)
+    {
+        try
+        {
+            string url = Environment.GetEnvironmentVariable("WORKTABS_HOOK_URL");
+            if (string.IsNullOrEmpty(url)) return null;
+            var request = (HttpWebRequest)WebRequest.Create(new Uri(new Uri(url), route));
+            request.Method = "POST";
+            request.ContentType = "application/json";
+            request.Timeout = 2000;
+            request.ReadWriteTimeout = 2000;
+            request.Proxy = null;
+            request.Headers.Add("X-Wrapper-Token", Environment.GetEnvironmentVariable("WORKTABS_HOOK_TOKEN") ?? "");
+            request.Headers.Add("X-Wrapper-Tab", Environment.GetEnvironmentVariable("WORKTABS_TAB_ID") ?? "");
+            request.Headers.Add("X-Wrapper-Proc", procId);
+            request.ContentLength = AgentBody.Length;
+            using (Stream stream = request.GetRequestStream()) stream.Write(AgentBody, 0, AgentBody.Length);
+            using (var response = (HttpWebResponse)request.GetResponse())
+            {
+                if (response.StatusCode != HttpStatusCode.OK) return null;
+                using (var reader = new StreamReader(response.GetResponseStream(), new UTF8Encoding(false)))
+                {
+                    string[] lines = reader.ReadToEnd().Split('\n');
+                    return Regex.IsMatch(lines[0], "^[0-9a-f]{64}$") ? lines : null;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // The app being down must never fail or delay the session.
+            return null;
+        }
     }
 
     // Posts to a route of the app's hook server (WORKTABS_HOOK_URL is its /hook), with the same

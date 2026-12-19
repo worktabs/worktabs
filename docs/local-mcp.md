@@ -9,14 +9,30 @@ For example instructions and repeatable checks, see [Handoffs across workspaces]
 ## Turn it on in Settings
 
 1. Open Settings and choose **Local MCP**. Check **Turn on local MCP**. The default port is 48741. Change it first if another program uses that port.
-2. Worktabs creates a first client named “Claude Code” that can only view, and shows its token. **The token is shown only until you close Settings.** Worktabs stores only its SHA-256 digest.
+2. Under **Which agents can use Worktabs tools?**, turn on Claude Code, Codex or both. See [the next section](#let-claude-code-and-codex-use-worktabs-tools). For any other program, add a client under **Other MCP clients**.
 3. Choose **Restart now**. The listener starts with the app, so turning it on or changing the port takes effect after a restart. The setting is kept, and the listener starts again with every later start. If the port is taken, the page says so and Worktabs listens nowhere until you choose another port and restart.
 
 Every other change applies at once without a restart, because Worktabs reads `local-mcp.json` again for each request. Unchecking **Turn on local MCP** refuses every request immediately and keeps the clients. Issuing a new token stops the old one at once. Removing a client stops its access.
 
-## Connect a client
+## Let Claude Code and Codex use Worktabs tools
 
-Each client card has **Setup** with the settings for Claude Code, Codex and other clients. Copy them into that client's private settings while the token is shown:
+Each agent has its own switch: **Allow Claude Code to use Worktabs tools** and **Allow Codex to use Worktabs tools**. Choose **View only** or **View and send** for each, and optionally exclude repositories or folders ([What a client can do](#what-a-client-can-do)).
+
+Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with **View and send**. Claude Code receives the task without access of its own. Turn on both if both ask.
+
+Nothing needs to be copied or edited. Each time Worktabs launches the agent in a tab, it gives that process its own token:
+
+- The agent's wrapper asks Worktabs for the token at launch and puts it only in the agent's environment. The token never goes to disk, logs, command lines, project files or your agent settings. Worktabs keeps only its digest, in memory.
+- Claude Code gets an `--mcp-config` argument and Codex gets `-c` overrides. Both name a server `worktabs-app`, which reads the token from that environment. `~/.claude.json` and `~/.codex/config.toml` are not changed. Claude Code or Codex started outside Worktabs gets no access.
+- The token works only while the agent's switch and local MCP are on. Turning either off stops access at once. A token also stops when its process ends or its tab stops.
+- A session started before you turned the agent on has no access. The page shows how many have access and how many started earlier. Claude Code starts a new process for each conversation, so start a new conversation. Codex runs one process per tab, so restart the tab. After you turn local MCP off and on again, start them again as well.
+- Tabs in WSL or on SSH hosts are not connected yet ([#415](https://github.com/worktabs/worktabs/issues/415)). Their agents cannot reach the listener on this machine's `127.0.0.1`.
+
+Worktabs leaves the agents' own MCP settings alone. If an agent also has a `worktabs` entry with a client token from [Connect another program](#connect-another-program), it sees the Worktabs tools twice. The page says so while you have clients and an agent switch on. To use only the automatic connection, remove that entry from the agent's settings, then remove the client.
+
+## Connect another program
+
+Under **Other MCP clients**, choose **+ Add client** and name the program. Each client card has **Setup** with the settings for Claude Code, Codex and other clients. It does not guess the program from the client's name. Copy the settings into that program's private settings while the token is shown:
 
 - **Claude Code**: add the `worktabs` entry to `"mcpServers"` in `~/.claude.json`. It is an `http` server with an `Authorization: Bearer <token>` header.
 - **Codex**: add `[mcp_servers.worktabs]` to `~/.codex/config.toml` with the `url` and `http_headers`.
@@ -56,7 +72,7 @@ Once Settings has been closed, the test checks that the listener answers and ref
 }
 ```
 
-`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`. Each entry in `exclude` is an absolute folder of a repository or a plain folder, spelled as in `tabs.json`.
+`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`. The agent switches are saved as `"agents": { "claude": { "enabled": true, "access": { "preset": "view", "exclude": [] } } }`, with the same `access`. They hold no token. Each entry in `exclude` is an absolute folder of a repository or a plain folder, spelled as in `tabs.json`.
 
 A client can list exact folders and conversations in `workspaces` instead of `access`. Settings shows such a client as **Set up in local-mcp.json**. It can test it, issue it a new token, rename it or remove it, and leaves its scopes alone. Use this form to limit a client to some conversations or to [start new assignments](#start-a-new-assignment). Generate the token in a private terminal. This Node command creates a new owner-only file in the current directory and prints the digest:
 
