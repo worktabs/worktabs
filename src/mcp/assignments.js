@@ -84,7 +84,10 @@ class Assignments {
   }
 
   tools(client) {
-    if (!client.parent) return [];
+    // An agent lists its tools before any conversation calls them: Codex when its app-server
+    // starts, Claude Code possibly before its hooks name the conversation. Each call finds its
+    // parent (agent-tokens.js callerOf), and is unavailable without one.
+    if (!client.parent && !client.agent) return [];
     const allowed = name => client.workspaces.some(scope => scope.actions.includes(name));
     const tools = [];
     if (allowed('create_worktree')) tools.push(client.agent ? operation('create_worktree',
@@ -104,6 +107,7 @@ class Assignments {
   }
 
   cancel(client, requestId) {
+    if (!client.parent) return { status: 'unavailable' };
     const entry = this.ledger.entries.get(digest(ownerKey(client), requestId));
     if (!entry?.returns || !this.replies.client(entry) || !this.access(client, entry)) return { status: 'unavailable' };
     if (entry.reply?.state === 'sending') {
@@ -159,6 +163,7 @@ class Assignments {
   }
 
   async start(client, action, args) {
+    if (!client.parent) return { status: 'unavailable' };
     const owner = ownerKey(client);
     const key = digest(owner, args.requestId);
     // A branch an agent names is part of its request. Requests without one keep their old digest.

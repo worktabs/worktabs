@@ -92,7 +92,9 @@ function eventQueue(send) {
   let draining = null;
   function push(event) {
     const last = queue[queue.length - 1];
-    if (event.threadId && last?.threadId === event.threadId && last.state === event.state && last.ended === event.ended
+    // Each tool call names its own thread: never folded.
+    if (event.threadId && event.type !== 'codex-tool-call' && last?.type !== 'codex-tool-call'
+      && last?.threadId === event.threadId && last.state === event.state && last.ended === event.ended
       && !last.submitted && !event.submitted
       && !last.activityEvent && !event.activityEvent && last.type !== 'codex-progress' && event.type !== 'codex-progress'
       && last.turnId === event.turnId && !last.outcome && !event.outcome && !last.started && !event.started

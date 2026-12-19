@@ -33,7 +33,8 @@ class HookServer extends EventEmitter {
     this.delivery = null;
     this.assignments = null;
     /** @type {{ issue: (agent: string, tabId: string, procId: string, key: unknown) => { token: string, args: string[] } | null,
-     *   release: (agent: string, tabId: string, procId: string, key: unknown) => void } | null} */
+     *   release: (agent: string, tabId: string, procId: string, key: unknown) => void,
+     *   call: (tabId: string, procId: string, input: any) => void } | null} */
     this.agentTokens = null;
     this.logFile = logFile;
   }
@@ -146,6 +147,10 @@ class HookServer extends EventEmitter {
       }
       if (input.type === 'codex-progress') {
         if (procId) this.emit('codex', tabId, input, procId);
+        return;
+      }
+      if (input.type === 'codex-tool-call') {
+        if (procId) this.agentTokens?.call(tabId, procId, input);
         return;
       }
       if (typeof input.threadId !== 'string' || !input.threadId || (!input.ended && !input.restoreFailed && !PRIORITY.includes(input.state))) return;

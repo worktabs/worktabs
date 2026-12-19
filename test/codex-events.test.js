@@ -4,6 +4,7 @@ const { CodexObserver, runtimeState } = require('../src/codex/codex-events');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { HookServer } = require('../src/conversations/hooks');
 const { sessionRisks } = require('../src/conversations/session-risks');
+const { serverName } = require('../src/mcp/agent-tokens');
 
 function setup() {
   const tracker = new ConversationStore();
@@ -712,4 +713,17 @@ test('only opt-in final assistant reports reach the matching completion', () => 
     }
     assert.deepEqual(events.filter(e => e.report).map(e => [e.turnId, e.report]), enabled ? [['first', text]] : []);
   }
+});
+
+test('a Worktabs tool call tells which thread and turn made it, and other tool calls do not', () => {
+  const observer = new CodexObserver(() => {});
+  const calls = [];
+  observer.onEvent = (event) => { if (event.type === 'codex-tool-call') calls.push(event); };
+  const started = (item, extra = {}) => observer.server({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item, ...extra } });
+  started({ type: 'mcpToolCall', id: 'call-1', server: serverName, tool: 'start_conversation', arguments: { message: 'private' } });
+  started({ type: 'mcpToolCall', id: 'call-2', server: 'other', tool: 'start_conversation' });
+  started({ type: 'commandExecution', id: 'call-3' });
+  started({ type: 'mcpToolCall', id: 'call-4', server: serverName }, { turnId: undefined });
+  // Only the IDs: never the tool's arguments.
+  assert.deepEqual(calls, [{ type: 'codex-tool-call', threadId: 'thread', turnId: 'turn', callId: 'call-1' }]);
 });
