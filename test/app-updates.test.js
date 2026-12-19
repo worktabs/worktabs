@@ -265,3 +265,22 @@ test('the update card is given the part of the code-server download and of its e
   assert.equal(updates.coordinator.state.status, 'failed');
   assert.equal(updates.coordinator.state.progress, undefined);
 });
+
+test('the check is given each minimum release age, and a code-server update is downloaded against the SHA-256 found', async () => {
+  const codeServer = { kind: 'code-server', id: 'code-server', name: 'code-server', from: '4.0.0', to: '4.1.0', sha256: 'b'.repeat(64) };
+  let ages;
+  const ensured = [];
+  const { updates, config } = setup({
+    found: (options) => {
+      ages = ['code-server', 'Anthropic.claude-code', 'acme.tool'].map((id) => options.releaseAge(id));
+      return { updates: [codeServer], errors: [] };
+    },
+    ensure: async (options) => { ensured.push(options); throw new Error('offline'); },
+  });
+  config.minimumReleaseAge = { default: 7, 'anthropic.claude-code': 2, 'code-server': 14 };
+  await updates.checkForUpdates();
+  assert.deepEqual(ages, [14, 2, 7]);
+  await updates.startUpdate();
+  assert.equal(ensured[0].version, '4.1.0');
+  assert.equal(ensured[0].sha256, 'b'.repeat(64));
+});

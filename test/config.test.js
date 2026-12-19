@@ -186,3 +186,10 @@ test('theme selection validates the family and keeps the independent VS Code pre
   assert.deepEqual(config.editorSettings, { [family]: 'Paper', [auto]: false });
   assert.deepEqual(editorOverrides({ [family]: 'paper', [scheme]: 'black', 'worktabs.themeBackup': {} }), {});
 });
+
+test('config applies the default minimum release age and merges exceptions over it', (t) => {
+  assert.deepEqual(configFrom(t).minimumReleaseAge, { default: 7, 'anthropic.claude-code': 2, 'openai.chatgpt': 2 });
+  assert.deepEqual(configFrom(t, { minimumReleaseAge: { 'Anthropic.claude-code': 0, 'code-server': 14 } }).minimumReleaseAge,
+    { default: 7, 'anthropic.claude-code': 0, 'openai.chatgpt': 2, 'code-server': 14 });
+  assert.deepEqual(configFrom(t, { minimumReleaseAge: 0 }).minimumReleaseAge, { default: 0 });
+});

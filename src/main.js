@@ -111,7 +111,7 @@ const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
 const { createCloneCoordinator } = require('./repos/clone-coordinator');
 const { checkedTask, describeTask, firstPrompt, suggestBranch } = require('./repos/task');
-const { findUpdates, getJson, startupExtensions } = require('./code-server/updates');
+const { codeServerSha256, findUpdates, getJson, startupExtensions } = require('./code-server/updates');
 const { createSelfUpdate } = require('./self-update/self-update');
 const { fetchReleases, newestRelease } = require('./self-update/releases');
 const { updateTarget } = require('./self-update/target');
@@ -564,6 +564,20 @@ function openTab(folder, options) {
   return lifecycle.open(folder, options);
 }
 
+// The SHA-256 GitHub publishes for a code-server build that no update check looked up (the first
+// start, WSL). Not being able to ask GitHub (its limit for an address not signed in to gh, say)
+// leaves the download unchecked, as before, rather than keeping code-server from starting.
+async function lookupCodeServerSha256(version, name) {
+  try {
+    const sha256 = await codeServerSha256(version, name, (args) => runAt(null, 'gh', args, 20000));
+    if (!sha256) logUpdate(`GitHub has no SHA-256 for ${name}; downloading it unchecked`);
+    return sha256;
+  } catch (error) {
+    logUpdate(`could not read the SHA-256 of ${name} from GitHub; downloading it unchecked: ${error.message}`);
+    return '';
+  }
+}
+
 // The code-server manager of a WSL distribution's tabs (server-registry.js makes one per
 // distribution).
 function createWslServers(distro) {
@@ -573,7 +587,7 @@ function createWslServers(distro) {
     dataDir,
     version: () => config.codeServerVersion,
     customDir: host ? '' : config.wslCodeServerDir,
-    download: (options) => downloadRelease({ dataDir, ...options }),
+    download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
     extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
     // A Linux package is prepared per architecture and installed by the distribution.
@@ -1348,7 +1362,7 @@ app.whenReady().then(async () => {
 
   const servers = await prepareCodeServer({
     config, show: harness.showEmpty, startup,
-    ensureCodeServer: (options) => ensureCodeServer({ dataDir, ...options }),
+    ensureCodeServer: (options) => ensureCodeServer({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
     createServers: (codeServerDir) => {
       const manager = new CodeServerManager({
         codeServerDir,

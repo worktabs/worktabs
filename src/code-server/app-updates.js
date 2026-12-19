@@ -13,6 +13,7 @@ const { idleWaitReason, workingExtensions, localTarget } = require('./extension-
 const { ensureCodeServer, removeOldCodeServers } = require('./install');
 const { runAt } = require('../commands');
 const { progressReporter, sleep } = require('../util');
+const { releaseAgeDays } = require('./release-age');
 
 // The onProgress and onExtract of ensureCodeServer. Each hands on report(detail, progress) at most
 // once a second, `progress` being the part of the download or of the extracting done (null when
@@ -87,6 +88,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
           ...extensionImports.records(target()).map((record) => record.id),
         ],
         runGh: (args) => runAt(null, 'gh', args, 20000),
+        releaseAge: (id) => releaseAgeDays(config, id),
       });
       items.push(...found.updates);
       errors = found.errors;
@@ -173,6 +175,8 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
         const dir = await ensure({
           dataDir,
           version: codeServer.to,
+          // From the check: the build of this release must match it.
+          sha256: codeServer.sha256 || '',
           ...codeServerProgress(codeServer.to, (detail, progress) => report({ status: 'preparing', items, detail, progress })),
         });
         return { dir, version: codeServer.to };

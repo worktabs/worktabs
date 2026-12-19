@@ -1049,3 +1049,23 @@ test('existing Audio snapshots are never installed or checked for updates on loc
   }
   assert.ok(!openVsx.asked.some(([, id]) => id === 'openai.codex-audio'));
 });
+
+test('Open VSX lookups take each extension\'s minimum release age, and say when none is old enough', async () => {
+  const asked = [];
+  const latest = { 'openai.chatgpt': { ...release('openai.chatgpt', '26.1209.41427'), heldBack: '26.1215.40051' } };
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, _target, _vscode, days) => { asked.push([id, days]); return latest[id] || null; } };
+  const { service, records, config, lines } = openVsxSetup({ openVsx });
+  config.minimumReleaseAge = { default: 7, 'openai.chatgpt': 2, 'acme.now': 0 };
+  records.push(
+    { id: 'openai.chatgpt', name: 'Codex', version: '26.1204.51411', source: { kind: 'openvsx' } },
+    { id: 'acme.tool', name: 'Tool', version: '1.0.0', source: { kind: 'openvsx' } },
+  );
+  const { updates, errors } = await service.openVsxUpdates();
+  assert.deepEqual(updates.map((item) => `${item.id} ${item.from} -> ${item.to}`), ['openai.chatgpt 26.1204.51411 -> 26.1209.41427']);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(asked.sort(), [['acme.tool', 7], ['openai.chatgpt', 2]]);
+  assert.ok(lines.includes('openai.chatgpt 26.1215.40051 for win32-x64 is not 2 days old yet; 26.1209.41427 is the newest that is'));
+  // Installing names the age when no release is old enough; with no age, the message stays as before.
+  await assert.rejects(service.useOpenVsx(['acme.tool']), /Open VSX has no release of acme\.tool for win32-x64 that runs on VS Code 1\.140\.0 and is at least 7 days old \(minimumReleaseAge\)\./);
+  await assert.rejects(service.useOpenVsx(['acme.now']), /Open VSX has no release of acme\.now for win32-x64 that runs on VS Code 1\.140\.0\.$/);
+});

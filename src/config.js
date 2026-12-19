@@ -6,6 +6,7 @@ const { replaceFileSync } = require('./replace-file');
 const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
+const { defaultReleaseAge, normalizeReleaseAge } = require('./code-server/release-age');
 
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (`ghq list`),
@@ -25,6 +26,11 @@ const DEFAULTS = {
   // Look for newer code-server and extension versions at start (GitHub and Open VSX) and offer
   // them in the side bar. Nothing is updated without asking.
   updateCheck: true,
+  // Days a release of code-server or an extension must have been public before it is offered or
+  // installed: the newest release at least that old is taken (release-age.js). A number for all,
+  // or { default, "code-server", <extension ID>: days } over these defaults. 0 takes new releases
+  // at once, the way out for an urgent fix.
+  minimumReleaseAge: defaultReleaseAge(),
   // Extensions directory shared by every code-server; defaults to <userData>/extensions.
   extensionsDir: '',
   // Installed from Open VSX into extensionsDir when missing, with the language pack of VS Code's
@@ -133,6 +139,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.branchAgent = normalizeBranchAgent(config.branchAgent, config.agents, config.defaultAgent);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
+  config.minimumReleaseAge = normalizeReleaseAge(user.minimumReleaseAge);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];

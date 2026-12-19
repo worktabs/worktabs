@@ -89,3 +89,73 @@ test('startup activation follows the active inventory after update and restore',
   fs.writeFileSync(path.join(root, 'extensions.json'), 'broken');
   assert.deepEqual([...context.module.exports.startupExtensions(root, ['acme.extension'])], []);
 });
+
+// updates.js with a fake Electron whose net.fetch answers `answer(url)`, and checks as on Windows.
+function updatesWith(answer, requests = []) {
+  const context = vm.createContext({ module: { exports: {} }, AbortSignal, require: (id) => {
+    if (id === 'electron') return { net: { fetch: async (url) => { requests.push(url); return answer(url); } } };
+    if (id === './install') return { releaseName: (version) => `code-server-${version}-windows-amd64` };
+    if (id.startsWith('.')) return require(path.join(__dirname, '..', 'src', 'code-server', id));
+    return require(id);
+  } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'code-server', 'updates.js'), 'utf8'), context);
+  return context.module.exports;
+}
+
+function codeServerRoot(t, extensions = []) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-updates-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'lib', 'vscode'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'lib', 'vscode', 'package.json'), JSON.stringify({ version: '1.141.0' }));
+  fs.writeFileSync(path.join(root, 'extensions.json'), JSON.stringify(extensions.map((id) => ({ identifier: { id }, version: '1.0.0', metadata: { targetPlatform: 'win32-x64' } }))));
+  return root;
+}
+
+const NOW = Date.parse('2026-12-19T00:00:00Z');
+const daysAgo = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
+const digest = (letter) => `sha256:${letter.repeat(64)}`;
+const codeServerRelease = (version, days, sha = 'a') => ({ tag_name: `v${version}`, draft: false, prerelease: false, published_at: daysAgo(days),
+  assets: [{ name: `code-server-${version}-linux-amd64.tar.gz`, digest: digest('f') }, { name: `code-server-${version}-windows-amd64.tar.gz`, digest: digest(sha) }] });
+
+test('code-server is offered at the newest release past its minimum age, with the SHA-256 of its build', async (t) => {
+  const root = codeServerRoot(t);
+  const releases = [codeServerRelease('4.151.0', 2, 'c'), codeServerRelease('4.150.0', 9, 'b'), codeServerRelease('4.149.1', 10)];
+  const { findUpdates } = updatesWith(() => { throw new Error('offline'); });
+  const check = (releaseAge) => findUpdates({ codeServerVersion: '4.149.1', codeServerDir: root, extensionsDir: root, extensions: [],
+    runGh: async () => JSON.stringify(releases), releaseAge, now: NOW });
+  const aged = await check((id) => (id === 'code-server' ? 7 : 0));
+  assert.deepEqual(JSON.parse(JSON.stringify(aged.updates)), [{ kind: 'code-server', id: 'code-server', name: 'code-server', from: '4.149.1', to: '4.150.0', sha256: 'b'.repeat(64) }]);
+  // An age of 0 takes the latest at once, as before.
+  assert.equal((await check(() => 0)).updates[0].to, '4.151.0');
+  // Nothing old enough and newer than the current version: no offer, and no error.
+  const none = await check(() => 30);
+  assert.deepEqual([...none.updates], []);
+  assert.deepEqual([...none.errors], []);
+});
+
+test('gallery extensions are offered at the newest release past their minimum age', async (t) => {
+  const root = codeServerRoot(t, ['acme.tool']);
+  const versions = [['1.3.0', 1], ['1.2.0', 8], ['1.1.0', 20]].map(([version, days]) => ({ version, timestamp: daysAgo(days), engines: { vscode: '^1.90.0' } }));
+  const requests = [];
+  const { findUpdates } = updatesWith((url) => ({ ok: true, json: async () => ({ extensions: url.includes('includeAllVersions') ? versions : versions.slice(0, 1) }) }), requests);
+  const { updates, errors } = await findUpdates({ codeServerVersion: null, codeServerDir: root, extensionsDir: root, extensions: ['acme.tool'],
+    releaseAge: (id) => (id.toLowerCase() === 'acme.tool' ? 7 : 0), now: NOW });
+  assert.deepEqual([...updates].map((item) => `${item.id} ${item.from} -> ${item.to}`), ['acme.tool 1.0.0 -> 1.2.0']);
+  assert.deepEqual([...errors], []);
+  assert.equal(requests.length, 2);
+});
+
+test('the SHA-256 of a code-server build is read from its release, through gh first', async () => {
+  const release = codeServerRelease('4.139.1', 100, 'd');
+  const requests = [];
+  const { codeServerSha256 } = updatesWith(() => ({ ok: true, json: async () => release }), requests);
+  assert.equal(await codeServerSha256('4.139.1', 'code-server-4.139.1-windows-amd64', async (args) => {
+    assert.deepEqual([...args], ['api', 'repos/coder/code-server/releases/tags/v4.139.1']);
+    return JSON.stringify(release);
+  }), 'd'.repeat(64));
+  assert.equal(requests.length, 0);
+  // Without gh, GitHub is asked directly; an asset with no digest has no SHA-256.
+  assert.equal(await codeServerSha256('4.139.1', 'code-server-4.139.1-linux-amd64', null), 'f'.repeat(64));
+  assert.equal(await codeServerSha256('4.139.1', 'code-server-4.139.1-macos-arm64', null), '');
+  assert.deepEqual(requests, ['https://api.github.com/repos/coder/code-server/releases/tags/v4.139.1', 'https://api.github.com/repos/coder/code-server/releases/tags/v4.139.1']);
+});

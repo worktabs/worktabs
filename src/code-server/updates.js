@@ -6,6 +6,7 @@ const path = require('path');
 const { net } = require('electron');
 const { t } = require('../i18n');
 const { releaseName } = require('./install');
+const { oldEnough } = require('./release-age');
 
 // Short names for the side bar; other extensions show their id.
 function extensionName(id) {
@@ -63,17 +64,39 @@ async function codeServerReleases(runGh) {
   return getJson(`https://api.github.com/${RELEASES}`);
 }
 
+// The SHA-256 GitHub reports for a release asset ("sha256:<hex>" in its `digest`), or ''.
+function assetSha256(asset) {
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(typeof asset?.digest === 'string' ? asset.digest : '');
+  return match ? match[1].toLowerCase() : '';
+}
+
 // The newest code-server release with a build for this machine (some releases have no Windows
-// build), or null.
-async function latestCodeServer(runGh) {
+// build) that was published at least `minimumDays` ago, as { version, sha256 } (sha256 of the
+// build, '' when GitHub has none), or null.
+async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
   const releases = await codeServerReleases(runGh);
   for (const release of releases) {
     if (release.draft || release.prerelease) continue;
+    if (!oldEnough(release.published_at, minimumDays, now)) continue;
     const version = release.tag_name.replace(/^v/, '');
     const name = releaseName(version);
-    if (name && release.assets.some((asset) => asset.name === `${name}.tar.gz`)) return version;
+    const asset = name && release.assets.find((each) => each.name === `${name}.tar.gz`);
+    if (asset) return { version, sha256: assetSha256(asset) };
   }
   return null;
+}
+
+// The SHA-256 of the build `name` of code-server `version` on GitHub, or '' when GitHub reports
+// none. For downloads that no update check looked up: the first start, and WSL.
+async function codeServerSha256(version, name, runGh) {
+  const route = `repos/coder/code-server/releases/tags/v${encodeURIComponent(version)}`;
+  let release;
+  if (runGh) {
+    try { release = JSON.parse(await runGh(['api', route])); }
+    catch { /* As codeServerReleases. */ }
+  }
+  release ||= await getJson(`https://api.github.com/${route}`);
+  return assetSha256((release.assets || []).find((asset) => asset.name === `${name}.tar.gz`));
 }
 
 // Installed extensions by lowercase id: { id, version, targetPlatform, location }.
@@ -103,12 +126,13 @@ function startupExtensions(extensionsDir, ids) {
   }).map((id) => id.toLowerCase());
 }
 
-// The newest release of an extension on Open VSX for the platform that is not a pre-release
-// and runs on the VS Code version, or null. The full version list is large (about 1 MB for
-// Claude Code), so it is read only when the latest release does not qualify.
-async function latestExtension(id, targetPlatform, vscode) {
+// The newest release of an extension on Open VSX for the platform that is not a pre-release,
+// runs on the VS Code version, and was published at least `minimumDays` ago, or null. The full
+// version list is large (about 1 MB for Claude Code), so it is read only when the latest release
+// does not qualify; it carries the time of each version.
+async function latestExtension(id, targetPlatform, vscode, minimumDays = 0, now = Date.now()) {
   const query = `https://open-vsx.org/api/-/query?extensionId=${encodeURIComponent(id)}&targetPlatform=${targetPlatform}`;
-  const usable = (e) => !e.preRelease && engineAccepts(e.engines?.vscode, vscode);
+  const usable = (e) => !e.preRelease && engineAccepts(e.engines?.vscode, vscode) && oldEnough(e.timestamp, minimumDays, now);
   const latest = (await getJson(query)).extensions || [];
   if (latest[0] && usable(latest[0])) return latest[0].version;
   const all = (await getJson(`${query}&includeAllVersions=true`)).extensions || [];
@@ -120,14 +144,17 @@ async function latestExtension(id, targetPlatform, vscode) {
 // updates. codeServerVersion is null when code-server is not managed by the app (codeServerDir is
 // set). Extensions are compared against the running code-server's VS Code, so one that needs a
 // newer VS Code shows up after code-server is updated. runGh(args) runs gh and resolves its output.
-async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, extensions, lockedExtensions = [], runGh = null }) {
+// releaseAge(id): the days "code-server" or an extension must have been public (release-age.js).
+// A code-server update carries the SHA-256 of its build, which the download is checked against.
+async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, extensions, lockedExtensions = [], runGh = null,
+  releaseAge = (_id) => 0, now = Date.now() }) {
   const updates = [];
   const errors = [];
   if (codeServerVersion) {
     try {
-      const latest = await latestCodeServer(runGh);
-      if (latest && compareVersions(latest, codeServerVersion) > 0) {
-        updates.push({ kind: 'code-server', id: 'code-server', name: 'code-server', from: codeServerVersion, to: latest });
+      const latest = await latestCodeServer(runGh, releaseAge('code-server'), now);
+      if (latest && compareVersions(latest.version, codeServerVersion) > 0) {
+        updates.push({ kind: 'code-server', id: 'code-server', name: 'code-server', from: codeServerVersion, to: latest.version, sha256: latest.sha256 });
       }
     } catch (error) { errors.push(error.message); }
   }
@@ -139,7 +166,7 @@ async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, ex
     const current = installed.get(id.toLowerCase());
     if (!current) continue;
     try {
-      const latest = await latestExtension(current.id, current.targetPlatform, vscode);
+      const latest = await latestExtension(current.id, current.targetPlatform, vscode, releaseAge(current.id), now);
       if (latest && compareVersions(latest, current.version) > 0) {
         updates.push({ kind: 'extension', id: current.id, name: extensionName(id) === id ? current.id : extensionName(id), from: current.version, to: latest });
       }
@@ -148,4 +175,4 @@ async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, ex
   return { updates, errors };
 }
 
-module.exports = { findUpdates, getJson, startupExtensions };
+module.exports = { codeServerSha256, findUpdates, getJson, startupExtensions };

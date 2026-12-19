@@ -6,6 +6,7 @@ const { AGENTS, agentFor, isAgentExtension, UNSUPPORTED_EXTENSIONS } = require('
 const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
 const { mapLimit, progressReporter } = require('../util');
+const { releaseAgeDays } = require('./release-age');
 
 const { createExtensionInventory, PROTECTED_IDS, EXTENSION_ID } = require('./extension-inventory');
 // How long installing an agent waits for another update to end (one that waits for busy tabs can take long).
@@ -101,17 +102,24 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // The newest Open VSX releases of `ids` for `target`, each after the members of its extension
   // pack. A member comes at the pack's version when Open VSX has that release (Codex and Codex
   // Audio share their versions), else at its newest release, so that installing the pack does
-  // not fetch a member of another version from the gallery.
+  // not fetch a member of another version from the gallery. Each release is the newest one past
+  // its minimum release age (release-age.js).
   async function resolveReleases(ids, target, vscode) {
     const releases = [];
     const add = (item) => { if (!releases.some((entry) => entry.id === item.id)) releases.push(item); };
     for (const id of ids) {
-      const main = await openVsx.latestRelease(id, target, vscode);
-      if (!main) throw new Error(t('Open VSX has no release of {id} for {target} that runs on VS Code {version}.', { id, target, version: vscode }));
+      const days = releaseAgeDays(config, id);
+      const main = await openVsx.latestRelease(id, target, vscode, days);
+      if (!main) {
+        throw new Error(days > 0
+          ? t('Open VSX has no release of {id} for {target} that runs on VS Code {version} and is at least {days} days old (minimumReleaseAge).', { id, target, version: vscode, days })
+          : t('Open VSX has no release of {id} for {target} that runs on VS Code {version}.', { id, target, version: vscode }));
+      }
       for (const member of main.bundled) {
         if (UNSUPPORTED_EXTENSIONS.includes(member.toLowerCase())) continue;
         if (releases.some((entry) => entry.id === member)) continue;
-        const match = await openVsx.releaseOf(member, main.version, target) || await openVsx.latestRelease(member, target, vscode);
+        // At the pack's version, which passed the pack's age; else on its own age.
+        const match = await openVsx.releaseOf(member, main.version, target) || await openVsx.latestRelease(member, target, vscode, releaseAgeDays(config, member));
         if (!match) throw new Error(t('Open VSX has no release of {id}, which {name} includes.', { id: member, name: main.name }));
         add(match);
       }
@@ -364,8 +372,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     await mapLimit([...ids], 4, async (id) => {
       if (!EXTENSION_ID.test(id) || PROTECTED_IDS.includes(id)) return;
       try {
-        const latest = await openVsx.latestRelease(id, target, vscode);
+        const latest = await openVsx.latestRelease(id, target, vscode, releaseAgeDays(config, id));
         versions.set(id, latest?.version || null);
+        if (latest?.heldBack) log(`${id} ${latest.heldBack} for ${target} is not ${releaseAgeDays(config, id)} days old yet; ${latest.version} is the newest that is`);
         const record = tracked.get(id);
         if (record && latest && semver.valid(record.version) && semver.gt(latest.version, record.version)) {
           updates.push({ kind: 'openvsx', id, name: record.name, from: record.version, to: latest.version, target });
