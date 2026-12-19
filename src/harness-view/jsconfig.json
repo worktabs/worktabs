@@ -11,6 +11,7 @@
     "globals.d.ts",
     "../i18n/translate.js",
     "../i18n/page.js",
+    "../button-feedback.js",
     "../tool-credits.js",
     "../sidebar/page-theme.js",
     "../sidebar/icons.js",

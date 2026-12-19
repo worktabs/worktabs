@@ -160,3 +160,43 @@ test('the text of the dialog in front, and whether a sender is the settings dial
   assert.equal(view.fromSettingsDialog(view.view().webContents), true);
   assert.equal(view.fromSettingsDialog({}), false);
 });
+
+test('Settings opens once however often it is asked, and the ask settles once the page shows it', async () => {
+  const { view, pages } = setup();
+  let shown = false;
+  const first = view.openOnce({ kind: 'settings' }).then(() => { shown = true; });
+  const second = view.openOnce({ kind: 'settings' });
+  assert.equal(view.dialogs.has((dialog) => dialog.kind === 'settings'), true);
+  assert.equal(pages.length, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(shown, false, 'the page has not asked for its dialog yet');
+  const { dialog } = view.ready();
+  assert.equal(dialog.kind, 'settings');
+  await Promise.all([first, second]);
+  assert.equal(shown, true);
+  // Once it shows, another ask settles at once and still queues nothing.
+  await view.openOnce({ kind: 'settings' });
+  assert.equal(view.dialogs.answer(dialog.id, 1), true);
+  assert.equal(view.dialogs.current, null);
+
+  // After it closes, Settings opens again.
+  const reopened = view.openOnce({ kind: 'settings' });
+  assert.equal(view.dialogs.current.kind, 'settings');
+  assert.equal(pages.length, 2);
+  view.dialogs.cancelAll();
+  await reopened;
+});
+
+test('a Settings ask behind another dialog settles once that one shows, and queues one Settings', async () => {
+  const { view } = setup();
+  const prompt = view.messageBox({ message: 'Remove?', buttons: ['OK', 'Cancel'] });
+  const ask = view.openOnce({ kind: 'settings' });
+  view.openOnce({ kind: 'settings' });
+  view.ready();
+  await ask;
+  view.dialogs.answer(view.dialogs.current.id, 1);
+  await prompt;
+  assert.equal(view.dialogs.current.kind, 'settings');
+  view.dialogs.answer(view.dialogs.current.id, 1);
+  assert.equal(view.dialogs.current, null);
+});

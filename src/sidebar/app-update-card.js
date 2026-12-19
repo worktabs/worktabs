@@ -2,6 +2,7 @@
 
 // In the tests; a page has it from update-card.js, which it loads before this one.
 if (typeof module === 'object') var { updateProgressBar } = require('./update-card');
+if (typeof module === 'object') var { runPending } = require('../button-feedback');
 
 function createAppUpdateCard({ element, host, dom, t, listText, settings = false, clock = Date.now }) {
   const { el } = dom;
@@ -43,9 +44,12 @@ function createAppUpdateCard({ element, host, dom, t, listText, settings = false
           ? [textButton(t('Update'), 'text-button primary', () => host.startAppUpdate()), notes(),
             ...(settings ? [textButton(t('Later'), 'text-button', () => host.dismissAppUpdate())] : []), textButton(t('Skip this version'), 'text-button', () => host.skipAppUpdate())]
           : [notes(t('Release page')), textButton(t('Skip this version'), 'text-button', () => host.skipAppUpdate())];
-      case 'ready':
-        return [textButton(t('Restart now'), 'text-button primary', () => host.restartAppUpdate()),
+      case 'ready': {
+        // Checking the tabs takes a moment before the window closes or the card says what it waits for.
+        const restart = textButton(t('Restart now'), 'text-button primary', () => runPending(restart, t('Checking tabs…'), () => host.restartAppUpdate()));
+        return [restart,
           ...(settings && !update.deferred ? [textButton(t('Install on quit'), 'text-button', () => host.installOnQuit())] : []), notes()];
+      }
       case 'waiting':
         return [textButton(t('Cancel the restart'), 'text-button', () => host.cancelAppUpdate())];
       case 'done':

@@ -239,6 +239,11 @@ class Document {
     return this.byId.get(id) || null;
   }
 
+  // The document is not in the fake's event path; its root element stands in for it.
+  addEventListener(type, listener, capture = false) {
+    this.documentElement.addEventListener(type, listener, capture);
+  }
+
   querySelector(selector) {
     return this.documentElement.querySelector(selector);
   }

@@ -29,6 +29,8 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
   let relaunch = false;
   // Each wait for the tabs, so a canceled one stops.
   let waitRun = 0;
+  /** @type {{ run: number, done: Promise<void> } | null} */
+  let restarting = null;
 
   function report(next) {
     state = next;
@@ -99,10 +101,21 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     }
   }
 
-  // Quits once no tab would lose work, and starts the new version after the swap.
-  async function restart() {
-    if (state.status !== 'ready') return;
+  // Quits once no tab would lose work, and starts the new version after the swap. "Restart now"
+  // in the side bar and in Settings share one run: a second request while the tabs are checked
+  // waits for that run instead of starting another.
+  function restart() {
+    if (restarting && restarting.run === waitRun) return restarting.done;
+    if (state.status !== 'ready') return Promise.resolve();
     const run = ++waitRun;
+    const done = waitForTabs(run).finally(() => {
+      if (restarting?.run === run) restarting = null;
+    });
+    restarting = { run, done };
+    return done;
+  }
+
+  async function waitForTabs(run) {
     for (;;) {
       const { busy, unobserved } = await risks();
       if (run !== waitRun) return;

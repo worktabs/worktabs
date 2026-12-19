@@ -173,7 +173,7 @@ body {
   color: inherit;
   border: none;
   padding: 0;
-  background: transparent;
+  background-color: transparent;
   text-align: left;
   cursor: pointer;
   min-width: 0;
@@ -194,11 +194,11 @@ body {
 }
 
 #sidebar-views button:hover, #sessions button:hover {
-  background: var(--row-hover);
+  background-color: var(--row-hover);
 }
 
 #sidebar-views button[aria-pressed=true], #sessions button[aria-pressed=true], #sessions .active {
-  background: var(--row-active);
+  background-color: var(--row-active);
   color: var(--active-text);
   box-shadow: inset 0 -2px var(--accent);
 }
@@ -256,7 +256,7 @@ body {
   padding: 6px 9px;
   font-size: 12px;
   font-weight: 600;
-  background: var(--section-bg);
+  background-color: var(--section-bg);
   color: var(--section-text);
 }
 
@@ -267,7 +267,7 @@ body {
   gap: 6px;
 }
 
-#session-list .session-group:enabled:hover { background: var(--row-hover); }
+#session-list .session-group:enabled:hover { background-color: var(--row-hover); }
 .session-line .prompt-date { margin-left: auto; }
 .session-card.active .prompt-date { color: inherit; }
 
@@ -430,14 +430,14 @@ main {
   height: 26px;
   padding: 0 8px 0 4px;
   border: 0;
-  background: transparent;
+  background-color: transparent;
   color: var(--section-text);
   font: inherit;
   text-align: left;
 }
 
 .section-label:hover {
-  background: var(--row-hover);
+  background-color: var(--row-hover);
 }
 
 .section-label .dot {
@@ -579,7 +579,7 @@ main [role='tree'] {
 }
 
 .row.conversation .handoff {
-  background: var(--button-bg);
+  background-color: var(--button-bg);
   color: var(--button-text);
   border: none;
   border-radius: 4px;
@@ -796,7 +796,7 @@ main [role='tree'] {
   padding: 0 4px;
   border: 1px solid var(--border);
   border-radius: 3px;
-  background: transparent;
+  background-color: transparent;
   color: var(--text-muted);
   font: inherit;
   font-size: 11px;
@@ -818,7 +818,7 @@ main [role='tree'] {
   padding: 0 3px 0 2px;
   border: 0;
   border-radius: 3px;
-  background: transparent;
+  background-color: transparent;
   color: var(--pull-open);
   font: inherit;
   font-size: 11px;
@@ -859,11 +859,11 @@ main [role='tree'] {
   padding: 0 3px;
   border: 0;
   border-radius: 3px;
-  background: transparent;
+  background-color: transparent;
 }
 
 .head-checks:hover {
-  background: var(--icon-hover);
+  background-color: var(--icon-hover);
 }
 
 .checks.success {
@@ -879,7 +879,7 @@ main [role='tree'] {
 }
 
 .pull:hover {
-  background: var(--icon-hover);
+  background-color: var(--icon-hover);
   text-decoration: underline;
 }
 
@@ -895,7 +895,7 @@ main [role='tree'] {
   height: 20px;
   border: 0;
   border-radius: 4px;
-  background: transparent;
+  background-color: transparent;
   color: var(--icon);
   font-size: 15px;
   line-height: 1;
@@ -908,7 +908,7 @@ main [role='tree'] {
 }
 
 .close:hover {
-  background: var(--icon-hover);
+  background-color: var(--icon-hover);
   color: var(--text);
 }
 
@@ -937,7 +937,7 @@ main [role='tree'] {
   border: 0;
   border-radius: 4px;
   padding: 0;
-  background: transparent;
+  background-color: transparent;
   color: var(--icon);
 }
 
@@ -1045,7 +1045,7 @@ main [role='tree'] {
 }
 
 #gh-bar .icon-button:hover {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background-color: color-mix(in srgb, var(--text) 16%, transparent);
 }
 
 @keyframes gh-bar-in {
@@ -1068,7 +1068,7 @@ main [role='tree'] {
 
 .gh:hover,
 .icon-button:hover {
-  background: var(--icon-hover);
+  background-color: var(--icon-hover);
   color: var(--text);
 }
 

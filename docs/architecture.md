@@ -145,6 +145,8 @@ The window, workbenches, header and GitHub view use the active theme background 
 
 The sidebar, Agents view and dialogs load `src/ui.css` before their page styles. Compact buttons use a 28 px target. Tree rows stay at 26 px and conversation rows at 24 px to preserve the number of visible rows.
 
+Every button shows when it is pressed. A pointer press or a keyboard activation lays a stronger tint than hover over the button with a slight inset shadow, so hover, focus and press stay distinguishable. Hover rules set `background-color` so they do not hide that tint. Actions that wait on the main process use `runPending` from `src/button-feedback.js`, which also adds the keyboard press. It sets `aria-busy` and `aria-disabled` rather than `disabled`, so the focus stays on the button and another activation is ignored until the action succeeds, fails or is canceled. Slow actions show a specific label with a turning ring: **Restart now** reads "Checking tabs…", and Settings' **Check for updates** and **Save** read "Checking…" and "Saving…". The Settings gear stays pressed until the dialog shows. Actions that would wait for another one are truly disabled meanwhile. The main process also guards against duplicates: it opens one Settings dialog at a time (`openOnce` in `src/window/dialog-view.js`), and a second "Restart now" joins the tab check already running (`restart` in `src/self-update/self-update.js`).
+
 | Source | Meaning | Cue |
 | --- | --- | --- |
 | Active editor | Surface, text, muted text and separators | Panel background, text hierarchy and 1 px borders |

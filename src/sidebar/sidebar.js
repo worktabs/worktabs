@@ -602,6 +602,7 @@ function forgetPulls() {
 
 // ---- Updates and subscription usage ----------------------------------------------------
 
+showKeyPresses(document);
 const updateCard = createUpdateCard({ element: updateEl, host: window.host, dom: { el }, t, listText });
 const appUpdateCard = createAppUpdateCard({ element: appUpdateEl, host: window.host, dom: { el }, t, listText });
 const usageFooter = createUsageFooter({ element: usageEl, dom: { el, agentIcon }, t });

@@ -3,8 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { runPending } = require('../src/button-feedback');
 
-test('the header follows page changes and leaves report data alone while it is open', () => {
+test('the header follows page changes and leaves report data alone while it is open', async () => {
   const elements = new Map();
   function get(id) {
     if (!elements.has(id)) elements.set(id, {
@@ -12,6 +13,7 @@ test('the header follows page changes and leaves report data alone while it is o
       querySelector() { return this.count ??= {}; },
       style: { setProperty(key, value) { this[key] = value; } },
       setAttribute(name, value) { this[name] = value; }, closest() { return this; },
+      getAttribute(name) { return this[name] ?? null; }, removeAttribute(name) { delete this[name]; },
     });
     return elements.get(id);
   }
@@ -26,7 +28,7 @@ test('the header follows page changes and leaves report data alone while it is o
     window: { host, githubBrowser: { onState() {} } },
     document: { body: get('body'), getElementById: get, addEventListener(name, fn) { if (name === 'keydown') keydown = fn; } },
     attachStartup: () => () => {},
-    createPageTheme: () => () => {}, createIcons: () => ({ logo() {} }),
+    createPageTheme: () => () => {}, createIcons: () => ({ logo() {} }), runPending, showKeyPresses: () => {},
     t: (text, args) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]), showAgents: ({ report }) => events.push(report ? 'report' : 'other'),
   });
   const file = path.join(__dirname, '../src/harness-view/header.js');
@@ -60,6 +62,23 @@ test('the header follows page changes and leaves report data alone while it is o
   assert.equal(get('working').count.textContent, '5');
   for (const id of ['waiting', 'working', 'settings']) get(id).click();
   assert.deepEqual(events.splice(0), ['waiting', 'working', 'settings']);
+  await Promise.resolve();
+  // The gear stays pressed until Settings shows, and asks only once meanwhile.
+  let shown;
+  host.openSettings = () => { events.push('settings'); return new Promise((resolve) => { shown = resolve; }); };
+  get('settings').click();
+  get('settings').click();
+  assert.deepEqual(events.splice(0), ['settings']);
+  assert.equal(get('settings')['aria-busy'], 'true');
+  assert.equal(get('settings')['aria-disabled'], 'true');
+  assert.equal(get('settings').dataset.pending, 'press');
+  shown();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(get('settings')['aria-busy'], undefined);
+  assert.equal(get('settings').dataset.pending, undefined);
+  get('settings').click();
+  assert.deepEqual(events.splice(0), ['settings']);
+  shown();
   counts({ waiting: 0, working: 2 });
   assert.equal(get('waiting').hidden, true);
   assert.equal(get('working').hidden, false);
