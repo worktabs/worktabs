@@ -6,6 +6,7 @@ const { sameFolder, irreversible } = require('./delivery');
 const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
 const { inboxText } = require('./claude-inbox');
+const { withParent } = require('./agent-tokens');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
 const request = { requestId: id, workspace: id };
@@ -43,7 +44,10 @@ function scopeKey(scope) {
 }
 
 function ownerKey(client) {
-  return digest(client.id, client.parent.workspace, client.parent.conversation);
+  const { parent } = client;
+  // An agent's parent is a conversation in a folder, whatever alias that folder has now.
+  if (client.agent) return digest(client.id, 'folder', parent.folder, parent.conversation);
+  return digest(client.id, parent.workspace, parent.conversation);
 }
 
 // A conversation title from an assignment: its first line, shortened.
@@ -65,6 +69,10 @@ class Assignments {
     this.sessions = sessions;
     this.runtime = runtime;
     this.pending = new Map();
+    // The parent an agent's conversation asked from, by ledger key (agent-tokens.js). Only memory
+    // holds it: the ledger keeps digests, and an agent's client is new in each run anyway.
+    /** @type {Map<string, { folder: string, conversation: string }>} */
+    this.callers = new Map();
     this.replies = new Replies(this, identity);
   }
 
@@ -98,6 +106,11 @@ class Assignments {
       this.finish(entry, 'cancelled');
     }
     return this.result(client, entry);
+  }
+
+  // The client as its assignment's parent conversation saw it.
+  owner(client, entry) {
+    return client.agent ? withParent(client, this.callers.get(entry.key)) : client;
   }
 
   parent(client) {
@@ -144,9 +157,14 @@ class Assignments {
     }
     const entry = { key, hash, owner, action, alias: scope.alias, scope: scopeKey(scope), provider: args.provider,
       id: crypto.randomUUID(), parent: identity(parent), parentTurn: digest(parent.live.turnId) };
+    if (client.agent) this.callers.set(key, { folder: client.parent.folder, conversation: client.parent.conversation });
+    const refuse = () => {
+      this.callers.delete(key);
+      return { status: 'unavailable' };
+    };
     if (args.provider && scope.actions.includes('return_events')) {
       entry.returns = digest(client.tokenHash);
-      if (!this.replies.client(entry)) return { status: 'unavailable' };
+      if (!this.replies.client(entry)) return refuse();
     }
     const valid = () => {
       if (entry.status === 'cancelled') return false;
@@ -157,7 +175,7 @@ class Assignments {
       if (!live || live.tab.server !== 'running' || !sameFolder(live.row.cwd, live.tab.folder)) return false;
       return live?.id === parent.id && live.live.owner === parent.live.owner && digest(live.live.turnId) === entry.parentTurn;
     };
-    if (!valid()) return { status: 'unavailable' };
+    if (!valid()) return refuse();
     const create = action === 'create_worktree';
     if (!this.ledger.save(entry, { status: create ? 'creating' : 'opening' })) return { status: 'storage_error' };
     try {

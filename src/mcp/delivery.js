@@ -3,6 +3,7 @@ const { DeliveryLinks } = require('./links');
 const { shownPanels } = require('../conversations/chat-frames');
 const { t } = require('../i18n');
 const { inboundPolicy, inboxText } = require('./claude-inbox');
+const { withParent } = require('./agent-tokens');
 
 const inputSchema = {
   type: 'object', required: ['destination', 'requestId', 'message'], additionalProperties: false,
@@ -99,7 +100,9 @@ class Delivery {
 
   current(client) {
     const config = this.read();
-    return config?.port === this.port && config.clients.find(c => c.id === client.id && c.tokenHash === client.tokenHash);
+    const found = config?.port === this.port && config.clients.find(c => c.id === client.id && c.tokenHash === client.tokenHash);
+    // An agent's parent is the conversation that called, not part of the grant (agent-tokens.js).
+    return found?.agent && client.parent ? withParent(found, client.parent) : found;
   }
 
   // Every local tab gets a key while the listener runs, even while local MCP
@@ -160,7 +163,8 @@ class Delivery {
   }
 
   async send(client, args) {
-    const key = JSON.stringify([client.id, client.tokenHash, args.requestId]);
+    // The conversations of an agent share its client: each keeps its own request IDs.
+    const key = JSON.stringify([client.id, client.tokenHash, client.parent?.folder, client.parent?.conversation, args.requestId]);
     const hash = crypto.createHash('sha256').update(JSON.stringify([args.destination, args.message])).digest('hex');
     let entry = this.requests.get(key);
     if (entry) {

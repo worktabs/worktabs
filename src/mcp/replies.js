@@ -22,7 +22,8 @@ class Replies {
   }
 
   client(entry, config = this.delivery.read()) {
-    const client = config?.clients.find(c => digest(c.tokenHash) === entry.returns);
+    const found = config?.clients.find(c => digest(c.tokenHash) === entry.returns);
+    const client = found && this.router.owner(found, entry);
     if (!client || config.port !== this.delivery.port) return;
     const access = this.router.authorized(client, entry);
     if (access?.scope.actions.includes('return_events') && access.current.workspaces.some(scope =>

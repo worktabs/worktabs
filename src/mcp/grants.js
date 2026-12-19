@@ -1,11 +1,15 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { withParent } = require('./agent-tokens');
 
 const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree', 'return_events']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
 const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
 const presets = ['view', 'send'];
+// Delegating needs a parent conversation to report to. Worktabs knows it only for a Claude Code
+// process it launched: one claude process runs one conversation at a time.
+const agentPresets = { claude: [...presets, 'delegate'], codex: presets };
 
 function onlyKeys(value, keys) {
   return value && Object.keys(value).every(key => keys.includes(key));
@@ -50,8 +54,8 @@ const unique = (rows, key) => new Set(rows.map(row => key ? row[key] : row)).siz
 
 // Settings writes access by exclusion. Worktabs expands it for each request
 // against the tabs open then, so later worktrees and clones are included.
-function validAccess(access) {
-  return onlyKeys(access, ['preset', 'exclude']) && presets.includes(access.preset) &&
+function validAccess(access, allowed = presets) {
+  return onlyKeys(access, ['preset', 'exclude']) && allowed.includes(access.preset) &&
     Array.isArray(access.exclude) && access.exclude.length <= 1000 &&
     access.exclude.every(folder => typeof folder === 'string' && folder.length <= 4096 && path.isAbsolute(folder)) &&
     unique(access.exclude);
@@ -76,9 +80,9 @@ function validClients(clients) {
 // launch gets its own, kept in memory.
 function validAgents(agents) {
   return agents === undefined || (!!agents && typeof agents === 'object' && !Array.isArray(agents) &&
-    onlyKeys(agents, ['claude', 'codex']) && Object.values(agents).every(agent =>
+    onlyKeys(agents, ['claude', 'codex']) && Object.entries(agents).every(([name, agent]) =>
       !!agent && typeof agent === 'object' && onlyKeys(agent, ['enabled', 'access']) &&
-      typeof agent.enabled === 'boolean' && validAccess(agent.access)));
+      typeof agent.enabled === 'boolean' && validAccess(agent.access, agentPresets[/** @type {'claude' | 'codex'} */ (name)])));
 }
 
 /** @param {any} data */
@@ -125,8 +129,10 @@ function readGrants(file) {
  * @param {number} port
  * @param {string | undefined} authorization
  * @param {InstanceType<typeof import('./agent-tokens').AgentTokens> | null} [tokens]
+ * @param {((holder: import('./agent-tokens').Holder) => import('./agent-tokens').Caller | null) | null} [caller]
+ *   the conversation a token holder runs, which becomes its client's parent
  */
-function authenticate(read, port, authorization, tokens = null) {
+function authenticate(read, port, authorization, tokens = null, caller = null) {
   const match = /^Bearer ([0-9a-f]{64})$/i.exec(authorization || '');
   if (!match) return null;
   const config = read();
@@ -135,8 +141,10 @@ function authenticate(read, port, authorization, tokens = null) {
   const client = config.clients.find(client => !client.agent && crypto.timingSafeEqual(Buffer.from(client.tokenHash, 'hex'), hash));
   if (client) return client;
   const holder = tokens?.match(hash);
-  // The agent's client exactly as configured: delivery compares it with the current grant.
-  return holder && config.clients.find(client => client.agent === holder.agent) || null;
+  const agent = holder && config.clients.find(client => client.agent === holder.agent);
+  // The agent's client as configured, plus the calling conversation as its parent: delivery
+  // rebuilds the same client to compare it with the current grant.
+  return agent ? withParent(agent, caller?.(holder)) : null;
 }
 
-module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets };
+module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets, agentPresets };

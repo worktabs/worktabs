@@ -16,7 +16,7 @@ Every other change applies at once without a restart, because Worktabs reads `lo
 
 ## Let Claude Code and Codex use Worktabs tools
 
-Each agent has its own switch: **Allow Claude Code to use Worktabs tools** and **Allow Codex to use Worktabs tools**. Choose **View only** or **View and send** for each, and optionally exclude repositories or folders ([What a client can do](#what-a-client-can-do)).
+Each agent has its own switch: **Allow Claude Code to use Worktabs tools** and **Allow Codex to use Worktabs tools**. Choose **View only** or **View and send** for each, and optionally exclude repositories or folders ([What a client can do](#what-a-client-can-do)). Claude Code can also get **View, send and delegate** ([Let Claude Code delegate](#let-claude-code-delegate)).
 
 Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with **View and send**. Claude Code receives the task without access of its own. Turn on both if both ask.
 
@@ -29,6 +29,17 @@ Nothing needs to be copied or edited. Each time Worktabs launches the agent in a
 - Tabs in WSL or on SSH hosts are not connected yet ([#415](https://github.com/worktabs/worktabs/issues/415)). Their agents cannot reach the listener on this machine's `127.0.0.1`.
 
 Worktabs leaves the agents' own MCP settings alone. If an agent also has a `worktabs` entry with a client token from [Connect another program](#connect-another-program), it sees the Worktabs tools twice. The page says so while you have clients and an agent switch on. To use only the automatic connection, remove that entry from the agent's settings, then remove the client.
+
+### Let Claude Code delegate
+
+With **View, send and delegate**, Claude Code can also [start a new assignment](#start-a-new-assignment) in Claude Code or Codex in any granted folder, and gets [one report](#return-one-report-to-the-parent) back from each. It gets `start_conversation` and `cancel_assignment` as well. It cannot use `create_worktree`, which needs a branch named in [a grant made by hand](#grants-made-by-hand).
+
+- The parent is the conversation that calls. One claude process runs one conversation at a time, and its hooks tell Worktabs which one, so there is no parent to configure. After `/clear`, the new conversation becomes the parent.
+- The tools show up only once the process has reported its conversation, and only while that conversation's folder is granted. Exclude a folder to keep its conversations from delegating.
+- Each conversation sees and cancels only the assignments it started, although all Claude Code conversations share one client.
+- A child starts without your review, as with any client allowed to start conversations. Its report can start a new turn in the parent. Choose this only for folders you trust, keep approval checks on, and exclude the rest.
+- Reports arrive while Worktabs keeps running. A report that is still waiting when Worktabs quits, or when the parent's tab closes, is not delivered: its `reply` state becomes `revoked`.
+- Codex cannot delegate yet. One Codex process runs many threads, so its token does not say which thread calls.
 
 ## Connect another program
 
@@ -72,7 +83,7 @@ Once Settings has been closed, the test checks that the listener answers and ref
 }
 ```
 
-`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`. The agent switches are saved as `"agents": { "claude": { "enabled": true, "access": { "preset": "view", "exclude": [] } } }`, with the same `access`. They hold no token. Each entry in `exclude` is an absolute folder of a repository or a plain folder, spelled as in `tabs.json`.
+`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`, and Claude Code's switch can also have `delegate`. The agent switches are saved as `"agents": { "claude": { "enabled": true, "access": { "preset": "view", "exclude": [] } } }`, with the same `access`. They hold no token. Each entry in `exclude` is an absolute folder of a repository or a plain folder, spelled as in `tabs.json`.
 
 A client can list exact folders and conversations in `workspaces` instead of `access`. Settings shows such a client as **Set up in local-mcp.json**. It can test it, issue it a new token, rename it or remove it, and leaves its scopes alone. Use this form to limit a client to some conversations or to [start new assignments](#start-a-new-assignment). Generate the token in a private terminal. This Node command creates a new owner-only file in the current directory and prints the digest:
 
@@ -138,7 +149,7 @@ The Codex client check above also verifies a tool output receipt and a normal fo
 
 ## Start a new assignment
 
-Use a separate client credential for one parent. Put `parent` alongside the client's `id` and `tokenHash`. The parent must match a listed conversation by its exact saved ID. Never put that credential in a profile shared with child agents. Worktabs authenticates the credential and checks the configured parent against the live tab. It cannot distinguish callers that share a credential.
+Claude Code launched by Worktabs can do this without a grant made by hand: see [Let Claude Code delegate](#let-claude-code-delegate). For any other client, use a separate client credential for one parent. Put `parent` alongside the client's `id` and `tokenHash`. The parent must match a listed conversation by its exact saved ID. Never put that credential in a profile shared with child agents. Worktabs authenticates the credential and checks the configured parent against the live tab. It cannot distinguish callers that share a credential.
 
 For example, these fields grant one parent permission to start work on a new branch and in an existing notes folder. Merge them into that client's entry.
 

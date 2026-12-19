@@ -11,11 +11,14 @@ const test = require('node:test');
 const { tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { HookServer } = require('../src/conversations/hooks');
-const { readGrants, inspectGrants } = require('../src/mcp/grants');
+const { readGrants, inspectGrants, authenticate } = require('../src/mcp/grants');
+const { expandGrants } = require('../src/mcp/access');
+const { Assignments } = require('../src/mcp/assignments');
+const { Delivery } = require('../src/mcp/delivery');
 const { discovery } = require('../src/mcp/discovery');
 const { LocalMcpSettings } = require('../src/mcp/settings');
 const { startLocalMcp, listenerStatus } = require('../src/mcp/server');
-const { AgentTokens, agentLauncher, keyEnv, launchArgs, perTab, serverName, tokenEnv, withAgents } = require('../src/mcp/agent-tokens');
+const { AgentTokens, agentLauncher, callerOf, keyEnv, launchArgs, perTab, serverName, tokenEnv, withAgents } = require('../src/mcp/agent-tokens');
 
 const root = path.resolve('work');
 const repo = path.join(root, 'app');
@@ -116,7 +119,11 @@ test('an agent is saved with its access and no token, and the file is checked li
   assert.equal(write({}), 'ok');
   assert.equal(write({ gemini: { enabled: true, access: { preset: 'view', exclude: [] } } }), 'invalid');
   assert.equal(write({ claude: { enabled: 'yes', access: { preset: 'view', exclude: [] } } }), 'invalid');
-  assert.equal(write({ claude: { enabled: true, access: { preset: 'delegate', exclude: [] } } }), 'invalid');
+  // Only Claude Code may delegate: Worktabs knows which conversation its process runs.
+  assert.equal(write({ claude: { enabled: true, access: { preset: 'delegate', exclude: [] } } }), 'ok');
+  assert.equal(write({ codex: { enabled: true, access: { preset: 'delegate', exclude: [] } } }), 'invalid');
+  fs.writeFileSync(file, JSON.stringify({ port: 4000, clients: [{ id: 'tool', tokenHash: 'ab'.repeat(32), access: { preset: 'delegate', exclude: [] } }] }));
+  assert.equal(inspectGrants(file).status, 'invalid');
   assert.equal(write({ claude: { enabled: true, access: { preset: 'view', exclude: [] }, tokenHash: 'ab'.repeat(32) } }), 'invalid');
   assert.equal(write([]), 'invalid');
 });
@@ -293,4 +300,107 @@ test('an agent client exists only while the agent is on, and never matches a cli
   assert.equal(clients[1].tokenHash, tokens.hashes.claude);
   assert.equal(withAgents(config, null), config);
   assert.equal(withAgents(null, tokens), null);
+});
+
+// A Claude Code turn as its hooks report it, from the process that runs it.
+function claudeTurn(sessions, tab, folder, session, turn, proc, end = false) {
+  sessions.handle(tab, { session_id: session, prompt_id: turn, hook_event_name: 'UserPromptSubmit', prompt: 'Work', cwd: folder }, proc);
+  if (end) sessions.handle(tab, { session_id: session, prompt_id: turn, hook_event_name: 'Stop', last_assistant_message: 'Done', cwd: folder }, proc);
+}
+
+test('Claude Code with Delegate starts conversations from the one its process runs, and only from there', async t => {
+  const { port, settings, hooks, start, sessions } = await setup(t);
+  const assignments = ['cancel_assignment', 'list_conversations', 'list_workspaces', 'send_message', 'start_conversation'];
+  settings.setAgent('claude', { enabled: true, preset: 'delegate' });
+  await start();
+  const { token } = await launch(hooks, 'claude', '100');
+  // No conversation reported for the process yet: nothing to report back to.
+  assert.deepEqual(await tools(port, token), ['list_conversations', 'list_workspaces', 'send_message']);
+  claudeTurn(sessions, 'a', repo, 'boss', 'turn-1', '100');
+  assert.deepEqual(await tools(port, token), assignments);
+  // A process of another tab, or a conversation in an excluded folder, names no parent.
+  const other = await launch(hooks, 'claude', '200');
+  claudeTurn(sessions, 'w', wsl, 'away', 'turn-1', '200');
+  assert.deepEqual(await tools(port, other.token), ['list_conversations', 'list_workspaces', 'send_message']);
+  settings.setAgent('claude', { exclude: [repo] });
+  assert.deepEqual(await tools(port, token), ['list_conversations', 'list_workspaces', 'send_message']);
+  settings.setAgent('claude', { exclude: [] });
+  // /clear moves the process to a new conversation, which becomes the parent.
+  claudeTurn(sessions, 'a', repo, 'fresh', 'turn-2', '100');
+  assert.equal(callerOf(sessions, openTabs(), { agent: 'claude', tabId: 'a', procId: '100' })?.conversation, 'claude:fresh');
+  assert.equal(callerOf(sessions, openTabs(), { agent: 'codex', tabId: 'a', procId: '100' }), null);
+  assert.equal(callerOf(sessions, openTabs(), { agent: 'claude', tabId: 'w', procId: '100' }), null);
+});
+
+test('a Claude Code parent gets its child\'s report through its inbox, and another conversation cannot touch the assignment', async t => {
+  const dir = tempDir(t);
+  const folders = { boss: path.join(dir, 'boss'), kid: path.join(dir, 'kid') };
+  for (const folder of Object.values(folders)) fs.mkdirSync(folder);
+  const tabs = new Map([['b', { id: 'b', folder: folders.boss, server: 'running' }]]);
+  const file = path.join(dir, 'local-mcp.json');
+  fs.writeFileSync(file, JSON.stringify({ port: 4000, clients: [],
+    agents: { claude: { enabled: true, access: { preset: 'delegate', exclude: [] } } } }));
+  const tokens = new AgentTokens();
+  const read = () => expandGrants(withAgents(readGrants(file), tokens), tabs);
+  const sessions = new ConversationStore();
+  const discover = discovery(tabs, sessions);
+  const posted = [];
+  // One panel, as Delivery binds a destination to the frame it inspected.
+  const frame = {};
+  const inbox = { session: 'boss' };
+  const { EventEmitter } = require('node:events');
+  const claude = Object.assign(new EventEmitter(), {
+    get: (session, tabId, proc) => session === 'boss' && tabId === 'b' && proc === '100' ? inbox : null,
+    post: async (inbox, text) => { posted.push([inbox, text]); },
+    forget: () => {},
+  });
+  const delivery = new Delivery({ read, port: 4000, discover, changed: () => {}, claude, policy: async () => 'accept', inspect: async () => frame });
+  // A posted report waits for its transcript record, which never comes here.
+  t.after(() => delivery.clear('b'));
+  const opened = [];
+  const runtime = {
+    providers: () => ['codex', 'claude'], tabId: folder => folder,
+    open(folder, provider) {
+      if (!tabs.has(folder)) tabs.set(folder, { id: folder, folder, provider, server: 'running' });
+      return tabs.get(folder);
+    },
+    async first(tab, prompt) { opened.push({ tab, prompt }); return true; },
+  };
+  const router = new Assignments({ file: path.join(dir, 'mcp-assignments.json'), delivery, tabs, sessions, runtime });
+  sessions.on('submitted', router.submitted.bind(router));
+  sessions.on('assignment-end', (...end) => router.replies.capture(...end));
+  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
+  const caller = holder => callerOf(sessions, tabs, holder);
+  const clientOf = token => authenticate(read, 4000, 'Bearer ' + token, tokens, caller);
+  const boss = tokens.issue('claude', 'b', '100');
+  claudeTurn(sessions, 'b', folders.boss, 'boss', 'turn-1', '100');
+  const client = clientOf(boss);
+  assert.equal(client.parent.conversation, 'claude:boss');
+  const kid = [...discover.workspaces(client, 'start_conversation')].find(item => item.scope.folder === folders.kid).scope.alias;
+  const call = { workspace: kid, provider: 'codex', message: 'Private prompt', requestId: 'job' };
+  const begin = name => router.tools(client).find(tool => tool.name === name);
+  const { assignment, status } = await begin('start_conversation').run(call);
+  assert.equal(status, 'review_required');
+  const { tab, prompt } = opened[0];
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'working', started: true, submitted: true, prompt }, '51');
+  assert.equal((await begin('start_conversation').run(call)).status, 'started');
+
+  // Another Claude conversation shares the agent's client but owns none of this one's work.
+  const stranger = clientOf(tokens.issue('claude', 'b', '300'));
+  claudeTurn(sessions, 'b', folders.boss, 'stranger', 'turn-9', '300');
+  const theirs = router.tools(clientOf(tokens.issue('claude', 'b', '300'))).find(tool => tool.name === 'cancel_assignment');
+  assert.equal(stranger.parent, undefined);
+  assert.equal(theirs.run({ requestId: 'job' }).status, 'unavailable');
+
+  claudeTurn(sessions, 'b', folders.boss, 'boss', 'turn-1', '100', true);
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'done', outcome: 'completed',
+    report: 'Worktabs ' + assignment + ' result: all tests pass' }, '51');
+  router.replies.schedule();
+  for (let i = 0; i < 20 && !posted.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0][0], { session: 'boss' });
+  assert.match(posted[0][1], new RegExp('Worktabs assignment ' + assignment + ' result: all tests pass'));
+  // The ledger keeps digests: neither the parent's folder and conversation nor the assignment.
+  const ledger = fs.readFileSync(path.join(dir, 'mcp-assignments.json'), 'utf8');
+  for (const secret of ['boss', 'Private prompt']) assert.ok(!ledger.includes(secret), secret);
 });

@@ -1018,6 +1018,8 @@
   "Access": "できること",
   "View only": "見るだけ",
   "View and send": "見る＋送る",
+  "View, send and delegate": "見る＋送る＋任せる",
+  "Also starts new conversations in Claude Code or Codex and gets each one's report back in the conversation that started it, while Worktabs keeps running.": "さらに Claude Code や Codex で新しい会話を始めて作業を任せ、その報告を任せた会話で受け取ります。報告が届くのは Worktabs を起動している間です。",
   "Lists open repositories, folders and the state of their conversations.": "開いているリポジトリやフォルダと、その会話の状態を一覧できます。",
   "Lists conversations and sends them messages. Codex receives a message directly; Claude Code asks you first.": "会話の一覧に加えて、会話にメッセージを送れます。Codex にはそのまま届き、Claude Code では先にあなたの確認を求めます。",
   "Add and show token": "追加してトークンを表示",
