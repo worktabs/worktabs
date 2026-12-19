@@ -57,6 +57,34 @@ function firstErrorLine(stderr, fallback) {
   return lines.find((line) => /error/i.test(line)) || lines[0] || fallback;
 }
 
+const MAX_ERROR_LENGTH = 200;
+
+// An install error as Settings, the side bar and the log show it (#400): one line, at most 200
+// characters, without paths (they name the user), the credentials, query and fragment of URLs,
+// or values that look like secrets.
+function sanitizedError(text) {
+  let line = String(text ?? '').split(/\r?\n/).map((each) => each.trim()).filter(Boolean).join(' ');
+  // Punctuation after a URL ("…?id=x: HTTP 503") belongs to the sentence.
+  line = line.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]*[^\s'"<>:.,;)]/gi, (url) => {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === 'file:' ? '<path>' : `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+    } catch {
+      return '<url>';
+    }
+  });
+  line = line
+    .replace(/\bBearer\s+\S+/gi, 'Bearer ***')
+    .replace(/\b(?:gh[pousr]_|github_pat_)\w+/g, '***')
+    .replace(/([\w-]*(?:token|secret|password|auth|key|sig)[\w-]*["']?\s*[=:]\s*)["']?[^\s"'&,;]+["']?/gi, '$1***')
+    // Windows paths (C:\…, \\server\share, \\wsl.localhost\…), then what a space in one left.
+    .replace(/(?:\b[a-z]:[\\/]|\\\\)[^\s'"]*/gi, '<path>')
+    .replace(/[^\s'"]*\\[^\s'"]*/g, '<path>')
+    .replace(/(?<![\w:/.~<>+-])~?\/[^\s'"]+/g, '<path>')
+    .replace(/[A-Za-z0-9+/_-]{32,}={0,2}/g, '***');
+  return line.length > MAX_ERROR_LENGTH ? `${line.slice(0, MAX_ERROR_LENGTH - 1)}…` : line;
+}
+
 // Resolves `preferred` when it can be bound, otherwise a free port chosen by the OS that is not
 // one of `avoid` (those other tabs keep, see tab-ports.js).
 async function pickPort(preferred = 0, avoid = new Set()) {
@@ -388,6 +416,6 @@ async function waitReady({ port, error, current, runtime }) {
   }
   throw new Error(t('code-server did not start within 60 seconds'));
 }
-module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
+module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, sanitizedError, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings, gallerySettings,
   launchAuthentication, launchArgs, prepareLaunch, launchRuntime, stopSettings, waitReady };

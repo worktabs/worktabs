@@ -371,6 +371,7 @@ const stateView = createViewState({
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
   harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
+  installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
 });
 const viewState = stateView.viewState;
@@ -609,6 +610,7 @@ function createWslServers(distro) {
     },
     galleryInstallSpec: (id, target) => galleryInstallSpec(id, target),
     galleryInstalled: (id, target) => galleryInstalled(id, target),
+    galleryFailed: (id, target, version, error) => galleryFailed(id, target, version, error),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
@@ -754,7 +756,7 @@ const probeInstance = createUpdateProbe({
 const {
   coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
-  ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, installHeldExtension,
+  ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
@@ -1288,6 +1290,7 @@ registerIpc(ipcMain, appIpcRoutes({
     else sendRepos();
   },
   putOffDistros: () => repositories.putOffDistros(),
+  dismissFailedInstalls,
   refreshReposAgain: async () => {
     repositories.invalidateRemotes();
     // ~/.ssh/config may have changed, or gh signed in to a host.
@@ -1317,7 +1320,7 @@ registerIpc(ipcMain, appIpcRoutes({
     },
     copy: (text) => clipboard.writeText(text),
     restart: () => { setTimeout(restartApp, 0); },
-  }, queueExtensionImports, useOpenVsx, installHeldExtension, repairExtension, rollbackExtension, openDesktopCode,
+  }, queueExtensionImports, useOpenVsx, installHeldExtension, retryExtension, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
@@ -1488,6 +1491,8 @@ app.whenReady().then(async () => {
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
         galleryInstallSpec: (id) => galleryInstallSpec(id),
+        galleryInstalled: (id) => galleryInstalled(id, localTarget()),
+        galleryFailed: (id, version, error) => galleryFailed(id, localTarget(), version, error),
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);

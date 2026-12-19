@@ -307,6 +307,7 @@ function makeDocument() {
   add(body, 'section', 'app-update');
   add(body, 'section', 'update');
   add(body, 'section', 'new-distro');
+  add(body, 'section', 'install-failures');
   add(body, 'button', 'explorer-view');
   add(body, 'button', 'sessions-view');
   const sessions = add(body, 'section', 'sessions');

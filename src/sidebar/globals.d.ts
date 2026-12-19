@@ -27,6 +27,7 @@ declare const createUpdateCard: typeof import('./update-card.js').createUpdateCa
 declare const updateProgressBar: typeof import('./update-card.js').updateProgressBar;
 declare const createAppUpdateCard: typeof import('./app-update-card.js').createAppUpdateCard;
 declare const createDistroCard: typeof import('./distro-card.js').createDistroCard;
+declare const createInstallFailuresCard: typeof import('./install-failures-card.js').createInstallFailuresCard;
 declare const createUsageFooter: typeof import('./usage-footer.js').createUsageFooter;
 declare const attachSidebarResize: typeof import('./resize.js').attachSidebarResize;
 declare const createPageTheme: typeof import('./page-theme.js').createPageTheme;
@@ -63,6 +64,7 @@ interface SidebarHost {
   refreshRepos(): Promise<any>;
   answerDistro(name: string, scan: boolean): Promise<any>;
   putOffDistros(): Promise<any>;
+  dismissInstallFailures(): Promise<any>;
   showTabMenu(id: string): Promise<any>;
   revealSession(id: string, sessionId: string): Promise<any>;
   reviewMessage(id: string, sessionId: string): Promise<any>;

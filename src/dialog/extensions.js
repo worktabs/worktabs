@@ -79,15 +79,17 @@ function renderImports(items) {
 }
 
 const EXTENSION_SVG = 'http://www.w3.org/2000/svg';
-// A clock for an extension that waits for the minimum release age, a minus for one Open VSX lacks.
+// A clock for an extension that waits for the minimum release age, a minus for one Open VSX lacks,
+// a cross for one whose install failed.
 const MISSING_ICONS = { held: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M6 3.2V6l1.9 1.3' }]],
-  unavailable: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M3.5 6h5' }]] };
+  unavailable: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M3.5 6h5' }]],
+  failed: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M4.2 4.2l3.6 3.6M7.8 4.2 4.2 7.8' }]] };
 const extensionDate = new Intl.DateTimeFormat(pageLanguage, { month: 'short', day: 'numeric' });
 
-// Why a configured extension is not installed, in place of "Not installed" (#396).
+// Why a configured extension is not installed, in place of "Not installed" (#396, #400).
 function missingLines(item, target) {
   const missing = item.missing;
-  if (missing?.reason !== 'held' && missing?.reason !== 'unavailable') return [extensionNode('div', t('Not installed'), 'extension-muted')];
+  if (!['held', 'unavailable', 'failed'].includes(missing?.reason)) return [extensionNode('div', t('Not installed'), 'extension-muted')];
   const held = missing.reason === 'held';
   const state = extensionNode('div', '', `extension-state ${missing.reason}`);
   const icon = document.createElementNS(EXTENSION_SVG, 'svg');
@@ -99,6 +101,7 @@ function missingLines(item, target) {
     for (const [key, value] of Object.entries(attributes)) part.setAttribute(key, String(value));
     icon.append(part);
   }
+  if (missing.reason === 'failed') return failedLines(item, target, state, icon);
   state.append(icon, extensionNode('span', held ? t('Waiting {days} days after release', { days: missing.days }) : t('Not on Open VSX')));
   const published = Date.parse(missing.published);
   state.title = held
@@ -107,6 +110,25 @@ function missingLines(item, target) {
     : t('Open VSX has no release of {id} for {target} that runs on VS Code {version}.', { id: item.id, target, version: missing.vscode });
   if (!held || !Number.isFinite(missing.eligibleAt)) return [state];
   return [state, extensionNode('div', t('Installs on the first start after {date}', { date: extensionDate.format(missing.eligibleAt) }), 'extension-when')];
+}
+
+// A failed install (#400): its error, sanitized by the main process, on one line without the
+// `<id>@<version>: ` it starts with (the row names the extension), and "Retry".
+function failedLines(item, target, state, icon) {
+  const missing = item.missing;
+  state.append(icon, extensionNode('span', t('Could not install')));
+  state.title = t('Worktabs tries again at the next start.');
+  const prefix = `${item.id}${missing.version ? `@${missing.version}` : ''}: `;
+  const full = missing.error.toLowerCase().startsWith(prefix.toLowerCase()) ? missing.error : `${prefix}${missing.error}`;
+  const error = extensionNode('div', full.slice(prefix.length), 'extension-error-line');
+  error.title = full;
+  // The list is read again either way: a new failure shows in the row.
+  const retry = extensionButton(t('Retry'), () => window.host.extensions.retry(item.id, target).then(async (result) => {
+    await refreshExtensions();
+    if (result?.error) throw new Error(result.error);
+  }), t('Installing…'));
+  retry.classList.add('extension-retry-button');
+  return [state, error, retry];
 }
 
 // In the details of a held-back row: installing the shown release this once, and how to stop

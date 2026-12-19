@@ -4,6 +4,7 @@ const { Document, makeDocument } = require('./support/sidebar-dom');
 const { PROGRESS_CYCLE_MS, createUpdateCard } = require('../src/sidebar/update-card');
 const { createAppUpdateCard } = require('../src/sidebar/app-update-card');
 const { createDistroCard } = require('../src/sidebar/distro-card');
+const { createInstallFailuresCard } = require('../src/sidebar/install-failures-card');
 const { createPageTheme } = require('../src/sidebar/page-theme');
 const { attachSidebarResize } = require('../src/sidebar/resize');
 const { createGithubBar } = require('../src/sidebar/github-bar');
@@ -458,6 +459,33 @@ test('the new distribution card asks about one at a time and says how many more 
   card.render(['Kali']);
   assert.equal(element.querySelector('.distro-items .detail'), null);
   card.render(null);
+  assert.equal(element.hidden, true);
+  assert.equal(element.children.length, 0);
+});
+
+test('the card of failed extension installs lists each with where it failed, links to Settings, and closes', async () => {
+  const { document, el } = dom();
+  const element = document.createElement('section');
+  const calls = [];
+  const host = { showExtensions: async () => calls.push('extensions'), dismissInstallFailures: () => calls.push('dismiss') };
+  const card = createInstallFailuresCard({ element, host, dom: { el }, t });
+  card.render([]);
+  assert.equal(element.hidden, true);
+  card.render([{ id: 'golang.go', target: 'win32-x64', local: true }, { id: 'rust-lang.rust-analyzer', target: 'linux-x64', local: false }]);
+  assert.equal(element.hidden, false);
+  assert.equal(element.className, 'update failed');
+  assert.equal(element.querySelector('.update-title').textContent, 'Could not install extensions');
+  const rows = element.querySelectorAll('.update-items li');
+  assert.deepEqual(rows.map((row) => [row.querySelector('.name').textContent, row.querySelector('.detail').textContent, row.querySelector('.detail').title]),
+    [['golang.go', 'This computer', 'This computer (win32-x64)'], ['rust-lang.rust-analyzer', 'WSL', 'WSL (linux-x64)']]);
+  const [extensions] = element.querySelectorAll('.update-actions button');
+  assert.equal(extensions.textContent, 'Extensions and updates');
+  extensions.click();
+  await settle();
+  element.querySelector('.close').click();
+  assert.deepEqual(calls, ['extensions', 'dismiss']);
+  // None left, or closed until the next failure (failedInstalls is then empty): it goes.
+  card.render([]);
   assert.equal(element.hidden, true);
   assert.equal(element.children.length, 0);
 });

@@ -108,6 +108,10 @@ test('viewState describes each tab and the usage of the agents turned on', () =>
   assert.deepEqual(codexOnly.usage, []);
   assert.equal(codexOnly.claudeUsage, null);
   assert.deepEqual(codexOnly.codexUsage, { provider: 'codex' });
+  // The extensions that could not be installed go to the side bar's card.
+  assert.deepEqual(view.installFailures, []);
+  const failures = [{ id: 'golang.go', target: 'win32-x64', local: true }];
+  assert.deepEqual(setup({ updates: { installFailures: () => failures } }).state.viewState().installFailures, failures);
 });
 
 test('pushes in a burst go once, with the title, and none without a window', () => {

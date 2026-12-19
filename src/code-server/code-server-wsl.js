@@ -18,7 +18,7 @@ const path = require('path');
 const semver = require('semver');
 const { pipeline } = require('stream');
 const {
-  firstErrorLine, SYSTEM_CA_ENV, INSTALL_TIMEOUT,
+  firstErrorLine, sanitizedError, SYSTEM_CA_ENV, INSTALL_TIMEOUT,
   serverFolderFromUrl,
   serverFolderUrl,
   launchArgs, launchRuntime, waitReady,
@@ -75,6 +75,7 @@ class WslCodeServerManager extends InstanceManager {
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
    *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>, galleryInstalled?: (id: string, target: string) => void,
+   *   galleryFailed?: (id: string, target: string, version: string | null, error: Error) => void,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any }} options
@@ -98,6 +99,8 @@ class WslCodeServerManager extends InstanceManager {
     // Told of each gallery extension installed, also at the Windows version, so that Settings no
     // longer says why it is missing.
     this.galleryInstalled = options.galleryInstalled;
+    // Told of each gallery extension whose lookup or install failed: the sync goes on (#400).
+    this.galleryFailed = options.galleryFailed;
     this.unpinnedExtensions = options.unpinnedExtensions;
     this.restrictExtensionGallery = options.restrictExtensionGallery;
     this.windowsExtensionsDir = options.windowsExtensionsDir;
@@ -363,33 +366,41 @@ class WslCodeServerManager extends InstanceManager {
       return wanted.has(id) ? wanted.get(id) !== current : force;
     });
     const queue = plan.map((file) => vsixIdentity(file)?.id || path.basename(file));
+    // A VSIX that fails (a snapshot, the helper, one from `extensions`) fails the sync, once the
+    // rest are tried. A gallery extension that fails is recorded for Settings instead (#400); SSH
+    // hosts only log it, as Settings shows WSL distributions alone.
+    const blocking = [];
     for (const [index, extension] of plan.entries()) {
       if (!connected()) return;
       const item = { index, queue };
       if (extension.toLowerCase().endsWith('.vsix')) {
-        const copy = `${this.base}/vsix/${path.basename(extension)}`;
-        // Streamed through wsl.exe rather than sent to the agent: a request is one JSON line, and
-        // a VSIX over ~384 MiB (Codex's Linux build) is longer than V8's longest string in base64.
-        const { size: total } = await fs.promises.stat(extension);
-        if (!connected()) return;
-        const input = fs.createReadStream(extension);
-        let bytes = 0;
-        onStage({ phase: 'transfer', ...item, bytes, total });
-        // Observe the stream without switching it into flowing mode before the writer attaches.
-        const timer = setInterval(() => {
-          if (input.bytesRead === bytes) return;
-          bytes = input.bytesRead;
-          onStage({ phase: 'transfer', ...item, bytes, total });
-        }, 500);
         try {
-          await this.wsl.writeDirect(copy, input);
-        } finally {
-          clearInterval(timer);
-          input.destroy();
+          const copy = `${this.base}/vsix/${path.basename(extension)}`;
+          // Streamed through wsl.exe rather than sent to the agent: a request is one JSON line, and
+          // a VSIX over ~384 MiB (Codex's Linux build) is longer than V8's longest string in base64.
+          const { size: total } = await fs.promises.stat(extension);
+          if (!connected()) return;
+          const input = fs.createReadStream(extension);
+          let bytes = 0;
+          onStage({ phase: 'transfer', ...item, bytes, total });
+          // Observe the stream without switching it into flowing mode before the writer attaches.
+          const timer = setInterval(() => {
+            if (input.bytesRead === bytes) return;
+            bytes = input.bytesRead;
+            onStage({ phase: 'transfer', ...item, bytes, total });
+          }, 500);
+          try {
+            await this.wsl.writeDirect(copy, input);
+          } finally {
+            clearInterval(timer);
+            input.destroy();
+          }
+          if (!connected()) return;
+          onStage({ phase: 'install', ...item, total });
+          await this.installExtension(copy);
+        } catch (error) {
+          blocking.push(error);
         }
-        if (!connected()) return;
-        onStage({ phase: 'install', ...item, total });
-        await this.installExtension(copy);
         continue;
       }
       const id = extension.toLowerCase();
@@ -397,30 +408,27 @@ class WslCodeServerManager extends InstanceManager {
       const version = unpinned ? null : wanted.get(id);
       const behind = unpinned && have.has(id) && !force;
       // Without a version from Windows, code-server would take the latest release. A failed
-      // lookup leaves this extension out of this sync, not the ones after it.
+      // lookup or install leaves this extension out of this sync, not the ones after it.
       let spec = version ? `${extension}@${version}` : extension;
-      if (!version && this.galleryInstallSpec) {
-        try { spec = await this.galleryInstallSpec(extension, this.target); }
-        catch (error) {
-          this.log?.(`WSL ${this.distro}: ${extension} not installed: ${error.message}`);
-          continue;
-        }
-      }
-      if (!spec) continue;
-      onStage({ phase: 'install', ...item });
       try {
+        if (!version && this.galleryInstallSpec) spec = await this.galleryInstallSpec(extension, this.target);
+        if (!spec) continue;
+        onStage({ phase: 'install', ...item });
         await this.installExtension(spec);
       } catch (error) {
-        if (!behind) throw error;
-        this.log?.(`WSL ${this.distro}: ${extension} not updated: ${error.message}`);
+        if (behind) this.log?.(`WSL ${this.distro}: ${extension} not updated: ${sanitizedError(error.message)}`);
+        else if (this.host) this.log?.(`WSL ${this.distro}: ${extension} not installed: ${sanitizedError(error.message)}`);
+        else if (this.galleryFailed) this.galleryFailed(id, this.target, spec?.split('@')[1] || null, error);
+        else blocking.push(error);
         continue;
       }
-      this.galleryInstalled?.(id, this.target);
+      if (!this.host) this.galleryInstalled?.(id, this.target);
       if (unpinned && wanted.has(id)) {
         taken.set(id, wanted.get(id));
         await this.wsl.writeFile(takenFile, `${JSON.stringify(Object.fromEntries(taken), null, 2)}\n`);
       }
     }
+    if (blocking.length) throw new Error(blocking.map((error) => error.message).join('\n'), { cause: blocking[0] });
   }
 
   // Installs an extension into the distribution's extensions folder: an id, <id>@<version>, or

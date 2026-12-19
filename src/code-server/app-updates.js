@@ -56,7 +56,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     config, extensionImports, updateCoordinator: coordinator, getServers: servers,
     helperExtensions, localExtensions, localTarget: target, wslServers,
     vscodeVersion: () => JSON.parse(fs.readFileSync(path.join(servers().codeServerDir, 'lib', 'vscode', 'package.json'), 'utf8')).version,
-    probeInstance: probe, afterRepair, refreshResolvedExtensions, setUpdate, startUpdate, checkError: () => checkError, log, openVsx,
+    probeInstance: probe, afterRepair, refreshResolvedExtensions, setUpdate, startUpdate, checkError: () => checkError, log, changed, openVsx,
   });
 
   function setUpdate(next) {

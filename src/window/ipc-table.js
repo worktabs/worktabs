@@ -104,6 +104,8 @@ function appIpcRoutes(app) {
         if (typeof name === 'string' && typeof scan === 'boolean') return app.answerDistro(name, scan);
       },
       'repos:put-off-distros': () => app.putOffDistros(),
+      // The card of the extensions that could not be installed: × hides it until the next failure.
+      'extensions:dismiss-failures': () => app.dismissFailedInstalls(),
       // Resolves { error } with what git said: a rejection reaches the side bar as Electron's
       // "Error invoking remote method ..." with git's whole output. A list that could not be read
       // leaves the last one for the next start: WSL may only have been slow to start.
@@ -203,6 +205,8 @@ function appIpcRoutes(app) {
       // A configured extension the minimum release age holds back, this once; installHeldExtension
       // checks the ID, the target and that the version is still the newest.
       'extensions:install-held': fromSettings((id, target, version) => app.installHeldExtension(id, target, version)),
+      // A configured extension whose install failed; retryExtension checks the ID and the target.
+      'extensions:retry': fromSettings((id, target) => app.retryExtension(id, target)),
       'extensions:repair': fromSettings(app.repairExtension),
       'extensions:rollback': fromSettings(app.rollbackExtension),
       'extensions:open-code': fromSettings(app.openDesktopCode),

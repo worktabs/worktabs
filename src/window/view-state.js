@@ -18,12 +18,13 @@ function windowTitle(counts) {
 // `appUpdate()` that of Worktabs itself.
 // `removing`, `cloning`: Sets of worktrees being removed and repositories being cloned.
 // `repoUsed()`: tab-store.js's. `harness()`: { enabled, open }: whether the Harness view can open,
-// and the repository it shows (null while closed). `agents()`: the agents turned on. `usage`, `codexUsage`: their
-// trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
+// and the repository it shows (null while closed). `installFailures()`: the configured extensions
+// that could not be installed, for the side bar's card (failedInstalls in extension-management.js).
+// `agents()`: the agents turned on. `usage`, `codexUsage`: their trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
 // (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
 function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, agents,
-  harness = () => ({ enabled: false, open: null }), usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
+  harness = () => ({ enabled: false, open: null }), installFailures = () => [], usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
   // The dialog gets just the update state, including on first load. Changing
   // where the cards appear never asks either updater to start work.
   function updates() {
@@ -66,6 +67,7 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
       codexUsage: enabled.includes('codex') ? codexUsage.view() : null,
       theme: theme(),
       harness: harness(),
+      installFailures: installFailures(),
       // Conversations, not tabs: each one waiting needs its own answer.
       counts: { waiting: sessions.inState('waiting', lifecycle.order).length, working: sessions.inState('working', lifecycle.order).length },
     };

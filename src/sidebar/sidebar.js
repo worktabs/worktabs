@@ -98,6 +98,8 @@ const state = {
   approved: {},
   // The WSL distributions installed and not chosen yet, asked about one at a time (distro-card.js).
   newDistros: [],
+  // The configured extensions that could not be installed (install-failures-card.js).
+  installFailures: [],
   expanded: new Set(loadStored('expanded', [])),
   // The folded sections of the tree: 'open', 'other', 'uncloned'. The one of the repositories not
   // cloned is folded unless it was unfolded: there may be hundreds.
@@ -144,6 +146,7 @@ const AGENT_LABELS = {
 const updateEl = document.getElementById('update');
 const appUpdateEl = document.getElementById('app-update');
 const newDistroEl = document.getElementById('new-distro');
+const installFailuresEl = document.getElementById('install-failures');
 const filterEl = /** @type {HTMLInputElement} */ (document.getElementById('filter'));
 const usageEl = document.getElementById('usage');
 
@@ -609,6 +612,7 @@ showKeyPresses(document);
 const updateCard = createUpdateCard({ element: updateEl, host: window.host, dom: { el }, t, listText });
 const appUpdateCard = createAppUpdateCard({ element: appUpdateEl, host: window.host, dom: { el }, t, listText });
 const distroCard = createDistroCard({ element: newDistroEl, host: window.host, dom: { el }, t });
+const installFailuresCard = createInstallFailuresCard({ element: installFailuresEl, host: window.host, dom: { el }, t });
 const usageFooter = createUsageFooter({ element: usageEl, dom: { el, agentIcon }, t });
 
 // ---- Top --------------------------------------------------------------------------------
@@ -691,6 +695,7 @@ function renderNow() {
   if (parts.has('appUpdate')) appUpdateCard.render(state.appUpdate);
   if (parts.has('update')) updateCard.render(state.update);
   if (parts.has('distros')) distroCard.render(state.newDistros);
+  if (parts.has('installFailures')) installFailuresCard.render(state.installFailures);
   if (parts.has('usage')) usageFooter.render(state);
   if (parts.has('tree')) {
     if (sidebarSessions.visible()) {
@@ -740,12 +745,13 @@ function changedInputs(part, inputs) {
 }
 
 function takeTabState(tabState) {
-  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, theme } = tabState;
+  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, installFailures, theme } = tabState;
   if (changedInputs('layout', [theme])) {
     applyTheme(theme || null);
   }
   if (changedInputs('update', update)) state.update = update;
   if (changedInputs('appUpdate', appUpdate)) state.appUpdate = appUpdate || null;
+  if (changedInputs('installFailures', installFailures || [])) state.installFailures = installFailures || [];
   if (changedInputs('usage', [usage, codexUsage, claudeUsage])) {
     state.usage = usage || [];
     state.codexUsage = codexUsage || null;

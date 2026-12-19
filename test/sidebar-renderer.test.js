@@ -1273,3 +1273,24 @@ test('the repository message shows the new distribution card, and its answer goe
   repos({ seq: 2, repos: [], reading: false, newDistros: [] });
   assert.equal(card.hidden, true);
 });
+
+test('the tab state shows the card of failed extension installs, and × goes to the main process', async () => {
+  const state = { tabs: [], removing: [], repoUsed: {}, usage: [], installFailures: [{ id: 'golang.go', target: 'win32-x64', local: true }] };
+  const calls = [];
+  let update;
+  const host = new Proxy({
+    getState: async () => state,
+    getRepos: async () => ({ seq: 1, repos: [] }),
+    onUpdate: (callback) => { update = callback; },
+    dismissInstallFailures: () => calls.push('dismiss'),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const card = document.getElementById('install-failures');
+  assert.equal(card.hidden, false);
+  assert.equal(card.querySelector('.update-items .name').textContent, 'golang.go');
+  card.querySelector('.close').click();
+  assert.deepEqual(calls, ['dismiss']);
+  update({ ...state, installFailures: [] });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(card.hidden, true);
+});

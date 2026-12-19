@@ -85,3 +85,38 @@ test('a missing gallery extension is installed as its pinned spec, or left out w
   assert.deepEqual(asked, ['acme.new', 'acme.young']);
   assert.deepEqual(installed, ['acme.new@1.2.0']);
 });
+
+test('a failing gallery extension is recorded and the others still install; a failing VSIX stops the start once the rest are tried', async (t) => {
+  const extensions = tempDir(t);
+  const installed = [];
+  const told = [];
+  const manager = { extensionsDir: extensions,
+    installExtension: async (spec) => {
+      if (/^acme\.down|broken/.test(spec)) throw new Error(`${spec}: read ECONNRESET`);
+      installed.push(spec);
+    },
+    galleryInstallSpec: async (id) => {
+      if (id === 'acme.lookup') throw new Error('Open VSX: HTTP 503');
+      return id.endsWith('.vsix') ? id : `${id}@1.0.0`;
+    },
+    galleryInstalled: (id) => told.push(['installed', id]),
+    galleryFailed: (id, version, error) => told.push(['failed', id, version, error.message]) };
+  // Saving Settings and a start get through gallery failures alone.
+  await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.down', 'acme.lookup', 'acme.ok']);
+  assert.deepEqual(installed, ['acme.ok@1.0.0']);
+  assert.deepEqual(told, [
+    ['failed', 'acme.down', '1.0.0', 'acme.down@1.0.0: read ECONNRESET'],
+    ['failed', 'acme.lookup', null, 'Open VSX: HTTP 503'],
+    ['installed', 'acme.ok'],
+  ]);
+  // A VSIX (the helper, a snapshot, one from `extensions`) still stops it, after the rest, with
+  // every such failure listed.
+  installed.length = 0;
+  told.length = 0;
+  const helper = path.join(extensions, 'broken-helper-1.0.0.vsix');
+  const other = path.join(extensions, 'broken-other-1.0.0.vsix');
+  await assert.rejects(CodeServerManager.prototype.ensureExtensions.call(manager, [helper, 'acme.down', other, 'acme.ok']),
+    (error) => error.message === `${helper}: read ECONNRESET\n${other}: read ECONNRESET`);
+  assert.deepEqual(installed, ['acme.ok@1.0.0']);
+  assert.deepEqual(told.map(([kind, id]) => `${kind} ${id}`), ['failed acme.down', 'installed acme.ok']);
+});

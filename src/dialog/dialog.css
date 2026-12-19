@@ -744,6 +744,12 @@ body {
 .extension-state .icon { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 /* Held back is expected and ends by itself, so only the clock carries the warning color. */
 .extension-state.held .icon { stroke: var(--warning-icon); }
+/* A failed install needs the user (#400): the icon and the words carry the error color. */
+.extension-state.failed { color: var(--error-icon); }
+/* One sanitized line; the whole line, with the version, is in the tooltip. */
+.extension-error-line { margin: 1px 0 0 16px; color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+/* Secondary: failures often come several at once (offline), and the next start tries again. */
+.extension-table .button.extension-retry-button { display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; }
 .extension-when { margin: 1px 0 0 16px; color: var(--text-muted); font-size: 11px; }
 /* Installing a held-back release this once is never the main action: it installs by itself later. */
 .extension-install-now { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
