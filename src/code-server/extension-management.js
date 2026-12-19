@@ -32,12 +32,16 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // have it.
   /** @type {Map<string, Map<string, { reason: 'held', days: number, version: string, published: string, eligibleAt: number | null } | { reason: 'unavailable', vscode: string } | { reason: 'failed', version: string | null, error: string, distros?: string[] }>>} */
   const missingByTarget = new Map();
+  // The newest compatible release of an extension taken from Open VSX that the last check found
+  // still waiting for its minimum age, by target and ID, for Settings to offer this once (#414).
+  /** @type {Map<string, Map<string, import('./open-vsx').Waiting>>} */
+  const waitingByTarget = new Map();
   // Failures recorded, and how many of them the side bar's card was closed after.
   let failures = 0;
   let dismissedFailures = 0;
   const { extensionState, extensionSpecs, offered, leftOutIds, configuredIds, packMembers, bundledIds, galleryAgent, canRepair } =
     createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions, vscodeVersion,
-      checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget, missingByTarget });
+      checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget, missingByTarget, waitingByTarget });
   // Snapshots that no record keeps: those replaced twice, and those of a batch that failed. Only
   // while no batch stages or applies, as a staged snapshot has no record yet.
   function pruneSnapshots() {
@@ -114,11 +118,13 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // Audio share their versions), else at its newest release, so that installing the pack does
   // not fetch a member of another version from the gallery. Each release is the newest one past
   // the minimum release age of the extension (release-age.js), or for a member, of its pack.
-  async function resolveReleases(ids, target, vscode) {
+  // `early` is the one extension Settings installs without waiting (installEarly): it and its
+  // members skip the age, this call only.
+  async function resolveReleases(ids, target, vscode, early = '') {
     const releases = [];
     const add = (item) => { if (!releases.some((entry) => entry.id === item.id)) releases.push(item); };
     for (const id of ids) {
-      const days = releaseAgeDays(config, id);
+      const days = id === early ? 0 : releaseAgeDays(config, id);
       const main = await openVsx.latestRelease(id, target, vscode, days);
       if (!main) {
         throw new Error(days > 0
@@ -155,7 +161,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
 
   // useOpenVsx, resolving { done }: a promise of whether the batch succeeded.
   /** @param {{ id: string, from?: string, to: string }[]} [offers] */
-  async function takeFromOpenVsx(ids, target, followUp = [], offers = []) {
+  async function takeFromOpenVsx(ids, target, followUp = [], offers = [], early = '') {
     if (!openVsx) throw new Error(t('Downloading from Open VSX is not available.'));
     const list = typeof ids === 'string' ? [ids] : ids;
     if (!Array.isArray(list) || !list.length || list.length > 20 || list.some((id) => typeof id !== 'string' || !EXTENSION_ID.test(id))) throw new Error(t('Invalid extension selection.'));
@@ -172,7 +178,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const vscode = vscodeVersion();
     let releases, installed;
     const run = await updateCoordinator.stage(async () => {
-      releases = await resolveReleases(list.map((id) => id.toLowerCase()), target, vscode);
+      releases = await resolveReleases(list.map((id) => id.toLowerCase()), target, vscode, early);
       // A newer release can appear between the check and the click.
       if (offers.some(({ id, to }) => releases.find((item) => item.id === id)?.version !== to)) {
         throw new Error(t('The Open VSX release changed. Check for updates again.'));
@@ -381,11 +387,16 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const vscode = vscodeVersion();
     const versions = releasesByTarget.get(target) || new Map();
     releasesByTarget.set(target, versions);
+    const waitingNow = waitingByTarget.get(target) || new Map();
+    waitingByTarget.set(target, waitingNow);
     await mapLimit([...ids], 4, async (id) => {
       if (!EXTENSION_ID.test(id) || PROTECTED_IDS.includes(id)) return;
       try {
-        const latest = await openVsx.latestRelease(id, target, vscode, releaseAgeDays(config, id));
+        let waiting = null;
+        const latest = await openVsx.latestRelease(id, target, vscode, releaseAgeDays(config, id), (each) => { waiting = each; });
         versions.set(id, latest?.version || null);
+        if (waiting) waitingNow.set(id, waiting);
+        else waitingNow.delete(id);
         if (latest?.heldBack) log(`${id} ${latest.heldBack} for ${target} is not ${releaseAgeDays(config, id)} days old yet; ${latest.version} is the newest that is`);
         const record = tracked.get(id);
         if (record && latest && semver.valid(record.version) && semver.gt(latest.version, record.version)) {
@@ -393,6 +404,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
         }
       } catch (error) {
         versions.delete(id);
+        waitingNow.delete(id);
         errors.push(error.message);
       }
     });
@@ -566,6 +578,26 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return { installed: true };
   }
 
+  // Settings' "Install {version} without waiting" on an extension already taken from Open VSX
+  // (#414): the release the last check found waiting, for `target`, this once. It goes the way an
+  // update from Open VSX does, with the same compatibility and checksum checks, and its pack
+  // members at its version; only the age is skipped, for this extension and this call. Nothing is
+  // saved, so the next release waits again. A release newer than the one shown, or a source that
+  // is no longer Open VSX (an import from VS Code or a VSIX), makes the selection stale.
+  async function installEarly(id, target, version) {
+    if (typeof id !== 'string' || !EXTENSION_ID.test(id) || typeof version !== 'string' || !semver.valid(version)) {
+      throw new Error(t('Invalid extension selection.'));
+    }
+    id = id.toLowerCase();
+    const record = extensionImports.records(target).find((item) => item.id === id);
+    const current = record || (target === localTarget() ? localExtensions(config.resolvedExtensionsDir).find((item) => item.id === id) : null);
+    if (waitingByTarget.get(target)?.get(id)?.version !== version || !current || !semver.valid(current.version) || !semver.gt(version, current.version)) {
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    await takeFromOpenVsx([id], target, [], [{ id, from: current.version, to: version }], id);
+    return { queued: true };
+  }
+
   // Read the inventory again after waiting for tabs. A stale click must never replace a
   // working extension or switch to a different package.
   function repairSource(id, target, version) {
@@ -643,7 +675,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(candidates.map((candidate) => rememberCandidate(candidate).key), target);
   }
 
-  return { extensionSpecs, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
+  return { extensionSpecs, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, installEarly, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
 }
 
 module.exports = { createExtensionManagement };

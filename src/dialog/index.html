@@ -155,14 +155,22 @@
             </div>
             <div class="extension-update-row">
               <span id="extension-code-server"></span>
+              <span id="extension-code-server-age"></span>
               <button id="extension-check" class="button" type="button" data-i18n="Check for updates"></button>
             </div>
             <section id="settings-extension-update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
             <div id="extension-status" class="hint" role="status" aria-live="polite"></div>
             <div id="extension-progress" class="progress" role="progressbar" data-i18n-aria-label="In progress" aria-hidden="true"></div>
+            <div id="extension-release-age" class="release-age-box">
+              <div class="release-age-text">
+                <strong data-i18n="Waiting period after release"></strong>
+                <span data-i18n="Worktabs installs a new release once it has been public for these days, so a faulty release has time to be withdrawn. 0 installs it at once."></span>
+              </div>
+              <span id="extension-default-age"></span>
+            </div>
             <div class="extension-table-wrap">
               <table class="extension-table">
-                <thead><tr><th data-i18n="Extension"></th><th data-i18n="VS Code"></th><th data-i18n="Open VSX"></th><th data-i18n-aria-label="Actions"></th></tr></thead>
+                <thead><tr><th data-i18n="Extension"></th><th data-i18n="VS Code"></th><th data-i18n="Open VSX"></th><th class="extension-wait" data-i18n="Wait"></th><th data-i18n-aria-label="Actions"></th></tr></thead>
                 <tbody id="extension-installed"></tbody>
               </table>
             </div>

@@ -32,7 +32,7 @@ const { createServerRegistry } = require('./code-server/server-registry');
 const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
-const { loadConfig, saveConfig } = require('./config');
+const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
@@ -756,7 +756,7 @@ const probeInstance = createUpdateProbe({
 const {
   coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
-  ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension,
+  ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, installEarly,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
@@ -1320,7 +1320,12 @@ registerIpc(ipcMain, appIpcRoutes({
     },
     copy: (text) => clipboard.writeText(text),
     restart: () => { setTimeout(restartApp, 0); },
-  }, queueExtensionImports, useOpenVsx, installHeldExtension, retryExtension, repairExtension, rollbackExtension, openDesktopCode,
+  }, queueExtensionImports, useOpenVsx, installHeldExtension, installEarly, retryExtension,
+  // Settings changes one entry of minimumReleaseAge (#414). The next check and install use it.
+  setReleaseAge: (key, days) => {
+    saveReleaseAge(config, key, days);
+    return { ok: true };
+  }, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(applyOfferedUpdate, 0),

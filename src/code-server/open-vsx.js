@@ -72,7 +72,8 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
   // request per version; it holds the newest 100 versions (Open VSX's default page), far more
   // than a minimum age of days skips. `heldBack` names a newer release that is not old enough yet.
   // When compatible releases exist but none is old enough, `onWaiting` is told the newest of them
-  // and when the oldest of them reaches the age: the first that will install.
+  // and when the oldest of them reaches the age: the first that will install. When an older one
+  // is old enough, it is told the newest one still waiting and when that one will be (#414).
   /** @param {(waiting: Waiting) => void} [onWaiting] @returns {Promise<Release | null>} */
   async function latestRelease(id, target, vscode, minimumDays = 0, onWaiting = undefined) {
     const at = now();
@@ -88,7 +89,12 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
       const all = (await json(`${query}&includeAllVersions=true`)).extensions || [];
       const newest = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version));
       const found = newest.find(aged);
-      if (found) return { ...release(found), ...(newest[0] !== found ? { heldBack: newest[0].version } : {}) };
+      if (found && newest[0] !== found) {
+        const time = Date.parse(newest[0].timestamp);
+        onWaiting?.({ version: newest[0].version, published: release(newest[0]).published, eligibleAt: Number.isFinite(time) ? time + minimumDays * DAY : null });
+        return { ...release(found), heldBack: newest[0].version };
+      }
+      if (found) return release(found);
       young.push(...newest);
     }
     if (young.length && onWaiting) {

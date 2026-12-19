@@ -2,6 +2,7 @@
 const semver = require('semver');
 const { t } = require('../i18n');
 const { AGENTS, agentFor, isAgentExtension, leftOutExtensions } = require('../agents/agents');
+const { defaultReleaseAge, releaseAgeDays } = require('./release-age');
 const imports = require('./extension-imports');
 
 const PROTECTED_IDS = ['worktabs.worktabs-helper'];
@@ -10,7 +11,15 @@ const CODEX = AGENTS.codex.extension.toLowerCase();
 
 function createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions,
   vscodeVersion, checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate,
-  extensionCandidates, releasesByTarget, missingByTarget = new Map() }) {
+  extensionCandidates, releasesByTarget, missingByTarget = new Map(), waitingByTarget = new Map() }) {
+  // The days `key` waits, whether the settings file sets them itself, and what it waits without
+  // that: the built-in days of an agent, else the default (#414).
+  function releaseAge(key) {
+    const own = Object.hasOwn(config.releaseAgeOverrides || {}, key);
+    const fallback = key === 'default' ? defaultReleaseAge().default : defaultReleaseAge()[key] ?? config.minimumReleaseAge?.default ?? defaultReleaseAge().default;
+    return { days: releaseAgeDays(config, key), own, fallback };
+  }
+
   // Gallery installs predate snapshots. Older Claude installs can lack source metadata.
   // Codex was never installed from the gallery by default.
   function galleryAgent(item) {
@@ -139,6 +148,9 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
         ? updateCoordinator.state.items.find((item) => item.kind === 'extension' && item.id.toLowerCase() === id) : null;
       const release = left.has(id) ? undefined : gallery ? update?.to || version : versions?.get(id);
       const newer = (offered) => Boolean(semver.valid(offered) && semver.valid(version) && semver.gt(offered, version));
+      // A release the last check found waiting, when it is newer than what is in use and than
+      // the update offered (#414).
+      const waiting = active === 'openvsx' && !pack ? waitingByTarget.get(target)?.get(id) : null;
       return {
         id, name: record?.name || current?.name || desktop?.name || id, version, active, prepared: !local,
         location: record?.source.location || '', broken: damaged, repairable,
@@ -150,6 +162,8 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
         canTake: Boolean(!pack && !managed && !gallery && release && (active !== 'openvsx' || newer(release) || damaged)),
         // Why a configured gallery extension is not installed (galleryInstallSpec), until it is.
         missing: !version && !damaged ? missingByTarget.get(target)?.get(id) || null : null,
+        waiting: waiting && newer(waiting.version) && !(semver.valid(release) && semver.gte(release, waiting.version)) ? waiting : null,
+        age: releaseAge(id),
       };
     });
     const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscode || '?' }) : config.codeServerVersion;
@@ -159,7 +173,8 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
       ...desktop.filter((item) => item.error).map((item) => item.error),
       ...(checkError() ? [checkError()] : []),
     ];
-    return { target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion };
+    const releaseAges = { default: releaseAge('default'), 'code-server': releaseAge('code-server') };
+    return { releaseAges, target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion };
   }
 
   // A gallery install can be repeated only if Worktabs knows the source and exact version.

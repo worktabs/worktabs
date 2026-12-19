@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { loadConfig, saveConfig } = require('../src/config');
+const { loadConfig, saveConfig, saveReleaseAge } = require('../src/config');
 const { APPEARANCE_DEFAULTS, editorFields, editorOverrides, effectiveEditorSettings } = require('../src/code-server/editor-defaults');
 const { tempDir } = require('./support');
 
@@ -199,4 +199,44 @@ test('config applies the default minimum release age and merges exceptions over 
   assert.deepEqual(configFrom(t, { minimumReleaseAge: { 'Anthropic.claude-code': 0, 'code-server': 14 } }).minimumReleaseAge,
     { default: 7, 'anthropic.claude-code': 0, 'openai.chatgpt': 2, 'code-server': 14 });
   assert.deepEqual(configFrom(t, { minimumReleaseAge: 0 }).minimumReleaseAge, { default: 0 });
+});
+
+test('Settings saves one release age at a time and a restart reads it back (#414)', (t) => {
+  const appDir = tempDir(t);
+  const previous = process.env.WORKTABS_CONFIG;
+  delete process.env.WORKTABS_CONFIG;
+  t.after(() => {
+    if (previous === undefined) delete process.env.WORKTABS_CONFIG;
+    else process.env.WORKTABS_CONFIG = previous;
+  });
+  const file = path.join(appDir, 'config.local.json');
+  fs.writeFileSync(file, `${JSON.stringify({ locale: 'ja', minimumReleaseAge: 3 })}\n`);
+  const load = () => loadConfig(appDir, path.join(appDir, 'user'), false);
+  const config = load();
+  assert.deepEqual(config.releaseAgeOverrides, { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 3 });
+
+  saveReleaseAge(config, 'OpenAI.chatgpt', 0);
+  // Other settings, including ones changed in the file since it was loaded, stay.
+  const edited = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, `${JSON.stringify({ ...edited, theme: 'light' })}\n`);
+  saveReleaseAge(config, 'code-server', 14);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+    locale: 'ja', theme: 'light', minimumReleaseAge: { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 0, 'code-server': 14 },
+  });
+  assert.equal(config.minimumReleaseAge['openai.chatgpt'], 0);
+  assert.equal(config.releaseAgeOverrides['code-server'], 14);
+  const again = load();
+  assert.deepEqual(again.minimumReleaseAge, { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 0, 'code-server': 14 });
+
+  // Back to the defaults, one by one, until the setting is gone.
+  for (const key of ['default', 'anthropic.claude-code', 'openai.chatgpt', 'code-server']) saveReleaseAge(again, key, null);
+  assert.equal('minimumReleaseAge' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+  assert.deepEqual(load().minimumReleaseAge, { default: 7, 'anthropic.claude-code': 2, 'openai.chatgpt': 2 });
+
+  // A value that is not a whole number of days, or a key that names nothing, changes nothing.
+  const before = fs.readFileSync(file, 'utf8');
+  for (const [key, value] of [['default', 1.5], ['default', -1], ['default', 366], ['default', NaN], ['../x', 1], ['', 1], [null, 1]]) {
+    assert.throws(() => saveReleaseAge(again, /** @type {any} */ (key), value), /whole number of days from 0 to 365/);
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
 });

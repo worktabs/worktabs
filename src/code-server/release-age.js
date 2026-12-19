@@ -39,6 +39,36 @@ function normalizeReleaseAge(value) {
   return ages;
 }
 
+// The days the settings file sets itself, by lowercase key, without the built-in defaults (#414).
+// The number form sets every key the defaults name, so it reads the same as the object it becomes
+// when Settings changes one of them.
+/** @returns {ReleaseAge} */
+function releaseAgeOverrides(value) {
+  const one = days(value);
+  if (one !== null) return Object.fromEntries(Object.keys(defaultReleaseAge()).map((key) => [key, one]));
+  /** @type {ReleaseAge} */
+  const own = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return own;
+  for (const [key, each] of Object.entries(value)) {
+    const valid = days(each);
+    if (valid !== null && key) own[key.toLowerCase()] = valid;
+  }
+  return own;
+}
+
+// The `minimumReleaseAge` value of the settings file with `key` set to `value` days, or removed
+// for null so the built-in default applies again. Every other entry is kept as it was written,
+// including ones Worktabs cannot read, so a change in Settings loses nothing the user wrote.
+/** @param {unknown} raw @param {string} key @param {number | null} value */
+function editReleaseAge(raw, key, value) {
+  /** @type {Record<string, unknown>} */
+  const next = days(raw) !== null ? { ...releaseAgeOverrides(raw) }
+    : raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+  for (const each of Object.keys(next)) if (each.toLowerCase() === key) delete next[each];
+  if (value !== null) next[key] = value;
+  return next;
+}
+
 // The days `id` ("code-server" or an extension ID) must have been public. A setting that was
 // never normalized (a config made in a test) takes the defaults.
 /** @param {{ minimumReleaseAge?: ReleaseAge } | null | undefined} config @param {string} id */
@@ -58,4 +88,4 @@ function oldEnough(published, minimumDays, now) {
   return Number.isFinite(time) && now - time >= minimumDays * DAY;
 }
 
-module.exports = { DAY, defaultReleaseAge, normalizeReleaseAge, oldEnough, releaseAgeDays };
+module.exports = { DAY, defaultReleaseAge, editReleaseAge, normalizeReleaseAge, oldEnough, releaseAgeDays, releaseAgeOverrides };

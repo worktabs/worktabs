@@ -83,6 +83,8 @@ interface DialogHost {
     import(keys: string[], target: string): Promise<any>;
     openVsx(id: string, target: string, version: string): Promise<any>;
     installHeld(id: string, target: string, version: string): Promise<any>;
+    installEarly(id: string, target: string, version: string): Promise<any>;
+    releaseAge(key: string, days: number | null): Promise<any>;
     retry(id: string, target: string): Promise<any>;
     repair(id: string, target: string, version: string): Promise<any>;
     rollback(id: string, target: string, version: string): Promise<any>;

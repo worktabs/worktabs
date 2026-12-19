@@ -10,7 +10,7 @@ const extensionCheckEl = /** @type {HTMLButtonElement} */ (document.getElementBy
 // so none looks available while it would drop the click. The table's own are made again with it.
 const extensionToolButtons = ['extension-refresh', 'extension-open-code', 'extension-browse', 'extension-vsix']
   .map((id) => /** @type {HTMLButtonElement} */ (document.getElementById(id)));
-/** @type {HTMLButtonElement[]} */
+/** @type {(HTMLButtonElement | HTMLInputElement)[]} */
 let extensionRowButtons = [];
 // Others that wait for these actions, such as "Apply updates" on the update card (settings-updates.js).
 /** @type {((busy: boolean) => void)[]} */
@@ -86,21 +86,26 @@ const MISSING_ICONS = { held: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d:
   failed: [['circle', { cx: 6, cy: 6, r: 5 }], ['path', { d: 'M4.2 4.2l3.6 3.6M7.8 4.2 4.2 7.8' }]] };
 const extensionDate = new Intl.DateTimeFormat(pageLanguage, { month: 'short', day: 'numeric' });
 
+function stateIcon(reason) {
+  const icon = document.createElementNS(EXTENSION_SVG, 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('viewBox', '0 0 12 12');
+  icon.setAttribute('aria-hidden', 'true');
+  for (const [tag, attributes] of MISSING_ICONS[reason]) {
+    const part = document.createElementNS(EXTENSION_SVG, tag);
+    for (const [key, value] of Object.entries(attributes)) part.setAttribute(key, String(value));
+    icon.append(part);
+  }
+  return icon;
+}
+
 // Why a configured extension is not installed, in place of "Not installed" (#396, #400).
 function missingLines(item, target) {
   const missing = item.missing;
   if (!['held', 'unavailable', 'failed'].includes(missing?.reason)) return [extensionNode('div', t('Not installed'), 'extension-muted')];
   const held = missing.reason === 'held';
   const state = extensionNode('div', '', `extension-state ${missing.reason}`);
-  const icon = document.createElementNS(EXTENSION_SVG, 'svg');
-  icon.setAttribute('class', 'icon');
-  icon.setAttribute('viewBox', '0 0 12 12');
-  icon.setAttribute('aria-hidden', 'true');
-  for (const [tag, attributes] of MISSING_ICONS[missing.reason]) {
-    const part = document.createElementNS(EXTENSION_SVG, tag);
-    for (const [key, value] of Object.entries(attributes)) part.setAttribute(key, String(value));
-    icon.append(part);
-  }
+  const icon = stateIcon(missing.reason);
   if (missing.reason === 'failed') return failedLines(item, target, state, icon);
   state.append(icon, extensionNode('span', held ? t('Waiting {days} days after release', { days: missing.days }) : t('Not on Open VSX')));
   const published = Date.parse(missing.published);
@@ -136,7 +141,7 @@ function failedLines(item, target, state, icon) {
 function heldDetails(item, target) {
   const missing = item.missing;
   const cell = extensionNode('td');
-  cell.colSpan = 3;
+  cell.colSpan = 4;
   const now = extensionNode('div', '', 'extension-install-now');
   const install = extensionButton(t('Install {version} without waiting', { version: missing.version }),
     () => window.host.extensions.installHeld(item.id, target, missing.version).then(async (result) => {
@@ -158,6 +163,79 @@ function heldDetails(item, target) {
   cell.append(now, always);
   const row = extensionNode('tr', '', 'extension-details');
   row.append(cell, extensionNode('td'));
+  return row;
+}
+
+// The days a release waits for `key` ("default", "code-server" or an extension ID), as a field
+// that saves on change (#414). A value the settings file sets itself can go back to its default.
+// `age`: { days, own, fallback } from the main process.
+function releaseAgeField(key, age, name) {
+  const box = extensionNode('span', '', `release-age-field${age.own ? ' own' : ''}`);
+  const input = /** @type {HTMLInputElement} */ (extensionNode('input'));
+  input.type = 'number';
+  input.min = '0';
+  input.max = '365';
+  input.step = '1';
+  input.value = String(age.days);
+  input.disabled = extensionBusy;
+  input.setAttribute('aria-label', t('Days to wait after a release of {name}', { name }));
+  input.title = age.own ? t('Set in the settings file. The default is {days} days.', { days: age.fallback }) : t('The default: {days} days', { days: age.fallback });
+  // An empty or partial number is not a choice: the main process refuses it with the reason.
+  input.addEventListener('change', () => extensionAction(() => saveReleaseAge(key, input.value === '' ? NaN : Number(input.value))));
+  extensionRowButtons.push(input);
+  box.append(input, extensionNode('span', t('days')));
+  if (age.own) {
+    const reset = extensionButton('↺', () => saveReleaseAge(key, null));
+    reset.className = 'release-age-reset';
+    reset.title = t('Back to the default ({days} days)', { days: age.fallback });
+    reset.setAttribute('aria-label', reset.title);
+    box.append(reset);
+  }
+  return box;
+}
+
+// Within extensionAction, as the fields and buttons of the list are.
+async function saveReleaseAge(key, days) {
+  const result = await window.host.extensions.releaseAge(key, days);
+  // The list shows the saved days, or again the days before a refused change.
+  await refreshExtensions();
+  if (result?.error) throw new Error(result.error);
+  extensionStatusEl.textContent = t('Saved. The next check and install use these days.');
+}
+
+// When a waiting release becomes an ordinary update: the days may have changed since the check,
+// so count from the release, with the days now. NaN without a readable time.
+function waitingUntil(item) {
+  return Date.parse(item.waiting.published) + item.age.days * 24 * 60 * 60 * 1000;
+}
+
+// A newer release of an extension in use that the last check found waiting (#414): when it was
+// published, when it becomes an ordinary update, and installing it now, this once.
+function waitingRow(item, target) {
+  const waiting = item.waiting;
+  const row = extensionNode('tr', '', 'extension-waiting');
+  const cell = extensionNode('td');
+  cell.colSpan = 5;
+  const line = extensionNode('div', '', 'extension-waiting-line');
+  const state = extensionNode('span', '', 'extension-state held');
+  const published = Date.parse(waiting.published);
+  const eligible = waitingUntil(item);
+  state.append(stateIcon('held'), extensionNode('span', Number.isFinite(eligible)
+    ? t('{version} is waiting: released {date}, an ordinary update from {eligible}', { version: waiting.version, date: extensionDate.format(published), eligible: extensionDate.format(eligible) })
+    : t('{version} is waiting', { version: waiting.version })));
+  // A stale selection is refused: the list is read again before the reason shows.
+  const install = extensionButton(t('Install {version} without waiting', { version: waiting.version }),
+    () => window.host.extensions.installEarly(item.id, target, waiting.version).then(async (result) => {
+      if (result?.error) {
+        await refreshExtensions();
+        throw new Error(result.error);
+      }
+      return result;
+    }));
+  install.classList.add('extension-install-now-button');
+  line.append(state, install, extensionNode('span', t('This time only. Settings stay unchanged.'), 'extension-install-note'));
+  cell.append(line);
+  row.append(cell);
   return row;
 }
 
@@ -244,7 +322,8 @@ function extensionRows(item, target, members = []) {
     const member = extensionNode('td', t('Comes with {name} ({version})', item.pack), 'extension-muted');
     member.colSpan = 2;
     row.className = 'extension-member';
-    row.append(member, actions);
+    // A member waits as long as its pack.
+    row.append(member, extensionNode('td'), actions);
     return [row];
   }
   if (item.active === 'vsix' || item.active === 'existing') {
@@ -258,7 +337,9 @@ function extensionRows(item, target, members = []) {
   const other = extensionNode('td');
   const desktop = extensionNode('td');
   const openVsx = extensionNode('td');
-  row.append(extensionSourceCell(item, target, true, desktop), extensionSourceCell(item, target, false, openVsx), actions);
+  const wait = extensionNode('td', '', 'extension-wait');
+  if (item.age) wait.append(releaseAgeField(item.id, item.age, item.name));
+  row.append(extensionSourceCell(item, target, true, desktop), extensionSourceCell(item, target, false, openVsx), wait, actions);
   if (item.previous) {
     let label = t('Restore {version}', { version: item.previous });
     if (item.previousSource === 'vsix') label = t('Restore {version} from a VSIX file', { version: item.previous });
@@ -273,11 +354,14 @@ function extensionRows(item, target, members = []) {
   if (!item.version && item.missing?.reason === 'held') extra.push(heldDetails(item, target));
   if (other.children.length || desktop.children.length || openVsx.children.length) {
     const details = extensionNode('tr', '', 'extension-details');
-    details.append(other, desktop, openVsx, extensionNode('td'));
+    details.append(other, desktop, openVsx, extensionNode('td'), extensionNode('td'));
     extra.push(details);
   }
   for (const member of members) extra.push(...extensionRows(member, target));
-  if (!extra.length) return [row];
+  // Always in view: it is the reason to look at the row. Days lowered since the check can make
+  // it old enough: it is then no longer waiting, and the next check offers it.
+  const shown = item.waiting && !(waitingUntil(item) <= Date.now()) ? [waitingRow(item, target)] : [];
+  if (!extra.length) return [row, ...shown];
 
   const toggle = extensionNode('button', '', 'extension-toggle');
   toggle.type = 'button';
@@ -291,7 +375,7 @@ function extensionRows(item, target, members = []) {
   expand(false);
   toggle.addEventListener('click', () => expand(extra[0].hidden));
   actions.append(toggle);
-  return [row, ...extra];
+  return [row, ...extra, ...shown];
 }
 
 function extensionTableRows(items, target) {
@@ -316,6 +400,8 @@ function renderExtensionState(data) {
   document.getElementById('extension-code-server').textContent = `code-server ${data.codeServerVersion}`;
   extensionInstalledEl.dataset.target = data.target;
   extensionRowButtons = [];
+  document.getElementById('extension-code-server-age').replaceChildren(releaseAgeField('code-server', data.releaseAges['code-server'], 'code-server'));
+  document.getElementById('extension-default-age').replaceChildren(extensionNode('span', t('Default')), releaseAgeField('default', data.releaseAges.default, t('other extensions')));
   extensionInstalledEl.replaceChildren(...extensionTableRows(data.rows, data.target));
   renderImports(data.candidates);
   extensionStatusEl.textContent = data.errors.join('\n');
