@@ -33,6 +33,7 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig } = require('./config');
+const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { startLocalMcp, listenerStatus } = require('./mcp/server');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
@@ -848,12 +849,15 @@ function startSelfUpdates() {
 
 const REPOS_FILE = path.join(dataDir, 'repos.json');
 const cachedRepos = readRepoCache(REPOS_FILE);
+// "wsl" (every distribution) becomes the distributions the last list had repositories from,
+// before that list is used, so that the same repositories show.
+migrateRepoSources({ config, saveConfig, cached: cachedRepos?.repos ?? null, log: logRepos });
 // A removed source must not wake a WSL distribution from the previous run.
 if (cachedRepos) cachedRepos.repos = cachedRepos.repos.filter((repo) => {
   if (!configuredFolder(repo.path)) return false;
   if (!parseLinuxPath(repo.path) || parseSshPath(repo.path)) return true;
   return config.repos.includes(repo.path) || config.repoSources.some((source) =>
-    source.toLowerCase() === 'wsl' || repo.sources.some((name) => name.toLowerCase() === source.toLowerCase()));
+    repo.sources.some((name) => name.toLowerCase() === source.toLowerCase()));
 });
 const repositories = new RepositoryService({
   config: () => config,
@@ -1246,6 +1250,22 @@ registerIpc(ipcMain, appIpcRoutes({
     if (!repositories.list && !repositories.catalogRead) refreshRepos();
     return { ...repoMessage(), worktrees: Object.fromEntries(repositories.worktrees) };
   },
+  // The card that asks about a WSL distribution found installed: only one it asks about can be
+  // answered, so that a page cannot add any source.
+  answerDistro: (name, scan) => {
+    const distro = repositories.newDistros().find((found) => found.toLowerCase() === name.toLowerCase());
+    if (!distro) return;
+    try {
+      saveSourceChoice({ config, saveConfig }, `wsl:${distro}`, scan);
+    } catch (error) {
+      logRepos(`repoSources: ${error.message}`);
+      messageBox({ type: 'error', message: t('Could not save the choice for WSL {distro}.', { distro }), detail: error.message });
+      return;
+    }
+    if (scan) refreshRepos({ again: true });
+    else sendRepos();
+  },
+  putOffDistros: () => repositories.putOffDistros(),
   refreshReposAgain: async () => {
     repositories.invalidateRemotes();
     // ~/.ssh/config may have changed, or gh signed in to a host.

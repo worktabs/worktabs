@@ -1,6 +1,6 @@
 {
   "repos": ["C:/path/to/your/repo"],
-  "repoSources": ["ghq", "wsl"],
+  "repoSources": ["ghq"],
   "unclonedRepos": true,
   "hiddenGithubOwners": [],
   "codeServerDir": "",

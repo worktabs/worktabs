@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld('host', {
   showAddMenu: () => ipcRenderer.invoke('sidebar:add-menu'),
   showExtensions: () => ipcRenderer.invoke('sidebar:extensions'),
   refreshRepos: () => ipcRenderer.invoke('repos:refresh'),
+  // A WSL distribution found installed: scan it (true) or not; or ask again at the next start.
+  answerDistro: (name, scan) => ipcRenderer.invoke('repos:answer-distro', name, scan),
+  putOffDistros: () => ipcRenderer.invoke('repos:put-off-distros'),
   showTabMenu: (id) => ipcRenderer.invoke('tabs:tab-menu', id),
   revealSession: (id, sessionId) => ipcRenderer.invoke('sessions:reveal', id, sessionId),
   reviewMessage: (id, sessionId) => ipcRenderer.invoke('sessions:review-message', id, sessionId),

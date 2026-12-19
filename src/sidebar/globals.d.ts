@@ -26,6 +26,7 @@ declare const createGithubBar: typeof import('./github-bar.js').createGithubBar;
 declare const createUpdateCard: typeof import('./update-card.js').createUpdateCard;
 declare const updateProgressBar: typeof import('./update-card.js').updateProgressBar;
 declare const createAppUpdateCard: typeof import('./app-update-card.js').createAppUpdateCard;
+declare const createDistroCard: typeof import('./distro-card.js').createDistroCard;
 declare const createUsageFooter: typeof import('./usage-footer.js').createUsageFooter;
 declare const attachSidebarResize: typeof import('./resize.js').attachSidebarResize;
 declare const createPageTheme: typeof import('./page-theme.js').createPageTheme;
@@ -60,6 +61,8 @@ interface SidebarHost {
   showAddMenu(): Promise<any>;
   showExtensions(): Promise<any>;
   refreshRepos(): Promise<any>;
+  answerDistro(name: string, scan: boolean): Promise<any>;
+  putOffDistros(): Promise<any>;
   showTabMenu(id: string): Promise<any>;
   revealSession(id: string, sessionId: string): Promise<any>;
   reviewMessage(id: string, sessionId: string): Promise<any>;

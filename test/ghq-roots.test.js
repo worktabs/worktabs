@@ -3,7 +3,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const { SCAN_DEPTH, SETTINGS_SCRIPT, parseSettingsOutput, readGhqSettings, readWslGhqSettings, resolveGhqRoots, scanRoots, wslRoots } = require('../src/repos/ghq-roots');
+const { REPOS_SCRIPT, SCAN_DEPTH, SETTINGS_SCRIPT, parseSettingsOutput, readGhqSettings, readWslGhqSettings, resolveGhqRoots, scanRoots, wslRoots } = require('../src/repos/ghq-roots');
 const { ghqRepos } = require('../src/repos/repo-catalog');
 const { makeRepo, tempDir } = require('./support');
 
@@ -183,4 +183,48 @@ test('SETTINGS_SCRIPT reads the settings with sh and git alone', { skip: process
     env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' },
   });
   assert.deepEqual(parseSettingsOutput(out), { home, envRoot: '', configRoots: [path.posix.join(home, 'old'), '/srv/ghq'], urlRoots: ['/srv/gl'], urlMatch: '/srv/gl' });
+});
+
+test('REPOS_SCRIPT is one line, as wsl.exe passes it', () => {
+  assert.doesNotMatch(REPOS_SCRIPT, /[\r\n]/);
+});
+
+test('REPOS_SCRIPT scans ghq\'s roots with sh, find and git as scanRoots does', { skip: process.platform === 'win32' && 'sh is not on PATH on Windows' }, (t) => {
+  const home = tempDir(t);
+  const root = path.join(home, 'src');
+  const owner = path.join(root, 'github.com', 'acme');
+  const deep = path.join(root, ...Array.from({ length: SCAN_DEPTH }, (_, i) => `d${i}`));
+  const urlRepo = path.join(home, 'work', 'x', 'y', 'z');
+  const subgroup = path.join(root, 'gitlab.com', 'g', 'sub', 'tool');
+  for (const folder of [
+    path.join(owner, 'app', '.git'),
+    // Inside a repository: not looked at.
+    path.join(owner, 'app', 'vendor', 'lib', '.git'),
+    path.join(owner, 'svn', '.svn'),
+    path.join(subgroup, '.git'),
+    path.join(owner, 'notes'),
+    path.join(owner, 'app-feat'),
+    path.join(owner, 'fossil'),
+    path.join(deep, '.git'),
+    // Below the depth limit.
+    path.join(root, 'd0', 'a', 'b', 'c', 'd', 'e', 'deep', '.git'),
+    path.join(urlRepo, '.git'),
+  ]) fs.mkdirSync(folder, { recursive: true });
+  // A .svn file is no checkout; a .git file is a linked worktree; .fslckout is a file.
+  fs.writeFileSync(path.join(owner, 'notes', '.svn'), '');
+  fs.writeFileSync(path.join(owner, 'app-feat', '.git'), 'gitdir: elsewhere\n');
+  fs.writeFileSync(path.join(owner, 'fossil', '.fslckout'), '');
+  const global = path.join(home, 'gitconfig');
+  fs.writeFileSync(global, '[ghq]\n\troot = ~/src/\n[ghq "https://gitlab.example.com/"]\n\troot = ~/work\n');
+  const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' };
+  const scan = (extra = {}) => execFileSync('sh', ['-c', REPOS_SCRIPT], { encoding: 'utf8', env: { ...env, ...extra } }).split('\n').filter(Boolean).sort();
+  const found = scan();
+  if (found.includes('ghq')) return t.skip('ghq is installed here');
+  assert.deepEqual(found, [`- ${path.join(owner, 'fossil')}`, `- ${path.join(owner, 'svn')}`, `g ${path.join(owner, 'app')}`, `g ${deep}`, `g ${subgroup}`, `g ${urlRepo}`].sort());
+  // GHQ_ROOT replaces ghq.root; the per-URL roots stay.
+  assert.deepEqual(scan({ GHQ_ROOT: `${path.join(root, 'gitlab.com')}:${path.join(home, 'missing')}` }), [`g ${subgroup}`, `g ${urlRepo}`].sort());
+  // Without either, ~/ghq.
+  fs.writeFileSync(global, '');
+  fs.mkdirSync(path.join(home, 'ghq', 'github.com', 'me', 'dots', '.git'), { recursive: true });
+  assert.deepEqual(scan(), [`g ${path.join(home, 'ghq', 'github.com', 'me', 'dots')}`]);
 });

@@ -83,6 +83,17 @@
   margin-left: auto;
 }
 
+/* A WSL distribution's name (distro-card.js) can be long; how many more wait is quieter. */
+.distro-items .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.distro-items .detail {
+  color: var(--text-muted);
+}
+
 .update-detail {
   margin: 4px 0 0;
   color: var(--text-muted);

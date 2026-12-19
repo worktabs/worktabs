@@ -306,6 +306,7 @@ function makeDocument() {
   const body = document.body;
   add(body, 'section', 'app-update');
   add(body, 'section', 'update');
+  add(body, 'section', 'new-distro');
   add(body, 'button', 'explorer-view');
   add(body, 'button', 'sessions-view');
   const sessions = add(body, 'section', 'sessions');

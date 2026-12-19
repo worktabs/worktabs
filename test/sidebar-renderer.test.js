@@ -1253,3 +1253,23 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   sidebar.querySelectorAll('.session-group').at(-1).click();
   assert.equal(sidebar.querySelectorAll('.session-card').length, 3);
 });
+
+test('the repository message shows the new distribution card, and its answer goes to the main process', async () => {
+  const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
+  const answers = [];
+  let repos;
+  const host = new Proxy({
+    getState: async () => state,
+    getRepos: async () => ({ seq: 1, repos: [], reading: false, newDistros: ['Debian', 'Kali'] }),
+    onRepos: (callback) => { repos = callback; },
+    answerDistro: (...args) => answers.push(args),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const card = document.getElementById('new-distro');
+  assert.equal(card.hidden, false);
+  assert.equal(card.querySelector('.distro-items .name').textContent, 'Debian');
+  card.querySelector('.update-actions .primary').click();
+  assert.deepEqual(answers, [['Debian', true]]);
+  repos({ seq: 2, repos: [], reading: false, newDistros: [] });
+  assert.equal(card.hidden, true);
+});

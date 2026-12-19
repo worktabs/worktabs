@@ -61,14 +61,15 @@ In "Open repositories" and "Other repositories", the repositories are under a ro
 
 ### Repositories
 
-The list shows repositories from ghq (including inside WSL), repositories you added by hand, and the repositories of open tabs.
+The list shows repositories from ghq (including inside the WSL distros you choose, [wsl.md](wsl.md)), repositories you added by hand, and the repositories of open tabs.
 
 Without ghq on Windows or macOS, the app finds the repositories under ghq's roots itself, so that they appear without installing ghq:
 
 - The roots are found the way ghq finds them: `GHQ_ROOT` (several separated by `;` on Windows and `:` on macOS, the first is primary), otherwise every `ghq.root` in git's settings (the last is primary), otherwise `~/ghq`. Folders named by `ghq.<url>.root` are read too.
 - A folder counts as a repository when it has `.git`, `.svn`, `.hg`, `_darcs`, `.bzr`, `.fslckout`, or `_FOSSIL_`, as in ghq. The app does not look inside a repository, so GitLab subgroups (`<host>/<group>/<subgroup>/<name>`) are found too. It looks at most 6 folders deep under a root.
 - With ghq installed, the list still comes from `ghq list`, so nothing changes for ghq users.
-- Inside WSL, the list still needs ghq in that distro ([wsl.md](wsl.md)).
+- Inside WSL and on SSH hosts, the same is done without ghq by a script the app passes to `sh` each time ([wsl.md](wsl.md), [ssh.md](ssh.md)).
+- When a WSL distro is installed that you have not chosen, a card at the top of the sidebar asks whether to scan it ([wsl.md](wsl.md#opening-them)).
 
 
 - The list is kept in `repos.json` in the data folder. On start, the app first shows the previous list, reloads it in the background, and replaces it when done. While it reloads, the circular arrow at the top spins. Worktree rows of expanded repositories also show the previous ones first.
@@ -140,7 +141,8 @@ This lists the repositories you own (including your forks) and the repositories 
   - On Windows, you can also clone into a WSL distro. Pressing the button opens a menu to choose the destination from "Windows" and "WSL: <distro name>" ([wsl.md](wsl.md#cloning)). If Windows is the only choice, there is no menu and cloning starts at once. On macOS, cloning also starts at once.
 - While cloning, the row shows "Cloning…" and no button. Large repositories exist, so it waits up to 10 minutes.
 - When done, the repository moves to "Other repositories" and expands to show its primary row.
-  - When the `repoSources` setting does not read ghq there (for WSL, does not read that distro), or when it was cloned into WSL without ghq, the folder is added to the `repos` setting (the same as "Add repository…"). Without ghq on Windows or macOS, `"ghq"` reads the clone from the roots.
+  - On Windows or macOS, when the `repoSources` setting does not have `"ghq"`, the folder is added to the `repos` setting (the same as "Add repository…"). Without ghq, `"ghq"` reads the clone from the roots.
+  - Cloning into a WSL distro that you have not chosen chooses it in `repoSources`, so the repository keeps showing ([wsl.md](wsl.md#cloning)).
 - On failure, a dialog shows the output of ghq or git.
   - When https authentication fails, the dialog also shows how to give git your GitHub credentials (Git Credential Manager or `gh auth setup-git`). Signing in to gh and git credentials are separate.
   - When the SSH key is rejected or the host key has not been accepted, the dialog tells you to run `ssh -T git@github.com` once in a terminal. The app has no place to ask whether to accept a host key.

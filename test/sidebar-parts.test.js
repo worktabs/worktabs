@@ -3,6 +3,7 @@ const test = require('node:test');
 const { Document, makeDocument } = require('./support/sidebar-dom');
 const { PROGRESS_CYCLE_MS, createUpdateCard } = require('../src/sidebar/update-card');
 const { createAppUpdateCard } = require('../src/sidebar/app-update-card');
+const { createDistroCard } = require('../src/sidebar/distro-card');
 const { createPageTheme } = require('../src/sidebar/page-theme');
 const { attachSidebarResize } = require('../src/sidebar/resize');
 const { createGithubBar } = require('../src/sidebar/github-bar');
@@ -432,4 +433,31 @@ test('the section of the repositories not cloned lists them under their owners, 
   state.uncloned = [];
   section.render();
   assert.equal(document.getElementById('uncloned-section').hidden, true);
+});
+
+test('the new distribution card asks about one at a time and says how many more wait', () => {
+  const { document, el } = dom();
+  const element = document.createElement('section');
+  const calls = [];
+  const host = { answerDistro: (...args) => calls.push(['answer', ...args]), putOffDistros: () => calls.push(['later']) };
+  const card = createDistroCard({ element, host, dom: { el }, t });
+  card.render([]);
+  assert.equal(element.hidden, true);
+  card.render(['Debian', 'Ubuntu-22.04', 'Kali']);
+  assert.equal(element.hidden, false);
+  assert.equal(element.querySelector('.update-title').textContent, 'New WSL distribution');
+  assert.equal(element.querySelector('.distro-items .name').textContent, 'Debian');
+  assert.equal(element.querySelector('.distro-items .detail').textContent, '2 more');
+  const buttons = element.querySelectorAll('.update-actions button');
+  assert.deepEqual(buttons.map((button) => button.textContent), ['Scan', "Don't scan"]);
+  buttons[0].click();
+  buttons[1].click();
+  element.querySelector('.close').click();
+  assert.deepEqual(calls, [['answer', 'Debian', true], ['answer', 'Debian', false], ['later']]);
+  // The last one: nothing more waits.
+  card.render(['Kali']);
+  assert.equal(element.querySelector('.distro-items .detail'), null);
+  card.render(null);
+  assert.equal(element.hidden, true);
+  assert.equal(element.children.length, 0);
 });

@@ -299,9 +299,48 @@ test('a root of a distribution on a Windows drive still clones with git in that 
   await settle();
   const dest = 'C:\\repos\\github.com\\octo\\hello';
   assert.deepEqual(seen, [['protocol', '\\\\wsl.localhost\\Ubuntu\\'], ['clone', dest, 'Ubuntu']]);
-  // Cloned without ghq in WSL, which is not scanned: kept in config.repos to show.
+  // Into a distribution not chosen yet ("wsl" no longer reads every one): it is chosen, so that
+  // its scan lists the clone.
+  assert.equal(calls.find((call) => call[0] === 'add')[2], 'wsl:Ubuntu');
+  assert.deepEqual(config.repoSources, ['ghq', 'wsl', 'wsl:Ubuntu']);
+  assert.deepEqual(calls.filter((call) => call[0] === 'save'), [['save', ['repoSources', 'ignoredRepoSources']]]);
+  assert.deepEqual(config.repos, []);
+});
+
+test('a clone into a distribution chosen already saves nothing; one declined is chosen again', async () => {
+  const clone = async (config) => {
+    const run = setup({
+      platform: 'win32',
+      ghqRootsAt: async () => chosen(wslHome('Ubuntu')),
+      cloneRepo: async (_repo, options) => options.dest,
+    }, { config });
+    await run.coordinator.startClone(repo, { label: 'WSL: Ubuntu', distro: 'Ubuntu' });
+    await settle();
+    return run;
+  };
+  const chosenAlready = await clone({ repoSources: ['ghq', 'wsl:ubuntu'] });
+  assert.equal(chosenAlready.calls.find((call) => call[0] === 'add')[2], 'wsl:Ubuntu');
+  assert.ok(!chosenAlready.calls.some((call) => call[0] === 'save'));
+  const declined = await clone({ repoSources: ['ghq'], ignoredRepoSources: ['wsl:Ubuntu'] });
+  assert.deepEqual([declined.config.repoSources, declined.config.ignoredRepoSources], [['ghq', 'wsl:Ubuntu'], []]);
+});
+
+test('a clone into WSL whose choice cannot be saved is kept in config.repos instead', async () => {
+  const { coordinator, calls, config } = setup({
+    platform: 'win32',
+    ghqRootsAt: async () => chosen(wslHome('Ubuntu')),
+    cloneRepo: async (_repo, options) => options.dest,
+    saveConfig: (_config, keys) => {
+      if (keys.includes('repoSources')) throw new Error('read-only');
+      calls.push(['save', keys]);
+    },
+  }, { config: { repoSources: ['ghq'] } });
+  await coordinator.startClone(repo, { label: 'WSL: Ubuntu', distro: 'Ubuntu' });
+  await settle();
   assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
-  assert.ok(config.repos.length === 1);
+  assert.deepEqual(config.repoSources, ['ghq']);
+  assert.equal(config.repos.length, 1);
+  assert.ok(calls.some((call) => call[0] === 'log' && /read-only/.test(call[1])));
 });
 
 test('roots that cannot be read are not taken for none: the clone stops and says why', async () => {
@@ -375,9 +414,9 @@ test('Save and clone into WSL makes the root and writes ghq.root with git in the
     ['runAt', at, 'git', ['config', '--global', '--add', 'ghq.root', '/home/me/ghq']],
   ]);
   assert.ok(!calls.some((call) => call[0] === 'mkdir'));
-  // WSL is not scanned without ghq (#366): the clone is kept in config.repos to show.
-  assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
-  assert.deepEqual(config.repos, [`${ghq}\\github.com\\octo\\hello`]);
+  // The distribution is chosen, and its scan lists the clone without ghq.
+  assert.equal(calls.find((call) => call[0] === 'add')[2], 'wsl:Ubuntu');
+  assert.deepEqual(config.repos, []);
 });
 
 test('Save and clone into WSL with a root on a Windows drive writes its /mnt path in the distribution', { skip: process.platform !== 'win32' && 'only Windows resolves C:\\ as a drive' }, async () => {

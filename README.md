@@ -109,7 +109,7 @@ The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/
 
 | Key | Meaning |
 |---|---|
-| `repoSources` | Where the repository list comes from: `"ghq"`, `"wsl"` (`ghq list` inside each WSL distro), or `"wsl:<distro>"`. Default `["ghq", "wsl"]` |
+| `repoSources` | Where the repository list comes from: `"ghq"`, `"wsl:<distro>"` (that WSL distro, with or without ghq) or `"ssh:<alias>"`. The sidebar asks before it scans a new WSL distro. Default `["ghq", "wsl"]` |
 | `repos` | Repositories added by hand |
 | `codeServerDir` | Use an existing code-server instead of downloading one |
 | `codeServerVersion` | The code-server version to download (default: the tested version) |

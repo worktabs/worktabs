@@ -6,6 +6,7 @@ const { visibilityGroups } = require('./github');
 const { ownerOf, remoteParts } = require('./github-remote');
 const { parseWslPath } = require('../wsl/wsl');
 const { mapLimit, oneLine } = require('../util');
+const { newDistros } = require('./repo-sources');
 
 // How many gh calls for visibility run at once.
 const VISIBILITY_AT_ONCE = 4;
@@ -34,6 +35,10 @@ class RepositoryService {
     this.tabRemote = null;
     this.owned = saved?.owned || [];
     this.ghqDistros = new Map();
+    // The WSL distributions installed, as the last catalog read that could tell (null before),
+    // and those whose card was closed in this run (lowercase), asked about again at the next start.
+    this.installedDistros = null;
+    this.laterDistros = new Set();
     this.saveTimer = null;
     this.saveFailed = false;
     this.savedJson = saved ? JSON.stringify(saved) : '';
@@ -111,7 +116,22 @@ class RepositoryService {
       ownerTypes: Object.fromEntries(ownerTypes),
       uncloned: this.uncloned(),
       approved: Object.fromEntries(this.approved),
+      newDistros: this.newDistros(),
     };
+  }
+
+  // The WSL distributions installed that are neither read nor declined in the settings, which the
+  // side bar asks about one at a time (newDistros in repo-sources.js), less those put off.
+  newDistros() {
+    if (!this.installedDistros) return [];
+    const { repoSources = [], ignoredRepoSources = [] } = this.deps.config();
+    return newDistros(this.installedDistros, repoSources, ignoredRepoSources).filter((name) => !this.laterDistros.has(name.toLowerCase()));
+  }
+
+  // The card's ×: the distributions it asks about wait until the next start.
+  putOffDistros() {
+    for (const name of this.newDistros()) this.laterDistros.add(name.toLowerCase());
+    this.deps.changed();
   }
 
   uncloned() {
@@ -142,7 +162,8 @@ class RepositoryService {
   async readCatalog() {
     const revision = this.revision;
     try {
-      const { repos, problems, ghq } = await this.deps.catalog(this.deps.config(), this.list || []);
+      const { repos, problems, ghq, distros = null } = await this.deps.catalog(this.deps.config(), this.list || []);
+      if (distros) this.installedDistros = distros;
       // An immediate clone/add made after this read began must survive its older result.
       this.list = this.additions.filter((entry) => entry.revision > revision)
         .reduce((list, entry) => addToCatalog(list, entry.folder, entry.source), repos);
