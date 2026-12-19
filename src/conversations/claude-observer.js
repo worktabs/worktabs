@@ -9,6 +9,8 @@ const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission requ
 const TITLE_TAIL_BYTES = 256 * 1024;
 // Transcript lines with the instruction files a session loaded (at the start, or nested ones as it
 // went), a hook run, or a turn's Stop hooks.
+// A message another session or a process posted to the session's inbox (local MCP delivery).
+const PEER = /"origin":\{"kind":"peer"/;
 const ATTACHMENT = /"attachment":\{"type":"(instructions|nested_memory|hook_[a-z_]+)"|"subtype":"stop_hook_summary"/;
 // The longest line read back for when the first tail starts inside it (wholeLine).
 const LINE_LIMIT = 8 * 1024 * 1024;
@@ -146,6 +148,7 @@ class ClaudeObserver {
     let text = chunk.subarray(0, end).toString('utf8');
     const records = [];
     const attachments = [];
+    const peers = [];
     if (first && start > 0) {
       // The tail starts inside a line. An attachment that lists the instruction files holds their
       // contents, so it can be longer than the tail: the cut line is read whole, once.
@@ -159,6 +162,10 @@ class ClaudeObserver {
       }
     }
     for (const line of text.split('\n')) {
+      if (PEER.test(line)) {
+        try { peers.push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
+        continue;
+      }
       // The instruction files loaded and the hooks run go to the harness record (harness-record.js).
       const attachment = ATTACHMENT.test(line);
       if (!attachment && !/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
@@ -166,6 +173,7 @@ class ClaudeObserver {
     }
     this.store.updateTranscript(session, records);
     if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
+    if (peers.length) this.store.emit('transcript-peer', session, peers);
     if (first || !markers || !work || session.work !== work || session.turnId !== turn ||
       !this.running || this.store.sessions.get(id) !== session || session.transcript !== transcript) return false;
     // Reuse the title reader's bytes. No new path, WSL probe or child lookup.

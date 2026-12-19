@@ -356,3 +356,19 @@ test('cancellation during checkout validation prevents a later draft or receipt'
   assert.equal(opened.length, 0);
   assert.equal((await start().tools(client)[1].run(call)).status, 'cancelled');
 });
+
+test('a report already posted to a Claude inbox can be neither cancelled nor sent again', async t => {
+  const { delegate, parent, sent, link, delivery, cancel, flush } = returns(t);
+  const task = await delegate('api');
+  parent();
+  link.send = command => new Promise(() => { sent.push(command); });
+  task.finish('result: posted');
+  await flush();
+  // As Delivery.post leaves it once the lines are written, before the transcript confirms them.
+  const posted = { assignment: task.assignment, via: 'inbox', status: 'pending', session: 'root-session', tabId: 'parent' };
+  delivery.inbox.set(posted.session, posted);
+  assert.equal(cancel.run({ requestId: 'api' }).status, 'sending');
+  assert.equal(posted.status, 'pending');
+  delivery.clear('parent');
+  assert.equal(posted.status, 'uncertain');
+});

@@ -360,7 +360,9 @@ function placeholderUrl(title, detail = '', progress = null) {
 const stateView = createViewState({
   deliveryState: (tab, id) => {
     const entry = hooks.delivery?.inbox.get(id);
-    return entry?.tabId === tab.id ? entry.status : null;
+    if (entry?.tabId === tab.id) return entry.status;
+    // A message that reached Claude through its inbox, which the panel does not show.
+    return hooks.delivery?.unread(tab.id, id) ? 'delivered' : null;
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,

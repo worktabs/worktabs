@@ -397,6 +397,14 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
         host.reviewMessage(tab.id, conversation.id);
       });
       row.append(review);
+    } else if (conversation.delivery === 'delivered') {
+      const message = el('button', 'handoff', t('Message'));
+      message.title = t('Show the agent message Claude received without your review');
+      message.addEventListener('click', event => {
+        event.stopPropagation();
+        host.reviewMessage(tab.id, conversation.id);
+      });
+      row.append(message);
     }
     row.append(time, el('span', `dot ${badge}`));
     updateArchive(row, tab.id, conversation);

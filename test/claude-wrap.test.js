@@ -1,7 +1,7 @@
 // claude-wrap.exe, built from native/ClaudeWrap.cs with the C# compiler that comes with Windows.
 // Runs on Windows only.
 const assert = require('node:assert/strict');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
@@ -60,4 +60,25 @@ test('claude-wrap.exe puts the app\'s settings before claude\'s arguments, so a 
     const out = execFileSync(exe, [child, ...args], { env: { ...process.env, WORKTABS_CLAUDE_SETTINGS: settings } }).toString();
     assert.deepEqual(out.split('\n').slice(0, -1), expected, `with ${args.join(' ') || 'no arguments'}`);
   }
+});
+
+test('claude-wrap.exe --hook passes on the session inbox that claude gives hooks', { skip, timeout: 60000 }, async (t) => {
+  const dir = tempDir(t);
+  const exe = buildWrapper(dir);
+  const server = new HookServer();
+  await server.listen();
+  t.after(() => server.close());
+  const hooks = [];
+  const inboxes = [];
+  server.on('hook', (...args) => hooks.push(args));
+  server.on('claude-inbox', (...args) => inboxes.push(args));
+  const pipe = '\\\\.\\pipe\\LOCAL\\cc-msg-test';
+  const env = { ...process.env, WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab1',
+    WORKTABS_PROC_ID: '4242', CLAUDE_CODE_MESSAGING_SOCKET: pipe, CLAUDE_CODE_MESSAGING_TOKEN: 'tok' };
+  const input = { hook_event_name: 'SessionStart', session_id: 's1', source: 'startup' };
+  const proc = spawn(exe, ['--hook'], { env });
+  proc.stdin.end(JSON.stringify(input));
+  assert.equal(await new Promise((resolve) => proc.on('close', resolve)), 0);
+  assert.deepEqual(hooks, [['tab1', input, '4242']]);
+  assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: pipe, token: 'tok' }]]);
 });

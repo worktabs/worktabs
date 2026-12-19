@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const { DeliveryLinks } = require('./links');
 const { shownPanels } = require('../conversations/chat-frames');
 const { t } = require('../i18n');
+const { inboundPolicy, inboxText } = require('./claude-inbox');
 
 const inputSchema = {
   type: 'object', required: ['destination', 'requestId', 'message'], additionalProperties: false,
@@ -54,8 +55,15 @@ function eligible(target) {
   return null;
 }
 
+// Whether a pending entry may already have reached its recipient, so it must not be cancelled or
+// sent again. A message posted to a Claude inbox cannot be recalled, even before the transcript
+// confirms it.
+function irreversible(entry) {
+  return entry.status === 'uncertain' || entry.via === 'inbox';
+}
+
 class Delivery {
-  constructor({ read, port, discover, changed, ask, inspect = panel }) {
+  constructor({ read, port, discover, changed, ask, inspect = panel, claude = null, policy = inboundPolicy, wait = 300000 }) {
     this.links = new DeliveryLinks();
     this.read = read;
     this.port = port;
@@ -68,6 +76,25 @@ class Delivery {
     this.inbox = new Map();
     this.frames = new WeakMap();
     this.key = crypto.randomBytes(32);
+    // Claude inboxes (claude-inbox.js), and how long a sent message may take to show up in the
+    // transcript before its receipt is uncertain.
+    this.claude = claude;
+    this.policy = policy;
+    this.wait = wait;
+    // What reached each Claude session through its inbox, which its panel does not show.
+    /** @type {Map<string, { tabId: string, client: string, message: string, at: number, seen: boolean }[]>} */
+    this.delivered = new Map();
+  }
+
+  // A Claude conversation in the middle of a turn can still take a message through its inbox:
+  // Claude reads it between tool calls.
+  inboxFor(target) {
+    return target.provider === 'claude' && this.claude?.get(target.row.id, target.tab.id, target.live.owner) || null;
+  }
+
+  blocked(target) {
+    const reason = eligible(target);
+    return reason === 'busy' && this.inboxFor(target) ? null : reason;
   }
 
   current(client) {
@@ -85,7 +112,12 @@ class Delivery {
 
   clear(tabId) {
     this.links.clear(tabId);
-    for (const entry of this.inbox.values()) if (entry.tabId === tabId) this.finish(entry, entry.status === 'uncertain' ? 'uncertain' : 'unavailable');
+    this.claude?.forget(tabId);
+    for (const [session, list] of this.delivered) {
+      const rest = list.filter(item => item.tabId !== tabId);
+      if (rest.length) this.delivered.set(session, rest); else this.delivered.delete(session);
+    }
+    for (const entry of this.inbox.values()) if (entry.tabId === tabId) this.finish(entry, irreversible(entry) ? 'uncertain' : 'unavailable');
   }
 
   link(target) {
@@ -109,7 +141,7 @@ class Delivery {
     const byId = new Map(rows.map(row => [row.id, row]));
     await Promise.all(targets.map(async target => {
       const item = byId.get(target.id);
-      if (!item || eligible(target)) return;
+      if (!item || this.blocked(target)) return;
       const frame = await this.inspect(target, probes).catch(() => null);
       const address = frame && this.address(target, frame);
       if (!address) return;
@@ -123,7 +155,7 @@ class Delivery {
 
   tool(client) {
     return { name: 'send_message', inputSchema, valid,
-      description: 'Send machine output once to a listed destination. Reuse the requestId and arguments to check status. Claude requires user review. Never use this for approvals.',
+      description: 'Send machine output once to a listed destination. Reuse the requestId and arguments to check status. Claude needs user review only when its settings hold or refuse messages from other sessions. Never use this for approvals.',
       run: args => this.send(client, args) };
   }
 
@@ -146,7 +178,7 @@ class Delivery {
     const target = frame && this.find(client, candidate.id);
     if (!target || this.address(target, frame) !== args.destination) return this.finish(entry, 'unavailable');
     entry.target = target.id;
-    const reason = eligible(target);
+    const reason = this.blocked(target);
     if (reason) return this.finish(entry, reason);
     return this.dispatch(entry, client, args, target, frame);
   }
@@ -161,11 +193,75 @@ class Delivery {
       return this.finish(entry, result.status, result.turn);
     }
     if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
+    const inbox = this.inboxFor(target);
+    if (inbox) {
+      const policy = await this.policy(tab.folder).catch(() => 'unknown');
+      // While the settings were read, another request may have taken the session, or the tab,
+      // its conversation or the grant may have changed: check them all again.
+      if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
+      const now = this.find(client, target.id);
+      if (!now || now.tab !== tab || now.tab.server !== 'running' || this.address(now, frame) !== args.destination) {
+        return this.finish(entry, 'unavailable');
+      }
+      const reason = this.blocked(now);
+      if (reason) return this.finish(entry, reason);
+      if (policy === 'accept' && this.inboxFor(now) === inbox) return this.post(entry, client, content, now, inbox);
+      target = now;
+    }
+    if (eligible(target)) return this.finish(entry, eligible(target));
     Object.assign(entry, { client, content, frame, destination: args.destination, session: row.id, tabId: tab.id,
       status: 'review_required', timer: setTimeout(() => this.finish(entry, entry.status === 'uncertain' ? 'uncertain' : 'expired'), 300000) });
     this.inbox.set(row.id, entry);
     this.changed();
     return { status: entry.status };
+  }
+
+  // Nothing to review: the message goes to the session's inbox, and its receipt is the
+  // transcript record that carries the marker.
+  async post(entry, client, content, target, inbox) {
+    const { tab, row } = target;
+    // A parent report checks that the parent's turn is still the one it was queued for.
+    if (entry.current && !entry.current()) return this.finish(entry, 'unavailable');
+    const marker = crypto.randomUUID();
+    Object.assign(entry, { client, content, marker, via: 'inbox', session: row.id, tabId: tab.id, status: 'pending',
+      timer: setTimeout(() => this.finish(entry, 'uncertain'), this.wait) });
+    this.inbox.set(row.id, entry);
+    this.changed();
+    try {
+      await this.claude.post(inbox, inboxText(content, marker));
+    } catch {
+      // The lines were never written, so the message did not arrive.
+      if (entry.status === 'pending' && this.inbox.get(row.id) === entry) return this.finish(entry, 'unavailable');
+    }
+    return { status: entry.status };
+  }
+
+  // Peer records from a Claude transcript (claude-observer.js).
+  observePeer(session, records) {
+    for (const entry of this.inbox.values()) {
+      if (entry.via !== 'inbox' || entry.status !== 'pending' || session.tabId !== entry.tabId) continue;
+      // An idle session records the message as a user prompt that starts a turn. A busy one
+      // absorbs it into the running turn as a queued_command attachment without a promptId.
+      const record = records.find(item => item.sessionId === entry.session &&
+        JSON.stringify(item.message?.content ?? item.attachment?.prompt ?? '').includes(entry.marker));
+      if (!record) continue;
+      this.keep(entry);
+      const turn = typeof record.promptId === 'string' ? record.promptId
+        : record.attachment && typeof session.turnId === 'string' ? session.turnId : undefined;
+      this.finish(entry, 'delivered', turn);
+    }
+  }
+
+  keep(entry) {
+    const list = this.delivered.get(entry.session) || [];
+    list.push({ tabId: entry.tabId, client: entry.client.id, message: entry.content.message, at: Date.now(), seen: false });
+    this.delivered.set(entry.session, list.slice(-20));
+    if (this.delivered.size > 256) this.delivered.delete(this.delivered.keys().next().value);
+  }
+
+  // Unread messages that reached a session through its inbox.
+  unread(tabId, session) {
+    return (this.delivered.get(session) || []).some(item => item.tabId === tabId && !item.seen);
   }
 
   find(client, id) {
@@ -182,7 +278,7 @@ class Delivery {
     if (this.inbox.get(entry.session) === entry) {
       clearTimeout(entry.timer);
       this.inbox.delete(entry.session);
-      for (const name of ['timer', 'frame', 'content', 'client']) delete entry[name];
+      for (const name of ['timer', 'frame', 'content', 'client', 'marker']) delete entry[name];
       this.changed();
     }
     return { status };
@@ -199,8 +295,24 @@ class Delivery {
         (!entry.current || entry.current())) return target;
   }
 
+  // Shows what reached a session through its inbox, since its panel does not.
+  async show(tabId, session) {
+    const items = (this.delivered.get(session) || []).filter(item => item.tabId === tabId);
+    if (!items.length) return;
+    const unread = items.filter(item => !item.seen);
+    for (const item of items) item.seen = true;
+    this.changed();
+    const shown = (unread.length ? unread : items.slice(-1)).map(item =>
+      t('From {client} through Worktabs:\n{message}', { client: item.client, message: item.message }));
+    await this.ask({
+      type: 'info', message: t('Claude received these agent messages without your review'),
+      detail: shown.join('\n\n'), buttons: [t('OK')], defaultId: 0, cancelId: 0,
+    });
+  }
+
   async review(tabId, session) {
     const entry = this.inbox.get(session);
+    if (!entry && this.unread(tabId, session)) return this.show(tabId, session);
     if (!entry || entry.tabId !== tabId || entry.reviewing || !['review_required', 'awaiting_prompt'].includes(entry.status)) return;
     entry.reviewing = true;
     entry.status = 'review_required';
@@ -248,4 +360,4 @@ class Delivery {
   }
 }
 
-module.exports = { Delivery, sameFolder, eligible };
+module.exports = { Delivery, sameFolder, eligible, irreversible };

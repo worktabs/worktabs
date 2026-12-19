@@ -13,8 +13,9 @@
 //
 //   claude-wrap --hook
 //     Command hook for events that cannot use http hooks (SessionStart). Posts stdin unchanged
-//     to WORKTABS_HOOK_URL with the same headers the http hooks send. Prints nothing and always
-//     exits 0, so it never blocks or decides anything.
+//     to WORKTABS_HOOK_URL with the same headers the http hooks send, plus the session's
+//     cross-session inbox when Claude Code exports it. Prints nothing and always exits 0, so it
+//     never blocks or decides anything.
 //
 // The extension runs the wrapper as a program, and there is no node on the PATH to rely on, so
 // installWrapper writes a shell script that runs this file with the app's own binary (Electron
@@ -105,7 +106,9 @@ function usageScanner(onLine) {
 // headers the http hooks send. Resolves however it goes: the app being down must never fail or
 // delay the session.
 /** @returns {Promise<void>} */
-function post(route, body, procId) {
+// inbox: also pass the session's cross-session inbox (its socket and token), which Claude Code
+// exports only to hooks and Bash. The app keeps them in memory to deliver agent messages.
+function post(route, body, procId, inbox = false) {
   return new Promise((resolve) => {
     const base = process.env.WORKTABS_HOOK_URL;
     if (!base) {
@@ -128,6 +131,10 @@ function post(route, body, procId) {
         'X-Wrapper-Token': process.env.WORKTABS_HOOK_TOKEN || '',
         'X-Wrapper-Tab': process.env.WORKTABS_TAB_ID || '',
         'X-Wrapper-Proc': procId || '',
+        ...(inbox && process.env.CLAUDE_CODE_MESSAGING_SOCKET && process.env.CLAUDE_CODE_MESSAGING_TOKEN ? {
+          'X-Claude-Inbox': process.env.CLAUDE_CODE_MESSAGING_SOCKET,
+          'X-Claude-Inbox-Token': process.env.CLAUDE_CODE_MESSAGING_TOKEN,
+        } : {}),
       },
     }, (res) => {
       res.resume();
@@ -147,7 +154,7 @@ function postHook() {
   process.stdin.on('error', done);
   process.stdin.on('data', (chunk) => chunks.push(chunk));
   process.stdin.on('end', () => {
-    post('hook', Buffer.concat(chunks), process.env.WORKTABS_PROC_ID).then(done, done);
+    post('hook', Buffer.concat(chunks), process.env.WORKTABS_PROC_ID, true).then(done, done);
   });
 }
 

@@ -113,3 +113,16 @@ test('the reads a hook started finish before a poll reads the same transcript, a
   assert.deepEqual(f.ranges.map(([start]) => start), [0, line('ai-title', 'First').length]);
   f.observer.stop();
 });
+
+test('messages from other sessions in the transcript go out as peer records, idle or absorbed mid-turn', async () => {
+  const f = fixture(); f.observer.start(); f.store.handle('tab', hook('UserPromptSubmit'));
+  const peers = [];
+  f.store.on('transcript-peer', (session, records) => peers.push(...records));
+  const record = (value) => Buffer.from(`${JSON.stringify(value)}\n`);
+  f.append(record({ type: 'user', sessionId: 'session', message: { role: 'user', content: 'typed by the user' } }));
+  f.append(record({ type: 'user', sessionId: 'session', promptId: 'p', origin: { kind: 'peer', from: 'unknown' }, message: { role: 'user', content: 'idle' } }));
+  f.append(record({ type: 'attachment', sessionId: 'session', attachment: { type: 'queued_command', prompt: 'busy', origin: { kind: 'peer', from: 'unknown' } } }));
+  await f.observer.poll();
+  assert.deepEqual(peers.map((item) => item.message?.content ?? item.attachment.prompt), ['idle', 'busy']);
+  f.observer.stop();
+});

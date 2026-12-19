@@ -1003,5 +1003,9 @@
   "Scan": "スキャンする",
   "Don't scan": "スキャンしない",
   "Scan for repositories and list them?": "リポジトリをスキャンして一覧に表示しますか？",
-  "Could not save the choice for WSL {distro}.": "WSL の {distro} についての選択を保存できませんでした。"
+  "Could not save the choice for WSL {distro}.": "WSL の {distro} についての選択を保存できませんでした。",
+  "Message": "メッセージ",
+  "Show the agent message Claude received without your review": "確認なしで Claude に届いたエージェントのメッセージを表示",
+  "Claude received these agent messages without your review": "次のエージェントのメッセージが確認なしで Claude に届きました",
+  "From {client} through Worktabs:\n{message}": "{client} から Worktabs 経由:\n{message}"
 }
