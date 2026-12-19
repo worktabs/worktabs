@@ -409,20 +409,17 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const vscode = vscodeVersion();
     let waiting = null;
     const found = await openVsx.latestRelease(id, target, vscode, days, (each) => { waiting = each; });
-    if (!missingByTarget.has(target)) missingByTarget.set(target, new Map());
-    const missing = missingByTarget.get(target);
-    if (found) {
-      missing.delete(id);
-      return `${spec}@${found.version}`;
-    }
-    if (waiting) {
-      log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
-      missing.set(id, { reason: 'held', days, ...waiting });
-    } else {
-      log(`${spec} for ${target} not installed: Open VSX has no compatible release of it at any age`);
-      missing.set(id, { reason: 'unavailable', vscode });
-    }
+    rememberMissing(id, target, found ? null : waiting ? { reason: 'held', days, ...waiting } : { reason: 'unavailable', vscode });
+    if (found) return `${spec}@${found.version}`;
+    if (waiting) log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
+    else log(`${spec} for ${target} not installed: Open VSX has no compatible release of it at any age`);
     return null;
+  }
+
+  function rememberMissing(id, target, reason) {
+    if (!missingByTarget.has(target)) missingByTarget.set(target, new Map());
+    if (reason) missingByTarget.get(target).set(id, reason);
+    else missingByTarget.get(target).delete(id);
   }
 
   // An install of `id` for `target` went through: Settings no longer says why it is missing.
@@ -452,11 +449,14 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     assertIdle();
     const managers = local ? [getServers()] : [...wslServers.values()].filter((manager) => !manager.shuttingDown && manager.ready() && manager.target === target);
     if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target }));
-    // A newer release, or one old enough by now, makes the shown version stale.
+    // A newer release, or one old enough by now, makes the shown version stale. The row then
+    // shows what this lookup found, so the next try offers the current release.
     let waiting = null;
-    const found = await openVsx.latestRelease(id, target, vscodeVersion(), releaseAgeDays(config, id), (each) => { waiting = each; });
+    const days = releaseAgeDays(config, id);
+    const found = await openVsx.latestRelease(id, target, vscodeVersion(), days, (each) => { waiting = each; });
     if ((found ? found.heldBack || found.version : waiting?.version) !== version) {
-      throw new Error(t('The Open VSX release changed. Check for updates again.'));
+      rememberMissing(id, target, !found && waiting ? { reason: 'held', days, ...waiting } : null);
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
     }
     assertIdle();
     if (managers.some((manager) => manager.extensionInstalls)) throw new Error(t('Another update is in progress.'));

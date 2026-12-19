@@ -1135,11 +1135,11 @@ test('a held-back extension installs this once through the gallery at the shown 
   await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'darwin-arm64', '3.6.1'), /Unsupported extension target/);
   await assert.rejects(service.installHeldExtension('acme.unlisted', 'win32-x64', '3.6.1'), /The extension changed/);
   await assert.rejects(service.installHeldExtension('acme.other', 'win32-x64', '3.6.1'), /The extension changed/);
-  // A newer release since the list was read is refused.
+  // A newer release since the list was read is refused, and the row then offers it.
   newest = { ...waiting, version: '3.6.2' };
-  await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), /The Open VSX release changed/);
+  await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), /The extension changed/);
   assert.equal(calls.filter(([op]) => op === 'install').length, 0);
-
+  assert.equal(service.extensionState().rows.find((row) => row.id === 'esbenp.prettier-vscode').missing.version, '3.6.2');
   newest = waiting;
   servers.installExtension = async (spec) => { calls.push(['install', spec]); installed.push({ id: 'esbenp.prettier-vscode', version: '3.6.1' }); };
   assert.deepEqual(await service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), { installed: true });
