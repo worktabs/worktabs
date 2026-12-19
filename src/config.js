@@ -7,7 +7,6 @@ const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranch
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
 const { defaultReleaseAge, normalizeReleaseAge } = require('./code-server/release-age');
-const { normalizeBuildSha256 } = require('./code-server/code-server-sha256');
 
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (`ghq list`),
@@ -20,9 +19,6 @@ const DEFAULTS = {
   // codeServerVersion into <userData>/code-server on first start.
   codeServerDir: '',
   codeServerVersion: '4.139.1',
-  // The SHA-256 of each build of codeServerVersion, written with it by an update (from the check
-  // that chose it), so that WSL's later download of a Linux build is checked against them.
-  codeServerSha256: /** @type {Record<string, string>} */ ({}),
   // For the tabs in WSL: an extracted Linux release of code-server in the distribution (its
   // Linux path; contains lib/node). Empty: the app puts codeServerVersion's Linux release into
   // ~/.worktabs/code-server there on the first such tab.
@@ -144,7 +140,6 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
   config.minimumReleaseAge = normalizeReleaseAge(user.minimumReleaseAge);
-  config.codeServerSha256 = normalizeBuildSha256(user.codeServerSha256);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
@@ -170,7 +165,7 @@ function settingsTarget(file) {
 }
 
 // Writes settings back to the config file (creating it if needed): the user-editable ones, or
-// only `keys`. codeServerVersion (with codeServerSha256) is written only by an update, so that until then a newer app
+// only `keys`. codeServerVersion is written only by an update, so that until then a newer app
 // brings its own tested version.
 function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};

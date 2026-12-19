@@ -13,25 +13,4 @@ const BUILD_SHA256 = {
   'code-server-4.139.1-windows-amd64': 'bc89bee4caf393cfff7856bf52a815df347cf48bf290339fbbee5314f89c71ab',
 };
 
-const SHA256 = /^[0-9a-f]{64}$/;
-
-// The `codeServerSha256` setting, which an update writes with codeServerVersion: build name ->
-// SHA-256, keeping only entries of that form.
-/** @returns {Record<string, string>} */
-function normalizeBuildSha256(value) {
-  /** @type {Record<string, string>} */
-  const builds = {};
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return builds;
-  for (const [name, sha256] of Object.entries(value)) {
-    if (/^code-server-[\w.-]+$/.test(name) && typeof sha256 === 'string' && SHA256.test(sha256.toLowerCase())) builds[name] = sha256.toLowerCase();
-  }
-  return builds;
-}
-
-// The trusted SHA-256 of build `name`: the app's own, else the one an update recorded, else ''.
-/** @param {string} name @param {Record<string, string>} [recorded] */
-function trustedBuildSha256(name, recorded = {}) {
-  return (Object.hasOwn(BUILD_SHA256, name) && BUILD_SHA256[name]) || (Object.hasOwn(recorded, name) && recorded[name]) || '';
-}
-
-module.exports = { BUILD_SHA256, normalizeBuildSha256, trustedBuildSha256 };
+module.exports = { BUILD_SHA256 };

@@ -573,7 +573,6 @@ function openTab(folder, options) {
 // (the first start, WSL): codeServerBuildSha256 in updates.js.
 function lookupCodeServerSha256(version, name) {
   return codeServerBuildSha256(version, name, {
-    recorded: config.codeServerSha256,
     minimumDays: releaseAgeDays(config, 'code-server'),
     runGh: (args) => runAt(null, 'gh', args, 20000),
     log: logUpdate,
@@ -602,7 +601,7 @@ function createWslServers(distro) {
         await ensureAgent(agent, target, { whenIdle: true }).catch((error) => logUpdate(`${name} for ${target} not taken: ${error.message}`));
       }
     },
-    galleryInstallPlan: (id, target, version, installed) => galleryInstallPlan(id, target, version, installed),
+    galleryInstallSpec: (id, target) => galleryInstallSpec(id, target),
     restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
@@ -748,7 +747,7 @@ const probeInstance = createUpdateProbe({
 const {
   coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
-  ensureAgent, hasAgent, galleryInstallPlan,
+  ensureAgent, hasAgent, galleryInstallSpec,
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
@@ -1445,7 +1444,7 @@ app.whenReady().then(async () => {
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
-        galleryInstallPlan: (id, version, installed) => galleryInstallPlan(id, undefined, version, installed),
+        galleryInstallSpec: (id) => galleryInstallSpec(id),
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);
