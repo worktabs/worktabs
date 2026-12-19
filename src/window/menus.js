@@ -28,11 +28,13 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
   chooseFolder, addRepository, openTab,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
-  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner }) {
-  // The "+" at the top of the side bar: only ways to add something to it.
+  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner, cloneByUrl = () => {} }) {
+  // The "+" at the top of the side bar: only ways to add something to it. "Clone repository…"
+  // clones any repository by its URL.
   function showAddMenu() {
     popup([
       { label: t('Add repository…'), click: () => addRepository() },
+      { label: t('Clone repository…'), click: () => cloneByUrl() },
       {
         label: t('Open folder…'),
         click: async () => {

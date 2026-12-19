@@ -508,3 +508,152 @@ test('hideOwner keeps the owner out once, and redraws the list', () => {
   assert.equal(calls.filter((call) => call[0] === 'save').length, 1);
   assert.equal(calls.filter((call) => call[0] === 'send').length, 2);
 });
+
+// ---- Cloning by URL ("Clone repository…") ------------------------------------------------------
+
+const lab = 'https://gitlab.com/g/sub/p';
+
+test('Clone repository… opens the URL dialog with the places to clone at, once at a time', async () => {
+  const { coordinator, opened } = setup({ platform: 'win32', listDistros: async () => ({ names: ['Ubuntu'] }) });
+  await coordinator.openUrlDialog();
+  await coordinator.openUrlDialog();
+  assert.deepEqual(opened, [{ kind: 'clone', mode: 'url', places: ['Windows', 'WSL: Ubuntu'] }]);
+});
+
+test('the URL dialog says what the URL comes to, and where repositories go before one is written', async () => {
+  const src = path.join(root, 'src');
+  const none = setup();
+  await none.coordinator.openUrlDialog();
+  assert.deepEqual(await none.coordinator.dialogRequests.check({ url: '' }), { empty: true, pattern: '', distro: null });
+  assert.equal((await none.coordinator.dialogRequests.check({ url: 'octo/hello' })).urlError, 'Enter a URL that starts with https:// or ssh://, or is git@host:owner/repo');
+  const set = setup({ ghqRootsAt: async () => chosen(src) });
+  await set.coordinator.openUrlDialog();
+  assert.deepEqual(await set.coordinator.dialogRequests.check({ url: ' ' }), { empty: true, pattern: path.join(src, '<host>', '<owner>', '<name>'), distro: null });
+});
+
+test('a URL clone with a root set goes into ghq layout with every folder of the path, over the URL as it is', async () => {
+  const src = path.join(root, 'src');
+  const seen = [];
+  const { coordinator, calls, cloning } = setup({
+    ghqRootsAt: async (distro, url) => { seen.push(url); return chosen(src); },
+    gitProtocol: async () => { throw new Error('gh is not asked for a URL'); },
+    cloneRepo: async (cloned, options) => { seen.push([cloned.remote, options]); return options.dest; },
+  });
+  await coordinator.openUrlDialog();
+  const dest = path.join(src, 'gitlab.com', 'g', 'sub', 'p');
+  assert.deepEqual(await coordinator.dialogRequests.check({ url: `${lab}/-/tree/main`, place: 0 }), { slug: 'g/sub/p', ghq: false, dest, distro: null, linux: null });
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: `${lab}/-/tree/main`, place: 0 }), {});
+  assert.deepEqual(seen, [lab, [lab, { folder: null, ghq: false, ssh: false, dest, distro: null }]]);
+  assert.deepEqual(calls.find((call) => call[0] === 'add'), ['add', dest, 'ghq', {
+    provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g/sub' }, key: 'gitlab.com/g/sub/p', visibility: null, current: null,
+  }]);
+  assert.ok(calls.some((call) => call[0] === 'cloned' && call[1] === dest));
+  assert.equal(cloning.size, 0);
+});
+
+test('a URL clone with ghq there runs ghq get with the URL, and asks git for the root of an scp-like URL as ssh://', async () => {
+  const seen = [];
+  const folder = path.join(ghqHome, 'github.com', 'octo', 'other');
+  const { coordinator, calls } = setup({
+    hasGhq: async () => true,
+    ghqRootsAt: async (distro, url) => { seen.push(url); return unset(); },
+    cloneRepo: async (cloned, options) => { seen.push([cloned.remote, options.ghq, options.ssh]); return folder; },
+  });
+  await coordinator.openUrlDialog();
+  const sent = { url: 'git@github.com:octo/other.git', place: 0 };
+  assert.deepEqual(await coordinator.dialogRequests.check(sent), { slug: 'octo/other', ghq: true, dest: folder, distro: null, linux: null });
+  assert.deepEqual(await coordinator.dialogRequests.start(sent), {});
+  assert.deepEqual(seen, ['ssh://git@github.com/octo/other.git', ['git@github.com:octo/other.git', true, true]]);
+  const added = calls.find((call) => call[0] === 'add');
+  assert.equal(added[3].url, 'https://github.com/octo/other');
+  assert.equal(added[3].provider, 'github');
+});
+
+test('a URL whose repository is listed is not cloned: the start shows it in the list', async () => {
+  const listed = path.join(root, 'elsewhere', 'p');
+  const byKey = setup({}, { list: [{ path: listed, git: true }], remotes: [[listed.toLowerCase(), { provider: 'gitlab', url: null, key: 'gitlab.com/g/sub/p' }]] });
+  await byKey.coordinator.openUrlDialog();
+  assert.deepEqual(await byKey.coordinator.dialogRequests.check({ url: `${lab}.git` }), { slug: 'g/sub/p', listed });
+  assert.deepEqual(await byKey.coordinator.dialogRequests.start({ url: `${lab}.git` }), { shown: true });
+  assert.deepEqual(byKey.calls.filter((call) => call[0] === 'cloned'), [['cloned', listed]]);
+  assert.ok(!byKey.calls.some((call) => call[0] === 'add' || call[0] === 'push'));
+  // A repository whose remote is not read yet, by its folder in ghq's layout.
+  const unread = path.join(root, 'src', 'gitlab.com', 'g', 'sub', 'p');
+  const byFolder = setup({}, { list: [{ path: unread, git: true }] });
+  await byFolder.coordinator.openUrlDialog();
+  assert.equal((await byFolder.coordinator.dialogRequests.check({ url: lab })).listed, unread);
+  // An SSH host of ~/.ssh/config, by the host it stands for.
+  const github = path.join(root, 'work', 'hello');
+  const alias = setup({ sshHostname: async (_folder, host) => (host === 'github-work' ? 'github.com' : null) },
+    { list: [{ path: github, git: true }], remotes: [[github.toLowerCase(), { provider: 'github', url: repo.url, key: 'github.com/octo/hello' }]] });
+  await alias.coordinator.openUrlDialog();
+  assert.equal((await alias.coordinator.dialogRequests.check({ url: 'git@github-work:octo/hello.git' })).listed, github);
+});
+
+test('a URL clone without ghq or a root asks for the root in the dialog, saves it, then clones', async () => {
+  const { coordinator, calls } = setup({ platform: 'win32', cloneRepo: async (_r, options) => options.dest }, {
+    list: [{ path: path.join(root, 'src', 'github.com', 'a', 'one'), git: true }],
+  });
+  await coordinator.openUrlDialog();
+  const dest = path.join(ghqHome, 'gitlab.com', 'g', 'sub', 'p');
+  const first = await coordinator.dialogRequests.check({ url: lab, place: 0, root: null });
+  assert.equal(first.needsRoot, true);
+  assert.equal(first.root, ghqHome);
+  assert.deepEqual(first.choices, [{ root: path.join(root, 'src'), count: 1 }, { root: ghqHome, count: 0 }]);
+  assert.deepEqual(first.check, { root: ghqHome, dest, distro: null, linux: null, rootLinux: null, error: null });
+  assert.equal((await coordinator.dialogRequests.check({ url: lab, place: 0, root: 'relative' })).check.error, 'Enter a full path');
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: lab, place: 0, root: 'relative' }), { error: 'Enter a full path' });
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: lab, place: 0, root: ghqHome }), {});
+  assert.deepEqual(calls.filter((call) => call[0] === 'mkdir' || call[0] === 'runAt'), [
+    ['mkdir', ghqHome],
+    ['runAt', null, 'git', ['config', '--global', '--add', 'ghq.root', ghqHome]],
+  ]);
+  assert.equal(calls.find((call) => call[0] === 'add')[1], dest);
+});
+
+test('a URL clone into WSL without a root says the Linux paths, saves the root there, and chooses the distribution', async () => {
+  const { coordinator, calls, config } = setup({ platform: 'win32', listDistros: async () => ({ names: ['Ubuntu'] }), cloneRepo: async (_r, options) => options.dest },
+    { config: { repoSources: ['ghq'], ignoredRepoSources: ['wsl:Ubuntu'] } });
+  await coordinator.openUrlDialog();
+  const sent = { url: 'ssh://git@example.com:2222/team/app.git', place: 1, root: null };
+  const view = await coordinator.dialogRequests.check(sent);
+  assert.equal(view.root, wslHome('Ubuntu'));
+  assert.equal(view.check.linux, '/home/me/ghq/example.com/team/app');
+  assert.deepEqual(await coordinator.dialogRequests.start(sent), {});
+  assert.deepEqual(calls.filter((call) => call[0] === 'runAt').map((call) => call.slice(2)), [
+    ['mkdir', ['-p', '--', '/home/me/ghq']],
+    ['git', ['config', '--global', '--add', 'ghq.root', '/home/me/ghq']],
+  ]);
+  // A distribution not chosen (here declined before) is chosen, so that its scan lists the
+  // clone, rather than the clone going into config.repos.
+  const added = calls.find((call) => call[0] === 'add');
+  assert.equal(added[2], 'wsl:Ubuntu');
+  assert.equal(added[3].key, 'example.com/team/app');
+  assert.deepEqual([config.repoSources, config.ignoredRepoSources, config.repos], [['ghq', 'wsl:Ubuntu'], [], []]);
+});
+
+test('a URL clone that fails says so behind the dialog, without GitHub hints for another host', async () => {
+  const error = Object.assign(new Error('clone failed'), { stderr: 'fatal: Authentication failed\n' });
+  const messages = [];
+  const { coordinator, cloning } = setup({
+    ghqRootsAt: async () => chosen(path.join(root, 'src')),
+    cloneRepo: async () => { throw error; },
+    messageBox: async (options) => { messages.push(options); return { response: 0 }; },
+  });
+  await coordinator.openUrlDialog();
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: lab }), { failed: true });
+  assert.equal(messages[0].message, 'Could not clone g/sub/p.');
+  assert.equal(messages[0].detail, 'fatal: Authentication failed');
+  assert.equal(cloning.size, 0);
+});
+
+test('the URL dialog\'s requests answer only while it is in front, and roots that cannot be read say so', async () => {
+  const { coordinator, dialogs } = setup({ ghqRootsAt: async () => { throw new Error('git failed'); } });
+  await coordinator.openUrlDialog();
+  assert.deepEqual(await coordinator.dialogRequests.check({ url: lab }), { slug: 'g/sub/p', error: "Could not read ghq.root from git's settings." });
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: lab }), { error: "Could not read ghq.root from git's settings." });
+  dialogs.close();
+  const closed = { error: 'The dialog that asks where to clone is closed' };
+  assert.deepEqual(await coordinator.dialogRequests.check({ url: lab }), closed);
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: lab }), closed);
+});

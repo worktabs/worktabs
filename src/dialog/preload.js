@@ -20,12 +20,12 @@ contextBridge.exposeInMainWorld('host', {
     suggest: (repo, task) => ipcRenderer.invoke('worktree:suggest', repo, task),
     create: (repo, name, task) => ipcRenderer.invoke('worktree:create', repo, name, task),
   },
-  // The dialog that asks for the root to clone a repository under: whether it can go under a
-  // folder, picking a folder, and saving the root and starting the clone.
+  // The clone dialog: what its form comes to, picking the root, and starting the clone. The root
+  // dialog sends the root written, the URL dialog its form ({ url, place, root }).
   clone: {
-    check: (root) => ipcRenderer.invoke('clone:check', root),
-    browse: (root) => ipcRenderer.invoke('clone:browse', root),
-    start: (root) => ipcRenderer.invoke('clone:start', root),
+    check: (sent) => ipcRenderer.invoke('clone:check', sent),
+    browse: (sent) => ipcRenderer.invoke('clone:browse', sent),
+    start: (sent) => ipcRenderer.invoke('clone:start', sent),
   },
   settings: {
     updates: () => ipcRenderer.invoke('settings:updates'),

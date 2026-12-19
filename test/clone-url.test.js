@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { parseCloneUrl } = require('../src/repos/clone-url');
+const { cloneUrlKey, parseCloneUrl } = require('../src/repos/clone-url');
 
 const pick = ({ url, host, path, owner, name, key, ssh }) => ({ url, host, path, owner, name, key, ssh });
 
@@ -74,4 +74,20 @@ test('parseCloneUrl refuses other forms', () => {
   assert.match(parseCloneUrl('https://me:token@github.com/o/r').error, /password/);
   // A user name alone is kept.
   assert.equal(parseCloneUrl('https://me@example.com/o/r').url, 'https://me@example.com/o/r');
+});
+
+test('parseCloneUrl says where the repository is, and the URL git matches settings by', () => {
+  const scp = parseCloneUrl('git@github.com:o/r.git');
+  assert.deepEqual([scp.matchUrl, scp.provider, scp.github], ['ssh://git@github.com/o/r.git', 'github', 'https://github.com/o/r']);
+  const lab = parseCloneUrl('https://gitlab.com/g/sub/p');
+  assert.deepEqual([lab.matchUrl, lab.provider, lab.github], ['https://gitlab.com/g/sub/p', 'gitlab', null]);
+  assert.equal(parseCloneUrl('https://git.example.com/o/r', { githubHosts: ['git.example.com'] }).github, 'https://git.example.com/o/r');
+});
+
+test('cloneUrlKey takes an SSH host for the host it stands for', () => {
+  const alias = parseCloneUrl('git@github-work:Octo/Hello.git');
+  assert.equal(alias.key, 'github-work/octo/hello');
+  assert.equal(cloneUrlKey(alias, 'github.com'), 'github.com/octo/hello');
+  // An https URL names its host itself.
+  assert.equal(cloneUrlKey(parseCloneUrl('https://example.com/o/r'), 'other.example.com'), 'example.com/o/r');
 });

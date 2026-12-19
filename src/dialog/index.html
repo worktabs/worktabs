@@ -54,16 +54,27 @@
             <span id="clone-title" data-i18n="Clone"></span>
             <span id="clone-repo" class="repo"></span>
           </div>
-          <div id="clone-note" class="note"></div>
-          <label class="label" for="clone-root" data-i18n="Root folder for repositories (ghq.root)"></label>
-          <div class="field-row">
-            <input id="clone-root" class="field" type="text" autocomplete="off" spellcheck="false" />
-            <button id="clone-browse" class="button" type="button" data-i18n="Browse…"></button>
+          <div id="clone-url-part" class="clone-url" hidden>
+            <label class="label" for="clone-url" data-i18n="Repository URL"></label>
+            <input id="clone-url" class="field" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="https://github.com/owner/repo or git@github.com:owner/repo.git" />
+            <div id="clone-url-hint" class="hint" aria-live="polite"></div>
+            <label id="clone-place-label" class="label" for="clone-place" data-i18n="Clone to"></label>
+            <select id="clone-place" class="field"></select>
+            <div id="clone-place-hint" class="hint" aria-live="polite"></div>
           </div>
-          <div id="clone-hint" class="hint" aria-live="polite"></div>
-          <div id="clone-command" class="command"></div>
-          <div id="clone-choices-label" class="label" data-i18n="Or pick a root that has repositories"></div>
-          <div id="clone-choices" class="choices"></div>
+          <div id="clone-root-part" class="clone-root">
+            <div id="clone-note" class="note"></div>
+            <label class="label" for="clone-root" data-i18n="Root folder for repositories (ghq.root)"></label>
+            <div class="field-row">
+              <input id="clone-root" class="field" type="text" autocomplete="off" spellcheck="false" />
+              <button id="clone-browse" class="button" type="button" data-i18n="Browse…"></button>
+            </div>
+            <div id="clone-hint" class="hint" aria-live="polite"></div>
+            <div id="clone-command" class="command"></div>
+            <div id="clone-choices-label" class="label" data-i18n="Or pick a root that has repositories"></div>
+            <div id="clone-choices" class="choices"></div>
+          </div>
+          <div id="clone-progress" class="progress" role="progressbar" data-i18n-aria-label="In progress" hidden></div>
         </div>
         <div class="buttons">
           <button id="clone-start" class="button primary" type="button" data-i18n="Save and clone"></button>

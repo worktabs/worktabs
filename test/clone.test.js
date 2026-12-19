@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const test = require('node:test');
 const {
   checkRoot,
@@ -17,6 +18,7 @@ const {
   unclonedGroups,
 } = require('../src/repos/clone');
 const { windowsPath } = require('../src/wsl/wsl');
+const { parseCloneUrl } = require('../src/repos/clone-url');
 
 // A repository of the account, as readOwnedRepos in github.js gives it.
 const owned = (owner, name, fields = {}) => {
@@ -310,4 +312,23 @@ test('cloneFailure shows what git said, and how to give git credentials when htt
 
   assert.equal(cloneFailure(Object.assign(new Error('spawn ghq ENOENT'), { code: 'ENOENT' }), repo, { ghq: true }).detail, 'ghq is not found.');
   assert.match(cloneFailure(Object.assign(new Error('timed out'), { killed: true, stderr: '' }), repo).detail, /^Stopped it, as it had not finished in 10 minutes/);
+});
+
+test('a repository from a URL is cloned from that URL, into every folder of its path', () => {
+  const lab = { ...parseCloneUrl('ssh://git@gitlab.example.com:2222/g/sub/p.git'), remote: 'ssh://git@gitlab.example.com:2222/g/sub/p.git' };
+  const root = path.resolve('ghq');
+  assert.equal(cloneDestination(root, true, lab), path.join(root, 'gitlab.example.com', 'g', 'sub', 'p'));
+  assert.deepEqual(cloneCommand(lab, { ghq: true, ssh: true }), { command: 'ghq', args: ['get', 'ssh://git@gitlab.example.com:2222/g/sub/p.git'] });
+  const dest = path.join(root, 'gitlab.example.com', 'g', 'sub', 'p');
+  assert.deepEqual(cloneCommand(lab, { ghq: false, ssh: false, dest }), { command: 'git', args: ['clone', '--', lab.remote, dest] });
+  const wsl = windowsPath('Ubuntu', '/home/me/ghq/gitlab.example.com/g/sub/p');
+  assert.deepEqual(cloneCommand(lab, { ghq: false, ssh: true, dest: wsl, distro: 'Ubuntu' }).args, ['clone', '--', lab.remote, '/home/me/ghq/gitlab.example.com/g/sub/p']);
+});
+
+test('cloneFailure gives the GitHub hints only for a repository on GitHub', () => {
+  const error = Object.assign(new Error('failed'), { stderr: 'fatal: Authentication failed for https://x\n' });
+  const lab = { ...parseCloneUrl('https://gitlab.com/g/p'), remote: 'https://gitlab.com/g/p' };
+  assert.deepEqual(cloneFailure(error, lab), { type: 'error', message: 'Could not clone g/p.', detail: 'fatal: Authentication failed for https://x' });
+  const hub = { ...parseCloneUrl('https://github.com/o/r'), remote: 'https://github.com/o/r' };
+  assert.match(cloneFailure(error, hub).detail, /Git Credential Manager/);
 });

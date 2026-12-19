@@ -247,19 +247,22 @@ class RepositoryService {
     // lookups too, so a local path or a deeper remote path only needs one extra read.
     const unread = listed.filter((repo) => {
       const known = this.remotes.get(repo.path.toLowerCase());
+      // Those kept before remotes had a key (cloning by URL tells a repository by it) are read
+      // once more.
       return again || !known || (known.provider === 'other' && !known.owner && !known.ownerChecked)
-        || (known.owner === undefined && ['gitlab', 'bitbucket'].includes(known.provider));
+        || (known.owner === undefined && ['gitlab', 'bitbucket'].includes(known.provider))
+        || (known.key === undefined && known.provider !== 'none');
     });
     const before = new Map(unread.map((repo) => [repo.path.toLowerCase(), this.remotes.get(repo.path.toLowerCase())]));
     const read = await this.deps.remotes(unread.map((repo) => repo.path));
-    for (const [folder, { provider, url, owner = null }] of read) {
+    for (const [folder, { provider, url, owner = null, key: remoteKey = null }] of read) {
       const key = folder.toLowerCase();
       if (!(this.list || []).some((repo) => repo.path.toLowerCase() === key)) continue;
       if (this.remotes.get(key) !== before.get(key)) continue;
       const known = this.remotes.get(key);
       // The same repository keeps its mark until GitHub answers.
       const same = Boolean(known) && known.url === url;
-      this.remotes.set(key, { provider, url, owner, ...(provider === 'other' && !owner ? { ownerChecked: true } : {}),
+      this.remotes.set(key, { provider, url, owner, key: remoteKey, ...(provider === 'other' && !owner ? { ownerChecked: true } : {}),
         visibility: same ? known.visibility : null, current: same ? known.current : null });
     }
     if (read.size) {

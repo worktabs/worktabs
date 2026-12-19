@@ -268,10 +268,10 @@ test('the side bar hears whose each repository is on its remote\'s host, and whi
   const key = (name) => folder(name).toLowerCase();
   const saved = cache([repo('moved'), repo('cloned'), repo('lab'), repo('old-lab'), repo('elsewhere'), repo('path'), repo('none'), repo('unread')], {
     // GitHub has it under another owner now.
-    [key('moved')]: { ...remote('https://github.com/old/moved'), owner: { host: 'github.com', owner: 'old' }, current: 'https://github.com/New/moved' },
+    [key('moved')]: { ...remote('https://github.com/old/moved'), owner: { host: 'github.com', owner: 'old' }, key: 'github.com/old/moved', current: 'https://github.com/New/moved' },
     // Put in the list by a clone, or kept by a version before: the owner is in its address.
-    [key('cloned')]: remote('https://github.example.com:8443/team/cloned'),
-    [key('lab')]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'group/sub' }, visibility: null, current: null },
+    [key('cloned')]: { ...remote('https://github.example.com:8443/team/cloned'), key: 'github.example.com/team/cloned' },
+    [key('lab')]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'group/sub' }, key: 'gitlab.com/group/sub/lab', visibility: null, current: null },
     // Kept without its owner by a version before: read once more.
     [key('old-lab')]: { provider: 'gitlab', url: null, visibility: null, current: null },
     [key('path')]: { provider: 'other', url: null, owner: null },
@@ -310,7 +310,26 @@ test('the side bar hears whose each repository is on its remote\'s host, and whi
   const after = service.message().owners;
   assert.deepEqual(after[key('old-lab')], { host: 'gitlab.com', owner: 'g' });
   assert.deepEqual(after[key('unread')], { host: 'bitbucket.org', owner: 'team' });
-  assert.deepEqual(service.remotes.get(key('unread')), { provider: 'bitbucket', url: null, owner: { host: 'bitbucket.org', owner: 'team' }, visibility: null, current: null });
+  assert.deepEqual(service.remotes.get(key('unread')), { provider: 'bitbucket', url: null, owner: { host: 'bitbucket.org', owner: 'team' }, key: null, visibility: null, current: null });
+});
+
+test('remotes kept before they had a key are read once more', async () => {
+  const key = (name) => folder(name).toLowerCase();
+  const saved = cache([repo('old'), repo('none')], {
+    [key('old')]: { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g' }, visibility: null, current: null },
+    [key('none')]: { provider: 'none', url: null, owner: null, visibility: null, current: null },
+  });
+  const asked = [];
+  const { service } = setup(saved, {
+    remotes: async (folders) => {
+      asked.push(...folders);
+      return new Map([[folder('old'), { provider: 'gitlab', url: null, owner: { host: 'gitlab.com', owner: 'g' }, key: 'gitlab.com/g/old' }]]);
+    },
+  });
+  await service.refreshVisibility();
+  await service.refreshVisibility();
+  assert.deepEqual(asked, [folder('old')]);
+  assert.equal(service.remotes.get(key('old')).key, 'gitlab.com/g/old');
 });
 
 test('visibility replies cannot restore removed repositories or replace a newer remote', async () => {

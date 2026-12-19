@@ -199,6 +199,20 @@ test('the dialog that asks for the root to clone under waits its turn, with its 
   assert.deepEqual(cloneDialog().choices, []);
 });
 
+test('the clone dialog by URL offers the places by their labels, and keeps nothing of a repository', () => {
+  assert.deepEqual(cloneDialog({ mode: 'url', places: ['Windows', 'WSL: Ubuntu', 3], url: 'x', root: 'y' }), {
+    kind: 'clone',
+    mode: 'url',
+    places: ['Windows', 'WSL: Ubuntu', '3'],
+    buttons: ['Clone', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    checkboxLabel: '',
+    checkboxChecked: false,
+  });
+  assert.deepEqual(cloneDialog({ mode: 'url' }).places, []);
+});
+
 test('canceled answers with the cancel button and the checkbox as it was', () => {
   const dialog = dialogOptions({ buttons: ['Remove', 'Cancel'], checkboxLabel: 'branch', checkboxChecked: true });
   assert.deepEqual(canceled(dialog), { response: 1, checkboxChecked: true });

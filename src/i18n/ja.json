@@ -483,7 +483,6 @@
   "Refreshing the repository list…": "リポジトリ一覧を更新しています…",
   "Refresh the repository list": "リポジトリ一覧を更新",
   "Sidebar actions": "サイドバーの操作",
-  "Add a repository or open a folder": "リポジトリを追加・フォルダを開く",
   "code-server and extension updates": "code-server と拡張の更新",
   "Filter": "絞り込み",
   "Filter repositories, worktrees, and conversations": "リポジトリ・worktree・会話を絞り込み",
@@ -1010,5 +1009,19 @@
   "From {client} through Worktabs:\n{message}": "{client} から Worktabs 経由:\n{message}",
   "Enter the URL of the repository": "リポジトリの URL を入れてください",
   "Enter a URL that starts with https:// or ssh://, or is git@host:owner/repo": "https:// か ssh:// で始まる URL、または git@host:owner/repo の形で入れてください",
-  "Leave the password or token out of the URL": "URL にパスワードやトークンを入れないでください"
+  "Leave the password or token out of the URL": "URL にパスワードやトークンを入れないでください",
+  "Clone repository…": "リポジトリをクローン…",
+  "Clone repository": "リポジトリをクローン",
+  "Repository URL": "リポジトリの URL",
+  "https://github.com/owner/repo or git@github.com:owner/repo.git": "https://github.com/owner/repo または git@github.com:owner/repo.git",
+  "Enter https://…, ssh://… or git@host:owner/repo.": "https://…、ssh://…、git@host:owner/repo のどれかの形で入れてください。",
+  "ghq get clones it into {path}.": "ghq get で {path} にクローンします。",
+  "ghq get clones it into {path} in WSL ({distro}).": "ghq get で WSL（{distro}）の {path} にクローンします。",
+  "{repo} is already cloned: {path}": "{repo} はもうクローンしてあります: {path}",
+  "Show in list": "リストで表示",
+  "Cloning {repo}…": "{repo} をクローンしています…",
+  "<host>": "<ホスト>",
+  "<owner>": "<オーナー>",
+  "<name>": "<名前>",
+  "Add or clone a repository, or open a folder": "リポジトリを追加・クローン、フォルダを開く"
 }

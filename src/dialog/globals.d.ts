@@ -19,6 +19,9 @@ interface PageI18n {
   messages: Record<string, string>;
 }
 
+// What the clone dialog's page sends (cloneRequest in clone.js).
+type CloneSent = string | { url: string; place: number; root: string | null };
+
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface DialogHost {
   openTool(id: string, action: 'repo' | 'source' | 'sponsor'): Promise<void>;
@@ -33,10 +36,11 @@ interface DialogHost {
     suggest(repo: string, task: any): Promise<any>;
     create(repo: string, name: string, task: any): Promise<any>;
   };
+  // The root dialog sends the root written; the URL dialog its form.
   clone: {
-    check(root: string): Promise<any>;
-    browse(root: string): Promise<any>;
-    start(root: string): Promise<any>;
+    check(sent: CloneSent): Promise<any>;
+    browse(sent: CloneSent): Promise<any>;
+    start(sent: CloneSent): Promise<any>;
   };
   settings: {
     updates(): Promise<any>;
