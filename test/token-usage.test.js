@@ -1,0 +1,289 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const { tempDir } = require('./support');
+const { claudeCalls, codexCalls } = require('../src/usage/usage-logs');
+const { TokenUsage, dayOf, FILE, MARGIN } = require('../src/usage/token-usage');
+const { localSource, wslSource, usageSources, connectedWsl } = require('../src/usage/usage-sources');
+
+// Synthetic log lines: the shapes of Claude Code transcripts and Codex rollout files, with
+// placeholder text where the real logs hold prompts and replies.
+const at = (time) => new Date(time).toISOString();
+function assistant(time, id, usage, { cwd = '/work/app', model = 'claude-opus-5-5', request = 'req_' + id, text = 'REPLY TEXT' } = {}) {
+  return JSON.stringify({
+    type: 'assistant', timestamp: at(time), cwd, requestId: request, sessionId: 's1',
+    message: { id, model, role: 'assistant', content: [{ type: 'text', text }], usage: {
+      input_tokens: usage[0], output_tokens: usage[1], cache_read_input_tokens: usage[2], cache_creation_input_tokens: usage[3],
+    } },
+  });
+}
+const user = (time) => JSON.stringify({ type: 'user', timestamp: at(time), message: { role: 'user', content: 'PROMPT TEXT with "usage" and "assistant"' } });
+const turn = (time, model = 'gpt-5-codex', cwd = '/work/app') => JSON.stringify({ type: 'turn_context', timestamp: at(time), payload: { model, cwd } });
+const meta = (time, cwd = '/work/app') => JSON.stringify({ type: 'session_meta', timestamp: at(time), payload: { id: 's', cwd, base_instructions: 'TEXT' } });
+function tokens(time, total, last) {
+  return JSON.stringify({ type: 'event_msg', timestamp: at(time), payload: { type: 'token_count', info: {
+    total_token_usage: { total_tokens: total },
+    last_token_usage: { input_tokens: last[0], cached_input_tokens: last[1], output_tokens: last[2], reasoning_output_tokens: 1, total_tokens: last[0] + last[2] },
+  }, rate_limits: {} } });
+}
+const lines = (...items) => items.map((line) => line + '\n').join('');
+
+const now = new Date(2026, 11, 20, 12).getTime();
+const hour = 60 * 60 * 1000;
+const day = 24 * hour;
+
+test('Claude transcripts give usage, model, time and folder, never the text', () => {
+  const calls = claudeCalls(lines(
+    user(now),
+    assistant(now, 'msg_1', [3, 40, 1000, 200]),
+    assistant(now, 'msg_1', [3, 40, 1000, 200]),
+    assistant(now, 'msg_2', [0, 0, 0, 0]),
+    assistant(now, 'msg_3', [1, 1, 1, 1], { model: '<synthetic>' }),
+    '{"type":"assistant","usage" broken',
+  ) + JSON.stringify({ type: 'assistant', timestamp: 'never', message: { model: 'm', usage: {} } }));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], { time: now, cwd: '/work/app', model: 'claude-opus-5-5', input: 3, output: 40, cacheRead: 1000, cacheWrite: 200, key: 'msg_1:req_msg_1' });
+  assert.ok(!JSON.stringify(calls).includes('TEXT'));
+  const plain = claudeCalls(JSON.stringify({ type: 'assistant', timestamp: at(now), message: { model: 'm', usage: { input_tokens: -1, output_tokens: 2.5, cache_read_input_tokens: 4 } } }));
+  assert.deepEqual(plain, [{ time: now, cwd: '', model: 'm', input: 0, output: 0, cacheRead: 4, cacheWrite: 0 }]);
+});
+
+test('Codex rollouts count each change of the total once, with the turn model and folder', () => {
+  const state = {};
+  const calls = codexCalls(lines(
+    meta(now, '/work/start'),
+    // A resumed session carries the earlier total: only the last call is new.
+    tokens(now, 5000, [100, 60, 10]),
+    turn(now, 'gpt-5-codex', '/work/app'),
+    tokens(now + 1, 5300, [290, 200, 10]),
+    tokens(now + 2, 5300, [290, 200, 10]),
+    tokens(now + 3, 5300.5, [1, 0, 0]),
+  ), state);
+  assert.deepEqual(calls, [
+    { time: now, cwd: '/work/start', model: '', input: 40, output: 10, cacheRead: 60, cacheWrite: 0 },
+    { time: now + 1, cwd: '/work/app', model: 'gpt-5-codex', input: 90, output: 10, cacheRead: 200, cacheWrite: 0 },
+  ]);
+  assert.deepEqual(state, { cwd: '/work/app', model: 'gpt-5-codex', total: 5300 });
+  // Later reads continue from the state kept for the file.
+  const write = JSON.stringify({ type: 'event_msg', timestamp: at(now + 4), payload: { type: 'token_count', info: {
+    total_token_usage: { total_tokens: 5400 }, last_token_usage: { input_tokens: 90, cached_input_tokens: 40, cache_write_input_tokens: 30, output_tokens: 10 } } } });
+  assert.deepEqual(codexCalls(write, state), [{ time: now + 4, cwd: '/work/app', model: 'gpt-5-codex', input: 20, output: 10, cacheRead: 40, cacheWrite: 30 }]);
+  assert.deepEqual(codexCalls(lines('{"type":"turn_context" broken', JSON.stringify({ type: 'turn_context' }), JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: null } })), state), []);
+});
+
+// A source over files in a folder, as localSource reads them, with its own listing.
+function folderSource(dir, { id = 'local', kinds = {} } = {}) {
+  const base = localSource({ env: {}, home: dir });
+  return {
+    ...base, id,
+    async list() {
+      return fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl')).map((name) => {
+        const file = path.join(dir, name);
+        const { size, mtimeMs } = fs.statSync(file);
+        return { file, size, mtimeMs, kind: kinds[name] || 'claude' };
+      });
+    },
+    folder: (cwd) => cwd,
+  };
+}
+
+function totals(usage) {
+  const sum = {};
+  for (const [date, folders] of Object.entries(usage.state.days)) {
+    for (const [folder, providers] of Object.entries(folders)) {
+      for (const [provider, models] of Object.entries(providers)) {
+        for (const [model, counts] of Object.entries(models)) sum[[date, folder, provider, model].join(' ')] = counts;
+      }
+    }
+  }
+  return sum;
+}
+
+test('reading again continues where it stopped, waits for a complete last line and survives a restart', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'a.jsonl');
+  const second = assistant(now + 1000, 'msg_2', [1, 2, 3, 4]);
+  fs.writeFileSync(file, lines(user(now), assistant(now, 'msg_1', [10, 20, 300, 40]), assistant(now, 'msg_1', [10, 20, 300, 40])) + second.slice(0, 30));
+  const reads = [];
+  const source = folderSource(logs);
+  const read = source.read;
+  source.read = (...args) => { reads.push(args.slice(1)); return read(...args); };
+  const options = { dataDir: dir, sources: () => [source], now: () => now, pause: async () => {} };
+  const usage = new TokenUsage(options);
+  assert.equal(await usage.scan(), true);
+  const key = `${dayOf(now)} /work/app claude claude-opus-5-5`;
+  assert.deepEqual(totals(usage), { [key]: [10, 20, 300, 40, 1] });
+  // The partial line is not counted or skipped.
+  fs.appendFileSync(file, second.slice(30) + '\n');
+  const offset = usage.state.sources.local.files[file].offset;
+  reads.length = 0;
+  assert.equal(await usage.refresh(0), true);
+  assert.equal(reads[0][0], offset);
+  assert.deepEqual(totals(usage)[key], [11, 22, 303, 44, 2]);
+  assert.equal(await usage.refresh(), false, 'just read');
+  // A new instance reads the saved state: nothing is counted twice.
+  const again = new TokenUsage(options);
+  assert.equal(await again.scan(), false);
+  assert.deepEqual(totals(again)[key], [11, 22, 303, 44, 2]);
+  const saved = fs.readFileSync(path.join(dir, FILE), 'utf8');
+  assert.ok(!saved.includes('TEXT') && !saved.includes('msg_1'));
+});
+
+test('subagent copies, resumed copies and moved files are counted once', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  let clock = now;
+  const options = { dataDir: dir, sources: () => [folderSource(logs, { kinds: { 'rollout-1.jsonl': 'codex', 'rollout-2.jsonl': 'codex' } })], now: () => clock, pause: async () => {} };
+  const usage = new TokenUsage(options);
+  const old = now - 5 * day;
+  fs.writeFileSync(path.join(logs, 'parent.jsonl'), lines(assistant(old, 'msg_old', [1, 1, 1, 1]), assistant(now - 60000, 'msg_p', [5, 5, 5, 5])));
+  // A forked subagent's transcript starts with its parent's calls, then its own.
+  fs.writeFileSync(path.join(logs, 'agent-1.jsonl'), lines(assistant(now - 60000, 'msg_p', [5, 5, 5, 5]), assistant(now, 'msg_s', [2, 2, 2, 2])));
+  fs.writeFileSync(path.join(logs, 'rollout-1.jsonl'), lines(turn(old), tokens(old, 100, [90, 50, 10])));
+  await usage.scan();
+  const sum = () => Object.values(totals(usage)).reduce((total, counts) => total + counts[4], 0);
+  assert.equal(sum(), 4);
+  clock = now + 3 * hour;
+  // Restarted: a fork of the parent with a recent copied call, a resumed copy of an old one,
+  // and Codex moving a rollout to its archive.
+  const later = new TokenUsage(options);
+  fs.writeFileSync(path.join(logs, 'fork.jsonl'), lines(assistant(now - 60000, 'msg_p', [5, 5, 5, 5]), assistant(old, 'msg_x', [7, 7, 7, 7]), assistant(clock, 'msg_new', [3, 3, 3, 3])));
+  fs.renameSync(path.join(logs, 'rollout-1.jsonl'), path.join(logs, 'rollout-2.jsonl'));
+  assert.equal(await later.scan(), true);
+  const counts = totals(later);
+  assert.equal(Object.values(counts).reduce((total, item) => total + item[4], 0), 5);
+  assert.deepEqual(counts[`${dayOf(old)} /work/app codex gpt-5-codex`], [40, 10, 50, 0, 1]);
+  assert.equal(later.state.sources.local.files[path.join(logs, 'rollout-1.jsonl')], undefined);
+  // A call written up to MARGIN after it started is still counted.
+  fs.appendFileSync(path.join(logs, 'parent.jsonl'), lines(assistant(clock - MARGIN + 60000, 'msg_slow', [1, 0, 0, 0])));
+  clock += 60000;
+  assert.equal(await later.refresh(0), true);
+});
+
+test('a replaced file, an over-long line, old files and a failing source are handled', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'a.jsonl');
+  fs.writeFileSync(file, lines(assistant(now, 'msg_1', [1, 1, 1, 1]), assistant(now, 'msg_2', [1, 1, 1, 1])));
+  const good = folderSource(logs);
+  const chunks = [];
+  const failing = { ...good, id: 'wsl:gone', list: async () => { throw new Error('gone'); } };
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [failing, good], now: () => now, pause: async () => {} });
+  await usage.scan();
+  assert.equal(Object.values(totals(usage))[0][4], 2);
+  // Shorter than what was read: read from the start; what it repeats is not counted again.
+  fs.writeFileSync(file, lines(assistant(now, 'msg_1', [1, 1, 1, 1]), assistant(now + 1, 'msg_3', [1, 1, 1, 1])).slice(0, 10));
+  await usage.refresh(0);
+  assert.equal(usage.state.sources.local.files[file].offset, 0);
+  fs.writeFileSync(file, lines(assistant(now, 'msg_1', [1, 1, 1, 1]), assistant(now + 1, 'msg_3', [1, 1, 1, 1])));
+  await usage.refresh(0);
+  assert.equal(Object.values(totals(usage))[0][4], 3);
+  // Too old to keep: never read.
+  const stale = path.join(logs, 'old.jsonl');
+  fs.writeFileSync(stale, lines(assistant(now - 500 * day, 'msg_o', [1, 1, 1, 1])));
+  fs.utimesSync(stale, new Date(now - 500 * day), new Date(now - 500 * day));
+  // A line longer than any kept is skipped, and reading goes on after it.
+  const big = { ...good, read: async (name, start, end) => { chunks.push(start); return name.endsWith('long.jsonl') ? longChunk(start, end) : good.read(name, start, end); },
+    list: async () => [...await good.list(), { file: path.join(logs, 'long.jsonl'), size: LONG, mtimeMs: now, kind: 'claude' }] };
+  const usage2 = new TokenUsage({ dataDir: path.join(dir, 'other'), sources: () => [big], now: () => now, pause: async () => {} });
+  await usage2.scan();
+  assert.equal(usage2.state.sources.local.files[stale], undefined);
+  assert.equal(usage2.state.sources.local.files[path.join(logs, 'long.jsonl')].offset, LONG);
+  assert.ok(Object.keys(totals(usage2)).length > 0);
+  assert.deepEqual(Object.values(totals(usage2)).map((counts) => counts[4]).sort(), [3]);
+});
+
+// A file whose first line is 72 MB of padding, then a complete call. Read in chunks.
+const PAD = 72 * 1024 * 1024;
+const TAIL = Buffer.from('\n' + assistant(now, 'msg_long', [5, 5, 5, 5]) + '\n');
+const LONG = PAD + TAIL.length;
+function longChunk(start, end) {
+  const buffer = Buffer.alloc(end - start, 0x61);
+  if (end > PAD) TAIL.copy(buffer, Math.max(0, PAD - start), Math.max(0, start - PAD));
+  return buffer;
+}
+
+test('a stop keeps what was read and writes it once', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(assistant(now, 'msg_1', [1, 1, 1, 1])));
+  fs.writeFileSync(path.join(logs, 'b.jsonl'), lines(assistant(now, 'msg_2', [1, 1, 1, 1])));
+  let usage;
+  usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => usage.stop() });
+  await usage.scan();
+  assert.equal(Object.values(totals(usage))[0][4], 1);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8'));
+  assert.equal(Object.keys(saved.sources.local.files).length, 1);
+  // A broken or older file starts empty.
+  fs.writeFileSync(path.join(dir, FILE), '{"version":0}');
+  assert.deepEqual(new TokenUsage({ dataDir: dir, sources: () => [] }).state.days, {});
+});
+
+test('the local source finds transcripts, subagent transcripts and rollouts where the agents keep them', async (t) => {
+  const home = tempDir(t);
+  const claude = path.join(home, 'custom-claude');
+  const write = (file) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}\n');
+  };
+  write(path.join(claude, 'projects', 'p', 's.jsonl'));
+  write(path.join(claude, 'projects', 'p', 's', 'subagents', 'agent-1.jsonl'));
+  write(path.join(claude, 'projects', 'p', 'memory', 'MEMORY.md'));
+  write(path.join(home, '.codex', 'sessions', '2026', '12', '20', 'rollout-1.jsonl'));
+  write(path.join(home, '.codex', 'sessions', '2026', '12', '20', 'other.jsonl'));
+  write(path.join(home, '.codex', 'archived_sessions', 'rollout-2.jsonl'));
+  const source = localSource({ env: { CLAUDE_CONFIG_DIR: 'custom-claude' }, home });
+  const files = (await source.list()).map(({ file, kind, size }) => [path.relative(home, file), kind, size]).sort();
+  assert.deepEqual(files, [
+    [path.join('.codex', 'archived_sessions', 'rollout-2.jsonl'), 'codex', 3],
+    [path.join('.codex', 'sessions', '2026', '12', '20', 'rollout-1.jsonl'), 'codex', 3],
+    [path.join('custom-claude', 'projects', 'p', 's', 'subagents', 'agent-1.jsonl'), 'claude', 3],
+    [path.join('custom-claude', 'projects', 'p', 's.jsonl'), 'claude', 3],
+  ].sort());
+  assert.equal((await source.read(path.join(claude, 'projects', 'p', 's.jsonl'), 1, 10)).toString(), '}\n');
+  assert.equal(source.folder(''), '');
+  assert.equal(source.folder(home), path.resolve(home));
+});
+
+test('a WSL source lists through the agent, leaves drive mounts to the local source and maps Linux folders', async () => {
+  const requests = [];
+  const manager = {
+    codeServerDir: '/home/me/.worktabs/code-server',
+    wsl: {
+      name: 'Ubuntu', agent: {},
+      async exec(command, args) {
+        requests.push([command, ...args.slice(3)]);
+        return ['10 1766232000.5 /home/me/.claude/projects/p/s.jsonl', '20 1766232000 /home/me/.claude/projects/p/notes.txt',
+          '30 1766232000 /home/me/.codex/sessions/2026/rollout-1.jsonl', '40 1766232000 /home/me/.codex/sessions/2026/x.jsonl', 'junk'].join('\n');
+      },
+      async request(message) {
+        requests.push(message);
+        return { data: Buffer.from('hello').toString('base64') };
+      },
+    },
+  };
+  const source = wslSource(manager, { runtime: async () => ({ claude: '/home/me/.claude', codex: '/mnt/c/Users/me/.codex' }) });
+  assert.equal(source.id, 'wsl:ubuntu');
+  assert.equal(source.label, 'WSL · Ubuntu');
+  assert.deepEqual(await source.list(), [{ file: '/home/me/.claude/projects/p/s.jsonl', size: 10, mtimeMs: 1766232000500, kind: 'claude' }]);
+  assert.deepEqual(requests[0], ['sh', '/home/me/.claude/projects']);
+  assert.equal((await source.read('/home/me/x', 0, 5)).toString(), 'hello');
+  assert.deepEqual(requests[1], { op: 'readRange', path: '/home/me/x', start: 0, end: 5 });
+  assert.equal(source.folder('/home/me/repo'), '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo');
+  assert.equal(source.folder(''), '');
+  const codex = wslSource(manager, { runtime: async () => ({ claude: '/mnt/c/a', codex: '/home/me/.codex' }) });
+  const files = await codex.list();
+  assert.deepEqual(files.map((item) => item.kind), ['codex']);
+  assert.deepEqual(await wslSource(manager, { runtime: async () => ({ claude: '/mnt/c/a', codex: '/mnt/d/b' }) }).list(), []);
+  // Only direct connections with code-server's node there; never SSH hosts.
+  assert.equal(connectedWsl(manager), true);
+  assert.equal(connectedWsl({ ...manager, host: 'server' }), false);
+  assert.equal(connectedWsl({ ...manager, codeServerDir: null }), false);
+  assert.deepEqual(usageSources({ wsl: new Map([['ubuntu', manager], ['ssh:server', { ...manager, host: 'server' }]]) }).map((item) => item.id), ['local', 'wsl:ubuntu']);
+});

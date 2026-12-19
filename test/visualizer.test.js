@@ -431,3 +431,43 @@ test('both web servers authenticate requests before serving data and exit on EOF
     assert.equal(await closed.promise, false);
   }
 });
+
+test('the Dashboard gets the active tab\'s token usage, again after a read and after a tab switch', async () => {
+  const events = [];
+  const asked = [];
+  let counted = true;
+  let reading = true;
+  const graph = createVisualizer({
+    prepareWeb: async () => null, startWeb: () => null, send: (...args) => events.push(args),
+    usage: {
+      refresh: async () => counted,
+      data: async (tab) => {
+        asked.push(tab.id);
+        if (tab.id === 'bad') throw new Error('broken');
+        return { tab: tab.id, reading };
+      },
+    },
+  });
+  await graph.command({ type: 'usage' });
+  assert.deepEqual(events, [], 'hidden');
+  graph.sync({ id: 'a' }, true);
+  await graph.command({ type: 'usage' });
+  assert.deepEqual(events.map(([type, data]) => [type, data.tab]), [['usage', 'a'], ['usage', 'a']]);
+  counted = false;
+  reading = false;
+  events.length = 0;
+  await graph.command({ type: 'usage' });
+  assert.equal(events.length, 1);
+  // The scopes follow the active tab once the page has shown usage.
+  graph.sync({ id: 'b' }, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events.at(-1), ['usage', { tab: 'b', reading: false }]);
+  graph.sync({ id: 'bad' }, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events.at(-1), ['usage', { error: 'broken' }]);
+  // Hidden: no more usage until the page asks again.
+  graph.sync({ id: 'b' }, false);
+  graph.sync({ id: 'c' }, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!asked.includes('c'));
+});

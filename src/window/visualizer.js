@@ -1,9 +1,16 @@
 const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
 
+/**
+ * @typedef {{ refresh: () => Promise<boolean>, data: (tab: any) => Promise<any> }} UsageFeed
+ * The Dashboard's token usage (src/usage/): `data` for a tab, and `refresh`, which reads the
+ * agents' logs again unless they were just read and resolves whether anything was counted.
+ */
+
 // Team belongs to the window. Rungraph and pending launches still belong
 // to one worktree, including the download confirmation.
-function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSources = () => [] }) {
+/** @param {{ revealSession: any, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed }} options */
+function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSources = () => [], usage }) {
   let lastScope = '';
   function scope() {
     const sources = run?.sources || teamSources();
@@ -20,6 +27,8 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
   let previousCards = '';
   let run = null;
   let request = 0;
+  // Whether the page showed the Dashboard's usage since the view was last shown.
+  let usageShown = false;
   const preparing = new Map();
 
   // Bind consent to one pending launch. A delayed WSL probe or a click from
@@ -61,14 +70,37 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     send('stopped', error);
   }
 
+  // The usage of the page's tab, then again after reading the logs when that counted anything
+  // (or was still reading the first time). Dropped when another tab took its place.
+  async function sendUsage() {
+    const tab = owner;
+    if (!usage || !visible || !tab) return;
+    usageShown = true;
+    const push = async () => {
+      const data = await usage.data(tab);
+      if (visible && owner === tab) send('usage', data);
+      return data;
+    };
+    try {
+      const first = await push();
+      if ((await usage.refresh()) || first.reading) await push();
+    } catch (error) {
+      if (visible && owner === tab) send('usage', { error: error.message });
+    }
+  }
+
   function sync(tab, showing, list = undefined, force = false) {
     if (force) lastScope = '';
     const team = run?.tool === 'office' && run.viewer && tab?.repo && !parseSshPath(tab.folder);
     if ((tab !== owner && !team) || (!showing && !run?.viewer)) stop();
     scope();
     overview = list;
+    const moved = tab !== owner;
     owner = tab;
     visible = Boolean(tab && showing);
+    if (!visible) usageShown = false;
+    // The scopes follow the active tab.
+    else if (moved && usageShown) void sendUsage();
     if (!visible || !overview) {
       previousCards = '';
       return;
@@ -136,6 +168,7 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     if (!visible || !message) return;
     if (message.type === 'web') return openWeb(message.tool, message.scopeId);
     if (message.type === 'stop') return stop();
+    if (message.type === 'usage') return sendUsage();
     if (message.type === 'download') {
       if (!run?.pending || message.id !== run.pending.id) return;
       run.pending.resolve({ response: 0 });

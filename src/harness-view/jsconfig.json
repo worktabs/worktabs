@@ -20,6 +20,8 @@
     "model.js",
     "timeline.js",
     "overview.js",
+    "usage-model.js",
+    "usage.js",
     "visualizer.js",
     "startup.js",
     "header.js",

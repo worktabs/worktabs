@@ -6,6 +6,12 @@ const showAgents = (() => {
   const status = byId('graph-status');
   const tabs = byId('tools').querySelectorAll('button');
   const overview = createSessionList((key) => window.host.graph({ type: 'reveal', key }));
+  const usage = createUsagePanel(() => window.host.graph({ type: 'usage' }));
+  // The Dashboard's two columns are live only while it is in view.
+  const watch = (on) => {
+    overview.watch(on);
+    usage.watch(on);
+  };
   const viewer = document.createElement('iframe');
   viewer.id = 'viewer';
   viewer.sandbox.add('allow-scripts', 'allow-same-origin');
@@ -27,7 +33,7 @@ const showAgents = (() => {
     sponsor.onclick = () => window.host.openTool(id, 'sponsor');
   }
 
-  // Team continues across worktrees. Stopping either viewer returns to Activity.
+  // Team continues across worktrees. Stopping either viewer returns to the Dashboard.
   let tool = 'overview';
   let viewing = false;
   let reporting = false;
@@ -65,7 +71,7 @@ const showAgents = (() => {
     const listing = id === 'overview';
     markTabs();
     credit(id);
-    overview.watch(listing && viewing);
+    watch(listing && viewing);
     overview.show(listing, error);
     byId('team-scope').hidden = id !== 'office';
     stop.textContent = t('Stop viewing');
@@ -124,6 +130,7 @@ const showAgents = (() => {
   window.host.onGraph((type, data) => {
     if (type === 'team-scope') return showTeamScope(data);
     if (type === 'overview') return overview.update(data);
+    if (type === 'usage') return usage.update(data);
     if (type === 'stopped') {
       const resume = next;
       next = null;
@@ -164,6 +171,6 @@ const showAgents = (() => {
     if (!visible) next = null;
     markTabs();
     if (entering) [...tabs].find(tab => tab.getAttribute('aria-pressed') === 'true').focus();
-    overview.watch(visible && tool === 'overview');
+    watch(visible && tool === 'overview');
   };
 })();

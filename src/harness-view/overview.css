@@ -75,7 +75,12 @@
 }
 
 #team-scope > span { color: var(--text-muted); font-size: 12px; }
-#overview-controls { margin-bottom: 16px; }
+#overview-controls {
+  flex: none;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
 #overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
 #graph #overview-scope [aria-pressed=true] {
   color: var(--text);
@@ -134,7 +139,7 @@
   #graph #tools span { max-width: 100%; }
   #graph #tools small { font-size: 10px; }
   #graph #tools:has(button[hidden]) button { flex: none; }
-  #graph #overview { padding: 12px; }
+  #graph #overview-controls, #graph .pane { padding-inline: 12px; }
   #graph #overview-scope button { padding: 5px 7px; font-size: 12px; }
 }
 
@@ -158,16 +163,47 @@
   }
 }
 
-#overview {
+/* The Dashboard: the scope bar over two columns, Activity and Usage, that scroll on their own.
+   A narrow view stacks them, Activity first, and scrolls them together. */
+#overview:not([hidden]) {
   position: absolute;
   inset: 0;
-  overflow: auto;
-  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  container: dashboard / inline-size;
 }
 
-#overview-summary {
-  font-weight: 600;
-  margin-bottom: 16px;
+#dashboard {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 34%);
+}
+
+.pane {
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px 24px;
+}
+
+/* The timeline's breakpoints follow its column. */
+#activity { container-type: inline-size; }
+.pane-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+}
+
+.pane-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
+#overview-summary { color: var(--text-muted); font-size: 12px; margin-right: auto; }
+
+@container dashboard (max-width: 899px) {
+  #dashboard { display: block; overflow: auto; }
+  #dashboard .pane { overflow: visible; }
+  #dashboard #usage { border-left: 0; border-top: 1px solid var(--border); }
+  #dashboard #overview-axis { top: 0; }
 }
 
 #overview-error:not(:empty) {
@@ -177,7 +213,7 @@
 
 #overview-axis, .timeline-line {
   display: grid;
-  grid-template-columns: minmax(170px, 26%) minmax(0, 1fr) minmax(164px, 23%);
+  grid-template-columns: minmax(170px, 30%) minmax(0, 1fr) minmax(150px, 24%);
   column-gap: 18px;
   align-items: center;
   padding: 10px 8px;
@@ -185,7 +221,8 @@
 
 #overview-axis {
   position: sticky;
-  top: -20px;
+  /* Stick at the column's top edge, over its padding. */
+  top: -14px;
   z-index: 1;
   background: var(--bg);
   font-size: 12px;
@@ -346,18 +383,16 @@
   }
 }
 
-@container (max-width: 940px) {
+@container (max-width: 760px) {
   .tick:nth-child(even) { display: none; }
 }
 
-@container (max-width: 720px) {
+/* Measured on the Activity column, which shares the view with Usage. */
+@container (max-width: 540px) {
   #overview-legend, #overview-ticks, .track { display: none; }
   #overview-axis, .timeline-line { grid-template-columns: minmax(0, 1fr) minmax(144px, 38%); gap: 12px; }
 }
 
-@container (max-width: 620px) {
-  #overview-axis { top: -12px; }
-}
 
 @container (max-width: 400px) {
   #overview-axis { display: none; }

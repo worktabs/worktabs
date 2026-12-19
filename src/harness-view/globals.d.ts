@@ -12,6 +12,7 @@ declare const activityText: typeof import('../sidebar/time.js').activityText;
 declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
 declare const activityAxis: typeof import('./timeline.js');
 declare const harnessModel: typeof import('./model.js');
+declare const usageModel: typeof import('./usage-model.js');
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {
