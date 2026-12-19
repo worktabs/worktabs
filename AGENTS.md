@@ -4,7 +4,7 @@ Worktabs runs code-server for each git worktree in an Electron tab on Windows an
 
 ## Before editing
 
-- Check `git status --short --branch` and `git worktree list`. Use a separate worktree per task. Reuse one already assigned to this task. Leave the main worktree and unrelated changes alone.
+- Check `git status --short --branch` and `git worktree list`. Use a separate worktree per task. Reuse one already assigned to this task. Leave the main worktree and unrelated changes alone, except for fast-forwarding main after a merge.
 - For new work, run `git fetch origin main` and `git worktree add --no-track -b <type>/<name> <sibling-path> origin/main`. Switch to that directory and verify the branch before editing or installing dependencies. Follow the [branch naming rules](.github/CONTRIBUTING.md#2-branches).
 
 ## Rules
@@ -32,4 +32,4 @@ Worktabs runs code-server for each git worktree in an Electron tab on Windows an
 
 - Write issues, commits and PRs in plain English. Follow [CONTRIBUTING.md](.github/CONTRIBUTING.md). Use Conventional Commit prefixes and imperative titles for commits and PRs. Use bullets for reasons and verification changes in commits. Link issues with `Closes #number`.
 - When opening or updating an authorized PR, use the `pr-follow-up` skill or read [the shared procedure](docs/agents/pull-requests.md). Request both Codex reviews once per head commit when ready. Track CI and both reviews through completion, fix confirmed issues in scope, and repeat after a push. Report results or blockers. Merge only when asked.
-- When a PR you are working on is merged or closed, [remove its local task worktree](docs/agents/pull-requests.md#clean-up-the-task-worktree) if safe. After a merge, also delete its local and remote task branches when safe using the same procedure. Keep branches of closed, unmerged PRs. Status-only requests are read-only.
+- When a PR you are working on is merged or closed, [remove its local task worktree](docs/agents/pull-requests.md#clean-up-the-task-worktree) if safe. After a merge, also delete its local and remote task branches and [fast-forward the main worktree](docs/agents/pull-requests.md#update-the-main-worktree) when safe using the same procedure. Keep branches of closed, unmerged PRs. Status-only requests are read-only.
