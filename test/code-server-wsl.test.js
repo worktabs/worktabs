@@ -338,11 +338,15 @@ test('WSL snapshot installs suppress automatic pack members without changing gal
   assert.ok(!calls[1].includes('--vscode-option'));
 });
 
-test('a WSL extension that Windows has no version of is pinned past its minimum release age, or left out for now', async (t) => {
-  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three'], windows: [['acme.three', '3.0.0']] });
+test('a WSL extension that Windows has no version of is installed by its plan, or left out for now', async (t) => {
+  const f = distro(t, { extensions: ['acme.one', 'acme.two', 'acme.three'], windows: [['acme.three', '3.0.0']], have: [['acme.base', '0.8.0']] });
   const asked = [];
-  f.manager.galleryInstallSpec = async (id, target) => { asked.push([id, target]); return id === 'acme.one' ? `${id}@1.4.0` : null; };
+  const flags = [];
+  const exec = f.manager.wsl.exec;
+  f.manager.wsl.exec = async (command, args, options) => { flags.push(args.includes('do-not-include-pack-dependencies')); return exec(command, args, options); };
+  f.manager.galleryInstallPlan = async (id, target) => { asked.push([id, target]); return id === 'acme.one' ? ['acme.base@0.9.0', 'acme.dep@1.0.0', 'acme.one@1.4.0'] : []; };
   await f.manager.syncExtensions();
   assert.deepEqual(asked, [['acme.one', 'linux-x64'], ['acme.two', 'linux-x64']]);
-  assert.deepEqual(f.installs(), ['install acme.one@1.4.0', 'install acme.three@3.0.0']);
+  assert.deepEqual(f.installs(), ['install acme.dep@1.0.0', 'install acme.one@1.4.0', 'install acme.three@3.0.0']);
+  assert.deepEqual(flags, [true, true, false]);
 });

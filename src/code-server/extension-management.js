@@ -389,20 +389,40 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return { updates, errors };
   }
 
-  // What installs a configured gallery extension that is missing (an ID code-server would take
-  // at its latest release): `<id>@<version>` at the newest release past its minimum age, so that
-  // a first install waits as an update does. Null when no compatible release is old enough yet
-  // (logged; the next start or sync tries again). A failed lookup throws, as code-server's own
-  // install from the same gallery would. Anything else, or no minimum, is installed as it is.
-  /** @param {string} spec @returns {Promise<string | null>} */
-  async function galleryInstallSpec(spec, target = localTarget()) {
-    if (typeof spec !== 'string' || !EXTENSION_ID.test(spec)) return spec;
+  // How to install a configured gallery extension that is missing, which code-server would take
+  // at its latest release with the latest of its dependencies and pack members. Null: install it
+  // as it is (no minimum age, or not a gallery ID). Otherwise `<id>@<version>` specs, at the
+  // newest releases past the extension's minimum age: its dependencies and pack members first
+  // (they wait as long as it does), then the extension. They are installed without code-server's
+  // own dependency installs. An empty list when a release is not old enough yet (logged; the next
+  // start or sync tries again). A failed lookup throws, as code-server's own install would.
+  /** @param {string} spec @returns {Promise<string[] | null>} */
+  async function galleryInstallPlan(spec, target = localTarget()) {
+    if (typeof spec !== 'string' || !EXTENSION_ID.test(spec)) return null;
     const days = releaseAgeDays(config, spec);
-    if (!openVsx || !(days > 0)) return spec;
-    const found = await openVsx.latestRelease(spec.toLowerCase(), target, vscodeVersion(), days);
-    if (found) return `${spec}@${found.version}`;
-    log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
-    return null;
+    if (!openVsx || !(days > 0)) return null;
+    const vscode = vscodeVersion();
+    const plan = [];
+    const seen = new Set();
+    // Depth first, so each package comes after what it needs. Bounded against a registry that
+    // answers with an endless or cyclic graph.
+    const visit = async (id) => {
+      if (seen.has(id)) return true;
+      seen.add(id);
+      if (seen.size > 50) throw new Error(t('{name} needs too many other extensions.', { name: spec }));
+      const found = await openVsx.latestRelease(id, target, vscode, days);
+      if (!found) {
+        log(`${spec} for ${target} not installed: Open VSX has no compatible release of ${id} ${days} days old yet (minimumReleaseAge)`);
+        return false;
+      }
+      for (const member of [...(found.dependencies || []), ...found.bundled]) {
+        if (UNSUPPORTED_EXTENSIONS.includes(member)) continue;
+        if (!(await visit(member))) return false;
+      }
+      plan.push(`${found.id}@${found.version}`);
+      return true;
+    };
+    return (await visit(spec.toLowerCase())) ? plan : [];
   }
 
   // Read the inventory again after waiting for tabs. A stale click must never replace a
@@ -482,7 +502,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(candidates.map((candidate) => rememberCandidate(candidate).key), target);
   }
 
-  return { extensionSpecs, galleryInstallSpec, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
+  return { extensionSpecs, galleryInstallPlan, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
 }
 
 module.exports = { createExtensionManagement };

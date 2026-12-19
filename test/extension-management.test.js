@@ -1072,23 +1072,39 @@ test('Open VSX lookups take each extension\'s minimum release age, and say when 
   await assert.rejects(service.useOpenVsx(['acme.now']), /Open VSX has no release of acme\.now for win32-x64 that runs on VS Code 1\.140\.0\.$/);
 });
 
-test('a missing gallery extension is pinned to the newest release past its minimum age', async () => {
+test('a missing gallery extension is planned at the newest releases past its minimum age, dependencies first', async () => {
   const asked = [];
-  const latest = { 'ms-ceintl.vscode-language-pack-ja': release('ms-ceintl.vscode-language-pack-ja', '1.140.3') };
+  const latest = {
+    'ms-ceintl.vscode-language-pack-ja': release('ms-ceintl.vscode-language-pack-ja', '1.140.3'),
+    'acme.pack': { ...release('acme.pack', '2.0.0', ['acme.member', 'openai.codex-audio']), dependencies: ['acme.base'] },
+    'acme.member': { ...release('acme.member', '1.1.0'), dependencies: ['acme.base'] },
+    'acme.base': release('acme.base', '0.9.0'),
+    'acme.cycle': { ...release('acme.cycle', '1.0.0'), dependencies: ['acme.cycle'] },
+    'acme.needs-young': { ...release('acme.needs-young', '1.0.0'), dependencies: ['acme.young'] },
+  };
   const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, target, vscode, days) => { asked.push([id, target, vscode, days]); return latest[id] || null; } };
   const { service, config, lines } = openVsxSetup({ openVsx });
-  config.minimumReleaseAge = { default: 7, 'acme.now': 0 };
-  assert.equal(await service.galleryInstallSpec('MS-CEINTL.vscode-language-pack-ja'), 'MS-CEINTL.vscode-language-pack-ja@1.140.3');
-  assert.equal(await service.galleryInstallSpec('acme.young', 'linux-x64'), null);
-  assert.ok(lines.includes('acme.young for linux-x64 not installed: Open VSX has no compatible release 7 days old yet (minimumReleaseAge)'));
-  assert.deepEqual(asked, [['ms-ceintl.vscode-language-pack-ja', 'win32-x64', '1.140.0', 7], ['acme.young', 'linux-x64', '1.140.0', 7]]);
-  // With no minimum, files, and specs already pinned, code-server installs them as they are.
-  for (const spec of ['acme.now', 'acme.tool@1.0.0', 'C:\\vsix\\acme.tool-1.0.0.vsix']) assert.equal(await service.galleryInstallSpec(spec), spec);
-  assert.equal(asked.length, 2);
+  config.minimumReleaseAge = { default: 7, 'acme.pack': 3, 'acme.now': 0 };
+  assert.deepEqual(await service.galleryInstallPlan('MS-CEINTL.vscode-language-pack-ja'), ['ms-ceintl.vscode-language-pack-ja@1.140.3']);
+  assert.deepEqual(asked, [['ms-ceintl.vscode-language-pack-ja', 'win32-x64', '1.140.0', 7]]);
+  // Dependencies and pack members come first, each once, at the pack's age; unsupported members are left out.
+  asked.length = 0;
+  assert.deepEqual(await service.galleryInstallPlan('acme.pack', 'linux-x64'), ['acme.base@0.9.0', 'acme.member@1.1.0', 'acme.pack@2.0.0']);
+  assert.deepEqual(asked.map(([id, target, , days]) => `${id} ${target} ${days}`), ['acme.pack linux-x64 3', 'acme.base linux-x64 3', 'acme.member linux-x64 3']);
+  assert.deepEqual(await service.galleryInstallPlan('acme.cycle'), ['acme.cycle@1.0.0']);
+  // Nothing is installed when any package is not old enough yet.
+  assert.deepEqual(await service.galleryInstallPlan('acme.young', 'linux-x64'), []);
+  assert.deepEqual(await service.galleryInstallPlan('acme.needs-young'), []);
+  assert.ok(lines.includes('acme.young for linux-x64 not installed: Open VSX has no compatible release of acme.young 7 days old yet (minimumReleaseAge)'));
+  assert.ok(lines.includes('acme.needs-young for win32-x64 not installed: Open VSX has no compatible release of acme.young 7 days old yet (minimumReleaseAge)'));
+  // With no minimum, files and specs already pinned are installed as they are.
+  asked.length = 0;
+  for (const spec of ['acme.now', 'acme.tool@1.0.0', 'C:\\vsix\\acme.tool-1.0.0.vsix']) assert.equal(await service.galleryInstallPlan(spec), null);
+  assert.equal(asked.length, 0);
   // A failed lookup fails the install, as code-server's own would.
   const failing = openVsxSetup({ openVsx: fakeOpenVsx({ fail: 'acme.down' }) });
   failing.config.minimumReleaseAge = { default: 7 };
-  await assert.rejects(failing.service.galleryInstallSpec('acme.down'), /HTTP 503/);
+  await assert.rejects(failing.service.galleryInstallPlan('acme.down'), /HTTP 503/);
 });
 
 test('a pack member waits as long as its pack, also at the pack\'s own version', async () => {

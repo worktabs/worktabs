@@ -90,8 +90,12 @@ async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
 }
 
 // The SHA-256 of the build `name` of code-server `version` on GitHub, or '' when GitHub reports
-// none. For downloads that no update check looked up: the first start, and WSL.
-async function codeServerSha256(version, name, runGh) {
+// none. For downloads that no update check looked up: the first start, and WSL. A build is
+// uploaded before its release is published; one uploaded after it was replaced, and is refused
+// (an error with the code BUILD_TOO_NEW) until it is `minimumDays` old, as an update would be.
+// A release that is new itself is not held back here: the version was chosen already, by the
+// app (tested) or by an update check (old enough).
+async function codeServerSha256(version, name, runGh, { minimumDays = 0, now = Date.now() } = {}) {
   const route = `repos/coder/code-server/releases/tags/v${encodeURIComponent(version)}`;
   let release;
   if (runGh) {
@@ -99,7 +103,14 @@ async function codeServerSha256(version, name, runGh) {
     catch { /* As codeServerReleases. */ }
   }
   release ||= await getJson(`https://api.github.com/${route}`);
-  return assetSha256((release.assets || []).find((asset) => asset.name === `${name}.tar.gz`));
+  const asset = (release.assets || []).find((each) => each.name === `${name}.tar.gz`);
+  const published = Date.parse(release.published_at);
+  const replaced = [asset?.created_at, asset?.updated_at].find((time) => typeof time === 'string' && Date.parse(time) > published);
+  if (replaced && !oldEnough(replaced, minimumDays, now)) {
+    throw Object.assign(new Error(t('{name} of code-server {version} was uploaded again after its release was published, less than {days} days ago. It is not downloaded until it is that old (minimumReleaseAge).',
+      { name: `${name}.tar.gz`, version, days: minimumDays })), { code: 'BUILD_TOO_NEW' });
+  }
+  return assetSha256(asset);
 }
 
 // Installed extensions by lowercase id: { id, version, targetPlatform, location }.

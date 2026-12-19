@@ -164,3 +164,16 @@ test('the SHA-256 of a code-server build is read from its release, through gh fi
   assert.equal(await codeServerSha256('4.139.1', 'code-server-4.139.1-macos-arm64', null), '');
   assert.deepEqual(requests, ['https://api.github.com/repos/coder/code-server/releases/tags/v4.139.1', 'https://api.github.com/repos/coder/code-server/releases/tags/v4.139.1']);
 });
+
+test('a code-server build uploaded again after its release is refused until it is the minimum age old', async () => {
+  // A new release is not held back: its builds are uploaded before it is published.
+  const fresh = codeServerRelease('4.151.0', 1, 'c');
+  const build = 'code-server-4.151.0-windows-amd64';
+  const lookup = (release, minimumDays) => updatesWith(() => ({ ok: true, json: async () => release })).codeServerSha256('4.151.0', build, null, { minimumDays, now: NOW });
+  assert.equal(await lookup(fresh, 7), 'c'.repeat(64));
+  const replaced = codeServerRelease('4.151.0', 30, 'c');
+  replaced.assets[1].updated_at = daysAgo(2);
+  await assert.rejects(lookup(replaced, 7), (error) => error.code === 'BUILD_TOO_NEW' && /uploaded again after its release was published, less than 7 days ago/.test(error.message));
+  assert.equal(await lookup(replaced, 1), 'c'.repeat(64));
+  assert.equal(await lookup(replaced, 0), 'c'.repeat(64));
+});
