@@ -351,8 +351,19 @@ test('Save and clone into WSL makes the root and writes ghq.root with git in the
     rootLinux: '/home/me/ghq',
     error: null,
   });
-  // The root must be where the dialog is for.
-  assert.equal(coordinator.dialogRequests.check('C:\\src').error, 'Choose a folder in WSL: Ubuntu');
+  // The root must be where the dialog is for: not another distribution.
+  assert.equal(coordinator.dialogRequests.check('\\\\wsl.localhost\\Debian\\home\\me\\ghq').error, 'Choose a folder in WSL: Ubuntu');
+  // A Windows drive is the distribution's /mnt, however it is written (the folder picker gives C:\).
+  for (const text of ['\\\\wsl.localhost\\Ubuntu\\mnt\\c\\repos', 'C:\\repos']) {
+    assert.deepEqual(coordinator.dialogRequests.check(text), {
+      root: 'C:\\repos',
+      dest: 'C:\\repos\\github.com\\octo\\hello',
+      distro: 'Ubuntu',
+      linux: '/mnt/c/repos/github.com/octo/hello',
+      rootLinux: '/mnt/c/repos',
+      error: null,
+    });
+  }
   assert.deepEqual(await coordinator.dialogRequests.start(ghq), {});
   await settle();
   const at = '\\\\wsl.localhost\\Ubuntu\\';
@@ -364,6 +375,23 @@ test('Save and clone into WSL makes the root and writes ghq.root with git in the
   // WSL is not scanned without ghq (#366): the clone is kept in config.repos to show.
   assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
   assert.deepEqual(config.repos, [`${ghq}\\github.com\\octo\\hello`]);
+});
+
+test('Save and clone into WSL with a root on a Windows drive writes its /mnt path in the distribution', async () => {
+  const seen = [];
+  const { coordinator, calls } = setup({
+    platform: 'win32',
+    cloneRepo: async (_repo, options) => { seen.push([options.dest, options.distro]); return options.dest; },
+  });
+  await coordinator.openCloneDialog(repo, 'Ubuntu');
+  assert.deepEqual(await coordinator.dialogRequests.start('C:\\repos'), {});
+  await settle();
+  const at = '\\\\wsl.localhost\\Ubuntu\\';
+  assert.deepEqual(calls.filter((call) => call[0] === 'runAt'), [
+    ['runAt', at, 'mkdir', ['-p', '--', '/mnt/c/repos']],
+    ['runAt', at, 'git', ['config', '--global', '--add', 'ghq.root', '/mnt/c/repos']],
+  ]);
+  assert.deepEqual(seen, [['C:\\repos\\github.com\\octo\\hello', 'Ubuntu']]);
 });
 
 test('a dialog here refuses a root in WSL', async () => {

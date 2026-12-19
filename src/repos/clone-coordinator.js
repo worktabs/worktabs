@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { t } = require('../i18n');
-const { checkRoot, cloneDestination, cloneFailure, cloneRoots, firstRoot, hiddenOwnerName, isHiddenOwner, pathApi, placeOf, repoKey, rootChoices } = require('./clone');
+const { checkRoot, cloneDestination, cloneFailure, cloneRoots, firstRoot, hiddenOwnerName, isHiddenOwner, linuxPathOf, pathApi, placeOf, repoKey, rootChoices } = require('./clone');
 const { gitMessage, runAt: runCommandAt } = require('../commands');
 const { ghqRootsAt: readRootsAt } = require('./ghq-roots');
 const { saveRepository } = require('./save-repository');
@@ -245,9 +245,11 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   }
 
   // Whether the root written in the dialog can take the repository (checkRoot in clone.js):
-  // { root and dest: as the app keeps them, distro: its distribution in WSL (else null), linux and
-  // rootLinux: their Linux paths there (else null), error }. The root must be where the dialog
-  // was opened for: its ghq.root goes into git's settings there.
+  // { root and dest: as the app keeps them, distro: the WSL distribution the dialog is for (else
+  // null), linux and rootLinux: their paths as git there sees them (else null), error }. The root
+  // must be where the dialog was opened for, as its ghq.root goes into git's settings there: for
+  // a distribution, a folder in it or on a Windows drive, which it sees under /mnt (the app keeps
+  // \\wsl.localhost\<distro>\mnt\c as C:\, see windowsPath in wsl.js); here, not a folder in WSL.
   function checkCloneRoot(text) {
     const shown = cloneDialogInFront();
     const repo = shown && ownedRepo(shown.url);
@@ -258,12 +260,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     const root = normalizeFolder(checked.root);
     const wsl = parseWslPath(root);
     const distro = shownDistro(shown);
-    if ((wsl ? wsl.distro.toLowerCase() : null) !== (distro ? distro.toLowerCase() : null)) {
+    if (distro ? wsl && wsl.distro.toLowerCase() !== distro.toLowerCase() : wsl) {
       return { root, dest: checked.dest, ...none, error: t('Choose a folder in {place}', { place: placeLabel(distro) }) };
     }
     const dest = cloneDestination(root, true, repo);
-    const linux = wsl ? parseWslPath(dest).path : null;
-    return { root, dest, distro: wsl ? wsl.distro : null, linux, rootLinux: wsl ? wsl.path : null, error: null };
+    if (!distro) return { root, dest, ...none, error: null };
+    return { root, dest, distro, linux: linuxPathOf(dest), rootLinux: linuxPathOf(root), error: null };
   }
 
   // The nearest folder above `p` (or `p` itself) that is there, for the folder picker to open in;
