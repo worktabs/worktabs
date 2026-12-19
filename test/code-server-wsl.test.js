@@ -356,3 +356,15 @@ test('a WSL extension is installed by its plan, at the Windows version when ther
   await plain.manager.syncExtensions();
   assert.deepEqual(plain.installs(), ['install acme.one@1.0.0']);
 });
+
+test('each WSL plan keeps what the plans before it in the same sync installed', async (t) => {
+  const f = distro(t, { extensions: ['acme.base', 'acme.parent'] });
+  const seen = [];
+  f.manager.galleryInstallPlan = async (id, _target, _version, installed) => {
+    seen.push([id, [...installed]]);
+    return id === 'acme.parent' && !installed.has('acme.base') ? [] : [`${id}@1.0.0`];
+  };
+  await f.manager.syncExtensions();
+  assert.deepEqual(seen, [['acme.base', []], ['acme.parent', ['acme.base']]]);
+  assert.deepEqual(f.installs(), ['install acme.base@1.0.0', 'install acme.parent@1.0.0']);
+});

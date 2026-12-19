@@ -403,8 +403,11 @@ class WslCodeServerManager extends InstanceManager {
         if (plan) {
           // The extension itself comes last; what it needs is kept where already installed.
           for (const [index, each] of plan.entries()) {
-            if (index < plan.length - 1 && have.has(each.split('@')[0])) continue;
+            const [eachId, eachVersion] = each.split('@');
+            if (index < plan.length - 1 && have.has(eachId)) continue;
             await this.installExtension(each, { dependencies: false });
+            // A later plan in this sync keeps what this one installed.
+            have.set(eachId, eachVersion);
           }
         } else await this.installExtension(version ? `${extension}@${version}` : extension);
       } catch (error) {
