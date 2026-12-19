@@ -143,7 +143,7 @@ When ghq is not available, this dialog asks where to clone.
 - Below the field, the places where cloned repositories in the list live are shown, the place with the most repositories first. Press one to put the path for cloning there into the field.
   - For a place with repositories in the ghq layout (`<root>/<host>/<owner>/<name>`), it clones into `<root>` in the same layout. For other places, it clones into `<parent folder>/<name>`.
   - When cloning into WSL, the places of that distro's repositories are shown.
-- You can also pick a folder with "Browse…". The repository goes into `<name>` under the picked folder. If the picked folder has a host folder (such as `github.com`), the ghq layout is used.
+- You can also pick a folder with "Browse…". With no folder in the field, it opens in your home folder (for WSL, the distro's `/home`). The repository goes into `<name>` under the picked folder. If the picked folder has a host folder (such as `github.com`), the ghq layout is used.
 - The last place you cloned into is remembered in the `cloneRoot` setting, and the next clone starts there.
 - Enter clones, Esc cancels. The dialog closes when cloning starts.
 

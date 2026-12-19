@@ -937,7 +937,7 @@ const { removalCheck, confirmRemoveWorktree, removeWorktreeNow } = createWorktre
 
 // Where to clone, cloning, and the dialog that asks where are in clone-coordinator.js; the menus
 // and the native folder picker are here.
-const { ownedRepo, isCloning, clonePlaces, hideOwner, startClone, openCloneDialog, dialogRequests: cloneRequests } = createCloneCoordinator({
+const { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone, openCloneDialog, dialogRequests: cloneRequests } = createCloneCoordinator({
   config, saveConfig, repositories, cloning, dialogs, messageBox, pushState, sendRepos, refreshRepos,
   cloned: (folder) => {
     if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('repos:cloned', folder);
@@ -948,7 +948,7 @@ const { ownedRepo, isCloning, clonePlaces, hideOwner, startClone, openCloneDialo
     return result.canceled ? null : result.filePaths[0] || null;
   },
   windowOpen: () => Boolean(win),
-  hasGhq, gitProtocol, cloneRepo, placeFolder,
+  hasGhq, gitProtocol, cloneRepo, placeFolder, listDistros,
 });
 
 // ---- GitHub and menus ----------------------------------------------------------------------
@@ -969,7 +969,10 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
-  ownedRepo, isCloning, clonePlaces, startClone, hideOwner,
+  ownedRepo, isCloning, startClone, hideOwner,
+  // A distribution installed since the last read shows from the next menu: reading it first would
+  // hold the menu up for wsl.exe.
+  clonePlaces: () => { refreshDistros(); return clonePlaces(); },
 });
 
 // ---- Keys and notifications ----------------------------------------------------------------
@@ -1285,6 +1288,8 @@ app.whenReady().then(async () => {
   }
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).
   shellEnvReady.then(() => refreshRepos());
+  // The WSL distributions to offer as places to clone (none outside Windows).
+  refreshDistros();
   win.on('focus', () => {
     win.flashFrame(false);
     hooks.assignments?.replies.schedule();
