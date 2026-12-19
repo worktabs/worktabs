@@ -193,6 +193,42 @@ test('only a completed prior turn on an explicitly idle Codex resume can receive
   }
 });
 
+// The panel resumes a thread without its turns and asks for the newest one in a list, before or
+// after the resume reply.
+test('a Codex thread resumed without its turns can receive a handoff once its newest turn is listed complete', () => {
+  const list = { threadId: 't', cursor: null, limit: 5, itemsView: 'notLoaded', sortDirection: 'desc' };
+  const run = ({ order, status = 'completed', type = 'idle', params = list, started = false }) => {
+    const events = [];
+    const observer = new CodexObserver(event => events.push(event));
+    const written = [];
+    const wrapper = createDelivery(observer, line => written.push(JSON.parse(line)), () => {});
+    wrapper.client({ id: 1, method: 'thread/resume', params: { threadId: 't', excludeTurns: true } });
+    wrapper.client({ id: 2, method: 'thread/turns/list', params });
+    const resume = () => wrapper.server({ id: 1, result: { thread: { id: 't', status: { type }, turns: [] } } });
+    const listed = () => wrapper.server({ id: 2, result: { data: [{ id: 'old', status }, { id: 'older', status: 'completed' }] } });
+    for (const step of order) ({ resume, listed })[step]();
+    if (started) wrapper.server({ method: 'turn/started', params: { threadId: 't', turn: { id: 'new' } } });
+    wrapper.dispatch({ id: 'test', threadId: 't', turnId: 'old', until: Date.now() + 5000 });
+    return { written, events };
+  };
+  for (const order of [['resume', 'listed'], ['listed', 'resume']]) {
+    const { written, events } = run({ order });
+    assert.equal(written.length, 1, order.join(' then '));
+    assert.equal(written[0].params.threadId, 't');
+    // The app learns the thread's turn as well.
+    assert.equal(events.filter(event => event.threadId === 't').at(-1).turnId, 'old');
+  }
+  // Not for a running or failed newest turn, a thread that is not idle, a page from elsewhere in
+  // the list, or a thread that started a turn since.
+  for (const options of [{ status: 'inProgress' }, { status: 'failed' }, { type: 'active' },
+    { params: { ...list, cursor: 'next' } }, { params: { ...list, sortDirection: 'asc' } }]) {
+    for (const order of [['resume', 'listed'], ['listed', 'resume']]) {
+      assert.equal(run({ order, ...options }).written.length, 0, JSON.stringify(options) + order);
+    }
+  }
+  assert.equal(run({ order: ['resume', 'listed'], started: true }).written.length, 0);
+});
+
 test('the Codex wrapper starts an assignment in a new thread with the default permissions, and says which', t => {
   const { wrapper, written, receipts } = ready();
   const start = (fields = {}) => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000, ...fields });

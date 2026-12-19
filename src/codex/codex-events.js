@@ -154,6 +154,9 @@ class CodexObserver {
     this.quota = new CodexQuotaObserver(onEvent);
     this.threads = new Map();
     this.requests = new Map();
+    // The newest turn the extension listed for a thread. The panel resumes a thread without its
+    // turns (excludeTurns) and asks for the newest one separately.
+    this.latest = new Map();
     this.ignored = new Set();
     this.excluded = new Set();
     this.deferred = new Map();
@@ -168,8 +171,14 @@ class CodexObserver {
     // Conversation responses are separate from the quota observer's strict projection.
     // Full auth responses never go to Worktabs; thread/list must not create live rows.
     if (message?.id !== undefined && ['thread/start', 'thread/resume', 'thread/fork'].includes(message.method)) {
-      const { threadId, threadSource, ephemeral } = message.params || {};
-      this.requests.set(message.id, { method: message.method, threadId, threadSource, ephemeral });
+      const { threadId, threadSource, ephemeral, excludeTurns } = message.params || {};
+      this.requests.set(message.id, { method: message.method, threadId, threadSource, ephemeral, excludeTurns: excludeTurns === true });
+    }
+    // Only the first page from the newest end starts with the thread's newest turn.
+    const list = message?.params;
+    if (message?.id !== undefined && message.method === 'thread/turns/list' && typeof list?.threadId === 'string' &&
+        list.cursor == null && list.sortDirection === 'desc') {
+      this.requests.set(message.id, { method: message.method, threadId: list.threadId });
     }
   }
 
@@ -190,6 +199,7 @@ class CodexObserver {
     const request = this.requests.get(message.id);
     if (request && !message.method) {
       this.requests.delete(message.id);
+      if (request.method === 'thread/turns/list') return this.listed(request.threadId, message.result?.data?.[0]);
       if (message.result?.thread) this.load(message.result.thread, request.method !== 'thread/start', request);
       else if (message.error && request.method === 'thread/resume' && typeof request.threadId === 'string'
         && !this.excluded.has(request.threadId) && !excludedThread(request)) {
@@ -241,6 +251,8 @@ class CodexObserver {
     const relevant = ['turn/started', 'turn/completed', 'thread/status/changed', 'thread/name/updated',
       'item/started', 'item/completed', 'serverRequest/resolved', 'error'].includes(method) || WAITING_REQUESTS.has(method);
     if (!relevant) return;
+    // A list made before this turn no longer ends with the newest one.
+    if (method === 'turn/started') this.latest.delete(id);
     if (this.defer(message, id)) return;
     const thread = known || this.create(id);
     // Late item/approval events from an interrupted turn must not revive it or end a newer turn.
@@ -539,7 +551,7 @@ class CodexObserver {
     if (typeof value.cwd === 'string') thread.cwd = value.cwd;
     if (typeof value.name === 'string') thread.title = value.name;
     const turns = Array.isArray(value.turns) ? value.turns : [];
-    const lastTurn = turns.at(-1);
+    const lastTurn = turns.length || !request.excludeTurns ? turns.at(-1) : this.latest.get(value.id);
     // A preview is often the first prompt, not the last one. Loaded turns take precedence,
     // and an idle resume snapshot must not overwrite an already observed live turn.
     if (!thread.terminal && !['working', 'waiting'].includes(thread.state)) {
@@ -566,6 +578,17 @@ class CodexObserver {
       }
     }
     // A thread started or opened in the chat: the app reads which one the chat shows.
+    this.emit(thread, { loaded: true });
+  }
+
+  // The newest turn of a thread, from a list the extension asked for. A thread that is not
+  // running takes it as its turn, as from a resume snapshot.
+  listed(threadId, turn) {
+    if (typeof turn?.id !== 'string' || !turn.id || this.excluded.has(threadId)) return;
+    this.latest.set(threadId, { id: turn.id, status: turn.status });
+    const thread = this.threads.get(threadId);
+    if (!thread || thread.terminal || ['working', 'waiting'].includes(thread.state) || thread.turnId === turn.id) return;
+    thread.turnId = turn.id;
     this.emit(thread, { loaded: true });
   }
 
