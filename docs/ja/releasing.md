@@ -56,6 +56,7 @@ main は PR を通した変更しか受け付けないので、リリースの�
 
 - タグと `package.json` の版が違うときは、ビルドせずに失敗します。アプリは `package.json` の版を名乗るためです。
 - リリースノートは、タグのコミットの `CHANGELOG.md` から、その版の節を取り出したものです（`scripts/release-notes.js`）。ワークフローでは git-cliff を実行しないので、CHANGELOG とリリースノートは食い違いません。節がないときは、ビルドの前に失敗します。末尾に、どのファイルを取ればいいかの表を足します。
+- ビルドの前に、`native/release.json` を書きます。リリースから自分を更新するのは、これを持つビルドだけです（[architecture.md](architecture.md#worktabs-自身の更新)）。
 - ビルドは、Windows（`npm run dist`）と macOS（`npm run dist:mac`）の 2 つのジョブで並べて行います。どちらも、ビルドの前に `npm run check` と `npm test` を実行します。片方が失敗すると、もう片方も止め、リリースは作りません。
 - できたファイルは、最後のジョブが 1 つにまとめて、1 つのリリースに出します。
 - `SHA256SUMS.txt`（インストーラーと 2 つの zip の SHA-256）も一緒に出します。リポジトリが公開なら、Artifact attestation（どのコミットから作ったかの証明）も付けます。非公開のリポジトリでは使えないので飛ばします。

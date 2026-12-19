@@ -1,5 +1,7 @@
 # Local MCP access and assignments
 
+**English** | [日本語](ja/local-mcp.md)
+
 Worktabs can answer “Which conversations need my input?” on the same machine. Access is off by default. The listener uses [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) at `http://127.0.0.1:<port>/mcp` on its own port. Leave the development control port off. Requests with an Origin header, a different Host or no valid bearer credential are refused.
 
 For example instructions and repeatable checks, see [Handoffs across workspaces](mcp-handoffs.md).
