@@ -1152,7 +1152,7 @@ test('a held-back extension installs this once through the gallery at the shown 
   await assert.rejects(service.installHeldExtension('esbenp.prettier-vscode', 'win32-x64', '3.6.1'), /The extension changed/);
 });
 
-test('a held-back extension for a Linux target installs in the ready WSL distributions of that target', async () => {
+test('a held-back extension for a Linux target installs in the ready WSL distributions of that target, not on SSH hosts', async () => {
   const waiting = { version: '1.2.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: null };
   const openVsx = { ...fakeOpenVsx(), latestRelease: async (_id, _target, _vscode, _days, onWaiting) => { onWaiting?.(waiting); return null; } };
   const installs = [];
@@ -1167,6 +1167,7 @@ test('a held-back extension for a Linux target installs in the ready WSL distrib
   wslServers.set('Ubuntu', distro('Ubuntu', 'linux-x64'));
   wslServers.set('Arm', distro('Arm', 'linux-arm64'));
   wslServers.set('Stopped', distro('Stopped', 'linux-x64', false));
+  wslServers.set('ssh:box', { ...distro('ssh:box', 'linux-x64'), host: 'box' });
   await service.installHeldExtension('acme.tool', 'linux-x64', '1.2.0');
   assert.deepEqual(installs, [['Ubuntu', 'acme.tool@1.2.0']]);
 });

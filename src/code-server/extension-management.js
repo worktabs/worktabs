@@ -447,7 +447,8 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       throw new Error(t('The extension changed. Refresh the list and try again.'));
     }
     assertIdle();
-    const managers = local ? [getServers()] : [...wslServers.values()].filter((manager) => !manager.shuttingDown && manager.ready() && manager.target === target);
+    // SSH hosts share the map but are not WSL distributions: they take nothing from here.
+    const managers = local ? [getServers()] : [...wslServers.values()].filter((manager) => !manager.host && !manager.shuttingDown && manager.ready() && manager.target === target);
     if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target }));
     // A newer release, or one old enough by now, makes the shown version stale. The row then
     // shows what this lookup found, so the next try offers the current release.
