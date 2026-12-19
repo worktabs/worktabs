@@ -22,11 +22,11 @@ In the sidebar, WSL repository rows show "WSL" (hover to see the distro name). W
 You can also clone into WSL from "Repositories not cloned" in the sidebar ([usage.md](usage.md#repositories-not-cloned)).
 
 - Pressing the clone button shows a menu to choose the destination: "Windows" or "WSL: <distro>".
-  - The WSL choices are the distros read by `repoSources` that have ghq installed or have repositories in the list. Whether ghq is installed is found out when the list is reloaded (until the list is read after startup, only distros with repositories in the list appear).
+  - The WSL choices are every distro installed (`wsl.exe -l -q`, without Docker Desktop's), whether or not ghq is installed in it and whatever `repoSources` says. The app reads them at startup and again each time the menu opens, so a distro installed meanwhile appears from the next time. Listing them does not start WSL.
   - If Windows is the only choice, no menu appears and the app clones into Windows right away.
 - If ghq is installed, the app runs `ghq get` inside WSL. ghq may also be one that the shell's startup files put on the PATH (such as `~/go/bin`).
   - If `repoSources` does not read that distro, the cloned folder is added to the `repos` setting.
-- Without ghq, the clone destination dialog appears, and the app runs `git clone` with git inside WSL. The suggested locations come from where that distro's repositories are. The field holds a `\\wsl.localhost\<distro>\...` path, and the Linux path is shown below it.
+- Without ghq, the clone destination dialog appears, and the app runs `git clone` with git inside WSL. The suggested locations come from where that distro's repositories are. With no folder in the field, "Browse…" opens in the distro's `/home`. The field holds a `\\wsl.localhost\<distro>\...` path, and the Linux path is shown below it.
 - https or SSH follows the gh setting inside WSL (`gh config get git_protocol`). Without gh, it is https.
 - Authentication uses the git settings inside WSL. They are separate from the gh sign-in and Git Credential Manager on Windows, so for private repositories, run `gh auth login` and `gh auth setup-git` inside WSL, or set up git in WSL to use the Git Credential Manager on Windows.
 - The list of repositories itself comes from gh on Windows (not gh inside WSL). Whether a repository is already cloned is checked against both Windows and WSL repositories.

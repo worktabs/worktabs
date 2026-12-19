@@ -25,7 +25,7 @@ const { usableSources } = require('./worktrees');
 
 function createCloneCoordinator({ config, saveConfig, repositories, cloning, dialogs, messageBox, pushState,
   sendRepos, refreshRepos, cloned, log, pickFolder, windowOpen, hasGhq, gitProtocol, cloneRepo, placeFolder,
-  platform = process.platform, exists = fs.existsSync, homedir = os.homedir }) {
+  listDistros = async () => ({ names: [] }), platform = process.platform, exists = fs.existsSync, homedir = os.homedir }) {
   // The repository of the accounts at `url` (an entry of ownedList), or null: the side bar names
   // it by its address, and only those GitHub listed are cloned.
   function ownedRepo(url) {
@@ -35,24 +35,39 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   const isCloning = (repo) => cloning.has(repoKey(repo.url));
 
-  // Where a repository can be cloned: here, and on Windows the WSL distributions that the list
-  // reads (repoSources) where ghq is installed or the list has repositories. [{ label, distro }],
-  // distro null for here.
+  // The WSL distributions installed (listDistros in wsl.js, without Docker Desktop's), as last
+  // read by refreshDistros; empty until then and outside Windows.
+  let installed = [];
+  let distrosRead = null;
+
+  // Reads the WSL distributions installed again, for clonePlaces. `wsl.exe -l -q` does not start
+  // WSL. When wsl.exe does not answer in time, the last list is kept.
+  function refreshDistros() {
+    if (platform !== 'win32') return Promise.resolve(installed);
+    if (!distrosRead) {
+      distrosRead = listDistros()
+        .then(({ names }) => { if (names) installed = names; })
+        .catch((error) => log(`wsl: ${oneLine(error)}`))
+        .then(() => { distrosRead = null; return installed; });
+    }
+    return distrosRead;
+  }
+
+  // Where a repository can be cloned: here, and on Windows every WSL distribution installed, and
+  // those the list has repositories or ghq in (when wsl.exe could not be read). ghq and
+  // repoSources do not decide it: without ghq a distribution must still be offered, and a
+  // repository cloned where the list does not read is added to config.repos (addClonedRepo).
+  // [{ label, distro }], distro null for here.
   function clonePlaces() {
     const here = { label: platform === 'win32' ? 'Windows' : '', distro: null };
     if (platform !== 'win32') return [here];
-    const sources = usableSources(config.repoSources || [], platform);
-    const every = sources.some((source) => source.toLowerCase() === 'wsl');
-    const named = new Set(sources.map((source) => /^wsl:(.+)$/i.exec(source)).filter(Boolean).map((match) => match[1].toLowerCase()));
     const distros = new Map(repositories.ghqDistros);
+    for (const name of installed) if (!distros.has(name.toLowerCase())) distros.set(name.toLowerCase(), name);
     for (const repo of repositories.list || []) {
       const wsl = parseWslPath(repo.path);
       if (wsl && !distros.has(wsl.distro.toLowerCase())) distros.set(wsl.distro.toLowerCase(), wsl.distro);
     }
-    const wsl = [...distros]
-      .filter(([key]) => every || named.has(key))
-      .map(([, name]) => name)
-      .sort((a, b) => a.localeCompare(b));
+    const wsl = [...distros.values()].sort((a, b) => a.localeCompare(b));
     return [here, ...wsl.map((distro) => ({ label: `WSL: ${distro}`, distro }))];
   }
 
@@ -137,12 +152,17 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       .map((repo) => ({ path: repo.path, url: repositories.remotes.get(repo.path.toLowerCase())?.url || null }));
   }
 
+  // The distribution the clone dialog was opened for (null here), by the repository's address: the
+  // dialog's options keep only what its page shows.
+  let dialogDistro = { url: '', distro: null };
+
   // Asks where to clone `repo` with git, in the distribution `distro` or here (null), in the dialog
   // for it (src/dialog/clone.js): from where the listed repositories there are, the folder cloned
   // into last first. The page starts the clone (clone:start).
   function openCloneDialog(repo, distro) {
     if (!windowOpen() || dialogs.has((dialog) => dialog.kind === 'clone')) return;
     const place = distro ? distro.toLowerCase() : '';
+    dialogDistro = { url: repo.url, distro };
     const roots = cloneRoots(reposAt(place));
     const remembered = config.cloneRoot && placeOf(config.cloneRoot) === place ? config.cloneRoot : null;
     dialogs.open({
@@ -173,8 +193,9 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     return { dest: folder, distro: wsl ? wsl.distro : null, linux: wsl ? wsl.path : null, error: null };
   }
 
-  // The nearest folder above `p` (or `p` itself) that is there, for the folder picker to open in.
-  function existingFolder(p) {
+  // The nearest folder above `p` (or `p` itself) that is there, for the folder picker to open in;
+  // `fallback` when there is none.
+  function existingFolder(p, fallback = homedir()) {
     let folder = p;
     for (let i = 0; i < 32 && folder; i += 1) {
       if (exists(folder)) return folder;
@@ -182,7 +203,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       if (up === folder) break;
       folder = up;
     }
-    return homedir();
+    return fallback;
   }
 
   // "Browse…" in the dialog: picks a folder, and resolves where the repository goes under it
@@ -192,9 +213,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     const repo = shown && ownedRepo(shown.url);
     if (!repo) return { dest: null };
     const text = typeof current === 'string' ? current.trim() : '';
+    // With no folder written, a dialog for WSL starts in that distribution's /home, not here.
+    const distro = dialogDistro.url === shown.url ? dialogDistro.distro : null;
+    const start = distro ? existingFolder(path.win32.join(placeFolder(distro), 'home'), placeFolder(distro)) : homedir();
     const picked = await pickFolder({
       title: t('Where to clone {repo}', { repo: shown.slug }),
-      defaultPath: existingFolder(text ? path.dirname(text) : homedir()),
+      defaultPath: text ? existingFolder(path.dirname(text)) : start,
     });
     if (!picked || cloneDialogInFront() !== shown) return { dest: null };
     const folder = normalizeFolder(picked);
@@ -232,7 +256,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     start: fromDialog(cloneFromDialog),
   };
 
-  return { ownedRepo, isCloning, clonePlaces, hideOwner, startClone, openCloneDialog, dialogRequests };
+  return { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone, openCloneDialog, dialogRequests };
 }
 
 module.exports = { createCloneCoordinator };

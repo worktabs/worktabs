@@ -65,12 +65,49 @@ test('clonePlaces is only here outside Windows', () => {
   assert.deepEqual(coordinator.clonePlaces(), [{ label: '', distro: null }]);
 });
 
-test('clonePlaces on Windows adds the distributions the list reads, from ghq and the listed repositories', () => {
+test('clonePlaces on Windows adds the distributions with ghq or listed repositories, whatever repoSources says', () => {
   const list = [{ path: '\\\\wsl.localhost\\Arch\\home\\me\\a' }, { path: '\\\\wsl.localhost\\Ubuntu\\home\\me\\b' }];
-  const named = setup({ platform: 'win32' }, { config: { repoSources: ['ghq', 'wsl:ubuntu'] }, list, ghqDistros: [['debian', 'Debian']] });
-  assert.deepEqual(named.coordinator.clonePlaces(), [{ label: 'Windows', distro: null }, { label: 'WSL: Ubuntu', distro: 'Ubuntu' }]);
-  const every = setup({ platform: 'win32' }, { config: { repoSources: ['wsl'] }, list, ghqDistros: [['debian', 'Debian']] });
-  assert.deepEqual(every.coordinator.clonePlaces().map((place) => place.distro), [null, 'Arch', 'Debian', 'Ubuntu']);
+  for (const repoSources of [['ghq'], ['ghq', 'wsl:ubuntu'], ['wsl']]) {
+    const { coordinator } = setup({ platform: 'win32' }, { config: { repoSources }, list, ghqDistros: [['debian', 'Debian']] });
+    assert.deepEqual(coordinator.clonePlaces().map((place) => place.distro), [null, 'Arch', 'Debian', 'Ubuntu']);
+  }
+});
+
+test('clonePlaces offers every installed distribution without ghq, once they are read', async () => {
+  const lists = [{ names: ['Ubuntu-24.04', 'debian'], error: null }, { names: null, error: new Error('timed out') }];
+  const { coordinator } = setup({ platform: 'win32', listDistros: async () => lists.shift() },
+    { config: { repoSources: ['ghq'] }, ghqDistros: [['debian', 'Debian']] });
+  assert.deepEqual(coordinator.clonePlaces(), [{ label: 'Windows', distro: null }, { label: 'WSL: Debian', distro: 'Debian' }]);
+  await coordinator.refreshDistros();
+  assert.deepEqual(coordinator.clonePlaces(), [
+    { label: 'Windows', distro: null },
+    { label: 'WSL: Debian', distro: 'Debian' },
+    { label: 'WSL: Ubuntu-24.04', distro: 'Ubuntu-24.04' },
+  ]);
+  // A read that did not answer in time keeps the last list.
+  await coordinator.refreshDistros();
+  assert.deepEqual(coordinator.clonePlaces().map((place) => place.distro), [null, 'Debian', 'Ubuntu-24.04']);
+});
+
+test('refreshDistros reads nothing outside Windows, and once at a time on Windows', async () => {
+  let reads = 0;
+  const listDistros = async () => { reads += 1; return { names: ['Ubuntu'], error: null }; };
+  await setup({ listDistros }).coordinator.refreshDistros();
+  assert.equal(reads, 0);
+  const { coordinator } = setup({ platform: 'win32', listDistros });
+  await Promise.all([coordinator.refreshDistros(), coordinator.refreshDistros()]);
+  assert.equal(reads, 1);
+});
+
+test('a clone into a distribution the list does not read is added to config.repos', async () => {
+  const dest = '\\\\wsl.localhost\\Ubuntu\\home\\me\\hello';
+  const { coordinator, calls, dialogs } = setup({ platform: 'win32', exists: () => false }, { config: { repoSources: ['ghq'] } });
+  coordinator.openCloneDialog(repo, 'Ubuntu');
+  assert.equal(dialogs.current.place, 'WSL: Ubuntu');
+  assert.deepEqual(coordinator.dialogRequests.start(dest), {});
+  await settle();
+  const add = calls.find((call) => call[0] === 'add');
+  assert.equal(add[2], 'config');
 });
 
 test('startClone clones with ghq where it is installed, and the repository joins the list from ghq', async () => {
@@ -217,6 +254,26 @@ test('Browse in the dialog opens near the folder written, and puts the repositor
   assert.equal(picked[0].title, 'Where to clone octo/hello');
   assert.deepEqual(await coordinator.dialogRequests.browse(''), { dest: null });
   assert.equal(picked[1].defaultPath, root);
+});
+
+test('Browse in a dialog for WSL starts in that distribution\'s /home when no folder is written', async () => {
+  const picked = [];
+  const home = '\\\\wsl.localhost\\Ubuntu\\home';
+  const options = (exists) => ({ platform: 'win32', exists, pickFolder: async (o) => { picked.push(o); return null; } });
+  const first = setup(options((folder) => folder === home));
+  first.coordinator.openCloneDialog(repo, 'Ubuntu');
+  await first.coordinator.dialogRequests.browse('');
+  assert.equal(picked[0].defaultPath, home);
+  // The distribution's root when /home cannot be seen.
+  const second = setup(options(() => false));
+  second.coordinator.openCloneDialog(repo, 'Ubuntu');
+  await second.coordinator.dialogRequests.browse('');
+  assert.equal(picked[1].defaultPath, '\\\\wsl.localhost\\Ubuntu\\');
+  // A dialog for here still starts in the home folder.
+  const here = setup(options(() => false));
+  here.coordinator.openCloneDialog(repo, null);
+  await here.coordinator.dialogRequests.browse('');
+  assert.equal(picked[2].defaultPath, root);
 });
 
 test('hideOwner keeps the owner out once, and redraws the list', () => {
