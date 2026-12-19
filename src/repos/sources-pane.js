@@ -127,7 +127,9 @@ function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, h
   // already in the global settings is taken out first (git 2.37 and later), so that it is not
   // listed twice; an older git just adds it again, which ghq reads the same way. With no ghq.root
   // yet, ghq reads ~/ghq; once one is set it no longer does, so an existing ~/ghq is set first to
-  // keep its repositories listed.
+  // keep its repositories listed. git puts the value in the global file's [ghq] section when it
+  // has one, so a ghq.root in a file included after that section still comes last: the reply then
+  // says which file keeps the primary root (`warning`), rather than claiming the change.
   async function addRoot(root) {
     if (!picked || typeof root !== 'string' || key(root) !== key(picked)) throw new Error(t('Pick the folder with "Add a root…" first.'));
     const found = await settings();
@@ -154,7 +156,17 @@ function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, h
     }
     picked = null;
     changed();
-    return state();
+    const next = await state();
+    const rows = 'rows' in next.roots ? next.roots.rows : [];
+    if (!rows.length || key(rows[0].path) === key(root)) return next;
+    return { ...next, warning: t('{path} was added, but ghq.root in {file} comes after it, so new clones still go to {primary}. Change it there.', { path: root, file: await lastRootFile(), primary: rows[0].path }) };
+  }
+
+  // The file that sets the last ghq.root git reads (`--show-origin`), for the warning above.
+  async function lastRootFile() {
+    const out = await run('git', ['config', '--show-origin', '--get-all', 'ghq.root'], 15000, { cwd: home }).catch(() => '');
+    const last = String(out).split(/\r?\n/).filter((line) => line.trim()).pop() || '';
+    return /^file:(.*?)\t/.exec(last)?.[1] || t("git's settings");
   }
 
   return { state, save, browseRoot, addRoot };

@@ -1066,5 +1066,7 @@
   "wsl.exe did not answer.": "wsl.exe が応答しませんでした。",
   "GHQ_ROOT is set, so ghq.root is not used.": "GHQ_ROOT が設定されているので、ghq.root は使われません。",
   "Pick the folder with \"Add a root…\" first.": "先に「ルートを追加…」でフォルダを選んでください。",
-  "Invalid folder.": "フォルダが正しくありません。"
+  "Invalid folder.": "フォルダが正しくありません。",
+  "{path} was added, but ghq.root in {file} comes after it, so new clones still go to {primary}. Change it there.": "{path} を追加しましたが、{file} の ghq.root がその後にあるので、新しいクローンは引き続き {primary} に入ります。そちらで変更してください。",
+  "git's settings": "git の設定"
 }

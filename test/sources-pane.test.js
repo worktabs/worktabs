@@ -156,3 +156,18 @@ test('the first root added keeps an existing ~/ghq, which ghq read only while no
   await fresh.addRoot(c);
   assert.deepEqual(await other.roots(), [c]);
 });
+
+test('a root added before a ghq.root from an included file says which file keeps the primary root', async (t) => {
+  const { dir, gitRun, settings, roots } = realGit(t);
+  const [a, b, z] = [path.join(dir, 'a'), path.join(dir, 'b'), path.join(dir, 'z')];
+  const included = path.join(dir, 'included');
+  fs.writeFileSync(included, `[ghq]\n\troot = ${z.replace(/\\/g, '/')}\n`);
+  fs.writeFileSync(path.join(dir, 'gitconfig'), `[ghq]\n\troot = ${a.replace(/\\/g, '/')}\n[include]\n\tpath = ${included.replace(/\\/g, '/')}\n`);
+  const { pane } = setup({ run: gitRun, settings, home: dir, showOpenDialog: async () => ({ canceled: false, filePaths: [b] }) });
+  await pane.browseRoot();
+  const state = await pane.addRoot(b);
+  assert.ok((await roots()).some((value) => path.normalize(value) === path.normalize(b)));
+  assert.equal(path.normalize(state.roots.rows[0].path), path.normalize(z));
+  assert.match(state.warning, /included/);
+  assert.match(state.warning, /comes after it/);
+});

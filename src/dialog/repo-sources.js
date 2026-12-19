@@ -190,7 +190,8 @@ async function addSourceRoot(button) {
     if (run !== sourcesPage.run) return;
     if (reply?.error) sourcesPage.addError = reply.error;
     else {
-      sourcesPage.addError = null;
+      // Added, but a ghq.root read after it still decides where clones go.
+      sourcesPage.addError = reply?.warning || null;
       sourcesPage.adding = null;
       sourcesPage.state = reply;
     }
