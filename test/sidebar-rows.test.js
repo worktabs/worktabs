@@ -280,7 +280,7 @@ test('a repository row leaves its owner to the owner row above it', () => {
 test('a finished row with background commands keeps its outcome and shows a chip with their count', () => {
   const { rows } = setup();
   const row = rows.renderConversation({ id: 'tab' }, {
-    id: 'thread', title: 'Wait for CI', state: 'done', since: 1000,
+    id: 'thread', title: 'Wait for CI', state: 'done', since: 1000, background: 2,
     display: { state: 'idle', since: 1000, outcome: 'completed', outcomeAt: 1000, background: 2 },
   });
   const chip = row.querySelector('.background-chip');
@@ -289,6 +289,8 @@ test('a finished row with background commands keeps its outcome and shows a chip
   assert.ok(row.querySelector('.dot.idle'));
   assert.match(row.title, /Background commands: 2/);
   assert.equal(row.getAttribute('aria-label'), row.title);
+  assert.equal(row.querySelector('.archive-session'), null);
   const plain = rows.renderConversation({ id: 'tab' }, { id: 'other', title: 'Plain', state: 'done', display: { state: 'idle', since: 1000 } });
   assert.equal(plain.querySelector('.background-chip'), null);
+  assert.ok(plain.querySelector('.archive-session'));
 });

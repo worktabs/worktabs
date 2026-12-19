@@ -592,6 +592,8 @@ class ConversationStore extends EventEmitter {
     const session = this.sessions.get(sessionId);
     if (!session || session.tabId !== tabId || session.archived) return false;
     if (session.state === 'working' || session.state === 'waiting') return false;
+    // An archived row leaves the stop risks, and its background commands would stop unwarned.
+    if (session.background?.size) return false;
     session.archived = true;
     this.timeline.forget(session.seq);
     session.unread = false;

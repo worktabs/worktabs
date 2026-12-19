@@ -44,6 +44,10 @@ test('a finished turn keeps its outcome while its background command runs, until
   assert.equal(store.conversations('tab1')[0].background, 1);
   assert.deepEqual(sessionRisks(store.conversations('tab1')), ['Claude is running a background command. It will stop.']);
 
+  // Archiving would take the row, and its stop risk, off the list while the command runs.
+  assert.equal(store.archive('tab1', 's1'), false);
+  assert.equal(store.conversations('tab1').length, 1);
+
   store.handle('tab1', hook('UserPromptSubmit', { prompt: notification('b1') }));
   assert.equal(store.tabState('tab1'), 'working');
   assert.equal(background(store), 0);

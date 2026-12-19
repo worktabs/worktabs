@@ -324,7 +324,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   // eligible so an unrelated update cannot interrupt a press or keyboard focus.
   function updateArchive(row, tabId, conversation) {
     let button = row.querySelector('.archive-session');
-    if (conversation.state === 'working' || conversation.state === 'waiting') {
+    // Background commands keep a finished row on the list, so stopping the tab still warns.
+    if (conversation.state === 'working' || conversation.state === 'waiting' || conversation.background) {
       button?.remove();
       return;
     }
