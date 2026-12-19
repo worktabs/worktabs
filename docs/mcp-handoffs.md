@@ -1,5 +1,7 @@
 # Handoffs across workspaces
 
+**English** | [日本語](ja/mcp-handoffs.md)
+
 [Set up local MCP](local-mcp.md) with disposable folders first. Give the coordinator a private credential and bind it to one parent conversation. Use separate client profiles for any workers that need MCP. If you cannot isolate profiles, keep the credentials with the coordinator. A grant controls Worktabs tools. It does not sandbox a provider's shell or filesystem.
 
 ## Example instructions for a coordinator

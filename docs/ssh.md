@@ -1,5 +1,7 @@
 # Open repositories over SSH
 
+**English** | [日本語](ja/ssh.md)
+
 Worktabs can run a tab on Linux over OpenSSH. The host can be a WSL distribution on this PC, WSL on a different PC or a Linux server. The editor, terminal, Git, extensions and agent CLIs run on that host. Each repository row shows the SSH alias.
 
 ## Set up a host

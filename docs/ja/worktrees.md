@@ -4,9 +4,9 @@
 
 worktree は、サイドバーから追加・削除できます。`git worktree` や Orca など、アプリの外で作ったものも、そのまま一覧に出て開けます。
 
-primary 以外の worktree（git の linked worktree）のタブでは、エージェントの最初の案内を飛ばします。Claude は `claudeCode.hideOnboarding` を使います。Codex は、案内（ウォークスルー）を終えたときの処理を呼んで、チャットに戻ります。一度終えた案内がまた出たときも同じです。primary は、自分の案内と Claude の設定のままです。primary 以外の worktree の中のフォルダでも同じで、先に primary を開かなくても効きます。パネルを開き直したときや、Worktabs を起動し直したときも、また効きます。
+Claude は、primary 以外の worktree（git の linked worktree）では最初の案内を飛ばします。その中のフォルダや、primary より先に開いたタブでも同じです。Worktabs は、primary 以外の worktree のタブが起動するときに、`claudeCode.hideOnboarding` を `true` にします。この設定はタブごとです。primary の worktree は、自分の設定のままです。
 
-`claudeCode.hideOnboarding` はタブごとの設定で、同じリポジトリのほかのタブとは共有しません。Worktabs は、primary 以外の worktree のタブが起動するときに、これを `true` にします。認証と権限は、今までどおりエージェントのふだんの流れで行います。Codex で案内を飛ばせるのは、拡張の内部の案内を見分けられるときだけです。対応していない版では、元の画面のままです（[limitations.md](limitations.md#codex-拡張)）。
+Codex は、どの worktree でも、なくてもよい紹介と、アプリのダウンロードのバナーを出すことがあります。説明の最後のスライドを先に進めるか、バナーを閉じると、Worktabs はその選択を案内ごとに覚えます。同じ Worktabs のプロファイルのあとの Codex のパネルでは、再起動したあとも、そのスライドを飛ばしたり、バナーを閉じたりできます。もう開いているパネルは、今の状態のままです。サインイン、最後のお知らせ、権限は、自分で扱います。見分けられない版では、元の操作の部品のままです（[limitations.md](limitations.md#codex-拡張)）。
 
 ## 追加
 

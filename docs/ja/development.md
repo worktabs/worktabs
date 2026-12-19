@@ -2,7 +2,7 @@
 
 [English](../development.md) | **日本語**
 
-エージェント向けのソース構成は [AGENTS.md](../../AGENTS.md) に、仕組みは [architecture.md](architecture.md) にあります。
+モジュールの場所は[ソースの地図](../agents/layout.md)（英語）で探し、仕組みは[アーキテクチャ](architecture.md)で確かめます。
 
 ## エージェントのセッション
 
@@ -13,6 +13,48 @@ npm ci --no-audit --no-fund
 ```
 
 これは Codex、Claude Code、ほかのエージェントに共通のセットアップです。`npm run check` と `npm test` にはこれで足ります。Claude Code remote のセッションでは、便利機能として `.claude/hooks/session-start.sh` も同じ install を自動で行います。ただし、共有の手順はこのページと [AGENTS.md](../../AGENTS.md) を正として扱います。
+
+このリポジトリの Claude Code のセッションでは、`.claude/hooks/checks.js` の 2 つの確認も動きます。どちらも何も変えず、直すことをエージェントに伝えるだけです。
+
+- エージェントが止まろうとするとき: ブランチが `helper-extension/` を変えている（コミット済みかどうかを問わず）のに、`helper-extension/package.json` の `version` が main と同じなら、一度だけ上げるようエージェントに求めます。アプリは、版が変わったときだけ、各タブに補助拡張を入れ直すためです。
+- `git commit` を実行するシェルのコマンドのあと: コミットのタイトルに Conventional Commits の接頭辞がなければ（[CONTRIBUTING.md](../../.github/CONTRIBUTING.md)（英語））、直す（amend）ようエージェントに求めます。
+
+どちらも PATH に `node` と `git` が要り、どちらかが失敗したときは何も言いません。Codex は Claude Code のフックを動かしません。同じ決まりは、すべてのエージェント向けに AGENTS.md にあります。
+
+### エージェント向けの案内の置き場所
+
+| すること | 置き場所 |
+|---|---|
+| どのセッションにも当てはまる決まり | 決まりは [AGENTS.md](../../AGENTS.md) に短く書きます。詳しいことは、必要に応じてリンクします。 |
+| 人とエージェントが同じ貢献の方針に従う | [CONTRIBUTING.md](../../.github/CONTRIBUTING.md)（英語）に書きます。エージェントの決まりからは、そこにリンクします。PR ごとに作者が書き込む項目は、[PR のテンプレート](../../.github/pull_request_template.md)（英語）に置きます。 |
+| 作業にいくつもの手順や例が要る | 共有の手順は `docs/` に書きます。それが要る決まりやスキルから、そこにリンクします。 |
+| コードで確かめられる | 確認はスクリプトかテストにします。すぐに知らせたいときはプロバイダーのフックを、すべての PR で動かす確認には [CI](../../.github/workflows/ci.yml) を使います。 |
+| 1 つの変更だけに当てはまる判断 | 範囲と受け入れの条件は issue に書きます。根拠、例外、残っている確認は PR に書きます。 |
+
+Codex は [AGENTS.md](../../AGENTS.md) を直接読みます。Claude Code は、[CLAUDE.md](../../CLAUDE.md) の `@AGENTS.md` で取り込みます。[ソースの地図](../agents/layout.md)（英語）のような詳しい参照は、Markdown のリンクの先に置いて、エージェントが必要なときに開けるようにします。
+
+繰り返す作業では、スキルのファイルを短くします。手順は、共有の文書 1 つにまとめます。スキルを足したり変えたりするときは、両方の入り口がその文書につながることを確かめます。スキルが使えないときは、その文書を直接開きます。
+
+| 作業 | Codex | Claude Code | 共有の手順 |
+|---|---|---|---|
+| PR の CI と 2 つのレビューを追う | [`$pr-follow-up`](../../.agents/skills/pr-follow-up/SKILL.md) | [`/pr-follow-up`](../../.claude/skills/pr-follow-up/SKILL.md) | [PR を追う](../agents/pull-requests.md)（英語） |
+| 頼まれたときに日本語の文書や UI を更新する | [`$sync-ja`](../../.agents/skills/sync-ja/SKILL.md) | [`/sync-ja`](../../.claude/skills/sync-ja/SKILL.md) | [翻訳](translations.md) |
+
+個人の好みやマシンのパスは、手元の設定に置きます。共有の決まりを変えるときは、その元を直し、フックやワークフローがそれと食い違わないことを確かめます。
+
+### UI の変更を見せる
+
+利用者に見える変更なら、同じ会話に結果のスクリーンショットを付けます。変えたあとの状態を、アプリか、見本のデータを使った実際の描画で撮ります。どちらを使ったかと、どこを見ればよいかを書きます。変更の説明に役立つなら、変える前の画面も付けます。
+
+使い捨てのプロファイルと、個人のパス・会話・アカウント・秘密を含まない例を使います。共有する前に画像を確かめます。チャットが対応していれば埋め込み、そうでなければ手元のファイルにリンクします。頼まれない限り、撮った画像は git と公開の PR に入れません。
+
+撮れないときは、その理由と、何を確かめたかを書きます。見た目の変わらない変更では、動きと関係するテストの結果を伝えます。
+
+### JavaScript とページのスクリプト
+
+TypeScript が推論できない形には JSDoc を使います。特に、`main.js` から渡すオプションと依存です。TypeScript が見えるように、クラスのフィールドは 1 つずつ代入します。`Object.assign(this, options)` は避けます。`@ts-ignore` や `@ts-nocheck` でエラーを黙らせないでください。
+
+サイドバー、ダイアログ、ハーネスのビューは、それぞれページの隣に `jsconfig.json` と `globals.d.ts` を持ちます。新しいページのスクリプトは、`index.html` と `jsconfig.json` の両方に、読み込む順に足します。共有の名前と preload の名前は、`globals.d.ts` で宣言します。今のところ、この確認は `helper-extension/`・`scripts/`・`test/` を除きます。
 
 ## そのまま起動する
 
@@ -58,7 +100,7 @@ npm run coverage   # カバレッジを取りながら単体テストを動か�
   - リリースノートのテスト（`test/release-notes.test.js`）は、一時フォルダのリポジトリで git-cliff（npm で入ります）に `CHANGELOG.md` を作らせ、`cliff.toml` の分類と、そこからのリリースノートの取り出しを確かめます。
   - サイドバーの画面のテストは、`src/sidebar/index.html` に並ぶスクリプトを、ページと同じ順にまとめて、小さな DOM の材料と一緒に読み込みます。材料のタイマーは、ブラウザと同じく、正しくない受け手（`this`）で呼ぶとエラーにします。GitHub のリポジトリの場面で、読み込み中の CI、起動時とエージェントのバッジの変化、アーカイブのクリック、アーカイブした会話が戻ることを確かめます。これらは `npm test` と CI で動きます。材料では Chromium のレイアウトや実際の入力は確かめられないので、下の手元での Electron の確認も続けます。
 - GitHub Actions では、PR と main への push ごとに Ubuntu と Windows でテストし、Windows で `npm run pack` まで行います（`.github/workflows/ci.yml`）。
-  - Ubuntu では `npm run typecheck` も実行します。TypeScript の型チェッカー（`tsc`）で、JavaScript とその JSDoc の型を確かめます。メインプロセスは `jsconfig.json` で、画面はそれぞれのプロジェクト（`src/sidebar/jsconfig.json`・`src/dialog/jsconfig.json`）で確かめます。
+  - Ubuntu では `npm run typecheck` も実行します。TypeScript の型チェッカー（`tsc`）で、JavaScript とその JSDoc の型を確かめます。メインプロセスは `jsconfig.json` で、画面はそれぞれのプロジェクト（`src/sidebar/jsconfig.json`・`src/dialog/jsconfig.json`・`src/harness-view/jsconfig.json`）で確かめます。
   - Ubuntu では、テストを `npm run coverage` で動かします。`src/` と `helper-extension/` について Node のカバレッジを取り、行・分岐・関数のカバレッジが `package.json` のしきい値を下回ると失敗にします。カバレッジが上がったら、しきい値も上げます。下げるのは、PR に理由を書いたときだけです。
   - Ubuntu では `npm audit --omit=dev --audit-level=high` も実行します。アプリに入るパッケージに high か critical の勧告（advisory）があると、失敗にします。開発用のツールの勧告では失敗にしません。利用者のマシンには届かないためです。
   - Ubuntu では、スモークチェック（`npm run smoke`。下記）も実行します。Electron の本体と Linux 版の code-server はキャッシュするので（code-server は版ごと）、どちらかが変わったあとの最初の実行でだけダウンロードします。スモークチェックが失敗したときは、アプリと code-server のログを `smoke-logs` の artifact として残します。
@@ -106,6 +148,7 @@ npm run smoke                           # -- --offline でクローンを省く�
 - 会話が作業中か承認待ちの間に、閉じる、休止、再起動を試します。どれも警告を出さなければなりません。タブのほかの会話がエラーになっているときも同じです。自動の休止では、作業中のタブを動かしたままにしなければなりません。
 - 1 つのタブに Codex のスレッドを 2 つ置きます。それぞれの行をクリックして、エディタのタブを作らずに、チャットのサイドバーがまさにそのスレッドを出すことを確かめます。
 - タブを休止するか止めて、ラッパーのプロセスが消え、使った Codex のスレッドは待機中の履歴の行として残ることを確かめます。Worktabs を再起動し、補助拡張が登録を済ませる前に、保存された行をクリックします。起動のあとに、そのスレッドが開かなければなりません。
+- 1 つのタブの 2 つの Claude の会話でプロンプトを送り、一方をアーカイブして終了します。Worktabs をまた起動します。もう一方は、タイトル付きの待機中の行として戻り、クリックするまで claude は動きません。クリックすると、その会話がチャット欄に開きます。タブを休止して、更新を適用します。行は残ります。会話のエディタのタブを閉じます。その行は待機中のまま残ります。
 - 待機中の Codex の行を Worktabs のアーカイブのボタンで隠し、再起動します。隠れたままでなければなりません。Codex の履歴から新しいプロンプトを送って、行を戻します。動いている Codex 拡張でスレッドをアーカイブか削除して、その保存された行が消えることを確かめます。
 - ないスレッドと、Codex 拡張のないタブを試します。黙って失敗するのではなく、警告を出し、代わりにサイドバーを出すことを確かめます。
 
@@ -161,7 +204,7 @@ node --test test/codex-navigation.test.js
 
 - [ ] Windows では、手元と WSL のタブで、見えているかどうか、履歴、承認の選択とその確認を繰り返します。制限された形や対応していない形の承認を確かめ、拡張の自動の審査が今までどおり効くことを確かめます。準備の途中で、チャット欄を置き換えるか開き直します。
 - [ ] macOS では、パネルの置き換えと Worktabs の再起動も含めて、手元の確認を繰り返します。知らない形の拡張では、未読の印と、拡張のいまのモードをそのままにしなければなりません。
-- [ ] どちらのプラットフォームでも、primary 以外の worktree を、その primary の worktree の前と後に開きます。知っているオンボーディングの案内を、完了のコールバックを通して飛ばすのは、primary 以外の worktree だけです。primary の worktree のオンボーディングは別のままで、関係のない認証の画面も使えるままです。
+- [ ] 新しい Worktabs のプロファイルで、Codex の紹介を進め、ダウンロードのバナーを開いたままにします。別の worktree を開きます。スライドが進み、バナーは閉じるまで残ることを確かめます。最初のタブを閉じ、再起動して、新しい worktree を 2 つ開きます。primary 以外の worktree を先にする場合と、primary の worktree を先にする場合で繰り返します。WSL も含めます。サインイン、最後のお知らせ、権限、対応していない版の画面が、操作できるままなことを確かめます。
 
 下のスクリプトは、開発用の制御ポートから、起動したアプリを動かして確かめます（Windows のみ。制御ポートそのものは macOS でも開きます）。
 
@@ -202,6 +245,14 @@ node scripts/dev-wsl-check.js '\\wsl.localhost\<ディストリ名>\<worktree>' 
 ```
 
 ログは、データフォルダの `logs\` にあります（[config.md](config.md#ログ)）。
+
+## ビューアーの更新
+
+`src/harness/visualizers.json` は、両方のビューアーの版を固定します。`node scripts/visualizer-updates.js` で、新しい安定版のリリースを確かめます。`--verify` を付けると、今のファイルもダウンロードして、そのハッシュを確かめます。`--write` を付けると、すべてのダウンロードが成功したあとに JSON を書き換えます。スクリプトには Node と、ロックした npm の依存が要ります。
+
+「Visualizer updates」のワークフローは、毎週月曜の 04:23 UTC か、main から頼んだときに動きます。Rungraph は npm で、オフィスは GitHub Releases で確かめます。専用の `chore/visualizer-updates` ブランチを更新し、PR を 1 つ開くか更新します。そのブランチには、関係のない変更を入れないでください。組織の方針で Actions が PR を作れないときは、実行の概要にある比較のリンクから PR を開きます。以後の実行で、その PR を更新できます。
+
+マージする前に、上流の比較を読み、リリースの成果物を確かめ、アダプターをテストします。特に、Rungraph の Windows のパスの絞り込みと、チームの手元と WSL の履歴の振り分けを確かめます。ワークフローが PR を承認したりマージしたりすることはありません。
 
 ## リリース
 

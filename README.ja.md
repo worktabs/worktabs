@@ -60,14 +60,14 @@ AI エージェントを使うようになって、いくつものリポジト�
 - GitHub の issue ややることから worktree を作ると、選んだエージェントがブランチ名を考え、新しい会話の入力欄に指示を下書きとして入れておきます。PR の番号からは、その PR のブランチを取り出したレビュー用の worktree を作れます。指示を Worktabs が自動で送ることはありません。
 - worktree の行に、そのブランチの PR の状態（ドラフト・オープン・マージ済み・クローズ）と CI の結果を出します。マージ後の main の CI と、リリース（タグ）の CI も出します。自分の PR が Approve 済みでまだマージしていないリポジトリは、アイコンの右上に赤い点が出ます（その worktree が手元になくても）。
 - リポジトリの行に、GitHub で private・internal のリポジトリかをアイコンで出します。
-- 自分と、自分が入っている org の GitHub のリポジトリのうち、まだクローンしていないものを owner ごとに出し、ボタン 1 つでクローンできます（ghq があれば ghq で、なければ選んだフォルダに git で。Windows では Windows と WSL のどちらにも）。
+- 自分と、自分が入っている org の GitHub のリポジトリのうち、まだクローンしていないものを owner ごとに出し、ボタン 1 つでクローンできます（ghq があれば ghq で、なければ最初に一度だけ選んだルートの下に、ghq と同じ並びで git で。Windows では Windows と WSL のどちらにも）。ほかのリポジトリは、「＋」のメニューから URL でクローンできます。
 - 使っていないタブを休止して、メモリを空けます。次の起動では、前回開いていたタブを戻します。
 - Claude と Codex のサブスクリプションの使用量を、取得できればサイドバーの下端に出します。
 - WSL の中のリポジトリも、同じようにタブで開けます（Windows のみ）。
 
 画面は英語か日本語で、システムの言語に合わせます（設定の `locale`）。
 
-Codex を使うには、「設定 > 一般」で有効にします。Worktabs が Open VSX から拡張を取得し（サイドバーの更新カードにダウンロードが出ます）、準備ができると Codex のタブが開きます。その後、チャット欄からサインインします。Open VSX の版が古かったり、その版で起動しなかったりするときは、「設定 > 拡張」でデスクトップ版の VS Code や VSIX から Codex をインポートできます。両方のエージェントを同時に有効にでき、新しいタブは既定のエージェントで開き、既存の会話はそれぞれのエージェントのままです。設定のしかたと、実際の拡張での確認がまだの環境は、[エージェントの設定](docs/ja/config.md)と [Codex の検証の表](docs/ja/codex-verification.md)にあります。
+Codex を使うには、「Worktabs の設定 > エージェント」で有効にします。Worktabs が Open VSX から拡張を取得し（サイドバーの更新カードにダウンロードが出ます）、準備ができると Codex のタブが開きます。その後、チャット欄からサインインします。Open VSX の版が古かったり、その版で起動しなかったりするときは、「Worktabs の設定 > 拡張と更新」でデスクトップ版の VS Code や VSIX から Codex をインポートできます。両方のエージェントを同時に有効にでき、新しいタブは既定のエージェントで開き、既存の会話はそれぞれのエージェントのままです。設定のしかたと、実際の拡張での確認がまだの環境は、[エージェントの設定](docs/ja/config.md)と [Codex の検証の表](docs/ja/codex-verification.md)にあります。
 
 ウィンドウの地図と、それぞれの部分でできることは [docs/ja/features.md](docs/ja/features.md) にあります。
 
@@ -75,7 +75,7 @@ Codex を使うには、「設定 > 一般」で有効にします。Worktabs �
 
 - Windows 11、または macOS（確認したのは macOS 26.5、Apple Silicon）
 - git
-- （任意）[ghq](https://github.com/x-motemen/ghq)。サイドバーのリポジトリ一覧を `ghq list` から作ります
+- （任意）[ghq](https://github.com/x-motemen/ghq)。サイドバーのリポジトリ一覧を `ghq list` から作ります。Windows と macOS で ghq がないときは、ghq のルート（既定は `~/ghq`）の下のリポジトリを、アプリが自分で一覧にします
 - （任意）WSL2。WSL の中のリポジトリを開くときに使います
 - （ソースからビルドするときだけ）Node.js と npm
 
@@ -105,11 +105,11 @@ code-server と拡張は、初回の起動時に自動で取得します（約 3
 
 ## 設定
 
-設定ファイルは、Windows では `%APPDATA%\Worktabs\config.json`、macOS では `~/Library/Application Support/Worktabs/config.json` です。サイドバーの「…」の「設定ファイルを開く」から開けます。書いていない項目は既定値になります。書き方の例は [config.example.json](config.example.json) です。
+設定ファイルは、Windows では `%APPDATA%\Worktabs\config.json`、macOS では `~/Library/Application Support/Worktabs/config.json` です。「⋮ > Worktabs の設定… > 設定ファイルを開く」から開けます。書いていない項目は既定値になります。書き方の例は [config.example.json](config.example.json) です。
 
 | キー | 意味 |
 |---|---|
-| `repoSources` | リポジトリ一覧の取得元。`"ghq"`、`"wsl"`（WSL のディストリごとの `ghq list`）、`"wsl:<ディストリ名>"`。既定は `["ghq", "wsl"]` |
+| `repoSources` | リポジトリ一覧の取得元。`"ghq"`、`"wsl:<ディストリ名>"`（その WSL のディストリ。ghq があってもなくても）、`"ssh:<別名>"`。新しい WSL のディストリは、スキャンする前にサイドバーで聞きます。「設定 > リポジトリの場所」で選びます。既定は `["ghq", "wsl"]` |
 | `repos` | 手で追加したリポジトリ |
 | `codeServerDir` | 取得せず、既存の code-server を使うときのフォルダ |
 | `codeServerVersion` | 取得する code-server の版（既定は動作を確認した版） |
