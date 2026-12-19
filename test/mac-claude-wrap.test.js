@@ -128,7 +128,7 @@ test('--hook passes on the session inbox that claude gives hooks', { skip, timeo
     CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/cc-msg.sock', CLAUDE_CODE_MESSAGING_TOKEN: 'tok' }) });
   proc.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's1', source: 'startup' }));
   assert.equal(await new Promise((resolve) => proc.on('close', resolve)), 0);
-  assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: '/tmp/cc-msg.sock', token: 'tok' }]]);
+  assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: '/tmp/cc-msg.sock', token: 'tok' }, 'startup']]);
 });
 
 test('--hook gives up quietly when the app is not there', { skip, timeout: 30000 }, async (t) => {

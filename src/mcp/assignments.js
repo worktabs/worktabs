@@ -5,6 +5,7 @@ const { addWorktree, mainWorktree, repoRoot, currentBranch } = require('../repos
 const { sameFolder, irreversible } = require('./delivery');
 const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
+const { inboxText } = require('./claude-inbox');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
 const request = { requestId: id, workspace: id };
@@ -46,7 +47,11 @@ function ownerKey(client) {
 }
 
 class Assignments {
-  constructor({ file, delivery, tabs, sessions, runtime }) {
+  // `timing`: how long a new Claude conversation's start must be quiet before its inbox is taken,
+  // how long to wait for one at most, and how long the posted assignment may take to show up in
+  // its transcript.
+  constructor({ file, delivery, tabs, sessions, runtime, timing = { quiet: 1500, limit: 30000, confirm: 300000 } }) {
+    this.timing = timing;
     this.ledger = new Ledger(file);
     this.delivery = delivery;
     this.discover = delivery.discover;
@@ -65,7 +70,7 @@ class Assignments {
       'Create the exact new branch and worktree configured for the destination alias. Reuse the request ID on retry.',
       request, args => this.start(client, 'create_worktree', args)));
     if (allowed('start_conversation')) tools.push(operation('start_conversation',
-      'Open a new conversation with an attributed first draft. A human submits the draft. Repeat the same request for its actual conversation reference.',
+      'Open a new conversation with an attributed first message. Claude receives it as a message from another session; a Claude whose settings hold those, and Codex, get a draft a human submits. Repeat the same request for its actual conversation reference.',
       { ...request, provider: { type: 'string', enum: ['codex', 'claude'] }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
       args => this.start(client, 'start_conversation', args)));
     if (allowed('return_events')) tools.push(operation('cancel_assignment',
@@ -212,6 +217,8 @@ class Assignments {
     const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active };
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();
+    if (entry.provider === 'claude' && this.delivery.claude && await this.inboxStart(entry, pending, prompt, current)) return;
+    if (entry.status !== 'opening') return;
     const opened = await this.runtime.first(tab, prompt, entry.provider, current);
     if (entry.status !== 'opening') return;
     if (!opened || !current()) return this.finish(entry, 'inspect_target');
@@ -220,10 +227,113 @@ class Assignments {
     this.ledger.save(entry, { status: 'review_required' });
   }
 
+  // A Claude child gets its assignment through the inbox of a new, empty conversation, so nobody
+  // has to submit a draft. Resolves false to fall back to the draft: when the folder's settings
+  // hold or refuse messages from other sessions, no new conversation turns up, or nothing could
+  // be written to its inbox. Only a conversation that started fresh after the request counts: a
+  // resumed one has a history the assignment was not meant to see.
+  async inboxStart(entry, pending, prompt, current) {
+    const { tab, client } = pending;
+    const claude = this.delivery.claude;
+    if (await this.delivery.policy(tab.folder).catch(() => 'unknown') !== 'accept' || !current()) return false;
+    const known = new Set([...this.sessions.sessions.keys(), ...claude.sessions.keys()]);
+    const arrivals = [];
+    const listen = (tabId, proc, session, source) => {
+      if (tabId === tab.id && source === 'startup' && !known.has(session)) arrivals.push({ proc, session, at: Date.now() });
+    };
+    claude.on('session', listen);
+    let chosen = null;
+    try {
+      const opened = await this.runtime.fresh(tab, current);
+      if (opened === null) {
+        this.finish(entry, 'inspect_target');
+        return true;
+      }
+      if (!opened) return false;
+      // The chat of a tab just opened can start an empty conversation of its own as well. The one
+      // asked for starts last.
+      for (const end = Date.now() + this.timing.limit; current() && Date.now() < end;) {
+        const last = arrivals.at(-1);
+        if (last && Date.now() - last.at >= this.timing.quiet) { chosen = last; break; }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    } finally {
+      claude.off('session', listen);
+    }
+    if (!chosen || !current() || entry.status !== 'opening') return false;
+    const inbox = claude.get(chosen.session, tab.id, chosen.proc);
+    if (!inbox || this.sessions.sessions.get(chosen.session)?.turnId) return false;
+    Object.assign(pending, { session: chosen.session, proc: chosen.proc, marker: crypto.randomUUID() });
+    try {
+      await claude.post(inbox, inboxText({ source: 'Worktabs assignment', client: client.id, message: prompt }, pending.marker));
+    } catch {
+      delete pending.marker;
+      return false;
+    }
+    // The transcript may have confirmed it already.
+    if (entry.status !== 'opening') return true;
+    pending.timer = setTimeout(() => this.finish(entry, 'inspect_target'), this.timing.confirm);
+    pending.timer.unref();
+    this.ledger.save(entry, { status: 'pending' });
+    return true;
+  }
+
+  // Peer records from a Claude transcript (claude-observer.js): the one with an assignment's
+  // marker shows that its conversation took it.
+  observePeer(session, records) {
+    for (const pending of this.pending.values()) {
+      if (!pending.marker || pending.turn || session.tabId !== pending.tab.id) continue;
+      const record = records.find(record => record.sessionId === pending.session &&
+        JSON.stringify(record.message?.content ?? record.attachment?.prompt ?? '').includes(pending.marker));
+      if (!record) continue;
+      // A message read mid-turn joins the turn that was running.
+      pending.turn = record.promptId ?? session.turnId;
+      this.claim(pending);
+    }
+  }
+
+  // The end of a turn in the conversation an assignment was sent to, kept until the transcript
+  // confirms the assignment: a quick child can report before that.
+  ended(tabId, session, proc, turn, outcome, text) {
+    for (const pending of this.pending.values()) {
+      if (pending.marker && pending.tab.id === tabId && pending.session === session && pending.proc === proc) {
+        pending.ended = [tabId, session, proc, turn, outcome, text];
+      }
+    }
+  }
+
+  // The assignment starts with the turn its message started in that conversation, as a submitted
+  // draft would. Until that turn is the conversation's current one, it waits: another turn there
+  // is not the assignment's.
+  claim(pending) {
+    const { entry, tab, client, after, active } = pending;
+    if (!pending.turn || this.pending.get(entry.id) !== pending) return;
+    const target = [...this.discover.conversations(client, entry.action)].find(t => t.tab === tab && t.row.id === pending.session);
+    if (!target || !active() || target.live.seq <= after || target.live.owner !== pending.proc ||
+        target.live.turnId !== pending.turn || target.provider !== 'claude' || !sameFolder(target.row.cwd, tab.folder)) return;
+    entry.child = identity(target);
+    entry.childTurn = digest(target.live.turnId);
+    this.finish(entry, 'started');
+    // Replies checks that the turn is still the conversation's current one. No session change
+    // follows to schedule the delivery.
+    if (pending.ended && digest(pending.ended[3]) === entry.childTurn) {
+      this.replies.capture(...pending.ended);
+      this.replies.schedule();
+    }
+  }
+
   submitted(tabId, sessionId, proc, prompt) {
     if (!this.pending.size || typeof prompt !== 'string') return;
     for (const pending of this.pending.values()) {
       const { entry, tab, client, after, fingerprint, active } = pending;
+      // An assignment sent to an inbox is claimed by its marker, once the turn it started is known.
+      // The prompt of that turn can carry the marker before the transcript does.
+      if (pending.marker) {
+        if (tab.id !== tabId || pending.session !== sessionId || proc !== pending.proc) continue;
+        if (prompt.includes(pending.marker)) pending.turn = this.sessions.sessions.get(sessionId)?.turnId;
+        this.claim(pending);
+        continue;
+      }
       if (tab.id !== tabId || digest(prompt.replace(/\r\n/g, '\n').trim()) !== fingerprint) continue;
       const target = [...this.discover.conversations(client, entry.action)].find(t => t.tab === tab && t.row.id === sessionId);
       if (!target || !active() || target.live.seq <= after || target.live.owner !== proc || !target.live.turnId ||

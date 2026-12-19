@@ -372,3 +372,145 @@ test('a report already posted to a Claude inbox can be neither cancelled nor sen
   delivery.clear('parent');
   assert.equal(posted.status, 'uncertain');
 });
+
+// A Claude child started through the inbox of a new conversation (see Assignments.inboxStart).
+// sessionsToStart: the conversations the chat starts, as IDs or [ID, SessionStart source].
+function inboxSetup(t, { policy = 'accept', sessionsToStart = ['auto', 'asked'], post, base = setup } = {}) {
+  const f = base(t);
+  const { EventEmitter } = require('node:events');
+  const claude = Object.assign(new EventEmitter(), {
+    sessions: new Map(),
+    get(session, tabId, proc) {
+      const inbox = this.sessions.get(session);
+      return inbox && inbox.tabId === tabId && inbox.proc === proc ? inbox : null;
+    },
+    posted: [],
+    post: post || (async (inbox, text) => { claude.posted.push([inbox, text]); }),
+  });
+  f.router.delivery.claude = claude;
+  f.router.delivery.policy = async () => policy;
+  const fresh = [];
+  f.runtime.fresh = async (tab, current) => {
+    assert.equal(current(), true);
+    fresh.push(tab);
+    sessionsToStart.forEach((start, index) => setTimeout(() => {
+      const [session, source] = Array.isArray(start) ? start : [start, 'startup'];
+      claude.sessions.set(session, { tabId: tab.id, proc: '7' + index, socket: '/s', token: 't' });
+      f.sessions.handle(tab.id, { session_id: session, hook_event_name: 'SessionStart', source, cwd: tab.folder }, '7' + index);
+      claude.emit('session', tab.id, '7' + index, session, source);
+    }, 5 * index));
+    return true;
+  };
+  const router = new Assignments({ file: f.file, delivery: f.router.delivery, tabs: f.tabs, sessions: f.sessions, runtime: f.runtime,
+    timing: { quiet: 30, limit: 1000, confirm: 1000 } });
+  f.sessions.on('submitted', router.submitted.bind(router));
+  f.sessions.on('assignment-end', (...end) => { router.replies.capture(...end); router.ended(...end); });
+  const send = router.tools(f.client)[1];
+  return { ...f, router, send, claude, fresh };
+}
+
+test('a Claude child takes its assignment through the inbox of the conversation opened for it, with no draft', async t => {
+  const { send, args, claude, fresh, opened, sessions, router, folders } = inboxSetup(t);
+  const call = args('notes', 'claude');
+  const first = await send.run(call);
+  assert.equal(first.status, 'pending');
+  assert.equal(opened.length, 0);
+  assert.equal(fresh.length, 1);
+  // The conversation asked for starts after the one the chat may start of its own.
+  const [[inbox, text]] = claude.posted;
+  assert.equal(inbox.proc, '71');
+  assert.match(text, new RegExp(`^Message from main through Worktabs \\(Worktabs assignment\\)\\.\\n\\n\\[Worktabs assignment ${first.assignment} from main\\] Private prompt\\n\\n\\[worktabs-delivery `));
+  // The turn the message starts claims it once the transcript shows the marker.
+  const tab = fresh[0];
+  sessions.handle(tab.id, { session_id: 'asked', prompt_id: 'peer', hook_event_name: 'UserPromptSubmit', prompt: 'wrapped', cwd: folders.notes }, '71');
+  assert.equal((await send.run(call)).status, 'pending');
+  router.observePeer(sessions.sessions.get('asked'), [{ sessionId: 'auto', message: { content: text } }]);
+  assert.equal((await send.run(call)).status, 'pending');
+  router.observePeer(sessions.sessions.get('asked'), [{ sessionId: 'asked', promptId: 'peer', message: { content: `Another Claude session sent a message:\n${text}` } }]);
+  const started = await send.run(call);
+  assert.equal(started.status, 'started');
+  assert.ok(started.conversation);
+});
+
+test('a Claude child is claimed by a prompt that carries its marker, and keeps a report sent before the transcript confirms it', async t => {
+  const quick = inboxSetup(t);
+  const call = quick.args('notes', 'claude');
+  assert.equal((await quick.send.run(call)).status, 'pending');
+  const [[, text]] = quick.claude.posted;
+  const handle = (f, input) => f.sessions.handle(f.fresh[0].id, { session_id: 'asked', prompt_id: 'peer', cwd: f.folders.notes, ...input }, '71');
+  handle(quick, { hook_event_name: 'UserPromptSubmit', prompt: 'typed by hand' });
+  assert.equal((await quick.send.run(call)).status, 'pending');
+  handle(quick, { hook_event_name: 'UserPromptSubmit', prompt_id: 'inbox', prompt: text });
+  assert.equal((await quick.send.run(call)).status, 'started');
+
+  // The idle parent gets the report as soon as the transcript confirms it: nothing else changes.
+  const f = inboxSetup(t, { base: returns });
+  f.parent();
+  await f.flush(f.router);
+  const second = f.args('notes', 'claude');
+  const { assignment, status } = await f.send.run(second);
+  assert.equal(status, 'pending');
+  handle(f, { hook_event_name: 'UserPromptSubmit', prompt: 'wrapped' });
+  handle(f, { hook_event_name: 'Stop', last_assistant_message: `Worktabs ${assignment} result: done early` });
+  assert.equal((await f.send.run(second)).status, 'pending');
+  f.router.observePeer(f.sessions.sessions.get('asked'), [{ sessionId: 'asked', promptId: 'peer', message: { content: f.claude.posted[0][1] } }]);
+  assert.equal((await f.send.run(second)).status, 'started');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].content.message, /result: done early/);
+
+  // A turn started after the assignment's is not the assignment's, even when the transcript
+  // confirms the message only then.
+  const late = inboxSetup(t);
+  const third = late.args('notes', 'claude');
+  assert.equal((await late.send.run(third)).status, 'pending');
+  handle(late, { hook_event_name: 'UserPromptSubmit', prompt: 'wrapped' });
+  handle(late, { hook_event_name: 'Stop', last_assistant_message: 'done' });
+  handle(late, { hook_event_name: 'UserPromptSubmit', prompt_id: 'human', prompt: 'typed by hand' });
+  late.router.observePeer(late.sessions.sessions.get('asked'), [{ sessionId: 'asked', promptId: 'peer', message: { content: late.claude.posted[0][1] } }]);
+  assert.equal((await late.send.run(third)).status, 'pending');
+});
+
+test('a Claude child gets a draft when its settings hold messages, no new conversation starts or nothing reaches its inbox', async t => {
+  for (const options of [{ policy: 'hold' }, { sessionsToStart: [] }, { post: async () => { throw Error('ENOENT'); } }]) {
+    const { send, args, opened, claude } = inboxSetup(t, options);
+    assert.equal((await send.run(args('notes', 'claude'))).status, 'review_required');
+    assert.equal(opened.length, 1);
+    assert.equal(claude.posted.length, 0);
+  }
+  // A conversation that already has a turn is not the new one.
+  const busy = inboxSetup(t, { sessionsToStart: ['used'] });
+  busy.claude.once('session', (tabId, proc, session) => busy.sessions.handle(tabId,
+    { session_id: session, prompt_id: 'mine', hook_event_name: 'UserPromptSubmit', prompt: 'typed', cwd: busy.folders.notes }, proc));
+  assert.equal((await busy.send.run(busy.args('notes', 'claude'))).status, 'review_required');
+  assert.equal(busy.claude.posted.length, 0);
+  // A resumed conversation has a history the assignment was not meant to see, so the one before it
+  // gets the message, and a conversation known before the request gets none.
+  const resumed = inboxSetup(t, { sessionsToStart: ['auto', ['old', 'resume']] });
+  assert.equal((await resumed.send.run(resumed.args('notes', 'claude'))).status, 'pending');
+  assert.equal(resumed.claude.posted[0][0].proc, '70');
+  const known = inboxSetup(t, { sessionsToStart: ['seen'] });
+  known.claude.sessions.set('seen', { tabId: 'elsewhere', proc: '1' });
+  assert.equal((await known.send.run(known.args('notes', 'claude'))).status, 'review_required');
+  assert.equal(known.claude.posted.length, 0);
+  // Codex keeps its draft.
+  const codex = inboxSetup(t);
+  assert.equal((await codex.send.run(codex.args('app', 'codex'))).status, 'review_required');
+  assert.equal(codex.fresh.length, 0);
+});
+
+test('an inbox assignment the transcript never confirms asks for inspection, and a restart marks it interrupted', async t => {
+  const { send, args, start, client } = inboxSetup(t);
+  const call = args('notes', 'claude');
+  assert.equal((await send.run(call)).status, 'pending');
+  assert.equal((await start().tools(client)[1].run(call)).status, 'interrupted');
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal((await send.run(call)).status, 'inspect_target');
+});
+
+test('a Claude child whose tab never gets ready asks for inspection without waiting again for a draft', async t => {
+  const { send, args, opened, runtime } = inboxSetup(t);
+  runtime.fresh = async () => null;
+  assert.equal((await send.run(args('notes', 'claude'))).status, 'inspect_target');
+  assert.equal(opened.length, 0);
+});

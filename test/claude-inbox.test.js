@@ -45,7 +45,10 @@ test('an inbox post rejects when nothing listens or the connection never opens',
 
 test('an inbox belongs to the tab and process that started the session', () => {
   const inboxes = new ClaudeInboxes();
-  inboxes.remember('tab', '42', 'session', { socket: '/a', token: 't' });
+  const announced = [];
+  inboxes.on('session', (...args) => announced.push(args));
+  inboxes.remember('tab', '42', 'session', { socket: '/a', token: 't' }, 'startup');
+  assert.deepEqual(announced, [['tab', '42', 'session', 'startup']]);
   assert.equal(inboxes.get('session', 'tab', '42')?.socket, '/a');
   assert.equal(inboxes.get('session', 'tab', '43'), null);
   assert.equal(inboxes.get('session', 'other', '42'), null);

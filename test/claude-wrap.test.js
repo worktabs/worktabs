@@ -80,5 +80,5 @@ test('claude-wrap.exe --hook passes on the session inbox that claude gives hooks
   proc.stdin.end(JSON.stringify(input));
   assert.equal(await new Promise((resolve) => proc.on('close', resolve)), 0);
   assert.deepEqual(hooks, [['tab1', input, '4242']]);
-  assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: pipe, token: 'tok' }]]);
+  assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: pipe, token: 'tok' }, 'startup']]);
 });
