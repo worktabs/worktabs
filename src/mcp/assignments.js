@@ -46,6 +46,12 @@ function ownerKey(client) {
   return digest(client.id, client.parent.workspace, client.parent.conversation);
 }
 
+// A conversation title from an assignment: its first line, shortened.
+function titleOf(text) {
+  const line = text.split('\n').map(part => part.replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+  return line.length > 80 ? line.slice(0, 79).trimEnd() + '…' : line;
+}
+
 class Assignments {
   // `timing`: how long a new Claude conversation's start must be quiet before its inbox is taken,
   // how long to wait for one at most, and how long the posted assignment may take to show up in
@@ -214,7 +220,7 @@ class Assignments {
       ? 'Reply with one line "Worktabs ' + entry.id + ' result: your summary" (max 512 characters). Use question or failure instead of result when needed. '
       : '';
     const prompt = '[Worktabs assignment ' + entry.id + ' from ' + client.id + '] ' + instruction + body;
-    const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active };
+    const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active, title: titleOf(text) };
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();
     if (entry.provider === 'claude' && this.delivery.claude && await this.inboxStart(entry, pending, prompt, current)) return;
@@ -303,7 +309,7 @@ class Assignments {
     }
     if (!found || !current() || entry.status !== 'opening') return false;
     const [proc, link] = found;
-    const result = await link.send({ type: 'start', cwd: tab.folder, text: prompt });
+    const result = await link.send({ type: 'start', cwd: tab.folder, text: prompt, title: pending.title });
     if (entry.status !== 'opening') {
       // Its prompt can turn up before the receipt and start the assignment first: show it all the same.
       if (entry.status === 'started' && result.status === 'delivered' && result.thread) this.runtime.reveal?.(tab, result.thread);
