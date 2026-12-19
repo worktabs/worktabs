@@ -72,7 +72,8 @@ function assetSha256(asset) {
 
 // The newest code-server release with a build for this machine (some releases have no Windows
 // build) that was published at least `minimumDays` ago, as { version, sha256 } (sha256 of the
-// build, '' when GitHub has none), or null.
+// build, '' when GitHub has none), or null. The build's own upload must be as old: a maintainer
+// can replace the file of an old release, and the digest then describes the new file.
 async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
   const releases = await codeServerReleases(runGh);
   for (const release of releases) {
@@ -81,7 +82,9 @@ async function latestCodeServer(runGh, minimumDays = 0, now = Date.now()) {
     const version = release.tag_name.replace(/^v/, '');
     const name = releaseName(version);
     const asset = name && release.assets.find((each) => each.name === `${name}.tar.gz`);
-    if (asset) return { version, sha256: assetSha256(asset) };
+    if (!asset) continue;
+    if (minimumDays > 0 && ![asset.created_at, asset.updated_at].every((time) => oldEnough(time, minimumDays, now))) continue;
+    return { version, sha256: assetSha256(asset) };
   }
   return null;
 }

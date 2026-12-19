@@ -86,7 +86,7 @@ Agents get a short delay because updating them is how new models arrive. Set `mi
 - Keys are `"default"`, `"code-server"` or an extension ID (case-insensitive). Values are days and may be fractions. Keys you leave out keep their defaults.
 - A single number, such as `"minimumReleaseAge": 3`, applies to code-server and every extension.
 - A value that is not a number of days zero or more is ignored and keeps the default. A typo does not turn off the delay.
-- Open VSX supplies the time of each extension version. For code-server, Worktabs uses the time GitHub published the release.
+- Open VSX supplies the time of each extension version. For code-server, Worktabs uses the time GitHub published the release. The build's upload must be at least as old, so a file replaced in an old release waits too.
 - A release without a readable time never counts as old enough. If Open VSX or GitHub cannot be reached, the check reports the error and offers nothing from that source. Worktabs keeps the installed versions. It never falls back to the latest release.
 - The age also applies to first installs. This covers a missing agent, a missing extension from `extensions` or the language pack (on this computer and in WSL), and a version you choose in the **Open VSX** column. A missing extension with no release old enough yet is left out and logged. The next start tries again. The column shows the newest compatible release that is old enough. If no compatible release is old enough, installing fails and says so. The column shows a dash.
 - `updates.log` names a newer release that is held back and the release offered instead.

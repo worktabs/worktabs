@@ -115,7 +115,8 @@ const NOW = Date.parse('2026-12-19T00:00:00Z');
 const daysAgo = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
 const digest = (letter) => `sha256:${letter.repeat(64)}`;
 const codeServerRelease = (version, days, sha = 'a') => ({ tag_name: `v${version}`, draft: false, prerelease: false, published_at: daysAgo(days),
-  assets: [{ name: `code-server-${version}-linux-amd64.tar.gz`, digest: digest('f') }, { name: `code-server-${version}-windows-amd64.tar.gz`, digest: digest(sha) }] });
+  assets: [{ name: `code-server-${version}-linux-amd64.tar.gz`, digest: digest('f') },
+    { name: `code-server-${version}-windows-amd64.tar.gz`, digest: digest(sha), created_at: daysAgo(days), updated_at: daysAgo(days) }] });
 
 test('code-server is offered at the newest release past its minimum age, with the SHA-256 of its build', async (t) => {
   const root = codeServerRoot(t);
@@ -127,6 +128,10 @@ test('code-server is offered at the newest release past its minimum age, with th
   assert.deepEqual(JSON.parse(JSON.stringify(aged.updates)), [{ kind: 'code-server', id: 'code-server', name: 'code-server', from: '4.149.1', to: '4.150.0', sha256: 'b'.repeat(64) }]);
   // An age of 0 takes the latest at once, as before.
   assert.equal((await check(() => 0)).updates[0].to, '4.151.0');
+  // A build uploaded again since (a replaced file) is as new as its upload: the release is passed over.
+  releases[1].assets[1].updated_at = daysAgo(1);
+  assert.deepEqual([...(await check((id) => (id === 'code-server' ? 7 : 0))).updates], []);
+  delete releases[1].assets[1].updated_at;
   // Nothing old enough and newer than the current version: no offer, and no error.
   const none = await check(() => 30);
   assert.deepEqual([...none.updates], []);
