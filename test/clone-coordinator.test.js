@@ -567,6 +567,22 @@ test('a URL clone deeper than the scan without ghq looks is kept in config.repos
   const ghq = await clone({ hasGhq: async () => true });
   assert.equal(ghq.calls.find((call) => call[0] === 'add')[2], 'ghq');
   assert.deepEqual(ghq.config.repos, []);
+  // A location that cannot be saved asks to retry behind the dialog (DialogQueue): the start does
+  // not wait for that answer, so the dialog closes, and the repository stays marked as being
+  // cloned until it is answered.
+  let answer;
+  const asked = [];
+  const failing = await clone({
+    saveConfig: () => { throw new Error('read-only'); },
+    messageBox: (options) => { asked.push(options.message); return new Promise((resolve) => { answer = resolve; }); },
+  });
+  await settle();
+  assert.deepEqual(asked, ['The repository was cloned, but its location could not be saved.']);
+  assert.equal(failing.cloning.size, 1);
+  answer({ response: 0 });
+  await settle();
+  assert.equal(failing.cloning.size, 0);
+  assert.ok(!failing.calls.some((call) => call[0] === 'add'));
 });
 
 test('a URL clone with ghq there runs ghq get with the URL, and asks git for the root of an scp-like URL as ssh://', async () => {

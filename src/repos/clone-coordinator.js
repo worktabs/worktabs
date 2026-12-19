@@ -140,19 +140,14 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   // Clones `repo` into `dest` with git where `distro` is (null here). A git repository already
   // there joins the list as it is, as `ghq get` says "exists" and goes on; any other folder there
-  // stops it. Resolves whether the repository is in the list.
+  // stops it. Resolves whether the repository is there (joinList).
   async function cloneInto(repo, dest, distro) {
-    const key = cloneKey(repo);
     if (!exists(dest)) return cloneNow(repo, { dest, distro });
     if (exists(pathApi(dest).join(dest, '.git'))) {
-      try {
-        await addClonedRepo(normalizeFolder(dest), repo, { distro, ghq: false });
-      } finally {
-        cloning.delete(key);
-        pushState();
-      }
+      joinList(normalizeFolder(dest), repo, { distro, ghq: false });
       return true;
     }
+    const key = cloneKey(repo);
     cloning.delete(key);
     pushState();
     messageBox({ type: 'error', message: t('Could not clone {repo}.', { repo: repoSlug(repo) }), detail: t('{path} already exists and is not a git repository', { path: dest }) });
@@ -162,7 +157,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // Clones `repo`, marked as being cloned meanwhile: with ghq where `folder` is, or with git into
   // `dest` where `distro` is (null here), over SSH or https as gh is set up there (gitProtocol in
   // github.js), or for a repository from a URL over the protocol the URL names. The new
-  // repository joins the list at once (addClonedRepo). A failure shows what ghq or git said.
+  // repository joins the list at once (joinList). A failure shows what ghq or git said.
   // Resolves whether it was cloned.
   async function cloneNow(repo, { folder = null, ghq = false, dest = null, distro = null }) {
     const key = cloneKey(repo);
@@ -182,13 +177,21 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       messageBox(cloneFailure(error, repo, { ssh, ghq }));
       return false;
     }
-    try {
-      await addClonedRepo(clonedFolder, repo, { distro: place, ghq });
-    } finally {
-      cloning.delete(key);
-      pushState();
-    }
+    joinList(clonedFolder, repo, { distro: place, ghq });
     return true;
+  }
+
+  // Puts a repository cloned into the list (addClonedRepo), still marked as being cloned until it
+  // is. The clone does not wait for it: the URL dialog closes when the clone has ended, and a
+  // message that its location could not be saved (saveRepository) would wait behind the dialog.
+  function joinList(folder, repo, options) {
+    const key = cloneKey(repo);
+    addClonedRepo(folder, repo, options)
+      .catch((error) => log(`clone ${repo.remote || repo.url}: ${oneLine(error.message)}`))
+      .finally(() => {
+        cloning.delete(key);
+        pushState();
+      });
   }
 
   // Puts a repository just cloned into the list, as one of the other repositories: shown at once,
