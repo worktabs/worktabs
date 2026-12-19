@@ -1,6 +1,8 @@
 {
-  "colorTheme": "Theme family managed by Worktabs settings.",
+  "colorTheme": "Whether Worktabs settings manage the color theme.",
   "colorScheme": "Appearance managed by Worktabs settings.",
+  "darkTheme": "Dark theme selected in Worktabs settings.",
+  "lightTheme": "Light theme selected in Worktabs settings.",
   "themeBackup": "Original theme choices for this tab. Worktabs removes them after restoration.",
   "restrictedMode": "Color themes are available. Commands and the Worktabs helper server require workspace trust.",
   "displayName": "Worktabs Helper",

@@ -1,10 +1,11 @@
-// Agents, VS Code and Repositories share a draft until Save. Extensions has its own actions.
+// Agents, Appearance, VS Code and Repositories share a draft until Save. Extensions has its own actions.
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
-const settingsSections = ['general', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
+const appearanceFieldsEl = document.getElementById('appearance-fields');
+const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
@@ -43,35 +44,83 @@ function updateSettingsChoices(required) {
   fillBranchSelect(agents, settingsBranchAgentEl.value);
 }
 
+function selectField({ key, label, choices, help }, value) {
+  const row = document.createElement('label');
+  row.className = 'editor-field';
+  const title = document.createElement('span');
+  title.textContent = label;
+  const name = document.createElement('small');
+  name.textContent = help || key;
+  title.append(name);
+  const select = document.createElement('select');
+  select.className = 'field';
+  for (const [choice, text] of choices) select.append(option(String(choice), text));
+  row.append(title, select);
+  const set = (next) => { select.value = String(next); };
+  set(value);
+  if (key === 'worktabs.colorTheme') select.addEventListener('change', showAppearanceField);
+  // Keep the original type of the setting, including false.
+  return { row, focus: select, set, read: () => choices[select.selectedIndex][0] };
+}
+
+// A theme is a card with a small picture of its window: title bar, activity
+// bar, side bar, editor and status bar, in the theme's own colors.
+function themeCards({ key, label, choices }, value) {
+  const row = document.createElement('fieldset');
+  row.className = 'theme-cards';
+  const legend = document.createElement('legend');
+  legend.textContent = label;
+  row.append(legend);
+  const radios = choices.map(([name, text, [bars, side, editor, accent, fg]]) => {
+    const card = document.createElement('label');
+    card.className = 'theme-card';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = key;
+    radio.value = name;
+    const preview = document.createElement('span');
+    preview.className = 'theme-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    // The page's policy blocks style attributes, but not the CSSOM.
+    for (const [prop, color] of Object.entries({ bars, side, editor, accent, fg })) preview.style.setProperty(`--${prop}`, color);
+    for (const part of ['title', 'activity', 'side', 'editor', 'status']) {
+      const node = document.createElement('span');
+      node.className = `theme-${part}`;
+      if (part === 'editor') for (let i = 0; i < 3; i++) node.append(document.createElement('i'));
+      preview.append(node);
+    }
+    const caption = document.createElement('span');
+    caption.textContent = text;
+    card.append(radio, preview, caption);
+    row.append(card);
+    return radio;
+  });
+  const set = (next) => { for (const radio of radios) radio.checked = radio.value === next; };
+  set(value);
+  const checked = () => radios.find(radio => radio.checked);
+  return { row, focus: radios[0], set, read: () => checked()?.value ?? choices[0][0] };
+}
+
 function fillEditorFields(dialog) {
   editorFieldsEl.replaceChildren();
-  editorInputs = dialog.editorFields.map(({ key, label, initial, choices, help }) => {
-    const row = document.createElement('label');
-    row.className = 'editor-field';
-    const title = document.createElement('span');
-    title.textContent = label;
-    const name = document.createElement('small');
-    name.textContent = help || key;
-    title.append(name);
-    const select = document.createElement('select');
-    select.className = 'field';
-    for (const [value, text] of choices) select.append(option(String(value), text));
-    select.value = String(dialog.editorSettings[key] ?? initial);
-    row.append(title, select);
-    editorFieldsEl.append(row);
-    // Keep the original type of the setting, including false.
-    if (key === 'worktabs.colorTheme') select.addEventListener('change', showAppearanceField);
-    return { key, row, select, initial, read: () => choices[select.selectedIndex][0] };
+  appearanceFieldsEl.replaceChildren();
+  editorInputs = dialog.editorFields.map((field) => {
+    const section = field.section || 'editor';
+    const input = (field.cards ? themeCards : selectField)(field, dialog.editorSettings[field.key] ?? field.initial);
+    (section === 'appearance' ? appearanceFieldsEl : editorFieldsEl).append(input.row);
+    return { ...input, key: field.key, section, initial: field.initial };
   });
   showAppearanceField();
 }
 
 // The hidden field remains part of the draft, including across a reset.
+// Following VS Code leaves the Worktabs themes unused, so their cards are off.
 function showAppearanceField() {
   const follow = editorInputs.find(input => input.key === 'worktabs.colorTheme').read() === 'vscode';
   for (const { key, row } of editorInputs) {
     if (key === 'worktabs.colorScheme') row.hidden = follow;
     if (key === 'window.autoDetectColorScheme') row.hidden = !follow;
+    if (row instanceof HTMLFieldSetElement) row.disabled = follow;
   }
 }
 
@@ -85,10 +134,12 @@ settingsFileEl.addEventListener('click', async () => {
   }
 });
 
-document.getElementById('editor-reset').addEventListener('click', () => {
-  for (const { select, initial } of editorInputs) select.value = String(initial);
-  showAppearanceField();
-});
+for (const section of ['appearance', 'editor']) {
+  document.getElementById(`${section}-reset`).addEventListener('click', () => {
+    for (const input of editorInputs) if (input.section === section) input.set(input.initial);
+    showAppearanceField();
+  });
+}
 
 function showCredits() {
   const list = document.getElementById('project-list');
@@ -164,7 +215,9 @@ function showSettingsSection(section) {
     if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
-    else if (section === 'editor') editorInputs[0].select.focus({ preventScroll: true });
+    else if (section === 'appearance' || section === 'editor') {
+      editorInputs.find(input => input.section === section).focus.focus({ preventScroll: true });
+    }
     else settingsDefaultAgentEl.focus({ preventScroll: true });
   }
 }

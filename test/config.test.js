@@ -81,6 +81,8 @@ test('the VS Code dialog covers every default and accepts each choice with its o
     'window.autoDetectColorScheme': true,
     'worktabs.colorTheme': 'vscode',
     'worktabs.colorScheme': 'system',
+    'worktabs.darkTheme': 'Jade',
+    'worktabs.lightTheme': 'Linen',
     'workbench.editor.editorActionsLocation': 'default',
   });
   for (const { key, initial, choices } of editorFields()) {
@@ -178,13 +180,18 @@ test('theme selection validates the family and keeps the independent VS Code pre
   const family = 'worktabs.colorTheme';
   const scheme = 'worktabs.colorScheme';
   const auto = 'window.autoDetectColorScheme';
-  const editorSettings = { [family]: 'Paper', [scheme]: 'system', [auto]: false };
+  const editorSettings = { [family]: 'worktabs', [scheme]: 'system', [auto]: false, 'worktabs.lightTheme': 'Sky' };
   const config = configFrom(t, { editorSettings });
   assert.equal(effectiveEditorSettings(config.editorSettings)[auto], true);
-  assert.equal(effectiveEditorSettings({ [family]: 'Fjord', [scheme]: 'light' })[auto], false);
+  assert.equal(effectiveEditorSettings({ [family]: 'worktabs', [scheme]: 'light' })[auto], false);
   assert.equal(effectiveEditorSettings({ ...editorSettings, [family]: 'vscode' })[auto], false);
-  assert.deepEqual(config.editorSettings, { [family]: 'Paper', [auto]: false });
-  assert.deepEqual(editorOverrides({ [family]: 'paper', [scheme]: 'black', 'worktabs.themeBackup': {} }), {});
+  assert.deepEqual(config.editorSettings, { [family]: 'worktabs', [auto]: false, 'worktabs.lightTheme': 'Sky' });
+  assert.deepEqual(editorOverrides({ [family]: 'Worktabs', [scheme]: 'black', 'worktabs.darkTheme': 'Carbon', 'worktabs.themeBackup': {} }), {});
+  // A family from before v0.26 keeps the Worktabs themes on, with the first of each kind.
+  for (const old of ['Carbon', 'Fjord', 'Paper']) {
+    assert.deepEqual(effectiveEditorSettings(configFrom(t, { editorSettings: { [family]: old } }).editorSettings),
+      { ...APPEARANCE_DEFAULTS, [family]: 'worktabs' });
+  }
 });
 
 test('config applies the default minimum release age and merges exceptions over it', (t) => {

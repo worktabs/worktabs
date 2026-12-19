@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.9.17",
+  "version": "0.10.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -33,7 +33,7 @@
       "properties": {
         "worktabs.colorTheme": {
           "type": "string",
-          "enum": ["vscode", "Carbon", "Fjord", "Paper"],
+          "enum": ["worktabs", "vscode"],
           "default": "vscode",
           "ignoreSync": true,
           "description": "%colorTheme%"
@@ -45,6 +45,20 @@
           "ignoreSync": true,
           "description": "%colorScheme%"
         },
+        "worktabs.darkTheme": {
+          "type": "string",
+          "enum": ["Jade", "Sapphire", "Amethyst", "Topaz", "Rose Quartz", "Midnight"],
+          "default": "Jade",
+          "ignoreSync": true,
+          "description": "%darkTheme%"
+        },
+        "worktabs.lightTheme": {
+          "type": "string",
+          "enum": ["Linen", "Mint", "Sky", "Lilac", "Honey", "Blossom"],
+          "default": "Linen",
+          "ignoreSync": true,
+          "description": "%lightTheme%"
+        },
         "worktabs.themeBackup": {
           "type": "object",
           "ignoreSync": true,
@@ -54,34 +68,64 @@
     },
     "themes": [
       {
-        "label": "Worktabs Carbon Dark",
+        "label": "Worktabs Jade",
         "uiTheme": "vs-dark",
-        "path": "./themes/carbon-dark.json"
+        "path": "./themes/jade.json"
       },
       {
-        "label": "Worktabs Carbon Light",
-        "uiTheme": "vs",
-        "path": "./themes/carbon-light.json"
-      },
-      {
-        "label": "Worktabs Fjord Dark",
+        "label": "Worktabs Sapphire",
         "uiTheme": "vs-dark",
-        "path": "./themes/fjord-dark.json"
+        "path": "./themes/sapphire.json"
       },
       {
-        "label": "Worktabs Fjord Light",
-        "uiTheme": "vs",
-        "path": "./themes/fjord-light.json"
-      },
-      {
-        "label": "Worktabs Paper Dark",
+        "label": "Worktabs Amethyst",
         "uiTheme": "vs-dark",
-        "path": "./themes/paper-dark.json"
+        "path": "./themes/amethyst.json"
       },
       {
-        "label": "Worktabs Paper Light",
+        "label": "Worktabs Topaz",
+        "uiTheme": "vs-dark",
+        "path": "./themes/topaz.json"
+      },
+      {
+        "label": "Worktabs Rose Quartz",
+        "uiTheme": "vs-dark",
+        "path": "./themes/rose-quartz.json"
+      },
+      {
+        "label": "Worktabs Midnight",
+        "uiTheme": "vs-dark",
+        "path": "./themes/midnight.json"
+      },
+      {
+        "label": "Worktabs Linen",
         "uiTheme": "vs",
-        "path": "./themes/paper-light.json"
+        "path": "./themes/linen.json"
+      },
+      {
+        "label": "Worktabs Mint",
+        "uiTheme": "vs",
+        "path": "./themes/mint.json"
+      },
+      {
+        "label": "Worktabs Sky",
+        "uiTheme": "vs",
+        "path": "./themes/sky.json"
+      },
+      {
+        "label": "Worktabs Lilac",
+        "uiTheme": "vs",
+        "path": "./themes/lilac.json"
+      },
+      {
+        "label": "Worktabs Honey",
+        "uiTheme": "vs",
+        "path": "./themes/honey.json"
+      },
+      {
+        "label": "Worktabs Blossom",
+        "uiTheme": "vs",
+        "path": "./themes/blossom.json"
       }
     ],
     "commands": [

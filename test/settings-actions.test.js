@@ -206,7 +206,7 @@ test('extensions picked from VSIX files or a folder become candidates', async ()
   assert.deepEqual(await canceled.actions.openDesktopCode(), { canceled: true });
 });
 
-test('changing only the family resends the pair to ready tabs and keeps the preference for later starts', async () => {
+test('changing any part of the theme choice resends all of it to ready tabs and keeps the preference for later starts', async () => {
   const { effectiveEditorSettings } = require('../src/code-server/editor-defaults');
   const sent = [];
   const { actions, config, local, wsl } = setup({
@@ -219,11 +219,13 @@ test('changing only the family resends the pair to ready tabs and keeps the pref
   const auto = 'window.autoDetectColorScheme';
   config.codexApprovalMode = 'manual';
   config.editorSettings = { [auto]: false };
-  for (const [name, mode, effective] of [['Carbon', 'system', true], ['Paper', 'system', true],
-    ['Fjord', 'light', false], ['Fjord', 'system', true], ['vscode', 'system', false]]) {
-    await actions.saveSettings({ ...config, editorSettings: { [family]: name, [scheme]: mode, [auto]: false } });
+  const darkTheme = 'worktabs.darkTheme';
+  const lightTheme = 'worktabs.lightTheme';
+  for (const [name, mode, themes, effective] of [['worktabs', 'system', {}, true], ['worktabs', 'system', { [darkTheme]: 'Midnight' }, true],
+    ['worktabs', 'light', { [darkTheme]: 'Midnight', [lightTheme]: 'Honey' }, false], ['worktabs', 'system', {}, true], ['vscode', 'system', {}, false]]) {
+    await actions.saveSettings({ ...config, editorSettings: { [family]: name, [scheme]: mode, [auto]: false, ...themes } });
     assert.deepEqual(sent.splice(0), ['local', 'wsl', 'suspended'].map(id =>
-      [id, { [family]: name, [scheme]: mode, [auto]: effective }]));
+      [id, { [family]: name, [scheme]: mode, [darkTheme]: 'Jade', [lightTheme]: 'Linen', ...themes, [auto]: effective }]));
     assert.equal(config.editorSettings[auto], false);
     assert.equal(local.managedSettings[auto], effective);
     assert.deepEqual(local.managedSettings, wsl.managedSettings);

@@ -28,7 +28,9 @@ const SHARED_FILES = ['keybindings.json', 'tasks.json', 'mcp.json'];
 const SHARED_FOLDERS = { snippets: /\.(json|code-snippets)$/i, prompts: /\.md$/i };
 const META = 'repo.json';
 const THEME_KEYS = ['workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme'];
-const THEME_CONTROLS = ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.themeBackup'];
+const THEME_CONTROLS = ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme', 'worktabs.themeBackup'];
+// The names of the Worktabs themes, and of those before v0.26.
+const PALETTE_THEME = /^Worktabs (Jade|Sapphire|Amethyst|Topaz|Rose Quartz|Midnight|Linen|Mint|Sky|Lilac|Honey|Blossom|(Carbon|Fjord|Paper) (Dark|Light))$/;
 
 // User settings can be observed between any two helper writes. A backup
 // still owns the palette during restoration, even after the selector resets.
@@ -45,7 +47,7 @@ function originalSettings(settings) {
   for (const key of THEME_KEYS) {
     // Launch writes the selectors before a delayed or missing helper
     // can take a backup. Existing unrelated themes are still originals.
-    if (!settings['worktabs.themeBackup'] && !/^Worktabs (Carbon|Fjord|Paper) (Dark|Light)$/.test(settings[key])) continue;
+    if (!settings['worktabs.themeBackup'] && !PALETTE_THEME.test(settings[key])) continue;
     const value = settings['worktabs.themeBackup']?.[key.slice('workbench.'.length)];
     if (typeof value === 'string') original[key] = value;
     else delete original[key];

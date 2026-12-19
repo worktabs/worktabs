@@ -44,18 +44,22 @@ function contrast(a, b) {
 
 test('each bundled theme supplies workbench, syntax, terminal and Worktabs colors', () => {
   const { COLORS, sidebarTheme } = require('../src/window/theme');
+  const { DARK_THEMES, LIGHT_THEMES } = require('../src/code-server/editor-defaults');
   const themes = manifest.contributes.themes;
-  const labels = ['Carbon', 'Fjord', 'Paper'].flatMap(family =>
-    ['Dark', 'Light'].map(scheme => 'Worktabs ' + family + ' ' + scheme));
-  assert.deepEqual(themes.map(t => t.label).sort(), labels.sort());
-  assert.equal(new Set(themes.map(t => t.path)).size, 6);
+  const swatches = new Map([...DARK_THEMES, ...LIGHT_THEMES].map(([name, swatch]) => ['Worktabs ' + name, swatch]));
+  assert.deepEqual(themes.map(t => t.label).sort(), [...swatches.keys()].sort());
+  assert.equal(new Set(themes.map(t => t.path)).size, 12);
   for (const { label, uiTheme, path: file } of themes) {
     const theme = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-    const dark = label.endsWith(' Dark');
+    const dark = DARK_THEMES.some(([name]) => 'Worktabs ' + name === label);
     assert.equal(theme.name, label);
     assert.equal(theme.type, dark ? 'dark' : 'light');
     assert.equal(uiTheme, dark ? 'vs-dark' : 'vs');
     const { colors, tokenColors } = theme;
+    // The cards in Settings show the theme's own colors.
+    assert.deepEqual(swatches.get(label), ['activityBar.background', 'sideBar.background', 'editor.background', 'focusBorder', 'foreground']
+      .map(key => colors[key]), label);
+    assert.equal(colors['titleBar.activeBackground'], colors['activityBar.background'], label);
     // Standard themes leave high-contrast outlines to VS Code.
     for (const key of COLORS.filter(key => !key.startsWith('contrast') && key !== 'button.border')) {
       assert.ok(colors[key], label + ' ' + key);

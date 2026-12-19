@@ -1,6 +1,8 @@
 {
-  "colorTheme": "Worktabs の設定で管理するカラーテーマです。",
+  "colorTheme": "Worktabs の設定でカラーテーマを管理するかどうかです。",
   "colorScheme": "Worktabs の設定で管理する外観です。",
+  "darkTheme": "Worktabs の設定で選んだダークのテーマです。",
+  "lightTheme": "Worktabs の設定で選んだライトのテーマです。",
   "themeBackup": "このタブの元の配色設定です。復元後に Worktabs が削除します。",
   "restrictedMode": "カラーテーマを利用できます。コマンドと Worktabs ヘルパーサーバーを使用するには、ワークスペースを信頼してください。",
   "displayName": "Worktabs Helper",

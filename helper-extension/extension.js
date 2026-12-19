@@ -204,7 +204,7 @@ async function openInSidebar(sessionId, prompt) {
 async function setUserSettings(changes) {
   const set = { ...changes.set };
   const selection = {};
-  for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'window.autoDetectColorScheme']) {
+  for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme', 'window.autoDetectColorScheme']) {
     if (!Object.hasOwn(set, key)) continue;
     selection[key] = set[key];
     delete set[key];

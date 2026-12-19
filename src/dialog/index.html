@@ -92,6 +92,7 @@
           <section id="settings-app-update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
           <div class="settings-tabs" role="tablist" data-i18n-aria-label="Settings sections">
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="Agents"></button>
+            <button id="settings-appearance-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-appearance" data-i18n="Appearance"></button>
             <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-repos-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-repos" data-i18n="Locations"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
@@ -128,9 +129,18 @@
           <div class="hint" data-i18n="Codex keeps manual approval when automatic review is unavailable."></div>
           <div class="hint" data-i18n="Existing conversations keep their selected mode."></div>
           </div>
+          <div id="settings-appearance" role="tabpanel" aria-labelledby="settings-appearance-tab" hidden>
+            <div class="editor-heading">
+              <strong data-i18n="Appearance"></strong>
+              <button id="appearance-reset" class="button" type="button" data-i18n="Restore defaults"></button>
+            </div>
+            <div class="note" data-i18n="These settings apply to the Worktabs window and to VS Code in all tabs."></div>
+            <div class="note" data-i18n="Reopen tabs in Restricted Mode or without a ready helper to apply changes."></div>
+            <div id="appearance-fields"></div>
+          </div>
           <div id="settings-editor" role="tabpanel" aria-labelledby="settings-editor-tab" hidden>
             <div class="editor-heading">
-              <strong data-i18n="Appearance for all tabs"></strong>
+              <strong data-i18n="VS Code settings for all tabs"></strong>
               <button id="editor-reset" class="button" type="button" data-i18n="Restore defaults"></button>
             </div>
             <div class="note" data-i18n="These settings apply to all repositories and folders, including WSL."></div>
