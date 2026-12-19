@@ -443,7 +443,10 @@ test('a Claude child is claimed by a prompt that carries its marker, and keeps a
   handle(quick, { hook_event_name: 'UserPromptSubmit', prompt_id: 'inbox', prompt: text });
   assert.equal((await quick.send.run(call)).status, 'started');
 
+  // The idle parent gets the report as soon as the transcript confirms it: nothing else changes.
   const f = inboxSetup(t, { base: returns });
+  f.parent();
+  await f.flush(f.router);
   const second = f.args('notes', 'claude');
   const { assignment, status } = await f.send.run(second);
   assert.equal(status, 'pending');
@@ -452,10 +455,20 @@ test('a Claude child is claimed by a prompt that carries its marker, and keeps a
   assert.equal((await f.send.run(second)).status, 'pending');
   f.router.observePeer(f.sessions.sessions.get('asked'), [{ sessionId: 'asked', promptId: 'peer', message: { content: f.claude.posted[0][1] } }]);
   assert.equal((await f.send.run(second)).status, 'started');
-  f.parent();
-  await f.flush(f.router);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.sent.length, 1);
   assert.match(f.sent[0].content.message, /result: done early/);
+
+  // A turn started after the assignment's is not the assignment's, even when the transcript
+  // confirms the message only then.
+  const late = inboxSetup(t);
+  const third = late.args('notes', 'claude');
+  assert.equal((await late.send.run(third)).status, 'pending');
+  handle(late, { hook_event_name: 'UserPromptSubmit', prompt: 'wrapped' });
+  handle(late, { hook_event_name: 'Stop', last_assistant_message: 'done' });
+  handle(late, { hook_event_name: 'UserPromptSubmit', prompt_id: 'human', prompt: 'typed by hand' });
+  late.router.observePeer(late.sessions.sessions.get('asked'), [{ sessionId: 'asked', promptId: 'peer', message: { content: late.claude.posted[0][1] } }]);
+  assert.equal((await late.send.run(third)).status, 'pending');
 });
 
 test('a Claude child gets a draft when its settings hold messages, no new conversation starts or nothing reaches its inbox', async t => {

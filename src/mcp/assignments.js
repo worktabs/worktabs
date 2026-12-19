@@ -282,10 +282,12 @@ class Assignments {
   // marker shows that its conversation took it.
   observePeer(session, records) {
     for (const pending of this.pending.values()) {
-      if (!pending.marker || pending.seen || session.tabId !== pending.tab.id) continue;
-      if (!records.some(record => record.sessionId === pending.session &&
-        JSON.stringify(record.message?.content ?? record.attachment?.prompt ?? '').includes(pending.marker))) continue;
-      pending.seen = true;
+      if (!pending.marker || pending.turn || session.tabId !== pending.tab.id) continue;
+      const record = records.find(record => record.sessionId === pending.session &&
+        JSON.stringify(record.message?.content ?? record.attachment?.prompt ?? '').includes(pending.marker));
+      if (!record) continue;
+      // A message read mid-turn joins the turn that was running.
+      pending.turn = record.promptId ?? session.turnId;
       this.claim(pending);
     }
   }
@@ -301,18 +303,23 @@ class Assignments {
   }
 
   // The assignment starts with the turn its message started in that conversation, as a submitted
-  // draft would.
+  // draft would. Until that turn is the conversation's current one, it waits: another turn there
+  // is not the assignment's.
   claim(pending) {
     const { entry, tab, client, after, active } = pending;
-    if (!pending.seen || this.pending.get(entry.id) !== pending) return;
+    if (!pending.turn || this.pending.get(entry.id) !== pending) return;
     const target = [...this.discover.conversations(client, entry.action)].find(t => t.tab === tab && t.row.id === pending.session);
-    if (!target || !active() || target.live.seq <= after || target.live.owner !== pending.proc || !target.live.turnId ||
-        target.provider !== 'claude' || !sameFolder(target.row.cwd, tab.folder)) return;
+    if (!target || !active() || target.live.seq <= after || target.live.owner !== pending.proc ||
+        target.live.turnId !== pending.turn || target.provider !== 'claude' || !sameFolder(target.row.cwd, tab.folder)) return;
     entry.child = identity(target);
     entry.childTurn = digest(target.live.turnId);
     this.finish(entry, 'started');
-    // Replies checks that the turn is still the conversation's current one.
-    if (pending.ended && digest(pending.ended[3]) === entry.childTurn) this.replies.capture(...pending.ended);
+    // Replies checks that the turn is still the conversation's current one. No session change
+    // follows to schedule the delivery.
+    if (pending.ended && digest(pending.ended[3]) === entry.childTurn) {
+      this.replies.capture(...pending.ended);
+      this.replies.schedule();
+    }
   }
 
   submitted(tabId, sessionId, proc, prompt) {
@@ -323,7 +330,7 @@ class Assignments {
       // The prompt of that turn can carry the marker before the transcript does.
       if (pending.marker) {
         if (tab.id !== tabId || pending.session !== sessionId || proc !== pending.proc) continue;
-        if (prompt.includes(pending.marker)) pending.seen = true;
+        if (prompt.includes(pending.marker)) pending.turn = this.sessions.sessions.get(sessionId)?.turnId;
         this.claim(pending);
         continue;
       }
