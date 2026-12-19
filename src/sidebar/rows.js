@@ -324,7 +324,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   // eligible so an unrelated update cannot interrupt a press or keyboard focus.
   function updateArchive(row, tabId, conversation) {
     let button = row.querySelector('.archive-session');
-    if (conversation.state === 'working' || conversation.state === 'waiting') {
+    // Background commands keep a finished row on the list, so stopping the tab still warns.
+    if (conversation.state === 'working' || conversation.state === 'waiting' || conversation.background) {
       button?.remove();
       return;
     }
@@ -335,6 +336,15 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       row.append(button);
     }
     button.setAttribute('aria-label', [button.title, conversationName(conversation)].join(' · '));
+  }
+
+  // Background commands that outlive the turn: a terminal and their count. The row's label and
+  // title say it in words (activityText), so the chip itself is hidden from screen readers.
+  function backgroundChip(count) {
+    const chip = el('span', 'background-chip');
+    chip.setAttribute('aria-hidden', 'true');
+    chip.append(icon('terminal'), String(count));
+    return chip;
   }
 
   // Clicking a conversation switches to its tab and brings the conversation to the front.
@@ -406,6 +416,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       });
       row.append(message);
     }
+    if (display?.background) row.append(backgroundChip(display.background));
     row.append(time, el('span', `dot ${badge}`));
     updateArchive(row, tab.id, conversation);
     row.addEventListener('click', () => {
@@ -419,7 +430,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return row;
   }
 
-  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark };
+  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip };
 }
 
 if (typeof module === 'object') module.exports = { createSidebarRows };

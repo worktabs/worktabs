@@ -5,12 +5,15 @@ const { parseSshPath } = require('../wsl/ssh');
 const { wslDistro } = require('../wsl/wsl');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
+const { endedTasks } = require('./claude-events');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
 // Transcript lines with the instruction files a session loaded (at the start, or nested ones as it
 // went), a hook run, or a turn's Stop hooks.
 // A message another session or a process posted to the session's inbox (local MCP delivery).
 const PEER = /"origin":\{"kind":"peer"/;
+// A task notification Claude queued: the end of a background command (claude-events.js).
+const QUEUED_TASK = /"type":"queue-operation".*<task-notification>/;
 const ATTACHMENT = /"attachment":\{"type":"(instructions|nested_memory|hook_[a-z_]+)"|"subtype":"stop_hook_summary"/;
 // The longest line read back for when the first tail starts inside it (wholeLine).
 const LINE_LIMIT = 8 * 1024 * 1024;
@@ -149,6 +152,7 @@ class ClaudeObserver {
     const records = [];
     const attachments = [];
     const peers = [];
+    const ended = [];
     if (first && start > 0) {
       // The tail starts inside a line. An attachment that lists the instruction files holds their
       // contents, so it can be longer than the tail: the cut line is read whole, once.
@@ -166,12 +170,20 @@ class ClaudeObserver {
         try { peers.push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
         continue;
       }
+      if (QUEUED_TASK.test(line)) {
+        try {
+          const record = JSON.parse(line);
+          if (record?.type === 'queue-operation') ended.push(...endedTasks(record.content));
+        } catch { /* A partial or malformed record is ignored. */ }
+        continue;
+      }
       // The instruction files loaded and the hooks run go to the harness record (harness-record.js).
       const attachment = ATTACHMENT.test(line);
       if (!attachment && !/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
       try { (attachment ? attachments : records).push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
     }
     this.store.updateTranscript(session, records);
+    this.store.endBackground(session, ended);
     if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
     if (peers.length) this.store.emit('transcript-peer', session, peers);
     if (first || !markers || !work || session.work !== work || session.turnId !== turn ||

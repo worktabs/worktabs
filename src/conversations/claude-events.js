@@ -80,4 +80,67 @@ function resetClaudeWork(session) {
   session.parentState = null;
 }
 
-module.exports = { nextState, claudeState, resetClaudeWork };
+// Background shell commands and Monitor watches outlive the turn that started them, and Claude
+// Code sends no hook when they end. Claude queues a task notification instead. It goes to the
+// transcript (`queue-operation`) and, when the conversation is idle, becomes the prompt of
+// the next turn. A notification with a <status> means the task has ended. A Monitor also sends
+// one without a status for each line it reports.
+const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+// Ended IDs are kept so a start reported after its end cannot leave a marker.
+const ENDED_LIMIT = 200;
+
+// The IDs of the tasks whose end `text` reports.
+function endedTasks(text) {
+  if (typeof text !== 'string' || !text.includes('<task-notification>')) return [];
+  const ids = [];
+  for (const [, body] of text.matchAll(NOTIFICATION)) {
+    const id = /<task-id>([^<]*)<\/task-id>/.exec(body)?.[1];
+    if (id && TASK_ID.test(id) && /<status>[a-z_]+<\/status>/.test(body)) ids.push(id);
+  }
+  return ids;
+}
+
+// The background task a tool result started, if any. Subagents are tracked by their own hooks,
+// and a subagent's tasks report to that subagent, so only the main agent's tasks count.
+function startedTask(input) {
+  if (input.hook_event_name !== 'PostToolUse' || input.agent_id || input.tool_name === 'Agent') return null;
+  const response = input.tool_response;
+  if (!response || typeof response !== 'object') return null;
+  const id = input.tool_name === 'Monitor' ? response.taskId : response.backgroundTaskId;
+  return typeof id === 'string' && TASK_ID.test(id) ? id : null;
+}
+
+// Marks tasks ended. Returns whether the session's set of running tasks changed.
+function endBackground(session, ids) {
+  let changed = false;
+  for (const id of ids) {
+    const ended = session.endedTasks ??= new Set();
+    ended.delete(id);
+    ended.add(id);
+    if (ended.size > ENDED_LIMIT) ended.delete(ended.values().next().value);
+    if (session.background?.delete(id)) changed = true;
+  }
+  if (changed && !session.background.size) session.background = null;
+  return changed;
+}
+
+// Takes what a hook says of background tasks: a start, a TaskStop, or the notification that
+// started this turn.
+function claudeBackground(session, input) {
+  const started = startedTask(input);
+  if (started && !session.endedTasks?.has(started)) (session.background ??= new Set()).add(started);
+  if (input.hook_event_name === 'PostToolUse' && input.tool_name === 'TaskStop' && !input.agent_id) {
+    const id = input.tool_input?.task_id;
+    if (typeof id === 'string' && TASK_ID.test(id)) endBackground(session, [id]);
+  }
+  if (input.hook_event_name === 'UserPromptSubmit' && !input.agent_id) endBackground(session, endedTasks(input.prompt));
+}
+
+// The process that ran the tasks has gone, and the tasks went with it.
+function resetBackground(session) {
+  session.background = null;
+  session.endedTasks = null;
+}
+
+module.exports = { nextState, claudeState, resetClaudeWork, endedTasks, endBackground, claudeBackground, resetBackground };

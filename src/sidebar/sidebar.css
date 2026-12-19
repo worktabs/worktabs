@@ -595,6 +595,31 @@ main [role='tree'] {
   font-weight: 400;
 }
 
+/* Background commands that outlive the turn. Outlined in the working color, so the row reads as
+   finished with something still running, not as working. */
+.background-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 15px;
+  padding: 0 4px 0 3px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--state-working) 55%, transparent);
+  border-radius: 8px;
+  color: var(--state-working);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.background-chip .icon {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.8;
+}
+
 /* Respond to the tree width even while the resize view covers the window.
    Preserve the status shape, exact action targets and accessible detail. */
 @container tree (max-width: 320px) {

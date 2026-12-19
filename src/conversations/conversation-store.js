@@ -7,7 +7,7 @@ const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
-const { nextState, claudeState, resetClaudeWork } = require('./claude-events');
+const { nextState, claudeState, resetClaudeWork, endBackground, claudeBackground, resetBackground } = require('./claude-events');
 
 // The existing badges show done/error even after work stops. Callers deciding
 // whether work is live also need the explicit outcome, independently of unread.
@@ -38,6 +38,7 @@ function displayActivity(session, now) {
     approvals: requests.filter((r) => r.kind === 'approval').length,
     questions: requests.filter((r) => r.kind === 'question').length,
     children: session.children?.size || 0,
+    background: session.background?.size || 0,
     outcome: session.lastOutcome?.status, outcomeAt: session.lastOutcome?.at,
     unread: session.unread,
   };
@@ -52,7 +53,10 @@ function claim(session, procId) {
     (session.retiredOwners ??= new Set()).add(session.owner);
     session.work = null;
     session.rollout = null;
-    if (session.provider !== 'codex') resetClaudeWork(session);
+    if (session.provider !== 'codex') {
+      resetClaudeWork(session);
+      resetBackground(session);
+    }
   }
   session.owner = procId;
 }
@@ -166,6 +170,7 @@ class ConversationStore extends EventEmitter {
       session.conversation = true;
       this.emit('observe-claude', session);
     }
+    claudeBackground(session, input);
     const state = claudeState(session, input);
     claudeActivity(session, input, state, now);
     if (state && state !== session.state) {
@@ -331,7 +336,10 @@ class ConversationStore extends EventEmitter {
   // and reading one in WSL would wake the distribution.
   rest(session) {
     this.release(session);
-    if (session.provider !== 'codex') resetClaudeWork(session);
+    if (session.provider !== 'codex') {
+      resetClaudeWork(session);
+      resetBackground(session);
+    }
     session.requests = null;
     session.work = null;
     session.rollout = null;
@@ -376,6 +384,12 @@ class ConversationStore extends EventEmitter {
     if (tabId) this.emit('change', tabId);
   }
 
+
+  // The transcript reports background tasks that ended (claude-observer.js). A mid-turn
+  // notification sends no hook, so this is the only end signal for it.
+  endBackground(session, ids) {
+    if (ids.length && session.provider !== 'codex' && endBackground(session, ids)) this.emit('change', session.tabId);
+  }
 
   // The observer supplies complete title records; the store owns navigation metadata.
   updateTranscript(session, records) {
@@ -439,6 +453,7 @@ class ConversationStore extends EventEmitter {
         since: session.since,
         unread: session.unread,
         cwd: session.cwd || null,
+        ...(session.background?.size ? { background: session.background.size } : {}),
         ...(session.provider ? { agent: session.provider, threadId: session.threadId, turnId: session.turnId || null,
           ...(session.subagent ? { subagent: true, parentThreadId: session.parentThreadId,
             agentNickname: session.agentNickname, agentRole: session.agentRole, agentPath: session.agentPath } : {}),
@@ -577,6 +592,8 @@ class ConversationStore extends EventEmitter {
     const session = this.sessions.get(sessionId);
     if (!session || session.tabId !== tabId || session.archived) return false;
     if (session.state === 'working' || session.state === 'waiting') return false;
+    // An archived row leaves the stop risks, and its background commands would stop unwarned.
+    if (session.background?.size) return false;
     session.archived = true;
     this.timeline.forget(session.seq);
     session.unread = false;
