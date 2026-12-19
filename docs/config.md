@@ -32,7 +32,7 @@
 | `harnessRecord` | Count what each repository's Claude Code and Codex sessions use, in `harness.json` under `repos` in the data folder (default `true`). Counts and names only; it stays on this machine. With `false`, nothing is recorded and Agents is hidden ([architecture.md](architecture.md#harness-record)) |
 | `extensionsDir` | The extensions folder shared by all instances. If empty, `extensions` in the data folder |
 | `extensions` | Extra IDs to install from Open VSX when missing, unless locked to an import. The language pack is added automatically ([extensions.md](extensions.md)) |
-| `restrictExtensionGallery` | Disable the embedded gallery (default `true`). Worktabs manages installs and updates; this is not a security sandbox |
+| `restrictExtensionGallery` | Pin Worktabs-managed extension versions in the embedded Open VSX gallery (default `true`); other extensions can be installed freely |
 | `editorSettings` | [VS Code settings for all tabs](#vs-code-settings-for-all-tabs), including WSL. Only values that differ from the defaults are saved |
 | `agents` | Providers to open. `["claude"]` is the default. Use `["codex"]` or `["claude", "codex"]` for Codex. Claude and Codex install from Open VSX by default |
 | `defaultAgent` | Agent opened in new tabs when more than one agent is enabled (`"claude"` or `"codex"`) |

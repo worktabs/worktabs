@@ -30,7 +30,7 @@ const DEFAULTS = {
   // Installed from Open VSX into extensionsDir when missing, with the language pack of VS Code's
   // display language (withLanguagePack in i18n).
   extensions: [],
-  // Embedded editors use the Worktabs extension manager instead of a second gallery.
+  // Pin Worktabs-managed versions in the embedded gallery; allow other extensions.
   restrictExtensionGallery: true,
   editorSettings: {},
   // Agent providers to install and show in Worktabs. The default keeps the old behavior.

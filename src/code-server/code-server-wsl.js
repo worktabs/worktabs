@@ -485,6 +485,7 @@ class WslCodeServerManager extends InstanceManager {
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({
       files: this.files, extensionsDir: this.extensionsDir, userDataDir,
+      gallerySpecs: this.restrictExtensionGallery ? () => this.extensionSpecs?.(this.target) || this.extensions || [] : undefined,
       userDir: (id) => `${this.userDataDir(id)}/User`,
       managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
       shareSettings,
@@ -516,7 +517,7 @@ class WslCodeServerManager extends InstanceManager {
         env: {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
-          ...(this.restrictExtensionGallery ? { EXTENSIONS_GALLERY: '{}' } : {}),
+          EXTENSIONS_GALLERY: undefined,
         },
       });
       // Probe the actual editor through the tunnel with just this tab's

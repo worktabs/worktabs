@@ -1356,9 +1356,10 @@ app.whenReady().then(async () => {
         dataDir,
         deliveryKey: id => tabs.has(id) ? hooks.delivery?.prepare(tabs.get(id)) : undefined,
         codexLauncher: path.join(NATIVE_DIR, 'codex-wrap.exe'),
-        env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, ...(config.restrictExtensionGallery ? { EXTENSIONS_GALLERY: '{}' } : {}) },
+        env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, EXTENSIONS_GALLERY: undefined },
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
+        gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);
