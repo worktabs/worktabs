@@ -9,9 +9,9 @@ const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
 const presets = ['view', 'send'];
 // Git checks a branch name as well. This keeps options and odd characters out first.
 const branchName = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,120}$/;
-// Delegating needs a parent conversation to report to. Worktabs knows it only for a Claude Code
-// process it launched: one claude process runs one conversation at a time.
-const agentPresets = { claude: [...presets, 'delegate'], codex: presets };
+// Delegating needs a parent conversation to report to. Worktabs knows it only for the agents it
+// launched (agent-tokens.js callerOf), never for another program.
+const agentPresets = { claude: [...presets, 'delegate'], codex: [...presets, 'delegate'] };
 
 function onlyKeys(value, keys) {
   return value && Object.keys(value).every(key => keys.includes(key));
@@ -130,10 +130,11 @@ function readGrants(file) {
  * @param {number} port
  * @param {string | undefined} authorization
  * @param {InstanceType<typeof import('./agent-tokens').AgentTokens> | null} [tokens]
- * @param {((holder: import('./agent-tokens').Holder) => import('./agent-tokens').Caller | null) | null} [caller]
- *   the conversation a token holder runs, which becomes its client's parent
+ * @param {((holder: import('./agent-tokens').Holder, message: any) => import('./agent-tokens').Caller | null) | null} [caller]
+ *   the conversation that makes the request, which becomes its client's parent
+ * @param {any} [message] the JSON-RPC request, once read
  */
-function authenticate(read, port, authorization, tokens = null, caller = null) {
+function authenticate(read, port, authorization, tokens = null, caller = null, message = null) {
   const match = /^Bearer ([0-9a-f]{64})$/i.exec(authorization || '');
   if (!match) return null;
   const config = read();
@@ -145,7 +146,7 @@ function authenticate(read, port, authorization, tokens = null, caller = null) {
   const agent = holder && config.clients.find(client => client.agent === holder.agent);
   // The agent's client as configured, plus the calling conversation as its parent: delivery
   // rebuilds the same client to compare it with the current grant.
-  return agent ? withParent(agent, caller?.(holder)) : null;
+  return agent ? withParent(agent, caller?.(holder, message)) : null;
 }
 
 module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets, agentPresets, branchName };

@@ -38,6 +38,23 @@ test('the Codex event queue keeps transitions ordered without holding up the pip
   assert.deepEqual(sent.filter((e) => e.type).map((e) => e.type), ['codex-account', 'codex-usage']);
 });
 
+test('the queue keeps each Worktabs tool call, even two in a row from one turn', async () => {
+  const sent = [];
+  let release;
+  const first = new Promise((resolve) => { release = resolve; });
+  const queue = eventQueue(async (event) => { if (!sent.length) await first; sent.push(event); });
+  const events = [
+    { threadId: 't', turnId: 'a', state: 'working' },
+    { type: 'codex-tool-call', threadId: 't', turnId: 'a', callId: 'c1' },
+    { type: 'codex-tool-call', threadId: 't', turnId: 'a', callId: 'c2' },
+    { threadId: 't', turnId: 'a', state: 'working' },
+  ];
+  events.forEach(queue.push);
+  release();
+  await queue.flush();
+  assert.deepEqual(sent, events);
+});
+
 test('the queue preserves request changes and interrupted outcomes across identical badges', async () => {
   const sent = [];
   const queue = eventQueue(async (event) => { sent.push(event); });

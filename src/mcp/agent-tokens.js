@@ -4,6 +4,7 @@
 // the token's digest, in memory, bound to the tab, the wrapper process and the agent: turning
 // the agent off, turning local MCP off or stopping the tab drops it, so access stops at once.
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 
 const agents = /** @type {const} */ (['claude', 'codex']);
 // Not "worktabs": the setup help names a hand-made entry that way. --mcp-config replaces a user
@@ -24,9 +25,17 @@ const names = { claude: 'Claude Code', codex: 'Codex' };
 // A wrapper that crashed never releases its token. Its tab stopping does, and this bounds what
 // a tab holds until then.
 const perTab = 64;
+// The Worktabs tool calls the Codex wrappers saw start, kept to tell which thread makes each one:
+// the newest ones, for a while.
+const callLimit = 256;
+const callAge = 10 * 60 * 1000;
+// How long a call waits for its wrapper's report: the wrapper sees the call start as Codex sends
+// it, and its report takes another hop to Worktabs.
+const callWait = 3000;
 
 /** @typedef {'claude' | 'codex'} Agent */
 /** @typedef {{ agent: Agent, tabId: string, procId: string }} Holder */
+/** @typedef {{ threadId: string, turnId: string, at: number }} Call */
 
 /** @param {unknown} value @returns {value is Agent} */
 function isAgent(value) {
@@ -52,10 +61,14 @@ function launchArgs(agent, url) {
     '-c', `mcp_servers.${serverName}.bearer_token_env_var=${JSON.stringify(tokenEnv)}`];
 }
 
-class AgentTokens {
-  /** @param {{ random?: (size: number) => Buffer }} [options] */
-  constructor({ random = crypto.randomBytes } = {}) {
+class AgentTokens extends EventEmitter {
+  /** @param {{ random?: (size: number) => Buffer, now?: () => number }} [options] */
+  constructor({ random = crypto.randomBytes, now = Date.now } = {}) {
+    super();
     this.random = random;
+    this.now = now;
+    /** @type {Map<string, Call>} tab, process and call ID -> the Codex thread and turn that made it */
+    this.calls = new Map();
     /** @type {Map<string, Holder>} digest (hex) -> holder */
     this.held = new Map();
     // Discovery and delivery bind their references to a client's tokenHash. Each agent's
@@ -92,6 +105,59 @@ class AgentTokens {
     return this.held.get(digest.toString('hex')) || null;
   }
 
+  /** @param {string | undefined} authorization an HTTP Authorization header */
+  holderOf(authorization) {
+    const match = /^Bearer ([0-9a-f]{64})$/i.exec(authorization || '');
+    return match ? this.match(crypto.createHash('sha256').update(match[1]).digest()) : null;
+  }
+
+  /**
+   * A Worktabs tool call a Codex wrapper saw start in one of its threads.
+   * @param {string} tabId @param {string} procId
+   * @param {{ callId?: unknown, threadId?: unknown, turnId?: unknown }} input
+   */
+  call(tabId, procId, { callId, threadId, turnId }) {
+    const valid = (/** @type {unknown} */ value) => typeof value === 'string' && value.length > 0 && value.length <= 200;
+    if (!valid(callId) || !valid(threadId) || !valid(turnId)) return;
+    const key = JSON.stringify([tabId, procId, callId]);
+    const now = this.now();
+    for (const [old, call] of this.calls) if (now - call.at > callAge) this.calls.delete(old);
+    this.calls.delete(key);
+    this.calls.set(key, { threadId: /** @type {string} */ (threadId), turnId: /** @type {string} */ (turnId), at: now });
+    if (this.calls.size > callLimit) this.calls.delete(/** @type {string} */ (this.calls.keys().next().value));
+    this.emit('call', key);
+  }
+
+  /** @param {string} tabId @param {string} procId @param {unknown} callId */
+  callOf(tabId, procId, callId) {
+    if (typeof callId !== 'string') return null;
+    const call = this.calls.get(JSON.stringify([tabId, procId, callId]));
+    return call && this.now() - call.at <= callAge ? call : null;
+  }
+
+  /**
+   * The call once its wrapper has reported it, or null after a while: the report and the call
+   * travel separately.
+   * @param {string} tabId @param {string} procId @param {unknown} callId @param {number} [wait]
+   * @returns {Promise<Call | null>}
+   */
+  async waitCall(tabId, procId, callId, wait = callWait) {
+    if (typeof callId !== 'string') return null;
+    const found = this.callOf(tabId, procId, callId);
+    if (found) return found;
+    const key = JSON.stringify([tabId, procId, callId]);
+    return new Promise(resolve => {
+      const done = (/** @type {Call | null} */ call) => {
+        clearTimeout(timer);
+        this.off('call', listen);
+        resolve(call);
+      };
+      const listen = (/** @type {string} */ added) => { if (added === key) done(this.callOf(tabId, procId, callId)); };
+      const timer = setTimeout(() => done(null), wait);
+      this.on('call', listen);
+    });
+  }
+
   /** @param {(holder: Holder) => boolean} test */
   drop(test) {
     for (const [digest, holder] of this.held) if (test(holder)) this.held.delete(digest);
@@ -106,7 +172,10 @@ class AgentTokens {
   dropAgent(agent) { this.drop(h => h.agent === agent); }
 
   /** @param {string} tabId */
-  dropTab(tabId) { this.drop(h => h.tabId === tabId); }
+  dropTab(tabId) {
+    this.drop(h => h.tabId === tabId);
+    for (const key of this.calls.keys()) if (JSON.parse(key)[0] === tabId) this.calls.delete(key);
+  }
 
   dropAll() { this.held.clear(); }
 
@@ -134,20 +203,35 @@ function withAgents(config, tokens) {
 /** @typedef {{ folder: string, conversation: string }} Caller */
 
 /**
- * The conversation a Claude Code process runs now, as its hooks report it (X-Wrapper-Proc): one
- * claude process runs one conversation at a time, so its token names that one. A Codex
- * app-server runs many threads, so its token names none.
+ * The conversation that makes a request.
+ * - Claude Code: the one its process runs now, as its hooks report it (X-Wrapper-Proc). One
+ *   claude process runs one conversation at a time, so its token names that one.
+ * - Codex: one app-server runs many threads, so its token names none. A tool call carries its
+ *   call ID (_meta.callId), and the wrapper reports which thread started that call
+ *   (AgentTokens.call). The thread must be the one Codex names in the call as well, run by that
+ *   process, in the turn that made the call.
+ * Requests other than a tool call name no conversation for Codex.
  * @param {{ procs: Map<string, string>, sessions: Map<string, any> }} sessions the conversation store
  * @param {Map<string, { folder: string }>} tabs
  * @param {Holder} holder
+ * @param {any} [message] the JSON-RPC request
+ * @param {AgentTokens | null} [tokens]
  * @returns {Caller | null}
  */
-function callerOf(sessions, tabs, holder) {
-  if (holder.agent !== 'claude') return null;
+function callerOf(sessions, tabs, holder, message = null, tokens = null) {
+  const tab = tabs.get(holder.tabId);
+  if (!tab) return null;
+  if (holder.agent === 'codex') {
+    const meta = message?.method === 'tools/call' ? message.params?._meta : null;
+    const call = meta && tokens?.callOf(holder.tabId, holder.procId, meta.callId);
+    if (!call || meta['x-codex-turn-metadata']?.thread_id !== call.threadId || !/^[a-zA-Z0-9_-]{1,200}$/.test(call.threadId)) return null;
+    const session = sessions.sessions.get(`codex:${holder.tabId}:${call.threadId}`);
+    if (!session || session.tabId !== holder.tabId || session.owner !== holder.procId || session.turnId !== call.turnId) return null;
+    return { folder: tab.folder, conversation: 'codex:' + call.threadId };
+  }
   const id = sessions.procs.get(holder.procId);
   const session = id && sessions.sessions.get(id);
-  const tab = tabs.get(holder.tabId);
-  if (!session || !tab || session.provider === 'codex' || session.tabId !== holder.tabId ||
+  if (!session || session.provider === 'codex' || session.tabId !== holder.tabId ||
       session.owner !== holder.procId || !/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return null;
   return { folder: tab.folder, conversation: 'claude:' + id };
 }
@@ -187,6 +271,14 @@ function agentLauncher({ tokens, read, listener, localTab }) {
     /** @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key */
     release(agent, tabId, procId, key) {
       if (isAgent(agent) && tokens.keyOf(agent, key)) tokens.release(agent, tabId, procId);
+    },
+    /**
+     * A Codex wrapper saw one of its threads start a Worktabs tool call. Only a process holding a
+     * Codex token can make that call, so only its reports count.
+     * @param {string} tabId @param {string} procId @param {any} input
+     */
+    call(tabId, procId, input) {
+      if (tokens.holders('codex').some(h => h.tabId === tabId && h.procId === procId)) tokens.call(tabId, procId, input);
     },
   };
 }

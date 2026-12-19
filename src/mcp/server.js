@@ -63,7 +63,7 @@ function createMcpServer(read, tools, tokens = null, caller = null) {
     if (req.headers.origin !== undefined || req.headers.host !== '127.0.0.1:' + port ||
         req.headersDistinct.host?.length !== 1) return reject(403);
     if (req.url !== '/mcp') return reject(404);
-    const grant = () => authenticate(read, port, req.headers.authorization, tokens, caller);
+    const grant = (message = null) => authenticate(read, port, req.headers.authorization, tokens, caller, message);
     if (req.headersDistinct.authorization?.length !== 1 || !grant()) return reject(401);
     if (req.method !== 'POST') return reject(405);
     if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return reject(415);
@@ -82,8 +82,14 @@ function createMcpServer(read, tools, tokens = null, caller = null) {
       let message;
       try { message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); }
       catch { return reject(400); }
+      // Which Codex thread makes a tool call is known once its wrapper reports the call, which
+      // can come just after the call itself (AgentTokens.waitCall).
+      const holder = tokens?.holderOf(req.headers.authorization);
+      if (holder?.agent === 'codex' && message?.method === 'tools/call') {
+        await tokens?.waitCall(holder.tabId, holder.procId, message.params?._meta?.callId);
+      }
       // A client can keep the body open across a revocation.
-      const client = grant();
+      const client = grant(message);
       if (!client) return reject(401);
       try {
         const reply = await respond(message, tools(client));
@@ -125,7 +131,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
     file: path.join(path.dirname(file), 'mcp-assignments.json') });
   const server = createMcpServer(read, client => [
     ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []),
-  ], tokens, holder => callerOf(sessions, tabs, holder));
+  ], tokens, (holder, message) => callerOf(sessions, tabs, holder, message, tokens));
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);
     const { replies } = assignments;

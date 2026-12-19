@@ -236,9 +236,8 @@ function mcpAgentCard(state, agent) {
   const label = mcpEl('label', 'agent-name');
   label.append(mcpCheckbox(info.enabled, (on) => change({ enabled: on })),
     agent === 'claude' ? t('Allow Claude Code to use Worktabs tools') : t('Allow Codex to use Worktabs tools'));
-  // Only Claude Code can delegate: Worktabs knows which conversation each of its processes runs.
-  const preset = mcpPresetSelect(info.preset, (value) => change({ preset: value }),
-    agent === 'claude' ? ['view', 'send', 'delegate'] : undefined);
+  // Only the agents can delegate: Worktabs knows which conversation makes each of their calls.
+  const preset = mcpPresetSelect(info.preset, (value) => change({ preset: value }), ['view', 'send', 'delegate']);
   preset.disabled = !info.enabled;
   preset.setAttribute('aria-label', t('Access for {agent}', { agent: MCP_AGENT_NAMES[agent] }));
   head.append(label, preset);

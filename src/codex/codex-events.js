@@ -8,6 +8,8 @@ const ACTIVITY = new Map([
   ['dynamicToolCall', 'tool'], ['collabAgentToolCall', 'tool'], ['webSearch', 'tool'],
   ['imageView', 'tool'], ['imageGeneration', 'tool'],
 ]);
+// The server Worktabs connects each app-server to (src/mcp/agent-tokens.js serverName).
+const WORKTABS_SERVER = 'worktabs-app';
 const PROGRESS = new Map([
   ['item/agentMessage/delta', 'reply'], ['item/commandExecution/outputDelta', 'command'],
   ['item/fileChange/outputDelta', 'edit'], ['item/fileChange/patchUpdated', 'edit'],
@@ -210,6 +212,13 @@ class CodexObserver {
     }
     const { method, params: p } = message;
     if (!p || typeof p !== 'object') return;
+    // One app-server runs many threads, so a call to Worktabs tools does not say which thread
+    // asks. Codex passes the call's ID to the tool as well, which ties the call to its thread.
+    if (method === 'item/started' && p.item?.type === 'mcpToolCall' && p.item.server === WORKTABS_SERVER &&
+        typeof p.item.id === 'string' && p.item.id && typeof p.threadId === 'string' && p.threadId &&
+        typeof p.turnId === 'string' && p.turnId) {
+      this.onEvent({ type: 'codex-tool-call', threadId: p.threadId, turnId: p.turnId, callId: p.item.id });
+    }
     if (method === 'thread/started') {
       if (this.excluded.has(p.thread?.id)) return;
       if (!excludedThread(p.thread) && this.defer(message, p.thread?.id)) return;
