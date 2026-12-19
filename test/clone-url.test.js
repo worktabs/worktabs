@@ -78,6 +78,8 @@ test('parseCloneUrl refuses other forms', () => {
     'https://evil.example/%2e%2e/%2e%2e/r',
     'git@evil.example:o/..%2F..%2Fr',
     'git@evil.example:../../r',
+    // An option to ghq, or to ssh as its user.
+    '-oProxyCommand=calc@evil.example:o/r',
   ]) {
     assert.ok(parseCloneUrl(text).error, text);
   }

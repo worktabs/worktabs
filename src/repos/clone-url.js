@@ -6,7 +6,8 @@ const { hostOf, isGithubHost, remoteOf, remoteParts } = require('./github-remote
 
 // git's scp-like form for SSH: [user@]host:path. The host has two characters or more, so that a
 // drive letter (C:repo) is not taken for one, and no "//" follows the colon (a URL's scheme).
-const SCP_URL = /^(?:([^@\s/:]+)@)?([^@\s/:\\]{2,}):(?!\/\/)(.+)$/;
+// The user does not start with "-", so that `ghq get <url>` cannot take the URL for an option.
+const SCP_URL = /^(?:([^@\s/:-][^@\s/:]*)@)?([^@\s/:\\]{2,}):(?!\/\/)(.+)$/;
 // A host name or an IPv4 address, as a folder name under the root.
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
 // Names that cannot be folders on Windows, or that would leave the root: a "/" can come in
