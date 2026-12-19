@@ -59,11 +59,13 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   const { editorFields, visualizerVersions, ...options } = settingsDialog(dialog);
   assert.equal(visualizerVersions.office, require('../src/harness/visualizers.json').office.version);
   const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true }));
+  assert.equal(settingsDialog({ platform: 'darwin' }).platform, 'darwin');
   assert.equal(release.appVersion, '0.17.0');
   assert.equal(release.canCheckApp, true);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
+    platform: process.platform,
     appVersion: '',
     canCheckApp: false,
     editorSettings,

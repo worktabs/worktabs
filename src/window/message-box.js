@@ -95,10 +95,12 @@ function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
 }
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean }} [options] */
-function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section, appVersion, codeServerVersion, canCheckApp } = {}) {
+/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, editorSettings?: object, section?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, platform?: string }} [options] */
+function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', editorSettings, section, appVersion, codeServerVersion, canCheckApp, platform = process.platform } = {}) {
   return {
     kind: 'settings',
+    // The Locations page shows WSL only on Windows, before its own read answers.
+    platform: text(platform),
     appVersion: text(appVersion),
     ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),
     visualizerVersions: Object.fromEntries(Object.entries(pins).map(([id, pin]) => [id, pin.version])),

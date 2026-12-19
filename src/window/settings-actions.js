@@ -13,11 +13,12 @@ const { LOCATION, effectiveEditorSettings, editorOverrides } = require('../code-
 const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
+const { checkedSourceChoices } = require('../repos/repo-sources');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices) => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -42,6 +43,10 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   let agentSetupPending = false;
 
   async function saveSettings(input) {
+    // The Locations pane's rows, first: a settings file that cannot be written stops the
+    // whole Save, and the dialog shows why.
+    const sources = checkedSourceChoices(input?.sources);
+    if (sources) saveSources(sources);
     const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
     const branchAgent = normalizeBranchAgent(input?.branchAgent, agents, defaultAgent);

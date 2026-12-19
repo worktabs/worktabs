@@ -94,4 +94,131 @@ function migrateRepoSources({ config, saveConfig, cached, platform = process.pla
   config.repoSources = migrated;
 }
 
-module.exports = { chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice };
+// ---- The Locations pane in Settings (#367) ---------------------------------------------------
+
+const SSH_ALIAS = /^[a-z0-9][a-z0-9._-]*$/i;
+const sshAlias = (source) => {
+  const match = /^ssh:(.+)$/i.exec(source);
+  return match && SSH_ALIAS.test(match[1]) ? match[1].toLowerCase() : null;
+};
+// The sources the app knows. "wsl" and "wsl:<name>" are known everywhere: on macOS they are
+// simply not read (usableSources in repo-catalog.js).
+const isKnownSource = (source) => typeof source === 'string' && (source === 'ghq' || /^wsl(:.+)?$/i.test(source) || sshAlias(source) !== null);
+
+/**
+ * What the Locations pane shows, from the settings and what was found on this machine:
+ *   local: whether "ghq" (this machine's roots) is read, and how many listed repositories it gave
+ *   wsl: null off Windows; else the distributions, those installed in wsl.exe's order and then
+ *     those chosen but not installed (or all chosen ones when wsl.exe could not be read, with
+ *     `installed: null`). `state`: 'chosen' (repoSources), 'ignored' (ignoredRepoSources) or
+ *     'new' (not answered yet; the side bar asks about it). A declined distribution that is not
+ *     installed is left out
+ *   ssh: the hosts of the SSH config, then those only in repoSources (`inConfig: false`)
+ *   unknown: the entries of repoSources the app does not understand, kept as they are on save
+ * Counts are the listed repositories each source gave (`repos`, the side bar's list).
+ * @param {{ repoSources?: unknown[], ignoredRepoSources?: string[], installed: string[] | null, sshHosts: string[], repos?: { sources: string[] }[], platform?: string }} input
+ */
+function sourcesView({ repoSources = [], ignoredRepoSources = [], installed, sshHosts, repos = [], platform = process.platform }) {
+  const strings = /** @type {string[]} */ (repoSources.filter((source) => typeof source === 'string'));
+  const chosen = lower(strings);
+  const ignored = lower(ignoredRepoSources);
+  const counts = new Map();
+  for (const repo of repos) for (const source of new Set(repo.sources.map((name) => name.toLowerCase()))) counts.set(source, (counts.get(source) || 0) + 1);
+  const count = (source) => counts.get(source.toLowerCase()) || 0;
+
+  let wsl = null;
+  if (platform === 'win32') {
+    const present = installed && new Set(installed.map((name) => name.toLowerCase()));
+    const state = (name) => {
+      const key = `wsl:${name}`.toLowerCase();
+      return chosen.has(key) ? 'chosen' : ignored.has(key) ? 'ignored' : 'new';
+    };
+    const distros = (installed || []).map((name) => ({ name, state: state(name), installed: /** @type {boolean | null} */ (true), count: count(`wsl:${name}`) }));
+    const seen = new Set(distros.map(({ name }) => name.toLowerCase()));
+    for (const source of strings) {
+      const name = wslName(source);
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      distros.push({ name, state: 'chosen', installed: present ? false : null, count: count(source) });
+    }
+    wsl = { distros, known: Boolean(installed) };
+  }
+
+  const ssh = [];
+  const hosts = new Set();
+  for (const alias of sshHosts) {
+    if (hosts.has(alias)) continue;
+    hosts.add(alias);
+    ssh.push({ alias, chosen: chosen.has(`ssh:${alias}`), inConfig: true, count: count(`ssh:${alias}`) });
+  }
+  for (const source of strings) {
+    const alias = sshAlias(source);
+    if (!alias || hosts.has(alias)) continue;
+    hosts.add(alias);
+    ssh.push({ alias, chosen: true, inConfig: false, count: count(source) });
+  }
+
+  return {
+    local: { chosen: chosen.has('ghq'), count: count('ghq') },
+    wsl,
+    ssh,
+    unknown: repoSources.filter((source) => !isKnownSource(source)).map((source) => (typeof source === 'string' ? source : JSON.stringify(source))),
+  };
+}
+
+/**
+ * The settings after Save in the Locations pane. `choices` holds only what the user changed:
+ * `ghq` (this machine's roots), `wsl` and `ssh` by name, true to read. A distribution unchecked
+ * goes to ignoredRepoSources, so that the side bar does not ask about it again; one left
+ * untouched stays as it was (a new one is still asked about). An SSH host unchecked just leaves
+ * repoSources. Only names the pane was offered (`offered`) are taken: the page cannot add a host
+ * or a distribution of its own. Entries the pane does not understand keep their place.
+ * @param {{ repoSources?: unknown[], ignoredRepoSources?: string[] }} config
+ * @param {{ ghq?: boolean, wsl?: Record<string, boolean>, ssh?: Record<string, boolean> }} choices
+ * @param {{ distros: string[], hosts: string[] }} offered
+ * @returns {{ repoSources: unknown[], ignoredRepoSources: string[] }}
+ */
+function applySourceChoices(config, choices, offered) {
+  let repoSources = [...(config.repoSources || [])];
+  let ignoredRepoSources = [...(config.ignoredRepoSources || [])];
+  if (typeof choices.ghq === 'boolean') {
+    const has = repoSources.includes('ghq');
+    if (choices.ghq && !has) repoSources.unshift('ghq');
+    if (!choices.ghq) repoSources = repoSources.filter((source) => source !== 'ghq');
+  }
+  const distros = new Map(offered.distros.map((name) => [name.toLowerCase(), name]));
+  for (const [name, scan] of Object.entries(choices.wsl || {})) {
+    const known = distros.get(name.toLowerCase());
+    if (!known || typeof scan !== 'boolean') continue;
+    // Spelled as the settings already spell it, else as wsl.exe does.
+    const spelled = repoSources.find((source) => typeof source === 'string' && source.toLowerCase() === `wsl:${known}`.toLowerCase());
+    const next = chooseSource({ repoSources: /** @type {string[]} */ (repoSources), ignoredRepoSources }, typeof spelled === 'string' ? spelled : `wsl:${known}`, scan);
+    ({ repoSources, ignoredRepoSources } = next);
+  }
+  const hosts = new Set(offered.hosts.map((alias) => alias.toLowerCase()));
+  for (const [alias, read] of Object.entries(choices.ssh || {})) {
+    const key = alias.toLowerCase();
+    if (!hosts.has(key) || typeof read !== 'boolean') continue;
+    const has = repoSources.some((source) => typeof source === 'string' && sshAlias(source) === key);
+    if (read && !has) repoSources.push(`ssh:${key}`);
+    if (!read) repoSources = repoSources.filter((source) => typeof source !== 'string' || sshAlias(source) !== key);
+  }
+  return { repoSources, ignoredRepoSources };
+}
+
+/**
+ * The choices a Save sent from the page, as applySourceChoices takes them: true or false by name,
+ * anything else left out. null when there are none.
+ * @param {unknown} input
+ * @returns {{ ghq?: boolean, wsl: Record<string, boolean>, ssh: Record<string, boolean> } | null}
+ */
+function checkedSourceChoices(input) {
+  if (!input || typeof input !== 'object') return null;
+  const { ghq, wsl, ssh } = /** @type {{ ghq?: unknown, wsl?: unknown, ssh?: unknown }} */ (input);
+  const flags = (value) => Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+    .filter(([name, on]) => typeof on === 'boolean' && name.length > 0 && name.length <= 255)
+    .slice(0, 256));
+  return { ...(typeof ghq === 'boolean' ? { ghq } : {}), wsl: flags(wsl), ssh: flags(ssh) };
+}
+
+module.exports = { applySourceChoices, checkedSourceChoices, chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice, sourcesView };

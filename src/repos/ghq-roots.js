@@ -244,6 +244,34 @@ async function scanRoots(roots, { readdir = fs.promises.readdir, stat = fs.promi
   return [...found.values()].sort((a, b) => a.path.localeCompare(b.path, 'en', { sensitivity: 'base' }));
 }
 
+/**
+ * How many of the repositories at `paths` are under each root (the Locations pane in
+ * Settings shows it beside each root). A repository under two roots (one inside the other)
+ * counts for the deeper one.
+ * @param {string[]} roots
+ * @param {string[]} paths
+ * @param {string} [platform] 'win32' compares without case, as Windows' folders are
+ * @returns {number[]}
+ */
+function reposUnder(roots, paths, platform = process.platform) {
+  const api = platform === 'win32' ? path.win32 : path.posix;
+  const key = (p) => {
+    const normal = api.normalize(p).replace(/[\\/]+$/, '');
+    return platform === 'win32' ? normal.toLowerCase() : normal;
+  };
+  const keys = roots.map(key);
+  const counts = roots.map(() => 0);
+  for (const repo of paths) {
+    const folder = key(repo);
+    let best = -1;
+    keys.forEach((root, i) => {
+      if (folder.startsWith(root + api.sep) && (best < 0 || root.length > keys[best].length)) best = i;
+    });
+    if (best >= 0) counts[best]++;
+  }
+  return counts;
+}
+
 module.exports = {
   SCAN_DEPTH,
   REPOS_SCRIPT,
@@ -252,6 +280,7 @@ module.exports = {
   parseSettingsOutput,
   readGhqSettings,
   readWslGhqSettings,
+  reposUnder,
   resolveGhqRoots,
   scanRoots,
   wslRoots,

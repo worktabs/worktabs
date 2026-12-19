@@ -229,3 +229,16 @@ test('changing only the family resends the pair to ready tabs and keeps the pref
     assert.deepEqual(local.managedSettings, wsl.managedSettings);
   }
 });
+
+test('saving settings passes the Repositories rows on, checked, and stops when they cannot be saved', async () => {
+  const saved = [];
+  const { actions, calls } = setup({ saveSources: (choices) => saved.push(choices) });
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', sources: { wsl: { Ubuntu: false, Bad: 'x' }, ssh: { box: true } } });
+  assert.deepEqual(saved, [{ wsl: { Ubuntu: false }, ssh: { box: true } }]);
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', sources: null });
+  assert.equal(saved.length, 1);
+  const failing = setup({ saveSources: () => { throw new Error('EACCES'); } });
+  await assert.rejects(failing.actions.saveSettings({ agents: ['claude'], sources: { ghq: false } }), /EACCES/);
+  assert.equal(failing.calls.some((call) => call[0] === 'save'), false);
+  assert.ok(calls);
+});

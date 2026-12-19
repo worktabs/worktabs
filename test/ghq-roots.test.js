@@ -3,7 +3,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const { REPOS_SCRIPT, SCAN_DEPTH, SETTINGS_SCRIPT, parseSettingsOutput, readGhqSettings, readWslGhqSettings, resolveGhqRoots, scanRoots, wslRoots } = require('../src/repos/ghq-roots');
+const { REPOS_SCRIPT, SCAN_DEPTH, SETTINGS_SCRIPT, parseSettingsOutput, readGhqSettings, readWslGhqSettings, reposUnder, resolveGhqRoots, scanRoots, wslRoots } = require('../src/repos/ghq-roots');
 const { ghqRepos } = require('../src/repos/repo-catalog');
 const { makeRepo, tempDir } = require('./support');
 
@@ -227,4 +227,9 @@ test('REPOS_SCRIPT scans ghq\'s roots with sh, find and git as scanRoots does', 
   fs.writeFileSync(global, '');
   fs.mkdirSync(path.join(home, 'ghq', 'github.com', 'me', 'dots', '.git'), { recursive: true });
   assert.deepEqual(scan(), [`g ${path.join(home, 'ghq', 'github.com', 'me', 'dots')}`]);
+});
+
+test('reposUnder counts each repository under its deepest root', () => {
+  assert.deepEqual(reposUnder(['C:\\repos', 'C:\\repos\\work', 'D:\\ghq'], ['c:\\Repos\\github.com\\a\\b', 'C:\\repos\\work\\x\\y\\z', 'E:\\other', 'C:\\repos'], 'win32'), [1, 1, 0]);
+  assert.deepEqual(reposUnder(['/home/me/ghq/'], ['/home/me/ghq/github.com/a/b', '/home/me/ghqx/a'], 'linux'), [1]);
 });

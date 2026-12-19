@@ -45,6 +45,11 @@ contextBridge.exposeInMainWorld('host', {
   },
   // The Local MCP page. Each change resolves with the new state, and a token only from the
   // change that issued it.
+  sources: {
+    state: () => ipcRenderer.invoke('sources:state'),
+    browseRoot: () => ipcRenderer.invoke('sources:browse-root'),
+    addRoot: (root) => ipcRenderer.invoke('sources:add-root', root),
+  },
   mcp: {
     state: () => ipcRenderer.invoke('mcp:state'),
     enable: (on) => ipcRenderer.invoke('mcp:enable', on),

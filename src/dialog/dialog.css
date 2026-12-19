@@ -909,3 +909,46 @@ body {
 .mcp-list .agent-row + .agent-row { border-top: 1px solid var(--dialog-border); }
 .mcp-list .meta { margin-left: auto; color: var(--text-muted); font-size: 12px; }
 .mcp-empty { padding: 6px 9px; margin: 0; }
+
+/* ---- Settings: Repositories. A section for each place repositories are listed from: the roots
+   here, WSL distributions (Windows only) and SSH hosts, each a bordered list of rows. */
+.src-section { display: flex; align-items: center; gap: 8px; margin: 16px 0 4px; }
+.src-section strong { font-weight: 600; }
+.settings .src-section .button { margin: 0 0 0 auto; min-width: 0; padding-inline: 8px; }
+.src-list { border: 1px solid var(--input-border); border-radius: 4px; margin-top: 6px; }
+.src-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 9px; }
+.src-row + .src-row, .src-error + .src-row { border-top: 1px solid var(--dialog-border); }
+.src-row .name { overflow-wrap: anywhere; }
+.src-row .path { font: 12px Consolas, "Cascadia Mono", Menlo, monospace; overflow-wrap: anywhere; user-select: text; }
+.src-row .why { color: var(--text-muted); font-size: 12px; }
+.src-row .count { margin-left: auto; flex: none; color: var(--text-muted); font-size: 12px; }
+.src-row.off .name { color: var(--text-muted); }
+.src-row .badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 17px;
+}
+.src-row .badge.here { color: var(--accent); }
+.src-row .badge.new { color: var(--state-working); }
+.src-row .badge.warn { color: var(--warning-icon); }
+.src-check { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-top: 2px; }
+.src-note { min-height: 0; margin-top: 2px; }
+.src-confirm { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--input-border); border-left: 3px solid var(--info-icon); border-radius: 4px; overflow-wrap: anywhere; }
+.src-confirm .actions { display: flex; gap: 6px; margin-top: 6px; }
+.settings .src-confirm .button { margin: 0; }
+.src-empty, .src-error { padding: 7px 9px; color: var(--text-muted); font-size: 12px; }
+.src-error { color: var(--error-icon); overflow-wrap: anywhere; }
+.src-unknown {
+  margin-top: 14px;
+  padding: 7px 10px;
+  border: 1px solid var(--dialog-border);
+  border-left: 3px solid var(--warning-icon);
+  border-radius: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.src-unknown code { font: 12px Consolas, "Cascadia Mono", Menlo, monospace; user-select: text; }

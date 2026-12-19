@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice } = require('../src/repos/repo-sources');
+const { applySourceChoices, checkedSourceChoices, chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice, sourcesView } = require('../src/repos/repo-sources');
 
 const repo = (...sources) => ({ path: 'x', name: 'x', owner: 'o', git: true, sources });
 
@@ -61,4 +61,59 @@ test('saveSourceChoice writes only the two keys, and changes nothing when the wr
   assert.deepEqual(config, { repoSources: ['ghq'], ignoredRepoSources: ['wsl:Debian'], repos: ['x'] });
   assert.throws(() => saveSourceChoice({ config, saveConfig: () => { throw new Error('read-only'); } }, 'wsl:Debian', true), /read-only/);
   assert.deepEqual(config, { repoSources: ['ghq'], ignoredRepoSources: ['wsl:Debian'], repos: ['x'] });
+});
+
+
+test('sourcesView lists installed, new, declined and missing distributions, with counts', () => {
+  const view = sourcesView({
+    repoSources: ['ghq', 'wsl:ubuntu-24.04', 'wsl:Ubuntu-22.04', 'ssh:old-box', 'ssh:bad host', 42, 'wsl'],
+    ignoredRepoSources: ['wsl:Debian', 'wsl:Gone'],
+    installed: ['Ubuntu-24.04', 'Debian', 'AlmaLinux-9'],
+    sshHosts: ['build-linux', 'old-box', 'build-linux'],
+    repos: [repo('ghq'), repo('ghq', 'config'), repo('wsl:Ubuntu-24.04'), repo('ssh:old-box')],
+    platform: 'win32',
+  });
+  assert.deepEqual(view.local, { chosen: true, count: 2 });
+  assert.deepEqual(view.wsl, {
+    known: true,
+    distros: [
+      { name: 'Ubuntu-24.04', state: 'chosen', installed: true, count: 1 },
+      { name: 'Debian', state: 'ignored', installed: true, count: 0 },
+      { name: 'AlmaLinux-9', state: 'new', installed: true, count: 0 },
+      { name: 'Ubuntu-22.04', state: 'chosen', installed: false, count: 0 },
+    ],
+  });
+  assert.deepEqual(view.ssh, [
+    { alias: 'build-linux', chosen: false, inConfig: true, count: 0 },
+    { alias: 'old-box', chosen: true, inConfig: true, count: 1 },
+  ]);
+  assert.deepEqual(view.unknown, ['ssh:bad host', '42']);
+});
+
+test('sourcesView shows chosen distributions when wsl.exe failed, and no WSL off Windows', () => {
+  const failed = sourcesView({ repoSources: ['wsl:Ubuntu'], installed: null, sshHosts: [], platform: 'win32' });
+  assert.deepEqual(failed.wsl, { known: false, distros: [{ name: 'Ubuntu', state: 'chosen', installed: null, count: 0 }] });
+  const mac = sourcesView({ repoSources: ['ghq', 'wsl', 'ssh:Box'], installed: null, sshHosts: [], platform: 'darwin' });
+  assert.equal(mac.wsl, null);
+  assert.deepEqual(mac.ssh, [{ alias: 'box', chosen: true, inConfig: false, count: 0 }]);
+  assert.deepEqual(mac.unknown, []);
+});
+
+test('applySourceChoices changes only what was changed, and only names offered', () => {
+  const config = { repoSources: ['typo', 'ghq', 'WSL:ubuntu', 'ssh:Box'], ignoredRepoSources: ['wsl:Debian'] };
+  const offered = { distros: ['Ubuntu', 'Debian', 'Alma'], hosts: ['box', 'lab'] };
+  assert.deepEqual(applySourceChoices(config, {}, offered), { repoSources: config.repoSources, ignoredRepoSources: config.ignoredRepoSources });
+  assert.deepEqual(applySourceChoices(config, { ghq: false, wsl: { ubuntu: false, debian: true, Evil: true }, ssh: { box: false, lab: true, 'evil.example': true } }, offered), {
+    repoSources: ['typo', 'wsl:Debian', 'ssh:lab'],
+    ignoredRepoSources: ['WSL:ubuntu'],
+  });
+  // Turned on again: "ghq" first, a distribution kept as the settings spell it.
+  assert.deepEqual(applySourceChoices({ repoSources: ['wsl:ubuntu'], ignoredRepoSources: [] }, { ghq: true, wsl: { Ubuntu: true } }, offered).repoSources, ['ghq', 'wsl:ubuntu']);
+});
+
+test('checkedSourceChoices keeps only yes or no by name', () => {
+  assert.equal(checkedSourceChoices(null), null);
+  assert.equal(checkedSourceChoices('ghq'), null);
+  assert.deepEqual(checkedSourceChoices({ ghq: 'yes', wsl: { Ubuntu: true, Debian: 'no', '': true }, ssh: ['box'] }), { wsl: { Ubuntu: true }, ssh: {} });
+  assert.deepEqual(checkedSourceChoices({ ghq: false, ssh: { box: false } }), { ghq: false, wsl: {}, ssh: { box: false } });
 });

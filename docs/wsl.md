@@ -16,7 +16,7 @@ To use SSH for this distribution or one on another PC, see [SSH repositories](ss
   - "Scan" adds `"wsl:<distro>"` to `repoSources` and reads the distro now.
   - "Don't scan" adds `"wsl:<distro>"` to the `ignoredRepoSources` setting, and the app does not ask again.
   - × closes the card until the next start.
-  - To change an answer later, edit `repoSources` or `ignoredRepoSources` in the settings file.
+  - To change an answer later, check or uncheck the distro in **Settings > Locations** ([usage.md](usage.md#choosing-the-sources)).
 - Earlier versions read every distro (`"wsl"` in `repoSources`, also part of the default `["ghq", "wsl"]`). On the first start after upgrading, the app replaces `"wsl"` with `"wsl:<distro>"` for each distro the last list had repositories from, and saves that. The same repositories show, and the card asks about the other distros. From then on, `"wsl"` reads nothing. If the settings file has `"repoSources": ["ghq"]` (written by "Add repository…" in earlier versions), the card asks about each distro once.
 - A chosen distro that is no longer installed stays in `repoSources` but is not read, and its repositories leave the list. When `wsl.exe` does not answer, the chosen distros are read anyway.
 - At startup, the app starts the agent ([architecture.md](architecture.md)) only in the distros that had repositories last time. Other distros are only read when the list is reloaded.
