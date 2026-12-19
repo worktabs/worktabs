@@ -3,10 +3,11 @@
 const fs = require('fs');
 const path = require('path');
 const { replaceFileSync } = require('./replace-file');
+const { t } = require('./i18n');
 const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
-const { defaultReleaseAge, normalizeReleaseAge } = require('./code-server/release-age');
+const { defaultReleaseAge, editReleaseAge, normalizeReleaseAge, releaseAgeOverrides } = require('./code-server/release-age');
 
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (ghq's roots here,
@@ -122,6 +123,7 @@ const SAVED_KEYS = [
  *   resolvedExtensionsDir: string,
  *   resolvedLocale?: string,
  *   resolvedExtensions?: string[],
+ *   releaseAgeOverrides?: Record<string, number>,
  * }} Config
  */
 
@@ -147,6 +149,8 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
   config.minimumReleaseAge = normalizeReleaseAge(user.minimumReleaseAge);
+  // Which of them the file sets itself, for Settings to tell them from the defaults.
+  config.releaseAgeOverrides = releaseAgeOverrides(user.minimumReleaseAge);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
@@ -183,4 +187,25 @@ function saveConfig(config, keys = SAVED_KEYS) {
   replaceFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
 }
 
-module.exports = { DEFAULTS, loadConfig, saveConfig };
+// The keys Settings can set in minimumReleaseAge, and the most days it takes (#414).
+const RELEASE_AGE_KEY = /^(default|code-server|[a-z0-9-]+\.[a-z0-9-]+)$/;
+const MAX_RELEASE_AGE = 365;
+
+// Sets `key` of minimumReleaseAge to `value` days, or back to its default for null, in the file
+// as it is now, keeping everything else in it, and then in `config`.
+/** @param {Config} config @param {string} key @param {number | null} value */
+function saveReleaseAge(config, key, value) {
+  key = typeof key === 'string' ? key.toLowerCase() : '';
+  if (!RELEASE_AGE_KEY.test(key) ||
+      (value !== null && !(Number.isInteger(value) && value >= 0 && value <= MAX_RELEASE_AGE))) {
+    throw new Error(t('Enter a whole number of days from 0 to {max}.', { max: MAX_RELEASE_AGE }));
+  }
+  const file = settingsTarget(config.file);
+  const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const next = editReleaseAge(current.minimumReleaseAge, key, value);
+  saveConfig({ ...config, minimumReleaseAge: Object.keys(next).length ? next : undefined }, ['minimumReleaseAge']);
+  config.minimumReleaseAge = normalizeReleaseAge(next);
+  config.releaseAgeOverrides = releaseAgeOverrides(next);
+}
+
+module.exports = { DEFAULTS, MAX_RELEASE_AGE, loadConfig, saveConfig, saveReleaseAge };

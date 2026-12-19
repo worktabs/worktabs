@@ -242,13 +242,24 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   }
 
   // The side bar's card goes away once the update is offered, done, or failed.
+  // A change of the release ages in Settings (#414) makes what was offered stale: code-server and
+  // gallery updates install the version picked with the days before. They go until the next check;
+  // imports by hand have no age and stay. A check still running drops its result too
+  // (checkForUpdates), so it cannot offer what the old days picked. An update already under way
+  // goes on.
+  function releaseAgesChanged() {
+    if (coordinator.busy || !['available', 'none'].includes(coordinator.state.status)) return;
+    const items = coordinator.state.status === 'available' ? coordinator.state.items.filter((item) => item.kind === 'import') : [];
+    setUpdate(items.length ? { status: 'available', items } : { status: 'none' });
+  }
+
   function dismissUpdate() {
     if (['available', 'done', 'failed'].includes(coordinator.state.status)) setUpdate({ status: 'none' });
   }
 
   return {
     coordinator, ...management,
-    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, startUpdate, cancelUpdate, dismissUpdate, updateRisks,
+    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, startUpdate, cancelUpdate, dismissUpdate, releaseAgesChanged, updateRisks,
   };
 }
 

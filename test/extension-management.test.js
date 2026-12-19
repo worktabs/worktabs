@@ -1366,3 +1366,66 @@ test('a WSL failure is kept per distribution: another one of the target installi
   assert.equal(missing(), null);
   assert.deepEqual(service.failedInstalls(), []);
 });
+
+test('a release waiting for its age installs early only at the shown version and target, and the next one waits again (#414)', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const NOW = Date.parse('2026-12-19T00:00:00Z');
+  // 1.1.0 is old enough; 1.2.0 (and later 1.3.0) still waits.
+  let eligible = '1.1.0';
+  let newest = '1.2.0';
+  const waitingFor = (version) => ({ version, published: new Date(NOW - day).toISOString(), eligibleAt: NOW + 6 * day });
+  const asked = [];
+  const openVsx = { ...fakeOpenVsx(), latestRelease: async (id, target, _vscode, days, onWaiting) => {
+    asked.push([id, target, days]);
+    if (days === 0) return release(id, newest);
+    onWaiting?.(waitingFor(newest));
+    return eligible ? { ...release(id, eligible), heldBack: newest } : null;
+  } };
+  const { service, records, config, calls, scheduled } = openVsxSetup({ openVsx, now: () => NOW });
+  config.minimumReleaseAge = { default: 7 };
+  config.releaseAgeOverrides = {};
+  records.push({ id: 'acme.tool', name: 'Tool', version: '1.0.0', source: { kind: 'openvsx' } });
+  const before = JSON.stringify(config);
+  const row = () => service.extensionState().rows.find((item) => item.id === 'acme.tool');
+  assert.equal(row().waiting, null);
+
+  const { updates } = await service.openVsxUpdates();
+  // The eligible release is the ordinary update; the newer one is offered apart, with its dates.
+  assert.deepEqual(updates.map((item) => item.to), ['1.1.0']);
+  assert.deepEqual(row().waiting, waitingFor('1.2.0'));
+  assert.deepEqual(row().age, { days: 7, own: false, fallback: 7 });
+
+  // Another version, another target, or an extension not shown waiting is refused.
+  await assert.rejects(service.installEarly('acme.tool', 'win32-x64', '1.1.0'), /The extension changed/);
+  await assert.rejects(service.installEarly('acme.tool', 'linux-x64', '1.2.0'), /The extension changed/);
+  await assert.rejects(service.installEarly('acme.other', 'win32-x64', '1.2.0'), /The extension changed/);
+  await assert.rejects(service.installEarly('../evil', 'win32-x64', '1.2.0'), /Invalid extension selection/);
+  await assert.rejects(service.installEarly('acme.tool', 'win32-x64', 'latest'), /Invalid extension selection/);
+  // A release newer than the one shown makes the selection stale: it is not taken in its place.
+  newest = '1.3.0';
+  await assert.rejects(service.installEarly('acme.tool', 'win32-x64', '1.2.0'), /The Open VSX release changed/);
+  // An import from VS Code since the check is never switched to Open VSX.
+  newest = '1.2.0';
+  records[0] = { ...records[0], source: { kind: 'vscode' } };
+  await assert.rejects(service.installEarly('acme.tool', 'win32-x64', '1.2.0'), /The extension changed/);
+  assert.equal(row().waiting, null);
+  records[0] = { ...records[0], source: { kind: 'openvsx' } };
+  assert.equal(calls.some(([op]) => op === 'commit'), false);
+
+  asked.length = 0;
+  assert.deepEqual(await service.installEarly('acme.tool', 'win32-x64', '1.2.0'), { queued: true });
+  await scheduled.shift()();
+  // Only this extension skipped the age, this once, and it went through the checked download.
+  assert.deepEqual(asked, [['acme.tool', 'win32-x64', 0]]);
+  assert.deepEqual(calls.find(([op]) => op === 'commit')[2].map((item) => `${item.id} ${item.version}`), ['acme.tool 1.2.0']);
+  assert.equal(JSON.stringify(config), before);
+  // The next release waits as before.
+  records[0] = { ...records[0], version: '1.2.0' };
+  newest = '1.3.0';
+  eligible = '';
+  asked.length = 0;
+  assert.deepEqual((await service.openVsxUpdates()).updates, []);
+  assert.deepEqual(asked, [['acme.tool', 'win32-x64', 7]]);
+  // With no eligible update at all, the waiting release is still offered.
+  assert.deepEqual(row().waiting, waitingFor('1.3.0'));
+});

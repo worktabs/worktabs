@@ -125,11 +125,13 @@ test('the newest release at least the minimum age old is taken, not the latest',
     ] },
   });
   const openVsx = createOpenVsx({ fetch, now: () => NOW });
-  const release = await openVsx.latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 2);
+  const told = [];
+  const release = await openVsx.latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 2, (waiting) => told.push(waiting));
   assert.equal(release.version, '2.1.351');
   assert.equal(release.published, daysAgo(2.5));
-  // The newer release held back, for the log.
+  // The newer release held back, for the log, and for Settings with when it is old enough (#414).
   assert.equal(release.heldBack, '2.1.353');
+  assert.deepEqual(told, [{ version: '2.1.353', published: daysAgo(0.5), eligibleAt: NOW + 1.5 * 24 * 60 * 60 * 1000 }]);
   assert.equal(asked.length, 2);
   // Without a minimum, the latest is taken at once, from the small answer.
   const now = await openVsx.latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 0);
@@ -176,9 +178,13 @@ test('platform builds that are all too new fall back to an old enough universal 
     [`${platform}&includeAllVersions=true`]: { extensions: [tool('3.0.0', 1, 'win32-x64')] },
     [query('acme.tool', 'universal')]: { extensions: [tool('2.0.0', 30, 'universal')] },
   });
-  const release = await createOpenVsx({ fetch, now: () => NOW }).latestRelease('acme.tool', 'win32-x64', '1.145.2', 7);
+  const told = [];
+  const release = await createOpenVsx({ fetch, now: () => NOW }).latestRelease('acme.tool', 'win32-x64', '1.145.2', 7, (waiting) => told.push(waiting));
   assert.equal(release.version, '2.0.0');
   assert.equal(release.targetPlatform, 'universal');
+  // The platform build still waiting is told, as installing it without waiting would take it (#414).
+  assert.equal(release.heldBack, '3.0.0');
+  assert.deepEqual(told, [{ version: '3.0.0', published: daysAgo(1), eligibleAt: NOW + 6 * 24 * 60 * 60 * 1000 }]);
 });
 
 test('a failure to read the version times fails the lookup instead of taking the latest', async () => {

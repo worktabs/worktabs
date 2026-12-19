@@ -34,6 +34,7 @@ function setup(overrides = {}, translate = null) {
   const calls = [];
   const data = {
     target: 'win32-x64', targets: ['win32-x64', 'linux-x64'], codeServerVersion: '4.141.0', errors: [], update: { status: 'none' },
+    releaseAges: { default: { days: 7, own: false, fallback: 7 }, 'code-server': { days: 7, own: false, fallback: 7 } },
     rows: [{ id: 'acme.agent', name: 'Agent', active: 'vscode', version: '1.0.0', desktopNewer: true, previous: '0.9.0', previousSource: 'vscode',
       desktop: { key: 'opaque', version: '2.0.0', location: 'desktop' }, release: '1.5.0', canTake: true }],
     candidates: [{ key: 'opaque', id: 'acme.agent', name: '<script>not HTML</script>', version: '2.0.0', targetPlatform: 'universal', location: 'C:\\source' }],
@@ -210,7 +211,7 @@ test('prepared rows, source choices and restore links keep the displayed target 
   const cells = ui.element('extension-installed').children[0].children;
   assert.equal(cells[1].children[0].children[0].textContent, 'Prepared');
   assert.equal(cells[1].children.length, 1);
-  const toggle = cells[3].children[0];
+  const toggle = cells[4].children[0];
   const details = ui.element('extension-installed').children[1];
   assert.equal(details.hidden, true);
   assert.equal(toggle.attributes['aria-expanded'], 'false');
@@ -241,7 +242,7 @@ test('an Open VSX update and a desktop restore appear under their own sources', 
   Object.assign(ui.data.rows[0], { active: 'openvsx', releaseNewer: true, desktopNewer: false });
   ui.run('showExtensionManager()');
   await tick();
-  const [, desktop, openVsx, actions] = ui.element('extension-installed').children[0].children;
+  const [, desktop, openVsx, , actions] = ui.element('extension-installed').children[0].children;
   assert.equal(desktop.children[0].textContent, '2.0.0');
   assert.equal(openVsx.children.length, 1);
   assert.equal(openVsx.children[0].textContent, '1.0.0');
@@ -264,13 +265,13 @@ test('unverified sources and pack members have no independent source buttons', a
   const [main, member] = ui.element('extension-installed').children;
   assert.equal(main.children[2].children[0].textContent, 'Not checked');
   assert.equal(member.hidden, true);
-  const toggle = main.children[3].children[0];
+  const toggle = main.children[4].children[0];
   toggle.listeners.click();
   assert.equal(member.hidden, false);
   toggle.listeners.click();
   assert.equal(member.hidden, true);
   assert.equal(member.children[1].textContent, 'Comes with Agent (1.0.0)');
-  assert.equal(member.children[2].children.length, 0);
+  assert.equal(member.children[3].children.length, 0);
 });
 
 test('a VSIX restore has no update dot, and a row without details has no toggle', async () => {
@@ -281,9 +282,9 @@ test('a VSIX restore has no update dot, and a row without details has no toggle'
   await tick();
   const [row, detail, other] = ui.element('extension-installed').children;
   assert.equal(row.children[1].children[0].children.length, 1);
-  row.children[3].children[0].listeners.click();
+  row.children[4].children[0].listeners.click();
   assert.equal(detail.children[0].children[0].textContent, 'Restore 0.9.0 from a VSIX file');
-  assert.equal(other.children[3].children.length, 0);
+  assert.equal(other.children[4].children.length, 0);
 });
 
 test('manual checks report configured-source results without claiming worldwide freshness', async () => {
@@ -307,7 +308,7 @@ test('Japanese extension management translates target, versions, actions, permis
   assert.equal(cells[0].children[0].textContent, 'Agent');
   assert.equal(cells[1].children[0].children[0].textContent, '準備済み');
   assert.equal(cells[1].children[0].children[1].title, 'VS Code の 2.0.0 に更新できます');
-  cells[3].children[0].listeners.click();
+  cells[4].children[0].listeners.click();
   const [update, restore] = ui.element('extension-installed').children[1].children[1].children;
   assert.equal(update.textContent, '2.0.0 に更新');
   assert.equal(restore.textContent, '0.9.0 に戻す');
@@ -407,7 +408,7 @@ test('a configured extension that is not installed says why, and a held-back one
   assert.equal(nameCell(unavailable)[1].className, 'extension-state unavailable');
   assert.equal(nameCell(unavailable)[1].children[1].textContent, 'Not on Open VSX');
   assert.equal(nameCell(unavailable)[1].title, 'Open VSX has no release of ms-python.vscode-pylance for win32-x64 that runs on VS Code 1.104.2.');
-  assert.equal(unavailable.children[3].children.length, 0);
+  assert.equal(unavailable.children[4].children.length, 0);
   assert.equal(nameCell(rows[3])[1].textContent, 'Not installed');
 
   // Pending until the install ends, then the list is read again; a failure shows and leaves it usable.
@@ -472,4 +473,86 @@ test('a failed install shows its error on one line and Retry, pending until done
   finish({ installed: true });
   await again;
   assert.equal(reads, 2);
+});
+
+test('release ages save from their fields, and a waiting release installs early at the shown version (#414)', async () => {
+  const saved = [];
+  const early = [];
+  let refused = '';
+  let lists = 0;
+  const ui = setup({
+    releaseAge: async (key, days) => { saved.push([key, days]); return refused ? { error: refused } : { ok: true }; },
+    installEarly: async (...args) => { early.push(args); return refused ? { error: refused } : { queued: true }; },
+  });
+  ui.context.window.host.extensions.list = async () => { lists++; return ui.data; };
+  const published = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  Object.assign(ui.data.rows[0], { active: 'openvsx', desktopNewer: false, previous: '', release: '1.1.0', releaseNewer: true,
+    age: { days: 2, own: true, fallback: 7 }, waiting: { version: '1.2.0', published, eligibleAt: null } });
+  ui.data.rows.push({ id: 'acme.other', name: 'Other', active: 'openvsx', version: '1.0.0', age: { days: 7, own: false, fallback: 7 } });
+  ui.data.releaseAges['code-server'] = { days: 14, own: true, fallback: 7 };
+  ui.run('showExtensionManager()');
+  await tick();
+
+  // code-server and the default above the table: the code-server value is the file's own, so it can go back.
+  const [serverInput, , serverReset] = ui.element('extension-code-server-age').children[0].children;
+  assert.equal(serverInput.value, '14');
+  assert.equal(serverReset.title, 'Back to the default (7 days)');
+  const [label, field] = ui.element('extension-default-age').children;
+  assert.equal(label.textContent, 'Default');
+  assert.equal(field.className, 'release-age-field');
+  assert.equal(field.children.length, 2);
+
+  const rows = ui.element('extension-installed').children;
+  const [main, details, waiting] = rows;
+  assert.equal(details.className, 'extension-details');
+  // The waiting row shows without expanding the details.
+  assert.equal(waiting.className, 'extension-waiting');
+  assert.equal(waiting.hidden, undefined);
+  const wait = main.children[3].children[0];
+  assert.equal(wait.className, 'release-age-field own');
+  const [input, unit, reset] = wait.children;
+  assert.equal(input.value, '2');
+  assert.equal(unit.textContent, 'days');
+  assert.equal(input.title, 'Set in the settings file. The default is 7 days.');
+  // An inherited value has no reset.
+  assert.equal(rows[3].children[3].children[0].children.length, 2);
+  assert.equal(rows[3].children[3].children[0].children[0].title, 'The default: 7 days');
+
+  input.value = '0';
+  await input.listeners.change();
+  assert.deepEqual(saved, [['acme.agent', 0]]);
+  assert.equal(ui.element('extension-status').textContent, 'Saved. Check for updates to look again with these days.');
+  await reset.listeners.click();
+  assert.deepEqual(saved.at(-1), ['acme.agent', null]);
+  // A value that is not a number is sent as one the main process refuses, and the list is read again.
+  refused = 'Enter a whole number of days from 0 to 365.';
+  input.value = '';
+  const before = lists;
+  await input.listeners.change();
+  assert.ok(Number.isNaN(saved.at(-1)[1]));
+  assert.equal(lists, before + 1);
+  assert.equal(ui.element('extension-status').textContent, refused);
+  refused = '';
+
+  // The waiting release: when it was published, when it is an ordinary update (from today's days), and the early install.
+  const line = waiting.children[0].children[0];
+  const [state, button, note] = line.children;
+  const format = (time) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(time);
+  assert.equal(state.children[1].textContent,
+    `1.2.0 is waiting: released ${format(Date.parse(published))}, an ordinary update from ${format(Date.parse(published) + 2 * 24 * 60 * 60 * 1000)}`);
+  assert.equal(note.textContent, 'This time only. Settings stay unchanged.');
+  assert.equal(button.textContent, 'Install 1.2.0 without waiting');
+  await button.listeners.click();
+  assert.deepEqual(early, [['acme.agent', 'win32-x64', '1.2.0']]);
+  // A stale selection reads the list again and says why.
+  refused = 'The Open VSX release changed. Check for updates again.';
+  const reads = lists;
+  await button.listeners.click();
+  assert.equal(lists, reads + 1);
+  assert.equal(ui.element('extension-status').textContent, refused);
+
+  // Days lowered below its age since the check: no longer waiting, so no line until the next check.
+  ui.data.rows[0].age = { days: 0, own: true, fallback: 2 };
+  await ui.run('refreshExtensions()');
+  assert.ok(!ui.element('extension-installed').children.some((row) => row.className === 'extension-waiting'));
 });

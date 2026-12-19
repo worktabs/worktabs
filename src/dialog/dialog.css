@@ -699,7 +699,8 @@ body {
 .extension-toolbar, .extension-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .extension-toolbar:first-child { margin-top: 0; }
 .extension-toolbar .field { width: auto; flex: 1; min-width: 150px; }
-.extension-update-row > span { flex: 1; }
+/* The days sit beside the version; the check stays at the end. */
+#extension-code-server-age { flex: 1; }
 #extension-status:empty { min-height: 0; padding: 0; }
 .extension-table-wrap { overflow-x: auto; }
 .extension-table { border-collapse: collapse; width: 100%; min-width: 510px; font-size: 12px; table-layout: fixed; font-variant-numeric: tabular-nums; }
@@ -712,6 +713,7 @@ body {
 }
 .extension-table th:first-child { width: 37%; }
 .extension-table th:last-child { width: 38px; }
+.extension-table th.extension-wait { width: 84px; }
 .extension-table .expanded td { border-bottom-color: transparent; }
 .extension-table .expanded, .extension-details, .extension-member {
   background: color-mix(in srgb, var(--dialog-text) 2.5%, transparent);
@@ -839,6 +841,49 @@ body {
   font: 11px Consolas, "Cascadia Mono", Menlo, monospace;
 }
 .extension-table .extension-details button.extension-settings-file { font-size: 11px; color: var(--accent); }
+/* Days a release waits before it installs (#414): saved on change, so no Save button. */
+.release-age-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.release-age-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.release-age-text span { color: var(--text-muted); font-size: 11px; }
+#extension-default-age { display: flex; align-items: center; gap: 6px; flex: none; }
+.release-age-field { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.release-age-field input {
+  width: 3.6em;
+  padding: 1px 3px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 3px;
+}
+/* A value the settings file sets itself reads like any other value; an inherited one is muted. */
+.release-age-field.own input { color: var(--dialog-text); border-color: color-mix(in srgb, var(--accent) 60%, var(--input-border)); }
+.release-age-field input:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
+.extension-table button.release-age-reset, .release-age-reset {
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.extension-table button.release-age-reset:hover, .release-age-reset:hover { background-color: var(--button2-hover); color: var(--dialog-text); }
+.extension-table tr:has(+ .extension-waiting) td { border-bottom-color: transparent; }
+.extension-table .extension-waiting td { padding-block: 0 8px; }
+.extension-waiting-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding-inline-start: 12px; }
+.extension-waiting-line .extension-state { margin: 0; }
+.extension-table .extension-waiting .button.extension-install-now-button { display: inline-flex; flex: none; }
 .extension-candidates { border-top: 1px solid var(--input-border); }
 .extension-candidate { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .extension-candidate > span { overflow-wrap: anywhere; }

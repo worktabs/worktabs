@@ -214,6 +214,11 @@ function appIpcRoutes(app) {
       // A configured extension the minimum release age holds back, this once; installHeldExtension
       // checks the ID, the target and that the version is still the newest.
       'extensions:install-held': fromSettings((id, target, version) => app.installHeldExtension(id, target, version)),
+      // A newer release of an extension from Open VSX that the last check found waiting, this
+      // once; installEarly checks the ID, the target and that the version is still the one shown.
+      'extensions:install-early': fromSettings((id, target, version) => app.installEarly(id, target, version)),
+      // One entry of minimumReleaseAge: days, or null for its default; saveReleaseAge checks both.
+      'extensions:release-age': fromSettings((key, days) => app.setReleaseAge(key, days)),
       // A configured extension whose install failed; retryExtension checks the ID and the target.
       'extensions:retry': fromSettings((id, target) => app.retryExtension(id, target)),
       'extensions:repair': fromSettings(app.repairExtension),
