@@ -79,22 +79,27 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
     const at = now();
     // Compatible releases that are all too new, of the platform and of universal.
     const young = [];
+    // The release taken, with the newest compatible one still waiting that is newer, if any: of
+    // this platform, or of the platform before universal.
+    const take = (found, waiting) => {
+      const newer = semver.valid(found.version) ? waiting.filter((entry) => semver.gt(entry.version, found.version)) : [];
+      if (!newer.length) return release(found);
+      const held = newer.reduce((a, b) => (semver.gt(b.version, a.version) ? b : a));
+      const time = Date.parse(held.timestamp);
+      onWaiting?.({ version: held.version, published: release(held).published, eligibleAt: Number.isFinite(time) ? time + minimumDays * DAY : null });
+      return { ...release(found), heldBack: held.version };
+    };
     for (const platform of [target, 'universal']) {
       const query = `${API}/-/query?extensionId=${encodeURIComponent(id)}&targetPlatform=${platform}`;
       const usable = (entry) => !entry.preRelease && entry.files?.download && engineAccepts(entry.engines?.vscode, vscode);
       const aged = (entry) => oldEnough(entry.timestamp, minimumDays, at);
       const latest = (await json(query)).extensions || [];
       if (!latest.length) continue;
-      if (usable(latest[0]) && aged(latest[0])) return release(latest[0]);
+      if (usable(latest[0]) && aged(latest[0])) return take(latest[0], young);
       const all = (await json(`${query}&includeAllVersions=true`)).extensions || [];
       const newest = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version));
       const found = newest.find(aged);
-      if (found && newest[0] !== found) {
-        const time = Date.parse(newest[0].timestamp);
-        onWaiting?.({ version: newest[0].version, published: release(newest[0]).published, eligibleAt: Number.isFinite(time) ? time + minimumDays * DAY : null });
-        return { ...release(found), heldBack: newest[0].version };
-      }
-      if (found) return release(found);
+      if (found) return take(found, [...young, ...newest]);
       young.push(...newest);
     }
     if (young.length && onWaiting) {

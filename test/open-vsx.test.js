@@ -178,9 +178,13 @@ test('platform builds that are all too new fall back to an old enough universal 
     [`${platform}&includeAllVersions=true`]: { extensions: [tool('3.0.0', 1, 'win32-x64')] },
     [query('acme.tool', 'universal')]: { extensions: [tool('2.0.0', 30, 'universal')] },
   });
-  const release = await createOpenVsx({ fetch, now: () => NOW }).latestRelease('acme.tool', 'win32-x64', '1.145.2', 7);
+  const told = [];
+  const release = await createOpenVsx({ fetch, now: () => NOW }).latestRelease('acme.tool', 'win32-x64', '1.145.2', 7, (waiting) => told.push(waiting));
   assert.equal(release.version, '2.0.0');
   assert.equal(release.targetPlatform, 'universal');
+  // The platform build still waiting is told, as installing it without waiting would take it (#414).
+  assert.equal(release.heldBack, '3.0.0');
+  assert.deepEqual(told, [{ version: '3.0.0', published: daysAgo(1), eligibleAt: NOW + 6 * 24 * 60 * 60 * 1000 }]);
 });
 
 test('a failure to read the version times fails the lookup instead of taking the latest', async () => {
