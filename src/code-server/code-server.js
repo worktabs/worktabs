@@ -49,11 +49,13 @@ class CodeServerManager extends InstanceManager {
   // instance), managedSettings (claudeCode.* settings forced into every instance), locale
   // (VS Code display language; '' leaves it to code-server), galleryInstallSpec(id) (what
   // installs a missing gallery extension: its ID pinned to a release past the minimum release
-  // age, or null to leave it out for now: extension-management.js)
+  // age, or null to leave it out for now: extension-management.js), galleryInstalled(id) and
+  // galleryFailed(id, version, error) (told how the install of a gallery extension went)
   /**
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
-   *   galleryInstallSpec?: (id: string) => Promise<string | null> }} options
+   *   galleryInstallSpec?: (id: string) => Promise<string | null>, galleryInstalled?: (id: string) => void,
+   *   galleryFailed?: (id: string, version: string | null, error: Error) => void }} options
    */
   constructor(options) {
     super();
@@ -63,6 +65,8 @@ class CodeServerManager extends InstanceManager {
     this.env = options.env;
     this.gallerySpecs = options.gallerySpecs;
     this.galleryInstallSpec = options.galleryInstallSpec;
+    this.galleryInstalled = options.galleryInstalled;
+    this.galleryFailed = options.galleryFailed;
     this.managedSettings = options.managedSettings;
     this.locale = options.locale;
     this.codexLauncher = options.codexLauncher;
@@ -103,10 +107,24 @@ class CodeServerManager extends InstanceManager {
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const { entries } = parseExtensionIndex(text);
     const pending = await pendingExtensions(extensions, (id, version) => isInstalled(this.extensionsDir, entries, id, version));
+    // A gallery extension from `extensions` that fails is told to galleryFailed, and the start goes
+    // on without it (#400). Any other failure (a VSIX, a snapshot, the helper) stops the start,
+    // once the rest are tried.
+    const blocking = [];
     for (const spec of pending) {
-      const install = this.galleryInstallSpec ? await this.galleryInstallSpec(spec) : spec;
-      if (install) await this.installExtension(install);
+      const gallery = Boolean(this.galleryFailed) && !spec.toLowerCase().endsWith('.vsix');
+      let install = spec;
+      try {
+        if (this.galleryInstallSpec) install = await this.galleryInstallSpec(spec);
+        if (!install) continue;
+        await this.installExtension(install);
+        if (gallery) this.galleryInstalled?.(spec.split('@')[0]);
+      } catch (error) {
+        if (gallery) this.galleryFailed(spec.split('@')[0], install?.split('@')[1] || null, error);
+        else blocking.push(error);
+      }
     }
+    if (blocking.length) throw new Error(blocking.map((error) => error.message).join('\n'), { cause: blocking[0] });
   }
 
   // Installs an extension into extensionsDir: an id, <id>@<version> (also to go back to an

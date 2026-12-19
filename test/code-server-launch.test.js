@@ -4,7 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { CodeServerManager } = require('../src/code-server/code-server');
 const { WslCodeServerManager } = require('../src/code-server/code-server-wsl');
-const { cleanEnv, firstErrorLine, launchArgs, launchAuthentication, prepareLaunch, localFiles, writeSettings, DEFAULT_SETTINGS } = require('../src/code-server/code-server-launch');
+const { cleanEnv, firstErrorLine, sanitizedError, launchArgs, launchAuthentication, prepareLaunch, localFiles, writeSettings, DEFAULT_SETTINGS } = require('../src/code-server/code-server-launch');
 const { tempDir } = require('./support');
 const { APPEARANCE_DEFAULTS } = require('../src/code-server/editor-defaults');
 const deferred = () => { let resolve; const promise = new Promise((yes) => { resolve = yes; }); return { promise, resolve }; };
@@ -346,4 +346,33 @@ test('theme controls only live in User, including after a Machine copy and befor
   assert.equal(settings['editor.fontSize'], 19);
   const result = await writeSettings({ files: localFiles, userDataDir, managed, shareSettings: options => options.managed });
   assert.deepEqual(result, { ...APPEARANCE_DEFAULTS, ...managed });
+});
+
+test('sanitizedError keeps paths, credentials and secret-looking values out of one short line', () => {
+  const cases = [
+    ['golang.go@0.48.0: read ECONNRESET', 'golang.go@0.48.0: read ECONNRESET'],
+    // Windows paths, quoted or not, with spaces, UNC and WSL ones, and forward slashes.
+    ["EPERM: rename 'C:\\Users\\Jane Doe\\.worktabs\\ext' -> 'D:\\x'", "EPERM: rename '<path> <path>' -> '<path>'"],
+    ['ENOENT \\\\wsl.localhost\\Ubuntu\\home\\jane\\x and \\\\server\\share\\y', 'ENOENT <path> and <path>'],
+    ['open C:/Users/jane/x.vsix failed', 'open <path> failed'],
+    // POSIX paths, also from the home folder; a slash between words is not one.
+    ['EACCES: mkdir /home/jane/.local/share and ~/code/app --dir=/opt/jane', 'EACCES: mkdir <path> and <path> --dir=<path>'],
+    ['and/or 1/2 a / b', 'and/or 1/2 a / b'],
+    // URLs keep their origin and path.
+    ['GET https://jane:hunter2@open-vsx.org/api/-/query?extensionId=a&token=b#top: HTTP 503', 'GET https://open-vsx.org/api/-/query: HTTP 503'],
+    ['file:///home/jane/x.vsix', '<path>'],
+    // Tokens, keys and passwords.
+    ['Authorization: Bearer abc.def', 'Authorization: *** ***'],
+    ['proxy password="p@ss" api_key=XYZ, token: abc; sig=1', 'proxy password=*** api_key=***, token: ***; sig=***'],
+    ['using ghp_abcdefghijklmnop and gho_x and github_pat_11AB_cd', 'using *** and *** and ***'],
+    ['sha256 0123456789abcdef0123456789abcdef01234567 mismatch', 'sha256 *** mismatch'],
+    ['blob QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0123456789+/== end', 'blob *** end'],
+    // Several lines become one.
+    ['first\n  second \r\n\nthird', 'first second third'],
+  ];
+  for (const [input, expected] of cases) assert.equal(sanitizedError(input), expected, input);
+  const long = sanitizedError('word '.repeat(100));
+  assert.equal(long.length, 200);
+  assert.ok(long.endsWith('…'));
+  assert.equal(sanitizedError(undefined), '');
 });

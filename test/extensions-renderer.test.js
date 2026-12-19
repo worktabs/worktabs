@@ -428,3 +428,48 @@ test('a configured extension that is not installed says why, and a held-back one
   await again;
   assert.equal(reads, 1);
 });
+
+test('a failed install shows its error on one line and Retry, pending until done, with the list read again either way (#400)', async () => {
+  const retries = [];
+  let finish;
+  const ui = setup({ retry: (...args) => { retries.push(args); return new Promise((resolve) => { finish = resolve; }); } });
+  ui.data.rows = [
+    { id: 'golang.go', name: 'golang.go', active: '', version: '', release: null, missing: { reason: 'failed', version: '0.48.0', error: 'golang.go@0.48.0: read ECONNRESET' } },
+    { id: 'acme.lookup', name: 'acme.lookup', active: '', version: '', release: null, missing: { reason: 'failed', version: null, error: 'Open VSX: HTTP 503' } },
+    { id: 'acme.agent', name: 'Agent', active: 'vscode', version: '1.0.0', release: null },
+  ];
+  ui.run('showExtensionManager()');
+  await tick();
+  const rows = ui.element('extension-installed').children;
+  const [, state, error, retry] = rows[0].children[0].children;
+  assert.equal(state.className, 'extension-state failed');
+  assert.equal(state.children[1].textContent, 'Could not install');
+  // The row names the extension: the line leaves out its ID and version, the tooltip has them.
+  assert.equal(error.className, 'extension-error-line');
+  assert.equal(error.textContent, 'read ECONNRESET');
+  assert.equal(error.title, 'golang.go@0.48.0: read ECONNRESET');
+  assert.equal(rows[1].children[0].children[2].textContent, 'Open VSX: HTTP 503');
+  assert.equal(rows[1].children[0].children[2].title, 'acme.lookup: Open VSX: HTTP 503');
+  assert.equal(retry.textContent, 'Retry');
+  assert.ok(!retry.className.includes('primary'));
+
+  let reads = 0;
+  ui.context.window.host.extensions.list = async () => { reads++; return ui.data; };
+  const pending = retry.listeners.click();
+  assert.deepEqual(retries, [['golang.go', 'win32-x64']]);
+  assert.equal(retry.textContent, 'Installing…');
+  assert.equal(retry.disabled, false);
+  // The other actions wait for it.
+  const other = rows[1].children[0].children[3];
+  assert.equal(other.disabled, true);
+  finish({ error: 'golang.go: getaddrinfo ENOTFOUND' });
+  await pending;
+  assert.equal(reads, 1);
+  assert.equal(retry.textContent, 'Retry');
+  assert.equal(retry.disabled, false);
+  assert.equal(ui.element('extension-status').textContent, 'golang.go: getaddrinfo ENOTFOUND');
+  const again = retry.listeners.click();
+  finish({ installed: true });
+  await again;
+  assert.equal(reads, 2);
+});

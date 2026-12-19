@@ -40,7 +40,8 @@ test('the card about a new WSL distribution answers only with a name and a yes o
   call('repos:answer-distro', ['Debian'], false);
   call('repos:answer-distro', 'Alpine', false);
   call('repos:put-off-distros');
-  assert.deepEqual(calls, [['answerDistro', 'Debian', true], ['answerDistro', 'Alpine', false], ['putOffDistros']]);
+  call('extensions:dismiss-failures');
+  assert.deepEqual(calls, [['answerDistro', 'Debian', true], ['answerDistro', 'Alpine', false], ['putOffDistros'], ['dismissFailedInstalls']]);
 });
 
 test('tool links only open known projects from a trusted main frame', async () => {
@@ -155,6 +156,11 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   await settings.call('extensions:install-held', 'acme.demo', 'linux-x64', '1.2.0');
   assert.deepEqual(settings.calls.pop(), ['installHeldExtension', 'acme.demo', 'linux-x64', '1.2.0']);
   assert.deepEqual(await elsewhere.call('extensions:install-held', 'acme.demo', 'win32-x64', '1.2.0'), { error: 'Open Settings first.' });
+  await settings.call('extensions:retry', 'golang.go', 'linux-x64');
+  assert.deepEqual(settings.calls.pop(), ['retryExtension', 'golang.go', 'linux-x64']);
+  assert.deepEqual(await elsewhere.call('extensions:retry', 'golang.go', 'win32-x64'), { error: 'Open Settings first.' });
+  const refused = setup({ retryExtension: () => { throw new Error('The extension changed. Refresh the list and try again.'); } });
+  assert.deepEqual(await refused.call('extensions:retry', 'golang.go', 'win32-x64'), { error: 'The extension changed. Refresh the list and try again.' });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });
   assert.deepEqual(await settings.call('extensions:update'), { error: 'No updates are available.' });
   await settings.call('settings:open-file');

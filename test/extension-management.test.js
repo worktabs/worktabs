@@ -1206,3 +1206,163 @@ test('a pack member waits as long as its pack, also at the pack\'s own version',
     assert.deepEqual(asked, expected === '1.9.0' ? [['acme.pack', 3], ['acme.member', 3]] : [['acme.pack', 3]]);
   }
 });
+
+test('a failed gallery install is recorded per target, listed for the side bar, and cleared by an install, a later lookup or the settings', async () => {
+  let pushes = 0;
+  const { service, config, lines, records } = openVsxSetup({ changed: () => pushes++ });
+  config.resolvedExtensions = ['golang.go', 'acme.tool'];
+  const message = service.galleryFailed('golang.go', 'win32-x64', '0.48.0',
+    new Error("golang.go@0.48.0: EPERM: rename 'C:\\Users\\me\\x' https://u:p@open-vsx.org/api/x?token=1"));
+  // Sanitized once: the record and the log have the same line.
+  assert.equal(message, "golang.go@0.48.0: EPERM: rename '<path>' https://open-vsx.org/api/x");
+  assert.equal(lines.at(-1), `golang.go for win32-x64 not installed: ${message}`);
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('read ECONNRESET'));
+  assert.ok(pushes >= 2);
+  const missing = (target) => service.extensionState(target).rows.find((row) => row.id === 'golang.go')?.missing;
+  assert.deepEqual(missing('win32-x64'), { reason: 'failed', version: '0.48.0', error: message });
+  assert.equal(missing('linux-x64'), null);
+  assert.deepEqual(service.failedInstalls(), [
+    { id: 'golang.go', target: 'win32-x64', local: true }, { id: 'acme.tool', target: 'linux-x64', local: false }]);
+  // × hides the card until the next failure.
+  service.dismissFailedInstalls();
+  assert.deepEqual(service.failedInstalls(), []);
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('read ECONNRESET'));
+  assert.equal(service.failedInstalls().length, 2);
+  // Installed (a start, a WSL sync), the failure goes.
+  service.galleryInstalled('GOLANG.GO', 'win32-x64');
+  assert.equal(missing('win32-x64'), null);
+  // A later lookup that finds it held back replaces the failure.
+  const waiting = { version: '1.0.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: null };
+  service.galleryFailed('golang.go', 'win32-x64', null, new Error('x'));
+  const latestRelease = async (_id, _target, _vscode, _days, onWaiting) => { onWaiting(waiting); return null; };
+  const held = openVsxSetup({ openVsx: { ...fakeOpenVsx(), latestRelease } });
+  held.config.minimumReleaseAge = { default: 7 };
+  held.config.resolvedExtensions = ['golang.go'];
+  held.service.galleryFailed('golang.go', 'win32-x64', null, new Error('x'));
+  assert.equal(await held.service.galleryInstallSpec('golang.go'), null);
+  assert.equal(held.service.extensionState().rows.find((row) => row.id === 'golang.go').missing.reason, 'held');
+  assert.deepEqual(held.service.failedInstalls(), []);
+  // An ID taken out of `extensions`, or imported as a snapshot since, is forgotten.
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('x'));
+  records.push({ id: 'acme.tool', version: '1.0.0', file: 'snapshot/acme.tool.vsix' });
+  assert.deepEqual(service.failedInstalls().map((item) => item.id), ['golang.go']);
+  records.length = 0;
+  config.resolvedExtensions = ['golang.go'];
+  assert.deepEqual(service.failedInstalls(), [{ id: 'golang.go', target: 'win32-x64', local: true }]);
+  config.resolvedExtensions = [];
+  assert.deepEqual(service.failedInstalls(), []);
+  config.resolvedExtensions = ['golang.go', 'acme.tool'];
+  assert.deepEqual(service.failedInstalls(), []);
+});
+
+test('Retry checks the extension and the target, and installs it again where a start would', async () => {
+  const installed = [];
+  const { service, config, calls, servers } = openVsxSetup({ localExtensions: () => installed });
+  config.resolvedExtensions = ['golang.go', 'acme.other', 'Anthropic.claude-code'];
+  const fail = (id, target = 'win32-x64') => service.galleryFailed(id, target, null, new Error('read ECONNRESET'));
+  fail('golang.go');
+  fail('anthropic.claude-code');
+  await assert.rejects(service.retryExtension('../evil', 'win32-x64'), /Invalid extension selection/);
+  await assert.rejects(service.retryExtension('golang.go', 'darwin-arm64'), /Unsupported extension target/);
+  // Not configured, not failed, or an agent's: refused.
+  await assert.rejects(service.retryExtension('acme.unlisted', 'win32-x64'), /The extension changed/);
+  await assert.rejects(service.retryExtension('acme.other', 'win32-x64'), /The extension changed/);
+  await assert.rejects(service.retryExtension('anthropic.claude-code', 'win32-x64'), /The extension changed/);
+  // A new failure is recorded and resolves its error.
+  servers.installExtension = async (spec) => { calls.push(['install', spec]); throw new Error(`${spec}: getaddrinfo ENOTFOUND /home/me`); };
+  assert.deepEqual(await service.retryExtension('golang.go', 'win32-x64'), { error: 'golang.go: getaddrinfo ENOTFOUND <path>' });
+  assert.equal(service.extensionState().rows.find((row) => row.id === 'golang.go').missing.error, 'golang.go: getaddrinfo ENOTFOUND <path>');
+  // Success clears it.
+  servers.installExtension = async (spec) => { calls.push(['install', spec]); installed.push({ id: 'golang.go', version: '0.48.0' }); };
+  assert.deepEqual(await service.retryExtension('GOLANG.GO', 'win32-x64'), { installed: true });
+  assert.deepEqual(calls.filter(([op]) => op === 'install').map(([, spec]) => spec), ['golang.go', 'golang.go']);
+  assert.equal(service.extensionState().rows.find((row) => row.id === 'golang.go').missing, null);
+  assert.deepEqual(service.failedInstalls().map((item) => item.id), ['anthropic.claude-code']);
+  await assert.rejects(service.retryExtension('golang.go', 'win32-x64'), /The extension changed/);
+});
+
+test('Retry keeps the minimum release age: the extension may turn out held back, or its lookup fail again', async () => {
+  const waiting = { version: '1.0.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: null };
+  let lookup = async (_id, _target, _vscode, _days, onWaiting) => { onWaiting(waiting); return null; };
+  const { service, config, calls, servers } = openVsxSetup({ openVsx: { ...fakeOpenVsx(), latestRelease: (...args) => lookup(...args) } });
+  config.minimumReleaseAge = { default: 7 };
+  config.resolvedExtensions = ['golang.go'];
+  service.galleryFailed('golang.go', 'win32-x64', null, new Error('x'));
+  assert.deepEqual(await service.retryExtension('golang.go', 'win32-x64'), { installed: false });
+  assert.equal(service.extensionState().rows[0].missing.reason, 'held');
+  assert.equal(calls.filter(([op]) => op === 'install').length, 0);
+  // Another install running refuses the retry, and the failure stays for the next one.
+  service.galleryFailed('golang.go', 'win32-x64', null, new Error('x'));
+  lookup = async (id) => release(id, '1.0.0');
+  servers.extensionInstalls = 1;
+  await assert.rejects(service.retryExtension('golang.go', 'win32-x64'), /Another update is in progress/);
+  assert.equal(service.extensionState().rows[0].missing.reason, 'failed');
+  servers.extensionInstalls = 0;
+  lookup = async () => { throw new Error('Open VSX: HTTP 503'); };
+  assert.deepEqual(await service.retryExtension('golang.go', 'win32-x64'), { error: 'Open VSX: HTTP 503' });
+  assert.deepEqual(service.extensionState().rows[0].missing, { reason: 'failed', version: null, error: 'Open VSX: HTTP 503' });
+});
+
+test('Retry for a Linux target installs in the ready WSL distributions of that target, never on SSH hosts', async () => {
+  const installs = [];
+  const distro = (name, target, ready = true) => ({ distro: name, target, ready: () => ready, extensionInstalls: 0,
+    installExtension: async (spec) => installs.push([name, spec]) });
+  const wslServers = new Map();
+  const { service, config } = openVsxSetup({ wslServers });
+  config.resolvedExtensions = ['acme.tool'];
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('x'));
+  await assert.rejects(service.retryExtension('acme.tool', 'linux-x64'), /Open a WSL tab for linux-x64 first/);
+  wslServers.set('ssh:box', { ...distro('ssh:box', 'linux-x64'), host: 'box' });
+  await assert.rejects(service.retryExtension('acme.tool', 'linux-x64'), /Open a WSL tab for linux-x64 first/);
+  wslServers.set('Ubuntu', distro('Ubuntu', 'linux-x64'));
+  wslServers.set('Arm', distro('Arm', 'linux-arm64'));
+  wslServers.set('Stopped', distro('Stopped', 'linux-x64', false));
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { installed: true });
+  assert.deepEqual(installs, [['Ubuntu', 'acme.tool']]);
+  assert.deepEqual(service.failedInstalls(), []);
+});
+
+test('Retry in WSL takes the version this computer has, as a WSL start does', async () => {
+  const installs = [];
+  const wslServers = new Map([['Ubuntu', { distro: 'Ubuntu', target: 'linux-x64', ready: () => true, extensionInstalls: 0,
+    installExtension: async (spec) => installs.push(spec) }]]);
+  const { service, config } = openVsxSetup({ wslServers, localExtensions: () => [{ id: 'acme.tool', version: '1.0.0' }],
+    openVsx: { ...fakeOpenVsx(), latestRelease: async (id) => release(id, '2.0.0') } });
+  config.minimumReleaseAge = { default: 7 };
+  config.resolvedExtensions = ['acme.tool'];
+  service.galleryFailed('acme.tool', 'linux-x64', '1.0.0', new Error('x'));
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { installed: true });
+  assert.deepEqual(installs, ['acme.tool@1.0.0']);
+});
+
+test('a WSL failure is kept per distribution: another one of the target installing it leaves it, and Retry goes only where it failed', async () => {
+  const installs = [];
+  const distro = (name) => ({ distro: name, target: 'linux-x64', ready: () => true, extensionInstalls: 0,
+    installExtension: async (spec) => installs.push([name, spec]) });
+  const wslServers = new Map([['Debian', distro('Debian')]]);
+  const { service, config, lines } = openVsxSetup({ wslServers });
+  config.resolvedExtensions = ['acme.tool'];
+  service.galleryFailed('acme.tool', 'linux-x64', '1.0.0', new Error('read ECONNRESET'), 'Ubuntu');
+  assert.equal(lines.at(-1), 'acme.tool for linux-x64 (Ubuntu) not installed: read ECONNRESET');
+  const missing = () => service.extensionState('linux-x64').rows.find((row) => row.id === 'acme.tool').missing;
+  // Debian installing it leaves Ubuntu's failure.
+  service.galleryInstalled('acme.tool', 'linux-x64', 'Debian');
+  assert.deepEqual(missing().distros, ['Ubuntu']);
+  assert.deepEqual(service.failedInstalls(), [{ id: 'acme.tool', target: 'linux-x64', local: false, distros: ['Ubuntu'] }]);
+  // Retry needs a tab of a distribution it failed in, and installs only there.
+  await assert.rejects(service.retryExtension('acme.tool', 'linux-x64'), /Open a WSL tab for Ubuntu first/);
+  service.galleryFailed('acme.tool', 'linux-x64', '1.0.0', new Error('read ECONNRESET'), 'Kali');
+  wslServers.set('Ubuntu', distro('Ubuntu'));
+  wslServers.get('Ubuntu').installExtension = async () => { throw new Error('acme.tool: EACCES'); };
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { error: 'acme.tool: EACCES' });
+  assert.deepEqual(installs, []);
+  assert.deepEqual(missing().distros, ['Ubuntu', 'Kali']);
+  wslServers.get('Ubuntu').installExtension = async (spec) => installs.push(['Ubuntu', spec]);
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { installed: true });
+  assert.deepEqual(installs, [['Ubuntu', 'acme.tool']]);
+  assert.deepEqual(missing().distros, ['Kali']);
+  // The last one installing it clears the failure.
+  service.galleryInstalled('acme.tool', 'linux-x64', 'Kali');
+  assert.equal(missing(), null);
+  assert.deepEqual(service.failedInstalls(), []);
+});

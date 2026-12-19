@@ -7,6 +7,7 @@ const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
 const { mapLimit, progressReporter } = require('../util');
 const { oldEnough, releaseAgeDays } = require('./release-age');
+const { sanitizedError } = require('./code-server-launch');
 
 const { createExtensionInventory, PROTECTED_IDS, EXTENSION_ID } = require('./extension-inventory');
 // How long installing an agent waits for another update to end (one that waits for busy tabs can take long).
@@ -18,16 +19,22 @@ const IDLE_WAIT = 30 * 60 * 1000;
  */
 function createExtensionManagement({ config, extensionImports, updateCoordinator, getServers,
   wslServers = new Map(), helperExtensions, vscodeVersion, probeInstance, afterRepair = async () => {}, refreshResolvedExtensions, setUpdate, startUpdate,
-  checkError = () => '', log = (_line) => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
+  checkError = () => '', log = (_line) => {}, changed = () => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
   schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), localTarget = imports.localTarget,
   discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
   validateBatch = imports.validateBatch, readVsix = imports.readVsix, applyImportBatch = imports.applyImportBatch }) {
   const extensionCandidates = new Map();
   // A missing entry means not checked, null means no compatible release.
   const releasesByTarget = new Map();
-  // Why galleryInstallSpec left a configured gallery extension out, by target and ID, for Settings.
-  /** @type {Map<string, Map<string, { reason: 'held', days: number, version: string, published: string, eligibleAt: number | null } | { reason: 'unavailable', vscode: string }>>} */
+  // Why a configured gallery extension is not installed, by target and ID, for Settings: left out
+  // by galleryInstallSpec, or its lookup or install failed (#400). Kept in memory only.
+  // A failure in WSL also names the distributions it failed in: the others of the same target may
+  // have it.
+  /** @type {Map<string, Map<string, { reason: 'held', days: number, version: string, published: string, eligibleAt: number | null } | { reason: 'unavailable', vscode: string } | { reason: 'failed', version: string | null, error: string, distros?: string[] }>>} */
   const missingByTarget = new Map();
+  // Failures recorded, and how many of them the side bar's card was closed after.
+  let failures = 0;
+  let dismissedFailures = 0;
   const { extensionState, extensionSpecs, offered, leftOutIds, configuredIds, packMembers, bundledIds, galleryAgent, canRepair } =
     createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions, vscodeVersion,
       checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget, missingByTarget });
@@ -409,7 +416,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     const vscode = vscodeVersion();
     let waiting = null;
     const found = await openVsx.latestRelease(id, target, vscode, days, (each) => { waiting = each; });
-    rememberMissing(id, target, found ? null : waiting ? { reason: 'held', days, ...waiting } : { reason: 'unavailable', vscode });
+    // A release found is not installed yet: a failure stays until the install goes through.
+    if (!found) rememberMissing(id, target, waiting ? { reason: 'held', days, ...waiting } : { reason: 'unavailable', vscode });
+    else if (missingByTarget.get(target)?.get(id)?.reason !== 'failed') rememberMissing(id, target, null);
     if (found) return `${spec}@${found.version}`;
     if (waiting) log(`${spec} for ${target} not installed: Open VSX has no compatible release ${days} days old yet (minimumReleaseAge)`);
     else log(`${spec} for ${target} not installed: Open VSX has no compatible release of it at any age`);
@@ -418,13 +427,117 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
 
   function rememberMissing(id, target, reason) {
     if (!missingByTarget.has(target)) missingByTarget.set(target, new Map());
+    // The side bar lists failures: it is told when one comes or goes.
+    const failed = reason?.reason === 'failed' || missingByTarget.get(target).get(id)?.reason === 'failed';
     if (reason) missingByTarget.get(target).set(id, reason);
     else missingByTarget.get(target).delete(id);
+    if (failed) changed();
   }
 
-  // An install of `id` for `target` went through: Settings no longer says why it is missing.
-  function galleryInstalled(id, target) {
-    missingByTarget.get(target)?.delete(String(id).toLowerCase());
+  // An install of `id` for `target` went through (in WSL, in `distro`): Settings no longer says
+  // why it is missing, unless it failed in another distribution of the target.
+  function galleryInstalled(id, target, distro = null) {
+    id = String(id).toLowerCase();
+    const missing = missingByTarget.get(target)?.get(id);
+    const left = distro && missing?.reason === 'failed' ? (missing.distros || []).filter((each) => each !== distro) : [];
+    rememberMissing(id, target, left.length ? { ...missing, distros: left } : null);
+  }
+
+  // The lookup or the install of a configured gallery extension failed for `target` (in WSL, in
+  // `distro`) (#400). The start goes on without it; Settings and the side bar show the error until
+  // it installs. Resolves the error as recorded and logged: without paths or secrets.
+  function galleryFailed(id, target, version, error, distro = null) {
+    id = String(id).toLowerCase();
+    const message = sanitizedError(error?.message ?? error);
+    log(`${id} for ${distro ? `${target} (${distro})` : target} not installed: ${message}`);
+    failures++;
+    const previous = missingByTarget.get(target)?.get(id);
+    const distros = [...new Set([...(previous?.reason === 'failed' && previous.distros || []), ...(distro ? [distro] : [])])];
+    rememberMissing(id, target, { reason: 'failed', version: version || null, error: message, ...(distros.length ? { distros } : {}) });
+    return message;
+  }
+
+  // The failures the side bar's card lists, unless it was closed since the last one. An ID no
+  // longer in `extensions`, or one a snapshot now installs (an import), is forgotten.
+  function failedInstalls() {
+    const configured = new Set(config.resolvedExtensions.map((each) => each.toLowerCase()));
+    const items = [];
+    for (const [target, byId] of missingByTarget) {
+      let imported = null;
+      for (const [id, missing] of byId) {
+        if (missing.reason !== 'failed') continue;
+        if (!imported) {
+          try { imported = new Set(extensionImports.records(target).map((record) => record.id)); }
+          catch { imported = new Set(); }
+        }
+        if (!configured.has(id) || imported.has(id)) byId.delete(id);
+        else items.push({ id, target, local: target === localTarget(), ...(missing.distros ? { distros: missing.distros } : {}) });
+      }
+    }
+    return failures === dismissedFailures ? [] : items;
+  }
+
+  function dismissFailedInstalls() {
+    dismissedFailures = failures;
+    changed();
+  }
+
+  // Checks a Settings action on a configured gallery extension that is missing for `reason`, and
+  // resolves its lowercase ID and the managers to install it with: this computer's, or the ready
+  // WSL distributions of `target`.
+  function missingTarget(id, target, reason) {
+    if (typeof id !== 'string' || !EXTENSION_ID.test(id)) throw new Error(t('Invalid extension selection.'));
+    const local = target === localTarget();
+    if (!local && !(platform === 'win32' && ['linux-x64', 'linux-arm64'].includes(target))) throw new Error(t('Unsupported extension target.'));
+    id = id.toLowerCase();
+    // Only a gallery ID from `extensions` that no snapshot or agent owns, and that is still missing.
+    const configured = config.resolvedExtensions.some((each) => each.toLowerCase() === id);
+    if (!configured || agentFor([id]) || PROTECTED_IDS.includes(id) || extensionImports.records(target).some((record) => record.id === id) ||
+        missingByTarget.get(target)?.get(id)?.reason !== reason || (local && localExtensions(config.resolvedExtensionsDir).some((item) => item.id === id))) {
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    assertIdle();
+    // SSH hosts share the map but are not WSL distributions: they take nothing from here.
+    const managers = local ? [getServers()] : [...wslServers.values()].filter((manager) => !manager.host && !manager.shuttingDown && manager.ready() && manager.target === target);
+    if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target }));
+    return { id, managers };
+  }
+
+  function assertNoInstalls(managers) {
+    assertIdle();
+    if (managers.some((manager) => manager.extensionInstalls)) throw new Error(t('Another update is in progress.'));
+  }
+
+  // Settings' "Retry" on an extension whose install failed (#400): installs it again the way a
+  // start does, on this computer or in the ready WSL distributions of `target`: in WSL at the
+  // version this computer has, else past the minimum release age, so it may turn out held back
+  // instead. A new failure is recorded and resolves { error }.
+  async function retryExtension(id, target) {
+    const checked = missingTarget(id, target, 'failed');
+    // In WSL, only the distributions it failed in.
+    const recorded = missingByTarget.get(target).get(checked.id);
+    const failing = recorded.reason === 'failed' ? recorded.distros : undefined;
+    const managers = failing ? checked.managers.filter((manager) => failing.includes(manager.distro)) : checked.managers;
+    if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target: failing.join(', ') }));
+    const windows = target === localTarget() ? null : localExtensions(config.resolvedExtensionsDir).find((item) => item.id === checked.id)?.version;
+    let spec;
+    try {
+      spec = windows ? `${checked.id}@${windows}` : await galleryInstallSpec(checked.id, target);
+    } catch (error) {
+      return { error: galleryFailed(checked.id, target, null, error) };
+    }
+    if (!spec) return { installed: false };
+    assertNoInstalls(managers);
+    let failed = null;
+    for (const manager of managers) {
+      try {
+        await manager.installExtension(spec);
+        galleryInstalled(checked.id, target, manager.distro);
+      } catch (error) {
+        failed = galleryFailed(checked.id, target, spec.split('@')[1], error, manager.distro);
+      }
+    }
+    return failed ? { error: failed } : { installed: true };
   }
 
   // Installs a configured gallery extension that the minimum release age holds back, at the
@@ -433,23 +546,11 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   // ready WSL distributions of `target`. The age is skipped for this call only, and nothing is
   // saved: updates of it then wait as usual. The version must still be the newest compatible one.
   async function installHeldExtension(id, target, version) {
-    if (typeof id !== 'string' || !EXTENSION_ID.test(id) || typeof version !== 'string' || !semver.valid(version)) {
-      throw new Error(t('Invalid extension selection.'));
-    }
-    const local = target === localTarget();
-    if (!local && !(platform === 'win32' && ['linux-x64', 'linux-arm64'].includes(target))) throw new Error(t('Unsupported extension target.'));
+    if (typeof version !== 'string' || !semver.valid(version)) throw new Error(t('Invalid extension selection.'));
     if (!openVsx) throw new Error(t('Downloading from Open VSX is not available.'));
-    id = id.toLowerCase();
-    // Only a gallery ID from `extensions` that no snapshot or agent owns, and that is still missing.
-    const configured = config.resolvedExtensions.some((each) => each.toLowerCase() === id);
-    if (!configured || agentFor([id]) || PROTECTED_IDS.includes(id) || extensionImports.records(target).some((record) => record.id === id) ||
-        missingByTarget.get(target)?.get(id)?.reason !== 'held' || (local && localExtensions(config.resolvedExtensionsDir).some((item) => item.id === id))) {
-      throw new Error(t('The extension changed. Refresh the list and try again.'));
-    }
-    assertIdle();
-    // SSH hosts share the map but are not WSL distributions: they take nothing from here.
-    const managers = local ? [getServers()] : [...wslServers.values()].filter((manager) => !manager.host && !manager.shuttingDown && manager.ready() && manager.target === target);
-    if (!managers.length) throw new Error(t('Open a WSL tab for {target} first, then try again.', { target }));
+    const checked = missingTarget(id, target, 'held');
+    id = checked.id;
+    const managers = checked.managers;
     // A newer release, or one old enough by now, makes the shown version stale. The row then
     // shows what this lookup found, so the next try offers the current release.
     let waiting = null;
@@ -459,8 +560,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
       rememberMissing(id, target, !found && waiting ? { reason: 'held', days, ...waiting } : null);
       throw new Error(t('The extension changed. Refresh the list and try again.'));
     }
-    assertIdle();
-    if (managers.some((manager) => manager.extensionInstalls)) throw new Error(t('Another update is in progress.'));
+    assertNoInstalls(managers);
     for (const manager of managers) await manager.installExtension(`${id}@${version}`);
     galleryInstalled(id, target);
     return { installed: true };
@@ -543,7 +643,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     return queueExtensionImports(candidates.map((candidate) => rememberCandidate(candidate).key), target);
   }
 
-  return { extensionSpecs, galleryInstallSpec, galleryInstalled, installHeldExtension, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
+  return { extensionSpecs, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, offered, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, openVsxUpdates, repairExtension, rollbackExtension, pruneSnapshots, ensureAgent, hasAgent };
 }
 
 module.exports = { createExtensionManagement };

@@ -352,13 +352,49 @@ test('a WSL extension that Windows has no version of is pinned past its minimum 
   assert.deepEqual(installed, [['acme.one', 'linux-x64'], ['acme.three', 'linux-x64']]);
 });
 
-test('a failed Open VSX lookup leaves one WSL extension out and the sync goes on', async (t) => {
-  const f = distro(t, { extensions: ['acme.down', 'acme.up'] });
+test('a failed Open VSX lookup or install leaves one WSL extension out, recorded for its target, and the sync goes on', async (t) => {
+  const f = distro(t, { extensions: ['acme.down', 'acme.broken', 'acme.up'], fail: (spec) => spec.startsWith('acme.broken') });
   f.manager.galleryInstallSpec = async (id) => {
     if (id === 'acme.down') throw new Error('https://open-vsx.org/api/-/query?extensionId=acme.down: HTTP 503');
     return `${id}@1.0.0`;
   };
+  const told = [];
+  f.manager.galleryFailed = (id, target, version, error, name) => told.push([id, target, version, error.message, name]);
+  f.manager.galleryInstalled = (id, target, name) => told.push([id, target, name]);
   await f.manager.syncExtensions();
-  assert.deepEqual(f.installs(), ['install acme.up@1.0.0']);
-  assert.match(f.logs[0], /^WSL Ubuntu: acme\.down not installed: .*HTTP 503/);
+  assert.deepEqual(f.installs(), ['install acme.broken@1.0.0', 'install acme.up@1.0.0']);
+  assert.deepEqual(told, [
+    ['acme.down', 'linux-x64', null, 'https://open-vsx.org/api/-/query?extensionId=acme.down: HTTP 503', 'Ubuntu'],
+    ['acme.broken', 'linux-x64', '1.0.0', 'acme.broken@1.0.0: Error: acme.broken@1.0.0 is not reachable', 'Ubuntu'],
+    ['acme.up', 'linux-x64', 'Ubuntu'],
+  ]);
+});
+
+test('an SSH host only logs a failed gallery extension, sanitized, and records nothing', async (t) => {
+  const f = distro(t, { extensions: ['acme.broken', 'acme.up'], fail: (spec) => spec.startsWith('acme.broken') });
+  f.manager.host = 'box';
+  const told = [];
+  f.manager.galleryFailed = (...args) => told.push(args);
+  f.manager.galleryInstalled = (...args) => told.push(args);
+  f.manager.wsl.exec = ((exec) => async (command, args) => {
+    try { await exec(command, args); } catch (error) { error.stderr += ' at /home/me/.worktabs'; throw error; }
+  })(f.manager.wsl.exec);
+  await f.manager.syncExtensions();
+  assert.deepEqual(f.installs(), ['install acme.broken', 'install acme.up']);
+  assert.deepEqual(told, []);
+  assert.deepEqual(f.logs, ['WSL Ubuntu: acme.broken not installed: acme.broken: Error: acme.broken is not reachable at <path>']);
+});
+
+test('a WSL VSIX that fails still fails the sync, after the rest are installed', async (t) => {
+  const f = distro(t, { extensions: [], fail: (spec) => spec.includes('broken') });
+  const vsix = (name) => {
+    const file = path.join(f.manager.windowsExtensionsDir, name);
+    fs.writeFileSync(file, 'vsix');
+    return file;
+  };
+  f.manager.extensions = [vsix('acme.broken-1.0.0.vsix'), 'acme.up', vsix('acme.other-1.0.0.vsix')];
+  f.manager.wsl.writeDirect = async (_file, input) => { input.resume(); };
+  f.manager.galleryFailed = () => assert.fail('a VSIX is not a gallery extension');
+  await assert.rejects(f.manager.syncExtensions(), /acme\.broken-1\.0\.0\.vsix: Error: .*acme\.broken-1\.0\.0\.vsix is not reachable/);
+  assert.deepEqual(f.installs().map((event) => path.posix.basename(event.slice('install '.length))), ['acme.broken-1.0.0.vsix', 'acme.up', 'acme.other-1.0.0.vsix']);
 });
