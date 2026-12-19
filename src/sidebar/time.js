@@ -69,7 +69,7 @@ function windowPace(resetsAt, minutes, now) {
 // All three views use the same words and clock. Silence is an estimate,
 // never a request or a failed result.
 function activityText(display, now) {
-  const { state, since, questions, approvals, children, progress, possibleStall, outcome, unread } = display;
+  const { state, since, questions, approvals, children, background, progress, possibleStall, outcome, unread } = display;
   let label = t('Idle');
   const extra = [];
   let elapsed = elapsedText(state, since, now);
@@ -96,6 +96,8 @@ function activityText(display, now) {
   } else if (outcome === 'failed') label = t('Last turn failed');
   if (state === 'idle' && outcome) elapsed = elapsedText('done', display.outcomeAt, now);
   if (children) extra.unshift(t('Active subagents: {count}', { count: children }));
+  // Commands that outlive the turn: the row keeps its outcome and says they still run.
+  if (background) extra.push(t('Background commands: {count}', { count: background }));
   if (!elapsed && ['waiting', 'working'].includes(state) && Number.isFinite(since) && since <= now) elapsed = t('<1 min');
   return { label, elapsed, detail: extra.join(' · ') };
 }

@@ -18,7 +18,7 @@
 - If the workspace settings (`.vscode/settings.json`) set `claudeCode.preferredLocation`, clicking a conversation row only shows the right panel and does not switch the conversation. The first conversation of a worktree made from an issue, PR, or task also opens in the place that setting names, not in the chat panel on the right ([architecture.md](architecture.md#helper-extension)).
 - In the tab of a worktree made from an issue, PR, or task, one extra claude runs. The empty conversation created when the chat panel on the right first appears stays behind the conversation that received the instruction. The extension has no way to prevent this. The empty conversation is never started, so it has no row in the sidebar.
 - Claude's live `unifiedWindows` field is internal and its background `get_usage` API is experimental. Version changes can make either path unavailable; the footer remains visible. Startup and 5-minute reads use the host computer's account, not WSL-only accounts. Real quota reads for both providers have been verified on Windows; macOS uses the same protocol but has not been verified with a signed-in installation.
-- When the main turn has ended and only background subagents are running, the conversation looks done. When a subagent calls a tool, it goes back to working, and the elapsed time on the conversation row restarts from 0.
+- Worktabs learns that a Claude background command has ended from the task notification Claude writes to the conversation's transcript. If a Claude version stops writing it, the background chip stays until the conversation's claude exits. Commands that a subagent starts in the background are not counted.
 
 ## Codex extension
 
