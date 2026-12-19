@@ -585,6 +585,19 @@ test('a URL clone with ghq there runs ghq get with the URL, and asks git for the
   const added = calls.find((call) => call[0] === 'add');
   assert.equal(added[3].url, 'https://github.com/octo/other');
   assert.equal(added[3].provider, 'github');
+  // Kept without a key, so that the next read resolves the SSH host (it may be an alias).
+  assert.ok(!('key' in added[3]));
+});
+
+test('a URL clone over an SSH alias is read again, so the host it stands for is kept', async () => {
+  const folder = path.join(ghqHome, 'github-work', 'octo', 'hello');
+  const { coordinator, calls } = setup({ hasGhq: async () => true, cloneRepo: async () => folder });
+  await coordinator.openUrlDialog();
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: 'git@github-work:octo/hello.git', place: 0 }), {});
+  const added = calls.find((call) => call[0] === 'add')[3];
+  assert.equal(added.provider, 'other');
+  // RepositoryService reads a remote again when its key is undefined (readRemotes resolves the alias).
+  assert.equal(added.key, undefined);
 });
 
 test('a URL whose repository is listed is not cloned: the start shows it in the list', async () => {
@@ -646,7 +659,7 @@ test('a URL clone into WSL without a root says the Linux paths, saves the root t
   // clone, rather than the clone going into config.repos.
   const added = calls.find((call) => call[0] === 'add');
   assert.equal(added[2], 'wsl:Ubuntu');
-  assert.equal(added[3].key, 'example.com/team/app');
+  assert.equal(added[3].owner.owner, 'team');
   assert.deepEqual([config.repoSources, config.ignoredRepoSources, config.repos], [['ghq', 'wsl:Ubuntu'], [], []]);
 });
 

@@ -248,7 +248,7 @@ class RepositoryService {
     const unread = listed.filter((repo) => {
       const known = this.remotes.get(repo.path.toLowerCase());
       // Those kept before remotes had a key (cloning by URL tells a repository by it) are read
-      // once more.
+      // once more, as is one cloned from an SSH URL, whose host may be an alias.
       return again || !known || (known.provider === 'other' && !known.owner && !known.ownerChecked)
         || (known.owner === undefined && ['gitlab', 'bitbucket'].includes(known.provider))
         || (known.key === undefined && known.provider !== 'none');
