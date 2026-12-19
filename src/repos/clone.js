@@ -204,14 +204,24 @@ function folderAt(p) {
 
 // ---- Cloning -------------------------------------------------------------------------------
 
+// A folder as git in a WSL distribution sees it: the Linux path of a \\wsl.localhost folder, or
+// /mnt/<drive>/... for a Windows drive (the app keeps a distribution's /mnt/c as C:\, see
+// windowsPath in wsl.js).
+function linuxPathOf(folder) {
+  const wsl = parseWslPath(folder);
+  if (wsl) return wsl.path;
+  const drive = /^([a-z]):[\\/]*(.*)$/i.exec(folder);
+  return drive ? path.posix.join('/mnt', drive[1].toLowerCase(), drive[2].replace(/\\/g, '/')) : folder;
+}
+
 // The command that clones `repo`: `ghq get` (-p for SSH; ghq decides where), or `git clone` into
-// `dest` (as the commands see it: its Linux path in WSL). `ssh`: over SSH, else https.
-function cloneCommand(repo, { ghq, ssh, dest = null }) {
+// `dest` (as the commands see it: its Linux path when git runs in the WSL distribution
+// `distro`, or for a folder in WSL). `ssh`: over SSH, else https.
+function cloneCommand(repo, { ghq, ssh, dest = null, distro = null }) {
   const at = new URL(repo.url);
   if (ghq) return { command: 'ghq', args: ['get', ...(ssh ? ['-p'] : []), `${at.host}/${repo.owner}/${repo.name}`] };
   const remote = ssh ? `git@${at.hostname}:${repo.owner}/${repo.name}.git` : `https://${at.host}/${repo.owner}/${repo.name}.git`;
-  const wsl = parseWslPath(dest);
-  return { command: 'git', args: ['clone', '--', remote, wsl ? wsl.path : dest] };
+  return { command: 'git', args: ['clone', '--', remote, distro || parseWslPath(dest) ? linuxPathOf(dest) : dest] };
 }
 
 // Whether ghq is installed where `folder` is (its root in WSL, or null here): `ghq root` works.
@@ -238,12 +248,14 @@ async function ghqFolder(folder, repo) {
   return localPath(folder, found);
 }
 
-// Clones `repo` where `folder` is (see hasGhq) with ghq, or into `dest` with git (where `dest`
-// is: in its distribution for a folder in WSL). Resolves the folder it is in. Rejects with the
-// output of the command that failed.
-async function cloneRepo(repo, { folder = null, ghq, ssh, dest = null }) {
-  const { command, args } = cloneCommand(repo, { ghq, ssh, dest });
-  const at = ghq ? folder : placeFolder(parseWslPath(dest)?.distro);
+// Clones `repo` where `folder` is (see hasGhq) with ghq, or into `dest` with git: git in the WSL
+// distribution `distro` when given (a root there may be on a Windows drive, /mnt/c, which the app
+// keeps as C:\, and the clone must still use that distribution's git and credentials), else
+// where `dest` is. Resolves the folder it is in. Rejects with the output of the command that
+// failed.
+async function cloneRepo(repo, { folder = null, ghq, ssh, dest = null, distro = null }) {
+  const { command, args } = cloneCommand(repo, { ghq, ssh, dest, distro });
+  const at = ghq ? folder : placeFolder(distro || parseWslPath(dest)?.distro);
   // ghq is often on PATH only through the shell's start-up files in WSL (see wslGhqRepos).
   await runAt(at, command, args, CLONE_TIMEOUT, { shellEnv: ghq, env: CLONE_ENV });
   return ghq ? ghqFolder(folder, repo) : dest;
@@ -293,6 +305,7 @@ module.exports = {
   hasGhq,
   hiddenOwnerName,
   isHiddenOwner,
+  linuxPathOf,
   mergeOwned,
   pathApi,
   placeFolder,

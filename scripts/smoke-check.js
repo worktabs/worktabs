@@ -149,7 +149,7 @@ esac
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'ghq'), `#!/bin/sh
 case "$1" in
-  list) echo '${ghqRepo}'; find '${clones}' -mindepth 4 -maxdepth 4 -name .git -type d -exec dirname {} \\; 2>/dev/null ;;
+  list) echo '${ghqRepo}'; find '${clones}' -mindepth 4 -maxdepth 4 -name .git -type d -exec dirname {} \\; 2>/dev/null; true ;;
   root) echo '${path.dirname(path.dirname(path.dirname(ghqRepo)))}' ;;
   *) exit 1 ;;
 esac

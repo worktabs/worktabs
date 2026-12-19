@@ -11,6 +11,7 @@ const {
   folderKey,
   isHiddenOwner,
   mergeOwned,
+  linuxPathOf,
   repoKey,
   rootChoices,
   unclonedGroups,
@@ -250,6 +251,13 @@ test('checkRoot wants a full path to a folder, and says where the repository goe
   assert.match(checkRoot('/Users/me/file', repo, mac).error, /a file/);
 });
 
+test('linuxPathOf gives the path git in WSL sees', () => {
+  assert.equal(linuxPathOf(windowsPath('Ubuntu', '/home/me/ghq')), '/home/me/ghq');
+  assert.equal(linuxPathOf('C:\\repos\\github.com'), '/mnt/c/repos/github.com');
+  assert.equal(linuxPathOf('D:\\'), '/mnt/d');
+  assert.equal(linuxPathOf('/home/me'), '/home/me');
+});
+
 test('cloneCommand clones with ghq, or with git into the folder, over https or SSH', () => {
   const repo = owned('o', 'app');
   assert.deepEqual(cloneCommand(repo, { ghq: true, ssh: false }), { command: 'ghq', args: ['get', 'github.com/o/app'] });
@@ -269,6 +277,8 @@ test('cloneCommand clones with ghq, or with git into the folder, over https or S
     'https://github.com/o/app.git',
     '/home/me/src/app',
   ]);
+  // A distribution's root on a Windows drive (/mnt/c, kept as C:\): still git in that distribution.
+  assert.equal(cloneCommand(repo, { ghq: false, ssh: false, dest: 'C:\\repos\\github.com\\o\\app', distro: 'Ubuntu' }).args[3], '/mnt/c/repos/github.com/o/app');
   // GitHub Enterprise Server: its own host (and https port).
   const enterprise = owned('team', 'x', { host: 'ghe.example.com', url: 'https://ghe.example.com:8443/team/x' });
   assert.deepEqual(cloneCommand(enterprise, { ghq: true, ssh: false }).args, ['get', 'ghe.example.com:8443/team/x']);

@@ -286,6 +286,24 @@ test('a repository listed with the same remote is not cloned again', async () =>
   }
 });
 
+test('a root of a distribution on a Windows drive still clones with git in that distribution', async () => {
+  const seen = [];
+  const { coordinator, calls, config } = setup({
+    platform: 'win32',
+    // ghq.root = /mnt/c/repos in Ubuntu: the app keeps it as C:\repos.
+    ghqRootsAt: async () => chosen('C:\\repos'),
+    gitProtocol: async (at) => { seen.push(['protocol', at]); return 'https'; },
+    cloneRepo: async (_repo, options) => { seen.push(['clone', options.dest, options.distro]); return options.dest; },
+  }, { config: { repoSources: ['ghq', 'wsl'] } });
+  await coordinator.startClone(repo, { label: 'WSL: Ubuntu', distro: 'Ubuntu' });
+  await settle();
+  const dest = 'C:\\repos\\github.com\\octo\\hello';
+  assert.deepEqual(seen, [['protocol', '\\\\wsl.localhost\\Ubuntu\\'], ['clone', dest, 'Ubuntu']]);
+  // Cloned without ghq in WSL, which is not scanned: kept in config.repos to show.
+  assert.equal(calls.find((call) => call[0] === 'add')[2], 'config');
+  assert.ok(config.repos.length === 1);
+});
+
 test('roots that cannot be read are not taken for none: the clone stops and says why', async () => {
   const error = Object.assign(new Error('git config failed'), { stderr: 'fatal: bad config line 3 in file ~/.gitconfig\n' });
   const { coordinator, calls, opened, cloning } = setup({ ghqRootsAt: async () => { throw error; } });

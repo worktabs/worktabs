@@ -106,7 +106,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     }
     const roots = await readRoots(repo, place.distro);
     if (roots && roots.configured) {
-      cloneInto(repo, cloneDestination(roots.forUrl, true, repo));
+      cloneInto(repo, cloneDestination(roots.forUrl, true, repo), place.distro);
       return;
     }
     cloning.delete(key);
@@ -126,16 +126,17 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     }
   }
 
-  // Clones `repo` into `dest` with git. A git repository already there joins the list as it is,
-  // as `ghq get` says "exists" and goes on; any other folder there stops it.
-  function cloneInto(repo, dest) {
+  // Clones `repo` into `dest` with git where `distro` is (null here). A git repository already
+  // there joins the list as it is, as `ghq get` says "exists" and goes on; any other folder there
+  // stops it.
+  function cloneInto(repo, dest, distro) {
     const key = repoKey(repo.url);
     if (!exists(dest)) {
-      cloneNow(repo, { dest });
+      cloneNow(repo, { dest, distro });
       return;
     }
     if (exists(pathApi(dest).join(dest, '.git'))) {
-      addClonedRepo(normalizeFolder(dest), repo, { ghq: false }).finally(() => {
+      addClonedRepo(normalizeFolder(dest), repo, { ghq: false, distro }).finally(() => {
         cloning.delete(key);
         pushState();
       });
@@ -147,18 +148,20 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   }
 
   // Clones `repo`, marked as being cloned meanwhile: with ghq where `folder` is, or with git into
-  // `dest`, over SSH or https as gh is set up there (gitProtocol in github.js). The new repository
-  // joins the list at once (addClonedRepo). A failure shows what ghq or git said.
-  async function cloneNow(repo, { folder = null, ghq = false, dest = null }) {
+  // `dest` where `distro` is (null here), over SSH or https as gh is set up there (gitProtocol in
+  // github.js). The new repository joins the list at once (addClonedRepo). A failure shows what
+  // ghq or git said.
+  async function cloneNow(repo, { folder = null, ghq = false, dest = null, distro = null }) {
     const key = repoKey(repo.url);
     cloning.add(key);
     pushState();
-    const at = ghq ? folder : placeFolder(parseWslPath(dest)?.distro);
+    const place = ghq ? parseWslPath(folder)?.distro || null : distro;
+    const at = ghq ? folder : placeFolder(distro);
     let ssh = false;
     let clonedFolder;
     try {
       ssh = (await gitProtocol(at, repo.host)) === 'ssh';
-      clonedFolder = normalizeFolder(await cloneRepo(repo, { folder, ghq, ssh, dest }));
+      clonedFolder = normalizeFolder(await cloneRepo(repo, { folder, ghq, ssh, dest, distro }));
     } catch (error) {
       cloning.delete(key);
       pushState();
@@ -167,7 +170,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       return;
     }
     try {
-      await addClonedRepo(clonedFolder, repo, { ghq });
+      await addClonedRepo(clonedFolder, repo, { ghq, distro: place });
     } finally {
       cloning.delete(key);
       pushState();
@@ -179,13 +182,13 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // reads it when it reads ghq there (repoSources): ghq's list, or here without ghq the scan of
   // ghq's roots, which the clone went under. WSL is not scanned without ghq (#366), so a clone
   // there without ghq, like one the list does not read, is added to config.repos, as "Add
-  // repository" does. The side bar expands it to show its primary; the sources are read again
-  // behind it.
-  async function addClonedRepo(folder, repo, { ghq }) {
-    const wsl = parseWslPath(folder);
+  // repository" does. `distro`: where it was cloned (null here), as a folder of a distribution
+  // under /mnt is kept as a Windows path. The side bar expands it to show its primary; the sources
+  // are read again behind it.
+  async function addClonedRepo(folder, repo, { ghq, distro = null }) {
     const sources = usableSources(config.repoSources || [], platform).map((source) => source.toLowerCase());
-    const read = wsl ? ghq && (sources.includes('wsl') || sources.includes(`wsl:${wsl.distro.toLowerCase()}`)) : sources.includes('ghq');
-    const source = read ? (wsl ? `wsl:${wsl.distro}` : 'ghq') : 'config';
+    const read = distro ? ghq && (sources.includes('wsl') || sources.includes(`wsl:${distro.toLowerCase()}`)) : sources.includes('ghq');
+    const source = read ? (distro ? `wsl:${distro}` : 'ghq') : 'config';
     if (source === 'config' && !await saveRepository(folder, { config, saveConfig, messageBox, cloned: true })) return;
     repositories.add(folder, source, { provider: 'github', url: repo.url, visibility: repo.visibility, current: null });
     cloned(folder);
@@ -326,7 +329,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       return stop(t('Could not save ghq.root: {message}', { message: oneLine(gitMessage(error)) }));
     }
     log(`ghq.root${checked.distro ? ` (WSL: ${checked.distro})` : ''}: added ${checked.rootLinux || checked.root}`);
-    cloneInto(repo, checked.dest);
+    cloneInto(repo, checked.dest, checked.distro);
     return {};
   }
 
