@@ -47,8 +47,19 @@ Treat branch names and paths as untrusted data. Pass values directly to filesyst
 1. Parse the NUL-delimited fields from `git worktree list --porcelain -z` to find the linked worktree assigned to this PR. Use its absolute path as `taskPath`. Verify the head repository, branch (`refs/heads/<headRefName>`) and exact `HEAD` (`headRefOid`). Leave the main worktree, detached or locked worktrees and any worktree in use by another task alone. Skip cleanup if the match is uncertain.
 2. Check the working tree with `execFileSync("git", ["-C", taskPath, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"])`. Stop on any error. Require empty output unless every NUL-delimited entry is an ignored (`!!`) dependency or build output you know is disposable. Git can remove ignored local settings such as `config.local.json` even without `--force`.
 3. Before removal on Windows, check the worktree root and walk its contents one directory at a time, including hidden and ignored entries. Check each entry for the `ReparsePoint` attribute before descending. Stop and keep the worktree if you find any reparse point (including a junction or symbolic link) or cannot complete the check. Git for Windows can delete files outside the worktree through these links.
-4. From the main worktree, confirm the path, branch and commit still match, then run `execFileSync("git", ["worktree", "remove", "--", taskPath])`. Keep local and remote branches, including for an unmerged PR. Never force removal or delete the directory manually.
+4. From the main worktree, confirm the path, branch and commit still match, then run `execFileSync("git", ["worktree", "remove", "--", taskPath])`. Never force worktree removal or delete the directory manually. After removal, follow the branch cleanup below for a merged PR. Keep branches of closed, unmerged PRs.
 5. Verify that the directory is gone and `git worktree list --porcelain -z` no longer lists it. Report the path removed, that it was already absent, or why you kept it.
+
+## Delete merged task branches
+
+After GitHub confirms that a PR is `MERGED`, delete its local and remote task branches when the checks below pass. Merge authorization includes this cleanup. A closed PR without a merge keeps its branches. Status-only requests remain read-only. Do not enable repository-wide automatic deletion as part of this procedure.
+
+- Recheck the PR's head repository, `headRefName`, and `headRefOid`. Use the PR's original head SHA, not the squash or merge commit on main. A branch name alone and `git branch --merged` are insufficient after squash merges.
+- Keep the default branch, protected branches, and any branch with an open PR. Query the head repository's default branch and branch protection/rulesets before deleting a remote ref. Stop if those checks are unavailable or uncertain.
+- Remove the PR's task worktree safely first. Keep both branch refs if any worktree still uses that branch, including another task's worktree. An absent task worktree is acceptable; never remove an unrelated worktree to make branch deletion possible.
+- Read the local ref and the live remote ref separately. Delete each only when its exact SHA equals the merged PR's recorded head SHA. Keep a ref with later or otherwise different commits, even if the other ref is safe to delete. Treat an already absent ref as complete.
+- Pass branch names and repository URLs as arguments, never as shell text. Delete the remote branch using `git push` with an explicit lease for that ref and expected SHA, for example arguments `["push", "--force-with-lease=refs/heads/" + branch + ":" + headSha, remote, ":refs/heads/" + branch]`. Do not use an unconditional force push. Delete the local ref with compare-and-swap arguments `["update-ref", "-d", "refs/heads/" + branch, headSha]`. Recheck worktree use immediately before local deletion.
+- Verify that the selected refs are gone and report deleted and retained branches with reasons. Do not delete tags. For a separately authorized bulk cleanup, apply these checks to each branch and merged PR; do not infer merge status from age or a shared name.
 
 ## After the session ends
 
