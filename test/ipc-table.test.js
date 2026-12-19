@@ -221,3 +221,15 @@ test('the Local MCP page answers only from Settings and passes only the fields i
   ]);
   assert.match((await page.call('mcp:update', 7, {})).error, /client/);
 });
+
+test('the Locations page reads and adds a root only from Settings, with a folder as text', async () => {
+  const sources = { state: async () => ({ view: 'v' }), browseRoot: async () => ({ root: 'r' }), addRoot: async (root) => ({ added: root }) };
+  const page = setup({ sources });
+  assert.deepEqual(await page.call('sources:state'), { view: 'v' });
+  assert.deepEqual(await page.call('sources:browse-root'), { root: 'r' });
+  assert.deepEqual(await page.call('sources:add-root', 'C:\\src'), { added: 'C:\\src' });
+  assert.match((await page.call('sources:add-root', ['C:\\src'])).error, /folder/);
+  const elsewhere = setup({ fromSettingsDialog: () => false, sources });
+  assert.ok((await elsewhere.call('sources:state')).error);
+  assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
+});

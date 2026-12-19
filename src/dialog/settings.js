@@ -1,10 +1,10 @@
-// Agents and VS Code share a draft until Save. Extensions has its own actions.
+// Agents, VS Code and Repositories share a draft until Save. Extensions has its own actions.
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
-const settingsSections = ['general', 'editor', 'extensions', 'mcp', 'credits'];
+const settingsSections = ['general', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
@@ -124,6 +124,7 @@ function showSettingsForm(dialog) {
   document.getElementById('settings-version').textContent = dialog.appVersion ? `v${dialog.appVersion}` : '';
   settingsErrorEl.hidden = true;
   followSettingsUpdates(dialog);
+  resetRepoSources(dialog.platform);
   fillEditorFields(dialog);
   const inputs = agentInputs();
   const enabled = new Set(dialog.agents);
@@ -141,6 +142,7 @@ function hideSettingsForm() {
   settingsEl.hidden = true;
   hideExtensionManager();
   resetLocalMcp();
+  resetRepoSources();
 }
 
 function showSettingsSection(section) {
@@ -161,6 +163,7 @@ function showSettingsSection(section) {
     hideExtensionManager();
     if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
+    else if (section === 'repos') showRepoSources();
     else if (section === 'editor') editorInputs[0].select.focus({ preventScroll: true });
     else settingsDefaultAgentEl.focus({ preventScroll: true });
   }
@@ -185,6 +188,7 @@ async function saveSettings() {
       branchAgent: settingsBranchAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
+      sources: repoSourceChoices(),
     }).catch((error) => ({ error: error.message }));
     if (settingsDialog !== dialog) return;
     if (result?.error) {

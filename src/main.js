@@ -25,7 +25,7 @@ const {
 } = require('electron');
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
-const { gitMessage, runAt, runGit } = require('./commands');
+const { gitMessage, run, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
 const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-server');
 const { createServerRegistry } = require('./code-server/server-registry');
@@ -34,6 +34,8 @@ const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig } = require('./config');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
+const { createSourcesPane } = require('./repos/sources-pane');
+const { readSshHosts } = require('./wsl/ssh-config');
 const { startLocalMcp, listenerStatus } = require('./mcp/server');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
@@ -902,13 +904,25 @@ async function runningDistros() {
   return names && new Set(names.map((name) => name.toLowerCase()));
 }
 
+// The Locations page in Settings. After a change, SSH trusts only the hosts now chosen, and
+// the list is read again (which also updates the side bar's card about new distributions).
+const sourcesPane = createSourcesPane({
+  config, saveConfig, repos: () => repositories.list || [], listDistros, sshHosts: () => readSshHosts(),
+  hasGhq: () => hasGhq(null), run, log: logRepos,
+  showOpenDialog: (options) => dialog.showOpenDialog(win, options),
+  changed: () => {
+    configureSsh(config);
+    refreshRepos({ again: true });
+  },
+});
+
 // Settings, the repositories added by hand, and extensions picked by hand.
 const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions,
+  rememberCandidate, readVsix, localExtensions, saveSources: sourcesPane.save,
 });
 
 // The Local MCP page in Settings. The listener itself starts once, when the app does.
@@ -1287,6 +1301,7 @@ registerIpc(ipcMain, appIpcRoutes({
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
+  sources: sourcesPane,
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),

@@ -70,6 +70,7 @@ Without ghq on Windows or macOS, the app finds the repositories under ghq's root
 - With ghq installed, the list still comes from `ghq list`, so nothing changes for ghq users.
 - Inside WSL and on SSH hosts, the same is done without ghq by a script the app passes to `sh` each time ([wsl.md](wsl.md), [ssh.md](ssh.md)).
 - When a WSL distro is installed that you have not chosen, a card at the top of the sidebar asks whether to scan it ([wsl.md](wsl.md#opening-them)).
+- Choose where the list comes from in **Settings > Locations** ([below](#choosing-the-sources)).
 
 
 - The list is kept in `repos.json` in the data folder. On start, the app first shows the previous list, reloads it in the background, and replaces it when done. While it reloads, the circular arrow at the top spins. Worktree rows of expanded repositories also show the previous ones first.
@@ -115,6 +116,17 @@ Without ghq on Windows or macOS, the app finds the repositories under ghq's root
   - A closed tab returns to the screen it had before closing when you reopen it, the same as when closed with ×.
   - When a row has no tabs left, it moves to "Other repositories" and collapses, and the row below moves up into its place. So that you do not go on to close the tabs of that row too, clicks on the tree are ignored while closing and for 0.6 seconds after (including the second click of a double click).
   - The button appears to the left of "＋", with a small gap. The "＋" at the right end of an expanded row stays in place.
+
+#### Choosing the sources
+
+Open Settings with the gear and choose **Locations**. The page writes `repoSources` and `ignoredRepoSources` in the [settings file](config.md#settings-file) when you press **Save**, so what you choose there is also in the file, and entries you wrote by hand keep working.
+
+- **This PC** (Windows) or **This Mac** lists the roots read here, as found above, with how many listed repositories are under each. "New clones go here" marks the primary root. The checkbox turns the `"ghq"` source on or off.
+  - **Add a root…** picks a folder, shows the command, and runs `git config --global --add ghq.root <folder>` when you choose **Add root**. The new root becomes the primary one, so new clones go there. The other roots are still read, and nothing is moved. When no `ghq.root` was set yet, ghq read `~/ghq`; if that folder exists, it is added to `ghq.root` first, so its repositories stay listed. git writes the new value into the `[ghq]` section of `~/.gitconfig`. If a file included after that section also sets `ghq.root`, that one stays primary, and the page names the file to change. A root already listed in git's global settings is taken out first (git 2.37 or later), so that it is not listed twice; with an older git it is added again, which ghq reads the same way.
+  - While `GHQ_ROOT` is set, it replaces `ghq.root`, so **Add a root…** is turned off. Change the variable instead.
+- **WSL distributions** (Windows only) lists the installed distros and those named in the settings but no longer installed. A checked distro is read. Unchecking one adds it to `ignoredRepoSources`, so the sidebar card does not ask about it again; this is also how a "Don't scan" answer is undone. A new distro you leave alone stays unanswered, and the card still asks about it. The roots inside each distro are not shown, so that opening the page does not start WSL.
+- **SSH hosts** lists the `Host` entries of `~/.ssh/config` without wildcards, following `Include`, and the hosts already in `repoSources`. Only checked hosts are connected to ([ssh.md](ssh.md#add-repositories)). Opening the page does not connect to any host.
+- Entries of `repoSources` that Worktabs does not understand (a mistyped alias, say) are shown in a warning strip and kept in the file as they are.
 
 ### Repositories not cloned
 

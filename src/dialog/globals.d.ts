@@ -12,6 +12,7 @@ declare const dialogKey: typeof import('./keys.js').dialogKey;
 declare const formKey: typeof import('./keys.js').formKey;
 declare const readAgentChoices: typeof import('./settings-choice.js').readAgentChoices;
 declare const mcpSetup: typeof import('./mcp-setup.js').mcpSetup;
+declare const changedSources: typeof import('./sources-choice.js').changedSources;
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {
@@ -57,6 +58,11 @@ interface DialogHost {
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
+  };
+  sources: {
+    state(): Promise<any>;
+    browseRoot(): Promise<any>;
+    addRoot(root: string): Promise<any>;
   };
   mcp: {
     state(): Promise<any>;

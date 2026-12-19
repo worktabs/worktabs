@@ -342,7 +342,7 @@ async function checks({ repo, ghqRepo, configFile }) {
   await inPage('harness', "document.getElementById('settings').click()");
   check('the gear opens Settings', await waitFor('Settings', () => inPage('dialog', "!document.getElementById('settings').hidden")));
   check('Settings refuses clone requests', (await inPage('dialog', "window.host.clone.check('/x')")).error === 'The dialog that asks where to clone is closed');
-  const frames = await inPage('dialog', `['general', 'editor', 'extensions'].map(section => {
+  const frames = await inPage('dialog', `['general', 'editor', 'repos', 'extensions'].map(section => {
     document.getElementById('settings-' + section + '-tab').click();
     return ['settings', 'settings-general-tab', 'settings-cancel'].map(id => {
       const { x, y, width, height } = document.getElementById(id).getBoundingClientRect();

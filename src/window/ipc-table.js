@@ -161,6 +161,14 @@ function appIpcRoutes(app) {
       'settings:check-app': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
+      // The Locations page. Its rows are saved with Save (settings:save); a root is added at
+      // once, and only the folder picked with the picker.
+      'sources:state': fromSettings(() => app.sources.state()),
+      'sources:browse-root': fromSettings(() => app.sources.browseRoot()),
+      'sources:add-root': fromSettings((root) => {
+        if (typeof root !== 'string') throw new Error(t('Invalid folder.'));
+        return app.sources.addRoot(root);
+      }),
       // The Local MCP page. Changes are saved at once and resolve with the new state; a token
       // comes back only from the change that issued it.
       'mcp:state': fromSettings(() => app.localMcp.state()),
