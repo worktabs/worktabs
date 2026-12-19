@@ -110,6 +110,16 @@ test('a clone into a distribution the list does not read is added to config.repo
   assert.equal(add[2], 'config');
 });
 
+test('the dialog checks a folder as full or not by the platform it was given, not the one it runs on', () => {
+  const dest = '\\\\wsl.localhost\\Ubuntu\\home\\me\\hello';
+  const windows = setup({ platform: 'win32' });
+  windows.coordinator.openCloneDialog(repo, 'Ubuntu');
+  assert.deepEqual(windows.coordinator.dialogRequests.check(dest), { dest, distro: 'Ubuntu', linux: '/home/me/hello', error: null });
+  const linux = setup({ platform: 'linux' });
+  linux.coordinator.openCloneDialog(repo, null);
+  assert.equal(linux.coordinator.dialogRequests.check(dest).error, 'Enter a full path');
+});
+
 test('startClone clones with ghq where it is installed, and the repository joins the list from ghq', async () => {
   const { coordinator, calls, cloning } = setup({ hasGhq: async () => true });
   await coordinator.startClone(repo, { label: '', distro: null });
@@ -171,7 +181,9 @@ test('a completed clone retries only the settings write, including after another
 test('canceling a save leaves the clone on disk and clears the busy state', async (t) => {
   const dir = tempDir(t);
   const folder = path.join(dir, 'hello');
+  // Real folders of this machine, so they are checked as its own paths.
   const { coordinator, config, calls, cloning, dialogs } = setup({
+    platform: process.platform,
     cloneRepo: async () => makeRepo(dir, 'hello'),
     saveConfig: (_next, keys) => { if (keys.includes('repos')) throw new Error('disk full'); },
   });
@@ -185,7 +197,7 @@ test('canceling a save leaves the clone on disk and clears the busy state', asyn
 });
 
 test('a failed destination save leaves the previous root in place and the clone dialog usable', () => {
-  const { coordinator, config, dialogs } = setup({ saveConfig: () => { throw new Error('disk full'); } });
+  const { coordinator, config, dialogs } = setup({ platform: process.platform, saveConfig: () => { throw new Error('disk full'); } });
   dialogs.open({ kind: 'clone', url: repo.url });
   assert.match(coordinator.dialogRequests.start(path.join(root, 'hello')).error, /disk full/);
   assert.equal(config.cloneRoot, '');
@@ -227,7 +239,7 @@ test('the dialog requests answer only while the clone dialog is in front', async
 });
 
 test('Clone in the dialog checks the folder, remembers its root, and clones there once', async () => {
-  const { coordinator, calls, config, dialogs } = setup();
+  const { coordinator, calls, config, dialogs } = setup({ platform: process.platform });
   dialogs.open({ kind: 'clone', url: repo.url, slug: 'octo/hello' });
   assert.equal(coordinator.dialogRequests.check('').error, 'Enter the folder to clone into');
   assert.equal(coordinator.dialogRequests.check('relative').error, 'Enter a full path');

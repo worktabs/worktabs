@@ -186,7 +186,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // clone.js): { dest: as the app keeps it, distro and linux: its distribution and path in WSL (else
   // null), error }.
   function checkCloneDestination(text) {
-    const { dest, error } = checkDestination(text);
+    const { dest, error } = checkDestination(text, { platform });
     if (error) return { dest, distro: null, linux: null, error };
     const folder = normalizeFolder(dest);
     const wsl = parseWslPath(folder);
