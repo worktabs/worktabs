@@ -495,14 +495,15 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   }
 
   // Settings' "Retry" on an extension whose install failed (#400): installs it again the way a
-  // start does, on this computer or in the ready WSL distributions of `target`. The minimum
-  // release age still applies, so it may turn out held back instead. A new failure is recorded
-  // and resolves { error }.
+  // start does, on this computer or in the ready WSL distributions of `target`: in WSL at the
+  // version this computer has, else past the minimum release age, so it may turn out held back
+  // instead. A new failure is recorded and resolves { error }.
   async function retryExtension(id, target) {
     const checked = missingTarget(id, target, 'failed');
+    const windows = target === localTarget() ? null : localExtensions(config.resolvedExtensionsDir).find((item) => item.id === checked.id)?.version;
     let spec;
     try {
-      spec = await galleryInstallSpec(checked.id, target);
+      spec = windows ? `${checked.id}@${windows}` : await galleryInstallSpec(checked.id, target);
     } catch (error) {
       return { error: galleryFailed(checked.id, target, null, error) };
     }

@@ -1317,3 +1317,16 @@ test('Retry for a Linux target installs in the ready WSL distributions of that t
   assert.deepEqual(installs, [['Ubuntu', 'acme.tool']]);
   assert.deepEqual(service.failedInstalls(), []);
 });
+
+test('Retry in WSL takes the version this computer has, as a WSL start does', async () => {
+  const installs = [];
+  const wslServers = new Map([['Ubuntu', { distro: 'Ubuntu', target: 'linux-x64', ready: () => true, extensionInstalls: 0,
+    installExtension: async (spec) => installs.push(spec) }]]);
+  const { service, config } = openVsxSetup({ wslServers, localExtensions: () => [{ id: 'acme.tool', version: '1.0.0' }],
+    openVsx: { ...fakeOpenVsx(), latestRelease: async (id) => release(id, '2.0.0') } });
+  config.minimumReleaseAge = { default: 7 };
+  config.resolvedExtensions = ['acme.tool'];
+  service.galleryFailed('acme.tool', 'linux-x64', '1.0.0', new Error('x'));
+  assert.deepEqual(await service.retryExtension('acme.tool', 'linux-x64'), { installed: true });
+  assert.deepEqual(installs, ['acme.tool@1.0.0']);
+});
