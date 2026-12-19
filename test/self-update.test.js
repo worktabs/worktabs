@@ -223,8 +223,8 @@ test('the PowerShell swap waits for the app to exit, then puts the new folder in
   const outcome = await windowsSwap({ pid: running.pid, appPath: app, staged: container, container, old: `${app}.old`, result }, () => !fs.existsSync(`${app}.old`));
   assert.deepEqual({ ...outcome, details: [] }, { version: '9.9.9', ok: true, error: '', details: [] });
   assert.ok(exited && fs.statSync(result).mtimeMs >= exited, 'it waited for the app');
-  // Each line has the time since the swap started.
-  assert.match(outcome.details[0], new RegExp(`^\\d+ ms: started \\S+Z, app pid ${running.pid} running: True$`));
+  // Each line has the time since the swap started. A slow PowerShell can start after the app exits.
+  assert.match(outcome.details[0], new RegExp(`^\\d+ ms: started \\S+Z, app pid ${running.pid} running: (True|False)$`));
   assert.deepEqual(outcome.details.slice(1).map((line) => line.replace(/^\d+ ms: /, '')),
     ['app running after its wait: False', 'app folder free', 'app moved aside', 'new version moved in']);
   assert.equal(fs.readFileSync(path.join(app, 'version'), 'utf8'), 'new');
