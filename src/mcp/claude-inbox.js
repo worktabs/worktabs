@@ -37,11 +37,12 @@ class ClaudeInboxes extends EventEmitter {
    * process replaces the old one.
    * @param {string} tabId @param {string} proc @param {string} sessionId
    * @param {{ socket: string, token: string }} inbox
+   * @param {string} [source] How the session started: startup, resume, clear or compact.
    */
-  remember(tabId, proc, sessionId, { socket, token }) {
+  remember(tabId, proc, sessionId, { socket, token }, source = '') {
     this.sessions.set(sessionId, { tabId, proc, socket, token });
     if (this.sessions.size > 1024) this.sessions.delete(this.sessions.keys().next().value);
-    this.emit('session', tabId, proc, sessionId);
+    this.emit('session', tabId, proc, sessionId, source);
   }
 
   /** @param {string} tabId */

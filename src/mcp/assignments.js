@@ -230,13 +230,17 @@ class Assignments {
   // A Claude child gets its assignment through the inbox of a new, empty conversation, so nobody
   // has to submit a draft. Resolves false to fall back to the draft: when the folder's settings
   // hold or refuse messages from other sessions, no new conversation turns up, or nothing could
-  // be written to its inbox.
+  // be written to its inbox. Only a conversation that started fresh after the request counts: a
+  // resumed one has a history the assignment was not meant to see.
   async inboxStart(entry, pending, prompt, current) {
     const { tab, client } = pending;
     const claude = this.delivery.claude;
     if (await this.delivery.policy(tab.folder).catch(() => 'unknown') !== 'accept' || !current()) return false;
+    const known = new Set([...this.sessions.sessions.keys(), ...claude.sessions.keys()]);
     const arrivals = [];
-    const listen = (tabId, proc, session) => { if (tabId === tab.id) arrivals.push({ proc, session, at: Date.now() }); };
+    const listen = (tabId, proc, session, source) => {
+      if (tabId === tab.id && source === 'startup' && !known.has(session)) arrivals.push({ proc, session, at: Date.now() });
+    };
     claude.on('session', listen);
     let chosen = null;
     try {
@@ -286,6 +290,16 @@ class Assignments {
     }
   }
 
+  // The end of a turn in the conversation an assignment was sent to, kept until the transcript
+  // confirms the assignment: a quick child can report before that.
+  ended(tabId, session, proc, turn, outcome, text) {
+    for (const pending of this.pending.values()) {
+      if (pending.marker && pending.tab.id === tabId && pending.session === session && pending.proc === proc) {
+        pending.ended = [tabId, session, proc, turn, outcome, text];
+      }
+    }
+  }
+
   // The assignment starts with the turn its message started in that conversation, as a submitted
   // draft would.
   claim(pending) {
@@ -297,6 +311,8 @@ class Assignments {
     entry.child = identity(target);
     entry.childTurn = digest(target.live.turnId);
     this.finish(entry, 'started');
+    // Replies checks that the turn is still the conversation's current one.
+    if (pending.ended && digest(pending.ended[3]) === entry.childTurn) this.replies.capture(...pending.ended);
   }
 
   submitted(tabId, sessionId, proc, prompt) {
@@ -304,8 +320,11 @@ class Assignments {
     for (const pending of this.pending.values()) {
       const { entry, tab, client, after, fingerprint, active } = pending;
       // An assignment sent to an inbox is claimed by its marker, once the turn it started is known.
+      // The prompt of that turn can carry the marker before the transcript does.
       if (pending.marker) {
-        if (tab.id === tabId && pending.session === sessionId) this.claim(pending);
+        if (tab.id !== tabId || pending.session !== sessionId || proc !== pending.proc) continue;
+        if (prompt.includes(pending.marker)) pending.seen = true;
+        this.claim(pending);
         continue;
       }
       if (tab.id !== tabId || digest(prompt.replace(/\r\n/g, '\n').trim()) !== fingerprint) continue;

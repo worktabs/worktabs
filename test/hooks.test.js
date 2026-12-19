@@ -647,9 +647,10 @@ test('SessionStart passes on the Claude inbox the wrapper sends, and the token s
   assert.equal(await post(server, 'hook', hook('SessionStart'), { ...inbox, 'X-Claude-Inbox': 'relative/socket' }), 200);
   assert.equal(await post(server, 'hook', hook('SessionStart'), { ...inbox, 'X-Claude-Inbox-Token': '' }), 200);
   assert.equal(await post(server, 'hook', hook('SessionStart'), { 'X-Wrapper-Proc': '43', 'X-Claude-Inbox': '/tmp/cc.sock' }), 200);
-  assert.equal(await post(server, 'hook', hook('SessionStart', { session_id: 's2' }),
+  assert.equal(await post(server, 'hook', hook('SessionStart', { session_id: 's2', source: 'resume' }),
     { 'X-Wrapper-Proc': '43', 'X-Claude-Inbox': '/tmp/cc.sock', 'X-Claude-Inbox-Token': 't' }), 200);
-  assert.deepEqual(inboxes, [['tab1', '42', 's1', { socket: pipe, token }], ['tab1', '43', 's2', { socket: '/tmp/cc.sock', token: 't' }]]);
+  assert.deepEqual(inboxes, [['tab1', '42', 's1', { socket: pipe, token }, 'startup'],
+    ['tab1', '43', 's2', { socket: '/tmp/cc.sock', token: 't' }, 'resume']]);
   const log = fs.readFileSync(logFile, 'utf8');
   assert.match(log, /SessionStart/);
   assert.doesNotMatch(log, /secret-inbox-token|cc-msg-test/);

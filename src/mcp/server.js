@@ -125,14 +125,15 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);
     const { replies } = assignments;
-    const capture = replies.capture.bind(replies);
+    // A report can end a turn before the transcript confirms the assignment that started it.
+    const capture = (...end) => { replies.capture(...end); assignments.ended(...end); };
     const schedule = () => replies.schedule();
     const observe = (session, records) => delivery.observe(session, records);
     const observePeer = (session, records) => {
       delivery.observePeer(session, records);
       assignments.observePeer(session, records);
     };
-    const remember = (tabId, proc, sessionId, inbox) => delivery.claude.remember(tabId, proc, sessionId, inbox);
+    const remember = (tabId, proc, sessionId, inbox, source) => delivery.claude.remember(tabId, proc, sessionId, inbox, source);
     server.once('listening', () => {
       runtime.hooks.delivery = delivery;
       runtime.hooks.assignments = assignments;

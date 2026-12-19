@@ -142,7 +142,7 @@ class HookServer extends EventEmitter {
     this.log(tabId, input.session_id, input.hook_event_name, detail, procId);
     // The token stays in memory: it is never logged or passed with the hook.
     if (inbox && procId && input.hook_event_name === 'SessionStart' && typeof input.session_id === 'string' && input.session_id) {
-      this.emit('claude-inbox', tabId, procId, input.session_id, inbox);
+      this.emit('claude-inbox', tabId, procId, input.session_id, inbox, typeof input.source === 'string' ? input.source : '');
     }
     this.emit('hook', tabId, input, procId);
   }
