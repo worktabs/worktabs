@@ -49,7 +49,8 @@ function createDelivery(observer, write, receipt) {
       const resumed = request.method === 'thread/resume' && request.threadId === thread.id && thread.status?.type === 'idle';
       const idle = resumed && last?.status === 'completed';
       opened.set(thread.id, idle ? last.id : null);
-      if (resumed && bare && !last) listing.add(thread.id);
+      // A list from before may be stale: the next one decides.
+      if (resumed && bare && !idle) listing.add(thread.id);
       else listing.delete(thread.id);
     }
     if (request?.method === 'thread/turns/list' && listing.delete(request.threadId) && opened.get(request.threadId) === null) {

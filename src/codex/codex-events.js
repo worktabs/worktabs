@@ -220,6 +220,7 @@ class CodexObserver {
     if (['thread/closed', 'thread/archived', 'thread/deleted'].includes(method)) {
       if (this.defer(message, id)) return;
       this.threads.delete(id);
+      this.latest.delete(id);
       this.clearCollaborations(id);
       if (method !== 'thread/closed') this.ignored.add(id);
       this.onEvent({ threadId: id, ended: true, reason: method.slice('thread/'.length) });
@@ -251,8 +252,8 @@ class CodexObserver {
     const relevant = ['turn/started', 'turn/completed', 'thread/status/changed', 'thread/name/updated',
       'item/started', 'item/completed', 'serverRequest/resolved', 'error'].includes(method) || WAITING_REQUESTS.has(method);
     if (!relevant) return;
-    // A list made before this turn no longer ends with the newest one.
-    if (method === 'turn/started') this.latest.delete(id);
+    // A list made before a turn started or ended no longer tells its newest turn.
+    if (method === 'turn/started' || method === 'turn/completed') this.latest.delete(id);
     if (this.defer(message, id)) return;
     const thread = known || this.create(id);
     // Late item/approval events from an interrupted turn must not revive it or end a newer turn.

@@ -229,6 +229,38 @@ test('a Codex thread resumed without its turns can receive a handoff once its ne
   assert.equal(run({ order: ['resume', 'listed'], started: true }).written.length, 0);
 });
 
+test('a later list of a resumed Codex thread replaces one that showed its turn still running', () => {
+  const list = { threadId: 't', cursor: null, limit: 5, itemsView: 'notLoaded', sortDirection: 'desc' };
+  const listed = (wrapper, id, status) => {
+    wrapper.client({ id, method: 'thread/turns/list', params: list });
+    wrapper.server({ id, result: { data: [{ id: 'old', status }] } });
+  };
+  const resume = (wrapper, id, type) => {
+    wrapper.client({ id, method: 'thread/resume', params: { threadId: 't', excludeTurns: true } });
+    wrapper.server({ id, result: { thread: { id: 't', status: { type }, turns: [] } } });
+  };
+  // Listed while running, before the resume reply, then listed again once it is idle.
+  for (const lifecycle of [false, true]) {
+    const observer = new CodexObserver(() => {});
+    const written = [];
+    const wrapper = createDelivery(observer, line => written.push(JSON.parse(line)), () => {});
+    if (lifecycle) {
+      // Opened while busy, then the turn ends and the thread closes and opens again.
+      resume(wrapper, 1, 'active');
+      listed(wrapper, 2, 'inProgress');
+      wrapper.server({ method: 'thread/closed', params: { threadId: 't' } });
+    } else {
+      listed(wrapper, 2, 'inProgress');
+    }
+    resume(wrapper, 3, 'idle');
+    wrapper.dispatch({ id: 'early', threadId: 't', turnId: 'old', until: Date.now() + 5000 });
+    assert.equal(written.length, 0);
+    listed(wrapper, 4, 'completed');
+    wrapper.dispatch({ id: 'test', threadId: 't', turnId: 'old', until: Date.now() + 5000 });
+    assert.equal(written.length, 1);
+  }
+});
+
 test('the Codex wrapper starts an assignment in a new thread with the default permissions, and says which', t => {
   const { wrapper, written, receipts } = ready();
   const start = (fields = {}) => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000, ...fields });
