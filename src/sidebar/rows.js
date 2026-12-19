@@ -398,7 +398,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       });
       row.append(review);
     } else if (conversation.delivery === 'delivered') {
-      const message = el('button', 'handoff', t('Agent message'));
+      const message = el('button', 'handoff', t('Message'));
       message.title = t('Show the agent message Claude received without your review');
       message.addEventListener('click', event => {
         event.stopPropagation();

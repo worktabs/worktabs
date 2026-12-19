@@ -128,7 +128,7 @@ test('an agent message can be reviewed without activating the tab or opening a c
   // A message Claude took through its inbox, which its panel hides, opens the same way.
   assert.equal(render('pending'), null);
   const delivered = render('delivered');
-  assert.equal(delivered.textContent, 'Agent message');
+  assert.equal(delivered.textContent, 'Message');
   delivered.click();
   assert.deepEqual(calls, [['reviewMessage', 'tab', 'one']]);
 });
