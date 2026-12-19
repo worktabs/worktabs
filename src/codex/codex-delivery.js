@@ -9,6 +9,8 @@ function createDelivery(observer, write, receipt) {
   const late = new Set();
   const submitting = new Map();
   const opened = new Map();
+  // Threads resumed idle without their turns, until the extension lists the newest one.
+  const listing = new Set();
   let partial = false;
   // Writes that waited for the extension to finish a line it had begun on the same stdin.
   const deferred = [];
@@ -39,16 +41,30 @@ function createDelivery(observer, write, receipt) {
     const thread = message.result?.thread;
     if (request && thread && observer.threads.has(thread.id)) {
       // A new wrapper has not seen completion events for historical turns.
-      // Trust only a completed turn in an explicit idle resume snapshot.
-      const last = Array.isArray(thread.turns) && thread.turns.at(-1);
-      const idle = request.method === 'thread/resume' && request.threadId === thread.id &&
-        thread.status?.type === 'idle' && last?.status === 'completed';
+      // Trust only a completed turn in an explicit idle resume snapshot. The panel resumes
+      // without the turns and lists the newest one separately, before or after this reply.
+      const turns = Array.isArray(thread.turns) ? thread.turns : [];
+      const bare = request.method === 'thread/resume' && request.excludeTurns && !turns.length;
+      const last = bare ? observer.latest.get(thread.id) : turns.at(-1);
+      const resumed = request.method === 'thread/resume' && request.threadId === thread.id && thread.status?.type === 'idle';
+      const idle = resumed && last?.status === 'completed';
       opened.set(thread.id, idle ? last.id : null);
+      // A list from before may be stale: the next one decides.
+      if (resumed && bare && !idle) listing.add(thread.id);
+      else listing.delete(thread.id);
+    }
+    if (request?.method === 'thread/turns/list' && listing.delete(request.threadId) && opened.get(request.threadId) === null) {
+      const last = observer.latest.get(request.threadId);
+      if (last?.status === 'completed') opened.set(request.threadId, last.id);
     }
     if (method === 'turn/started') {
       for (const [key, value] of submitting) if (value === p?.threadId) submitting.delete(key);
     }
-    if (method === 'thread/closed' || method === 'thread/archived' || method === 'thread/deleted') opened.delete(p?.threadId);
+    if (method === 'thread/closed' || method === 'thread/archived' || method === 'thread/deleted') {
+      opened.delete(p?.threadId);
+      listing.delete(p?.threadId);
+    }
+    if (method === 'turn/started') listing.delete(p?.threadId);
     if (method !== 'item/completed' || p?.item?.type !== 'functionCallOutput') return false;
     for (const task of pending.values()) {
       if (task.threadId !== p.threadId || p.item.name !== 'worktabs_message' ||
