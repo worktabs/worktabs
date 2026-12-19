@@ -367,7 +367,7 @@ function delegating(t) {
     },
     async first(tab, prompt) { opened.push({ tab, prompt }); return true; },
     refresh() {},
-    add(folder) { tabs.set(folder, { id: folder, folder, server: 'running' }); },
+    async add(folder) { tabs.set(folder, { id: folder, folder, server: 'running' }); },
   };
   const router = new Assignments({ file: path.join(dir, 'mcp-assignments.json'), delivery, tabs, sessions, runtime });
   sessions.on('submitted', router.submitted.bind(router));
@@ -401,6 +401,10 @@ test('a Claude Code parent gets its child\'s report through its inbox, and anoth
   assert.equal(stranger.parent, undefined);
   assert.equal(theirs.run({ requestId: 'job' }).status, 'unavailable');
 
+  // A folder of the same name opening renames the child's workspace, not its assignment.
+  tabs.set('twin', { id: 'twin', folder: path.join(dir, 'elsewhere', 'kid'), server: 'running' });
+  assert.notEqual([...discover.workspaces(me(), 'list_workspaces')].find(item => item.tab.folder === folders.kid).workspace.alias, call.workspace);
+  assert.equal((await router.tools(me()).find(tool => tool.name === 'start_conversation').run(call)).status, 'started');
   claudeTurn(sessions, 'b', folders.boss, 'boss', 'turn-1', '100', true);
   sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'done', outcome: 'completed',
     report: 'Worktabs ' + assignment + ' result: all tests pass' }, '51');
@@ -417,7 +421,19 @@ test('a Claude Code parent gets its child\'s report through its inbox, and anoth
 test('a delegating Claude Code creates the branch it names next to a granted repository, opens its tab and starts a child there', async t => {
   const { dir, tabs, discover, router, opened, me } = delegating(t);
   const repo = makeRepo(dir, 'api');
-  tabs.set('r', { id: 'r', folder: repo, server: 'running' });
+  // With an exclusion, a tab counts once its repository is known, which takes a moment for a new one.
+  const file = path.join(dir, 'local-mcp.json');
+  const grants = JSON.parse(fs.readFileSync(file, 'utf8'));
+  grants.agents.claude.access.exclude = [path.join(dir, 'unrelated')];
+  fs.writeFileSync(file, JSON.stringify(grants));
+  tabs.get('b').outsideGit = true;
+  tabs.set('r', { id: 'r', folder: repo, repo, server: 'running' });
+  router.runtime.add = async folder => {
+    const tab = { id: folder, folder, server: 'running' };
+    tabs.set(folder, tab);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    tab.repo = repo;
+  };
   const tool = name => router.tools(me()).find(item => item.name === name);
   const alias = [...discover.workspaces(me(), 'create_worktree')].find(item => item.scope.folder === repo).scope.alias;
   // The arguments never take a path, and a branch name never an option.

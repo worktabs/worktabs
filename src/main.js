@@ -1431,7 +1431,7 @@ app.whenReady().then(async () => {
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation
       // there. The tab the user is in stays in front.
-      add: folder => { openTab(folder, { activate: false }); },
+      add: async folder => { await tabs.get(openTab(folder, { activate: false }))?.repoLookup; },
       refresh: repo => {
         sidebar.webContents.send('worktrees:added', repo);
         refreshGit([], [repo]);
