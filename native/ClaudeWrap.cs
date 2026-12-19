@@ -14,8 +14,9 @@
 //
 //   claude-wrap.exe --hook
 //     Command hook for events that cannot use http hooks (SessionStart). Posts stdin
-//     unchanged to WORKTABS_HOOK_URL with the same headers the http hooks send. Prints
-//     nothing and always exits 0, so it never blocks or decides anything.
+//     unchanged to WORKTABS_HOOK_URL with the same headers the http hooks send, plus the
+//     session's cross-session inbox when Claude Code exports it. Prints nothing and always
+//     exits 0, so it never blocks or decides anything.
 //
 //   claude-wrap.exe --explore <folder>
 //   claude-wrap.exe --explore-select <file or folder>
@@ -176,7 +177,7 @@ static class ClaudeWrap
                 stdin.CopyTo(buffer);
                 body = buffer.ToArray();
             }
-            Post("hook", body, Environment.GetEnvironmentVariable("WORKTABS_PROC_ID"));
+            Post("hook", body, Environment.GetEnvironmentVariable("WORKTABS_PROC_ID"), true);
         }
         catch (Exception)
         {
@@ -187,7 +188,9 @@ static class ClaudeWrap
 
     // Posts to a route of the app's hook server (WORKTABS_HOOK_URL is its /hook), with the same
     // headers the http hooks send. Failures are ignored.
-    static void Post(string route, byte[] body, string procId)
+    // inbox: also pass the session's cross-session inbox (its pipe and token), which Claude Code
+    // exports only to hooks and Bash. The app keeps them in memory to deliver agent messages.
+    static void Post(string route, byte[] body, string procId, bool inbox = false)
     {
         try
         {
@@ -201,6 +204,13 @@ static class ClaudeWrap
             request.Headers.Add("X-Wrapper-Token", Environment.GetEnvironmentVariable("WORKTABS_HOOK_TOKEN") ?? "");
             request.Headers.Add("X-Wrapper-Tab", Environment.GetEnvironmentVariable("WORKTABS_TAB_ID") ?? "");
             request.Headers.Add("X-Wrapper-Proc", procId ?? "");
+            string socket = inbox ? Environment.GetEnvironmentVariable("CLAUDE_CODE_MESSAGING_SOCKET") : null;
+            string token = inbox ? Environment.GetEnvironmentVariable("CLAUDE_CODE_MESSAGING_TOKEN") : null;
+            if (!string.IsNullOrEmpty(socket) && !string.IsNullOrEmpty(token))
+            {
+                request.Headers.Add("X-Claude-Inbox", socket);
+                request.Headers.Add("X-Claude-Inbox-Token", token);
+            }
             request.ContentLength = body.Length;
             using (Stream stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
             using (request.GetResponse()) { }

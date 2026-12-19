@@ -114,7 +114,8 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
   if (!port || port === Number(controlPort)) return;
   const discover = discovery(tabs, sessions);
   const { Delivery } = require('./delivery');
-  const delivery = runtime && new Delivery({ ...runtime, read, port, discover });
+  const { ClaudeInboxes } = require('./claude-inbox');
+  const delivery = runtime && new Delivery({ ...runtime, read, port, discover, claude: new ClaudeInboxes() });
   const { Assignments } = require('./assignments');
   const assignments = delivery && new Assignments({ delivery, tabs, sessions, runtime,
     file: path.join(path.dirname(file), 'mcp-assignments.json') });
@@ -127,6 +128,8 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
     const capture = replies.capture.bind(replies);
     const schedule = () => replies.schedule();
     const observe = (session, records) => delivery.observe(session, records);
+    const observePeer = (session, records) => delivery.observePeer(session, records);
+    const remember = (tabId, proc, sessionId, inbox) => delivery.claude.remember(tabId, proc, sessionId, inbox);
     server.once('listening', () => {
       runtime.hooks.delivery = delivery;
       runtime.hooks.assignments = assignments;
@@ -136,6 +139,8 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
       delivery.links.connected = schedule;
       schedule();
       sessions.on('transcript-attachments', observe);
+      sessions.on('transcript-peer', observePeer);
+      runtime.hooks.on?.('claude-inbox', remember);
     });
     server.once('close', () => {
       runtime.hooks.delivery = null;
@@ -146,6 +151,8 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
       delivery.links.connected = null;
       replies.closed = true;
       sessions.off('transcript-attachments', observe);
+      sessions.off('transcript-peer', observePeer);
+      runtime.hooks.off?.('claude-inbox', remember);
       for (const tabId of tabs.keys()) { delivery.clear(tabId); assignments.clear(tabId); }
     });
   }

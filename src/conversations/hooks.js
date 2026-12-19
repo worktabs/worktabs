@@ -70,7 +70,7 @@ class HookServer extends EventEmitter {
         }
         if (context) res.setHeader('Content-Type', 'application/json');
         res.end(context && JSON.stringify(context));
-        this.receive(route, tabId, procId, raw);
+        this.receive(route, tabId, procId, raw, route === 'hook' ? claudeInbox(req.headers) : null);
       });
     });
     this.server = server;
@@ -81,9 +81,9 @@ class HookServer extends EventEmitter {
   }
 
   // Takes a request whose token has been checked: its route (hook, usage, helper, explore,
-  // theme, codex), the tab it comes from, the wrapper process that sent it (null if unknown), and its
-  // body.
-  receive(route, tabId, procId, raw) {
+  // theme, codex), the tab it comes from, the wrapper process that sent it (null if unknown), its
+  // body, and the session's cross-session inbox that the wrapper passes with SessionStart.
+  receive(route, tabId, procId, raw, inbox = null) {
     let input;
     try {
       input = JSON.parse(raw);
@@ -140,6 +140,10 @@ class HookServer extends EventEmitter {
     if (route !== 'hook') return;
     const detail = input.tool_name || input.notification_type || input.source || input.reason || '';
     this.log(tabId, input.session_id, input.hook_event_name, detail, procId);
+    // The token stays in memory: it is never logged or passed with the hook.
+    if (inbox && procId && input.hook_event_name === 'SessionStart' && typeof input.session_id === 'string' && input.session_id) {
+      this.emit('claude-inbox', tabId, procId, input.session_id, inbox);
+    }
     this.emit('hook', tabId, input, procId);
   }
 
@@ -160,6 +164,19 @@ class HookServer extends EventEmitter {
     const settings = hookSettings(this.url, `"${wrapExe.replace(/\\/g, '/')}" --hook`);
     fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   }
+}
+
+// The cross-session inbox of a Claude Code session, from the headers the wrapper adds to
+// SessionStart: a named pipe on Windows or a socket path elsewhere, and its token.
+/** @param {import('http').IncomingHttpHeaders} headers */
+function claudeInbox(headers) {
+  const socket = headers['x-claude-inbox'];
+  const token = headers['x-claude-inbox-token'];
+  if (typeof socket !== 'string' || typeof token !== 'string') return null;
+  if (!socket || socket.length > 1024 || !token || token.length > 512 || /[\x00-\x1f\x7f]/.test(socket + token)) return null;
+  const pipe = /^\\\\[.?]\\pipe\\/i.test(socket);
+  if (!pipe && !socket.startsWith('/')) return null;
+  return { socket, token };
 }
 
 // Claude Code settings that send every hook event to `url`, and SessionStart, which cannot use

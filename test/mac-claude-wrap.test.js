@@ -118,6 +118,19 @@ test('--hook posts what it is given to the app, and says nothing to claude', { s
   assert.deepEqual(hooks, [['tab1', input, '4242']]);
 });
 
+test('--hook passes on the session inbox that claude gives hooks', { skip, timeout: 30000 }, async (t) => {
+  const dir = tempDir(t);
+  const wrapper = installWrapper({ dir, exe: process.execPath });
+  const server = await hookServer(t);
+  const inboxes = [];
+  server.on('claude-inbox', (...args) => inboxes.push(args));
+  const proc = spawn(wrapper, ['--hook'], { env: wrapperEnv(server, { WORKTABS_PROC_ID: '4242',
+    CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/cc-msg.sock', CLAUDE_CODE_MESSAGING_TOKEN: 'tok' }) });
+  proc.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's1', source: 'startup' }));
+  assert.equal(await new Promise((resolve) => proc.on('close', resolve)), 0);
+  assert.deepEqual(inboxes, [['tab1', '4242', 's1', { socket: '/tmp/cc-msg.sock', token: 'tok' }]]);
+});
+
 test('--hook gives up quietly when the app is not there', { skip, timeout: 30000 }, async (t) => {
   const dir = tempDir(t);
   const wrapper = installWrapper({ dir, exe: process.execPath });

@@ -226,3 +226,94 @@ test('only an opted-in local launch receives delivery commands and can acknowled
   assert.equal((await second).status, 'uncertain');
   assert.equal(delivery.links.get(tab.id, '42'), undefined);
 });
+
+// A Claude conversation whose process passed its inbox with SessionStart.
+async function inboxFixture(t, { policy = 'accept', post } = {}) {
+  const f = await fixture(t, 'claude');
+  const posted = [];
+  const inbox = { tabId: 'tab', proc: '42', socket: '/inbox', token: 'tok' };
+  f.delivery.claude = { get: (session, tabId, proc) => session === 'session' && tabId === 'tab' && proc === '42' ? inbox : null,
+    post: post || (async (target, text) => { posted.push([target, text]); }), forget() {} };
+  f.delivery.policy = async () => policy;
+  const asked = [];
+  f.delivery.ask = async options => { asked.push(options); return { response: 0 }; };
+  const marker = () => /\[worktabs-delivery ([^\]]+)\]/.exec(posted.at(-1)[1])[1];
+  const record = (fields = {}) => ({ sessionId: 'session', promptId: 'peer-turn', type: 'user',
+    message: { role: 'user', content: `Another Claude session sent a message:\n${posted.at(-1)[1]}` }, ...fields });
+  return { ...f, posted, inbox, asked, marker, record, session: () => f.sessions.sessions.get('session') };
+}
+
+test('Claude receives a message through its inbox without review, and the receipt waits for the transcript', async t => {
+  const f = await inboxFixture(t);
+  assert.deepEqual(await f.send.run(f.args), { status: 'pending' });
+  assert.equal(f.posted.length, 1);
+  assert.equal(f.posted[0][0], f.inbox);
+  assert.match(f.posted[0][1], /^Message from reviewer through Worktabs \(Worktabs agent\)\.\n\nfixture\n\n\[worktabs-delivery /);
+  // Another session's record, or one without the marker, is no receipt.
+  f.delivery.observePeer(f.session(), [f.record({ sessionId: 'other' }), f.record({ message: { content: 'fixture' } })]);
+  assert.deepEqual(await f.send.run(f.args), { status: 'pending' });
+  assert.equal(f.delivery.unread('tab', 'session'), false);
+  f.delivery.observePeer(f.session(), [f.record()]);
+  assert.deepEqual(await f.send.run(f.args), { status: 'delivered' });
+  assert.equal(f.delivery.inbox.size, 0);
+  // The panel hides the message, so Worktabs shows it once on request.
+  assert.equal(f.delivery.unread('tab', 'session'), true);
+  await f.delivery.review('tab', 'session');
+  assert.equal(f.asked.length, 1);
+  assert.equal(f.asked[0].type, 'info');
+  assert.match(f.asked[0].detail, /From reviewer through Worktabs:\nfixture/);
+  assert.equal(f.delivery.unread('tab', 'session'), false);
+  f.delivery.clear('tab');
+  await f.delivery.review('tab', 'session');
+  assert.equal(f.asked.length, 1);
+});
+
+test('a busy Claude conversation with an inbox is a destination, and a message it absorbs joins the running turn', async t => {
+  const f = await inboxFixture(t);
+  f.sessions.handle('tab', { ...prompt, prompt_id: 'running' }, '42');
+  const [list, send] = f.delivery.discover.tools(client, f.delivery);
+  const row = (await list.run()).find(item => item.destination);
+  assert.ok(row);
+  const args = { ...f.args, requestId: 'busy', destination: row.destination };
+  const target = f.delivery.find(client, row.id);
+  const receipts = [];
+  const entry = { hash: 'h', status: 'checking', complete: (status, turn) => receipts.push([status, turn]) };
+  assert.deepEqual(await f.delivery.dispatch(entry, client, args, target, f.frame), { status: 'pending' });
+  // A second message waits for the first.
+  assert.deepEqual(await send.run({ ...args, requestId: 'second' }), { status: 'busy' });
+  const attachment = { type: 'queued_command', prompt: f.posted.at(-1)[1], commandMode: 'prompt', origin: { kind: 'peer', from: 'unknown' } };
+  f.delivery.observePeer(f.session(), [{ sessionId: 'session', type: 'attachment', attachment }]);
+  assert.deepEqual(receipts, [['delivered', 'running']]);
+  // Without an inbox, a busy conversation still has no destination.
+  f.delivery.claude.get = () => null;
+  assert.ok((await list.run()).every(item => !item.destination));
+});
+
+test('Claude falls back to review when its settings hold messages or the inbox cannot take one', async t => {
+  for (const policy of ['hold', 'refuse', 'unknown']) {
+    const f = await inboxFixture(t, { policy });
+    assert.equal((await f.send.run(f.args)).status, 'review_required');
+    assert.equal(f.posted.length, 0);
+  }
+  const failed = await inboxFixture(t, { post: async () => { throw Error('ENOENT'); } });
+  assert.equal((await failed.send.run(failed.args)).status, 'unavailable');
+  assert.equal(failed.delivery.inbox.size, 0);
+  // A late failure does not undo a receipt the transcript already confirmed.
+  let fail;
+  const late = await inboxFixture(t, { post: (target, text) => { late.posted.push([target, text]); return new Promise((_, reject) => { fail = reject; }); } });
+  const sent = late.send.run(late.args);
+  await new Promise(resolve => setImmediate(resolve));
+  late.delivery.observePeer(late.session(), [late.record()]);
+  fail(Error('reset'));
+  await sent;
+  assert.equal((await late.send.run(late.args)).status, 'delivered');
+});
+
+test('an unconfirmed inbox message becomes uncertain and is never resent', async t => {
+  const f = await inboxFixture(t);
+  f.delivery.wait = 20;
+  assert.equal((await f.send.run(f.args)).status, 'pending');
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal((await f.send.run(f.args)).status, 'uncertain');
+  assert.equal(f.posted.length, 1);
+});

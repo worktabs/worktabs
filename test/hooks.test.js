@@ -629,3 +629,28 @@ test('hookSettings sends every event to the URL, and SessionStart through the co
   assert.equal(hooks.Stop[0].hooks[0].url, 'http://127.0.0.1:1/hook');
   assert.deepEqual(hooks.Stop[0].hooks[0].allowedEnvVars, ['WORKTABS_HOOK_TOKEN', 'WORKTABS_TAB_ID', 'WORKTABS_PROC_ID']);
 });
+
+test('SessionStart passes on the Claude inbox the wrapper sends, and the token stays out of the log', async (t) => {
+  const logFile = path.join(tempDir(t), 'hooks.log');
+  const server = new HookServer({ logFile });
+  await server.listen();
+  t.after(() => server.close());
+  const inboxes = [];
+  server.on('claude-inbox', (...args) => inboxes.push(args));
+  const pipe = '\\\\.\\pipe\\LOCAL\\cc-msg-test';
+  const token = 'secret-inbox-token';
+  const inbox = { 'X-Wrapper-Proc': '42', 'X-Claude-Inbox': pipe, 'X-Claude-Inbox-Token': token };
+  assert.equal(await post(server, 'hook', hook('SessionStart', { source: 'startup' }), inbox), 200);
+  // Only SessionStart from a known process, with a pipe or an absolute socket path, counts.
+  assert.equal(await post(server, 'hook', hook('Stop'), inbox), 200);
+  assert.equal(await post(server, 'hook', hook('SessionStart'), { ...inbox, 'X-Wrapper-Proc': '' }), 200);
+  assert.equal(await post(server, 'hook', hook('SessionStart'), { ...inbox, 'X-Claude-Inbox': 'relative/socket' }), 200);
+  assert.equal(await post(server, 'hook', hook('SessionStart'), { ...inbox, 'X-Claude-Inbox-Token': '' }), 200);
+  assert.equal(await post(server, 'hook', hook('SessionStart'), { 'X-Wrapper-Proc': '43', 'X-Claude-Inbox': '/tmp/cc.sock' }), 200);
+  assert.equal(await post(server, 'hook', hook('SessionStart', { session_id: 's2' }),
+    { 'X-Wrapper-Proc': '43', 'X-Claude-Inbox': '/tmp/cc.sock', 'X-Claude-Inbox-Token': 't' }), 200);
+  assert.deepEqual(inboxes, [['tab1', '42', 's1', { socket: pipe, token }], ['tab1', '43', 's2', { socket: '/tmp/cc.sock', token: 't' }]]);
+  const log = fs.readFileSync(logFile, 'utf8');
+  assert.match(log, /SessionStart/);
+  assert.doesNotMatch(log, /secret-inbox-token|cc-msg-test/);
+});
