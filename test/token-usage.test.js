@@ -5,7 +5,7 @@ const path = require('node:path');
 const { tempDir } = require('./support');
 const { claudeCalls, codexCalls } = require('../src/usage/usage-logs');
 const { TokenUsage, dayOf, FILE, MARGIN } = require('../src/usage/token-usage');
-const { localSource, wslSource, usageSources, connectedWsl } = require('../src/usage/usage-sources');
+const { localSource, wslSource, usageSources, connectedWsl, mountedPath } = require('../src/usage/usage-sources');
 
 // Synthetic log lines: the shapes of Claude Code transcripts and Codex rollout files, with
 // placeholder text where the real logs hold prompts and replies.
@@ -262,7 +262,7 @@ test('the local source finds transcripts, subagent transcripts and rollouts wher
   assert.equal(source.folder(home), path.resolve(home));
 });
 
-test('a WSL source lists through the agent, leaves drive mounts to the local source and maps Linux folders', async () => {
+test('a WSL source lists through the agent, leaves to the local source the folders it reads and maps Linux folders', async () => {
   const requests = [];
   const manager = {
     codeServerDir: '/home/me/.worktabs/code-server',
@@ -279,7 +279,9 @@ test('a WSL source lists through the agent, leaves drive mounts to the local sou
       },
     },
   };
-  const source = wslSource(manager, { runtime: async () => ({ claude: '/home/me/.claude', codex: '/mnt/c/Users/me/.codex' }) });
+  // Windows' own Codex folder, seen from WSL: the local source reads it.
+  const local = ['C:\\Users\\Me\\.claude\\projects', 'C:\\Users\\Me\\.codex\\sessions', 'C:\\Users\\Me\\.codex\\archived_sessions\\'];
+  const source = wslSource(manager, { local, runtime: async () => ({ claude: '/home/me/.claude', codex: '/mnt/c/Users/me/.codex' }) });
   assert.equal(source.id, 'wsl:ubuntu');
   assert.equal(source.label, 'WSL · Ubuntu');
   assert.deepEqual(await source.list(), [{ file: '/home/me/.claude/projects/p/s.jsonl', size: 10, mtimeMs: 1766232000500, kind: 'claude' }]);
@@ -288,10 +290,17 @@ test('a WSL source lists through the agent, leaves drive mounts to the local sou
   assert.deepEqual(requests[1], { op: 'readRange', path: '/home/me/x', start: 0, end: 5 });
   assert.equal(source.folder('/home/me/repo'), '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo');
   assert.equal(source.folder(''), '');
-  const codex = wslSource(manager, { runtime: async () => ({ claude: '/mnt/c/a', codex: '/home/me/.codex' }) });
+  // A folder on a Windows drive that only WSL's agents use is read through WSL.
+  const codex = wslSource(manager, { local, runtime: async () => ({ claude: '/mnt/d/logs/claude', codex: '/home/me/.codex' }) });
   const files = await codex.list();
   assert.deepEqual(files.map((item) => item.kind), ['codex']);
-  assert.deepEqual(await wslSource(manager, { runtime: async () => ({ claude: '/mnt/c/a', codex: '/mnt/d/b' }) }).list(), []);
+  assert.deepEqual(requests.at(-1), ['sh', '/mnt/d/logs/claude/projects', '/home/me/.codex/sessions', '/home/me/.codex/archived_sessions']);
+  requests.length = 0;
+  assert.deepEqual(await wslSource(manager, { local, runtime: async () => ({ claude: '/mnt/c/users/me/.claude', codex: '/mnt/c/Users/me/.codex' }) }).list(), []);
+  assert.deepEqual(requests, []);
+  assert.equal(mountedPath('/mnt/d'), 'd:\\');
+  assert.equal(mountedPath('/mnt/data/x'), '');
+  assert.equal(mountedPath('/home/me'), '');
   // Only direct connections with code-server's node there; never SSH hosts.
   assert.equal(connectedWsl(manager), true);
   assert.equal(connectedWsl({ ...manager, host: 'server' }), false);

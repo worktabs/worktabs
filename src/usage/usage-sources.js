@@ -46,13 +46,14 @@ async function walk(dir, kind, out) {
 /**
  * This machine's logs, where Claude Code and Codex look for them (CLAUDE_CONFIG_DIR, CODEX_HOME).
  * @param {{ env?: NodeJS.ProcessEnv, home?: string }} [options]
- * @returns {UsageSource}
+ * @returns {UsageSource & { dirs: string[] }} `dirs`: the log folders it reads
  */
 function localSource({ env = process.env, home = os.homedir() } = {}) {
   const root = (custom, fallback) => (custom ? path.resolve(home, custom) : path.join(home, fallback));
   const folders = logFolders(root(env.CLAUDE_CONFIG_DIR, '.claude'), root(env.CODEX_HOME, '.codex'));
   return {
     id: 'local',
+    dirs: folders.map(({ dir }) => dir),
     label: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux',
     async list() {
       const out = [];
@@ -73,25 +74,36 @@ function localSource({ env = process.env, home = os.homedir() } = {}) {
   };
 }
 
+// The Windows path of a folder under /mnt/<drive> in WSL, or '' for any other folder.
+function mountedPath(dir) {
+  const match = /^\/mnt\/([a-z])(\/.*)?$/i.exec(dir);
+  return match ? `${match[1]}:${(match[2] || '/').replace(/\//g, '\\')}` : '';
+}
+
+// One spelling of a Windows folder for comparisons.
+const windowsKey = (dir) => (dir ? path.win32.normalize(dir).replace(/\\+$/, '').toLowerCase() : '');
+
 // Lists the logs under the folders given as arguments, one "<size> <mtime> <path>" per line.
 const LIST_SCRIPT = 'for d; do [ -d "$d" ] && find "$d" -type f -name "*.jsonl" -printf "%s %T@ %p\\n"; done; true';
 
 /**
  * A WSL distribution's logs, through the agent Worktabs already runs there. A log folder under
- * /mnt/<drive> is left out: it is on this machine, where the local source reads its own logs.
+ * /mnt/<drive> that is one the local source reads (`local`, its `dirs`) is left out, so its
+ * calls are not counted twice; another one there is read like the rest.
  * @param {any} manager the distribution's code-server manager (code-server-wsl.js)
- * @param {{ runtime?: typeof viewerRuntime }} [options]
+ * @param {{ runtime?: typeof viewerRuntime, local?: string[] }} [options]
  * @returns {UsageSource}
  */
-function wslSource(manager, { runtime = viewerRuntime } = {}) {
+function wslSource(manager, { runtime = viewerRuntime, local = localSource().dirs } = {}) {
   const wsl = manager.wsl;
+  const localKeys = new Set(local.map(windowsKey));
   const distro = wsl.name;
   return {
     id: `wsl:${distro.toLowerCase()}`,
     label: `WSL · ${distro}`,
     async list() {
       const logs = await runtime(manager);
-      const folders = logFolders(logs.claude, logs.codex, path.posix.join).filter(({ dir }) => !/^\/mnt\/[a-z](?:\/|$)/i.test(dir));
+      const folders = logFolders(logs.claude, logs.codex, path.posix.join).filter(({ dir }) => !localKeys.has(windowsKey(mountedPath(dir))));
       if (!folders.length) return [];
       const out = await wsl.exec('sh', ['-c', LIST_SCRIPT, 'sh', ...folders.map(({ dir }) => dir)], { timeout: 60000 });
       /** @type {LogFile[]} */
@@ -125,4 +137,4 @@ function usageSources(registry) {
   return [localSource(), ...[...registry.wsl.values()].filter(connectedWsl).map((manager) => wslSource(manager))];
 }
 
-module.exports = { localSource, wslSource, usageSources, connectedWsl, logFolders };
+module.exports = { localSource, wslSource, usageSources, connectedWsl, logFolders, mountedPath };
