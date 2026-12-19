@@ -200,7 +200,7 @@ async function saveReleaseAge(key, days) {
   // The list shows the saved days, or again the days before a refused change.
   await refreshExtensions();
   if (result?.error) throw new Error(result.error);
-  extensionStatusEl.textContent = t('Saved. The next check and install use these days.');
+  extensionStatusEl.textContent = t('Saved. Check for updates to look again with these days.');
 }
 
 // When a waiting release becomes an ordinary update: the days may have changed since the check,

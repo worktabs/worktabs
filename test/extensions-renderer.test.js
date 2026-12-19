@@ -521,7 +521,7 @@ test('release ages save from their fields, and a waiting release installs early 
   input.value = '0';
   await input.listeners.change();
   assert.deepEqual(saved, [['acme.agent', 0]]);
-  assert.equal(ui.element('extension-status').textContent, 'Saved. The next check and install use these days.');
+  assert.equal(ui.element('extension-status').textContent, 'Saved. Check for updates to look again with these days.');
   await reset.listeners.click();
   assert.deepEqual(saved.at(-1), ['acme.agent', null]);
   // A value that is not a number is sent as one the main process refuses, and the list is read again.

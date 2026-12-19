@@ -284,3 +284,29 @@ test('the check is given each minimum release age, and a code-server update is d
   assert.equal(ensured[0].version, '4.1.0');
   assert.equal(ensured[0].sha256, 'b'.repeat(64));
 });
+
+test('changing the release ages drops what the old days offered, keeps imports, and drops a check still running (#414)', async () => {
+  const codeServer = { kind: 'code-server', id: 'code-server', name: 'code-server', from: '4.0.0', to: '4.1.0' };
+  const imported = { kind: 'import', id: 'acme.tool', name: 'Tool', from: '1.0.0', to: '1.1.0', target: 'local' };
+  let finish;
+  const { updates } = setup({ found: () => new Promise((resolve) => { finish = resolve; }), local: [imported] });
+  updates.setUpdate({ status: 'available', items: [codeServer, update, imported] });
+  updates.releaseAgesChanged();
+  assert.deepEqual(updates.coordinator.state, { status: 'available', items: [imported] });
+  updates.setUpdate({ status: 'available', items: [codeServer, update] });
+  updates.releaseAgesChanged();
+  assert.deepEqual(updates.coordinator.state, { status: 'none' });
+
+  // A check that began with the old days offers nothing when it ends.
+  const check = updates.checkForUpdates();
+  await new Promise((resolve) => setImmediate(resolve));
+  updates.releaseAgesChanged();
+  finish({ updates: [codeServer], errors: [] });
+  await check;
+  assert.deepEqual(updates.coordinator.state, { status: 'none' });
+
+  // A finished or failed update card stays.
+  updates.setUpdate({ status: 'failed', items: [codeServer], detail: 'offline' });
+  updates.releaseAgesChanged();
+  assert.equal(updates.coordinator.state.status, 'failed');
+});

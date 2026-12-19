@@ -754,7 +754,7 @@ const probeInstance = createUpdateProbe({
 // status: 'none' | 'available' | 'preparing' (download) | 'waiting' (for the busy tabs named in
 // `busy`) | 'applying' | 'done' | 'failed'. items: the updates, [{ kind, id, name, from, to }].
 const {
-  coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate,
+  coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate, releaseAgesChanged,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
   ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, installEarly,
 } = createAppUpdates({
@@ -1321,9 +1321,11 @@ registerIpc(ipcMain, appIpcRoutes({
     copy: (text) => clipboard.writeText(text),
     restart: () => { setTimeout(restartApp, 0); },
   }, queueExtensionImports, useOpenVsx, installHeldExtension, installEarly, retryExtension,
-  // Settings changes one entry of minimumReleaseAge (#414). The next check and install use it.
+  // Settings changes one entry of minimumReleaseAge (#414). The next check and install use it;
+  // offers made with the days before go.
   setReleaseAge: (key, days) => {
     saveReleaseAge(config, key, days);
+    releaseAgesChanged();
     return { ok: true };
   }, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
