@@ -14,6 +14,8 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
   let focusBefore = null;
   /** @type {import('electron').WebContentsView | null} */
   let view = null;
+  // Settles once a new page has asked for its first dialog (dialog:ready) or has gone.
+  let loading = null;
   const dialogs = new DialogQueue({ show, hide });
 
   // Asks as dialog.showMessageBox(win, options) does, and resolves the same: { response,
@@ -30,6 +32,7 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
       view.webContents.send('dialog:show', dialog, theme());
     } else {
       focusBefore = focused();
+      loading = settled();
       const current = createView();
       view = current;
       const page = current.webContents;
@@ -53,6 +56,7 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
   // it, or another that came to the front meanwhile (a hidden one must not take the focus). A page
   // over the tab takes it in the tab's place.
   function hide() {
+    pageReady();
     const { win, sidebar } = views();
     const old = view;
     view = null;
@@ -67,6 +71,33 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
     focusBefore = null;
     back.focus();
     refreshSeen();
+  }
+
+  function settled() {
+    /** @type {() => void} */
+    let resolve = () => {};
+    const promise = new Promise((done) => { resolve = () => done(undefined); });
+    return { promise, resolve };
+  }
+
+  function pageReady() {
+    loading?.resolve();
+    loading = null;
+  }
+
+  // The reply to dialog:ready: a new page shows the dialog in front and the current theme.
+  function ready() {
+    pageReady();
+    return { dialog: dialogs.current, theme: theme() };
+  }
+
+  // Opens a dialog unless one of the same kind is in front or waiting. A second click on the
+  // Settings gear before the first dialog appears would otherwise queue a copy behind it.
+  // Resolves once the page shows the dialog in front (not when it is answered), so the button
+  // that asked can stay pressed until then.
+  function openOnce(options) {
+    if (!dialogs.has((dialog) => dialog.kind === options.kind)) messageBox(options);
+    return loading ? loading.promise : Promise.resolve();
   }
 
   // A dialog that opened a tab hands the focus to it as it closes, not back to where it was.
@@ -89,7 +120,7 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
     return fromDialog(sender) && dialogs.current?.kind === 'settings';
   }
 
-  return { view: () => view, fromDialog, dialogs, messageBox, forgetFocus, currentText, fromSettingsDialog };
+  return { view: () => view, fromDialog, dialogs, messageBox, openOnce, ready, forgetFocus, currentText, fromSettingsDialog };
 }
 
 module.exports = { createDialogView };

@@ -11,6 +11,7 @@
     "globals.d.ts",
     "../i18n/translate.js",
     "../i18n/page.js",
+    "../button-feedback.js",
     "time.js",
     "session-dates.js",
     "checks.js",

@@ -43,6 +43,8 @@ const settingsExtensionCard = createUpdateCard({
   },
 });
 
+extensionBusyListeners.push(settingsExtensionCard.block);
+
 let settingsSnapshot = null;
 let checkingApp = false;
 

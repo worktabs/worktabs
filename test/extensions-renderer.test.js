@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { runPending } = require('../src/button-feedback');
 
 class Element {
   constructor(tag = 'div') {
@@ -18,6 +19,8 @@ class Element {
   }
   focus() { this.focused = true; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  removeAttribute(name) { delete this.attributes[name]; }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; this.textContent = ''; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
@@ -39,7 +42,7 @@ function setup(overrides = {}, translate = null) {
     getElementById: (id) => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
     createElement: (tag) => new Element(tag),
   };
-  const context = vm.createContext({ document, settingsDialog: { id: 'settings-1' },
+  const context = vm.createContext({ document, settingsDialog: { id: 'settings-1' }, runPending,
     t: translate || ((text, args = {}) => text.replace(/\{(\w+)\}/g, (_, key) => args[key])),
     window: { host: {
       answer: (...args) => calls.push(['answer', ...args]),
@@ -118,7 +121,7 @@ test('Settings follows a live update across reopen without another check or star
   ui.context.window.host.settings = settings;
   ui.context.settingsDialog.canCheckApp = true;
   ui.context.listText = (items) => items.join(', ');
-  const card = ({ host, element }) => ({ host, render: (value) => { element.state = value; } });
+  const card = ({ host, element }) => ({ host, render: (value) => { element.state = value; }, block: (busy) => { element.blocked = busy; } });
   ui.context.createAppUpdateCard = ui.context.createUpdateCard = card;
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'dialog', 'settings-updates.js'), 'utf8'), ui.context);
   const open = () => ui.run('followSettingsUpdates(settingsDialog); showExtensionManager()');
@@ -311,4 +314,52 @@ test('Japanese extension management translates target, versions, actions, permis
   assert.equal(ui.element('extension-status').textContent, 'インポートする前に利用権限を確認してください。');
   await ui.run('refreshExtensions(true)');
   assert.equal(ui.element('extension-status').textContent, '');
+});
+
+test('while Settings checks for extension updates, the actions that would wait are disabled and the check says so', async () => {
+  const checks = [];
+  const ui = setup({ check: () => new Promise((resolve, reject) => checks.push({ resolve, reject })) });
+  ui.context.window.host.settings = { onUpdates: () => {}, updates: async () => ({ appUpdate: { status: 'none' }, update: { status: 'available', items: [{ name: 'Agent', from: '1', to: '2' }] } }) };
+  ui.context.listText = (items) => items.join(', ');
+  Object.assign(ui.context, require('../src/sidebar/update-card'), require('../src/sidebar/app-update-card'));
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'dialog', 'settings-updates.js'), 'utf8'), ui.context);
+  ui.run('followSettingsUpdates(settingsDialog); showExtensionManager()');
+  await tick();
+  const check = ui.element('extension-check');
+  const apply = () => ui.element('settings-extension-update').children.at(-1).children[0];
+  const waiting = () => [apply(), ...['extension-refresh', 'extension-open-code', 'extension-browse', 'extension-vsix'].map(ui.element)];
+  const rowButtons = () => ui.element('extension-installed').children.flatMap((row) => row.children)
+    .flatMap((cell) => cell.children).filter((node) => node.tag === 'button' && !node.className.includes('extension-toggle') && !node.className.includes('extension-name'));
+  check.textContent = 'Check for updates';
+  assert.equal(apply().textContent, 'Apply updates');
+  assert.ok(waiting().every((button) => !button.disabled));
+
+  for (const outcome of ['resolve', 'reject']) {
+    const done = check.listeners.click();
+    check.listeners.click();
+    assert.equal(checks.length, 1, 'a second activation does not check again');
+    assert.equal(check.textContent, 'Checking…');
+    assert.equal(check.attributes['aria-busy'], 'true');
+    assert.equal(check.disabled, false, 'the focus stays on the check');
+    assert.ok(waiting().every((button) => button.disabled), 'nothing looks available that would drop a click');
+    assert.ok(rowButtons().length && rowButtons().every((button) => button.disabled));
+    // Opening an extension's page does not wait for the check.
+    const name = ui.element('extension-installed').children[0].children[0].children[0];
+    await name.listeners.click();
+    assert.deepEqual(ui.calls.pop(), ['page', 'acme.agent']);
+    if (outcome === 'resolve') checks.pop().resolve(ui.data);
+    else checks.pop().reject(new Error('offline'));
+    await done;
+    await tick();
+    assert.equal(check.textContent, 'Check for updates');
+    assert.equal(check.attributes['aria-busy'], undefined);
+    assert.ok(waiting().every((button) => !button.disabled), `usable again after ${outcome}`);
+    assert.ok(rowButtons().every((button) => !button.disabled));
+  }
+  assert.equal(ui.element('extension-status').textContent, 'offline');
+
+  // A page the browser could not open still says so.
+  ui.context.window.host.extensions.page = async () => ({ error: 'No browser' });
+  await ui.element('extension-installed').children[0].children[0].children[0].listeners.click();
+  assert.equal(ui.element('extension-status').textContent, 'No browser');
 });

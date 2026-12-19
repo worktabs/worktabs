@@ -128,6 +128,63 @@ test('Settings offers release choices and the selected extension batch without a
   assert.deepEqual(calls, ['dismissAppUpdate', 'installOnQuit', 'startUpdate', 'cancelUpdate']);
 });
 
+test('Restart now checks the tabs once from either card and restores its label', async () => {
+  const { createSelfUpdate } = require('../src/self-update/self-update');
+  const checks = [];
+  const self = createSelfUpdate({
+    currentVersion: '0.5.2', appPath: '/app', find: async () => ({ version: '0.6.0', notesUrl: '' }),
+    stage: async () => ({ staged: '/s', container: '/c' }), swap: () => {},
+    risks: () => new Promise((resolve) => checks.push(resolve)), quit: () => {},
+    skipped: () => '', skip: () => {}, lastResult: () => null, changed: () => {}, log: () => {}, sleep: async () => {},
+  });
+  await self.check();
+  await self.start();
+  const cards = [false, true].map((settings) => {
+    const { document, el } = dom();
+    const element = document.createElement('section');
+    const card = createAppUpdateCard({ element, settings, host: { restartAppUpdate: () => self.restart() }, dom: { el }, t, listText: String });
+    card.render(self.state);
+    return element.querySelector('.update-actions button');
+  });
+  const [sidebar, settings] = cards;
+  sidebar.click();
+  sidebar.click();
+  settings.click();
+  assert.equal(checks.length, 1);
+  for (const button of cards) {
+    assert.equal(button.textContent, 'Checking tabs…');
+    assert.equal(button.getAttribute('aria-busy'), 'true');
+    assert.equal(button.getAttribute('aria-disabled'), 'true');
+    assert.equal(button.disabled, undefined);
+  }
+  checks[0]({ busy: [], unobserved: false });
+  await settle();
+  for (const button of cards) {
+    assert.equal(button.textContent, 'Restart now');
+    assert.equal(button.getAttribute('aria-busy'), null);
+  }
+});
+
+test('Settings disables Apply updates while another extension action runs, across a redraw', () => {
+  const { document, el } = dom();
+  const element = document.createElement('section');
+  const calls = [];
+  const card = createUpdateCard({ element, settings: true, host: { startUpdate: () => calls.push('start'), dismissUpdate: () => calls.push('later') }, dom: { el }, t, listText: String });
+  const update = { status: 'available', items: [{ name: 'code-server', from: '1', to: '2' }] };
+  card.render(update);
+  const apply = () => element.querySelector('.update-actions button');
+  card.block(true);
+  assert.equal(apply().disabled, true);
+  card.render(update);
+  assert.equal(apply().disabled, true);
+  // Later stays available: it does not wait for the check.
+  element.querySelectorAll('.update-actions button')[1].click();
+  card.block(false);
+  assert.equal(apply().disabled, false);
+  apply().click();
+  assert.deepEqual(calls, ['later', 'start']);
+});
+
 test('the Worktabs update card offers what each state allows', () => {
   const { document, el } = dom();
   const element = document.createElement('section');

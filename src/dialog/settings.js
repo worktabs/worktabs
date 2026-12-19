@@ -161,28 +161,30 @@ for (const section of settingsSections) {
   document.getElementById(`settings-${section}-tab`).addEventListener('click', () => showSettingsSection(section));
 }
 
+// Saving writes the settings and applies them to the open tabs, which can take a moment: the
+// button says so until the dialog closes or shows the error. Ctrl+Enter meanwhile saves nothing more.
 async function saveSettings() {
-  if (!settingsDialog || settingsSaveEl.disabled) return;
+  if (!settingsDialog || settingsSaveEl.hidden) return;
   const dialog = settingsDialog;
-  settingsErrorEl.hidden = true;
-  settingsSaveEl.disabled = true;
-  const inputs = agentInputs();
-  const agents = readAgentChoices(inputs, inputs[0]);
-  const result = await window.host.settings.save({
-    agents,
-    defaultAgent: settingsDefaultAgentEl.value,
-    branchAgent: settingsBranchAgentEl.value,
-    codexApprovalMode: settingsCodexApprovalEl.value,
-    editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
-  }).catch((error) => ({ error: error.message }));
-  settingsSaveEl.disabled = false;
-  if (settingsDialog !== dialog) return;
-  if (result?.error) {
-    settingsErrorEl.textContent = result.error;
-    settingsErrorEl.hidden = false;
-    return;
-  }
-  window.host.answer(dialog.id, 0, false);
+  await runPending(settingsSaveEl, t('Saving…'), async () => {
+    settingsErrorEl.hidden = true;
+    const inputs = agentInputs();
+    const agents = readAgentChoices(inputs, inputs[0]);
+    const result = await window.host.settings.save({
+      agents,
+      defaultAgent: settingsDefaultAgentEl.value,
+      branchAgent: settingsBranchAgentEl.value,
+      codexApprovalMode: settingsCodexApprovalEl.value,
+      editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
+    }).catch((error) => ({ error: error.message }));
+    if (settingsDialog !== dialog) return;
+    if (result?.error) {
+      settingsErrorEl.textContent = result.error;
+      settingsErrorEl.hidden = false;
+      return;
+    }
+    window.host.answer(dialog.id, 0, false);
+  });
 }
 
 function settingsFormKey(event) {

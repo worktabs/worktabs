@@ -1,5 +1,8 @@
 // The same update appears in the sidebar or in Extensions and updates.
 
+// In the tests; a page has it from button-feedback.js, which it loads before this one.
+if (typeof module === 'object') var { runPending } = require('../button-feedback');
+
 // One sweep of the update card's progress bar (its animation in update-card.css).
 const PROGRESS_CYCLE_MS = 1400;
 
@@ -37,6 +40,11 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
     failed: t('Could not update'),
   };
 
+  // Settings blocks "Apply updates" while one of its own extension actions runs.
+  let blocked = false;
+  /** @type {HTMLButtonElement | null} */
+  let apply = null;
+
   function textButton(label, className, onClick) {
     const button = el('button', className, label);
     button.type = 'button';
@@ -45,6 +53,7 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
   }
 
   function render(update) {
+    apply = null;
     element.hidden = !update || update.status === 'none';
     if (element.hidden) {
       element.replaceChildren();
@@ -70,13 +79,16 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
     const detail = status === 'waiting' ? [t('Waiting for: {tabs}', { tabs: listText(update.busy) }), update.detail].filter(Boolean).join('\n') : update.detail;
     if (detail) parts.push(el('p', 'update-detail', detail));
     // Link to extension management when an update needs attention.
-    const extensions = () => textButton(t('Extensions and updates'), 'text-button', () => host.showExtensions());
+    // Stays pressed until Settings shows.
+    const extensions = () => {
+      const button = textButton(t('Extensions and updates'), 'text-button', () => runPending(button, null, () => host.showExtensions()));
+      return button;
+    };
     if (status === 'available') {
       const actions = el('div', 'update-actions');
-      actions.append(
-        textButton(settings ? t('Apply updates') : t('Update'), 'text-button primary', () => host.startUpdate()),
-        textButton(t('Later'), 'text-button', () => host.dismissUpdate()),
-      );
+      apply = textButton(settings ? t('Apply updates') : t('Update'), 'text-button primary', () => host.startUpdate());
+      apply.disabled = blocked;
+      actions.append(apply, textButton(t('Later'), 'text-button', () => host.dismissUpdate()));
       if (!settings) actions.append(extensions());
       parts.push(actions);
     } else if (status === 'waiting') {
@@ -92,7 +104,13 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
     element.replaceChildren(...parts);
   }
 
-  return { render };
+  /** @param {boolean} value */
+  function block(value) {
+    blocked = value;
+    if (apply) apply.disabled = value;
+  }
+
+  return { render, block };
 }
 
 if (typeof module === 'object') module.exports = { PROGRESS_CYCLE_MS, createUpdateCard, updateProgressBar };

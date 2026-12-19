@@ -189,7 +189,7 @@ nav button {
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  background: transparent;
+  background-color: transparent;
   border: 0;
   color: var(--text-muted);
   font: inherit;
@@ -199,7 +199,7 @@ nav button {
 
 nav button:hover {
   color: var(--text);
-  background: var(--row-hover);
+  background-color: var(--row-hover);
 }
 
 nav button[aria-pressed=true] {
@@ -234,7 +234,7 @@ nav button:focus-visible {
 }
 
 #github-bar button { flex: none; cursor: pointer; }
-#github-bar button:disabled { opacity: 0.4; cursor: default; background: transparent; }
+#github-bar button:disabled { opacity: 0.4; cursor: default; background-color: transparent; }
 #github-address {
   flex: 1;
   min-width: 0;
@@ -323,12 +323,12 @@ select {
   padding: 0;
   border: 0;
   border-radius: 4px;
-  background: transparent;
+  background-color: transparent;
   color: var(--icon);
 }
 
 .icon-button:hover {
-  background: var(--icon-hover);
+  background-color: var(--icon-hover);
   color: var(--text);
 }
 
@@ -395,7 +395,7 @@ h2 {
   font: inherit;
   text-align: left;
   color: var(--text);
-  background: var(--bg);
+  background-color: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 7px 9px;
@@ -407,7 +407,7 @@ h2 {
 #map-file { border-color: var(--accent); }
 #map-file .chip { display: inline-block; margin-left: 6px; }
 .relations button:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--bg));
   border-color: var(--accent);
 }
 
@@ -642,11 +642,11 @@ h2 {
   font: inherit;
   color: var(--accent);
   border: 1px solid var(--border);
-  background: var(--bg);
+  background-color: var(--bg);
   cursor: pointer;
 }
 
-#close-detail:hover { background: var(--row-hover); }
+#close-detail:hover { background-color: var(--row-hover); }
 
 @media (forced-colors: active) {
   #report .selected { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -661,7 +661,7 @@ h2 {
   overflow-wrap: anywhere;
   width: 100%;
   padding: 10px 12px;
-  background: transparent;
+  background-color: transparent;
   border: 0;
   border-bottom: 1px solid var(--border);
   color: inherit;
@@ -671,12 +671,12 @@ h2 {
 }
 
 .finding:hover {
-  background: var(--row-hover);
+  background-color: var(--row-hover);
 }
 
 .finding.selected {
   box-shadow: inset 3px 0 var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, var(--bg));
+  background-color: color-mix(in srgb, var(--accent) 13%, var(--bg));
 }
 
 .findings .sub {
@@ -748,7 +748,7 @@ nav button:disabled {
   padding: 4px 10px;
   border: 1px solid var(--outline);
   border-radius: 4px;
-  background: var(--button-bg);
+  background-color: var(--button-bg);
   color: var(--button-text);
   font: inherit;
   cursor: pointer;
@@ -757,7 +757,7 @@ nav button:disabled {
 
 .open-file:hover,
 #graph button:enabled:hover {
-  background: var(--button-hover, var(--button-bg));
+  background-color: var(--button-hover, var(--button-bg));
 }
 
 #tool-credit:not([hidden]) {
@@ -772,11 +772,11 @@ nav button:disabled {
 #graph #tool-credit button {
   color: var(--text);
   border-color: var(--border);
-  background: transparent;
+  background-color: transparent;
 }
 
 #graph #tool-credit button:hover {
-  background: var(--row-hover);
+  background-color: var(--row-hover);
 }
 
 .foot {

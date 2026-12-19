@@ -37,14 +37,14 @@
 #startup-buttons { margin-top: 14px; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 #startup-panel button {
   color: var(--text);
-  background: transparent;
+  background-color: transparent;
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 4px 10px;
   font: inherit;
   cursor: pointer;
 }
-#startup-panel button:hover { background: var(--row-hover); }
+#startup-panel button:hover { background-color: var(--row-hover); }
 #startup-panel button:focus-visible { outline: 2px solid var(--accent); }
 #startup-panel #startup-toggle { border-color: transparent; margin-right: auto; color: var(--accent); }
 #startup-hint { font-size: 12px; margin-top: 8px; }

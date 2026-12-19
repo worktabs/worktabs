@@ -887,8 +887,9 @@ const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensio
   rememberCandidate, readVsix, localExtensions,
 });
 
+// One Settings dialog at a time. Resolves once it shows, not when it closes.
 function openSettingsDialog(section = 'general') {
-  return dialogs.open(settingsDialog({ ...config, section, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
+  return appDialogs.openOnce(settingsDialog({ ...config, section, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
 }
 
 // Shows a folder in the file manager, or with `select` an item selected in its folder. On
@@ -1209,7 +1210,7 @@ registerIpc(ipcMain, appIpcRoutes({
   repoInfo, openGithub, openNumbered, openChecks, pullRequests,
   startUpdate: applyOfferedUpdate, cancelUpdate, dismissUpdate, selfUpdate,
   fromDialog: appDialogs.fromDialog,
-  dialogReady: () => ({ dialog: dialogs.current, theme: theme.current() }),
+  dialogReady: appDialogs.ready,
   answerDialog: (id, response, checkboxChecked) => dialogs.answer(id, response, checkboxChecked),
   copyDialog: () => {
     const text = appDialogs.currentText();

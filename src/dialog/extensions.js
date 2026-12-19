@@ -5,8 +5,20 @@ const extensionStatusEl = document.getElementById('extension-status');
 const extensionImportEl = /** @type {HTMLButtonElement} */ (document.getElementById('extension-import'));
 const extensionPermissionEl = /** @type {HTMLInputElement} */ (document.getElementById('extension-permission'));
 const extensionProgressEl = document.getElementById('extension-progress');
+const extensionCheckEl = /** @type {HTMLButtonElement} */ (document.getElementById('extension-check'));
+// The actions that wait for another one to finish (extensionAction). They are disabled meanwhile,
+// so none looks available while it would drop the click. The table's own are made again with it.
+const extensionToolButtons = ['extension-refresh', 'extension-open-code', 'extension-browse', 'extension-vsix']
+  .map((id) => /** @type {HTMLButtonElement} */ (document.getElementById(id)));
+/** @type {HTMLButtonElement[]} */
+let extensionRowButtons = [];
+// Others that wait for these actions, such as "Apply updates" on the update card (settings-updates.js).
+/** @type {((busy: boolean) => void)[]} */
+const extensionBusyListeners = [];
 let extensionVisible = false;
 let extensionBusy = false;
+// A code-server or extension update is being prepared or applied.
+let extensionUpdating = false;
 let extensionRead = 0;
 let availableImports = [];
 
@@ -18,9 +30,11 @@ function extensionNode(tag, text, className) {
 }
 
 function extensionButton(label, action) {
-  const button = extensionNode('button', label, 'button');
+  const button = /** @type {HTMLButtonElement} */ (extensionNode('button', label, 'button'));
   button.type = 'button';
+  button.disabled = extensionBusy;
   button.addEventListener('click', () => extensionAction(action));
+  extensionRowButtons.push(button);
   return button;
 }
 
@@ -33,6 +47,10 @@ function extensionControls() {
   extensionProgressEl.setAttribute('aria-hidden', String(!extensionBusy));
   extensionTargetEl.disabled = extensionBusy;
   extensionImportEl.disabled = extensionBusy || !extensionPermissionEl.checked || !extensionSelection().length;
+  for (const button of [...extensionToolButtons, ...extensionRowButtons]) button.disabled = extensionBusy;
+  // The check pending its own result keeps the focus (runPending); the others are disabled.
+  extensionCheckEl.disabled = extensionUpdating || (extensionBusy && extensionCheckEl.getAttribute('aria-busy') !== 'true');
+  for (const listener of extensionBusyListeners) listener(extensionBusy);
 }
 
 // Packing a large extension folder (Codex is over 1 GB) takes a while before the update starts.
@@ -121,8 +139,13 @@ function extensionRows(item, target, members = []) {
   const row = extensionNode('tr');
   const name = extensionNode('td');
   const actions = extensionNode('td', '', 'extension-row-actions');
-  const link = extensionButton(item.name, () => window.host.extensions.page(item.id));
-  link.className = 'extension-link extension-name';
+  // Opening the official page does not wait for the other actions.
+  const link = /** @type {HTMLButtonElement} */ (extensionNode('button', item.name, 'extension-link extension-name'));
+  link.type = 'button';
+  // The route resolves { error } when the browser cannot open it.
+  link.addEventListener('click', () => window.host.extensions.page(item.id).then((result) => {
+    if (result?.error) throw new Error(result.error);
+  }).catch(showExtensionError));
   link.title = t('Open the official page for {name}', { name: item.name });
   name.append(link);
   row.append(name);
@@ -207,6 +230,7 @@ function renderExtensionState(data) {
   extensionTargetEl.value = data.target;
   document.getElementById('extension-code-server').textContent = `code-server ${data.codeServerVersion}`;
   extensionInstalledEl.dataset.target = data.target;
+  extensionRowButtons = [];
   extensionInstalledEl.replaceChildren(...extensionTableRows(data.rows, data.target));
   renderImports(data.candidates);
   extensionStatusEl.textContent = data.errors.join('\n');
@@ -216,6 +240,7 @@ function renderExtensionState(data) {
 async function refreshExtensions(check = false) {
   const read = ++extensionRead;
   if (extensionTargetEl.value !== extensionInstalledEl.dataset.target) {
+    extensionRowButtons = [];
     extensionInstalledEl.replaceChildren();
     availableImports = [];
     extensionCandidatesEl.replaceChildren();
@@ -250,20 +275,23 @@ async function extensionAction(action) {
       extensionPermissionEl.checked = false;
     }
   } catch (error) {
-    if (extensionVisible && settingsDialog === dialog) {
-      extensionStatusEl.textContent = error.message;
-      extensionStatusEl.classList.add('error');
-    }
+    if (settingsDialog === dialog) showExtensionError(error);
   } finally {
     extensionBusy = false;
     extensionControls();
   }
 }
 
+function showExtensionError(error) {
+  if (!extensionVisible) return;
+  extensionStatusEl.textContent = error.message;
+  extensionStatusEl.classList.add('error');
+}
+
 function extensionUpdateChanged(status, previous) {
   const busy = ['preparing', 'waiting', 'applying'].includes(status);
-  const check = /** @type {HTMLButtonElement} */ (document.getElementById('extension-check'));
-  check.disabled = busy;
+  extensionUpdating = busy;
+  extensionControls();
   if (busy || (status === 'available' && !extensionStatusEl.classList.contains('error'))) extensionStatusEl.textContent = '';
   // Refresh installed versions once the switch finishes. The list is local
   // and uses the selected target, including WSL.
@@ -280,9 +308,7 @@ function showExtensionManager() {
 
 function loadInstalledExtensions() {
   // Reads have their own generation guard; reopening must not wait on an older read.
-  refreshExtensions().catch((error) => {
-    if (extensionVisible) { extensionStatusEl.textContent = error.message; extensionStatusEl.classList.add('error'); }
-  });
+  refreshExtensions().catch(showExtensionError);
 }
 
 function hideExtensionManager() {
@@ -295,7 +321,8 @@ extensionCandidatesEl.addEventListener('change', extensionControls);
 extensionPermissionEl.addEventListener('change', extensionControls);
 document.getElementById('extension-refresh').addEventListener('click', () => extensionAction(() => refreshExtensions()));
 document.getElementById('extension-open-code').addEventListener('click', () => extensionAction(() => window.host.extensions.openCode()));
-document.getElementById('extension-check').addEventListener('click', () => extensionAction(() => refreshExtensions(true)));
+// Checking the sources takes a while: the button says so until the result shows.
+extensionCheckEl.addEventListener('click', () => runPending(extensionCheckEl, t('Checking…'), () => extensionAction(() => refreshExtensions(true))));
 for (const [id, kind] of [['extension-browse', 'vscode'], ['extension-vsix', 'vsix']]) {
   document.getElementById(id).addEventListener('click', () => extensionAction(async () => {
     const result = await window.host.extensions.browse(kind);

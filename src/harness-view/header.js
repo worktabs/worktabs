@@ -24,7 +24,10 @@ function attachHeader(closeReport) {
   // The same page spans the window even when the report is closed.
   document.body.dataset.platform = window.host.platform;
   window.host.onWidth((width) => document.body.style.setProperty('--side', width + 'px'));
-  $('settings').addEventListener('click', () => window.host.openSettings());
+  showKeyPresses(document);
+  // Stays pressed until Settings shows; the main process opens only one.
+  const settings = /** @type {HTMLButtonElement} */ ($('settings'));
+  settings.addEventListener('click', () => runPending(settings, null, () => window.host.openSettings()));
   const states = /** @type {const} */ (['waiting', 'working']);
   for (const state of states) $(state).addEventListener('click', () => window.host.revealNext(state));
   window.host.onCounts((counts) => {
