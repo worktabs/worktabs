@@ -75,9 +75,12 @@ class Delivery {
     return config?.port === this.port && config.clients.find(c => c.id === client.id && c.tokenHash === client.tokenHash);
   }
 
+  // Every local tab gets a key while local MCP is on. Granting send later,
+  // or opening a folder a grant covers, then needs no restart of the tab.
+  // The key alone delivers nothing: each message is checked against the
+  // grants when it is sent.
   prepare(tab) {
-    if (this.read()?.clients.some(client => client.workspaces.some(scope =>
-      scope.folder === tab.folder && (scope.actions.includes('send_message') || scope.actions.includes('return_events'))))) return this.links.prepare(tab.id);
+    if (this.read()) return this.links.prepare(tab.id);
   }
 
   clear(tabId) {

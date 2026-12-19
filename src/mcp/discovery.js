@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { presetActions } = require('./access');
 
 function discovery(tabs, sessions) {
   const key = crypto.randomBytes(32);
@@ -55,7 +56,8 @@ function discovery(tabs, sessions) {
   }
 
   function tools(client, delivery = null) {
-    const allowed = action => client.workspaces.some(scope => scope.actions.includes(action));
+    const allowed = action => client.workspaces.some(scope => scope.actions.includes(action)) ||
+      !!presetActions[client.access?.preset]?.includes(action);
     return [
       { name: 'list_workspaces', description: 'List granted open repositories, worktrees and folders by alias.',
         run: () => Array.from(workspaces(client, 'list_workspaces'), item => item.workspace) },

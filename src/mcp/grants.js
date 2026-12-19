@@ -5,6 +5,7 @@ const path = require('node:path');
 const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree', 'return_events']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
 const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
+const presets = ['view', 'send'];
 
 function onlyKeys(value, keys) {
   return value && Object.keys(value).every(key => keys.includes(key));
@@ -45,28 +46,67 @@ function validScope(scope) {
       scope.conversations.every(item => typeof item === 'string' && selector.test(item))));
 }
 
+const unique = (rows, key) => new Set(rows.map(row => key ? row[key] : row)).size === rows.length;
+
+// Settings writes access by exclusion. Worktabs expands it for each request
+// against the tabs open then, so later worktrees and clones are included.
+function validAccess(access) {
+  return onlyKeys(access, ['preset', 'exclude']) && presets.includes(access.preset) &&
+    Array.isArray(access.exclude) && access.exclude.length <= 1000 &&
+    access.exclude.every(folder => typeof folder === 'string' && folder.length <= 4096 && path.isAbsolute(folder)) &&
+    unique(access.exclude);
+}
+
+function validClient(client) {
+  if (!onlyKeys(client, ['id', 'name', 'tokenHash', 'workspaces', 'parent', 'access']) ||
+      typeof client.id !== 'string' || !name.test(client.id) ||
+      typeof client.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(client.tokenHash)) return false;
+  if (client.name !== undefined && !(typeof client.name === 'string' && client.name.trim() &&
+      client.name.length <= 64 && !/[\x00-\x1f\x7f]/.test(client.name))) return false;
+  if (client.access !== undefined) return client.workspaces === undefined && client.parent === undefined && validAccess(client.access);
+  return Array.isArray(client.workspaces) && client.workspaces.every(validScope) && validParent(client) &&
+    unique(client.workspaces, 'alias') && unique(client.workspaces, 'folder');
+}
+
 function validClients(clients) {
-  const unique = (rows, key) => new Set(rows.map(row => row[key])).size === rows.length;
-  return Array.isArray(clients) && clients.length > 0 && clients.every(client =>
-    onlyKeys(client, ['id', 'tokenHash', 'workspaces', 'parent']) && typeof client.id === 'string' && name.test(client.id) &&
-    typeof client.tokenHash === 'string' && /^[a-f0-9]{64}$/.test(client.tokenHash) &&
-    Array.isArray(client.workspaces) && client.workspaces.every(validScope) && validParent(client) &&
-    unique(client.workspaces, 'alias') && unique(client.workspaces, 'folder')) &&
-    unique(clients, 'id') && unique(clients, 'tokenHash');
+  return Array.isArray(clients) && clients.every(validClient) && unique(clients, 'id') && unique(clients, 'tokenHash');
+}
+
+/** @param {any} data */
+function validGrants(data) {
+  return onlyKeys(data, ['enabled', 'port', 'clients']) && (data.enabled === undefined || typeof data.enabled === 'boolean') &&
+    Number.isInteger(data.port) && data.port > 0 && data.port <= 65535 && validClients(data.clients);
+}
+
+/**
+ * Reads the file whether or not local MCP is on. Settings needs to tell a
+ * missing file from one it must not overwrite.
+ * @param {string} file
+ * @returns {{ status: 'missing' | 'invalid' | 'ok', config?: any }}
+ */
+function inspectGrants(file) {
+  let stat;
+  try {
+    stat = fs.lstatSync(file);
+  } catch (error) {
+    return { status: /** @type {any} */ (error).code === 'ENOENT' ? 'missing' : 'invalid' };
+  }
+  try {
+    if (!stat.isFile() || stat.size > 256 * 1024) return { status: 'invalid' };
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(file)));
+    if (validGrants(data)) return { status: 'ok', config: data };
+  } catch {
+    // Treated as invalid below.
+  }
+  return { status: 'invalid' };
 }
 
 // Only a digest goes in the app profile. No access on incomplete saves,
-// removal, duplicate credentials or an unsupported permission.
+// removal, duplicate credentials, an unsupported permission or when turned
+// off. A file without "enabled" predates Settings and stays on.
 function readGrants(file) {
-  try {
-    const stat = fs.lstatSync(file);
-    if (!stat.isFile() || stat.size > 256 * 1024) return null;
-    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(file)));
-    if (onlyKeys(data, ['port', 'clients']) && Number.isInteger(data.port) && data.port > 0 && data.port <= 65535 && validClients(data.clients)) return data;
-  } catch {
-    // No file is the default.
-  }
-  return null;
+  const { config } = inspectGrants(file);
+  return config && config.enabled !== false ? config : null;
 }
 
 function authenticate(read, port, authorization) {
@@ -78,4 +118,4 @@ function authenticate(read, port, authorization) {
   return config.clients.find(client => crypto.timingSafeEqual(Buffer.from(client.tokenHash, 'hex'), hash)) || null;
 }
 
-module.exports = { readGrants, authenticate };
+module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets };

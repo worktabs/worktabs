@@ -11,6 +11,7 @@ declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPres
 declare const dialogKey: typeof import('./keys.js').dialogKey;
 declare const formKey: typeof import('./keys.js').formKey;
 declare const readAgentChoices: typeof import('./settings-choice.js').readAgentChoices;
+declare const mcpSetup: typeof import('./mcp-setup.js').mcpSetup;
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {
@@ -52,6 +53,19 @@ interface DialogHost {
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
+  };
+  mcp: {
+    state(): Promise<any>;
+    enable(on: boolean): Promise<any>;
+    port(port: number): Promise<any>;
+    add(name: string, preset: string): Promise<any>;
+    update(id: string, changes: { name?: string, preset?: string, exclude?: string[] }): Promise<any>;
+    rotate(id: string): Promise<any>;
+    remove(id: string): Promise<any>;
+    test(id: string, token: string | null): Promise<any>;
+    openFile(): Promise<{ error?: string } | undefined>;
+    copy(text: string): Promise<any>;
+    restart(): Promise<any>;
   };
   extensions: {
     list(target?: string): Promise<any>;

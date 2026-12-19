@@ -33,7 +33,10 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig } = require('./config');
-const { startLocalMcp } = require('./mcp/server');
+const { startLocalMcp, listenerStatus } = require('./mcp/server');
+const { LocalMcpSettings } = require('./mcp/settings');
+const { discovery: mcpDiscovery } = require('./mcp/discovery');
+const { exclusionTargets } = require('./mcp/access');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
 const { createGithubPages } = require('./repos/github-pages');
@@ -900,6 +903,45 @@ const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensio
   rememberCandidate, readVsix, localExtensions,
 });
 
+// The Local MCP page in Settings. The listener itself starts once, when the app does.
+const LOCAL_MCP_FILE = path.join(dataDir, 'local-mcp.json');
+/** @type {import('node:http').Server | undefined} */
+let localMcpServer;
+const localMcp = new LocalMcpSettings({
+  file: LOCAL_MCP_FILE, controlPort: config.controlPort, tabs, discover: mcpDiscovery(tabs, sessions),
+  listener: () => listenerStatus(localMcpServer),
+});
+const localMcpErrors = {
+  invalid: () => t('local-mcp.json has an entry Worktabs cannot read. Open the file to fix it.'),
+  port: () => t('Choose a port from 1024 to 65535 that Worktabs does not use for its control server.'),
+  missing: () => t('This client no longer exists.'),
+  managed: () => t('This client is set up in local-mcp.json. Change its access there.'),
+};
+/** @param {(...args: any[]) => any} action */
+const localMcpAction = (action) => async (...args) => {
+  try {
+    return { ...await action(...args), state: localMcpState() };
+  } catch (error) {
+    const message = localMcpErrors[/** @type {keyof typeof localMcpErrors} */ (error.message)];
+    if (!message) throw error;
+    return { error: message(), state: localMcpState() };
+  }
+};
+function localMcpState() {
+  const state = localMcp.status();
+  const exclude = state.clients.flatMap((client) => client.exclude);
+  return { ...state, targets: exclusionTargets(repositories.list || [], tabs, exclude) };
+}
+
+// Quits like closing the window, then starts again. With an update ready, the update's own
+// restart does both.
+let relaunchRequested = false;
+function restartApp() {
+  if (['ready', 'waiting'].includes(selfUpdate.state.status)) return selfUpdate.restart();
+  relaunchRequested = true;
+  win?.close();
+}
+
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
 function openSettingsDialog(section = 'general') {
   return appDialogs.openOnce(settingsDialog({ ...config, section, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
@@ -1216,7 +1258,23 @@ registerIpc(ipcMain, appIpcRoutes({
   suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
-  saveSettings, extensionState, browseExtensionSource, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, openDesktopCode,
+  saveSettings, extensionState, browseExtensionSource,
+  localMcp: {
+    state: () => localMcpState(),
+    enable: localMcpAction((on) => localMcp.setEnabled(on)),
+    port: localMcpAction((port) => localMcp.setPort(port)),
+    add: localMcpAction((name, preset) => localMcp.addClient(name, preset)),
+    update: localMcpAction((id, changes) => localMcp.updateClient(id, changes)),
+    rotate: localMcpAction((id) => localMcp.rotate(id)),
+    remove: localMcpAction((id) => localMcp.removeClient(id)),
+    test: (id, token) => localMcp.test(id, token),
+    openFile: async () => {
+      const error = await shell.openPath(localMcp.ensureFile());
+      if (error) throw new Error(error);
+    },
+    copy: (text) => clipboard.writeText(text),
+    restart: () => { setTimeout(restartApp, 0); },
+  }, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
@@ -1254,7 +1312,10 @@ function finishQuit(event) {
     // Include worktree reads that finished while the session was being written.
     repositories.flush();
     app.removeListener('will-quit', finishQuit);
-    try { selfUpdate.onQuit(); } finally { app.quit(); }
+    try { selfUpdate.onQuit(); } finally {
+      if (relaunchRequested) app.relaunch();
+      app.quit();
+    }
   });
 }
 app.on('will-quit', finishQuit);
@@ -1278,7 +1339,7 @@ app.whenReady().then(async () => {
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   tabsRestored = true;
   if (primaryInstance) {
-    const mcp = startLocalMcp(path.join(dataDir, 'local-mcp.json'), config.controlPort, tabs, sessions, {
+    const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       refresh: repo => {
@@ -1298,6 +1359,7 @@ app.whenReady().then(async () => {
         return false;
       },
     });
+    localMcpServer = mcp;
     if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
   }
   // Behind the last run's list, which the side bar shows meanwhile (see repos:get).
@@ -1325,7 +1387,10 @@ app.whenReady().then(async () => {
       harnessRecord?.settle(),
     ]),
     close: () => win.close(),
-    canceled: () => selfUpdate.quitCanceled(),
+    canceled: () => {
+      relaunchRequested = false;
+      selfUpdate.quitCanceled();
+    },
   });
   followWindow(win, windowLayout, closeGuard);
   win.on('closed', () => {

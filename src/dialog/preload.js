@@ -43,6 +43,21 @@ contextBridge.exposeInMainWorld('host', {
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
   },
+  // The Local MCP page. Each change resolves with the new state, and a token only from the
+  // change that issued it.
+  mcp: {
+    state: () => ipcRenderer.invoke('mcp:state'),
+    enable: (on) => ipcRenderer.invoke('mcp:enable', on),
+    port: (port) => ipcRenderer.invoke('mcp:port', port),
+    add: (name, preset) => ipcRenderer.invoke('mcp:add', name, preset),
+    update: (id, changes) => ipcRenderer.invoke('mcp:update', id, changes),
+    rotate: (id) => ipcRenderer.invoke('mcp:rotate', id),
+    remove: (id) => ipcRenderer.invoke('mcp:remove', id),
+    test: (id, token) => ipcRenderer.invoke('mcp:test', id, token),
+    openFile: () => ipcRenderer.invoke('mcp:open-file'),
+    copy: (text) => ipcRenderer.invoke('mcp:copy', text),
+    restart: () => ipcRenderer.invoke('mcp:restart'),
+  },
   extensions: {
     list: (target) => ipcRenderer.invoke('extensions:list', target),
     browse: (kind) => ipcRenderer.invoke('extensions:browse', kind),

@@ -3,6 +3,7 @@
 const http = require('node:http');
 const path = require('node:path');
 const { readGrants, authenticate } = require('./grants');
+const { expandGrants } = require('./access');
 const { discovery } = require('./discovery');
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -95,8 +96,20 @@ function createMcpServer(read, tools) {
   });
 }
 
+/** @type {WeakMap<http.Server, { port: number, state: 'starting' | 'listening' | 'failed', code: string | null }>} */
+const statuses = new WeakMap();
+
+/**
+ * Where a listener from startLocalMcp is, for Settings to tell a running
+ * listener from one that needs a restart or could not take its port.
+ * @param {http.Server | undefined} server
+ */
+function listenerStatus(server) {
+  return server && statuses.get(server) || null;
+}
+
 function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
-  const read = () => readGrants(file);
+  const read = () => expandGrants(readGrants(file), tabs);
   const port = read()?.port;
   if (!port || port === Number(controlPort)) return;
   const discover = discovery(tabs, sessions);
@@ -136,9 +149,15 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null) {
       for (const tabId of tabs.keys()) { delivery.clear(tabId); assignments.clear(tabId); }
     });
   }
-  server.on('error', () => console.error('Worktabs could not start the local MCP listener.'));
+  const status = { port, state: /** @type {'starting' | 'listening' | 'failed'} */ ('starting'), code: /** @type {string | null} */ (null) };
+  statuses.set(server, status);
+  server.once('listening', () => { status.state = 'listening'; });
+  server.on('error', error => {
+    if (status.state === 'starting') Object.assign(status, { state: 'failed', code: /** @type {any} */ (error).code || null });
+    console.error('Worktabs could not start the local MCP listener.');
+  });
   server.listen(port, '127.0.0.1');
   return server;
 }
 
-module.exports = { createMcpServer, startLocalMcp };
+module.exports = { createMcpServer, startLocalMcp, listenerStatus };

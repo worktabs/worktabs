@@ -183,3 +183,28 @@ test('only the current dialog page can read, copy or answer a prompt', () => {
   }
   assert.deepEqual(calls, [['dialogReady'], ['copyDialog'], ['answerDialog', 7, 1, true]]);
 });
+
+test('the Local MCP page answers only from Settings and passes only the fields it names', async () => {
+  const calls = [];
+  const localMcp = new Proxy({}, { get: (_target, name) => (...args) => { calls.push([name, ...args]); return {}; } });
+  const elsewhere = setup({ fromSettingsDialog: () => false, localMcp });
+  for (const channel of ['mcp:state', 'mcp:enable', 'mcp:add', 'mcp:rotate', 'mcp:test', 'mcp:restart']) {
+    assert.deepEqual(await elsewhere.call(channel, 'claude-code'), { error: 'Open Settings first.' });
+  }
+  assert.deepEqual(calls, []);
+  const page = setup({ localMcp });
+  await page.call('mcp:enable', 'yes');
+  await page.call('mcp:port', '48800');
+  await page.call('mcp:update', 'codex', { name: 'Codex', exclude: ['C:\\a', 7], tokenHash: 'f'.repeat(64) });
+  await page.call('mcp:update', 'codex', { preset: 'send' });
+  await page.call('mcp:test', 'codex', '');
+  await page.call('mcp:copy', 'x'.repeat(5000));
+  assert.deepEqual(calls, [
+    ['enable', false], ['port', 48800],
+    ['update', 'codex', { name: 'Codex', exclude: ['C:\\a'] }],
+    // Leaving the exclusions out keeps them; it does not clear them.
+    ['update', 'codex', { preset: 'send' }],
+    ['test', 'codex', null],
+  ]);
+  assert.match((await page.call('mcp:update', 7, {})).error, /client/);
+});
