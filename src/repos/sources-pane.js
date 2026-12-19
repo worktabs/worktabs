@@ -2,6 +2,7 @@
 // (this machine's ghq roots, WSL distributions, SSH hosts) and ghq's roots here. The settings
 // file stays the storage. The native folder picker, the commands and the reads are injected, so
 // the tests run it without Electron.
+const fs = require('fs');
 const os = require('os');
 const { t } = require('../i18n');
 const { run: runCommand } = require('../commands');
@@ -27,10 +28,11 @@ const UNKNOWN_OPTION = 129;
  *   log?: (line: string) => void,
  *   platform?: string,
  *   home?: string,
+ *   exists?: (folder: string) => boolean,
  * }} deps
  */
 function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, hasGhq, showOpenDialog, changed,
-  settings = () => readGhqSettings(), run = runCommand, log = () => {}, platform = process.platform, home = os.homedir() }) {
+  settings = () => readGhqSettings(), run = runCommand, log = () => {}, platform = process.platform, home = os.homedir(), exists = fs.existsSync }) {
   // The names the pane was last offered: a Save takes no other distribution or host.
   /** @type {{ distros: string[], hosts: string[] } | null} */
   let offered = null;
@@ -123,7 +125,9 @@ function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, h
   // "Add root": the picked folder becomes the last ghq.root in git's global settings, so that it
   // is the primary root and new clones go there. The other roots stay; nothing is moved. A root
   // already in the global settings is taken out first (git 2.37 and later), so that it is not
-  // listed twice; an older git just adds it again, which ghq reads the same way.
+  // listed twice; an older git just adds it again, which ghq reads the same way. With no ghq.root
+  // yet, ghq reads ~/ghq; once one is set it no longer does, so an existing ~/ghq is set first to
+  // keep its repositories listed.
   async function addRoot(root) {
     if (!picked || typeof root !== 'string' || key(root) !== key(picked)) throw new Error(t('Pick the folder with "Add a root…" first.'));
     const found = await settings();
@@ -140,6 +144,10 @@ function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, h
           log(`ghq.root: git has no --fixed-value; ${value} stays listed twice`);
           break;
         }
+      }
+      if (!resolved.configured && key(resolved.primary) !== key(root) && exists(resolved.primary)) {
+        await run('git', ['config', '--global', '--add', 'ghq.root', resolved.primary], 15000, { cwd: home });
+        log(`ghq.root: added ${resolved.primary}, read until now as the default`);
       }
       await run('git', ['config', '--global', '--add', 'ghq.root', root], 15000, { cwd: home });
       log(`ghq.root: added ${root}`);

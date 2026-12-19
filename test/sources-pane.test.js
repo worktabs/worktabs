@@ -138,3 +138,21 @@ test('a new root is added at the end, and an old git without --fixed-value adds 
   assert.deepEqual(await roots(), [b, a, c, a]);
   assert.equal(state.roots.rows[0].path, a);
 });
+
+test('the first root added keeps an existing ~/ghq, which ghq read only while no ghq.root was set', async (t) => {
+  const { dir, gitRun, settings, roots } = realGit(t);
+  const [ghq, b] = [path.join(dir, 'ghq'), path.join(dir, 'b')];
+  fs.mkdirSync(ghq);
+  const { pane } = setup({ run: gitRun, settings, home: dir, exists: fs.existsSync, showOpenDialog: async () => ({ canceled: false, filePaths: [b] }) });
+  await pane.browseRoot();
+  const state = await pane.addRoot(b);
+  assert.deepEqual(await roots(), [ghq, b]);
+  assert.deepEqual(state.roots.rows.map(({ path: root, primary }) => [root, primary]), [[b, true], [ghq, false]]);
+  // Without a ~/ghq there is nothing to keep.
+  const other = realGit(t);
+  const c = path.join(other.dir, 'c');
+  const fresh = setup({ run: other.gitRun, settings: other.settings, home: other.dir, exists: fs.existsSync, showOpenDialog: async () => ({ canceled: false, filePaths: [c] }) }).pane;
+  await fresh.browseRoot();
+  await fresh.addRoot(c);
+  assert.deepEqual(await other.roots(), [c]);
+});
