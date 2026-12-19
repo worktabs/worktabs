@@ -190,8 +190,8 @@ test('the Codex wrapper asks the hook server for its token with the tab and proc
   Object.assign(process.env, { WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab', [keyEnv.codex]: 'codex-key' });
   assert.deepEqual(await agentToken('55'), { token: 'ab'.repeat(32), args: ['-c', 'x="1 2"'] });
   assert.equal(await agentToken('55', 'agent-token/release'), null);
-  // With Codex's own key, which proves which agent asks.
-  assert.deepEqual(calls, [['issue', 'codex', 'tab', '55', 'codex-key'], ['release', 'codex', 'tab', '55', 'codex-key']]);
+  // With Codex's own key, which proves which agent asks, and from this machine: no WSL relay.
+  assert.deepEqual(calls, [['issue', 'codex', 'tab', '55', 'codex-key', null], ['release', 'codex', 'tab', '55', 'codex-key']]);
   server.agentTokens = null;
   assert.equal(await agentToken('55'), null);
   process.env.WORKTABS_HOOK_TOKEN = 'wrong';

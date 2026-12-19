@@ -68,7 +68,8 @@ class WslCodeServerManager extends InstanceManager {
   // windowsExtensionsDir (the extension versions to install: those the Windows tabs have),
   // hooks (the HookServer), locale, managedSettings (as for CodeServerManager, without the
   // claude wrapper, which is this distribution's), log(line) (what went wrong without stopping
-  // a tab)
+  // a tab), agentEnv (each agent's local MCP launch key, by its variable: given to WSL tabs, whose
+  // wrappers ask for a token through the WSL agent, and not to SSH tabs)
   /**
    * @param {{ distro: string, dataDir: string, version?: () => string, customDir?: string,
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
@@ -78,7 +79,7 @@ class WslCodeServerManager extends InstanceManager {
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
-   *   runtime?: object, wsl?: any }} options
+   *   runtime?: object, wsl?: any, agentEnv?: Record<string, string> }} options
    */
   constructor(options) {
     super();
@@ -108,6 +109,7 @@ class WslCodeServerManager extends InstanceManager {
     this.locale = options.locale;
     this.managedSettings = options.managedSettings;
     this.log = options.log;
+    this.agentEnv = options.agentEnv || null;
     this.runtime = { forward, ...launchRuntime(options.runtime) };
     this.wsl = options.wsl || wslDistro(this.distro);
     this.seq = 0;
@@ -138,6 +140,13 @@ class WslCodeServerManager extends InstanceManager {
     });
     this.wsl.on('request', (route, tabId, pid, raw) => this.emit('request', route, tabId, pid ? this.procId(pid) : null, raw));
     this.wsl.on('proc-exit', (pid) => this.emit('proc-exit', this.procId(pid)));
+    // A request that needs the app's answer (wsl-agent.js ask): route, tab, the wrapper's process
+    // as the app names it, and the rest as the agent sent it; reply({ status, type, body }) answers.
+    this.wsl.on('ask', (/** @type {any} */ message) => {
+      const { ask, event: _event, proc, ...request } = message;
+      this.emit('ask', { ...request, proc: proc ? this.procId(proc) : null },
+        (/** @type {{ status: number, type?: string, body?: string }} */ reply) => this.wsl.answer(ask, reply));
+    });
   }
 
   get base() {
@@ -155,6 +164,12 @@ class WslCodeServerManager extends InstanceManager {
 
   get hookSettingsFile() {
     return `${this.base}/hook-settings.json`;
+  }
+
+  // Where the agents in the distribution reach local MCP: the WSL agent relays it to the app's
+  // listener, which this machine's 127.0.0.1 is not from there.
+  get mcpUrl() {
+    return this.hookUrl ? new URL('/mcp', this.hookUrl).href : null;
   }
 
   get nodeExe() {
@@ -547,6 +562,8 @@ class WslCodeServerManager extends InstanceManager {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
           EXTENSIONS_GALLERY: undefined,
+          // The claude wrapper runs wsl-agent.js with this node to ask for its token.
+          ...(this.agentEnv ? { ...this.agentEnv, WORKTABS_NODE: this.nodeExe } : {}),
         },
       });
       // Probe the actual editor through the tunnel with just this tab's

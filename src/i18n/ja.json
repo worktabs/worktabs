@@ -992,7 +992,7 @@
   "Turn on local MCP": "ローカル MCP を有効にする",
   "After turning it on, choose which agents can use Worktabs tools.": "有効にしたあと、Worktabs のツールを使えるエージェントを選びます。",
   "Which agents can use Worktabs tools?": "Worktabs のツールを使えるエージェント",
-  "Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. WSL and SSH tabs are not connected yet.": "頼む側のエージェントだけに許可が要ります。たとえば Codex が Claude Code に作業を頼むなら、Codex をオンにして「見る＋送る」を選びます。頼まれる Claude Code は、許可がなくても受け取れます。両方から頼むなら両方をオンにします。WSL と SSH のタブはまだ接続しません。",
+  "Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. SSH tabs are not connected yet.": "頼む側のエージェントだけに許可が要ります。たとえば Codex が Claude Code に作業を頼むなら、Codex をオンにして「見る＋送る」を選びます。頼まれる Claude Code は、許可がなくても受け取れます。両方から頼むなら両方をオンにします。SSH のタブはまだ接続しません。",
   "You also have clients below. If Claude Code or Codex is set up with one of their tokens, for example a \"worktabs\" entry in its settings, it sees the Worktabs tools twice. Worktabs does not change those settings. To use only the automatic connection, remove that entry from the agent's settings, then remove the client here.": "下にクライアントもあります。Claude Code や Codex にそのトークンを設定している場合（設定の \"worktabs\" エントリなど）、ツールが 2 組見えます。Worktabs はその設定を書き換えません。自動の接続だけを使うなら、エージェントの設定からそのエントリを外し、ここでクライアントを削除してください。",
   "Other MCP clients": "ほかの MCP クライアント",
   "For other programs. Each gets a token that you add to its settings.": "エージェント以外のプログラム向けです。トークンを発行して、そのプログラムの設定に書き込みます。",
