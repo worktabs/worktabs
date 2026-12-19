@@ -90,3 +90,19 @@ test('a missing gallery extension is installed by its plan, without code-server\
   // What it needs and has already is kept; one with no plan goes as before.
   assert.deepEqual(installed, [['acme.dep@1.0.0', { dependencies: false }], ['acme.new@1.2.0', { dependencies: false }], ['acme.plain', undefined]]);
 });
+
+test('each missing gallery extension is planned with what the ones before it installed', async (t) => {
+  const extensions = tempDir(t);
+  const seen = [];
+  const manager = { extensionsDir: extensions,
+    // Installing writes the index, as code-server does.
+    installExtension: async (spec) => {
+      const [id, version] = spec.split('@');
+      fs.mkdirSync(path.join(extensions, id));
+      fs.writeFileSync(path.join(extensions, id, 'package.json'), JSON.stringify({ publisher: id.split('.')[0], name: id.split('.')[1], version }));
+      fs.writeFileSync(path.join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id }, version, relativeLocation: id }]));
+    },
+    galleryInstallPlan: async (id, _version, installed) => { seen.push([id, [...installed]]); return [`${id}@1.0.0`]; } };
+  await CodeServerManager.prototype.ensureExtensions.call(manager, ['acme.base', 'acme.parent']);
+  assert.deepEqual(seen, [['acme.base', []], ['acme.parent', ['acme.base']]]);
+});

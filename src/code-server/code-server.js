@@ -44,6 +44,14 @@ async function isInstalled(dir, entries, id, version) {
   return false;
 }
 
+// The entries of the active index of `dir` (none when it has no extensions.json yet).
+async function indexEntries(dir) {
+  let text;
+  try { text = await fs.promises.readFile(path.join(dir, 'extensions.json'), 'utf8'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return parseExtensionIndex(text).entries;
+}
+
 // The lowercase IDs in `entries` whose folder holds their manifest: an entry left by an
 // interrupted install is not one, and is planned again.
 async function workingIds(dir, entries) {
@@ -126,21 +134,16 @@ class CodeServerManager extends InstanceManager {
     this.interruptedFolders = (await fs.promises.readdir(this.extensionsDir, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory() && /^\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(entry.name))
       .map((entry) => entry.name);
-    let text;
-    try { text = await fs.promises.readFile(path.join(this.extensionsDir, 'extensions.json'), 'utf8'); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const { entries } = parseExtensionIndex(text);
+    const entries = await indexEntries(this.extensionsDir);
     const pending = await pendingExtensions(extensions, (id, version) => isInstalled(this.extensionsDir, entries, id, version));
-    for (const spec of pending) await installByPlan(this, spec, entries);
+    // Read again after an install: it can have installed what the next one needs.
+    for (const [index, spec] of pending.entries()) await installByPlan(this, spec, index ? await indexEntries(this.extensionsDir) : entries);
   }
 
   // Installs `spec` (a VSIX, an ID, or <id>@<version>) by its gallery plan (installByPlan).
   /** @param {string} spec @returns {Promise<boolean>} */
   async installGallery(spec) {
-    let text;
-    try { text = await fs.promises.readFile(path.join(this.extensionsDir, 'extensions.json'), 'utf8'); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    return installByPlan(this, spec, parseExtensionIndex(text).entries);
+    return installByPlan(this, spec, await indexEntries(this.extensionsDir));
   }
 
   // Installs an extension into extensionsDir: an id, <id>@<version> (also to go back to an
