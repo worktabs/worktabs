@@ -548,6 +548,7 @@ test('a Codex child starts in a thread its wrapper opens, with no draft, and is 
   assert.equal(command.type, 'start');
   assert.equal(command.cwd, folders.app);
   assert.match(command.text, new RegExp(`^\\[Worktabs assignment ${first.assignment} from main\\] Private prompt$`));
+  assert.equal(command.title, 'Private prompt');
   assert.deepEqual(revealed, ['th']);
   // Another turn of that thread is not the assignment's.
   thread({ turnId: 'other', state: 'working', started: true });
@@ -556,6 +557,17 @@ test('a Codex child starts in a thread its wrapper opens, with no draft, and is 
   const started = await send.run(call);
   assert.equal(started.status, 'started');
   assert.ok(started.conversation);
+});
+
+test('a Codex child is titled with the first line of its message, shortened', async t => {
+  for (const [message, title] of [
+    ['\n  Fix   the build\nthen report', 'Fix the build'],
+    ['x'.repeat(100), 'x'.repeat(79) + '…'],
+  ]) {
+    const { send, args, starts } = codexSetup(t);
+    await send.run({ ...args('app', 'codex'), message });
+    assert.equal(starts[0][1].title, title);
+  }
 });
 
 test('a Codex child gets a draft when its wrapper cannot start it, and asks for inspection when it may have started', async t => {

@@ -78,7 +78,7 @@ function createDelivery(observer, write, receipt) {
   // A new thread in the folder, with the panel's default permissions (ask before acting, write
   // only in the workspace), and a first turn with the assignment as its message, as the draft
   // would have sent it. Unavailable while nothing can have started: the app then leaves a draft.
-  function start({ id, cwd, text, until }) {
+  function start({ id, cwd, text, until, title }) {
     if (!Number.isSafeInteger(until) || Date.now() > until || partial || typeof cwd !== 'string' || !cwd ||
         typeof text !== 'string' || !text) return receipt(id, 'unavailable');
     const rpc = 'worktabs-start-' + id;
@@ -109,6 +109,7 @@ function createDelivery(observer, write, receipt) {
         pending.set(turnRpc, { threadId: thread, reply(answer) {
           const turn = answer.result?.turn?.id;
           finish(turn ? 'delivered' : 'unavailable', turn, thread);
+          if (turn) name(thread, rpc + '-name', title);
         } });
         write(JSON.stringify({ id: turnRpc, method: 'turn/start', params: {
           threadId: thread, input: [{ type: 'text', text }],
@@ -121,6 +122,15 @@ function createDelivery(observer, write, receipt) {
     write(JSON.stringify({ id: rpc, method: 'thread/start', params: {
       cwd, approvalPolicy: 'on-request', permissions: ':workspace',
     } }) + '\n');
+  }
+
+  // Every assignment would otherwise show its first message, which starts the same way, as its
+  // title. Named once its turn has started, when Codex has stored the thread. The reply is
+  // ours, and a failure leaves the thread as it is.
+  function name(threadId, rpc, title) {
+    if (typeof title !== 'string' || !title.trim()) return;
+    late.add(rpc);
+    write(JSON.stringify({ id: rpc, method: 'thread/name/set', params: { threadId, name: title.trim().slice(0, 200) } }) + '\n');
   }
 
   function dispatch(command) {

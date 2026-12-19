@@ -302,6 +302,28 @@ test('the Codex wrapper starts an assignment in a new thread with the default pe
   }
 });
 
+test('the Codex wrapper names a thread it started once its turn has started, and keeps the reply', () => {
+  const { wrapper, written, receipts } = ready();
+  const start = title => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000, title });
+  start('  Fix the build ');
+  wrapper.server({ id: written[0].id, result: { thread: { id: 'new' } } });
+  assert.equal(written.length, 2);
+  wrapper.server({ id: written[1].id, result: { turn: { id: 'first' } } });
+  const [, , name] = written;
+  assert.deepEqual([name.method, name.params], ['thread/name/set', { threadId: 'new', name: 'Fix the build' }]);
+  assert.equal(wrapper.server({ id: name.id, result: {} }), true);
+  assert.deepEqual(receipts, [['op', 'delivered', 'first', 'new']]);
+
+  // No name without a title or a started turn.
+  for (const [title, answer] of [['', { result: { turn: { id: 'first' } } }], ['Title', { error: { code: -1 } }]]) {
+    written.length = 0;
+    start(title);
+    wrapper.server({ id: written[0].id, result: { thread: { id: 'new' } } });
+    wrapper.server({ id: written[1].id, ...answer });
+    assert.equal(written.length, 2);
+  }
+});
+
 test('the Codex wrapper writes the first turn only after a line the extension had begun', async t => {
   const { wrapper, written, receipts } = ready();
   const start = () => wrapper.dispatch({ type: 'start', id: 'op', cwd: 'C:\\work', text: 'Assignment', until: Date.now() + 1000 });
