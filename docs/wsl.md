@@ -45,6 +45,7 @@ In a tab, everything except the screen runs inside WSL.
 
 - The VS Code terminal opens a WSL shell, and its working folder is the worktree's Linux path.
 - The Linux build of the Claude Code extension is installed, and claude also runs inside WSL. claude's Bash tool, hook commands, and MCP servers run inside WSL too. Conversation history and settings are in `~/.claude` in WSL.
+- When Settings lets Claude Code or Codex use [local MCP](local-mcp.md#let-claude-code-and-codex-use-worktabs-tools), they connect in WSL tabs too. Their requests reach Worktabs through its agent in the distribution.
 - Extensions such as git for source control, tasks, and language servers also run inside WSL.
 - The PATH is the same as in a WSL terminal. code-server reads environment variables from a login shell (`$SHELL -i -l`) for the extension host (as the VS Code server does). node installed with nvm and the like are visible.
 - `code <file>` in the terminal opens the file in that tab. `code <folder>` opens it in a new tab.

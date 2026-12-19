@@ -17,7 +17,7 @@ const { Assignments } = require('../src/mcp/assignments');
 const { Delivery } = require('../src/mcp/delivery');
 const { discovery } = require('../src/mcp/discovery');
 const { LocalMcpSettings } = require('../src/mcp/settings');
-const { startLocalMcp, listenerStatus } = require('../src/mcp/server');
+const { startLocalMcp, listenerStatus, wslRelay } = require('../src/mcp/server');
 const { AgentTokens, agentLauncher, callerOf, keyEnv, launchArgs, perTab, serverName, tokenEnv, withAgents } = require('../src/mcp/agent-tokens');
 
 const root = path.resolve('work');
@@ -101,8 +101,9 @@ async function setup(t) {
   const hooks = new HookServer();
   await hooks.listen();
   t.after(() => hooks.close());
-  const localTab = tabId => tabId === 'a';
-  hooks.agentTokens = agentLauncher({ tokens, read: () => readGrants(file), listener, localTab });
+  // Tab a runs on this machine, tab w in WSL.
+  const tabKind = tabId => ({ a: 'local', w: 'wsl' })[tabId] || null;
+  hooks.agentTokens = agentLauncher({ tokens, read: () => readGrants(file), listener, tabKind });
   // What the tab's environment gives each wrapper.
   hooks.keys = tokens.keys;
   const start = async () => {
@@ -111,8 +112,21 @@ async function setup(t) {
     t.after(() => server.close());
     await once(server, 'listening');
   };
-  return { file, port, tokens, settings, hooks, start, sessions, json: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+  return { file, port, tokens, settings, hooks, start, sessions, listener, json: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
+
+// What WslCodeServerManager offers the relay: the distribution Ubuntu runs tab w, and its agent
+// relays local MCP from port 5555 there.
+const ubuntu = { instances: new Map([['w', {}]]), procId: (/** @type {string} */ pid) => `wsl:Ubuntu:${pid}`, mcpUrl: 'http://127.0.0.1:5555/mcp' };
+
+// What the WSL agent asks on behalf of a wrapper or an agent, and the relay's answer.
+function relayed(relay, request) {
+  return new Promise(resolve => relay(request, resolve));
+}
+
+const ask = (agent, tab, proc, key) => ({ route: 'agent-token', tab, proc, key, body: JSON.stringify({ agent }) });
+const relayedTools = (relay, token) => relayed(relay, { route: 'mcp', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } });
 
 test('an agent is saved with its access and no token, and the file is checked like the rest', t => {
   const file = path.join(tempDir(t), 'local-mcp.json');
@@ -237,7 +251,7 @@ test('a token stops with its process or its tab, and goes only to the tabs Workt
   tokens.dropTab('a');
   assert.equal(await tools(port, two.token), 401);
 
-  // A WSL tab's agent cannot reach this listener (#415), and an unknown agent gets nothing.
+  // A WSL tab's wrapper asks through its WSL agent, never here, and an unknown agent gets nothing.
   assert.equal((await launch(hooks, 'claude', '402', 'w')).status, 204);
   assert.equal((await launch(hooks, 'gemini', '403')).status, 204);
   assert.equal((await launch(hooks, 'claude', 'not-a-pid')).status, 204);
@@ -247,6 +261,65 @@ test('a token stops with its process or its tab, and goes only to the tabs Workt
   const three = await launch(hooks, 'claude', '405');
   assert.equal((await settings.addClient('Script', 'view')).issued.id, 'script');
   assert.equal((await settings.test('script', three.token)).result, 'wrong-token');
+});
+
+test('a WSL tab gets its token through its distribution\'s agent, for the relay there', async t => {
+  const { port, settings, hooks, start, tokens, listener } = await setup(t);
+  const relay = wslRelay({ manager: ubuntu, tokens, hooks, listener });
+  settings.setAgent('claude', { enabled: true });
+  settings.setAgent('codex', { enabled: true, preset: 'send' });
+  await start();
+
+  const claude = await relayed(relay, ask('claude', 'w', 'wsl:Ubuntu:700', tokens.keys.claude));
+  assert.equal(claude.status, 200);
+  const [token, ...args] = claude.body.split('\n');
+  assert.match(token, /^[0-9a-f]{64}$/);
+  // The agent reaches the listener through the relay, not this machine's 127.0.0.1.
+  assert.deepEqual(args, launchArgs('claude', ubuntu.mcpUrl));
+  const reply = await relayedTools(relay, token);
+  assert.equal(reply.status, 200);
+  assert.match(reply.type, /^application\/json/);
+  assert.deepEqual(JSON.parse(reply.body).result.tools.map(tool => tool.name).sort(), ['list_conversations', 'list_workspaces']);
+  // The token works on the listener as any other: the relay adds nothing.
+  assert.deepEqual(await tools(port, token), ['list_conversations', 'list_workspaces']);
+  const codex = await relayed(relay, ask('codex', 'w', 'wsl:Ubuntu:701', tokens.keys.codex));
+  assert.deepEqual(codex.body.split('\n').slice(1), launchArgs('codex', ubuntu.mcpUrl));
+  // The same rules: the agent's own key, and a release.
+  assert.equal((await relayed(relay, ask('codex', 'w', 'wsl:Ubuntu:702', tokens.keys.claude))).status, 204);
+  assert.equal((await relayed(relay, { ...ask('codex', 'w', 'wsl:Ubuntu:701', tokens.keys.codex), route: 'agent-token/release' })).status, 204);
+  assert.equal((await relayedTools(relay, codex.body.split('\n')[0])).status, 401);
+
+  // A tab on this machine asks the hook server, and a tab of another distribution its own agent.
+  assert.equal((await relayed(relay, ask('claude', 'a', 'wsl:Ubuntu:703', tokens.keys.claude))).status, 204);
+  assert.equal((await relayed(relay, ask('claude', 'x', 'wsl:Ubuntu:703', tokens.keys.claude))).status, 204);
+  assert.equal((await relayed(relay, ask('claude', 'w', null, tokens.keys.claude))).status, 204);
+  assert.equal((await relayed(relay, { ...ask('claude', 'w', 'wsl:Ubuntu:703', tokens.keys.claude), route: 'hook' })).status, 204);
+  assert.equal(hooks.tokenAnswer('agent-token', 'a', '704', tokens.keys.claude, JSON.stringify({ agent: 'claude' }), ubuntu.mcpUrl).status, 204);
+
+  // The relay passes on only tokens of this distribution's agents: not a tab's on this machine,
+  // not a client's, and nothing without one.
+  const local = await launch(hooks, 'claude', '705');
+  assert.equal(local.status, 200);
+  assert.equal((await relayedTools(relay, local.token)).status, 401);
+  assert.equal((await relayedTools(relay, '')).status, 401);
+  const other = wslRelay({ manager: { ...ubuntu, procId: pid => `wsl:Debian:${pid}` }, tokens, hooks, listener });
+  assert.equal((await relayedTools(other, token)).status, 401);
+
+  // Turning the agent off stops a WSL session's access at once.
+  settings.setAgent('claude', { enabled: false });
+  assert.equal((await relayedTools(relay, token)).status, 401);
+});
+
+test('the WSL relay answers 503 while the listener is not there', async t => {
+  const { settings, hooks, start, tokens } = await setup(t);
+  let up = true;
+  const status = { port: 0, state: 'listening' };
+  settings.setAgent('claude', { enabled: true });
+  await start();
+  const relay = wslRelay({ manager: ubuntu, tokens, hooks, listener: () => (up ? status : null) });
+  const token = tokens.issue('claude', 'w', 'wsl:Ubuntu:800');
+  up = false;
+  assert.equal((await relayedTools(relay, token)).status, 503);
 });
 
 test('a process gets a token only for the agent whose key it holds', async t => {

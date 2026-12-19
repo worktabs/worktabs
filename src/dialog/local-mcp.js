@@ -205,7 +205,7 @@ function renderLocalMcp() {
   root.append(mcpPortRow(state));
   const agents = mcpEl('div', 'mcp-section');
   agents.append(mcpEl('strong', '', t('Which agents can use Worktabs tools?')));
-  root.append(agents, mcpEl('div', 'hint mcp-lead', t('Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. WSL and SSH tabs are not connected yet.')));
+  root.append(agents, mcpEl('div', 'hint mcp-lead', t('Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. SSH tabs are not connected yet.')));
   for (const agent of /** @type {const} */ (['claude', 'codex'])) root.append(mcpAgentCard(state, agent));
   if (state.clients.length && (state.agents.claude.enabled || state.agents.codex.enabled)) {
     root.append(mcpEl('div', 'mcp-conflict', t('You also have clients below. If Claude Code or Codex is set up with one of their tokens, for example a "worktabs" entry in its settings, it sees the Worktabs tools twice. Worktabs does not change those settings. To use only the automatic connection, remove that entry from the agent\'s settings, then remove the client here.')));

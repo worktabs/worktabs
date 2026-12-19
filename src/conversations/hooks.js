@@ -32,7 +32,7 @@ class HookServer extends EventEmitter {
     this.port = 0;
     this.delivery = null;
     this.assignments = null;
-    /** @type {{ issue: (agent: string, tabId: string, procId: string, key: unknown) => { token: string, args: string[] } | null,
+    /** @type {{ issue: (agent: string, tabId: string, procId: string, key: unknown, url?: string | null) => { token: string, args: string[] } | null,
      *   release: (agent: string, tabId: string, procId: string, key: unknown) => void,
      *   call: (tabId: string, procId: string, input: any) => void } | null} */
     this.agentTokens = null;
@@ -105,20 +105,34 @@ class HookServer extends EventEmitter {
     req.on('data', (chunk) => { if (raw.length < 1024) raw += chunk; });
     req.on('end', () => {
       const procId = String(req.headers['x-wrapper-proc'] || '');
-      const tabId = req.headers['x-wrapper-tab'];
-      // The agent's own key (agent-tokens.js): the hook token alone does not say which agent asks.
-      const key = req.headers['x-agent-key'];
-      let agent = null;
-      try { agent = JSON.parse(raw)?.agent; } catch { /* Answered with no token below. */ }
-      if (!this.agentTokens || typeof tabId !== 'string' || !tabId || !/^\d+$/.test(procId) || typeof agent !== 'string') return done(204);
-      if (req.url === '/agent-token/release') {
-        this.agentTokens.release(agent, tabId, procId, key);
-        return done(204);
-      }
-      const grant = this.agentTokens.issue(agent, tabId, procId, key);
-      if (!grant) return done(204);
-      done(200, [grant.token, ...grant.args].join('\n'));
+      // A process of this machine. A WSL agent relays its wrappers' requests, which main.js passes
+      // to tokenAnswer.
+      const reply = /^\d+$/.test(procId) ? this.tokenAnswer(req.url.slice(1), req.headers['x-wrapper-tab'], procId, req.headers['x-agent-key'], raw)
+        : { status: 204 };
+      done(reply.status, reply.body);
     });
+  }
+
+  // The answer to a token request or release (route agent-token or agent-token/release) whose
+  // hook token has been checked: from this machine's wrappers, or relayed by a WSL agent, which
+  // passes where its agents reach local MCP (url).
+  /**
+   * @param {string} route @param {unknown} tabId @param {string} procId @param {unknown} key the agent's key
+   * @param {string} raw the body @param {string | null} [url]
+   * @returns {{ status: number, body?: string }}
+   */
+  tokenAnswer(route, tabId, procId, key, raw, url = null) {
+    let agent = null;
+    try { agent = JSON.parse(raw)?.agent; } catch { /* Answered with no token below. */ }
+    if (!this.agentTokens || typeof tabId !== 'string' || !tabId || !procId || typeof agent !== 'string') return { status: 204 };
+    if (route === 'agent-token/release') {
+      this.agentTokens.release(agent, tabId, procId, key);
+      return { status: 204 };
+    }
+    if (route !== 'agent-token') return { status: 204 };
+    const grant = this.agentTokens.issue(agent, tabId, procId, key, url);
+    if (!grant) return { status: 204 };
+    return { status: 200, body: [grant.token, ...grant.args].join('\n') };
   }
 
   // Takes a request whose token has been checked: its route (hook, usage, helper, explore,

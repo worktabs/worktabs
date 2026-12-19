@@ -244,6 +244,12 @@ class WslDistro extends EventEmitter {
     });
   }
 
+  // Answers an 'ask' event. It needs no reply, and one that comes back carries no id to match.
+  /** @param {number} ask @param {{ status: number, type?: string, body?: string }} reply */
+  answer(ask, { status, type, body }) {
+    this.agent?.proc.stdin.write(`${JSON.stringify({ op: 'answer', ask, status, type, body })}\n`);
+  }
+
   onLine(line) {
     let message;
     try {
@@ -265,6 +271,11 @@ class WslDistro extends EventEmitter {
         break;
       case 'proc-exit':
         this.emit('proc-exit', message.proc);
+        break;
+      // A request the agent holds open until the app answers it (answer): a wrapper's local MCP
+      // token request, or an agent's request to local MCP.
+      case 'ask':
+        if (Number.isInteger(message.ask)) this.emit('ask', message);
         break;
       case 'exit':
         this.emit('instance-exit', message.name, message.code);

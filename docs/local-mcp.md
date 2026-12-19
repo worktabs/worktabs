@@ -26,7 +26,8 @@ Nothing needs to be copied or edited. Each time Worktabs launches the agent in a
 - Claude Code gets an `--mcp-config` argument and Codex gets `-c` overrides. Both name a server `worktabs-app`, which reads the token from that environment. `~/.claude.json` and `~/.codex/config.toml` are not changed. Claude Code or Codex started outside Worktabs gets no access.
 - The token works only while the agent's switch and local MCP are on. Turning either off stops access at once. A token also stops when its process ends or its tab stops.
 - A session started before you turned the agent on has no access. The page shows how many have access and how many started earlier. Claude Code starts a new process for each conversation, so start a new conversation. Codex runs one process per tab, so restart the tab. After you turn local MCP off and on again, start them again as well.
-- Tabs in WSL or on SSH hosts are not connected yet ([#415](https://github.com/worktabs/worktabs/issues/415)). Their agents cannot reach the listener on this machine's `127.0.0.1`.
+- Tabs in WSL are connected as well. Their agents cannot reach the listener on Windows' `127.0.0.1`, so a small Worktabs program in the distribution passes their requests on from a port on the distribution's own `127.0.0.1`. It passes only tokens Worktabs gave an agent of that distribution. Worktabs cannot yet deliver messages or reports to conversations in WSL, so a conversation there can delegate but does not receive reports.
+- Tabs on SSH hosts are not connected: the listener would be open to the remote host.
 
 Worktabs leaves the agents' own MCP settings alone. If an agent also has a `worktabs` entry with a client token from [Connect another program](#connect-another-program), it sees the Worktabs tools twice. The page says so while you have clients and an agent switch on. To use only the automatic connection, remove that entry from the agent's settings, then remove the client.
 
