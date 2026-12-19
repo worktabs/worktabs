@@ -95,6 +95,8 @@ function createSessionList(reveal) {
 
   // A long history should not redraw hundreds of offscreen charts on
   // each tick. Moving the divider only changes the width of the grid.
+  // The list scrolls in its column, or with the Usage column below it in
+  // a narrow window: the viewport, clipped by whichever scrolls, sees both.
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const line = lines.get(entry.target);
@@ -105,7 +107,7 @@ function createSessionList(reveal) {
         if (watching && !panel.hidden) refresh(line, origin);
       }
     }
-  }, { root: panel, rootMargin: '150px' });
+  }, { rootMargin: '150px' });
 
   function makeLine(family, key, child) {
     const node = field(family.node, child ? 'timeline-line child' : 'timeline-line', 'div');
