@@ -66,6 +66,12 @@ async function release(hooks, agent, procId, tab = 'a', key = hooks.keys?.[agent
 }
 
 // What the agent then does with it: list the tools it may call.
+async function call(port, token, name) {
+  const reply = await request(`http://127.0.0.1:${port}/mcp`, { Authorization: 'Bearer ' + token },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name } });
+  return reply.status === 200 ? JSON.parse(JSON.parse(reply.body).result.content[0].text) : reply.status;
+}
+
 async function tools(port, token) {
   const reply = await request(`http://127.0.0.1:${port}/mcp`, { Authorization: 'Bearer ' + token },
     { jsonrpc: '2.0', id: 1, method: 'tools/list' });
@@ -96,7 +102,7 @@ async function setup(t) {
     t.after(() => server.close());
     await once(server, 'listening');
   };
-  return { file, port, tokens, settings, hooks, start, json: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+  return { file, port, tokens, settings, hooks, start, sessions, json: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 
 test('an agent is saved with its access and no token, and the file is checked like the rest', t => {
@@ -170,6 +176,17 @@ test('turning an agent on, off and on again: a token works only while it is on, 
   assert.equal(await tools(port, first.token), 401);
   const second = await launch(hooks, 'claude', '101');
   assert.deepEqual(await tools(port, second.token), ['list_conversations', 'list_workspaces', 'send_message']);
+});
+
+test('an agent with View and send lists the conversations it may send to', async t => {
+  const { port, settings, hooks, start, sessions } = await setup(t);
+  sessions.handleCodex('a', { threadId: 'visible', state: 'waiting', pending: [{ kind: 'question' }] }, 'other');
+  settings.setAgent('codex', { enabled: true, preset: 'send' });
+  await start();
+  const codex = await launch(hooks, 'codex', '600');
+  const rows = await call(port, codex.token, 'list_conversations');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].attention.state, 'waiting');
 });
 
 test('with both on, turning one off leaves the other working', async t => {

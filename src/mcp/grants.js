@@ -135,9 +135,8 @@ function authenticate(read, port, authorization, tokens = null) {
   const client = config.clients.find(client => !client.agent && crypto.timingSafeEqual(Buffer.from(client.tokenHash, 'hex'), hash));
   if (client) return client;
   const holder = tokens?.match(hash);
-  const agent = holder && config.clients.find(client => client.agent === holder.agent);
-  // The caller goes with the client, for the tools that need to know which process asked.
-  return agent ? { ...agent, caller: { tabId: holder.tabId, procId: holder.procId } } : null;
+  // The agent's client exactly as configured: delivery compares it with the current grant.
+  return holder && config.clients.find(client => client.agent === holder.agent) || null;
 }
 
 module.exports = { readGrants, inspectGrants, validGrants, authenticate, presets };
