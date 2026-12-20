@@ -146,7 +146,7 @@ The core (`worktabs-core`, in `native/core`) is a small Rust program that Workta
 
 ### Turning it on
 
-Recording is off by default. Turn it on in **Worktabs settings > Agents > Outbound recording (preview)**, or with `outboundRecording` in the [settings file](config.md). It applies to local tabs on Windows and macOS started after you save. Tabs already running keep the environment they started with. WSL and SSH tabs are not covered yet ([#376](https://github.com/worktabs/worktabs/issues/376), [#377](https://github.com/worktabs/worktabs/issues/377)). With recording off, Worktabs never starts the core and tabs start exactly as before.
+Recording is off by default. Turn it on in **Worktabs settings > Network > Outbound recording (preview)**, or with `outboundRecording` in the [settings file](config.md). It applies to local tabs on Windows and macOS started after you save. Tabs already running keep the environment they started with. WSL and SSH tabs are not covered yet ([#376](https://github.com/worktabs/worktabs/issues/376), [#377](https://github.com/worktabs/worktabs/issues/377)). With recording off, Worktabs never starts the core and tabs start exactly as before.
 
 ### What a tab gets
 

@@ -97,6 +97,7 @@
             <button id="settings-repos-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-repos" data-i18n="Locations"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
             <button id="settings-mcp-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-mcp" data-i18n="Local MCP"></button>
+            <button id="settings-network-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-network" data-i18n="Network"></button>
             <button id="settings-credits-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-credits" data-i18n="Open source"></button>
           </div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
@@ -131,17 +132,6 @@
           <label class="label" for="settings-stalled-days" data-i18n="Dashboard: stalled after (days)"></label>
           <input id="settings-stalled-days" class="field" type="number" min="1" max="365" step="1" required />
           <div class="hint" data-i18n="Conversations and worktrees with no prompt, commit or file change for this many days are listed on the Dashboard."></div>
-          <fieldset class="setting-group">
-            <legend data-i18n="Outbound recording (preview)"></legend>
-            <label class="agent-row">
-              <span class="checkbox">
-                <input id="settings-outbound-recording" type="checkbox" />
-                <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
-              </span>
-              <span data-i18n="Record where local tabs connect (Monitor only)"></span>
-            </label>
-            <div class="hint" data-i18n="Tools in local tabs that follow the proxy variables connect through Worktabs, which records each destination and blocks nothing. Applies to tabs started after you save. WSL and SSH tabs are not covered yet."></div>
-          </fieldset>
           </div>
           <div id="settings-appearance" role="tabpanel" aria-labelledby="settings-appearance-tab" hidden>
             <div class="editor-heading">
@@ -202,6 +192,20 @@
           </div>
           <div id="settings-repos" role="tabpanel" aria-labelledby="settings-repos-tab" hidden></div>
           <div id="settings-mcp" role="tabpanel" aria-labelledby="settings-mcp-tab" hidden></div>
+          <!-- Outbound settings live here: later ones (rules, the Security view) join this page. -->
+          <div id="settings-network" role="tabpanel" aria-labelledby="settings-network-tab" hidden>
+            <fieldset class="setting-group">
+              <legend data-i18n="Outbound recording (preview)"></legend>
+              <label class="agent-row">
+                <span class="checkbox">
+                  <input id="settings-outbound-recording" type="checkbox" />
+                  <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
+                </span>
+                <span data-i18n="Record where local tabs connect (Monitor only)"></span>
+              </label>
+              <div class="hint" data-i18n="Tools in local tabs that follow the proxy variables connect through Worktabs, which records each destination and blocks nothing. Applies to tabs started after you save. WSL and SSH tabs are not covered yet."></div>
+            </fieldset>
+          </div>
           <div id="settings-credits" role="tabpanel" aria-labelledby="settings-credits-tab" hidden>
             <div class="note" data-i18n="Thank the people behind these tools by starring their projects on GitHub."></div>
             <div id="project-list"></div>

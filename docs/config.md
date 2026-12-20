@@ -45,7 +45,7 @@
 | `pasteFallback` | With `true`, the app catches Ctrl+V and pastes through Electron (a workaround for when the real Ctrl+V key does not work) |
 | `idleSuspendMinutes` | Inactive tabs with nothing working, waiting for approval, or unread are suspended after this many minutes (`0` turns it off) |
 | `stalledDays` | Days without a prompt, a commit or a file change after which Dashboard lists a conversation or worktree as stalled (default `7`, from `1` to `365`). **Worktabs settings > Agents** edits it too ([usage.md](usage.md#stalled-conversations-and-worktrees)) |
-| `outboundRecording` | Preview. With `true`, local tabs on Windows and macOS started from then on send the connections of tools that follow the proxy variables through Worktabs, which records where each goes and blocks nothing (default `false`). **Worktabs settings > Agents** edits it too ([outbound.md](outbound.md#the-core)) |
+| `outboundRecording` | Preview. With `true`, local tabs on Windows and macOS started from then on send the connections of tools that follow the proxy variables through Worktabs, which records where each goes and blocks nothing (default `false`). **Worktabs settings > Network** edits it too ([outbound.md](outbound.md#the-core)) |
 | `controlPort` | Control port for development ([development.md](development.md)). Normally not set |
 
 In the settings dialog, each provider has its own checkbox under "Agents to use". You can enable one or more providers, and at least one stays enabled. The default-agent and branch-name choices contain only the enabled providers.

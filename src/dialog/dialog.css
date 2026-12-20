@@ -901,9 +901,6 @@ body {
   border-radius: 4px;
 }
 
-/* A group after a hint (Outbound recording) gets the space a field label has above it. */
-.hint + .setting-group { margin-top: 8px; }
-
 .setting-group legend {
   padding: 0 4px;
   color: var(--text-muted);

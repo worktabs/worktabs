@@ -1000,6 +1000,7 @@
   "Designed: the files of the repository and ~/.claude, read when the view opened. Observed: what Worktabs recorded. Tokens are estimated from the length of the text.": "設計: 画面を開いたときに読んだ、リポジトリと ~/.claude のファイル。観測: Worktabs の記録。トークン数は文字の長さからの推定です。",
   "Load reasons, reads, and subagent loads are counted since {day}.": "読み込みの理由、Read、サブエージェントの読み込みは {day} から数えています。",
   "Local MCP": "ローカル MCP",
+  "Network": "ネットワーク",
   "Open local-mcp.json": "local-mcp.json を開く",
   "Turn on local MCP": "ローカル MCP を有効にする",
   "After turning it on, choose which agents can use Worktabs tools.": "有効にしたあと、Worktabs のツールを使えるエージェントを選びます。",

@@ -5,7 +5,7 @@ const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementBy
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const appearanceFieldsEl = document.getElementById('appearance-fields');
-const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
+const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'network', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
@@ -220,6 +220,7 @@ function showSettingsSection(section) {
     if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
+    else if (section === 'network') settingsOutboundRecordingEl.focus({ preventScroll: true });
     else if (section === 'appearance' || section === 'editor') {
       editorInputs.find(input => input.section === section).focus.focus({ preventScroll: true });
     }
