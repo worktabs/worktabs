@@ -13,6 +13,8 @@ const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
 
 // How long a repository's `git worktree list` is used before git is asked again.
 const LIST_TTL = 5 * 60 * 1000;
+// The same for a repository without usage yet that the side bar has not listed.
+const UNLISTED_TTL = 60 * 60 * 1000;
 
 /**
  * One spelling of a folder for comparisons, as keyOf in usage-view.js: WSL folders as
@@ -133,9 +135,11 @@ function worktreeFinder(worktrees, { win } = {}) {
 
 /**
  * The worktrees of the listed repositories with their branches, for worktreeFinder. A repository
- * with token usage (`used`, keys) on this machine is asked with `git worktree list` (`read`), at
- * most once per LIST_TTL; others, and those in WSL or on SSH hosts, give the side bar's last list
- * (`cached`), so reading usage starts no distribution and runs git only where agents work.
+ * on this machine with token usage (`used`, keys) is asked with `git worktree list` (`read`) at most
+ * once per LIST_TTL. One without usage gives the side bar's last list (`cached`), or, when the side
+ * bar has none, is asked at most once per UNLISTED_TTL, so a conversation's first reads already
+ * know its worktrees. Those in WSL or on SSH hosts always give the side bar's list, so reading
+ * usage starts no distribution.
  * @param {{ repos: () => string[], cached: (repo: string) => { path: string, branch?: string | null }[] | undefined,
  *   read: (repo: string) => Promise<{ path: string, branch?: string | null }[]>, now?: () => number, ttl?: number }} options
  * @returns {(used: Set<string>) => Promise<Worktree[]>}
@@ -146,9 +150,10 @@ function worktreeLister({ repos, cached, read, now = Date.now, ttl = LIST_TTL })
   return async (used) => {
     const lists = await mapLimit(repos(), 4, async (repo) => {
       const key = folderKey(repo);
-      if (!used.has(key) || parseLinuxPath(repo)) return cached(repo) || [];
+      const listed = cached(repo);
+      if (parseLinuxPath(repo) || (!used.has(key) && listed)) return listed || [];
       const known = fresh.get(key);
-      if (known && now() - known.at < ttl) return known.items;
+      if (known && now() - known.at < (used.has(key) ? ttl : UNLISTED_TTL)) return known.items;
       try {
         const items = await read(repo);
         fresh.set(key, { at: now(), items });

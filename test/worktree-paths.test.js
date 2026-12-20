@@ -85,7 +85,7 @@ test('the lister asks git for the worktrees of repositories with usage, at most 
   let reads = 0;
   const list = worktreeLister({
     repos: () => [repo, other, wsl],
-    cached: (folder) => (folder === repo ? [] : [{ path: `${folder}-cached`, branch: null }]),
+    cached: (folder) => (folder === repo ? undefined : [{ path: `${folder}-cached`, branch: null }]),
     read: (folder) => { reads++; return gitWorktrees(folder); },
     now: () => clock, ttl: 1000,
   });
@@ -99,7 +99,13 @@ test('the lister asks git for the worktrees of repositories with usage, at most 
   assert.equal(reads, 3, 'a good answer is kept; the failed one is asked again');
   clock = 2000;
   await list(new Set());
-  assert.equal(reads, 3, 'repositories without usage are not asked');
+  assert.equal(reads, 3, 'without usage, the side bar\'s list stands, and one it has not listed is asked once an hour');
   await list(used);
   assert.equal(reads, 5);
+  // Without usage yet and not listed by the side bar: asked, so a first read knows its worktrees.
+  let first = 0;
+  const unlisted = worktreeLister({ repos: () => [repo], cached: () => undefined, read: (folder) => { first++; return gitWorktrees(folder); }, now: () => clock });
+  assert.equal((await unlisted(new Set())).length, 2);
+  await unlisted(new Set());
+  assert.equal(first, 1);
 });
