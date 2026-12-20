@@ -1453,5 +1453,9 @@
   "This connection has no destination a rule can name.": "この接続にはルールで指定できる接続先がありません。",
   "This connection is no longer in the history or waiting for an answer.": "この接続はもう履歴にないか、応答待ちではありません。",
   "Choose what the rule covers.": "ルールの対象を選んでください。",
-  "The rules file changed outside Worktabs. Review it before you add a rule.": "ルールファイルが Worktabs の外で変更されました。ルールを追加する前に確認してください。"
+  "The rules file changed outside Worktabs. Review it before you add a rule.": "ルールファイルが Worktabs の外で変更されました。ルールを追加する前に確認してください。",
+  "Approve a connection to {host}?": "{host} への接続を許可しますか？",
+  "{source} is waiting to connect to {destination}. Answer in the Security view before it expires.": "{source} が {destination} への接続を待っています。期限が切れる前にセキュリティビューで応答してください。",
+  "Not measured for these connections": "これらの接続では計測していません",
+  "App · 1 scope with its own mode": "アプリ · 独自のモードを持つスコープ 1 件"
 }

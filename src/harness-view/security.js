@@ -228,7 +228,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const policy = state.policy;
     $('sec-mode-name').textContent = policy ? modeName(policy.mode) : t('Not applied');
     $('sec-mode-detail').textContent = !policy ? t('The rules file waits for your review')
-      : policy.scopes ? t('App · {count} scopes with their own mode', { count: policy.scopes }) : t('App');
+      : policy.scopes === 1 ? t('App · 1 scope with its own mode')
+        : policy.scopes ? t('App · {count} scopes with their own mode', { count: policy.scopes }) : t('App');
     const beacon = $('sec-beacon');
     beacon.textContent = state.paused ? 'PAUSED' : 'LIVE';
     beacon.classList.toggle('paused', state.paused);
@@ -332,6 +333,12 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   }
 
   function transferTiles(sum) {
+    // Electron does not report the bytes of a request: with nothing measured, a total of 0 B
+    // would read as nothing sent.
+    if (sum.unmeasured && !sum.up && !sum.down) {
+      const note = t('Not measured for these connections');
+      return [tile('UP', '—', note, 'o up'), tile('DOWN', '—', note, 'o dl')];
+    }
     const up = bytesNode(sum.up, 'up');
     const down = bytesNode(sum.down, 'dl');
     const note = sum.unmeasured ? t('{count} not measured', { count: whole.format(sum.unmeasured) }) : t('Sent');
@@ -499,7 +506,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
         if (!item[outcome]) continue;
         const h = (item[outcome] / max) * plot;
         y -= h;
-        group.append(svg('rect', { x, y, width: step * 0.7, height: Math.max(h, 0.5), class: `bar ${outcome}` }));
+        group.append(svg('rect', { x, y, width: step * 0.7, height: Math.max(h, 0.5), class: `sec-col ${outcome}` }));
       }
       const tip = svg('title');
       tip.textContent = group.getAttribute('aria-label');
@@ -522,8 +529,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       name.textContent = weekdayName.format(new Date(2024, 0, 1 + weekday));
       chart.append(name);
       row.forEach((value, hour) => {
-        const rect = svg('rect', { x: left + hour * cell + 1, y: top + weekday * cell + 1, width: cell - 2, height: cell - 2, rx: 2, class: 'heat' });
-        rect.setAttribute('style', `fill-opacity: ${heatMax ? 0.08 + 0.92 * (value / heatMax) : 0.08}`);
+        const rect = svg('rect', { x: left + hour * cell + 1, y: top + weekday * cell + 1, width: cell - 2, height: cell - 2, rx: 2, class: 'sec-heat' });
+        rect.setAttribute('fill-opacity', String(heatMax ? 0.08 + 0.92 * (value / heatMax) : 0.08));
         const tip = svg('title');
         tip.textContent = `${name.textContent} ${hour}:00 · ${whole.format(value)}`;
         rect.append(tip);
@@ -543,14 +550,14 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const chart = svg('svg', { viewBox: '0 0 120 120', role: 'img', 'aria-label': t('Outcomes') });
     const r = 46, length = 2 * Math.PI * r;
     let offset = 0;
-    chart.append(svg('circle', { cx: 60, cy: 60, r, class: 'track' }));
+    chart.append(svg('circle', { cx: 60, cy: 60, r, class: 'sec-ring' }));
     for (const outcome of model.OUTCOMES) {
       if (!sum.final || !sum.counts[outcome]) continue;
       const part = (sum.counts[outcome] / sum.final) * length;
-      chart.append(svg('circle', { cx: 60, cy: 60, r, class: `arc ${outcome}`, 'stroke-dasharray': `${part} ${length - part}`, 'stroke-dashoffset': -offset, transform: 'rotate(-90 60 60)' }));
+      chart.append(svg('circle', { cx: 60, cy: 60, r, class: `sec-arc ${outcome}`, 'stroke-dasharray': `${part} ${length - part}`, 'stroke-dashoffset': -offset, transform: 'rotate(-90 60 60)' }));
       offset += part;
     }
-    const total = svg('text', { x: 60, y: 62, 'text-anchor': 'middle', class: 'total' });
+    const total = svg('text', { x: 60, y: 62, 'text-anchor': 'middle', class: 'sec-total' });
     total.textContent = whole.format(sum.final);
     chart.append(total);
     const list = el('ul', 'sec-legend');
@@ -573,7 +580,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const name = el('span', item.name === 'unknown' ? 'sec-unknown' : '', label(item.name));
       const track = el('i');
       const fill = el('s', className(item.name));
-      fill.setAttribute('style', `width: ${(item.total / max) * 100}%`);
+      fill.style.width = `${(item.total / max) * 100}%`;
       track.append(fill);
       row.append(name, track, el('b', null, whole.format(item.total)));
       list.append(row);
@@ -598,11 +605,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const name = el('span', 'sec-dest', item.host);
       if (item.sources.length) name.append(el('em', null, item.sources.map((value) => basename(value)).join(' · ')));
       const stack = el('span', 'sec-stack');
-      stack.setAttribute('style', `width: ${(item.total / max) * 100}%`);
+      stack.style.width = `${(item.total / max) * 100}%`;
       for (const outcome of [...model.OUTCOMES, 'handoff']) {
         if (!item[outcome]) continue;
         const part = el('s', outcome);
-        part.setAttribute('style', `flex: ${item[outcome]}`);
+        part.style.flex = String(item[outcome]);
         stack.append(part);
       }
       const stats = el('span', 'sec-stats', whole.format(item.total));

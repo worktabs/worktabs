@@ -3,7 +3,7 @@
 // the window are injected, so fakes test it.
 const { t } = require('../i18n');
 const { startsChecks } = require('../repos/github');
-const { launchArgs, toastXml } = require('./notifications');
+const { launchArgs, toastXml, viewLaunchArgs } = require('./notifications');
 
 // The name of a conversation's state, as the side bar shows it.
 function agentLabel(state) {
@@ -119,7 +119,28 @@ function createSessionNotices({ Notification, platform = process.platform, windo
     }).show();
   }
 
-  return { notify, openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted };
+  // A connection Worktabs holds until the user answers in the Security view. The answer is given
+  // there, never in the notification, and the prompt expires (src/network/prompts.js), so the
+  // notification only leads to the view. It names the destination's host and port, nothing more.
+  function notifyApproval({ host, port, source }, openSecurity) {
+    if (!Notification.isSupported()) return;
+    // A worktree's folder name, of a Windows, WSL or SSH path alike.
+    const who = source && source.worktree ? String(source.worktree).replace(/[\\/]+$/, '').split(/[\\/]/).pop() : source && source.kind === 'app' ? 'Worktabs' : t('Unknown source');
+    const title = t('Approve a connection to {host}?', { host });
+    const body = t('{source} is waiting to connect to {destination}. Answer in the Security view before it expires.', { source: who, destination: `${host}:${port}` });
+    const notification = new Notification(platform === 'win32' ? { toastXml: toastXml({ title, body, launch: viewLaunchArgs('security') }) } : { title, body });
+    notification.on('click', () => {
+      shownNotifications.delete(notification);
+      if (!window()) return;
+      bringWindowToFront();
+      openSecurity();
+    });
+    shownNotifications.add(notification);
+    if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value);
+    notification.show();
+  }
+
+  return { notify, openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval };
 }
 
 module.exports = { CHECKS_SOON, agentLabel, createSessionNotices };

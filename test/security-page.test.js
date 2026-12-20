@@ -196,6 +196,9 @@ test('filters apply to the feed and to the report, and the report reads its peri
   $('sec-filter-reset').click();
   await flush();
   assert.equal($('sec-table-body').querySelectorAll('tr').length, 4);
+  // The page's CSP (style-src 'self') drops style attributes: sizes go through the CSSOM.
+  const styled = (node) => [node, ...node.children.filter((child) => child.children).flatMap(styled)].filter((item) => item.attributes && 'style' in item.attributes);
+  assert.deepEqual(styled($('security-view')).map((node) => node.localName), []);
   // Sorting by destination puts pastebin.com before registry.npmjs.org ascending.
   const destination = $('sec-table').querySelector('th[data-sort="destination"]').querySelector('button');
   destination.click();

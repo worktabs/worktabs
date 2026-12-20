@@ -1855,7 +1855,11 @@ function startBackgroundServices() {
   if (process.platform === 'win32') {
     Notification.handleActivation(({ arguments: args }) => {
       const target = parseLaunchArgs(args);
-      if (target) openFromNotification(target.tabId, target.sessionId);
+      if (target && 'view' in target) {
+        if (!win) return;
+        bringWindowToFront();
+        harness.openSecurity();
+      } else if (target) openFromNotification(target.tabId, target.sessionId);
       else if (win) bringWindowToFront();
     });
   }

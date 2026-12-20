@@ -243,19 +243,20 @@ body[data-security-tab='live'] .sec-report-only, body[data-security-tab='report'
 .sec-chart svg { width: 100%; display: block; }
 .sec-chart svg text { fill: var(--text-muted); font: 10px Consolas, ui-monospace, monospace; }
 .sec-chart svg line.grid { stroke: var(--border); }
-.sec-chart .bar.ok, .sec-top-stack .ok { fill: var(--sec-ok); }
-.bar.ok { fill: var(--sec-ok); } .bar.closed { fill: var(--sec-closed); } .bar.rejected { fill: var(--sec-rejected); } .bar.error { fill: var(--sec-error); }
-.heat { fill: var(--accent); }
+/* SVG classes carry the prefix: harness-view.css sizes .bar and overview.css .track, and a CSS
+   height would override a rect's own. */
+.sec-col.ok { fill: var(--sec-ok); } .sec-col.closed { fill: var(--sec-closed); } .sec-col.rejected { fill: var(--sec-rejected); } .sec-col.error { fill: var(--sec-error); }
+.sec-heat { fill: var(--accent); }
 .sec-key { display: flex; gap: 14px; font: 10.5px Consolas, ui-monospace, monospace; color: var(--text-muted); margin-top: 4px; }
 .sec-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .sec-key .ok::before { background: var(--sec-ok); } .sec-key .closed::before { background: var(--sec-closed); }
 .sec-key .rejected::before { background: var(--sec-rejected); } .sec-key .error::before { background: var(--sec-error); }
 .sec-donut { display: flex; align-items: center; gap: 18px; }
 .sec-donut svg { width: 120px; flex: none; }
-.sec-donut .track { fill: none; stroke: color-mix(in srgb, var(--text) 8%, transparent); stroke-width: 14; }
-.sec-donut .arc { fill: none; stroke-width: 14; }
-.arc.ok { stroke: var(--sec-ok); } .arc.closed { stroke: var(--sec-closed); } .arc.rejected { stroke: var(--sec-rejected); } .arc.error { stroke: var(--sec-error); }
-.sec-donut svg text.total { fill: var(--text); font: 600 15px Consolas, ui-monospace, monospace; }
+.sec-donut .sec-ring { fill: none; stroke: color-mix(in srgb, var(--text) 8%, transparent); stroke-width: 14; }
+.sec-donut .sec-arc { fill: none; stroke-width: 14; }
+.sec-arc.ok { stroke: var(--sec-ok); } .sec-arc.closed { stroke: var(--sec-closed); } .sec-arc.rejected { stroke: var(--sec-rejected); } .sec-arc.error { stroke: var(--sec-error); }
+.sec-donut svg text.sec-total { fill: var(--text); font: 600 15px Consolas, ui-monospace, monospace; }
 .sec-legend { list-style: none; margin: 0; padding: 0; flex: 1; font-size: 12px; }
 .sec-legend li { display: flex; justify-content: space-between; padding: 2px 0; }
 .sec-legend li span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
