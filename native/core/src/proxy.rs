@@ -787,10 +787,14 @@ async fn serve_http(
         Some(_) => &url[..url::Position::AfterQuery],
         None => &url[url::Position::BeforePath..url::Position::AfterQuery],
     };
-    let mut out = format!("{} {target} HTTP/1.1\r\n", req.method);
+    // The Host is the authority the rules decided, never the client's own header: another
+    // name on the same address would otherwise get the request (RFC 9112 3.2.2 has a proxy
+    // replace it too).
+    let authority = &url[url::Position::BeforeHost..url::Position::AfterPort];
+    let mut out = format!("{} {target} HTTP/1.1\r\nHost: {authority}\r\n", req.method);
     for (name, value) in &req.headers {
         let lower = name.to_ascii_lowercase();
-        if HOP_BY_HOP.contains(&lower.as_str()) || listed.contains(&lower) {
+        if lower == "host" || HOP_BY_HOP.contains(&lower.as_str()) || listed.contains(&lower) {
             continue;
         }
         out.push_str(name);

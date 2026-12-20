@@ -206,10 +206,15 @@ function createCoreService({
     };
   }
 
+  // The addresses last sent, so a change of this machine's interfaces reaches the core too.
+  let sentAddresses = '';
+
   /** @param {Core} proc */
   async function sendRules(proc) {
+    const addresses = hostAddresses();
+    sentAddresses = addresses.join(',');
     try {
-      await proc.request('setRules', { rules: rulesText(), hostAddresses: hostAddresses() });
+      await proc.request('setRules', { rules: rulesText(), hostAddresses: addresses });
     } catch (error) {
       // The core applies no policy then: where it enforces it denies, where it records it says so.
       log(`outbound core: the rules were not applied (${/** @type {Error} */ (error).message})`);
@@ -220,6 +225,13 @@ function createCoreService({
   // once, and closes the open ones they now deny where it enforces.
   function rulesChanged() {
     if (core && state === 'active') void sendRules(core);
+  }
+
+  // The core's periodic stats and finished connections are the ticks to look again: the reader
+  // keeps the addresses for a while, so this is cheap, and the rules then see a public address
+  // this machine gained as its own (internal) at once rather than at the next rules change.
+  function addressesChanged() {
+    if (hostAddresses().join(',') !== sentAddresses) rulesChanged();
   }
 
   /** @param {Core} proc */
@@ -289,6 +301,7 @@ function createCoreService({
       questions.get(event.id)?.abort();
       return;
     }
+    if (event.event === 'stats' || event.event === 'finished') addressesChanged();
     if (event.event !== 'finished' || !activity) return;
     const scope = scopes.get(event.scope) || ended.get(event.scope);
     if (!scope || typeof event.host !== 'string' || !Number.isInteger(event.port)) return;

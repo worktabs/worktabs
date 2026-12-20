@@ -17,7 +17,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
  *   ask?: (question: any) => Promise<'allowOnce' | 'deny' | null> }} [options]
  */
 function harness({ enabled = true, answer = () => undefined, platform = 'win32', fail = false, rules = '{"version":1}', ask = undefined } = {}) {
-  const state = { enabled, fail, answer, rules };
+  const state = { enabled, fail, answer, rules, hosts: ['192.168.1.5'] };
   /** @type {any[]} */
   const children = [];
   /** @type {{ fn: () => void, ms: number }[]} */
@@ -29,7 +29,7 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
   let tokens = 0;
   const activity = createActivity();
   const service = createCoreService({
-    exe: 'core', enabled: () => state.enabled, activity, rulesText: () => state.rules, hostAddresses: () => ['192.168.1.5'], ask,
+    exe: 'core', enabled: () => state.enabled, activity, rulesText: () => state.rules, hostAddresses: () => state.hosts, ask,
     log: (line) => logs.push(line), platform,
     token: () => `${String(++tokens).padStart(2, '0')}${'t'.repeat(46)}`,
     spawn: /** @type {any} */ (() => {
@@ -243,6 +243,15 @@ test('the core gets the rules before any scope, again when they change, and scop
   h.service.rulesChanged();
   await tick();
   assert.deepEqual(h.children[0].requests.at(-1), { op: 'setRules', id: 4, rules: null, hostAddresses: ['192.168.1.5'] });
+  // This machine's addresses changed: the core's next stats tick sends them, and only then.
+  const stats = () => h.children[0].stdout.write(`${JSON.stringify({ event: 'stats', conns: 0, dropped: 0 })}\n`);
+  stats();
+  await tick();
+  assert.equal(h.children[0].requests.length, 4, 'nothing changed, nothing sent');
+  h.state.hosts = ['192.168.1.5', '203.0.113.7'];
+  stats();
+  await tick();
+  assert.deepEqual(h.children[0].requests.at(-1), { op: 'setRules', id: 5, rules: null, hostAddresses: ['192.168.1.5', '203.0.113.7'] });
   // A core that refuses the rules applies none; the app says so in its log.
   const refusing = harness({ answer: (r) => (r.op === 'setRules' ? { ok: false, code: 'bad-rules', error: 'the rules are invalid' } : undefined) });
   assert.ok(await refusing.service.open(tab('a'), {}));

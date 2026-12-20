@@ -331,13 +331,18 @@ async fn plain_http_is_rewritten_for_the_origin() {
     let mut h = harness(None).await;
     let mut s = TcpStream::connect(("127.0.0.1", h.port)).await.unwrap();
     let req = format!(
-        "GET http://127.0.0.1:{origin}/a?b=1 HTTP/1.1\r\nHost: 127.0.0.1:{origin}\r\nProxy-Authorization: {}\r\nProxy-Connection: keep-alive\r\nConnection: X-Secret\r\nX-Secret: 1\r\n\r\n",
+        "GET http://127.0.0.1:{origin}/a?b=1 HTTP/1.1\r\nHost: denied.test\r\nProxy-Authorization: {}\r\nProxy-Connection: keep-alive\r\nConnection: X-Secret\r\nX-Secret: 1\r\n\r\n",
         h.basic()
     );
     s.write_all(req.as_bytes()).await.unwrap();
     let mut answer = String::new();
     s.read_to_string(&mut answer).await.unwrap();
     assert!(answer.contains("GET /a?b=1 HTTP/1.1"), "{answer}");
+    assert!(
+        answer.contains(&format!("Host: 127.0.0.1:{origin}\r\n"))
+            && !answer.contains("denied.test"),
+        "the Host is the authority the rules decided: {answer}"
+    );
     assert!(answer.contains("Connection: close"));
     assert!(!answer.contains("Proxy-Connection"));
     assert!(
