@@ -80,6 +80,9 @@ const { removeLegacyViewer } = require('./harness/visualizer-cache');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
+const { TokenUsage } = require('./usage/token-usage');
+const { usageSources } = require('./usage/usage-sources');
+const { usageData } = require('./usage/usage-view');
 const { sessionOverview } = require('./window/session-overview');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
@@ -332,6 +335,10 @@ const removing = new Set();
 const cloning = new Set();
 // The code-server manager of the tabs on Windows, and those of the WSL distributions in use.
 const codeServers = createServerRegistry({ createWsl: createWslServers });
+// Token usage from the agents' logs, here and in the connected WSL distributions, for the
+// Dashboard (src/usage/). It is part of what harnessRecord records.
+const tokenUsage = harnessRecord ? new TokenUsage({ dataDir, sources: () => usageSources(codeServers) }) : null;
+let tokenUsageTimer;
 let win;
 let sidebar;
 // The title bar, which expands behind the sidebar to show the Harness report.
@@ -1197,8 +1204,26 @@ const github = createGithubView({
 });
 
 // Team serves local and directly connected WSL sources. Rungraph follows the active worktree.
+// The folders the Dashboard places token usage in: the listed repositories, the worktrees read
+// for them, and the open tabs.
+function knownFolders() {
+  const known = [];
+  const spelled = new Map((repositories.list || []).map((repo) => [repo.path.toLowerCase(), repo.path]));
+  for (const repo of spelled.values()) known.push({ folder: repo, repo });
+  for (const [key, items] of repositories.worktrees) {
+    const repo = spelled.get(key);
+    if (repo) for (const item of items || []) if (item?.path) known.push({ folder: item.path, repo });
+  }
+  for (const tab of tabs.values()) if (tab.repo) known.push({ folder: tab.folder, repo: tab.repo });
+  return known;
+}
+
 const visualizer = createVisualizer({
   revealSession,
+  usage: tokenUsage ? {
+    refresh: () => tokenUsage.refresh(),
+    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit }),
+  } : undefined,
   teamSources: () => teamSources(codeServers),
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),
     tool, ask, require('./self-update/net')),
@@ -1384,6 +1409,8 @@ function finishQuit(event) {
   savingSession = true;
   claudeObserver.stop();
   harnessRecord?.flush();
+  clearInterval(tokenUsageTimer);
+  tokenUsage?.stop();
   clearTimeout(tabSaveTimer);
   const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
@@ -1578,6 +1605,14 @@ app.whenReady().then(async () => {
 function startBackgroundServices() {
   usagePolling.refreshAll();
   usageRefreshTimer = setInterval(() => usagePolling.refreshAll(), REFRESH_EVERY);
+  // Read the agents' logs now and then while the Dashboard is closed too: Claude Code deletes
+  // transcripts after 30 days by default. The first read waits until the tabs have started.
+  if (tokenUsage) {
+    tokenUsageTimer = setTimeout(() => {
+      void tokenUsage.scan();
+      tokenUsageTimer = setInterval(() => void tokenUsage.scan(), 30 * 60 * 1000);
+    }, 60 * 1000);
+  }
   // Clicks on notifications from before the app (re)started, once their tabs are back; one that
   // started the app comes now. A toast without a tab is one from an older version. Windows
   // alone keeps them: elsewhere a click reaches the app that showed it, or nobody.

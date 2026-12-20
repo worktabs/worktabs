@@ -421,17 +421,33 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 ## Visualizer
 
-Choose **Agents** in the title bar. The view opens on **Activity** in a Git worktree and remembers the last tab when you return from **Code**. The four tabs show their scope. **Harness** works without an open Git tab when a repository is listed. The other three tabs require an active Git worktree. Selecting an installed tool starts it immediately.
+Choose **Agents** in the title bar. The view opens on **Dashboard** in a Git worktree and remembers the last tab when you return from **Code**. The four tabs show their scope. **Harness** works without an open Git tab when a repository is listed. The other three tabs require an active Git worktree. Selecting an installed tool starts it immediately.
 
 To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
 
-**Activity** uses the same date groups as **Sessions** across **Open tabs**, including folders outside Git. Completed and inactive conversations stay in the list. Use the scope buttons to narrow the list to the current repository or worktree. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
+### Dashboard
+
+**Dashboard** shows **Activity** and **Usage** side by side. The scope buttons above them filter both columns: **All**, **Current repository** or **Current worktree**. Each column scrolls on its own. In a narrow window the columns stack, with Activity first.
+
+**Activity** uses the same date groups as **Sessions** across the open tabs, including folders outside Git. Completed and inactive conversations stay in the list. **All** lists every open tab. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
 
 The timeline aligns the last 30 minutes across conversations. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab or restarting clears its history.
 
 Hover over a bar for its times and duration. Keyboard users can focus the timeline for a screen reader description. Inspecting a bar leaves the conversation closed. Narrow windows keep the text and actions in view and hide the chart.
 
 Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled button explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
+
+**Usage** counts the tokens Claude Code and Codex used. **All** covers every repository and folder. **Daily** shows the last 30 days and **Monthly** the last 12 months.
+
+- The tiles show today, this month with its daily average, the period with its split between Claude Code and Codex, and the cache hit rate. The cache hit rate is cache reads divided by all input: cache reads, cache writes and uncached input.
+- The chart stacks each day or month by token type: cache read, cache write, output and input, from the bottom. The bars keep their real proportions, so cache reads usually dominate. Choose **Model** or **Repository** to stack by those instead. The four largest get their own color and the rest are grouped as **Other**. Hover over a column or focus the chart and use the arrow keys for its details.
+- The lists rank models and repositories by tokens in the period, with their share and cache hit rate.
+
+Worktabs reads only the usage fields of the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored.
+
+Each call belongs to the repository of its working folder. A worktree counts toward its repository, including worktrees removed later. A folder outside any repository Worktabs knows appears as **Unknown folder**. Worktabs guesses the repository of a removed worktree that it never saw from its name, such as `<repository>-<task>` next to the repository.
+
+Worktabs reads the logs of this computer and of the WSL distributions it is connected to, about every 30 minutes and each minute while Dashboard is open. A distribution's new usage is read the next time Worktabs connects to it. Usage on SSH hosts, on other computers and in logs that were deleted before Worktabs read them is not counted. Claude Code deletes transcripts after 30 days by default. The counts stay on this computer in `token-usage.json` in the data folder for 13 months ([config.md](config.md#data-folder)). Turning off `harnessRecord` stops reading them.
 
 The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
 
@@ -446,7 +462,7 @@ Team includes this computer and the WSL distributions already connected to Workt
 
 Team shows titles, prompts, replies and tool details from the listed environments as soon as it opens. Select an agent to read available conversation history. If the environment list changes just as you open Team, check the updated list and open Team again.
 
-Both viewers keep running behind **Code** and **Harness**. Switching between local and direct WSL worktrees keeps Team and its scene open and stops Rungraph. Switching to an SSH tab stops both. Choose **Stop viewing** to return to Activity or select another viewer to switch. The agents keep running.
+Both viewers keep running behind **Code** and **Harness**. Switching between local and direct WSL worktrees keeps Team and its scene open and stops Rungraph. Switching to an SSH tab stops both. Choose **Stop viewing** to return to Dashboard or select another viewer to switch. The agents keep running.
 
 On Windows, Rungraph matches both drive letter cases and both path separators when filtering by worktree. In WSL, it uses the Linux path in the distribution.
 

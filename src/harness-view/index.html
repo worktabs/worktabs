@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="harness-view.css" />
     <link rel="stylesheet" href="startup.css" />
     <link rel="stylesheet" href="overview.css" />
+    <link rel="stylesheet" href="usage.css" />
   </head>
   <body>
     <nav data-i18n-aria-label="View">
@@ -81,8 +82,8 @@
       <header>
         <div id="tools" role="group" data-i18n-aria-label="Agents">
           <button type="button" value="overview" aria-pressed="true">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
-            <span><strong data-i18n="Activity"></strong><small data-i18n="Overview"></small></span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M6 17v-5m5 5V7m5 10v-8m5 8V4"/></svg>
+            <span><strong data-i18n="Dashboard"></strong><small data-i18n="Activity and usage"></small></span>
           </button>
           <button type="button" value="office" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
@@ -111,22 +112,63 @@
       <div id="graph-stage">
         <div id="overview" hidden>
           <div id="overview-controls">
-            <div id="overview-scope" role="group" data-i18n-aria-label="Session scope">
-              <button type="button" value="all" aria-pressed="true" data-i18n="Open tabs"></button>
+            <div id="overview-scope" role="group" data-i18n-aria-label="Scope">
+              <button type="button" value="all" aria-pressed="true" data-i18n="All"></button>
               <button type="button" value="repo" aria-pressed="false" data-i18n="Current repository"></button>
               <button type="button" value="worktree" aria-pressed="false" data-i18n="Current worktree"></button>
             </div>
           </div>
-          <div id="overview-summary" role="status"></div>
-          <div id="overview-error" role="alert"></div>
-          <div id="overview-empty"></div>
-          <p id="overview-legend" data-i18n="Last 30 minutes · Solid bars show work, stripes show waits. Blank time has no observed interval."></p>
-          <div id="overview-axis" hidden>
-            <span data-i18n="Conversation / worktree"></span>
-            <span id="overview-ticks" aria-hidden="true"></span>
-            <span data-i18n="State / elapsed"></span>
+          <div id="dashboard">
+            <section id="activity" class="pane" aria-labelledby="activity-title">
+              <div class="pane-head">
+                <h2 id="activity-title" data-i18n="Activity"></h2>
+                <div id="overview-summary" role="status"></div>
+              </div>
+              <div id="overview-error" role="alert"></div>
+              <div id="overview-empty"></div>
+              <p id="overview-legend" data-i18n="Last 30 minutes · Solid bars show work, stripes show waits. Blank time has no observed interval."></p>
+              <div id="overview-axis" hidden>
+                <span data-i18n="Conversation / worktree"></span>
+                <span id="overview-ticks" aria-hidden="true"></span>
+                <span data-i18n="State / elapsed"></span>
+              </div>
+              <div id="overview-list"></div>
+            </section>
+            <section id="usage" class="pane" aria-labelledby="usage-title">
+              <div class="pane-head">
+                <h2 id="usage-title" data-i18n="Usage"></h2>
+                <div id="usage-period" class="switch" role="group" data-i18n-aria-label="Period">
+                  <button type="button" value="daily" aria-pressed="true" data-i18n="Daily"></button>
+                  <button type="button" value="monthly" aria-pressed="false" data-i18n="Monthly"></button>
+                </div>
+              </div>
+              <div id="usage-status" role="status"></div>
+              <div id="usage-body" hidden>
+                <div id="usage-tiles"></div>
+                <section class="usage-card">
+                  <div class="card-head">
+                    <h3 id="usage-chart-title"></h3>
+                    <div id="usage-breakdown" class="switch" role="group" data-i18n-aria-label="Break down by">
+                      <button type="button" value="type" aria-pressed="true" data-i18n="Type"></button>
+                      <button type="button" value="model" aria-pressed="false" data-i18n="Model"></button>
+                      <button type="button" value="repo" aria-pressed="false" data-i18n="Repository"></button>
+                    </div>
+                  </div>
+                  <div id="usage-legend"></div>
+                  <div id="usage-chart" class="chart"></div>
+                </section>
+                <section class="usage-card">
+                  <div class="card-head"><h3 id="usage-models-title"></h3></div>
+                  <div id="usage-models" class="rank"></div>
+                </section>
+                <section class="usage-card">
+                  <div class="card-head"><h3 id="usage-repos-title"></h3></div>
+                  <div id="usage-repos" class="rank"></div>
+                </section>
+              </div>
+              <p id="usage-foot" data-i18n="Counts only the usage fields in Claude Code and Codex logs. Prompts and replies are never stored. Covers this computer and connected WSL distributions, not SSH hosts."></p>
+            </section>
           </div>
-          <div id="overview-list"></div>
         </div>
         <div id="download" hidden>
           <section aria-labelledby="download-name">
@@ -222,6 +264,8 @@
     <script src="model.js"></script>
     <script src="timeline.js"></script>
     <script src="overview.js"></script>
+    <script src="usage-model.js"></script>
+    <script src="usage.js"></script>
     <script src="visualizer.js"></script>
     <script src="startup.js"></script>
     <script src="header.js"></script>
