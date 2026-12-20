@@ -438,8 +438,20 @@ function outboundSource(name, { webContentsId: contentsId, initiatorOrigin, url 
 
 // The contents id is given for a page that may be destroyed, whose id can no longer be read.
 /** @returns {import('./network/policy').Source} */
+// A launch is one run of a tab's page: a restart keeps the page's WebContents, so each run of
+// its runtime counts too (endOutboundLaunch). An approval or a prompt never passes to the next.
 function tabSource(tab, contentsId = tab.view?.webContents.id) {
-  return { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}), launch: `${tab.id}:${contentsId}` };
+  return { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}),
+    launch: `${tab.id}:${contentsId}:${tab.outboundRun || 0}` };
+}
+
+/** Ends the tab's current launch: its prompts deny, its approvals go, and the next run is another. */
+function endOutboundLaunch(tab, contentsId = tab.view?.webContents.id) {
+  const { launch } = tabSource(tab, contentsId);
+  outboundPrompts.endLaunch(launch);
+  outboundApprovals.revokeLaunch(launch);
+  tab.outboundRun = (tab.outboundRun || 0) + 1;
+  security?.refresh();
 }
 
 // The exact local endpoints a request may use in every mode: the open visualizer for the header,
@@ -727,12 +739,8 @@ function tabDependencies() {
       tab.view = createTabView(tab);
       pageOwners.add(tab.view.webContents.id, tab, tab.view.webContents);
       // The page's launch ends with it: its prompts deny and its approvals go (policy.js).
-      const launch = `${tab.id}:${tab.view.webContents.id}`;
-      tab.view.webContents.once('destroyed', () => {
-        outboundPrompts.endLaunch(launch);
-        outboundApprovals.revokeLaunch(launch);
-        security.refresh();
-      });
+      const contentsId = tab.view.webContents.id;
+      tab.view.webContents.once('destroyed', () => endOutboundLaunch(tab, contentsId));
       security.refresh();
       tab.view.setVisible(false);
       addView(tab.view);
@@ -926,6 +934,8 @@ function cycleTab(step) {
 // Runtime state is cleared for both agents. Conversation rows stay, idle, for a stopped open tab;
 // closing removes them. Reveal timers are cleared by the lifecycle on the captured tab.
 function clearTabRuntime(tab, { keepRows }) {
+  // A stopped or restarted runtime ends the launch; the page stays, but what runs next is new.
+  endOutboundLaunch(tab);
   agentTokens.dropTab(tab.id);
   hooks.assignments?.clear(tab.id);
   hooks.delivery?.clear(tab.id);

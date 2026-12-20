@@ -3,7 +3,9 @@
 // which update checks and downloads use), and the links Worktabs hands to the system browser.
 // A denied request is cancelled before Chromium sends anything. See docs/outbound.md#electron.
 // Testable without Electron: sessions, the opener and the app's lookups are passed in.
+const dns = require('node:dns');
 const os = require('node:os');
+const { parseIp } = require('./addresses');
 const { coverageReport } = require('./coverage');
 const { destinationFromUrl } = require('./destinations');
 const { approvable, evaluate, evaluateHandoff, modeOf } = require('./policy');
@@ -235,6 +237,15 @@ function workbenchOwner({ origin, tabs, ports, probe }) {
 }
 
 /**
+ * Every address of a name, as the system resolver gives them.
+ * @param {string} host
+ * @returns {Promise<string[]>}
+ */
+function lookupAll(host) {
+  return dns.promises.lookup(host, { all: true, verbatim: true }).then(list => list.map(item => item.address));
+}
+
+/**
  * @param {{
  *   rules: () => { policy: import('./policy').Policy | null },
  *   activity: ReturnType<typeof import('./activity').createActivity>,
@@ -245,12 +256,14 @@ function workbenchOwner({ origin, tabs, ports, probe }) {
  *   prompts?: ReturnType<typeof import('./prompts').createPrompts>,
  *   approvals?: InstanceType<typeof import('./policy').Approvals>,
  *   now?: () => number,
+ *   resolve?: (host: string) => Promise<string[]>,
  * }} options
  * `prompts` and `approvals`: where a request that asks waits for the user (the Security view).
  * Without them, a request that would ask is denied.
+ * `resolve`: a name's addresses, looked up when the user allows it once (see askUser).
  */
 function createElectronOutbound({ rules, activity, sourceOf, localServices, hostAddresses = hostAddressReader(), log = () => {},
-  prompts, approvals, now = Date.now }) {
+  prompts, approvals, now = Date.now, resolve = lookupAll }) {
   /**
    * Addresses a request was allowed once for, by URL, for its launch. A request that becomes a
    * download is checked again in will-download; the answer the user gave covers that check once.
@@ -263,14 +276,15 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
    * @param {Source} who
    * @param {Destination} destination
    * @param {InstanceType<typeof import('./policy').Approvals>} [granted]
+   * @param {string[]} [addresses] the name's addresses, where they were looked up
    * @returns {Decision}
    */
-  function judge(policy, name, who, destination, granted) {
+  function judge(policy, name, who, destination, granted, addresses) {
     const monitor = Boolean(policy) && modeOf(/** @type {import('./policy').Policy} */ (policy), who) === 'monitor';
     /** @type {Decision} */
     let decision;
     try {
-      decision = evaluate(policy, { source: who, destination },
+      decision = evaluate(policy, { source: who, destination, ...(addresses ? { addresses } : {}) },
         { localServices: localServices(name, who, destination), hostAddresses: hostAddresses(), approvals: granted, now: now() });
     } catch (error) {
       log(`outbound: ${/** @type {Error} */ (error).message}`);
@@ -294,9 +308,21 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
     const asked = await /** @type {NonNullable<typeof prompts>} */ (prompts).ask({ path, source, destination, reason: decision.reason });
     let final = decision;
     if (asked.answer === 'allow-once') {
+      // An approval never opens an internal address (policy.js), but Chromium resolves names
+      // itself, so the rules see none. The name is looked up first: one that resolves to an
+      // internal address, or does not resolve, is denied. Chromium looks it up again, so a name
+      // that changes its answer in between is not caught; a rule is the way to trust a name.
+      const addresses = parseIp(destination.host) ? undefined : await resolve(destination.host).catch(() => []);
       const granted = /** @type {InstanceType<typeof import('./policy').Approvals>} */ (approvals);
       const id = granted.grant({ source, destination, expiresAt: now() + GRANT_WINDOW });
-      final = judge(rules().policy, name, source, destination, granted);
+      final = addresses && !addresses.length
+        ? { ...decision, action: 'deny', reason: 'not-allowed' }
+        : judge(rules().policy, name, source, destination, granted, addresses);
+      // The rules allow a name when one of its addresses is allowed; Chromium may use any of
+      // them, so an approval needs every one.
+      if (addresses && final.reason === 'approval' && final.addresses.length < addresses.length) {
+        final = { ...final, action: 'deny', reason: 'internal-address', approval: null };
+      }
       // Consumed if it was used; otherwise it must not wait for a later request.
       if (id) granted.consume(id);
     } else if (asked.answer === 'allow-rule') {

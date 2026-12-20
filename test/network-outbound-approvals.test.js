@@ -23,7 +23,8 @@ function fakeSession() {
   return { session, listeners, request };
 }
 
-function setup({ policy = STRICT, source = TAB } = {}) {
+// Public addresses unless a test says otherwise: no test looks a name up for real.
+function setup({ policy = STRICT, source = TAB, resolve = async () => ['93.184.216.34'] } = {}) {
   let clock = 1000;
   const state = { policy };
   const activity = createActivity({ now: () => clock });
@@ -31,7 +32,7 @@ function setup({ policy = STRICT, source = TAB } = {}) {
   const approvals = new Approvals();
   const outbound = createElectronOutbound({
     rules: () => ({ policy: state.policy }), activity, sourceOf: () => source, localServices: () => [], hostAddresses: () => [],
-    prompts, approvals, now: () => clock,
+    prompts, approvals, now: () => clock, resolve,
   });
   const fake = fakeSession();
   outbound.attach(fake.session, 'tabs');
@@ -127,6 +128,23 @@ test('a request allowed once that becomes a download is not cancelled; the next 
   await last.answer;
   state.policy = parsePolicy(JSON.stringify({ version: 1, mode: 'strict', rules: [{ id: 'no-files', action: 'deny', host: 'files.example.com' }] })).policy;
   assert.deepEqual(download('https://files.example.com/report.zip'), [true, true]);
+});
+
+test('allow once looks the name up first: an internal or unknown address is denied, and the approval is gone', async () => {
+  const answers = { 'intranet.example.com': ['10.0.0.5'], 'evil.localhost': ['127.0.0.1'], 'mixed.example.com': ['93.184.216.34', '192.168.1.9'] };
+  const { request, prompts, events, approvals } = setup({ resolve: async (host) => {
+    if (!(host in answers)) throw new Error('ENOTFOUND');
+    return answers[host];
+  } });
+  for (const url of ['https://intranet.example.com/', 'http://evil.localhost:8080/', 'https://mixed.example.com/', 'https://nowhere.example.com/']) {
+    const held = request(url);
+    await flush();
+    prompts.respond(prompts.list()[0].id, 'allow-once');
+    assert.deepEqual(await held.answer, { cancel: true }, url);
+  }
+  assert.deepEqual(events.map(event => [event.action, event.reason]),
+    [['deny', 'internal-address'], ['deny', 'internal-address'], ['deny', 'internal-address'], ['deny', 'not-allowed']]);
+  assert.equal(approvals.grants.size, 0);
 });
 
 test('a request with no launch to bind an answer to is denied at once, as before', async () => {
