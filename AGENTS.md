@@ -11,6 +11,7 @@ Worktabs runs code-server for each git worktree in an Electron tab on Windows an
 
 - Write comments in English. Explain why. Keep logic testable without Electron or VS Code and add tests for fixes. For git tests use `makeRepo` from `test/support.js` and build paths with `path`.
 - Keep JavaScript type-checked with JSDoc. Follow the [type and page script rules](docs/development.md#javascript-and-page-scripts) when editing source.
+- In Rust (`native/core`), write comments in English that explain why. Keep `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` passing, with tests against local servers for behavior changes. Keep OS-specific code and FFI in their own modules behind a small interface. See [development](docs/development.md#rust).
 - Bump `version` in `helper-extension/package.json` whenever you change anything in `helper-extension/`. Tabs use it to decide when to reinstall the helper.
 - Pass complete English UI strings to `t()` as literals with `{name}` placeholders. Use `data-i18n` attributes in HTML. Adding Japanese UI strings is optional.
 - Document behavior changes in `docs/` in plain English. Keep the README brief. Only update Japanese documents when asked. Use the `sync-ja` skill or follow [translations](docs/translations.md). For English edits that need no translation, include `Translation: not needed` in the commit message.

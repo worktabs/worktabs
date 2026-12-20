@@ -72,9 +72,21 @@ npm start
 - When you start the app from Claude Code (the VS Code extension), the `ELECTRON_RUN_AS_NODE` environment variable is inherited and Electron runs as Node. Run `unset ELECTRON_RUN_AS_NODE` first (or use `env -u ELECTRON_RUN_AS_NODE npm start`).
 - How to build the installer and the zip is in [install.md](install.md).
 
-### Rust core spike
+### Rust
 
-`native/core` holds a feasibility spike for a Rust outbound core (issue #369). It is not built by `npm run build:native` or packaged. To try it, run `cargo build --release` in `native/core` (Rust stable), then start the app from source with `WORKTABS_CORE_SPIKE=1`. Local tabs then get `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` pointing at a loopback listener of their own, chained to your existing http:// proxy, and the core's events go to `logs/core-spike.jsonl` in the data folder. Without the variable, or in a packaged app, nothing changes. Run its checks with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
+The native core (`native/core`, [outbound.md](outbound.md#the-core)) is written in Rust. Install Rust with [rustup](https://rustup.rs/). `native/core/rust-toolchain.toml` names the toolchain, and rustup installs it with rustfmt and clippy on the first `cargo` command in that folder, so every machine and CI get the same formatting and lints.
+
+```sh
+npm run build:core   # cargo build --release in native/core; a run from source uses native/core/target/release
+cd native/core
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+- A run from source (`npm start`) starts the core from `native/core/target/release` when **Outbound recording** is on in Settings. Build it first with `npm run build:core`. Without a build, tabs start unrecorded and the log says why.
+- `npm run build:native` (and so `npm run pack` and `npm run dist`) builds the release binary, copies it to `native/worktabs-core(.exe)` for packaging, and writes `native/worktabs-core-licenses.txt` with the license texts of the crates it links. On macOS it signs the copy ad hoc.
+- `test/core-binary.test.js` runs the JavaScript side against the real binary in `native/core/target` (release, else debug). It is skipped when there is no build. CI builds it before the tests.
 
 ## App icon
 
@@ -104,6 +116,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - The release notes test (`test/release-notes.test.js`) has git-cliff (installed with npm) build `CHANGELOG.md` in a repository in a temporary folder, and checks the grouping in `cliff.toml` and extracting the release notes from it.
   - Sidebar renderer tests load the scripts listed in `src/sidebar/index.html` together, in page order, with a small DOM fixture. Their timers reject invalid browser receivers. A GitHub repository scenario covers pending CI reads, startup and agent badge changes, archive clicks, and returning archived conversations. These checks run in `npm test` and CI. The fixture does not check Chromium layout or native input; keep the local Electron checks below.
 - GitHub Actions tests on Ubuntu and Windows for each PR and each push to main, and runs `npm run pack` on Windows (`.github/workflows/ci.yml`).
+  - On every runner it also runs `cargo fmt --check`, `cargo clippy` and `cargo test` for the Rust core, and builds the binary the JavaScript tests run. After `npm run pack` it checks that the core the app brings starts and speaks the app's protocol (`scripts/check-core.js`). `mac.yml` does the same on macOS and also verifies the core's signature in the bundle.
   - On Ubuntu it also runs `npm run typecheck`: TypeScript's checker (`tsc`) over the JavaScript and its JSDoc types, with `jsconfig.json` for the main process and one project for each page (`src/sidebar/jsconfig.json`, `src/dialog/jsconfig.json`, `src/harness-view/jsconfig.json`).
   - On Ubuntu the tests run as `npm run coverage`: Node's coverage of `src/` and `helper-extension/`, which fails the run when the lines, branches, or functions covered fall below the thresholds in `package.json`. Raise them when the coverage goes up; lower them only for a reason the PR gives.
   - On Ubuntu it also runs `npm audit --omit=dev --audit-level=high`: a high or critical advisory in the packages the app ships fails the run. The development tools' advisories do not, as they never reach a user's machine.

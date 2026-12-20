@@ -2,7 +2,7 @@
 
 Outbound rules decide which destinations the app, a repository or a worktree may connect to. This page defines how they behave. The planned work is tracked in [#369](https://github.com/worktabs/worktabs/issues/369).
 
-**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). There is no view of the activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)).
+**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). There is no view of the activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: it records where their proxy-aware tools connect and blocks nothing.
 
 ## Modes
 
@@ -138,7 +138,74 @@ Limits:
 
 ### Activity
 
-Each decision is kept in memory for the activity view ([#372](https://github.com/worktabs/worktabs/issues/372)), the last 1,000 of them. An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
+Each decision is kept in memory for the activity view ([#372](https://github.com/worktabs/worktabs/issues/372)), the last 1,000 of them. An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. A connection the [core](#the-core) relayed also has its outcome: the result and its reason code, the bytes each way, how long it lasted and whether it carried its token. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
+
+## The core
+
+The core (`worktabs-core`, in `native/core`) is a small Rust program that Worktabs runs as a proxy for the processes a tab starts. This first version records only: it blocks nothing, whatever mode the rules ask for. Blocking moves into it later ([#466](https://github.com/worktabs/worktabs/issues/466)).
+
+### Turning it on
+
+Recording is off by default. Turn it on in **Worktabs settings > Agents > Outbound recording (preview)**, or with `outboundRecording` in the [settings file](config.md). It applies to local tabs on Windows and macOS started after you save. Tabs already running keep the environment they started with. WSL and SSH tabs are not covered yet ([#376](https://github.com/worktabs/worktabs/issues/376), [#377](https://github.com/worktabs/worktabs/issues/377)). With recording off, Worktabs never starts the core and tabs start exactly as before.
+
+### What a tab gets
+
+Each launch of a tab gets a scope: a listener on `127.0.0.1` with a port of its own and a random token. The tab's code-server starts with these variables, which its extensions, agents, terminals and their child processes inherit:
+
+- `HTTP_PROXY` and `HTTPS_PROXY`: `http://wt:<token>@127.0.0.1:<port>`.
+- `ALL_PROXY`: `socks5h://wt:<token>@127.0.0.1:<port>`, for tools that speak SOCKS5 only.
+- `NO_PROXY`: `localhost`, `127.0.0.1`, `::1` and your own `NO_PROXY` entries. The tab's code-server, hooks, local MCP and any service on this machine stay direct, as do the hosts you already exempted.
+- `NODE_USE_ENV_PROXY=1`, when the code-server's Node supports it. Without it Node's `fetch` and `http.request` ignore the proxy variables. Worktabs reads the Node major version from code-server's `package.json` (`engines.node`) and sets the variable for Node 24 and later. code-server 4.139.1, the default, declares Node 24 (4.151.0 ships Node 24.22.3).
+
+Every spelling of these names the tab would otherwise get (`https_proxy`, `Https_Proxy`) is replaced too, so no tool finds an old value.
+
+The token is how the core knows which worktree a connection belongs to. A connection without the token of the listener it reached is never relayed, since it could come from any process on this machine:
+
+- A request with no token gets one `407` answer with `Proxy-Authenticate: Basic realm="worktabs"`. Tools built on libcurl, such as git, send the proxy URL's credentials only after this challenge. The connection stays open so they can send them on it, and it is recorded once.
+- A wrong token, or still no token after the challenge, is refused. SOCKS5 clients must log in with the token (RFC 1929). One that offers no login is refused after its destination is read, so the attempt is still recorded.
+- Tokens are compared in constant time, and the listeners accept only loopback connections.
+
+### What is recorded
+
+Each connection becomes an [activity](#activity) event on the path `core-local`, with the tab's worktree and repository as its source:
+
+- the protocol (`http` for plain HTTP; for a tunnel, `https` on port 443, `http` on port 80 and `tcp` otherwise, since the core never looks inside it), the host and the port,
+- the kind of request (`connect`, `http` or `socks`),
+- the decision: `allow` with reason `monitor`, and in `matched` what your rules in their mode would have done. A connection refused for its token is recorded as `deny`,
+- the outcome: `ok`, `closed`, `rejected` or `error` with a reason code (such as `token_missing`, `connect_timeout`, `upstream_auth_unsupported`), the bytes each way, how long it lasted, whether it carried the token and whether it was challenged.
+
+The core never terminates or decrypts TLS. It records no URL path or query, headers, cookies or bodies. For plain HTTP it reads the request line and headers to forward them, removes the hop-by-hop headers and the token, and keeps only host and port. The core resolves a name once and connects to the address it got, so a range rule's `matched` applies to that address.
+
+### Your own proxy
+
+If the tab would get an `http://` proxy in its variables (an office proxy or another app such as wslproxy), the core chains every connection through it, with the Basic login from its URL if it has one. Plain HTTP goes to that proxy as an ordinary proxied request, and HTTPS as a `CONNECT` tunnel. That proxy resolves the names, so these events are marked `via: upstream-proxy` and `unresolved`, and the coverage shows a handoff.
+
+The core cannot chain through these, and a tab that would use one starts without the core's variables, as it always did. Its coverage reason says which:
+
+- a SOCKS proxy (`upstream-socks`), an `https://` proxy (`upstream-https`) or a PAC file (`upstream-pac`),
+- different proxies for HTTP and HTTPS (`upstream-mixed`), or a value that is not a proxy URL (`upstream-invalid`),
+- a proxy that asks for NTLM, Negotiate or another login the core cannot give (`upstream-auth`). This is known only after a connection: the core reports `upstream_auth_unsupported`, and tabs started after that in this session start without the core.
+
+### When the core stops
+
+The core exits when Worktabs quits. If it exits while tabs use it, Worktabs:
+
+- holds each scope's port at once, resetting every connection to it, so tools fail fast instead of waiting and no other program can take the port,
+- starts the core again after 0.5 seconds, then waits twice as long after each failed start, up to 30 seconds, and keeps trying while tabs use it,
+- opens each scope again on the same port with the same token, so running tabs work again without a restart,
+- logs the interruption and how long it lasted, and reports the scopes' coverage as `interrupted` until then.
+
+If another program took a scope's port meanwhile, the scope opens on a new port that the running tab cannot know. Its connections fail until you restart the tab, and the log says so. A tab started while the core cannot start starts unrecorded.
+
+### Coverage and limits
+
+The core observes; it does not enforce. Its path (`core-local`) reports Monitor as covered and Standard, Strict and Offline as unavailable. Tabs still start in those modes, as they do today: no workload is blocked until enforcement comes ([#466](https://github.com/worktabs/worktabs/issues/466), [#374](https://github.com/worktabs/worktabs/issues/374), [#375](https://github.com/worktabs/worktabs/issues/375)).
+
+- Only tools that follow the proxy variables are recorded. curl, git over HTTPS, npm, pip, code-server, the Claude and Codex CLIs and Node with `NODE_USE_ENV_PROXY` do. ssh and git over SSH, programs that open sockets themselves, Java without proxy options and tools with their own proxy setting (such as git's `http.proxy`) go around it.
+- A process can remove the variables or connect directly. The core does not detect this yet ([#467](https://github.com/worktabs/worktabs/issues/467)).
+- Hosts in your own `NO_PROXY` stay direct and are not recorded.
+- UDP, including QUIC, is not covered.
+- Plain HTTP is one request per connection.
 
 ## How it is built
 
@@ -152,6 +219,10 @@ Each decision is kept in memory for the activity view ([#372](https://github.com
 - `electron-outbound.js`: the check on each session, the opener for external links, and the coverage of Electron's paths (`electronCoverage`).
 - `activity.js`: the bounded history of decisions, and listeners for new ones.
 - `rules-store.js`: the rules file, the trusted copy and the confirmation dialog.
+- `core-process.js`: one run of the core: its process and the line protocol (versioned by `hello`).
+- `core-env.js`: the proxy variables of a scope, and reading your own proxy from the variables a tab would get.
+- `core-service.js`: starting the core when a tab needs it, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, and the core's events as activity.
+- `native/core`: the core itself (Rust). It speaks one JSON object per line on stdin and stdout and exits when its input closes, so it never outlives Worktabs.
 
 Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`, `upstream-proxy`, `proxy-target-unknown`) for the activity view's labels. The history records the outcome of each connection separately (ok, closed, rejected, error).
 
