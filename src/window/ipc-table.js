@@ -23,6 +23,15 @@ function appIpcRoutes(app) {
     try { return await handler(...args); } catch (error) { return { error: error.message }; }
   });
 
+  // The Security view's channels answer only the Harness view's own page (its main frame), never an
+  // embedded viewer or another page: answering a prompt or saving a rule is trusted UI. Each
+  // resolves `otherwise` when the sender may not ask or outbound rules are not running.
+  const fromSecurity = (handler, otherwise = null) => withEvent((event, ...args) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !app.isSecurityPage(event.sender)) return otherwise;
+    const security = app.security();
+    return security ? handler(security, ...args) : otherwise;
+  });
+
   // Reuse the sidebar operations through Settings-only channels. The
   // dialog retains its sender check and cannot choose arbitrary URLs.
   const updateActions = {
@@ -80,6 +89,15 @@ function appIpcRoutes(app) {
       'harness:close': () => app.closeHarness(),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
+      // ---- The Security view (src/network/security-service.js checks every argument)
+      'security:open': fromSecurity(() => app.openSecurity()),
+      'security:get': fromSecurity((security) => security.get()),
+      'security:history': fromSecurity((security, range) => security.list(range), []),
+      'security:respond': fromSecurity((security, id, answer) => security.respond(id, answer), false),
+      'security:draft': fromSecurity((security, ref) => security.draft(ref)),
+      'security:preview': fromSecurity((security, ref, choice) => security.preview(ref, choice)),
+      'security:save': fromSecurity((security, ref, choice) => security.save(ref, choice)),
+      'security:clear': fromSecurity((security) => security.clear(), false),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),
       'sidebar:resize-start': () => app.startSidebarResize(),

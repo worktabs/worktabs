@@ -24,13 +24,14 @@ function sourceFiles(design) {
  *   visualizer?: ReturnType<typeof import('./visualizer').createVisualizer>,
  *   github?: ReturnType<typeof import('./github-view').createGithubView>,
  *   remote?: (repo: string) => { url: string | null } | undefined,
- *   changed: () => void }} options
+ *   security?: boolean, changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
+ * `security`: the Security view (outbound connections) can open, whatever the Harness setting.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote }) {
+function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, security = false }) {
   // Only a report owns a repository. The other pages follow the active tab.
-  /** @typedef {{ mode: 'code' | 'viewer' | 'github', repo: null } | { mode: 'harness', repo: string }} Page */
+  /** @typedef {{ mode: 'code' | 'viewer' | 'github' | 'security', repo: null } | { mode: 'harness', repo: string }} Page */
   /** @type {Page} */
   let page = { mode: 'code', repo: null };
   let previous = null;
@@ -64,7 +65,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       ? { startup: tab.startup || null, reveal: tab.revealStatus || null, workspace: tab.name, environment: parseLinuxPath(tab.folder)?.distro || '' }
       : { startup: null, reveal: null };
     return { ...status, visible: enabled && Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
-      graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
+      canSecurity: security, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 
@@ -99,11 +100,12 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     open(header().repo || fallbackRepo());
   }
 
-  /** @param {string} next @param {'github' | 'viewer' | 'harness'} mode */
+  /** @param {string | null} next @param {'github' | 'viewer' | 'harness' | 'security'} mode */
   function show(next, mode) {
     const { win, harnessView } = views();
-    if (!win || !harnessView || typeof next !== 'string' || !next) return;
-    if (mode === 'github' ? !home() : !enabled) return;
+    if (!win || !harnessView) return;
+    // The Security view follows no repository: it covers the whole app.
+    if (mode === 'security' ? !security : typeof next !== 'string' || !next || (mode === 'github' ? !home() : !enabled)) return;
     const wasOpen = isOpen();
     select(mode === 'harness' ? { mode, repo: next } : { mode, repo: null });
     if (!wasOpen) {
@@ -119,6 +121,10 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
 
   function open(next) {
     show(next, 'harness');
+  }
+
+  function openSecurity() {
+    show(null, 'security');
   }
 
   function githubCommand(action) {
@@ -191,7 +197,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, openCurrent, showEmpty, close, tabActivated, get, openFile, graphCommand, githubCommand, header, sync, sendTheme, current: () => page.repo, isOpen };
+  return { open, openCurrent, showEmpty, close, tabActivated, get, openFile, graphCommand, githubCommand, openSecurity, header, sync, sendTheme, current: () => page.repo, isOpen };
 }
 
 module.exports = { createHarnessView };

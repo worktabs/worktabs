@@ -18,7 +18,7 @@ const DIALOG_SHARED = [
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
   'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices',
 ];
-const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
+const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'securityModel', 'createSecurityView', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
 module.exports = [

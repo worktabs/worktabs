@@ -47,5 +47,16 @@ if (!process.isMainFrame) {
     onHeader: (callback) => ipcRenderer.on('harness:header', (_event, header) => callback(header)),
     onShow: (callback) => ipcRenderer.on('harness:show', (_event, repo) => callback(repo)),
     onTheme: (callback) => ipcRenderer.on('harness:theme', (_event, theme) => callback(theme)),
+    // The Security view (src/harness-view/security.js). A record or a prompt is named by its id
+    // ({ record } or { prompt }); the main process looks up the connection itself.
+    securityOpen: () => ipcRenderer.invoke('security:open'),
+    securityGet: () => ipcRenderer.invoke('security:get'),
+    securityHistory: (range) => ipcRenderer.invoke('security:history', range),
+    securityRespond: (id, answer) => ipcRenderer.invoke('security:respond', id, answer),
+    securityDraft: (ref) => ipcRenderer.invoke('security:draft', ref),
+    securityPreview: (ref, choice) => ipcRenderer.invoke('security:preview', ref, choice),
+    securitySave: (ref, choice) => ipcRenderer.invoke('security:save', ref, choice),
+    securityClearHistory: () => ipcRenderer.invoke('security:clear'),
+    onSecurity: (callback) => ipcRenderer.on('security:event', (_event, type, data) => callback(type, data)),
   });
 }

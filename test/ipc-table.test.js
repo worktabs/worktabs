@@ -239,3 +239,31 @@ test('the Locations page reads and adds a root only from Settings, with a folder
   assert.ok((await elsewhere.call('sources:state')).error);
   assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
 });
+
+test('only the Harness view’s own main frame reaches the Security view’s channels', async () => {
+  const page = { mainFrame: {} };
+  const asked = [];
+  const security = new Proxy({}, { get: (_target, name) => (...args) => { asked.push([name, ...args]); return `${String(name)} done`; } });
+  let running = security;
+  const { handlers, calls } = setup({ isSecurityPage: (sender) => sender === page, security: () => running });
+  const trusted = { sender: page, senderFrame: page.mainFrame };
+  // An embedded frame, another page, or the same page's frame object on another sender.
+  const others = [{ sender: page, senderFrame: {} }, { sender: { mainFrame: {} }, senderFrame: page.mainFrame }, { sender: page }];
+  for (const event of others) {
+    assert.equal(await handlers['security:respond'](event, 'p1', 'allow-once'), false);
+    assert.equal(await handlers['security:save'](event, { prompt: 'p1' }, {}), null);
+    assert.deepEqual(await handlers['security:history'](event, {}), []);
+    assert.equal(await handlers['security:open'](event), null);
+  }
+  assert.deepEqual(asked, []);
+  assert.deepEqual(calls, []);
+  await handlers['security:respond'](trusted, 'p1', 'allow-once');
+  await handlers['security:save'](trusted, { record: 4 }, { action: 'deny' });
+  await handlers['security:clear'](trusted);
+  await handlers['security:open'](trusted);
+  assert.deepEqual(asked, [['respond', 'p1', 'allow-once'], ['save', { record: 4 }, { action: 'deny' }], ['clear']]);
+  assert.deepEqual(calls, [['openSecurity']]);
+  // Without outbound rules running, nothing answers.
+  running = null;
+  assert.equal(await handlers['security:get'](trusted), null);
+});
