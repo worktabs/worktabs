@@ -1,12 +1,14 @@
 // What the Dashboard's Usage column is sent: the counts of token-usage.js by day, repository,
-// model and agent, and the times of activity-log.js by day and repository, with whether each
-// belongs to the active tab's repository or worktree. The page sums them for the scope, the period
-// and the breakdown chosen (harness-view/usage-model.js and time-model.js).
+// model and agent, the times of activity-log.js by day and repository, and the tokens of merged
+// pull requests (pull-usage.js), with whether each belongs to the active tab's repository or
+// worktree. The page sums them for the scope, the period and the breakdown chosen
+// (harness-view/usage-model.js, time-model.js and pull-model.js).
 // Testable without Electron.
 const fs = require('node:fs');
 const path = require('node:path');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
 const { dayOf } = require('./token-usage');
+const { pullOf } = require('./pull-usage');
 
 const PROVIDERS = ['claude', 'codex'];
 // Twelve months, this one included, for the Monthly view.
@@ -151,7 +153,7 @@ function firstDay(now) {
  * The page's data. Rows are [day, repository index, model index, agent index, scope flags,
  * input, output, cache read, cache write]; flags: 1 for the active tab's repository, 2 for its
  * worktree. A repository index of -1 is a folder outside any known repository.
- * @param {import('./token-usage').UsageState['days']} days
+ * @param {import('./token-usage').Days} days
  * @param {Map<string, Place>} places
  * @param {{ repo?: string | null, folder?: string } | null} active
  * @param {number} now
@@ -169,14 +171,16 @@ function usageRows(days, places, active, now) {
   const rows = new Map();
   for (const day of Object.keys(days).sort()) {
     if (day < first) continue;
-    for (const [folder, providers] of Object.entries(days[day])) {
+    for (const [folder, branches] of Object.entries(days[day])) {
       const { repo, flags } = placed.place(places.get(folder) || { repo: '', worktree: folder });
-      for (const provider of PROVIDERS) {
-        for (const [model, counts] of Object.entries(providers[provider] || {})) {
-          const id = JSON.stringify([day, repo, model, provider, flags]);
-          const row = rows.get(id) || [day, repo, index(modelIndex, models, model), PROVIDERS.indexOf(provider), flags, 0, 0, 0, 0];
-          for (let i = 0; i < 4; i++) row[5 + i] += Number(counts[i]) || 0;
-          rows.set(id, row);
+      for (const providers of Object.values(branches)) {
+        for (const provider of PROVIDERS) {
+          for (const [model, counts] of Object.entries(providers[provider] || {})) {
+            const id = JSON.stringify([day, repo, model, provider, flags]);
+            const row = rows.get(id) || [day, repo, index(modelIndex, models, model), PROVIDERS.indexOf(provider), flags, 0, 0, 0, 0];
+            for (let i = 0; i < 4; i++) row[5 + i] += Number(counts[i]) || 0;
+            rows.set(id, row);
+          }
         }
       }
     }
@@ -214,16 +218,90 @@ function timeRows(entries, places, active, now) {
   return { repos: placed.labels(), rows: [...rows.values()] };
 }
 
+// All tokens of an agent's counts, for the PR view: input, output and the cache.
+function totalOf(agents) {
+  let total = 0;
+  for (const models of Object.values(agents)) {
+    for (const counts of Object.values(models)) for (let i = 0; i < 4; i++) total += Number(counts[i]) || 0;
+  }
+  return total;
+}
+
 /**
- * The page's data for the active tab, placing the folders first (placeFolders): token usage, and
- * the Time view's rows when `activity` (ActivityLog) is given. Both share the places token usage saves.
+ * The PR view's data, with the pull requests `pulls` (PullUsage) knows. Rows are [day, repository
+ * index, scope flags, pull request index (-1 for none), tokens], placed as usageRows places them,
+ * over every day kept: a pull request merged in the last 12 months has tokens from before them.
+ * `list`: the pull requests rows point to ({ key, repo, number, title, merged: its day });
+ * `status`: each repository GitHub was asked about ({ repo, status, checkedAt }, see PullUsage).
+ * Tells `pulls` the branches to ask about (want) and the pull requests shown (shown).
+ * @param {import('./token-usage').Days} days
+ * @param {Map<string, Place>} places
+ * @param {{ repo?: string | null, folder?: string } | null} active
+ * @param {InstanceType<typeof import('./pull-usage').PullUsage>} pulls
+ */
+function pullRows(days, places, active, pulls) {
+  const placed = repoIndex(active);
+  /** @type {Map<string, import('./pull-usage').Wanted>} */
+  const wanted = new Map();
+  /** @type {{ key: string, repo: number, number: number, title: string, merged: string }[]} */
+  const list = [];
+  const listed = new Map();
+  /** @type {Map<string, { folder: string, number: number }>} */
+  const shown = new Map();
+  const asked = new Map();
+  const rows = new Map();
+  for (const day of Object.keys(days).sort()) {
+    for (const [folder, branches] of Object.entries(days[day])) {
+      const place = places.get(folder) || { repo: '', worktree: folder };
+      const { repo, flags } = placed.place(place);
+      const repoKey = place.repo ? keyOf(place.repo) : '';
+      for (const [branch, agents] of Object.entries(branches)) {
+        const total = totalOf(agents);
+        if (!total) continue;
+        let pull = -1;
+        if (repoKey && branch) {
+          const want = wanted.get(repoKey) || { folder: place.repo, branches: new Map() };
+          // Days come in order: the last one set is the branch's last day of tokens.
+          want.branches.set(branch, day);
+          wanted.set(repoKey, want);
+          const known = pulls.repo(repoKey);
+          if (known) asked.set(repo, known);
+          const found = known?.branches[branch] ? pullOf(known.branches[branch].pulls, day) : null;
+          if (found) {
+            const key = `${repoKey}#${found.number}`;
+            if (!listed.has(key)) {
+              listed.set(key, list.push({ key, repo, number: found.number, title: found.title, merged: dayOf(found.mergedAt) }) - 1);
+              shown.set(key, { folder: place.repo, number: found.number });
+            }
+            pull = listed.get(key);
+          }
+        }
+        const id = JSON.stringify([day, repo, flags, pull]);
+        const row = rows.get(id) || [day, repo, flags, pull, 0];
+        row[4] += total;
+        rows.set(id, row);
+      }
+    }
+  }
+  pulls.want(wanted);
+  pulls.shown = shown;
+  const status = [...asked].map(([repo, known]) => ({ repo, status: known.status, checkedAt: known.checkedAt }));
+  return { repos: placed.labels(), list, rows: [...rows.values()], status, asking: Boolean(pulls.refreshing) };
+}
+
+/**
+ * The page's data for the active tab, placing the folders first (placeFolders): token usage, the
+ * Time view's rows when `activity` (ActivityLog) is given, and the PR view's when `pulls`
+ * (PullUsage) is. They share the places token usage saves.
  * @param {InstanceType<typeof import('./token-usage').TokenUsage>} usage
  * @param {{ known: KnownFolder[], active: { repo?: string | null, folder?: string } | null,
  *   runGit?: (folder: string, args: string[], timeout?: number) => Promise<string>, now?: number,
- *   activity?: InstanceType<typeof import('../conversations/activity-log').ActivityLog> }} options
+ *   activity?: InstanceType<typeof import('../conversations/activity-log').ActivityLog>,
+ *   pulls?: InstanceType<typeof import('./pull-usage').PullUsage> }} options
  */
-async function usageData(usage, { known, active, runGit, now = usage.now(), activity }) {
-  const { days, folders: saved } = usage.state;
+async function usageData(usage, { known, active, runGit, now = usage.now(), activity, pulls }) {
+  const { folders: saved } = usage.state;
+  const days = usage.days();
   const entries = activity ? activity.entries(now) : [];
   const folders = new Set(entries.map((entry) => entry.folder));
   for (const day of Object.values(days)) for (const folder of Object.keys(day)) folders.add(folder);
@@ -234,7 +312,8 @@ async function usageData(usage, { known, active, runGit, now = usage.now(), acti
   return {
     ...usageRows(days, places, active, now), reading: Boolean(usage.scanning),
     ...(activity ? { time: timeRows(entries, places, active, now) } : {}),
+    ...(pulls ? { pulls: pullRows(days, places, active, pulls) } : {}),
   };
 }
 
-module.exports = { placeFolders, gitPlace, guessRepo, usageRows, timeRows, usageData, keyOf, within, repoName };
+module.exports = { placeFolders, gitPlace, guessRepo, usageRows, timeRows, pullRows, usageData, keyOf, within, repoName };

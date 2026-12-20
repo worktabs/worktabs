@@ -1,6 +1,8 @@
-// Token usage per day, working folder, agent and model, read from the agents' own logs
-// (usage-logs.js) and kept in <dataDir>/token-usage.json. Only numbers, model names, dates, folders
-// and the log files' read positions are kept, never a prompt, a reply or a tool's contents.
+// Token usage per day, working folder, git branch, agent and model, read from the agents' own logs
+// (usage-logs.js) and kept in <dataDir>/token-usage.json. Only numbers, model names, dates, folders,
+// branch names and the log files' read positions are kept, never a prompt, a reply or a tool's
+// contents. The branch ties tokens to pull requests (pull-usage.js); '' is a call outside git, on
+// a detached HEAD, or from a Codex rollout that does not say.
 //
 // The logs are read from where the last read stopped, so opening the Dashboard does not parse
 // them again. A call is counted once:
@@ -12,6 +14,12 @@
 //   margin for calls still being written then) can only be such a copy.
 // - The last line of a log still being written is read when it is complete.
 //
+// Version 1 had no branches. Its file is read again from the start once, and its counts are kept
+// aside (`legacy`) meanwhile: days() takes the larger of the two for each count, the difference
+// on branch '', so that the days of logs the agents deleted since (Claude Code keeps transcripts
+// for 30 days by default) are not lost. Once every source version 1 read has been read again, the
+// difference is kept for good and `legacy` goes.
+//
 // Runs no Electron code, so the tests can load it.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -21,7 +29,7 @@ const { PARTS, claudeCalls, codexCalls } = require('./usage-logs');
 
 // usage.json is Claude's limits (usage.js).
 const FILE = 'token-usage.json';
-const VERSION = 1;
+const VERSION = 2;
 // A call is written when its reply ends, with the time it started. Allow for a long reply.
 const MARGIN = 60 * 60 * 1000;
 // How long the IDs of counted calls are kept, as one-way hashes, to catch copies.
@@ -43,12 +51,15 @@ const KEEP_MONTHS = 13;
  * @typedef {{ id: string, label: string, list: () => Promise<LogFile[]>,
  *   read: (file: string, start: number, end: number) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
  */
-/** @typedef {{ offset: number, model?: string, cwd?: string, total?: number }} FileState */
+/** @typedef {{ offset: number, model?: string, cwd?: string, branch?: string, total?: number }} FileState */
 /** @typedef {[number, number, number, number, number]} Counts input, output, cache read, cache write, calls */
+/** @typedef {Record<string, Record<string, Counts>>} AgentCounts agent -> model -> counts */
+/** @typedef {Record<string, Record<string, Record<string, AgentCounts>>>} Days day -> folder -> branch -> agents */
+/** @typedef {Record<string, Record<string, AgentCounts>>} LegacyDays version 1: day -> folder -> agents */
 /**
  * @typedef {{ version: number, sources: Record<string, { readAt?: number, files: Record<string, FileState> }>,
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
- *   days: Record<string, Record<string, Record<string, Record<string, Counts>>>> }} UsageState
+ *   days: Days, legacy?: { sources: string[], days: LegacyDays } }} UsageState
  */
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -64,6 +75,30 @@ function emptyState() {
 }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * `days` with what `legacy` counted beyond them on branch '', for each day, folder, agent and model
+ * (see the top of this file). Changes `days` in place.
+ * @param {Days} days @param {LegacyDays} legacy
+ */
+function addLegacy(days, legacy) {
+  for (const [day, folders] of Object.entries(legacy)) {
+    for (const [folder, agents] of Object.entries(folders)) {
+      for (const [agent, models] of Object.entries(agents)) {
+        for (const [model, old] of Object.entries(models)) {
+          const branches = Object.values(days[day]?.[folder] || {});
+          const rest = old.map((value, i) => Math.max(0, (Number(value) || 0)
+            - branches.reduce((sum, agents) => sum + (agents[agent]?.[model]?.[i] || 0), 0)));
+          if (!rest.some(Boolean)) continue;
+          const models = ((((days[day] ||= {})[folder] ||= {})[''] ||= {})[agent] ||= {});
+          const counts = (models[model] ||= [0, 0, 0, 0, 0]);
+          rest.forEach((value, i) => { counts[i] += value; });
+        }
+      }
+    }
+  }
+  return days;
+}
 
 class TokenUsage {
   /**
@@ -106,9 +141,34 @@ class TokenUsage {
   load() {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (saved?.version === VERSION && ['sources', 'seen', 'folders', 'days'].every((key) => isObject(saved[key]))) return saved;
+      const valid = ['sources', 'seen', 'folders', 'days'].every((key) => isObject(saved?.[key]));
+      if (valid && saved.version === VERSION) return saved;
+      // Read the logs again for their branches, keeping the old counts and folder places.
+      if (valid && saved.version === 1) {
+        this.dirty = true;
+        return { ...emptyState(), folders: saved.folders, legacy: { sources: Object.keys(saved.sources), days: saved.days } };
+      }
     } catch {}
     return emptyState();
+  }
+
+  /**
+   * The counts by day, folder, branch, agent and model, with what version 1 counted beyond them
+   * while its logs are read again (see the top of this file).
+   * @returns {Days}
+   */
+  days() {
+    const { days, legacy } = this.state;
+    return legacy ? addLegacy(structuredClone(days), legacy.days) : days;
+  }
+
+  // Keeps version 1's difference for good once all its sources were read again.
+  settleLegacy() {
+    const state = this.state;
+    if (!state.legacy || !state.legacy.sources.every((id) => Number.isFinite(state.sources[id]?.readAt))) return;
+    addLegacy(state.days, state.legacy.days);
+    delete state.legacy;
+    this.dirty = true;
   }
 
   // Synchronous, for the last write when the app quits.
@@ -133,6 +193,10 @@ class TokenUsage {
     const state = this.state;
     const first = dayOf(this.keepFrom());
     for (const day of Object.keys(state.days)) if (day < first) delete state.days[day];
+    if (state.legacy) {
+      for (const day of Object.keys(state.legacy.days)) if (day < first) delete state.legacy.days[day];
+      if (!Object.keys(state.legacy.days).length) delete state.legacy;
+    }
     const since = this.now() - SEEN_FOR;
     state.seen = Object.fromEntries([...this.seen].filter(([, time]) => time >= since));
     if (!this.scanning) for (const [key, time] of this.seen) if (time < since) this.seen.delete(key);
@@ -140,7 +204,7 @@ class TokenUsage {
 
   /** @param {string} day @param {string} folder @param {'claude' | 'codex'} provider @param {Call} call */
   add(day, folder, provider, call) {
-    const models = (((this.state.days[day] ||= {})[folder] ||= {})[provider] ||= {});
+    const models = ((((this.state.days[day] ||= {})[folder] ||= {})[call.branch || ''] ||= {})[provider] ||= {});
     const counts = (models[call.model] ||= [0, 0, 0, 0, 0]);
     PARTS.forEach((part, i) => { counts[i] += call[part]; });
     counts[4] += 1;
@@ -176,6 +240,7 @@ class TokenUsage {
       } catch {
         // A WSL distribution that went away is read again when it is back.
       }
+      this.settleLegacy();
       this.save();
     }
     return counted;
@@ -286,4 +351,4 @@ class TokenUsage {
   }
 }
 
-module.exports = { TokenUsage, dayOf, FILE, MARGIN };
+module.exports = { TokenUsage, addLegacy, dayOf, FILE, MARGIN, VERSION };

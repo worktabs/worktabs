@@ -7,6 +7,8 @@ const { Document } = require('./support/sidebar-dom');
 const { t } = require('../src/i18n');
 const usageModel = require('../src/harness-view/usage-model');
 const timeModel = require('../src/harness-view/time-model');
+const pullModel = require('../src/harness-view/pull-model');
+const { createIcons } = require('../src/sidebar/icons');
 
 const { summarize, hitRate, formatTokens, axis, shiftDay, shiftMonth } = usageModel;
 
@@ -105,27 +107,31 @@ function panel({ storage = new Map() } = {}) {
   }
   const column = add(overview, 'div', 'usage');
   const views = add(column, 'div', 'usage-views');
-  for (const value of ['usage', 'time']) add(views, 'button', null, { value, 'aria-pressed': String(value === 'usage') });
+  for (const value of ['usage', 'time', 'pulls']) add(views, 'button', null, { value, 'aria-pressed': String(value === 'usage') });
   add(column, 'div', 'usage-status');
-  const parts = { usage: add(column, 'div', null, { 'data-view': 'usage' }), time: add(column, 'div', null, { 'data-view': 'time' }) };
+  const parts = { usage: add(column, 'div', null, { 'data-view': 'usage' }), time: add(column, 'div', null, { 'data-view': 'time' }),
+    pulls: add(column, 'div', null, { 'data-view': 'pulls' }) };
   for (const id of ['usage-body', 'usage-tiles', 'usage-legend', 'usage-chart', 'usage-chart-title', 'usage-models-title',
     'usage-repos-title', 'usage-models', 'usage-repos']) add(parts.usage, 'div', id);
   for (const id of ['time-body', 'time-tiles', 'time-legend', 'time-chart', 'time-chart-title', 'time-repos-title', 'time-repos']) add(parts.time, 'div', id);
+  for (const id of ['pull-status', 'pull-status-text', 'pull-refresh', 'pull-body', 'pull-tiles', 'pull-chart-card', 'pull-chart-title', 'pull-legend',
+    'pull-chart', 'pull-list-title', 'pull-list', 'pull-more', 'pull-repos-title', 'pull-repos']) add(parts.pulls, id.endsWith('refresh') || id.endsWith('more') ? 'button' : 'div', id);
   const period = add(overview, 'div', 'usage-period');
   for (const value of ['daily', 'monthly']) add(period, 'button', null, { value, 'aria-pressed': String(value === 'daily') });
   const breakdown = add(overview, 'div', 'usage-breakdown');
   for (const value of ['type', 'model', 'repo']) add(breakdown, 'button', null, { value, 'aria-pressed': String(value === 'type') });
   let requests = 0;
   let clock;
+  const sent = [];
   const context = vm.createContext({
-    document, t, pageLanguage: 'en', usageModel, timeModel, Intl, JSON, Object,
+    document, t, pageLanguage: 'en', usageModel, timeModel, pullModel, createIcons, Intl, JSON, Object, Math,
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     setInterval: (fn) => { clock = fn; return 1; }, clearInterval: () => { clock = null; },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/usage.js'), 'utf8'), context);
-  const view = context.createUsagePanel(() => requests++);
+  const view = context.createUsagePanel(() => requests++, (message) => sent.push({ ...message }));
   const $ = (id) => document.getElementById(id);
-  return { view, document, $, scope, period, breakdown, views, parts, storage, requests: () => requests, clock: () => clock };
+  return { view, document, $, scope, period, breakdown, views, parts, storage, sent, requests: () => requests, clock: () => clock };
 }
 
 test('the Usage column draws tiles, a chart with keyboard access and lists, and asks again while in view', () => {
@@ -241,4 +247,101 @@ test('the Time view shares the period and the scope, and the chosen view is reme
   again.view.update({ ...data, time });
   assert.equal(again.parts.time.hidden, false);
   assert.equal(again.views.children[1].getAttribute('aria-pressed'), 'true');
+});
+
+// [day, repository, flags, pull request, tokens], as pullRows sends them.
+const checkedAt = new Date(2026, 11, 20, 9, 5).getTime();
+const pulls = {
+  repos: ['app', 'lib'],
+  list: [
+    { key: 'app#12', repo: 0, number: 12, title: 'Add the PR view', merged: '2026-12-18' },
+    { key: 'lib#3', repo: 1, number: 3, title: 'Fix the parser', merged: '2026-12-10' },
+    { key: 'app#5', repo: 0, number: 5, title: 'Older work', merged: '2026-06-01' },
+  ],
+  rows: [
+    ['2026-11-01', 0, 3, 0, 1_000_000],
+    ['2026-12-17', 0, 3, 0, 3_000_000],
+    ['2026-12-09', 1, 0, 1, 2_000_000],
+    ['2026-12-19', 0, 3, -1, 1_000_000],
+    ['2026-05-30', 0, 1, 2, 500_000],
+  ],
+  status: [{ repo: 0, status: 'ok', checkedAt }, { repo: 1, status: 'signed-out', checkedAt }],
+  asking: false,
+};
+
+test('the PR view counts merged PRs of the period with all their tokens, and the tokens in none', () => {
+  const daily = pullModel.summarize(pulls, '2026-12-20');
+  assert.deepEqual(daily.merged.map((pull) => [pull.number, pull.tokens, pull.name]), [[12, 4_000_000, 'app'], [3, 2_000_000, 'lib']]);
+  assert.deepEqual(daily.tiles, { count: 2, median: 3_000_000, max: 4_000_000, outside: 1_000_000, outsideShare: 1 / 6, inside: 5_000_000, insideShare: 5 / 6 });
+  assert.deepEqual(daily.repos.map((item) => [item.name, item.median, item.count]), [['app', 4_000_000, 1], ['lib', 2_000_000, 1]]);
+  assert.deepEqual(daily.columns, []);
+  assert.deepEqual(daily.status.map((item) => [item.name, item.status]), [['app', 'ok'], ['lib', 'signed-out']]);
+
+  const monthly = pullModel.summarize(pulls, '2026-12-20', { period: 'monthly' });
+  assert.equal(monthly.tiles.count, 3);
+  assert.equal(monthly.tiles.outside, 1_000_000);
+  assert.deepEqual(monthly.columns.map((column) => column.total), [0, 0, 0, 0, 0, 500_000, 0, 0, 0, 0, 0, 3_000_000]);
+  assert.deepEqual(monthly.columns.at(-1).count, 2);
+
+  // The repository scope: its rows only, and its pull requests' tokens from those rows.
+  const repo = pullModel.summarize(pulls, '2026-12-20', { scope: 'repo', period: 'monthly' });
+  assert.deepEqual(repo.merged.map((pull) => [pull.number, pull.tokens]), [[12, 4_000_000], [5, 500_000]]);
+  assert.deepEqual(repo.status.map((item) => item.name), ['app']);
+  const worktree = pullModel.summarize(pulls, '2026-12-20', { scope: 'worktree' });
+  assert.deepEqual(worktree.merged.map((pull) => pull.number), [12]);
+
+  // A repository with tokens but no merged PR comes last, without a median.
+  const none = pullModel.summarize({ ...pulls, rows: [...pulls.rows, ['2026-12-20', 1, 0, -1, 10]], list: pulls.list.slice(0, 1) }, '2026-12-20');
+  assert.deepEqual(none.repos.map((item) => [item.name, item.median, item.count]), [['app', 4_000_000, 1], ['lib', null, 0]]);
+  const empty = pullModel.summarize({ ...pulls, rows: [], list: [] }, '2026-12-20');
+  assert.equal(empty.empty, true);
+  assert.deepEqual([empty.tiles.median, empty.tiles.max, empty.tiles.outsideShare], [null, null, null]);
+});
+
+test('the PR view lists the PRs, opens one, asks GitHub again, and shows what gh said', () => {
+  const { view, $, views, parts, period, sent } = panel();
+  view.watch(true);
+  view.update({ ...data, pulls });
+  views.children[2].click();
+  assert.equal(parts.pulls.hidden, false);
+  assert.equal(parts.usage.hidden, true);
+  assert.deepEqual($('pull-tiles').children.map((tile) => tile.textContent), [
+    'Merged PRs2Last 30 days', 'Per PR3MMedian · max 4M', 'Not in a merged PR1M17% of all tokens', 'In merged PRs5M83% of all tokens',
+  ]);
+  assert.equal($('pull-list-title').textContent, 'PRs with the most tokens · Last 30 days');
+  const rows = $('pull-list').children;
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /^#12Add the PR view4Mapp/);
+  rows[0].querySelector('.pull-link').click();
+  assert.deepEqual(sent.at(-1), { type: 'usage-pull', key: 'app#12' });
+  assert.equal($('pull-more').hidden, true);
+  assert.equal($('pull-chart-card').hidden, true);
+  assert.match($('pull-status-text').textContent, /^gh is not signed in for lib\. Their tokens count as not in a merged PR\. Merged PRs as of /);
+  $('pull-refresh').click();
+  assert.deepEqual(sent.at(-1), { type: 'usage-pulls' });
+  assert.equal($('pull-status-text').textContent, 'Asking GitHub for merged PRs…');
+  assert.match($('pull-repos').textContent, /app4M1 PR/);
+
+  period.children[1].click();
+  assert.equal($('pull-chart-card').hidden, false);
+  assert.equal($('pull-chart').querySelectorAll('.col').length, 12);
+  assert.equal($('pull-chart-title').textContent, 'Tokens per PR · Last 12 months');
+
+  // More than ten: the rest behind "Show all".
+  const many = Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, repo: 0, number: i + 100, title: `PR ${i}`, merged: '2026-12-15' }));
+  view.update({ ...data, pulls: { ...pulls, list: many, rows: many.map((_, i) => ['2026-12-15', 0, 3, i, 1000 + i]) } });
+  assert.equal($('pull-list').children.length, 10);
+  assert.equal($('pull-more').textContent, 'Show all 12');
+  $('pull-more').click();
+  assert.equal($('pull-list').children.length, 12);
+  assert.equal($('pull-more').textContent, 'Show fewer');
+
+  view.update({ ...data, pulls: { ...pulls, rows: [], list: [], status: [] } });
+  assert.equal($('usage-status').textContent, 'No token usage in this scope yet.');
+  assert.equal($('pull-status').hidden, true);
+  assert.match($('pull-list').textContent, /No merged PRs/);
+  view.update({ ...data, pulls: { ...pulls, asking: true } });
+  assert.match($('pull-status-text').textContent, /^Asking GitHub for merged PRs…/);
+  view.update({ error: 'broken' });
+  assert.equal($('pull-body').hidden, true);
 });

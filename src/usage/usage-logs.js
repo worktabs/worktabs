@@ -1,16 +1,19 @@
 // The token counts in the agents' own logs: Claude Code's transcripts and Codex's rollout files.
-// Only the usage fields, the model, the time and the working folder leave these functions, never
-// a prompt, a reply or a tool's input or output. Testable without Electron.
+// Only the usage fields, the model, the time, the working folder and its git branch leave these
+// functions, never a prompt, a reply or a tool's input or output. Testable without Electron.
 
 const PARTS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 
-/** @typedef {{ time: number, cwd: string, model: string, input: number, output: number, cacheRead: number, cacheWrite: number, key?: string }} Call */
+/** @typedef {{ time: number, cwd: string, branch: string, model: string, input: number, output: number, cacheRead: number, cacheWrite: number, key?: string }} Call */
 
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 const text = (value) => (typeof value === 'string' && value ? value.slice(0, 200) : '');
 // A folder is kept whole: a cut one would land in another folder or none. The cap only guards
 // against a broken line.
 const folderOf = (value) => (typeof value === 'string' && value.length <= 32768 ? value : '');
+// A branch name as git keeps it; '' outside git or on a detached HEAD, which Claude Code writes
+// as "HEAD". Longer names are not branches git makes, so they are dropped rather than cut.
+const branchOf = (value) => (typeof value === 'string' && value !== 'HEAD' && value.length <= 255 ? value : '');
 
 /**
  * The API calls in complete lines of a Claude Code transcript. Claude Code writes one line per
@@ -33,7 +36,7 @@ function claudeCalls(chunk) {
     // Claude Code writes <synthetic> replies itself (an interrupted turn, an API error) without a call.
     if (!model || model === '<synthetic>' || !Number.isFinite(time)) continue;
     const call = {
-      time, cwd: folderOf(record.cwd), model,
+      time, cwd: folderOf(record.cwd), branch: branchOf(record.gitBranch), model,
       input: count(usage.input_tokens), output: count(usage.output_tokens),
       cacheRead: count(usage.cache_read_input_tokens), cacheWrite: count(usage.cache_creation_input_tokens),
     };
@@ -46,8 +49,9 @@ function claudeCalls(chunk) {
 
 /**
  * What a Codex rollout file has said so far that later lines need: the model and folder of the
- * turn, and the session's running total. Kept per file between reads.
- * @typedef {{ model?: string, cwd?: string, total?: number }} CodexState
+ * turn, the branch the session started on, and the session's running total. Kept per file
+ * between reads.
+ * @typedef {{ model?: string, cwd?: string, branch?: string, total?: number }} CodexState
  */
 
 /**
@@ -55,7 +59,9 @@ function claudeCalls(chunk) {
  * call's usage and the session's running total; Codex repeats the event with an unchanged total
  * (when only the rate limits changed), which is not another call. The calls carry `key`, their
  * time and totals, so a rollout read again under another name (moved to archived_sessions, or
- * copied into a forked session) is not counted twice.
+ * copied into a forked session) is not counted twice. The branch is the one session_meta gives
+ * (`git.branch`) when the session started: Codex does not write it again for later turns, and
+ * older rollouts have none.
  * @param {string} chunk @param {CodexState} state updated in place
  * @returns {Call[]}
  */
@@ -70,6 +76,7 @@ function codexCalls(chunk, state) {
     if (!payload || typeof payload !== 'object') continue;
     if (record.type === 'session_meta') {
       state.cwd ||= folderOf(payload.cwd);
+      state.branch ||= branchOf(payload.git?.branch);
       continue;
     }
     if (record.type === 'turn_context') {
@@ -88,7 +95,7 @@ function codexCalls(chunk, state) {
     const cacheRead = count(last.cached_input_tokens);
     const cacheWrite = count(last.cache_write_input_tokens);
     const call = {
-      time, cwd: state.cwd || '', model: state.model || '',
+      time, cwd: state.cwd || '', branch: state.branch || '', model: state.model || '',
       input: Math.max(0, count(last.input_tokens) - cacheRead - cacheWrite), output: count(last.output_tokens), cacheRead, cacheWrite,
     };
     if (PARTS.some((part) => call[part])) calls.push({ ...call, key: `codex:${record.timestamp}:${total}:${call.input}:${call.output}` });

@@ -471,3 +471,26 @@ test('the Dashboard gets the active tab\'s token usage, again after a read and a
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(!asked.includes('c'));
 });
+
+test('the PR view asks GitHub again and opens a PR it shows', async () => {
+  const events = [];
+  const calls = [];
+  const graph = createVisualizer({
+    prepareWeb: async () => null, startWeb: () => null, send: (...args) => events.push(args),
+    usage: {
+      refresh: async () => false,
+      data: async (tab) => ({ tab: tab.id }),
+      refreshPulls: async () => { calls.push('refresh'); return true; },
+      openPull: (key) => calls.push(`open ${key}`),
+    },
+  });
+  await graph.command({ type: 'usage-pulls' });
+  assert.deepEqual(calls, [], 'hidden');
+  graph.sync({ id: 'a' }, true);
+  await graph.command({ type: 'usage-pulls' });
+  assert.deepEqual(calls, ['refresh']);
+  assert.deepEqual(events.at(-1), ['usage', { tab: 'a' }]);
+  await graph.command({ type: 'usage-pull', key: '/work/app#12' });
+  await graph.command({ type: 'usage-pull', key: 12 });
+  assert.deepEqual(calls, ['refresh', 'open /work/app#12']);
+});

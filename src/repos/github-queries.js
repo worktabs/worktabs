@@ -149,6 +149,49 @@ function readPulls(answer, branches, numbers = {}) {
   return found;
 }
 
+// ---- Merged pull requests of branches ------------------------------------------------------
+
+// Merged pull requests asked for each branch: a branch name used again after a merge has one for
+// each use.
+const MERGED_PER_BRANCH = 20;
+
+// One GraphQL query for the merged pull requests of `branches`, by their head branch (b0, b1, ...),
+// for the Dashboard's tokens per pull request (src/usage/pull-usage.js). By branch rather than a
+// list of the repository's merged pull requests: only branches with tokens are asked, and none is
+// missed past a limit in a busy repository. A squash or rebase merge keeps the head branch's name.
+function mergedPullsQuery(repo, branches) {
+  const [owner, name] = repo.slug.split('/');
+  const fields = branches.map((_, i) => `b${i}: pullRequests(headRefName: $b${i}, states: MERGED, first: ${MERGED_PER_BRANCH}, `
+    + 'orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number title url mergedAt createdAt isCrossRepository } }');
+  const query = [
+    `query($owner: String!, $name: String!, ${branches.map((_, i) => `$b${i}: String!`).join(', ')}) {`,
+    `repository(owner: $owner, name: $name) { ${fields.join(' ')} } }`,
+  ].join(' ');
+  return { query, variables: { owner, name, ...Object.fromEntries(branches.map((branch, i) => [`b${i}`, branch])) } };
+}
+
+// The merged pull requests of each branch from the answer to mergedPullsQuery: branch -> [{ number,
+// title, url, mergedAt (ms), createdAt (ms or null) }], the first merged first. Those from a fork's
+// branch of the same name are someone else's work and left out.
+function readMergedPulls(answer, branches) {
+  const fields = (answer && answer.data && answer.data.repository) || {};
+  const found = new Map();
+  branches.forEach((branch, i) => {
+    const pulls = ((fields[`b${i}`] && fields[`b${i}`].nodes) || [])
+      .filter((pull) => pull && !pull.isCrossRepository && Number.isInteger(pull.number) && timeOf(pull.mergedAt) !== null)
+      .map((pull) => ({
+        number: pull.number,
+        title: String(pull.title || '').slice(0, 300),
+        url: typeof pull.url === 'string' && /^https:\/\//.test(pull.url) ? pull.url : '',
+        mergedAt: timeOf(pull.mergedAt),
+        createdAt: timeOf(pull.createdAt),
+      }))
+      .sort((a, b) => a.mergedAt - b.mergedAt);
+    found.set(branch, pulls);
+  });
+  return found;
+}
+
 // The checks of each of `heads` from the answer to pullsQuery: oid -> checks (readChecks), for
 // those GitHub has with checks.
 function readHeads(answer, heads) {
@@ -341,10 +384,12 @@ module.exports = {
   checksUrl,
   isApproved,
   mergedAtHead,
+  mergedPullsQuery,
   pullsQuery,
   readApproved,
   readChecks,
   readHeads,
+  readMergedPulls,
   readOwnedRepos,
   readPulls,
   readVisibility,

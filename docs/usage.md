@@ -453,7 +453,7 @@ A card at the top of **Activity** lists the conversations and worktrees that nob
 
 To change the period, choose **Change period** on the card. It opens **Worktabs settings > Agents > Dashboard: stalled after (days)**. You can also set `stalledDays` in the settings file ([config.md](config.md)).
 
-The right column has two views, **Usage** and **Time**. Choose one in the column's heading. The page remembers the choice until Worktabs quits, as it does Activity's period. **Daily** shows the last 30 days and **Monthly** the last 12 months, in both views. The scope buttons apply to both.
+The right column has three views, **Usage**, **Time** and **PRs**. Choose one in the column's heading. The page remembers the choice until Worktabs quits, as it does Activity's period. **Daily** shows the last 30 days and **Monthly** the last 12 months, in every view. The scope buttons apply to all three.
 
 **Usage** counts the tokens Claude Code and Codex used. **All** covers every repository and folder.
 
@@ -461,7 +461,7 @@ The right column has two views, **Usage** and **Time**. Choose one in the column
 - The chart stacks each day or month by token type: cache read, cache write, output and input, from the bottom. The bars keep their real proportions, so cache reads usually dominate. Choose **Model** or **Repository** to stack by those instead. The four largest get their own color and the rest are grouped as **Other**. Hover over a column or focus the chart and use the arrow keys for its details.
 - The lists rank models and repositories by tokens in the period, with their share and cache hit rate.
 
-Worktabs reads only the usage fields of the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored.
+Worktabs reads only the usage fields, the working folder and its Git branch from the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored.
 
 Each call belongs to the repository of its working folder. A worktree counts toward its repository, including worktrees removed later. A folder outside any repository Worktabs knows appears as **Unknown folder**. Worktabs guesses the repository of a removed worktree that it never saw from its name, such as `<repository>-<task>` next to the repository.
 
@@ -482,6 +482,23 @@ What counts:
 - Time belongs to the repository and worktree of the conversation's working folder (or its tab's folder), placed as token usage is.
 
 The times stay on this computer in `activity-time.json` in the data folder for 13 months ([config.md](config.md#data-folder)). They hold no titles, prompts or replies. Turning off `harnessRecord` stops recording them.
+
+**PRs** relates tokens to the pull requests they went into, as a measure of effort per change rather than raw volume.
+
+- The tiles show how many PRs merged in the period, the median tokens per PR with the largest, the period's tokens that belong to no merged PR with their share, and the period's tokens that do.
+- **PRs with the most tokens** lists the PRs merged in the period, largest first, with the repository and the day each merged. Choose a PR's number or title to open it on GitHub. The first 10 are shown; choose **Show all** for the rest.
+- **Per PR by repository** shows each repository's median tokens per PR and how many merged. A repository with tokens but no merged PR in the period is listed last without a median.
+- In **Monthly**, a chart shows the median tokens per PR for each month.
+- A PR counts every token attributed to it, also those used before the period. **All**, **Current repository** and **Current worktree** count only the tokens from that scope. A PR without agent tokens is not listed.
+
+How tokens are attributed:
+
+- Each API call keeps the Git branch of the conversation's working folder: the branch Claude Code records on each line of its transcript, or the branch a Codex session started on. Older Codex sessions do not record a branch. A conversation whose working folder is one worktree but which edits another (by its path, or through a subagent) counts toward the branch of its working folder.
+- Worktabs asks GitHub with `gh` for the merged PRs whose head branch has that name, in the repository of the working folder. This works after the worktree is removed, because the repository of each folder is kept. Squash and rebase merges match too, since only the branch name is compared. PRs from forks are left out.
+- A day's tokens on a branch go to the first PR from that branch that merged on that day or later. A branch name used for several PRs gives each PR the days up to its merge. Tokens after the last merge belong to no PR yet, and move to the next PR from that branch once it merges. Matching is by local day, so work on the day of a merge counts toward that PR.
+- Tokens outside Git, on a detached HEAD, without a recorded branch, on a branch without a merged PR, or in a repository not on GitHub count as **Not in a merged PR**. They are never dropped.
+
+Worktabs keeps GitHub's answers in `pull-requests.json` in the data folder ([config.md](config.md#data-folder)) and asks again after 30 minutes, only for branches with tokens since their last merged PR. Opening Dashboard does not call GitHub each time. Choose **Refresh** next to the status line to ask again now. `gh` runs where the repository is: in WSL for a repository in WSL, signed in there. When `gh` is missing or not signed in, or GitHub is out of reach, the status line says so and the tokens count as not in a merged PR. A failed attempt is retried after 30 minutes or on **Refresh**. Turning off `harnessRecord` turns this view off with token usage.
 
 The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
 

@@ -24,6 +24,7 @@
     "stalled.js",
     "usage-model.js",
     "time-model.js",
+    "pull-model.js",
     "usage.js",
     "visualizer.js",
     "startup.js",

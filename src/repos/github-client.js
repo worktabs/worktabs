@@ -4,8 +4,9 @@
 const { parseLinuxPath } = require('../wsl/wsl');
 const { hostnameIn, jsonHosts, parseRemote, providerOf, remoteKey, remoteOf, remoteParts, statusHosts } = require('./github-remote');
 const {
-  APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, answerOf, checksUrl, isApproved, mergedAtHead, pullsQuery, readApproved,
-  readChecks, readHeads, readOwnedRepos, readPulls, readVisibility, startsChecks, visibilityGroups, visibilityQuery,
+  APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, answerOf, checksUrl, isApproved, mergedAtHead, mergedPullsQuery, pullsQuery,
+  readApproved, readChecks, readHeads, readMergedPulls, readOwnedRepos, readPulls, readVisibility, startsChecks,
+  visibilityGroups, visibilityQuery,
 } = require('./github-queries');
 
 function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, runGit }) {
@@ -169,6 +170,23 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
     return { pulls: readPulls(answer, branches, numbers), heads: readHeads(answer, heads) };
   }
 
+  // Branches asked about in one call to mergedPulls: the query names each.
+  const MERGED_BATCH = 100;
+
+  // The merged pull requests of `branches` of the GitHub repository `repo` ({ url, slug }), as
+  // readMergedPulls reads them, with a call to gh where `folder` is for each MERGED_BATCH of them.
+  // Rejects as branchPulls does.
+  async function mergedPulls(repo, branches, { folder = null, timeout = 30000 } = {}) {
+    const found = new Map();
+    for (let i = 0; i < branches.length; i += MERGED_BATCH) {
+      const batch = branches.slice(i, i + MERGED_BATCH);
+      const { query, variables } = mergedPullsQuery(repo, batch);
+      const answer = await graphql(new URL(repo.url).host, query, variables, { folder, timeout });
+      for (const [branch, pulls] of readMergedPulls(answer, batch)) found.set(branch, pulls);
+    }
+    return found;
+  }
+
   // ---- Visibility of repositories ------------------------------------------------------------
 
   // Repositories asked about in one call: the query names each, and a command line has a limit.
@@ -257,12 +275,14 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
     forgetHostLookups,
     gitProtocol,
     githubRepo,
+    githubRemote,
     hasBranchPage,
     hostnameIn,
     isApproved,
     jsonHosts,
     lookup,
     mergedAtHead,
+    mergedPulls,
     ownedRepos,
     pageUrl,
     parseRemote,

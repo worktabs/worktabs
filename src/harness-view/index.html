@@ -156,6 +156,7 @@
                 <h2 id="usage-title"><span id="usage-views" role="group" data-i18n-aria-label="View">
                   <button type="button" value="usage" aria-pressed="true" data-i18n="Usage"></button>
                   <button type="button" value="time" aria-pressed="false" data-i18n="Time"></button>
+                  <button type="button" value="pulls" aria-pressed="false" data-i18n="PRs"></button>
                 </span></h2>
                 <div id="usage-period" class="switch" role="group" data-i18n-aria-label="Period">
                   <button type="button" value="daily" aria-pressed="true" data-i18n="Daily"></button>
@@ -203,6 +204,30 @@
                   </section>
                 </div>
                 <p id="time-foot" class="foot" data-i18n="Counts only the time Worktabs observed. Time while the app was closed or a state could not be read never counts as waiting. A subagent counts as one with its parent conversation."></p>
+              </div>
+              <div data-view="pulls" hidden>
+                <div id="pull-status" class="pull-status" hidden>
+                  <span id="pull-status-text" role="status"></span>
+                  <button type="button" id="pull-refresh" class="pull-action" data-i18n="Refresh"></button>
+                </div>
+                <div id="pull-body" class="view-body" hidden>
+                  <div id="pull-tiles" class="tiles"></div>
+                  <section id="pull-chart-card" class="usage-card" hidden>
+                    <div class="card-head"><h3 id="pull-chart-title"></h3></div>
+                    <div id="pull-legend" class="legend"></div>
+                    <div id="pull-chart" class="chart"></div>
+                  </section>
+                  <section class="usage-card">
+                    <div class="card-head"><h3 id="pull-list-title"></h3></div>
+                    <div id="pull-list" class="pull-list"></div>
+                    <button type="button" id="pull-more" class="pull-action" hidden></button>
+                  </section>
+                  <section class="usage-card">
+                    <div class="card-head"><h3 id="pull-repos-title"></h3></div>
+                    <div id="pull-repos" class="rank"></div>
+                  </section>
+                </div>
+                <p id="pull-foot" class="foot" data-i18n="A PR gets the tokens of the conversations on its branch, found by the branch's name, also in worktrees removed since. A day's tokens go to the first PR of that branch merged on that day or later. PRs come from GitHub through gh and are kept for 30 minutes. Tokens on a branch without a merged PR, outside git, or in a repository not on GitHub count as not in a merged PR."></p>
               </div>
             </section>
           </div>
@@ -305,6 +330,7 @@
     <script src="stalled.js"></script>
     <script src="usage-model.js"></script>
     <script src="time-model.js"></script>
+    <script src="pull-model.js"></script>
     <script src="usage.js"></script>
     <script src="visualizer.js"></script>
     <script src="startup.js"></script>
