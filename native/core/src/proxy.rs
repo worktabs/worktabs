@@ -334,10 +334,13 @@ async fn serve_http(
                 .collect::<Vec<_>>()
         })
         .collect();
-    let mut out = format!(
-        "{method} {} HTTP/1.1\r\n",
-        &url[url::Position::BeforePath..url::Position::AfterQuery]
-    );
+    // Through the user's proxy, plain HTTP goes as an ordinary proxied request in absolute form,
+    // not as a CONNECT: many proxies (Squid's default among them) allow CONNECT only to TLS ports.
+    let target = match &scope.upstream {
+        Some(_) => &url[..url::Position::AfterQuery],
+        None => &url[url::Position::BeforePath..url::Position::AfterQuery],
+    };
+    let mut out = format!("{method} {target} HTTP/1.1\r\n");
     for h in req.headers.iter() {
         let name = h.name.to_ascii_lowercase();
         if HOP_BY_HOP.contains(&name.as_str()) || listed.contains(&name) {
@@ -348,9 +351,16 @@ async fn serve_http(
         out.push_str(&String::from_utf8_lossy(h.value));
         out.push_str("\r\n");
     }
+    if let Some(auth) = scope.upstream.as_ref().and_then(|u| u.auth.as_ref()) {
+        out.push_str(&format!("Proxy-Authorization: {auth}\r\n"));
+    }
     // One request per connection: the destination closes after its answer, and so do we.
     out.push_str("Connection: close\r\n\r\n");
-    let (mut up, ip) = match establish(scope, &host, port).await {
+    let conn = match &scope.upstream {
+        Some(proxy) => net::connect_proxy(proxy).await.map(|s| (s, None)),
+        None => establish(scope, &host, port).await,
+    };
+    let (mut up, ip) = match conn {
         Ok(v) => v,
         Err(f) => {
             respond(&mut sock, f.http_status()).await;

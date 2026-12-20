@@ -308,6 +308,45 @@ async fn chains_through_the_users_upstream_proxy() {
 }
 
 #[tokio::test]
+async fn plain_http_goes_to_the_upstream_as_a_proxied_request() {
+    // An upstream that, like Squid by default, would refuse CONNECT to port 80: it answers
+    // with the request head it got, so the test sees what the core sent.
+    let up = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up_port = up.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = up.accept().await.unwrap();
+        let head = read_head(&mut s).await;
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{head}",
+            head.len()
+        );
+        s.write_all(reply.as_bytes()).await.unwrap();
+        s.shutdown().await.unwrap();
+    });
+    let mut h = harness(Some(format!("http://me:pw@127.0.0.1:{up_port}"))).await;
+    let mut s = TcpStream::connect(("127.0.0.1", h.port)).await.unwrap();
+    let req = format!(
+        "GET http://example.test/a?b=1 HTTP/1.1\r\nHost: example.test\r\nProxy-Authorization: {}\r\n\r\n",
+        h.basic()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    s.read_to_string(&mut answer).await.unwrap();
+    assert!(
+        answer.contains("GET http://example.test/a?b=1 HTTP/1.1\r\n"),
+        "{answer}"
+    );
+    assert!(
+        answer.contains(&format!("Proxy-Authorization: Basic {}\r\n", b64("me:pw"))),
+        "the user's login goes to their proxy, not the scope token: {answer}"
+    );
+    assert!(!answer.contains(&h.token));
+    let f = h.finished().await;
+    assert_eq!(f["via"], "upstream", "{f}");
+    assert_eq!(f["outcome"], "ok");
+}
+
+#[tokio::test]
 async fn protocol_over_stdio() {
     use tokio::process::Command;
     let mut child = Command::new(env!("CARGO_BIN_EXE_worktabs-core"))
