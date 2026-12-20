@@ -118,7 +118,7 @@ pub async fn relay(
 }
 
 /// The relay over any stream halves, so tests can use in-memory pipes with tiny buffers.
-async fn relay_halves<CR, CW, UR, UW>(
+pub(crate) async fn relay_halves<CR, CW, UR, UW>(
     (mut cr, mut cw): (CR, CW),
     (mut ur, mut uw): (UR, UW),
     idle: Duration,

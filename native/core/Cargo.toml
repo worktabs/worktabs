@@ -1,10 +1,10 @@
 [package]
 name = "worktabs-core"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-description = "Worktabs' native core: the outbound proxy for the processes a tab starts (spike)"
+description = "Worktabs' native core: the recording proxy for the processes a local tab starts"
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros"] }

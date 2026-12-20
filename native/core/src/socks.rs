@@ -1,10 +1,14 @@
 //! The SOCKS5 CONNECT subset (RFC 1928), for tools that only speak `ALL_PROXY=socks5h://`.
 //!
-//! Username/password authentication (RFC 1929) is accepted so the scope token can ride in the
-//! proxy URL as it does for HTTP. BIND and UDP ASSOCIATE are refused.
+//! The scope token rides in the proxy URL as it does for HTTP and arrives by username/password
+//! authentication (RFC 1929). A wrong one fails that step, as the RFC asks. A client that
+//! offers no authentication gets through the handshake so its destination can be recorded, and
+//! is then refused before anything is connected. BIND and UDP ASSOCIATE are refused.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+
+use crate::auth::Token;
 
 pub const REP_OK: u8 = 0x00;
 pub const REP_FAILURE: u8 = 0x01;
@@ -16,8 +20,9 @@ pub const REP_ADDRESS_TYPE: u8 = 0x08;
 pub struct Request {
     pub host: String,
     pub port: u16,
-    /// The password (or user name) the client authenticated with, if it did.
-    pub credential: Option<String>,
+    /// `Valid`, or `Missing` for a client that offered no authentication: the caller refuses
+    /// it. A wrong token never gets this far.
+    pub token: Token,
 }
 
 pub enum Refused {
@@ -32,17 +37,23 @@ impl From<std::io::Error> for Refused {
     }
 }
 
-pub async fn handshake(s: &mut TcpStream) -> Result<Request, Refused> {
+pub async fn handshake(s: &mut TcpStream, expected: &str) -> Result<Request, Refused> {
     let mut head = [0u8; 2];
     s.read_exact(&mut head).await?;
     let mut methods = vec![0u8; head[1] as usize];
     s.read_exact(&mut methods).await?;
-    let credential = if methods.contains(&0x02) {
+    let token = if methods.contains(&0x02) {
         s.write_all(&[0x05, 0x02]).await?;
-        Some(read_credentials(s).await?)
+        let credential = read_credentials(s).await?;
+        if Token::check(expected, Some(&credential)) != Token::Valid {
+            s.write_all(&[0x01, 0x01]).await?;
+            return Err(Refused::Rejected("token_invalid"));
+        }
+        s.write_all(&[0x01, 0x00]).await?;
+        Token::Valid
     } else if methods.contains(&0x00) {
         s.write_all(&[0x05, 0x00]).await?;
-        None
+        Token::Missing
     } else {
         s.write_all(&[0x05, 0xFF]).await?;
         return Err(Refused::Rejected("socks_unsupported"));
@@ -88,7 +99,7 @@ pub async fn handshake(s: &mut TcpStream) -> Result<Request, Refused> {
     Ok(Request {
         host,
         port: u16::from_be_bytes(port),
-        credential,
+        token,
     })
 }
 
@@ -101,8 +112,6 @@ async fn read_credentials(s: &mut TcpStream) -> std::io::Result<String> {
     s.read_exact(&mut plen).await?;
     let mut pass = vec![0u8; plen[0] as usize];
     s.read_exact(&mut pass).await?;
-    // The spike records whether the token came, and does not refuse without it yet.
-    s.write_all(&[0x01, 0x00]).await?;
     let pass = String::from_utf8_lossy(&pass).into_owned();
     Ok(if pass.is_empty() {
         String::from_utf8_lossy(&user).into_owned()

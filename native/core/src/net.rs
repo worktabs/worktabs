@@ -28,6 +28,11 @@ pub enum Failure {
     Connect(String),
     ConnectTimeout,
     Upstream(String),
+    /// The user's proxy asked for a Basic login and refused the one in its URL (or there was
+    /// none).
+    UpstreamAuth,
+    /// The user's proxy asked for a login the core cannot give (NTLM, Negotiate, Digest).
+    UpstreamAuthUnsupported,
 }
 
 impl Failure {
@@ -39,6 +44,8 @@ impl Failure {
             Failure::Connect(_) => "connect_error",
             Failure::ConnectTimeout => "connect_timeout",
             Failure::Upstream(_) => "upstream_proxy_error",
+            Failure::UpstreamAuth => "upstream_auth_failed",
+            Failure::UpstreamAuthUnsupported => "upstream_auth_unsupported",
         }
     }
 
@@ -139,8 +146,6 @@ pub async fn connect_any(addrs: &[IpAddr], port: u16) -> Result<(TcpStream, IpAd
     Err(last)
 }
 
-/// Opens a tunnel to `host:port` through the user's proxy with CONNECT. The proxy resolves the
-/// name, so Worktabs only knows the name it asked for (the record says so with `via`).
 /// The user's own proxy that a scope chains through.
 #[derive(Clone, PartialEq)]
 pub struct Upstream {
@@ -202,11 +207,14 @@ pub async fn connect_proxy(proxy: &Upstream) -> Result<TcpStream, Failure> {
     Ok(connect_any(&addrs, proxy.port).await?.0)
 }
 
+/// Opens a tunnel to `host:port` through the user's proxy with CONNECT. The proxy resolves the
+/// name, so Worktabs only knows the name it asked for (the record says so with `via`). Bytes
+/// the proxy sent after its reply head belong to the tunnel and are returned with it.
 pub async fn connect_upstream(
     proxy: &Upstream,
     host: &str,
     port: u16,
-) -> Result<TcpStream, Failure> {
+) -> Result<(TcpStream, Vec<u8>), Failure> {
     let mut s = connect_proxy(proxy).await?;
     let authority = if host.contains(':') {
         format!("[{host}]:{port}")
@@ -221,28 +229,74 @@ pub async fn connect_upstream(
     s.write_all(req.as_bytes())
         .await
         .map_err(|e| Failure::Upstream(e.to_string()))?;
-    // Read the reply head byte by byte so no tunnel bytes after it are swallowed.
-    let mut head = Vec::new();
+    let (head, rest) = read_reply_head(&mut s).await?;
+    match reply_status(&head)? {
+        200 => Ok((s, rest)),
+        code => Err(refused(code, &head)),
+    }
+}
+
+/// Reads a reply head from the user's proxy, and the bytes after it that came in the same
+/// reads.
+pub async fn read_reply_head(s: &mut TcpStream) -> Result<(Vec<u8>, Vec<u8>), Failure> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
     let read = async {
-        let mut b = [0u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            if head.len() > 8192 || s.read(&mut b).await? == 0 {
-                return Err(std::io::Error::other("bad reply"));
+        loop {
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                let rest = buf.split_off(pos + 4);
+                return Ok((std::mem::take(&mut buf), rest));
             }
-            head.push(b[0]);
+            if buf.len() > MAX_REPLY_HEAD {
+                return Err(Failure::Upstream("reply head too large".into()));
+            }
+            match s.read(&mut chunk).await {
+                Ok(0) => return Err(Failure::Upstream("closed before replying".into())),
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                Err(e) => return Err(Failure::Upstream(e.to_string())),
+            }
         }
-        Ok(())
     };
     timeout(CONNECT_TOTAL, read)
         .await
         .map_err(|_| Failure::Upstream("reply timed out".into()))?
-        .map_err(|e| Failure::Upstream(e.to_string()))?;
-    let status = String::from_utf8_lossy(&head);
-    let code = status.split_whitespace().nth(1).unwrap_or("");
-    if code != "200" {
-        return Err(Failure::Upstream(format!("refused with {code}")));
+}
+
+const MAX_REPLY_HEAD: usize = 32 * 1024;
+
+pub fn reply_status(head: &[u8]) -> Result<u16, Failure> {
+    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut reply = httparse::Response::new(&mut headers);
+    match reply.parse(head) {
+        Ok(httparse::Status::Complete(_)) => reply
+            .code
+            .ok_or_else(|| Failure::Upstream("no status".into())),
+        _ => Err(Failure::Upstream("bad reply".into())),
     }
-    Ok(s)
+}
+
+/// Why the user's proxy refused. A 407 is told apart by the logins it offers: a Basic one means
+/// the login from the proxy URL was missing or wrong; any other kind (NTLM, Negotiate) is one
+/// the core cannot give, which the app reports as an unsupported proxy.
+pub fn refused(code: u16, head: &[u8]) -> Failure {
+    if code != 407 {
+        return Failure::Upstream(format!("refused with {code}"));
+    }
+    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut reply = httparse::Response::new(&mut headers);
+    let _ = reply.parse(head);
+    let basic = reply.headers.iter().any(|h| {
+        h.name.eq_ignore_ascii_case("proxy-authenticate")
+            && String::from_utf8_lossy(h.value)
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("basic")
+    });
+    if basic {
+        Failure::UpstreamAuth
+    } else {
+        Failure::UpstreamAuthUnsupported
+    }
 }
 
 #[cfg(test)]
@@ -259,6 +313,15 @@ mod tests {
         assert!(split_host_port("::1:80").is_err());
         assert!(split_host_port("example.com").is_err());
         assert!(split_host_port("example.com:0").is_err());
+    }
+
+    #[test]
+    fn tells_upstream_logins_apart() {
+        let basic = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"corp\"\r\n\r\n";
+        assert_eq!(refused(407, basic), Failure::UpstreamAuth);
+        let ntlm = b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: NTLM\r\nProxy-Authenticate: Negotiate\r\n\r\n";
+        assert_eq!(refused(407, ntlm), Failure::UpstreamAuthUnsupported);
+        assert_eq!(reply_status(b"HTTP/1.1 200 OK\r\n\r\n").unwrap(), 200);
     }
 
     #[test]

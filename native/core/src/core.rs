@@ -1,17 +1,16 @@
-//! The core's state: scopes, rules, open connections, and the event stream to the app.
+//! The core's state: scopes, open connections, and the event stream to the app.
 
 use std::collections::HashMap;
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
+use crate::auth::{Token, valid_token};
 use crate::protocol::{CAPABILITIES, Envelope, Request, VERSION, reply_err, reply_ok};
 
 /// What a connection needs to know about the scope it came in on. Owned and cloned into each
@@ -39,17 +38,18 @@ pub struct Live {
 pub struct Core {
     out: UnboundedSender<Value>,
     scopes: Mutex<HashMap<String, ScopeEntry>>,
-    deny: RwLock<Vec<String>>,
     next_conn: AtomicU64,
     active: Mutex<HashMap<u64, Arc<Live>>>,
 }
+
+/// Why a scope could not be opened: a stable code for the app and a message for its log.
+type Refusal = (&'static str, String);
 
 impl Core {
     pub fn new(out: UnboundedSender<Value>) -> Arc<Self> {
         let core = Arc::new(Core {
             out,
             scopes: Mutex::new(HashMap::new()),
-            deny: RwLock::new(Vec::new()),
             next_conn: AtomicU64::new(1),
             active: Mutex::new(HashMap::new()),
         });
@@ -66,35 +66,33 @@ impl Core {
     pub async fn handle_line(self: &Arc<Self>, line: &str) -> Value {
         let envelope: Envelope = match serde_json::from_str(line) {
             Ok(e) => e,
-            Err(e) => return reply_err(&Value::Null, &format!("bad request: {e}")),
+            Err(e) => {
+                return reply_err(&Value::Null, "bad-request", &format!("bad request: {e}"));
+            }
         };
         let id = envelope.id;
         let request: Request = match serde_json::from_value(envelope.request) {
             Ok(r) => r,
-            Err(e) => return reply_err(&id, &format!("bad request: {e}")),
+            Err(e) => return reply_err(&id, "bad-request", &format!("bad request: {e}")),
         };
         match request {
             Request::Hello => reply_ok(
                 &id,
                 json!({ "version": VERSION, "capabilities": CAPABILITIES }),
             ),
-            Request::OpenScope { scope, upstream } => {
-                match self.open_scope(scope, upstream).await {
-                    Ok((port, token)) => reply_ok(&id, json!({ "port": port, "token": token })),
-                    Err(e) => reply_err(&id, &e),
-                }
-            }
+            Request::OpenScope {
+                scope,
+                token,
+                port,
+                upstream,
+            } => match self.open_scope(scope, token, port, upstream).await {
+                Ok(port) => reply_ok(&id, json!({ "port": port })),
+                Err((code, message)) => reply_err(&id, code, &message),
+            },
             Request::CloseScope { scope } => {
                 if let Some(entry) = self.scopes.lock().unwrap().remove(&scope) {
                     entry.accept.abort();
                 }
-                reply_ok(&id, json!({}))
-            }
-            Request::SetRules { deny } => {
-                *self.deny.write().unwrap() = deny
-                    .into_iter()
-                    .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
-                    .collect();
                 reply_ok(&id, json!({}))
             }
         }
@@ -103,22 +101,46 @@ impl Core {
     async fn open_scope(
         self: &Arc<Self>,
         name: String,
+        token: String,
+        port: Option<u16>,
         upstream: Option<String>,
-    ) -> Result<(u16, String), String> {
+    ) -> Result<u16, Refusal> {
         if name.is_empty() {
-            return Err("scope is empty".into());
+            return Err(("bad-request", "scope is empty".into()));
+        }
+        if !valid_token(&token) {
+            return Err((
+                "bad-token",
+                "the token must be 32 to 128 URL-safe characters".into(),
+            ));
         }
         if let Some(entry) = self.scopes.lock().unwrap().get(&name) {
-            // Opening twice returns the same listener: the app may retry after a lost reply.
-            return Ok((entry.port, entry.token.clone()));
+            return same_scope(entry, &token, port);
         }
-        let upstream = upstream.map(|u| parse_upstream(&u)).transpose()?;
-        // Loopback only: the listener must never be an open proxy for the network.
-        let listener = TcpListener::bind("127.0.0.1:0")
+        let upstream = upstream
+            .map(|u| parse_upstream(&u))
+            .transpose()
+            .map_err(|e| ("bad-upstream", e))?;
+        // Loopback only: the listener must never be an open proxy for the network. A given port
+        // is taken without SO_REUSEADDR on Windows (tokio sets it only on Unix, where it merely
+        // lets a listener reuse a port with connections in TIME_WAIT); on Windows it would let
+        // another process share the port.
+        let listener = TcpListener::bind(("127.0.0.1", port.unwrap_or(0)))
             .await
-            .map_err(|e| format!("listen failed: {e}"))?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let token = new_token();
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+                    if port.is_some() =>
+                {
+                    (
+                        "port-in-use",
+                        format!("port {} is taken: {e}", port.unwrap()),
+                    )
+                }
+                _ => ("listen-failed", format!("listen failed: {e}")),
+            })?;
+        let bound = listener
+            .local_addr()
+            .map_err(|e| ("listen-failed", e.to_string()))?;
         let info = ScopeInfo {
             name: name.clone(),
             token: token.clone(),
@@ -127,40 +149,35 @@ impl Core {
         let core = Arc::clone(self);
         let accept = tokio::spawn(async move {
             loop {
-                let Ok((sock, peer)) = listener.accept().await else {
-                    continue;
-                };
-                let core = Arc::clone(&core);
-                let info = info.clone();
-                tokio::spawn(async move { crate::proxy::handle(core, info, sock, peer).await });
+                match listener.accept().await {
+                    Ok((sock, peer)) => {
+                        let core = Arc::clone(&core);
+                        let info = info.clone();
+                        tokio::spawn(
+                            async move { crate::proxy::handle(core, info, sock, peer).await },
+                        );
+                    }
+                    // Out of file handles and the like: back off a little instead of spinning
+                    // on an error that will repeat at once.
+                    Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                }
             }
         });
         let mut scopes = self.scopes.lock().unwrap();
         if let Some(entry) = scopes.get(&name) {
             // Lost a race with a concurrent open of the same scope; keep the first.
             accept.abort();
-            return Ok((entry.port, entry.token.clone()));
+            return same_scope(entry, &token, port);
         }
         scopes.insert(
             name,
             ScopeEntry {
-                port,
-                token: token.clone(),
+                port: bound.port(),
+                token,
                 accept,
             },
         );
-        Ok((port, token))
-    }
-
-    /// Placeholder rule check: a denied name matches itself and its subdomains. Addresses are
-    /// matched as text. The real evaluator will judge resolved addresses too.
-    pub fn denied(&self, host: &str) -> bool {
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        self.deny
-            .read()
-            .unwrap()
-            .iter()
-            .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+        Ok(bound.port())
     }
 
     pub fn begin(&self) -> (u64, Arc<Live>) {
@@ -175,7 +192,22 @@ impl Core {
     }
 }
 
-/// Reports the running byte counts once a second while anything is open, so the view can show
+/// Opening a scope that is already open returns its listener when it is the same request: the
+/// app may retry after a lost reply. Another token or port is a mistake the app must hear of.
+fn same_scope(entry: &ScopeEntry, token: &str, port: Option<u16>) -> Result<u16, Refusal> {
+    if Token::check(&entry.token, Some(token)) == Token::Valid
+        && port.is_none_or(|p| p == entry.port)
+    {
+        Ok(entry.port)
+    } else {
+        Err((
+            "scope-conflict",
+            "the scope is open with another token or port".into(),
+        ))
+    }
+}
+
+/// Reports the running byte counts once a second while anything is open, so a view can show
 /// rates for long downloads before they finish.
 async fn stats_loop(core: std::sync::Weak<Core>) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -220,28 +252,6 @@ fn parse_upstream(text: &str) -> Result<crate::net::Upstream, String> {
     })
 }
 
-/// A 128-bit token for a scope's proxy URL.
-///
-/// Spike stand-in: RandomState is seeded from the OS once per process, and each hasher adds a
-/// fresh counter. The real core should take its bytes straight from the OS (getrandom).
-fn new_token() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let state = RandomState::new();
-    let mut parts = [0u64; 2];
-    for part in &mut parts {
-        let mut h = state.build_hasher();
-        h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
-        h.write_u128(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0),
-        );
-        *part = h.finish();
-    }
-    format!("{:016x}{:016x}", parts[0], parts[1])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,20 +270,24 @@ mod tests {
         assert!(parse_upstream("socks5://127.0.0.1:1080").is_err());
     }
 
-    #[test]
-    fn tokens_differ() {
-        assert_ne!(new_token(), new_token());
-        assert_eq!(new_token().len(), 32);
-    }
-
     #[tokio::test]
-    async fn deny_matches_subdomains_only_on_label_boundaries() {
+    async fn reopening_needs_the_same_token_and_port() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let core = Core::new(tx);
-        core.handle_line(r#"{"id":1,"op":"setRules","deny":["Example.com."]}"#)
+        let token = "t".repeat(32);
+        let open = |token: &str, port: Option<u16>| {
+            serde_json::json!({ "id": 1, "op": "openScope", "scope": "a", "token": token, "port": port })
+                .to_string()
+        };
+        let first = core.handle_line(&open(&token, None)).await;
+        let port = first["port"].as_u64().unwrap() as u16;
+        let again = core.handle_line(&open(&token, Some(port))).await;
+        assert_eq!(again["port"], port);
+        let other = core.handle_line(&open(&"u".repeat(32), None)).await;
+        assert_eq!(other["code"], "scope-conflict");
+        let short = core
+            .handle_line(r#"{"id":2,"op":"openScope","scope":"b","token":"x"}"#)
             .await;
-        assert!(core.denied("example.com"));
-        assert!(core.denied("api.example.com"));
-        assert!(!core.denied("notexample.com"));
+        assert_eq!(short["code"], "bad-token");
     }
 }
