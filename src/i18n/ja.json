@@ -1457,5 +1457,12 @@
   "Approve a connection to {host}?": "{host} への接続を許可しますか？",
   "{source} is waiting to connect to {destination}. Answer in the Security view before it expires.": "{source} が {destination} への接続を待っています。期限が切れる前にセキュリティビューで応答してください。",
   "Not measured for these connections": "これらの接続では計測していません",
-  "App · 1 scope with its own mode": "アプリ · 独自のモードを持つスコープ 1 件"
+  "App · 1 scope with its own mode": "アプリ · 独自のモードを持つスコープ 1 件",
+  "Start {name} without {mode} protection?": "{name} を{mode}の保護なしで起動しますか？",
+  "Enforcement for the programs of this worktree stopped working.": "このワークツリーのプログラムに対する制御が動かなくなりました。",
+  "Worktabs cannot apply {mode} to the programs this worktree runs yet: code-server, extensions, agents and terminals.": "Worktabs はこのワークツリーで動くプログラム（code-server、拡張、エージェント、ターミナル）にまだ{mode}を適用できません。",
+  "If it starts, their connections are neither blocked nor recorded. Worktabs’ own pages keep {mode}.": "起動すると、それらの接続は遮断も記録もされません。Worktabs 自身の画面は{mode}のままです。",
+  "Start without protection": "保護なしで起動",
+  "Don’t start": "起動しない",
+  "{name} was not started: its mode cannot be applied to its programs yet.": "{name} は起動していません: そのモードをまだプログラムに適用できません。"
 }
