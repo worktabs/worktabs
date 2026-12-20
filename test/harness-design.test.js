@@ -127,3 +127,29 @@ test('in WSL, a file in the distribution user\'s home is keyed from ~ as the rec
   assert.equal(designKey('\\\\wsl.localhost\\Ubuntu\\etc\\a.md', folder, home), '\\\\wsl.localhost\\Ubuntu\\etc\\a.md');
   assert.equal(designKey('C:\\Users\\me\\.claude\\a.md', 'C:\\src\\app', home), '~/.claude/a.md');
 });
+
+test('a WSL folder\'s design is read through the distribution\'s agent while it runs', async (t) => {
+  const { wslDistro } = require('../src/wsl/wsl');
+  const { fakeAgent } = require('./support');
+  const root = tempDir(t);
+  const fake = fakeAgent(root);
+  const distro = wslDistro('WorktabsDesignTest');
+  const saved = { agent: distro.agent, request: distro.request };
+  t.after(() => Object.assign(distro, saved));
+  distro.agent = fake.agent;
+  distro.request = fake.request;
+  const linux = (file) => path.join(root, ...file.split('/').filter(Boolean));
+  write(linux('/home/me/src/app/CLAUDE.md'), '# App\n\n@~/.claude/shared.md\n');
+  write(linux('/home/me/src/app/docs/CLAUDE.md'), 'Docs notes.\n');
+  write(linux('/home/me/src/app/.claude/skills/ship/SKILL.md'), '---\nname: ship\n---\n');
+  write(linux('/home/me/.claude/shared.md'), 'Shared.\n');
+  write(linux('/home/me/.claude/settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } }));
+  const { nodes } = await readDesign('\\\\wsl.localhost\\WorktabsDesignTest\\home\\me\\src\\app', { home: path.join(root, 'windows-home') });
+  assert.deepEqual(nodes.filter((n) => n.lane === 'context').map((n) => n.key).sort(), ['CLAUDE.md', 'docs/CLAUDE.md', '~/.claude/shared.md']);
+  const skill = nodes.find((n) => n.id === 'skill:ship');
+  assert.ok(skill?.available > 0);
+  assert.ok(nodes.some((n) => n.id === 'hook:Stop\tsay done' && n.scope === 'user'));
+  // Every read went to the agent, by Linux path, and each kind of read was used.
+  assert.ok(fake.requests.every((r) => r.path.startsWith('/home/me/')));
+  assert.deepEqual([...new Set(fake.requests.map((r) => r.op))].sort(), ['entries', 'read', 'stat']);
+});

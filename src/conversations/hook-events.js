@@ -1,6 +1,7 @@
 // What the tabs' agents and helper extensions tell the app through the hook server (hooks.js),
 // handed to the conversation store, the usage trackers, and the app. Paths from a tab in WSL are
-// Linux paths: they are read here through \\wsl.localhost.
+// Linux paths: the app names them by their \\wsl.localhost paths, and reads them through the
+// distribution's agent while it runs (wsl-files.js).
 const path = require('path');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
 const { RECORD_ONLY_EVENTS } = require('./hooks');
@@ -12,8 +13,8 @@ function localPath(folder, target) {
   return wsl && typeof target === 'string' && target.startsWith('/') ? windowsPath(wsl.distro, target) : target;
 }
 
-// The app reads the transcript, and compares the working folder with the tabs' folders, through
-// \\wsl.localhost.
+// The app reads the transcript, and compares the working folder with the tabs' folders, by their
+// \\wsl.localhost paths.
 function localHookInput(folder, input) {
   if (!parseLinuxPath(folder)) return input;
   const local = { ...input };

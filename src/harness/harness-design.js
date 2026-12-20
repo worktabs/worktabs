@@ -3,11 +3,12 @@
 // Harness tab (#107) lays this over what the record (harness-record.js) observed, so the keys
 // here match the record's: paths as shownPath() keeps them, hooks as `<event>\t<command>`.
 //
-// Reads files only, asynchronously: a folder in WSL is read through \\wsl.localhost, where a read
-// waits for the distribution. Runs no Electron code, so the tests can load it.
-const fs = require('fs');
+// Reads files only, asynchronously: a folder in WSL is read through the distribution's agent, or
+// through \\wsl.localhost when none runs (wsl-files.js), where a read waits for the distribution.
+// Runs no Electron code, so the tests can load it.
 const path = require('path');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
+const files = require('../wsl/wsl-files');
 const { shownPath, shownCommand } = require('./harness-record');
 
 // Folders not searched for nested CLAUDE.md files: tools' output, and other checkouts.
@@ -22,8 +23,9 @@ const NESTED_FOLDERS = 2000;
  * @typedef {{ from: string, to: string, kind: 'import'|'link'|'mention', line?: number }} DesignEdge
  */
 
-const readText = async (file) => { try { return await fs.promises.readFile(file, 'utf8'); } catch { return null; } };
-const entries = async (dir) => { try { return await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return []; } };
+const readText = async (file) => { try { return await files.readText(file); } catch { return null; } };
+/** @type {(dir: string) => Promise<import('../wsl/wsl-files').FileEntry[]>} */
+const entries = async (dir) => { try { return await files.readEntries(dir); } catch { return []; } };
 const readJson = async (file) => { try { return JSON.parse(await readText(file)); } catch { return null; } };
 
 // A rough token count for the size of a file: about four ASCII characters per token, about one
@@ -68,8 +70,8 @@ function userHomeFor(folder, home) {
 
 // A file's key as the record keeps it: relative to the worktree, or from ~. In WSL, the record
 // has Linux paths made relative the same way, and its ~ is the distribution user's home, while
-// the files here are read through \\wsl.localhost: one in that home (an import of the user's
-// CLAUDE.md) is keyed from it as well.
+// the files here are named by their \\wsl.localhost paths: one in that home (an import of the
+// user's CLAUDE.md) is keyed from it as well.
 function designKey(file, folder, home) {
   const key = shownPath(file, folder, home);
   const userHome = userHomeFor(folder, home);
@@ -151,7 +153,7 @@ async function readDesign(folder, { home }) {
       const fields = frontMatter(text);
       const name = fields.name || e.name;
       // A checkout or edit can only shorten the period we use for absence findings.
-      const stat = await fs.promises.stat(path.join(dir, 'skills', e.name, 'SKILL.md')).catch(() => null);
+      const stat = await files.fileStat(path.join(dir, 'skills', e.name, 'SKILL.md')).catch(() => null);
       const available = stat ? Math.max(stat.birthtimeMs, stat.mtimeMs) : undefined;
       nodes.push({ id: `skill:${name}`, lane: 'skills', scope, name, available, file: `.claude/skills/${e.name}/SKILL.md`, description: fields.description || '' });
     }

@@ -14,7 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { repoIdFor } = require('../code-server/settings-sync');
-const { parseLinuxPath, wslDistro } = require('../wsl/wsl');
+const { parseLinuxPath } = require('../wsl/wsl');
+const { readRange } = require('../wsl/wsl-files');
 
 const FILE = 'harness.json';
 const KEEP_DAYS = 30;
@@ -84,23 +85,13 @@ function isHarnessFile(key) {
   return /^~\/\.claude\/projects\/[^/]+\/memory\//.test(key);
 }
 
-// The first `limit` bytes of a file, or null when it cannot be read.
+// The first `limit` bytes of a file, or null when it cannot be read. A WSL or SSH transcript is
+// read through its agent when one runs (wsl-files.js).
 async function readHead(file, limit) {
-  let handle;
   try {
-    const remote = parseLinuxPath(file);
-    if (remote?.distro.startsWith('ssh:')) {
-      const reply = await wslDistro(remote.distro).request({ op: 'readRange', path: remote.path, start: 0, end: limit }, 5000);
-      return Buffer.from(reply.data, 'base64').toString('utf8');
-    }
-    handle = await fs.promises.open(file, 'r');
-    const buffer = Buffer.alloc(limit);
-    const { bytesRead } = await handle.read(buffer, 0, limit, 0);
-    return buffer.subarray(0, bytesRead).toString('utf8');
+    return (await readRange(file, 0, limit)).toString('utf8');
   } catch {
     return null;
-  } finally {
-    await handle?.close();
   }
 }
 

@@ -165,8 +165,14 @@ test('the agent lists, stats and removes files, and watches folders', async (t) 
   assert.deepEqual((await agent.request({ op: 'list', path: user })).names, ['keybindings.json']);
   assert.deepEqual((await agent.request({ op: 'list', path: path.join(user, 'none') })).names, []);
   assert.equal((await agent.request({ op: 'stat', path: file })).mtimeMs, fs.statSync(file).mtimeMs);
+  assert.equal((await agent.request({ op: 'stat', path: file })).birthtimeMs, fs.statSync(file).birthtimeMs);
   const missing = await agent.request({ op: 'stat', path: path.join(user, 'none') });
   assert.deepEqual([missing.ok, missing.code], [false, 'ENOENT']);
+  // entries: files and folders alike, for the app to walk a harness; a missing folder is ENOENT.
+  const listed = (await agent.request({ op: 'entries', path: user })).entries;
+  assert.deepEqual(listed.sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'History', type: 'directory' }, { name: 'keybindings.json', type: 'file' }]);
+  const gone = await agent.request({ op: 'entries', path: path.join(user, 'none') });
+  assert.deepEqual([gone.ok, gone.code], [false, 'ENOENT']);
   assert.equal((await agent.request({ op: 'remove', path: file })).ok, true);
   assert.equal(fs.existsSync(file), false);
   assert.equal((await agent.request({ op: 'remove', path: file })).ok, true);
