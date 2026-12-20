@@ -141,19 +141,78 @@ pub async fn connect_any(addrs: &[IpAddr], port: u16) -> Result<(TcpStream, IpAd
 
 /// Opens a tunnel to `host:port` through the user's proxy with CONNECT. The proxy resolves the
 /// name, so Worktabs only knows the name it asked for (the record says so with `via`).
+/// The user's own proxy that a scope chains through.
+#[derive(Clone, PartialEq)]
+pub struct Upstream {
+    pub host: String,
+    pub port: u16,
+    /// `Proxy-Authorization` built from the credentials in the proxy URL. It is the user's own
+    /// proxy login, separate from the scope token, so it is sent only to that proxy and never
+    /// put in an event (this type has no Debug for the same reason).
+    pub auth: Option<String>,
+}
+
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            out.push(if i <= c.len() {
+                T[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+/// URL user info comes percent-encoded (`p%40ss`); the proxy expects the plain text.
+pub fn percent_decode(text: &str) -> Vec<u8> {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
+        match hex
+            .filter(|_| b[i] == b'%')
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 pub async fn connect_upstream(
-    proxy: &(String, u16),
+    proxy: &Upstream,
     host: &str,
     port: u16,
 ) -> Result<TcpStream, Failure> {
-    let addrs = resolve(&proxy.0, proxy.1).await?;
-    let (mut s, _) = connect_any(&addrs, proxy.1).await?;
+    let addrs = resolve(&proxy.host, proxy.port).await?;
+    let (mut s, _) = connect_any(&addrs, proxy.port).await?;
     let authority = if host.contains(':') {
         format!("[{host}]:{port}")
     } else {
         format!("{host}:{port}")
     };
-    let req = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+    let auth = match &proxy.auth {
+        Some(value) => format!("Proxy-Authorization: {value}\r\n"),
+        None => String::new(),
+    };
+    let req = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n{auth}\r\n");
     s.write_all(req.as_bytes())
         .await
         .map_err(|e| Failure::Upstream(e.to_string()))?;
