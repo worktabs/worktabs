@@ -12,7 +12,7 @@ const { ConversationStore } = require('../src/conversations/conversation-store')
 
 const { makeDocument, makeLocalStorage } = require('./support/sidebar-dom');
 
-async function loadSidebar({ localStorageValues = {}, host, frames = null }) {
+async function loadSidebar({ localStorageValues = {}, host, frames = null, ResizeObserver }) {
   const document = makeDocument();
   const windowListeners = new Map();
   const window = {
@@ -41,6 +41,8 @@ async function loadSidebar({ localStorageValues = {}, host, frames = null }) {
     // At once, so a test reads what an update rendered; press.test.js covers the frames.
     // With `frames`, they wait there for the test to run them.
     requestAnimationFrame: (fn) => { if (frames) frames.push(fn); else fn(); return 0; },
+    // Only when a test gives one, as the fake DOM lays nothing out.
+    ...(ResizeObserver ? { ResizeObserver } : {}),
   };
   vm.createContext(context);
   const sidebarDir = path.join(__dirname, '..', 'src', 'sidebar');
@@ -374,6 +376,55 @@ test('Explorer shows the time next to the status mark while Sessions keeps activ
   assert.equal(card.querySelector('.activity-name').textContent, 'Working');
   assert.equal(card.querySelector('.activity-time').textContent, '2 min');
   assert.equal(card.querySelector('.activity-detail').textContent, 'Last progress 2 min ago');
+});
+
+test('the notice cards float above the usage footer, after the tree and the session list', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../src/sidebar/index.html'), 'utf8');
+  const at = (text) => {
+    const index = html.indexOf(text);
+    assert.notEqual(index, -1, text);
+    return index;
+  };
+  const notices = at('<div id="notices">');
+  assert.ok(at('<div id="foot">') < notices);
+  assert.ok(at('id="repos"') < notices);
+  assert.ok(at('id="sessions"') < notices);
+  for (const id of ['app-update', 'update', 'new-distro', 'install-failures']) {
+    const card = at(`<section id="${id}"`);
+    assert.ok(notices < card && card < at('<footer id="usage"'), id);
+  }
+});
+
+test('rows scrolled into view stop above the floating notices', () => {
+  // scrollIntoView and focus scrolling go by the scroll padding, not the padding.
+  const css = fs.readFileSync(path.join(__dirname, '../src/sidebar/sidebar.css'), 'utf8');
+  for (const selector of ['main', '#session-list']) {
+    const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace('#', '\\#')} \\{([^}]*)\\}`));
+    assert.ok(rule, selector);
+    assert.match(rule[1], /scroll-padding-bottom: var\(--notices-height, 0px\);/, selector);
+  }
+});
+
+test('the tree leaves room under its last rows for the floating notices', async () => {
+  const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
+  const host = new Proxy({
+    getState: async () => state, getRepos: async () => ({ seq: 1, repos: [], reading: false }),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const observers = [];
+  class ResizeObserver {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.target = target; }
+  }
+  const { document } = await loadSidebar({ host, ResizeObserver });
+  const notices = document.getElementById('notices');
+  const observer = observers.find((item) => item.target === notices);
+  assert.ok(observer);
+  notices.offsetHeight = 132;
+  observer.callback();
+  assert.equal(document.body.style.values['--notices-height'], '132px');
+  notices.offsetHeight = 0;
+  observer.callback();
+  assert.equal(document.body.style.values['--notices-height'], '0px');
 });
 
 test('startup does not insert a card above the sidebar controls', async () => {

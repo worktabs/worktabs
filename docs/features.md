@@ -24,9 +24,8 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 - Press a count to jump to the next conversation in that state.
 - Type in the filter field to narrow the tree to a repository, worktree, branch, issue, or conversation title.
 - Reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.
-- Update code-server and the extensions from the card that appears here when a new version is out. The update waits until no agent is working or waiting for you and your edits are saved. "Extensions and updates" on the card opens the extension settings ([below](#settings-and-extensions)).
 
-More: [usage.md, "Top bar"](usage.md#top-bar), ["Filter"](usage.md#filter), and ["Updating code-server and extensions"](usage.md#updating-code-server-and-extensions).
+More: [usage.md, "Top bar"](usage.md#top-bar) and ["Filter"](usage.md#filter).
 
 ## 2. Repository tree
 
@@ -100,10 +99,11 @@ More: [usage.md, "Repositories not cloned"](usage.md#repositories-not-cloned).
 - See how much of Claude's 5-hour limit and weekly limit you have used, and when each resets. Accounts with a monthly spend limit, such as Claude Enterprise accounts, see how much of it they have spent.
 - With Codex enabled, see its limits under Claude's, in a section of its own. Codex reports its own windows, such as "5 hours" and "Week".
 - Hover over a row for the reset date and time and when the value was received.
+- Update Worktabs, code-server and the extensions from the card that floats just above the usage when a new version is out. It covers the bottom of the tree instead of pushing the rows down. The update waits until no agent is working or waiting for you and your edits are saved. "Extensions and updates" on the card opens the extension settings ([below](#settings-and-extensions)).
 
 Worktabs reads both at start and every 5 minutes. It sends no message to a model for this.
 
-More: [usage.md, "Claude usage"](usage.md#claude-usage) and ["Codex usage"](usage.md#codex-usage).
+More: [usage.md, "Claude usage"](usage.md#claude-usage), ["Codex usage"](usage.md#codex-usage), ["Updating Worktabs"](usage.md#updating-worktabs), and ["Updating code-server and extensions"](usage.md#updating-code-server-and-extensions).
 
 ## 4. VS Code of the selected worktree
 

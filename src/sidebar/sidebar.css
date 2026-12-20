@@ -218,7 +218,8 @@ body {
 #session-list {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 0 12px;
+  padding: 4px 0 calc(12px + var(--notices-height, 0px));
+  scroll-padding-bottom: var(--notices-height, 0px);
   scrollbar-color: var(--scrollbar) transparent;
 }
 
@@ -404,7 +405,10 @@ main {
   container: tree / inline-size;
   flex: 1;
   overflow-y: auto;
-  padding-bottom: 12px;
+  /* Room for the floating notices too (--notices-height, see "Notices"). The scroll padding keeps
+     rows that scroll into view (scrollIntoView, focus) above the cards rather than under them. */
+  padding-bottom: calc(12px + var(--notices-height, 0px));
+  scroll-padding-bottom: var(--notices-height, 0px);
   scrollbar-color: var(--scrollbar) transparent;
 }
 
@@ -1095,6 +1099,35 @@ main [role='tree'] {
 .icon-button:hover {
   background-color: var(--icon-hover);
   color: var(--text);
+}
+
+/* Notices: the update and other cards float on the top edge of the usage footer (at the bottom
+   of the side bar without it), over the bottom of the tree. Out of the page's flow, a card that
+   appears, changes its height or closes does not move the rows above. sidebar.js sets
+   --notices-height on the body, which main and the session list leave free under their last rows. */
+#foot {
+  position: relative;
+  flex: none;
+}
+
+#notices {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  /* Above the sticky section headings; below the GitHub toolbar and the edge. */
+  z-index: 1;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 0 8px;
+  /* Painted, so the rows under it do not show through between the cards. */
+  background: var(--bg);
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+#notices > .update {
+  margin: 0 0 8px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
 /* Each provider uses the same compact columns; full times and status remain in the tooltip. */

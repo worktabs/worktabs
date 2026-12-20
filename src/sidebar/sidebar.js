@@ -615,6 +615,15 @@ const distroCard = createDistroCard({ element: newDistroEl, host: window.host, d
 const installFailuresCard = createInstallFailuresCard({ element: installFailuresEl, host: window.host, dom: { el }, t });
 const usageFooter = createUsageFooter({ element: usageEl, dom: { el, agentIcon }, t });
 
+// The cards float over the bottom of the tree (sidebar.css, "Notices"). The tree and the session
+// list leave their height free under their last rows, so those rows can still be scrolled out
+// from under the cards. Only the scroll range changes, so the rows in view stay put (unless the
+// list is scrolled to its end when the cards shrink).
+const noticesEl = document.getElementById('notices');
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => document.body.style.setProperty('--notices-height', `${noticesEl.offsetHeight}px`)).observe(noticesEl);
+}
+
 // ---- Top --------------------------------------------------------------------------------
 
 const refreshEl = document.getElementById('refresh');
