@@ -213,8 +213,16 @@ function listFiles({ path: dir }) {
 }
 
 function statFile({ path: file }) {
-  const { mtimeMs, size } = fs.statSync(file);
-  return { mtimeMs, size };
+  const { mtimeMs, size, birthtimeMs } = fs.statSync(file);
+  return { mtimeMs, size, birthtimeMs };
+}
+
+// The files and folders in a folder, for the app to walk it (a harness's instruction files and
+// skills) without going through \\wsl.localhost. Unlike list, a missing folder is an error, as
+// fs.readdir has it.
+function listEntries({ path: dir }) {
+  const type = (e) => (e.isFile() ? 'file' : e.isDirectory() ? 'directory' : 'other');
+  return { entries: fs.readdirSync(dir, { withFileTypes: true }).map((e) => ({ name: e.name, type: type(e) })) };
 }
 
 const watches = new Map(); // name -> [FSWatcher]
@@ -460,6 +468,7 @@ const OPS = {
   write: writeFile,
   remove: removeFile,
   list: listFiles,
+  entries: listEntries,
   stat: statFile,
   watch,
   unwatch,

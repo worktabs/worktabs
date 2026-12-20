@@ -1,8 +1,6 @@
 // Process polling and targeted transcript observation. WSL exits arrive through
 // ConversationStore.endProc. Codex recovery reads only local active threads.
-const fs = require('fs');
-const { parseSshPath } = require('../wsl/ssh');
-const { wslDistro } = require('../wsl/wsl');
+const { fileStat, readRange } = require('../wsl/wsl-files');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
 const { endedTasks } = require('./claude-events');
@@ -58,9 +56,9 @@ class ClaudeObserver {
     this.store.removeListener('release-claude', this.release);
   }
 
-  // The reads are asynchronous: a WSL transcript is read through \\wsl.localhost, and a stat
-  // there blocks for as long as the distribution takes to answer. A poll still going when the
-  // next is due is not started again.
+  // The reads are asynchronous: a WSL transcript is read through the distribution's agent, or
+  // through \\wsl.localhost when none runs (wsl-files.js), and either waits for as long as the
+  // distribution takes to answer. A poll still going when the next is due is not started again.
   async poll() {
     if (!this.running || this.polling) return;
     this.polling = true;
@@ -240,23 +238,8 @@ function isAlive(pid) {
   catch (error) { return error.code === 'EPERM'; }
 }
 
+// A transcript's size, or null when it cannot be seen now. 0 without a transcript yet.
 async function fileSize(file) {
-  const remote = parseSshPath(file);
-  if (remote) return wslDistro(remote.distro).request({ op: 'stat', path: remote.path }, 5000)
-    .then(({ size }) => size, () => null);
-  try { return file ? (await fs.promises.stat(file)).size : 0; } catch { return null; }
-}
-async function readRange(file, start, end) {
-  const remote = parseSshPath(file);
-  if (remote) {
-    const reply = await wslDistro(remote.distro).request({ op: 'readRange', path: remote.path, start, end }, 5000);
-    return Buffer.from(reply.data, 'base64');
-  }
-  const handle = await fs.promises.open(file, 'r');
-  try {
-    const buffer = Buffer.alloc(end - start);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-    return buffer.subarray(0, bytesRead);
-  } finally { await handle.close(); }
+  try { return file ? (await fileStat(file)).size : 0; } catch { return null; }
 }
 module.exports = { ClaudeObserver, TITLE_TAIL_BYTES };

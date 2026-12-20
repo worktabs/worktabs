@@ -126,3 +126,27 @@ test('messages from other sessions in the transcript go out as peer records, idl
   assert.deepEqual(peers.map((item) => item.message?.content ?? item.attachment.prompt), ['idle', 'busy']);
   f.observer.stop();
 });
+
+test('a WSL transcript is read through its distribution\'s agent while it runs', async (t) => {
+  const fs = require('fs');
+  const path = require('path');
+  const { wslDistro } = require('../src/wsl/wsl');
+  const { fakeAgent, tempDir } = require('./support');
+  const root = tempDir(t);
+  const fake = fakeAgent(root);
+  const distro = wslDistro('WorktabsObserverTest');
+  const saved = { agent: distro.agent, request: distro.request };
+  t.after(() => Object.assign(distro, saved));
+  distro.agent = fake.agent;
+  distro.request = fake.request;
+  fs.mkdirSync(path.join(root, 'home', 'me'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'home', 'me', 'chat.jsonl'), line('ai-title', 'Through the agent'));
+  const store = new ConversationStore({ now: () => 123 });
+  const observer = new ClaudeObserver(store, { schedule: () => null, cancel: () => {} }).start();
+  t.after(() => observer.stop());
+  store.handle('tab', hook('UserPromptSubmit', { transcript_path: '\\\\wsl.localhost\\WorktabsObserverTest\\home\\me\\chat.jsonl' }));
+  await observer.poll();
+  assert.equal(store.conversations('tab')[0].title, 'Through the agent');
+  assert.ok(fake.requests.some((r) => r.op === 'stat' && r.path === '/home/me/chat.jsonl'));
+  assert.ok(fake.requests.some((r) => r.op === 'readRange' && r.path === '/home/me/chat.jsonl'));
+});

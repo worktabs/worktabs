@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { mapLimit } = require('../util');
 const { readDesign } = require('./harness-design');
+const { fileStat } = require('../wsl/wsl-files');
 
 // A repository's name as the view shows it: its last two folders (owner/name under ghq).
 function repoLabel(repo) {
@@ -14,6 +15,10 @@ function repoLabel(repo) {
 const pad = (n) => String(n).padStart(2, '0');
 const localDay = (time) => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
 
+// When a settings file last changed, through the distribution's agent for a WSL folder when one
+// runs (wsl-files.js).
+const settingsStat = async (/** @type {string} */ file) => ({ mtime: new Date((await fileStat(file)).mtimeMs) });
+
 /**
  * The day each repository hook was added: the first commit that put its command in its settings
  * file, else (not committed yet) the day the file last changed. "Should have run" counts only the
@@ -22,7 +27,7 @@ const localDay = (time) => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${
  * @param {{ nodes: any[] }} design
  * @param {{ runGit: (folder: string, args: string[], timeout?: number) => Promise<string>, stat?: (file: string) => Promise<{ mtime: Date }> }} io
  */
-async function hookSince(folder, design, { runGit, stat = (file) => fs.promises.stat(file) }) {
+async function hookSince(folder, design, { runGit, stat = settingsStat }) {
   const since = {};
   for (const node of design.nodes.filter((n) => n.lane === 'hooks' && n.scope !== 'user')) {
     const file = ['.claude', node.scope === 'local' ? 'settings.local.json' : 'settings.json'];

@@ -32,4 +32,33 @@ function makeRepo(dir, name = 'repo') {
   return repo;
 }
 
-module.exports = { git, makeRepo, tempDir };
+// A stand-in for a distribution's agent (wsl-agent.js) whose Linux paths are under `root` on this
+// machine: answers the file ops the app reads with as the agent does, and keeps each request in
+// `requests`. Errors carry fs's code (ENOENT), as the agent's answers do.
+function fakeAgent(root) {
+  const local = (file) => path.join(root, ...file.split('/').filter(Boolean));
+  const requests = [];
+  const ops = {
+    stat: ({ path: file }) => {
+      const { size, mtimeMs, birthtimeMs } = fs.statSync(local(file));
+      return { size, mtimeMs, birthtimeMs };
+    },
+    read: ({ path: file }) => ({ data: fs.readFileSync(local(file)).toString('base64') }),
+    readRange: ({ path: file, start, end }) => {
+      if (end - start > 8 * 1024 * 1024) throw new Error('Invalid byte range');
+      return { data: fs.readFileSync(local(file)).subarray(start, end).toString('base64') };
+    },
+    entries: ({ path: dir }) => ({ entries: fs.readdirSync(local(dir), { withFileTypes: true })
+      .map((e) => ({ name: e.name, type: e.isFile() ? 'file' : e.isDirectory() ? 'directory' : 'other' })) }),
+  };
+  return {
+    agent: {},
+    requests,
+    async request(message) {
+      requests.push(message);
+      return ops[message.op](message);
+    },
+  };
+}
+
+module.exports = { fakeAgent, git, makeRepo, tempDir };
