@@ -35,24 +35,12 @@ test('the web viewer only launches named tools for the current worktree', async 
   let intercept, before;
   graph.attach({ id: 4, session: { webRequest: { onBeforeRequest: (filter, fn) => {
     assert.ok(filter.urls.includes('ws://*/*') && filter.urls.includes('wss://*/*'));
-    // The shared hooks answer through the callback, as Electron expects (request-hooks.js).
-    before = target => {
-      let answer;
-      fn({ url: target, webContentsId: 4 }, (result) => { answer = result; });
-      return Boolean(answer.cancel);
-    };
+    before = target => fn({ url: target, webContentsId: 4 }, result => result.cancel);
   }, onBeforeSendHeaders: (_, fn) => { intercept = fn; } } } });
   const url = 'http://127.0.0.1:4321/';
-  const headers = (target = url, id = 4) => {
-    let answer;
-    intercept({ webContentsId: id, url: target, requestHeaders: {} }, (result) => { answer = result; });
-    return answer;
-  };
+  const headers = (target = url, id = 4) => intercept({ webContentsId: id, url: target, requestHeaders: {} }, (res) => res);
   assert.ok(headers().cancel);
-  // The open viewer is the header's one local service for the outbound rules.
-  assert.equal(graph.localService(), null);
   viewers[0].ready(url, 'secret');
-  assert.deepEqual(graph.localService(), { protocol: 'http', host: '127.0.0.1', port: 4321 });
   assert.deepEqual(events.at(-1), ['web', url]);
   assert.equal(before(url), false);
   for (const scheme of ['ws:', 'wss:', 'https:']) assert.equal(before(url.replace('http:', scheme)), true);

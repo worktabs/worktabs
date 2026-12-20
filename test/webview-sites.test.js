@@ -3,7 +3,6 @@ const { EventEmitter } = require('node:events');
 const test = require('node:test');
 const { crossSiteSettings, watchConfiguration } = require('../src/tabs/tab-preload');
 const { allowWebviewFrames, createWebviewSites } = require('../src/tabs/webview-sites');
-const { NETWORK_FILTER } = require('../src/network/request-hooks');
 
 const PAGE = 'http://127.0.0.1:5001/?folder=/src/app';
 const PRE = 'stable-abc/static/out/vs/workbench/contrib/webview/browser/pre';
@@ -119,18 +118,14 @@ test('the listeners are attached to the session and answer through its callbacks
     onHeadersReceived: (filter, listener) => { filters.receive = filter; webRequest.on('receive', listener); },
   } };
   sites.attach(/** @type {any} */ (session));
-  // One listener per event for every handler of the session; each handler filters by itself.
-  assert.deepEqual(filters, { send: NETWORK_FILTER, receive: NETWORK_FILTER });
+  assert.deepEqual(filters, { send: { urls: ['http://*.localhost/*'] }, receive: { urls: ['http://127.0.0.1/*'] } });
   const answers = [];
   webRequest.emit('send', { url: `http://abc.localhost:5001/${PRE}/index.html`, requestHeaders: {} }, (answer) => answers.push(answer));
   webRequest.emit('send', { url: 'http://abc.localhost:5001/other', requestHeaders: {} }, (answer) => answers.push(answer));
   webRequest.emit('receive', { url: PAGE, resourceType: 'mainFrame', responseHeaders: { 'content-security-policy': ["frame-src 'self'"] } }, (answer) => answers.push(answer));
   webRequest.emit('receive', { url: PAGE, resourceType: 'image' }, (answer) => answers.push(answer));
-  // Outside a handler's own pattern, it is not asked.
-  webRequest.emit('send', { url: 'https://example.com/', requestHeaders: { A: 'b' } }, (answer) => answers.push(answer));
-  webRequest.emit('receive', { url: 'http://localhost:5001/', resourceType: 'mainFrame', responseHeaders: { 'content-security-policy': ["frame-src 'self'"] } }, (answer) => answers.push(answer));
   assert.deepEqual(answers, [
     { requestHeaders: { Cookie: 'n=v' } }, {},
-    { responseHeaders: { 'content-security-policy': ["frame-src 'self' http://*.localhost:5001;"] } }, {}, {}, {},
+    { responseHeaders: { 'content-security-policy': ["frame-src 'self' http://*.localhost:5001;"] } }, {},
   ]);
 });

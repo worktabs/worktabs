@@ -28,7 +28,7 @@ function signInProvider(target) {
  *   create: (preferences: Electron.WebPreferences) => Electron.WebContentsView,
  *   remove: (view: Electron.WebContentsView) => void,
  *   send: (state: { address: string, back: boolean, forward: boolean, loading: boolean, blocked: boolean, failed: boolean }) => void,
- *   openExternal: (url: string) => Promise<unknown>,
+ *   openExternal: (url: string) => Promise<void>,
  *   messageBox: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>
  * }} options */
 function createGithubView({ create, remove, send, openExternal, messageBox }) {
