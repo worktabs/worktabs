@@ -127,6 +127,8 @@ The data folder is `%APPDATA%\Worktabs` on Windows and `~/Library/Application Su
 | Location | Contents |
 |---|---|
 | `local-mcp.json` | Optional [local MCP access grants](local-mcp.md), written by Settings > Local MCP. Disabled when absent |
+| `outbound-rules.json` | Optional [outbound rules](outbound.md#the-rules-file). Monitor, which blocks nothing, when absent |
+| `outbound-trusted.json` | The version of `outbound-rules.json` applied last, and its digest. A change to the rules file applies only once you confirm it ([outbound.md](outbound.md#trust-boundary)) |
 | `tabs.json` | The open tabs and their ports (`tabs`), ports of closed tabs (`ports`, per folder), when a tab was last open for each repository (`repoUsed`), and the width of the chat panel on the right of the primary for each repository (`chatWidths`, in pixels). Why ports are remembered and when they are forgotten: [architecture.md](architecture.md#code-server). The chat panel width: [architecture.md](architecture.md#width-of-the-right-chat-panel) |
 | `window.json` | Window size, position, and maximized state, and the sidebar width set by dragging |
 | `repos.json` | The last list of repositories read (`repos`), the worktrees read (`worktrees`), the remote of each repository (`remotes`: provider, GitHub URL, owner on its host, the key a URL clone tells it by (`<host>/<path>`), visibility, and the current URL of repositories that were renamed or moved to another owner), and the accounts gh is signed in to with the repositories of their orgs (`owned`; the ones not cloned are shown from these). On the next start, the app shows this first |

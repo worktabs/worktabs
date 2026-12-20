@@ -358,6 +358,16 @@ function modeFor(policy, chain) {
 }
 
 /**
+ * The mode that applies to a source: its worktree's, else its repository's, else the app's.
+ * @param {Policy} policy
+ * @param {Source} source
+ * @returns {Mode}
+ */
+function modeOf(policy, source) {
+  return modeFor(policy, scopeChain(source)).mode;
+}
+
+/**
  * @param {Rule} rule
  * @param {Destination} destination
  * @param {Ip | null} address
@@ -576,5 +586,5 @@ function connectionsToClose(policy, connections, context = {}) {
 }
 
 module.exports = {
-  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, loadPolicy, parsePolicy, scopeChain, scopeKey,
+  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, loadPolicy, modeOf, parsePolicy, scopeChain, scopeKey,
 };

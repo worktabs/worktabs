@@ -113,6 +113,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - To test a PR on macOS, run `gh workflow run mac.yml --ref <branch>`.
   - Releases test on macOS separately before building ([releasing.md](releasing.md)).
 - Every job is cut off after 10 minutes. Otherwise a test that never ends keeps running up to GitHub's limit of 6 hours.
+- The outbound rules on Electron's requests ([outbound.md](outbound.md#electron)) have a check that needs a real Electron, so CI does not run it: `npx electron scripts/outbound-check.js`. It starts two local servers, one that a rule denies, and checks that the denied one receives nothing from a page's fetch, a redirect hop, a WebSocket handshake, a download or the main process's `net.fetch`, while the allowed one keeps working, the webview cookie is still added, and a denied external link never reaches the opener. It prints the results and exits with 1 on a failure. Run it after changing `src/network/` or the request handlers of a session.
 - The tests cannot check the UI, code-server, or the interaction with the Claude Code extension. Check those on a real Windows or macOS machine with the development checks below. The smoke check below runs the whole app on Linux, for the main flows.
 
 ## Smoke check on Linux

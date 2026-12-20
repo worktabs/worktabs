@@ -1,0 +1,186 @@
+// The outbound rules applied to what Electron sends: the requests of every session (pages, tabs,
+// webviews, WebSocket handshakes, each redirect hop, downloads, and the main process's net.fetch,
+// which update checks and downloads use), and the links Worktabs hands to the system browser.
+// A denied request is cancelled before Chromium sends anything. See docs/outbound.md#electron.
+// Testable without Electron: sessions, the opener and the app's lookups are passed in.
+const os = require('node:os');
+const { coverageReport } = require('./coverage');
+const { destinationFromUrl } = require('./destinations');
+const { evaluate, modeOf } = require('./policy');
+const { NETWORK_FILTER, requestHooks } = require('./request-hooks');
+
+/** @typedef {import('./policy').Source} Source */
+/** @typedef {import('./policy').LocalService} LocalService */
+/** @typedef {import('./policy').Decision} Decision */
+/** @typedef {import('./destinations').Destination} Destination */
+/** @typedef {import('./coverage').Capability} Capability */
+/**
+ * The sessions Worktabs names. `app` is the default session: the side bar and dialog pages, and
+ * the main process's net.fetch. `tabs` holds the tabs' workbenches and the hidden update probe
+ * (and one per SSH host). `header` is the title bar and the visualizer; `github` the GitHub view.
+ * Any other session is `other`, and its requests have an unknown source.
+ * @typedef {'app' | 'tabs' | 'header' | 'github' | 'other'} SessionName
+ */
+
+const APP = Object.freeze({ kind: /** @type {const} */ ('app') });
+// The order of the outbound check among a session's request handlers: first, so a denied request
+// reaches no other handler (request-hooks.js).
+const ORDER = -100;
+
+/**
+ * The ways out that Electron's part of Worktabs covers, and those it does not. Electron's own
+ * requests are decided before they are sent, so they enforce. Chromium resolves names itself,
+ * so the decisions on those paths are `unresolved` (docs/outbound.md#matching). What does not
+ * go through Electron is listed with level `none`; the later stages cover workloads (#373-#377).
+ * Verified on Windows; elsewhere the Electron paths are `unverified` until tested there.
+ * @param {NodeJS.Platform} [platform]
+ * @returns {Capability[]}
+ */
+function electronPaths(platform = process.platform) {
+  const state = platform === 'win32' ? 'active' : 'unverified';
+  return [
+    // The side bar and dialog pages, and the main process's net.fetch: update checks, downloads
+    // of code-server and extensions, Open VSX, and Worktabs' own updates.
+    { path: 'electron-app', environment: 'app', level: 'enforce', state },
+    // The tabs' workbench pages, their webviews and the hidden update probe, in the browser. The
+    // code-server behind them runs outside Electron (`workloads`).
+    { path: 'electron-tabs', environment: 'app', level: 'enforce', state },
+    // The title bar, Dashboard and the visualizers.
+    { path: 'electron-header', environment: 'app', level: 'enforce', state },
+    { path: 'electron-github', environment: 'app', level: 'enforce', state },
+    // Links handed to the system browser. What the browser then connects to is outside Worktabs.
+    { path: 'external-links', environment: 'app', level: 'enforce', state, handoff: 'target-visible' },
+    // Node's own HTTP in the main process: calls to the helper extension and code-server's
+    // readiness checks, all to this machine.
+    { path: 'app-node', environment: 'app', level: 'none', state: 'active' },
+    // Commands the app runs: git, gh (GitHub's pull requests, checks and release checks), ssh,
+    // wsl.exe, and claude -p for branch names.
+    { path: 'app-commands', environment: 'app', level: 'none', state: 'active' },
+    // code-server, extension hosts, agents, terminals and their child processes (#373 to #377).
+    { path: 'workloads', environment: 'tabs', level: 'none', state: 'active' },
+  ];
+}
+
+/**
+ * The mode in effect on each of these paths.
+ * @param {import('./policy').Mode} mode
+ * @param {NodeJS.Platform} [platform]
+ */
+function electronCoverage(mode, platform) {
+  return coverageReport(mode, electronPaths(platform));
+}
+
+/**
+ * This machine's addresses, read again at most every 30 seconds: IP literals in URLs are judged
+ * against them (an own address is internal).
+ * @param {() => ReturnType<typeof os.networkInterfaces>} [interfaces]
+ */
+function hostAddressReader(interfaces = os.networkInterfaces) {
+  let addresses = /** @type {string[]} */ ([]);
+  let at = -Infinity;
+  return () => {
+    if (Date.now() - at > 30000) {
+      try {
+        addresses = Object.values(interfaces()).flat().filter(Boolean).map(item => /** @type {os.NetworkInterfaceInfo} */ (item).address.replace(/%.*$/, ''));
+      } catch {}
+      at = Date.now();
+    }
+    return addresses;
+  };
+}
+
+/**
+ * @param {{
+ *   rules: () => { policy: import('./policy').Policy | null },
+ *   activity: ReturnType<typeof import('./activity').createActivity>,
+ *   sourceOf: (name: SessionName, webContentsId: number | null | undefined) => Source,
+ *   localServices: (name: SessionName, source: Source, destination: Destination) => LocalService[],
+ *   hostAddresses?: () => string[],
+ *   log?: (line: string) => void,
+ * }} options
+ */
+function createElectronOutbound({ rules, activity, sourceOf, localServices, hostAddresses = hostAddressReader(), log = () => {} }) {
+  /**
+   * Decides one request and records it. The tabs' own local services (their workbench and
+   * webviews) are not recorded when allowed: they are most of a tab's requests and say nothing
+   * about where data goes.
+   * @param {{ path: string, name: SessionName, source: Source, url: string, kind?: string | null,
+   *   handoff?: 'browser' | null, quiet?: boolean }} request
+   * @returns {boolean} whether it may go ahead
+   */
+  function decide({ path, name, source, url, kind = null, handoff = null, quiet = false }) {
+    const { policy } = rules();
+    const monitor = Boolean(policy) && modeOf(/** @type {import('./policy').Policy} */ (policy), source) === 'monitor';
+    const destination = destinationFromUrl(url);
+    if (!destination) {
+      // Chromium sent a request the rules cannot read. Only Monitor lets it through.
+      log(`outbound: ${monitor ? 'allowed' : 'denied'} a request to an address the rules cannot read`);
+      return monitor;
+    }
+    /** @type {Decision} */
+    let decision;
+    try {
+      decision = evaluate(policy, { source, destination }, { localServices: localServices(name, source, destination), hostAddresses: hostAddresses() });
+    } catch (error) {
+      log(`outbound: ${/** @type {Error} */ (error).message}`);
+      decision = /** @type {Decision} */ ({ action: monitor ? 'allow' : 'deny', reason: 'invalid-request', mode: null, rule: null, scope: null,
+        addresses: [], unresolved: true, approval: null, via: null });
+    }
+    // A request the rules found malformed is only recorded in Monitor, which blocks nothing.
+    if (decision.reason === 'invalid-request' && monitor) decision = { ...decision, action: 'allow' };
+    // There is no place to ask yet (#372): a decision that would ask is denied, and says so.
+    const allowed = decision.action === 'allow';
+    if (!(allowed && (quiet || decision.reason === 'local-service'))) {
+      activity.record({ path, source, destination, decision, action: allowed ? 'allow' : 'deny', handoff, kind });
+    }
+    return allowed;
+  }
+
+  /**
+   * Applies the rules to a session before its first request. Call it once per session, before
+   * any other module adds request handlers, though the order of the handlers does not depend on it.
+   * @param {any} session
+   * @param {SessionName | (() => SessionName)} sessionName a function when the session is named
+   *   after it is created (Electron's session-created comes before the app can name it)
+   */
+  function attach(session, sessionName) {
+    const nameOf = typeof sessionName === 'function' ? sessionName : () => sessionName;
+    requestHooks(session).add('beforeRequest', NETWORK_FILTER, details => {
+      const name = nameOf();
+      const source = sourceOf(name, details.webContentsId);
+      return decide({ path: `electron-${name}`, name, source, url: details.url, kind: details.resourceType }) ? undefined : { cancel: true };
+    }, { order: ORDER });
+    // A download was decided hop by hop as a request already. Deciding its URLs again catches a
+    // policy that changed in between; only a denial is recorded again.
+    session.on('will-download', (/** @type {any} */ event, /** @type {any} */ item, /** @type {any} */ contents) => {
+      const name = nameOf();
+      const path = `electron-${name}`;
+      const source = sourceOf(name, contents && contents.id);
+      const chain = typeof item.getURLChain === 'function' ? item.getURLChain() : [item.getURL()];
+      if (!chain.every((/** @type {string} */ url) => decide({ path, name, source, url, kind: 'download', quiet: true }))) {
+        event.preventDefault();
+        item.cancel();
+      }
+    });
+  }
+
+  /**
+   * An opener for external links. An http(s) link is decided as a handoff to the browser: a
+   * denied one never reaches `open`. Other schemes (mailto:) are not network destinations of
+   * Worktabs, and open as before.
+   * @param {(url: string) => Promise<void>} open
+   * @returns {(url: string, source?: Source) => Promise<boolean>} whether the link was opened
+   */
+  function opener(open) {
+    return async (url, source = APP) => {
+      if (typeof url !== 'string') return false;
+      if (/^https?:/i.test(url) && !decide({ path: 'external-links', name: 'app', source, url, kind: 'external', handoff: 'browser' })) return false;
+      await open(url);
+      return true;
+    };
+  }
+
+  return { attach, decide, opener };
+}
+
+module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader };

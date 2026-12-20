@@ -25,6 +25,10 @@ const {
 } = require('electron');
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
+const { createActivity } = require('./network/activity');
+const { APP: APP_SOURCE, createElectronOutbound } = require('./network/electron-outbound');
+const { createRulesStore } = require('./network/rules-store');
+const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
 const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-server');
@@ -191,6 +195,7 @@ function workbenchSession(folder) {
     const partition = 'persist:worktabs-ssh-' + crypto.createHash('sha256').update(host).digest('hex');
     const sites = createWebviewSites();
     const storage = session.fromPartition(partition);
+    protectSession(storage, 'tabs');
     storage.registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
     sites.attach(storage);
     sshSessions.set(host, { partition, sites });
@@ -201,6 +206,7 @@ function workbenchSession(folder) {
 // Sets an instance's session cookie, and has its webviews get it too.
 function connectInstance(port, cookie, folder = '') {
   const { partition, sites } = workbenchSession(folder);
+  workbenchPorts.set(Number(port), folder);
   sites.connect(port, cookie);
   return session.fromPartition(partition).cookies.set({ url: `http://127.0.0.1:${port}/`, path: '/', sameSite: 'lax', ...cookie });
 }
@@ -289,6 +295,76 @@ const shellEnvReady = process.platform === 'darwin'
   : Promise.resolve();
 
 const dataDir = app.getPath('userData');
+
+// ---- Outbound rules (docs/outbound.md) -------------------------------------------------------
+
+// Read before the first request, so a session never sends one under no rules. Monitor, which
+// blocks nothing, when there is no rules file.
+const outboundRules = createRulesStore({
+  file: path.join(dataDir, 'outbound-rules.json'), trustedFile: path.join(dataDir, 'outbound-trusted.json'),
+  ask: (options) => messageBox(options), log: (line) => console.error(line),
+});
+outboundRules.load();
+const outboundActivity = createActivity();
+// The ports of the code-server instances in the workbench sessions, with the folder each serves
+// (connectInstance): the tabs' local services. The update probe serves no tab's folder.
+const workbenchPorts = new Map();
+const updateProbeContents = new Set();
+const sessionNames = new WeakMap();
+const protectedSessions = new WeakSet();
+const outbound = createElectronOutbound({
+  rules: () => outboundRules.current(), activity: outboundActivity,
+  sourceOf: outboundSource, localServices: outboundLocalServices, log: (line) => console.error(line),
+});
+// Every session gets the rules when it is created, before its first request; the ones Worktabs
+// names are named before they load anything. A session nobody named has unknown sources.
+function protectSession(ses, name = undefined) {
+  if (name) sessionNames.set(ses, name);
+  if (protectedSessions.has(ses)) return;
+  protectedSessions.add(ses);
+  outbound.attach(ses, () => sessionNames.get(ses) || 'other');
+}
+app.on('session-created', (ses) => protectSession(ses));
+// Every link the app hands to the system browser goes through the rules first.
+const openLink = outbound.opener((url) => shell.openExternal(url));
+
+// Who sent a request: a tab's workbench is that tab's worktree, Worktabs' own pages and the main
+// process are the app, and anything else (a service worker, a page nobody owns) is unknown: it
+// never borrows the scope of the tab in front.
+/** @returns {import('./network/policy').Source} */
+function outboundSource(name, contentsId) {
+  if (name === 'app' || name === 'header' || name === 'github') return APP_SOURCE;
+  if (name !== 'tabs' || typeof contentsId !== 'number') return { kind: 'unknown' };
+  if (updateProbeContents.has(contentsId)) return APP_SOURCE;
+  for (const tab of tabs.values()) {
+    const contents = tab.view?.webContents;
+    if (contents && !contents.isDestroyed() && contents.id === contentsId) return tabSource(tab);
+  }
+  return { kind: 'unknown' };
+}
+
+/** @returns {import('./network/policy').Source} */
+function tabSource(tab) {
+  return { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}), launch: `${tab.id}:${tab.view?.webContents.id}` };
+}
+
+// The exact local endpoints a request may use in every mode: a tab's own code-server (and its
+// webviews' <hash>.localhost sites on that port), or the open visualizer for the header. No other
+// local address or port is exempt.
+function outboundLocalServices(name, source, destination) {
+  if (name === 'header') {
+    const service = visualizer.localService();
+    return service ? [service] : [];
+  }
+  if (name !== 'tabs') return [];
+  const hosts = ['127.0.0.1', 'localhost', ...(destination.host.endsWith(WEBVIEW_HOST) ? [destination.host] : [])];
+  const services = [];
+  for (const [port, folder] of workbenchPorts) {
+    if (source.kind === 'workload' && folder !== source.worktree) continue;
+    for (const host of hosts) services.push({ host, port });
+  }
+  return services;
+}
 const extensionImports = new ExtensionImports(path.join(dataDir, 'extension-imports'));
 // The wrapper the Claude Code extension runs for every claude (claudeCode.claudeProcessWrapper).
 // Windows brings its claude-wrap.exe along; on macOS the app writes the wrapper into its own
@@ -512,7 +588,7 @@ const createTabView = createTabViews({
     const managers = current?.host ? [current] : codeServers.all().filter((manager) => !manager.host);
     return managers.map((manager) => manager.folderFromUrl(url)).find(Boolean);
   },
-  openTab, openExternal: (url) => shell.openExternal(url), hostKeys: handleHostKeys,
+  openTab, openExternal: (url, tab) => openLink(url, tabSource(tab)), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),
 });
@@ -781,6 +857,8 @@ const probeInstance = createUpdateProbe({
   connect: connectInstance,
   hiddenView: () => {
     const view = new WebContentsView({ webPreferences: viewPreferences(WORKBENCH_VIEW) });
+    const contentsId = view.webContents.id;
+    updateProbeContents.add(contentsId);
     view.setVisible(false);
     addView(view);
     view.setBounds(windowLayout.contentBounds());
@@ -795,6 +873,7 @@ const probeInstance = createUpdateProbe({
       close: () => {
         hooks.off('helper', registered);
         helpers.delete(UPDATE_PROBE_ID);
+        updateProbeContents.delete(contentsId);
         win.contentView.removeChildView(view);
         view.webContents.close();
       },
@@ -1120,7 +1199,7 @@ const { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone
 // ---- GitHub and menus ----------------------------------------------------------------------
 
 const { openGithub, openNumbered, openChecks, branchPage, repoInfo, pullRequests } = createGithubPages({
-  githubRepo, readGithubRepo, pageUrl, checksUrl, branchPulls, hasBranchPage, openExternal: (url) => shell.openExternal(url),
+  githubRepo, readGithubRepo, pageUrl, checksUrl, branchPulls, hasBranchPage, openExternal: openLink,
   log: logRepos,
 });
 
@@ -1134,7 +1213,7 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
   addRepository, openTab,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
-  openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
+  openExternal: openLink, openGithub, branchPage,
   ownedRepo, isCloning, startClone, hideOwner, cloneByUrl: () => openUrlDialog(),
   // A distribution installed since the last read shows from the next menu: reading it first would
   // hold the menu up for wsl.exe.
@@ -1247,7 +1326,7 @@ const github = createGithubView({
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
   },
   send: (state) => harnessView.webContents.send('github:state', state),
-  openExternal: (url) => shell.openExternal(url),
+  openExternal: openLink,
   messageBox,
 });
 
@@ -1473,7 +1552,7 @@ registerIpc(ipcMain, appIpcRoutes({
     releaseAgesChanged();
     return { ok: true };
   }, repairExtension, rollbackExtension, openDesktopCode,
-  openExternal: (url) => shell.openExternal(url), checkForUpdates,
+  openExternal: openLink, checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
   repoInfo, openGithub, openNumbered, openChecks,
@@ -1534,6 +1613,11 @@ app.whenReady().then(async () => {
   // VS Code's display language, and the extensions with the language pack it needs.
   config.resolvedLocale = displayLocale(config.locale, language());
   refreshResolvedExtensions();
+  // Named before any page loads (session-created already gave them the rules).
+  protectSession(session.defaultSession, 'app');
+  protectSession(session.fromPartition(PARTITION), 'tabs');
+  protectSession(session.fromPartition('worktabs-header'), 'header');
+  protectSession(session.fromPartition('persist:worktabs-github'), 'github');
   session.fromPartition(PARTITION).registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
   webviewSites.attach(session.fromPartition(PARTITION));
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate()));
@@ -1543,6 +1627,9 @@ app.whenReady().then(async () => {
   Notification.isSupported();
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
+  // A rules file changed outside Worktabs applies only once the user confirms it here.
+  void outboundRules.review();
+  outboundRules.watch();
   tabsRestored = true;
   // Waits up to 90 seconds for a tab's helper extension, while the tab keeps the same server run
   // and `current` holds. Resolves the check to repeat later, or null.
