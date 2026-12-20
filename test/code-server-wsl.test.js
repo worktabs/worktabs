@@ -393,7 +393,9 @@ test('a WSL VSIX that fails still fails the sync, after the rest are installed',
     return file;
   };
   f.manager.extensions = [vsix('acme.broken-1.0.0.vsix'), 'acme.up', vsix('acme.other-1.0.0.vsix')];
-  f.manager.wsl.writeDirect = async (_file, input) => { input.resume(); };
+  // Read the VSIX to its end, as the real copy does: a stream still opening the file when the
+  // test ends fails once the temporary folder is removed.
+  f.manager.wsl.writeDirect = async (_file, input) => { for await (const _chunk of input); };
   f.manager.galleryFailed = () => assert.fail('a VSIX is not a gallery extension');
   await assert.rejects(f.manager.syncExtensions(), /acme\.broken-1\.0\.0\.vsix: Error: .*acme\.broken-1\.0\.0\.vsix is not reachable/);
   assert.deepEqual(f.installs().map((event) => path.posix.basename(event.slice('install '.length))), ['acme.broken-1.0.0.vsix', 'acme.up', 'acme.other-1.0.0.vsix']);
