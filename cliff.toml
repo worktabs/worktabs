@@ -47,6 +47,10 @@ commit_preprocessors = [
 ]
 
 commit_parsers = [
+  # Reverted before the first release that could include them (#455, #461 and #470).
+  { sha = "566159134b101cab32c00436656ab390e5c6c28e", skip = true },
+  { sha = "6d56b8a7dd758160ca03a2466eaf1cda12f92b24", skip = true },
+  { sha = "5b4e012261261b5e4e8f78f49a3a3e4620f78b69", skip = true },
   # The commit `npm version` makes for a release (.npmrc).
   { message = "^chore\\(release\\)", skip = true },
   # A merge commit's own commits are listed one by one (.github/CONTRIBUTING.md).

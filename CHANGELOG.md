@@ -2,6 +2,37 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.27.0] - 2026-12-20
+
+### Features
+- offer preview releases and let users return to stable ([#478](https://github.com/worktabs/worktabs/pull/478))
+- show rework per merged pull request on the Dashboard ([#456](https://github.com/worktabs/worktabs/pull/456))
+- deliver messages and reports to Codex in WSL tabs ([#453](https://github.com/worktabs/worktabs/pull/453))
+- show provider marks for models and give repositories their own chart colors ([#452](https://github.com/worktabs/worktabs/pull/452))
+- show tokens per merged pull request on the Dashboard ([#448](https://github.com/worktabs/worktabs/pull/448))
+- deliver messages and reports to Claude Code in WSL tabs ([#447](https://github.com/worktabs/worktabs/pull/447))
+- hide repository actions in Sessions and clear state filters at once ([#446](https://github.com/worktabs/worktabs/pull/446))
+- list stalled conversations and worktrees on the Dashboard ([#444](https://github.com/worktabs/worktabs/pull/444))
+- float the sidebar's notice cards above the usage footer ([#442](https://github.com/worktabs/worktabs/pull/442))
+- show time spent waiting for the user on the Dashboard ([#443](https://github.com/worktabs/worktabs/pull/443))
+- choose the Activity timeline period on the Dashboard ([#440](https://github.com/worktabs/worktabs/pull/440))
+- call the helper extension in WSL tabs through the WSL agent ([#436](https://github.com/worktabs/worktabs/pull/436))
+
+### Bug fixes
+- stop the spinner for stalled Claude subagents and settle their missing ends ([#462](https://github.com/worktabs/worktabs/pull/462))
+- match moved Codex rollouts to their old read offsets in the migration ([#460](https://github.com/worktabs/worktabs/pull/460))
+- decide migration freshness from the old file's read offsets ([#458](https://github.com/worktabs/worktabs/pull/458))
+- attribute tokens to the worktree a conversation works in ([#451](https://github.com/worktabs/worktabs/pull/451))
+
+### Performance
+- read WSL transcripts and harness files through the WSL agent ([#438](https://github.com/worktabs/worktabs/pull/438))
+
+### Documentation
+- explain how to remove Worktabs' files from a WSL distribution ([#437](https://github.com/worktabs/worktabs/pull/437))
+
+### Tests
+- wait for the VSIX stream in the failing WSL VSIX test ([#435](https://github.com/worktabs/worktabs/pull/435))
+
 ## [0.26.0] - 2026-12-20
 
 ### Features
