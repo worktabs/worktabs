@@ -72,6 +72,10 @@ npm start
 - When you start the app from Claude Code (the VS Code extension), the `ELECTRON_RUN_AS_NODE` environment variable is inherited and Electron runs as Node. Run `unset ELECTRON_RUN_AS_NODE` first (or use `env -u ELECTRON_RUN_AS_NODE npm start`).
 - How to build the installer and the zip is in [install.md](install.md).
 
+### Rust core spike
+
+`native/core` holds a feasibility spike for a Rust outbound core (issue #369). It is not built by `npm run build:native` or packaged. To try it, run `cargo build --release` in `native/core` (Rust stable), then start the app from source with `WORKTABS_CORE_SPIKE=1`. Local tabs then get `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` pointing at a loopback listener of their own, chained to your existing http:// proxy, and the core's events go to `logs/core-spike.jsonl` in the data folder. Without the variable, or in a packaged app, nothing changes. Run its checks with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
+
 ## App icon
 
 The Worktabs mark is three stacked editor windows in a Tokyo Night-inspired blue and violet palette. It belongs to Worktabs and does not use an agent provider's logo.

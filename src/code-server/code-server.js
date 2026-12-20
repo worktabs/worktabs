@@ -55,7 +55,8 @@ class CodeServerManager extends InstanceManager {
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
    *   galleryInstallSpec?: (id: string) => Promise<string | null>, galleryInstalled?: (id: string) => void,
-   *   galleryFailed?: (id: string, version: string | null, error: Error) => void }} options
+   *   galleryFailed?: (id: string, version: string | null, error: Error) => void,
+   *   outboundEnv?: (tabId: string) => Promise<Record<string, string> | null> }} options
    */
   constructor(options) {
     super();
@@ -63,6 +64,9 @@ class CodeServerManager extends InstanceManager {
     this.extensionsDir = options.extensionsDir;
     this.dataDir = options.dataDir;
     this.env = options.env;
+    // Development spike only (WORKTABS_CORE_SPIKE in main.js): proxy variables for a tab. Unset
+    // by default, so tabs start with the environment they always had.
+    this.outboundEnv = options.outboundEnv;
     this.gallerySpecs = options.gallerySpecs;
     this.galleryInstallSpec = options.galleryInstallSpec;
     this.galleryInstalled = options.galleryInstalled;
@@ -216,12 +220,13 @@ class CodeServerManager extends InstanceManager {
     let instance;
     try {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
+      const outbound = this.outboundEnv ? await this.outboundEnv(tabId) : null;
       const log = await fs.promises.open(path.join(this.dataDir, 'logs', `code-server-${tabId}.log`), 'a');
       let proc;
       try {
         if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
         proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
-          env: cleanEnv({ ...this.env, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
+          env: cleanEnv({ ...this.env, ...outbound, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
           stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',
         });
       } finally {

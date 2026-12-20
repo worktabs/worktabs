@@ -223,6 +223,26 @@ function workersCleared(partition) {
   }
   return clearedPartitions.get(partition);
 }
+
+// See coreSpike below. Returns the hook that gives a tab its scope's proxy variables. A scope that
+// cannot be opened leaves the tab's environment as it was: this is a measurement aid, not a guard.
+function startCoreSpike() {
+  const { CoreProcess, proxyEnv, upstreamProxy } = require('./network/core-process');
+  const exe = path.join(__dirname, '..', 'native', 'core', 'target', 'release', process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core');
+  const core = new CoreProcess({ exe });
+  const log = path.join(dataDir, 'logs', 'core-spike.jsonl');
+  core.on('event', (event) => fs.promises.appendFile(log, `${JSON.stringify({ at: Date.now(), ...event })}\n`).catch(() => {}));
+  return async (/** @type {string} */ tabId) => {
+    try {
+      const { port, token } = await core.request('openScope', { scope: tabId, upstream: upstreamProxy(process.env) });
+      return proxyEnv({ port, token });
+    } catch (error) {
+      console.error('core spike:', error);
+      return null;
+    }
+  };
+}
+
 // Outside the asar archive in the packaged app, since Windows cannot run an exe from inside it
 // and code-server cannot read a VSIX there.
 const NATIVE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'native') : path.join(__dirname, '..', 'native');
@@ -1797,6 +1817,10 @@ app.whenReady().then(async () => {
   sessions.on('change', syncActivity);
   sessions.on('restore-failed', conversationOpening.restoreFailed);
 
+  // Development spike for the Rust core (native/core, issue #369): with WORKTABS_CORE_SPIKE=1 in
+  // an unpackaged app, local tabs get proxy variables for a scope of their own, and the core's
+  // events go to logs/core-spike.jsonl. Off by default, so tabs start as they always did.
+  const coreSpike = !app.isPackaged && process.env.WORKTABS_CORE_SPIKE === '1' ? startCoreSpike() : null;
   const servers = await prepareCodeServer({
     config, show: harness.showEmpty, startup,
     ensureCodeServer: (options) => ensureCodeServer({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
@@ -1817,6 +1841,7 @@ app.whenReady().then(async () => {
         galleryInstallSpec: (id) => galleryInstallSpec(id),
         galleryInstalled: (id) => galleryInstalled(id, localTarget()),
         galleryFailed: (id, version, error) => galleryFailed(id, localTarget(), version, error),
+        outboundEnv: coreSpike || undefined,
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);
