@@ -3,7 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { Document } = require('./support/sidebar-dom');
+const { Document, makeLocalStorage } = require('./support/sidebar-dom');
 const { t } = require('../src/i18n');
 const { activityText } = require('../src/sidebar/time');
 const activityAxis = require('../src/harness-view/timeline');
@@ -12,29 +12,108 @@ const { WINDOW_MS } = require('../src/conversations/activity-history');
 const minute = 60000;
 const span = (state, start, end) => ({ state, start: start * minute, end: end === null ? null : end * minute });
 
-test('Activity shares a 30 minute axis, preserves real starts and leaves gaps blank', () => {
-  assert.equal(activityAxis.duration, WINDOW_MS);
-  assert.deepEqual(activityAxis.ticks(WINDOW_MS), [0, 5, 10, 15, 20, 25, 30].map((n) => n * minute));
+const HALF_HOUR = 30 * minute;
+
+test('Activity offers four periods, defaults to two hours and keeps history for the longest', () => {
+  const { periods, defaultPeriod } = activityAxis;
+  assert.deepEqual(Object.keys(periods), ['30m', '2h', '8h', '24h']);
+  assert.equal(periods[defaultPeriod].duration, 2 * 60 * minute);
+  assert.equal(Math.max(...Object.values(periods).map((period) => period.duration)), WINDOW_MS);
+});
+
+test('Activity shares an axis, preserves real starts and leaves gaps blank', () => {
   const layout = activityAxis.layout({ spans: [
     span('working', 5, 12), span('waiting', 12, 16), span('working', 16, 22), span('working', 27, null),
-  ] }, WINDOW_MS);
+  ] }, HALF_HOUR, HALF_HOUR);
   assert.deepEqual(layout.bars.map((b) => [b.state, Math.round(b.left * 0.3), Math.round(b.width * 0.3), b.open]), [
     ['working', 5, 7, false], ['waiting', 12, 4, false], ['working', 16, 6, false], ['working', 27, 3, true],
   ]);
   assert.equal(layout.check, null);
-  assert.deepEqual(activityAxis.layout(null, 0), { bars: [], check: null });
+  assert.deepEqual(activityAxis.layout(null, 0, HALF_HOUR), { bars: [], check: null });
   const clipped = activityAxis.layout({ spans: [
-    span('working', -12, -5), span('working', -5, 15), { state: 'waiting', start: WINDOW_MS - 1, end: null },
-  ], completedAt: 15 * minute }, WINDOW_MS);
+    span('working', -12, -5), span('working', -5, 15), { state: 'waiting', start: HALF_HOUR - 1, end: null },
+  ], completedAt: 15 * minute }, HALF_HOUR, HALF_HOUR);
   assert.equal(clipped.check, 50);
   assert.equal(clipped.bars.length, 2);
   assert.equal(clipped.bars[0].left, 0);
   assert.equal(clipped.bars[0].start, -5 * minute);
   assert.ok(clipped.bars[1].width > 0);
-  assert.equal(activityAxis.layout({ completedAt: -1 }, WINDOW_MS).check, null);
+  assert.equal(activityAxis.layout({ completedAt: -1 }, HALF_HOUR, HALF_HOUR).check, null);
+  // Two hours: the same intervals take a quarter of the room.
+  const wide = activityAxis.layout({ spans: [span('working', 60, 90)] }, 120 * minute, 120 * minute);
+  assert.deepEqual(wide.bars.map((b) => [b.left, b.width]), [[50, 25]]);
 });
 
-function fixture(DateClass = Date) {
+test('short intervals keep a minimum width in place without moving their neighbours or real times', () => {
+  const day = 24 * 60 * minute;
+  const second = 1000;
+  const now = day;
+  const spans = [
+    { state: 'working', start: 0, end: 12 * 60 * minute },
+    { state: 'waiting', start: 12 * 60 * minute, end: 12 * 60 * minute + second },
+    { state: 'working', start: 12 * 60 * minute + second, end: 18 * 60 * minute },
+    { state: 'working', start: now - second, end: null },
+  ];
+  const { bars } = activityAxis.layout({ spans }, now, day, 0.5);
+  const [first, wait, work, last] = bars;
+  assert.deepEqual([first.left, first.width, first.short], [0, 50, false]);
+  assert.deepEqual([wait.left, wait.width, wait.short], [50, 0.5, true]);
+  assert.equal(wait.until - wait.start, second);
+  // The next bar keeps its own place; the short one is drawn over its start.
+  assert.ok(Math.abs(work.left - 50) < 0.01);
+  assert.equal(work.short, false);
+  // A short bar at the right end stays inside the axis.
+  assert.deepEqual([last.left, last.width, last.short], [99.5, 0.5, true]);
+  // Without a minimum, the widths are exact.
+  assert.ok(activityAxis.layout({ spans }, now, day).bars[1].width < 0.01);
+  // More short intervals than fit at the minimum overlap at their own times, never piled at an end.
+  const dense = Array.from({ length: 1000 }, (_, i) => ({ state: i % 2 ? 'waiting' : 'working', start: i * 60 * second, end: i * 60 * second + second }));
+  const packed = activityAxis.layout({ spans: dense }, now, day, 1).bars;
+  assert.equal(packed.length, 1000);
+  assert.ok(packed.every((b, i) => b.width === 1 && Math.abs(b.left - Math.min(i * 60 * second / day * 100, 99)) < 1e-9));
+});
+
+test('ticks fall on round local times for each period, before Now', () => {
+  const now = new Date(2026, 0, 15, 14, 37, 20).getTime();
+  const times = (period) => activityAxis.ticks(now, period).map((mark) => activityAxis.time(mark.at));
+  assert.deepEqual(times('30m'), ['14:10', '14:15', '14:20', '14:25', '14:30', '14:35']);
+  assert.deepEqual(times('2h'), ['13:00', '13:30', '14:00', '14:30']);
+  assert.deepEqual(times('8h'), ['08:00', '10:00', '12:00', '14:00']);
+  assert.deepEqual(times('24h'), ['16:00', '20:00', '00:00', '04:00', '08:00', '12:00']);
+  const day = activityAxis.ticks(now, '24h');
+  assert.deepEqual(day.map((mark) => mark.index), [4, 5, 0, 1, 2, 3]);
+  assert.ok(Math.abs(day[0].left - (82 + 40 / 60) / 1440 * 100) < 1e-9);
+  // A tick at the left edge is drawn; one at Now is left to the Now label.
+  const round = new Date(2026, 0, 15, 14, 30).getTime();
+  const edge = activityAxis.ticks(round, '30m');
+  assert.deepEqual(edge.map((mark) => activityAxis.time(mark.at)), ['14:00', '14:05', '14:10', '14:15', '14:20', '14:25']);
+  assert.equal(edge[0].left, 0);
+  assert.deepEqual(activityAxis.ticks(NaN, '2h'), []);
+});
+
+test('tick labels thin out to the same round times and never cross the ends or Now', () => {
+  const now = new Date(2026, 0, 15, 14, 37, 20).getTime();
+  const marks = activityAxis.ticks(now, '30m');
+  const widths = marks.map(() => 32);
+  // 100px apart: every label but the one beside Now.
+  assert.deepEqual(activityAxis.fit(marks, '30m', 600, widths, 26), [true, true, true, true, true, false]);
+  // 33px apart: every second one counted from midnight, here 14:10 and 14:20; 14:30 would touch Now.
+  assert.deepEqual(activityAxis.fit(marks, '30m', 200, widths, 26), [true, false, true, false, false, false]);
+  // At 170px, 14:10 would cross the left end.
+  assert.deepEqual(activityAxis.fit(marks, '30m', 170, widths, 26), [false, false, true, false, false, false]);
+  const later = activityAxis.ticks(now + 5 * minute, '30m');
+  const shown = activityAxis.fit(later, '30m', 200, widths, 26);
+  assert.deepEqual(later.filter((_, i) => shown[i]).map((mark) => activityAxis.time(mark.at)), ['14:20', '14:30']);
+  // A label that would cross the left end is hidden.
+  const edge = activityAxis.ticks(new Date(2026, 0, 15, 14, 30).getTime(), '30m');
+  assert.equal(activityAxis.fit(edge, '30m', 600, edge.map(() => 32), 26)[0], false);
+  assert.ok(activityAxis.fit(marks, '30m', 0, widths, 26).every((show) => !show));
+  const day = activityAxis.ticks(now, '24h');
+  const dayShown = activityAxis.fit(day, '24h', 200, day.map(() => 32), 26);
+  assert.deepEqual(day.filter((_, i) => dayShown[i]).map((mark) => activityAxis.time(mark.at)), ['00:00', '08:00']);
+});
+
+function fixture(DateClass = Date, stored = {}) {
   const document = new Document();
   const add = (id) => {
     const node = document.createElement('div');
@@ -42,7 +121,15 @@ function fixture(DateClass = Date) {
     document.body.append(node);
     return node;
   };
-  for (const id of ['', 'summary', 'error', 'empty', 'ticks', 'axis']) add(id);
+  for (const id of ['', 'summary', 'error', 'empty', 'ticks', 'axis', 'legend']) add(id);
+  const periods = document.createElement('div');
+  periods.setAttribute('id', 'activity-period');
+  document.body.append(periods);
+  for (const value of ['30m', '2h', '8h', '24h']) {
+    const button = document.createElement('button');
+    button.value = value;
+    periods.append(button);
+  }
   const list = add('list');
   const scope = add('scope');
   for (const value of ['all', 'repo', 'worktree']) {
@@ -51,13 +138,18 @@ function fixture(DateClass = Date) {
     scope.append(button);
   }
   const opened = [];
-  let clock, observer;
+  let clock, observer, resized;
+  const localStorage = makeLocalStorage(stored);
   const running = new Set();
   const context = vm.createContext({
     document, Date: DateClass, createSessionDates: require('../src/sidebar/session-dates').createSessionDates, pageLanguage: 'en',
     activityAxis, activityText, t, createIcons: () => ({ agentIcon: () => document.createElement('i') }),
     setInterval: (tick) => { clock = tick; return 42; }, clearInterval: () => { clock = undefined; },
     requestAnimationFrame: (fn) => fn(),
+    localStorage, ResizeObserver: class {
+      constructor(cb) { resized = cb; }
+      observe() {}
+    },
     IntersectionObserver: class {
       constructor(cb) { observer = cb; }
       observe(node) { running.add(node); }
@@ -67,7 +159,7 @@ function fixture(DateClass = Date) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/overview.js'), 'utf8'), context);
   const view = context.createSessionList((key) => opened.push(key));
   const show = (count = running.size) => observer([...running].slice(0, count).map((target) => ({ target, isIntersecting: true })));
-  return { document, list, scope, opened, view, show, clock: () => clock };
+  return { document, list, scope, periods, opened, view, show, localStorage, clock: () => clock, resize: () => resized() };
 }
 
 const prompt = Date.now();
@@ -177,4 +269,41 @@ test('Activity keeps finished conversations, reorders follow-ups and regroups at
   assert.equal(list.querySelectorAll('.child').length, 1);
   unknown.click();
   assert.equal(list.querySelectorAll('.family').length, 2);
+});
+
+test('the period switch redraws the axis, follows the legend and is remembered', () => {
+  const { view, document, list, periods, show, localStorage, resize } = fixture();
+  const buttons = periods.children;
+  const legend = document.getElementById('overview-legend');
+  const ticks = document.getElementById('overview-ticks');
+  ticks.clientWidth = 800;
+  assert.deepEqual(buttons.map((b) => b.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+  assert.match(legend.textContent, /^Last 2 hours · /);
+  const since = Date.now() - 6 * 60 * minute;
+  view.watch(true);
+  view.update([row('long', { since, display: { state: 'working', since }, timeline: { spans: [{ state: 'working', start: since, end: null }] } })]);
+  show();
+  const bar = (name) => parseFloat(list.querySelector('.interval').style[name]);
+  // Six hours of work fill the two-hour axis.
+  assert.equal(bar('width'), 100);
+  const labels = () => ticks.children.filter((label) => !label.hidden).map((label) => label.textContent);
+  assert.equal(labels().at(-1), 'Now');
+  assert.equal(ticks.children.length, 5);
+  assert.match(list.style.values['--grid'], /^linear-gradient\(var\(--border\), var\(--border\)\) [\d.]+% 0 \/ 1px 100% no-repeat, /);
+  buttons[3].click();
+  assert.deepEqual(buttons.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'false', 'true']);
+  assert.match(legend.textContent, /^Last 24 hours · /);
+  assert.equal(localStorage.getItem('activityPeriod'), '"24h"');
+  assert.ok(Math.abs(bar('left') - 75) < 0.1);
+  assert.ok(Math.abs(bar('width') - 25) < 0.1);
+  assert.equal(ticks.children.length, 7);
+  // Resizing places the labels again; a hidden axis shows none of them.
+  ticks.clientWidth = 0;
+  resize();
+  assert.deepEqual(labels(), ['Now']);
+  // A stored choice is used on the next start; an unknown one falls back to two hours.
+  const again = fixture(Date, { activityPeriod: '24h' }).periods.children;
+  assert.equal(again[3].getAttribute('aria-pressed'), 'true');
+  const unknown = fixture(Date, { activityPeriod: 'week' }).periods.children;
+  assert.equal(unknown[1].getAttribute('aria-pressed'), 'true');
 });
