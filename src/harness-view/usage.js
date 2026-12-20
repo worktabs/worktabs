@@ -25,7 +25,7 @@ function createUsagePanel(request, send) {
   const longMonth = new Intl.DateTimeFormat(pageLanguage, { year: 'numeric', month: 'long' });
   const tokens = (n) => usageModel.formatTokens(n);
   const clockTime = new Intl.DateTimeFormat(pageLanguage, { hour: 'numeric', minute: '2-digit' });
-  const { icon } = createIcons({ document });
+  const { icon, agentIcon } = createIcons({ document });
   /** @type {any} */
   let data = null;
   let watching = false;
@@ -82,9 +82,15 @@ function createUsagePanel(request, send) {
 
   function seriesName(item) {
     if (item.part) return PART_NAMES[item.part]();
-    if (item.slot >= 4) return t('Other');
+    if (item.id === 'other') return t('Other');
     return item.name === null ? t('Unknown folder') : item.name || t('Unknown model');
   }
+
+  // A series' color class: a model's or repository's own (usage.css), else its slot.
+  const tone = (item) => (item.color ? `tone-${item.color}` : `slot-${item.slot}`);
+  const swatch = (item) => node('i', tone(item));
+  // The provider's mark before a model's name. Other and the other charts have none.
+  const mark = (item) => (item.provider ? [agentIcon(item.provider)] : []);
 
   function tile(label, value, sub, unit = '') {
     const box = node('div', 'tile');
@@ -111,17 +117,39 @@ function createUsagePanel(request, send) {
     let focusTarget = null;
 
     /**
-     * @param {any} view columns with `key`, `total` and `values` by series; `series` with `slot`; `top` and `ticks`
+     * @param {any} view columns with `key`, `total` and `values` by series; `series` with `slot` or `color`, and
+     *   models with `provider`; `top` and `ticks`
      * @param {{ name: (item: any) => string, amount: (value: number) => string, axis: (value: number) => string,
      *   totals: (column: any) => [string, string][] }} format `totals`: the lines under the series in the tip
      */
     function draw(view, format) {
       const refocus = chart.contains(document.activeElement);
-      legend.replaceChildren(...view.series.map((item) => {
-        const entry = node('span');
-        entry.append(node('i', `slot-${item.slot}`), format.name(item));
-        return entry;
-      }));
+      const entry = (item) => {
+        const element = node('span');
+        element.append(swatch(item), format.name(item));
+        return element;
+      };
+      // Models are grouped by provider behind its mark, so each provider's shades read together.
+      const grouped = view.series.some((item) => item.provider);
+      legend.classList.toggle('grouped', grouped);
+      if (grouped) {
+        /** @type {HTMLElement[]} */
+        const groups = [];
+        let last;
+        for (const item of view.series) {
+          const provider = item.provider || '';
+          if (!groups.length || provider !== last) {
+            const group = node('span', 'group');
+            if (provider) group.append(agentIcon(provider));
+            groups.push(group);
+            last = provider;
+          }
+          groups.at(-1).append(entry(item));
+        }
+        legend.replaceChildren(...groups);
+      } else {
+        legend.replaceChildren(...view.series.map(entry));
+      }
       const columnLabel = (column) => [columnDate(view, column.key),
         ...view.series.map((item, i) => `${format.name(item)} ${format.amount(column.values[i])}`),
         ...format.totals(column).map(([name, text]) => `${name} ${text}`)].join(', ');
@@ -150,7 +178,7 @@ function createUsagePanel(request, send) {
         view.series.forEach((item, i) => {
           const line = node('div');
           const name = node('span');
-          name.append(node('i', `slot-${item.slot}`), format.name(item));
+          name.append(swatch(item), ...mark(item), format.name(item));
           line.append(name, format.amount(column.values[i]));
           tip.append(line);
         });
@@ -189,7 +217,7 @@ function createUsagePanel(request, send) {
         element.setAttribute('aria-label', columnLabel(item));
         view.series.forEach((series, i) => {
           if (!item.values[i]) return;
-          const part = node('div', `slot-${series.slot}`);
+          const part = node('div', tone(series));
           part.style.flexGrow = String(item.values[i]);
           element.append(part);
         });
@@ -238,8 +266,9 @@ function createUsagePanel(request, send) {
    * @param {string} id @param {any[]} items @param {string[]} heads the headings of the two cells
    * @param {(item: any) => string} name @param {(item: any) => number} value
    * @param {(item: any) => [string | Node, string]} cells @param {string} none shown without items
+   * @param {(item: any) => Node[]} [before] shown before the name, such as a provider's mark
    */
-  function drawRank(id, items, heads, name, value, cells, none) {
+  function drawRank(id, items, heads, name, value, cells, none, before = () => []) {
     const list = byId(id);
     const head = [node('span', 'head'), node('span', 'head'), ...heads.map((text) => node('span', 'head number', text))];
     const top = (items.length && value(items[0])) || 1;
@@ -252,7 +281,10 @@ function createUsagePanel(request, send) {
       const [first, second] = cells(item);
       const amount = node('span', 'number');
       amount.append(first);
-      return [Object.assign(node('span', 'name', label), { title: label }), track, amount, node('span', 'number muted', second)];
+      const title = node('span', 'name');
+      title.title = label;
+      title.append(...before(item), label);
+      return [title, track, amount, node('span', 'number muted', second)];
     });
     list.replaceChildren(...(items.length ? [...head, ...rows] : [node('span', 'none', none)]));
   }
@@ -280,7 +312,7 @@ function createUsagePanel(request, send) {
       const amount = node('span');
       amount.append(tokens(item.total) + ' ', node('small', '', share.format(item.share)));
       return [amount, rateText(item.hitRate)];
-    }, t('No token usage in this scope yet.'));
+    }, t('No token usage in this scope yet.'), mark);
   }
 
   function drawUsage() {

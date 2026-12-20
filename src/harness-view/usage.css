@@ -1,11 +1,22 @@
 /* The Dashboard's Usage column (usage.js): Usage, Time and PRs. The chart's four colors are categorical slots, in
-   the same order in light and dark themes; a fifth, neutral one is "Other". */
+   the same order in light and dark themes; a fifth, neutral one is "Other". Models and repositories have
+   colors of their own, so neither reads as a token type: a model takes a shade of its provider's color
+   (Claude terracotta, Codex violet), and repositories take theirs by rank. Each set passes the adjacent-pair
+   contrast and color-vision checks on both chart surfaces. */
 :root {
   --slot-0: #257de0;
   --slot-1: #f47230;
   --slot-2: #00b894;
   --slot-3: #f2a600;
   --slot-4: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  --claude-0: #dc6e41;
+  --claude-1: #953a1c;
+  --codex-0: #7e74e1;
+  --codex-1: #4c3db4;
+  --repo-0: #00734d;
+  --repo-1: #2f89b9;
+  --repo-2: #8a9513;
+  --repo-3: #573c9d;
 }
 
 :root[data-scheme='dark'] {
@@ -13,6 +24,14 @@
   --slot-1: #e76624;
   --slot-2: #00a888;
   --slot-3: #d28e05;
+  --claude-0: #e27b51;
+  --claude-1: #a5492b;
+  --codex-0: #938dee;
+  --codex-1: #5d55c6;
+  --repo-0: #0c8a5e;
+  --repo-1: #3fa5cd;
+  --repo-2: #9ca81f;
+  --repo-3: #6152ad;
 }
 
 .slot-0 { background: var(--slot-0); }
@@ -20,6 +39,14 @@
 .slot-2 { background: var(--slot-2); }
 .slot-3 { background: var(--slot-3); }
 .slot-4 { background: var(--slot-4); }
+.tone-claude-0 { background: var(--claude-0); }
+.tone-claude-1 { background: var(--claude-1); }
+.tone-codex-0 { background: var(--codex-0); }
+.tone-codex-1 { background: var(--codex-1); }
+.tone-repo-0 { background: var(--repo-0); }
+.tone-repo-1 { background: var(--repo-1); }
+.tone-repo-2 { background: var(--repo-2); }
+.tone-repo-3 { background: var(--repo-3); }
 
 #usage {
   border-left: 1px solid var(--border);
@@ -85,6 +112,12 @@
 
 #usage .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; font-size: 12px; color: var(--text-muted); }
 #usage .legend i, .tip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+/* Models, by provider: each group starts with the provider's mark. The groups wrap in a narrow column,
+   so a wider gap, not a rule, sets them apart. */
+#usage .legend.grouped { gap: 4px 22px; align-items: center; }
+#usage .legend .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#usage .legend .agent-icon { width: 13px; height: 13px; }
+:is(.tip, .rank .name) .agent-icon { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
 
 /* Columns at their real proportions; 2px gaps keep the thin parts apart. */
 .chart {

@@ -460,8 +460,10 @@ The right column has three views, **Usage**, **Time** and **PRs**. Choose one in
 **Usage** counts the tokens Claude Code and Codex used. **All** covers every repository and folder.
 
 - The tiles show today, this month with its daily average, the period with its split between Claude Code and Codex, and the cache hit rate. The cache hit rate is cache reads divided by all input: cache reads, cache writes and uncached input.
-- The chart stacks each day or month by token type: cache read, cache write, output and input, from the bottom. The bars keep their real proportions, so cache reads usually dominate. Choose **Model** or **Repository** to stack by those instead. The four largest get their own color and the rest are grouped as **Other**. Hover over a column or focus the chart and use the arrow keys for its details.
-- The lists rank models and repositories by tokens in the period, with their share and cache hit rate.
+- The chart stacks each day or month by token type: cache read, cache write, output and input, from the bottom. The bars keep their real proportions, so cache reads usually dominate. Choose **Model** or **Repository** to stack by those instead. Hover over a column or focus the chart and use the arrow keys for its details.
+  - **Model** groups the models by provider behind the Claude Code or Codex mark. Claude models are drawn in shades of terracotta and Codex models in shades of violet. Each provider shows its two largest models, up to four in all. The rest are grouped as **Other**.
+  - **Repository** colors the four largest repositories green, blue, lime and violet, from the largest. The rest are grouped as **Other**. A color only gives the rank in the period, so a repository can change color when the period or scope changes.
+- The lists rank models and repositories by tokens in the period, with their share and cache hit rate. Models show their provider's mark.
 
 Worktabs reads only the usage fields, the working folder and its Git branch from the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored.
 
