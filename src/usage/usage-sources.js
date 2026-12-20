@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { normalizeFolder, windowsPath } = require('../wsl/wsl');
 const { viewerRuntime } = require('../harness/visualizer-tools');
+const { gitBashPath } = require('./worktree-paths');
 
 /** @typedef {import('./token-usage').LogFile} LogFile */
 /** @typedef {import('./token-usage').UsageSource} UsageSource */
@@ -45,6 +46,7 @@ async function walk(dir, kind, out) {
 
 /**
  * This machine's logs, where Claude Code and Codex look for them (CLAUDE_CONFIG_DIR, CODEX_HOME).
+ * On Windows, `folder` also reads Git Bash's /c/... paths, which shell commands use.
  * @param {{ env?: NodeJS.ProcessEnv, home?: string }} [options]
  * @returns {UsageSource & { dirs: string[] }} `dirs`: the log folders it reads
  */
@@ -70,7 +72,7 @@ function localSource({ env = process.env, home = os.homedir() } = {}) {
         await handle.close();
       }
     },
-    folder: (cwd) => (cwd ? normalizeFolder(cwd) : ''),
+    folder: (cwd) => (cwd ? normalizeFolder(process.platform === 'win32' ? gitBashPath(cwd) : cwd) : ''),
   };
 }
 

@@ -1,10 +1,44 @@
 // The token counts in the agents' own logs: Claude Code's transcripts and Codex's rollout files.
-// Only the usage fields, the model, the time, the working folder and its git branch leave these
-// functions, never a prompt, a reply or a tool's input or output. Testable without Electron.
+// Only the usage fields, the model, the time, the working folder and its git branch, and the
+// worktree the tool calls worked in (worktree-paths.js) leave these functions, never a prompt, a
+// reply or a tool's input or output. Testable without Electron.
+const { claudeToolPaths, codexToolPaths } = require('./worktree-paths');
 
 const PARTS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 
-/** @typedef {{ time: number, cwd: string, branch: string, model: string, input: number, output: number, cacheRead: number, cacheWrite: number, key?: string }} Call */
+/**
+ * An API call. `cwd` and `branch` are the log's; `worktree`: the worktree its conversation works
+ * in, as the app spells it, with that worktree's branch, once a tool call named a path in it.
+ * @typedef {{ time: number, cwd: string, branch: string, model: string, input: number, output: number,
+ *   cacheRead: number, cacheWrite: number, key?: string, worktree?: import('./worktree-paths').Worktree }} Call
+ */
+/**
+ * The worktree a log's conversation works in, kept per file between reads: the last one a tool
+ * call pointed into (sticky until another is), unset before any.
+ * @typedef {{ worktree?: string, worktreeBranch?: string }} WorktreeState
+ */
+/** @typedef {(paths: string[]) => import('./worktree-paths').Worktree | null} Resolve the worktree of the first path in one */
+
+/**
+ * Follows a tool call's paths: the first one in a known worktree makes it the conversation's.
+ * @param {WorktreeState} state @param {string[][]} calls the paths of each tool call
+ * @param {Resolve | null} resolve
+ */
+function follow(state, calls, resolve) {
+  if (!resolve) return;
+  for (const paths of calls) {
+    const found = resolve(paths);
+    if (found) {
+      state.worktree = found.folder;
+      state.worktreeBranch = found.branch;
+    }
+  }
+}
+
+// A call with the worktree followed, if any.
+function place(call, state) {
+  return state.worktree ? { ...call, worktree: { folder: state.worktree, branch: state.worktreeBranch || '' } } : call;
+}
 
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 const text = (value) => (typeof value === 'string' && value ? value.slice(0, 200) : '');
@@ -18,11 +52,14 @@ const branchOf = (value) => (typeof value === 'string' && value !== 'HEAD' && va
 /**
  * The API calls in complete lines of a Claude Code transcript. Claude Code writes one line per
  * content block of a reply, each with the whole call's usage, so the calls carry `key` (the
- * message and request IDs) to be counted once.
- * @param {string} chunk
+ * message and request IDs) to be counted once. The lines of one reply come together: they make
+ * one call, which goes where its last tool call worked (follow).
+ * @param {string} chunk @param {WorktreeState} [state] updated in place
+ * @param {Resolve | null} [resolve] without it, calls keep the transcript's folder and branch
  * @returns {Call[]}
  */
-function claudeCalls(chunk) {
+function claudeCalls(chunk, state = {}, resolve = null) {
+  /** @type {Call[]} */
   const calls = [];
   for (const line of chunk.split('\n')) {
     // Most lines are prompts, tool results and attachments: skip them without parsing.
@@ -31,6 +68,7 @@ function claudeCalls(chunk) {
     try { record = JSON.parse(line); } catch { continue; }
     const usage = record?.message?.usage;
     if (record?.type !== 'assistant' || !usage || typeof usage !== 'object') continue;
+    follow(state, claudeToolPaths(record.message.content), resolve);
     const model = text(record.message.model);
     const time = Date.parse(record.timestamp);
     // Claude Code writes <synthetic> replies itself (an interrupted turn, an API error) without a call.
@@ -42,16 +80,20 @@ function claudeCalls(chunk) {
     };
     if (!PARTS.some((part) => call[part])) continue;
     const id = text(record.message.id);
-    calls.push(id ? { ...call, key: `${id}:${text(record.requestId)}` } : call);
+    const key = id ? `${id}:${text(record.requestId)}` : undefined;
+    const last = calls.at(-1);
+    // Another block of the reply before: its tool calls move the reply, as counted once.
+    if (key && last?.key === key) calls[calls.length - 1] = { ...place(last, state), key };
+    else calls.push(place(key ? { ...call, key } : call, state));
   }
   return calls;
 }
 
 /**
  * What a Codex rollout file has said so far that later lines need: the model and folder of the
- * turn, the branch the session started on, and the session's running total. Kept per file
- * between reads.
- * @typedef {{ model?: string, cwd?: string, branch?: string, total?: number }} CodexState
+ * turn, the branch the session started on, the session's running total, and the worktree its tool
+ * calls work in. Kept per file between reads.
+ * @typedef {{ model?: string, cwd?: string, branch?: string, total?: number } & WorktreeState} CodexState
  */
 
 /**
@@ -61,15 +103,18 @@ function claudeCalls(chunk) {
  * time and totals, so a rollout read again under another name (moved to archived_sessions, or
  * copied into a forked session) is not counted twice. The branch is the one session_meta gives
  * (`git.branch`) when the session started: Codex does not write it again for later turns, and
- * older rollouts have none.
+ * older rollouts have none. A tool call's paths move the calls after it (follow), the call that
+ * made it included: its token_count comes after it.
  * @param {string} chunk @param {CodexState} state updated in place
+ * @param {Resolve | null} [resolve] without it, calls keep the session's folder and branch
  * @returns {Call[]}
  */
-function codexCalls(chunk, state) {
+function codexCalls(chunk, state, resolve = null) {
   const calls = [];
   for (const line of chunk.split('\n')) {
     const context = line.includes('"turn_context"') || line.includes('"session_meta"');
-    if (!context && !line.includes('"token_count"')) continue;
+    const tool = Boolean(resolve) && (line.includes('"function_call"') || line.includes('"custom_tool_call"') || line.includes('"local_shell_call"'));
+    if (!context && !tool && !line.includes('"token_count"')) continue;
     let record;
     try { record = JSON.parse(line); } catch { continue; }
     const payload = record?.payload;
@@ -82,6 +127,10 @@ function codexCalls(chunk, state) {
     if (record.type === 'turn_context') {
       state.model = text(payload.model) || state.model;
       state.cwd = folderOf(payload.cwd) || state.cwd;
+      continue;
+    }
+    if (record.type === 'response_item') {
+      follow(state, [codexToolPaths(payload)], resolve);
       continue;
     }
     if (record.type !== 'event_msg' || payload.type !== 'token_count') continue;
@@ -98,7 +147,7 @@ function codexCalls(chunk, state) {
       time, cwd: state.cwd || '', branch: state.branch || '', model: state.model || '',
       input: Math.max(0, count(last.input_tokens) - cacheRead - cacheWrite), output: count(last.output_tokens), cacheRead, cacheWrite,
     };
-    if (PARTS.some((part) => call[part])) calls.push({ ...call, key: `codex:${record.timestamp}:${total}:${call.input}:${call.output}` });
+    if (PARTS.some((part) => call[part])) calls.push(place({ ...call, key: `codex:${record.timestamp}:${total}:${call.input}:${call.output}` }, state));
   }
   return calls;
 }

@@ -6,6 +6,8 @@ const { tempDir } = require('./support');
 const { claudeCalls, codexCalls } = require('../src/usage/usage-logs');
 const { TokenUsage, dayOf, FILE, MARGIN, VERSION } = require('../src/usage/token-usage');
 const { localSource, wslSource, usageSources, connectedWsl, mountedPath } = require('../src/usage/usage-sources');
+const { folderKey } = require('../src/usage/worktree-paths');
+const { usageData, keyOf } = require('../src/usage/usage-view');
 
 // Synthetic log lines: the shapes of Claude Code transcripts and Codex rollout files, with
 // placeholder text where the real logs hold prompts and replies.
@@ -43,7 +45,8 @@ test('Claude transcripts give usage, model, time and folder, never the text', ()
     assistant(now, 'msg_3', [1, 1, 1, 1], { model: '<synthetic>' }),
     '{"type":"assistant","usage" broken',
   ) + JSON.stringify({ type: 'assistant', timestamp: 'never', message: { model: 'm', usage: {} } }));
-  assert.equal(calls.length, 2);
+  // The two lines of msg_1 are one call.
+  assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], { time: now, cwd: '/work/app', branch: '', model: 'claude-opus-5-5', input: 3, output: 40, cacheRead: 1000, cacheWrite: 200, key: 'msg_1:req_msg_1' });
   assert.ok(!JSON.stringify(calls).includes('TEXT'));
   const plain = claudeCalls(JSON.stringify({ type: 'assistant', timestamp: at(now), message: { model: 'm', usage: { input_tokens: -1, output_tokens: 2.5, cache_read_input_tokens: 4 } } }));
@@ -271,9 +274,10 @@ test('counts are kept per branch, and version 1 is read again once without losin
   ));
   // Version 1's file: the same calls without branches, one day whose logs are gone since, a
   // folder placed, and a WSL distribution it read.
+  // It read them just after the last call.
   const gone = dayOf(now - 40 * day);
   fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
-    version: 1, seen: {}, sources: { local: { readAt: now - hour, files: {} }, 'wsl:ubuntu': { readAt: now - hour, files: {} } },
+    version: 1, seen: {}, sources: { local: { readAt: now + 1000, files: {} }, 'wsl:ubuntu': { readAt: now + 1000, files: {} } },
     folders: { '/work/app': { repo: '/work/app', worktree: '/work/app' } },
     days: {
       [dayOf(now)]: { '/work/app': { claude: { 'claude-opus-5-5': [11, 22, 33, 44, 2] } } },
@@ -376,4 +380,234 @@ test('a WSL source lists through the agent, leaves to the local source the folde
   assert.equal(connectedWsl({ ...manager, host: 'server' }), false);
   assert.equal(connectedWsl({ ...manager, codeServerDir: null }), false);
   assert.deepEqual(usageSources({ wsl: new Map([['ubuntu', manager], ['ssh:server', { ...manager, host: 'server' }]]) }).map((item) => item.id), ['local', 'wsl:ubuntu']);
+});
+
+// An assistant line whose content block is a tool call, as Claude Code writes one per block.
+function toolUse(time, id, usage, name, input, { cwd = '/work/app', branch = 'main' } = {}) {
+  const line = JSON.parse(assistant(time, id, usage, { cwd, branch }));
+  line.message.content = [{ type: 'tool_use', id: `tool_${id}`, name, input }];
+  return JSON.stringify(line);
+}
+const codexTool = (time, payload) => JSON.stringify({ type: 'response_item', timestamp: at(time), payload });
+// Worktrees as worktreeLister lists them: the main worktree and a task worktree next to it.
+const worktreeList = () => [{ folder: '/work/app', branch: 'main' }, { folder: '/work/app-task', branch: 'feat/task' }];
+
+test('calls go to the worktree the conversation\'s tool calls work in, sticky per file and across reads', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'main.jsonl');
+  fs.writeFileSync(file, lines(
+    // Before any path: the transcript's folder and branch.
+    assistant(now, 'msg_1', [1, 0, 0, 0], { branch: 'main' }),
+    // A reply's text block, then its tool call: the whole reply goes where the tool works.
+    assistant(now + 1, 'msg_2', [2, 0, 0, 0], { branch: 'main' }),
+    toolUse(now + 1, 'msg_2', [2, 0, 0, 0], 'Bash', { command: 'cd /work/app-task && git status', description: 'TOOL TEXT' }),
+    user(now + 2),
+    // Later replies stay there; a path in no known worktree changes nothing.
+    assistant(now + 3, 'msg_3', [4, 0, 0, 0], { branch: 'main' }),
+    toolUse(now + 4, 'msg_4', [8, 0, 0, 0], 'Read', { file_path: '/elsewhere/notes.md' }),
+  ));
+  // A subagent's transcript keeps its own state: it starts on its own folder.
+  fs.writeFileSync(path.join(logs, 'agent-1.jsonl'), lines(assistant(now + 5, 'msg_s', [16, 0, 0, 0], { branch: 'main' })));
+  const options = { dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {}, worktrees: async () => worktreeList() };
+  const usage = new TokenUsage(options);
+  await usage.scan();
+  const key = (folder, branch) => `${dayOf(now)} ${folder} ${branch} claude claude-opus-5-5`;
+  assert.deepEqual(totals(usage, { branches: true }), {
+    [key('/work/app', 'main')]: [17, 0, 0, 0, 2],
+    [key('/work/app-task', 'feat/task')]: [14, 0, 0, 0, 3],
+  });
+  const state = usage.state.sources.local.files[file];
+  assert.deepEqual([state.offset, state.worktree, state.worktreeBranch], [fs.statSync(file).size, '/work/app-task', 'feat/task']);
+  // After a restart, the next lines continue in that worktree until the main one is named. Back
+  // in its own folder, a call keeps the branch the transcript says was checked out then.
+  fs.appendFileSync(file, lines(
+    assistant(now + 6, 'msg_5', [32, 0, 0, 0], { branch: 'main' }),
+    toolUse(now + 7, 'msg_6', [64, 0, 0, 0], 'Edit', { file_path: '/work/app/src/a.js', old_string: 'x', new_string: 'y' }, { branch: 'feat/then' }),
+  ));
+  const again = new TokenUsage(options);
+  await again.scan();
+  const counts = totals(again, { branches: true });
+  assert.deepEqual(counts[key('/work/app-task', 'feat/task')], [46, 0, 0, 0, 4]);
+  assert.deepEqual(counts[key('/work/app', 'main')], [17, 0, 0, 0, 2]);
+  assert.deepEqual(counts[key('/work/app', 'feat/then')], [64, 0, 0, 0, 1]);
+  const saved = fs.readFileSync(path.join(dir, FILE), 'utf8');
+  assert.ok(!saved.includes('TOOL TEXT') && !saved.includes('git status') && !saved.includes('notes.md'), 'tool inputs are never kept');
+  assert.deepEqual(again.state.worktrees, {
+    [folderKey('/work/app-task')]: { folder: '/work/app-task', branch: 'feat/task' },
+    [folderKey('/work/app')]: { folder: '/work/app', branch: 'main' },
+  });
+  // A reply whose tool call is read after its text block still moves, once.
+  fs.appendFileSync(file, lines(assistant(now + 7, 'msg_8', [256, 0, 0, 0], { branch: 'main' })));
+  await again.refresh(0);
+  fs.appendFileSync(file, lines(toolUse(now + 7, 'msg_8', [256, 0, 0, 0], 'Read', { file_path: '/work/app-task/b.js' }, { branch: 'main' })));
+  await again.refresh(0);
+  const moved = totals(again, { branches: true });
+  assert.deepEqual(moved[key('/work/app-task', 'feat/task')], [302, 0, 0, 0, 5]);
+  assert.deepEqual(moved[key('/work/app', 'main')], [17, 0, 0, 0, 2]);
+  // On a detached HEAD in its own worktree, a call keeps having no branch.
+  fs.writeFileSync(path.join(logs, 'detached.jsonl'), lines(toolUse(now + 8, 'msg_d', [1, 0, 0, 0], 'Read', { file_path: '/work/app/a.js' }, { branch: 'HEAD' })));
+  await again.refresh(0);
+  assert.deepEqual(totals(again, { branches: true })[key('/work/app', '')], [1, 0, 0, 0, 1]);
+  // Removed since: the worktree is no longer listed, yet keeps its folder and branch.
+  fs.writeFileSync(path.join(logs, 'later.jsonl'), lines(toolUse(now + 8, 'msg_7', [128, 0, 0, 0], 'Read', { file_path: '/work/app-task/README.md' })));
+  const removed = new TokenUsage({ ...options, worktrees: async () => [] });
+  await removed.scan();
+  assert.deepEqual(totals(removed, { branches: true })[key('/work/app-task', 'feat/task')], [430, 0, 0, 0, 6]);
+});
+
+test('Codex calls go to the worktree of the workdir or paths of the tool call before them', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  fs.writeFileSync(path.join(logs, 'rollout-1.jsonl'), lines(
+    meta(now, '/work/app', 'main'),
+    turn(now),
+    tokens(now, 100, [10, 0, 1]),
+    codexTool(now + 1, { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'git status', workdir: '/work/app-task' }) }),
+    tokens(now + 1, 200, [20, 0, 1]),
+    tokens(now + 2, 300, [40, 0, 1]),
+    codexTool(now + 3, { type: 'custom_tool_call', name: 'exec', input: 'await tools.exec_command({cmd:"ls", workdir:"/work/app"})' }),
+    tokens(now + 3, 400, [80, 0, 1]),
+  ));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs, { kinds: { 'rollout-1.jsonl': 'codex' } })],
+    now: () => now, pause: async () => {}, worktrees: async () => worktreeList() });
+  await usage.scan();
+  const key = (folder, branch) => `${dayOf(now)} ${folder} ${branch} codex gpt-5-codex`;
+  assert.deepEqual(totals(usage, { branches: true }), {
+    [key('/work/app', 'main')]: [90, 2, 0, 0, 2],
+    [key('/work/app-task', 'feat/task')]: [60, 2, 0, 0, 2],
+  });
+});
+
+test('version 2 is read again once for worktrees, keeping the days whose logs are gone without counting moved calls twice', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  // Today's logs are still there: one call worked in the task worktree, and one in a worktree
+  // removed since whose branch only version 2's counts know.
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(
+    assistant(now, 'msg_1', [1, 0, 0, 0], { branch: 'main' }),
+    toolUse(now, 'msg_2', [10, 0, 0, 0], 'Read', { file_path: '/work/app-task/a.js' }),
+    toolUse(now, 'msg_3', [100, 0, 0, 0], 'Read', { file_path: '/work/app-old/b.js' }),
+  ));
+  const gone = dayOf(now - 40 * day);
+  const opus = (counts) => ({ claude: { 'claude-opus-5-5': counts } });
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, sources: { local: { readAt: now + 1000, files: {} }, 'wsl:ubuntu': { readAt: now + 1000, files: {} } },
+    folders: {
+      [folderKey('/work/app')]: { repo: '/work/app', worktree: '/work/app' },
+      [folderKey('/work/app-old')]: { repo: '/work/app', worktree: '/work/app-old' },
+    },
+    days: {
+      [dayOf(now)]: { '/work/app': { main: opus([111, 0, 0, 0, 3]) } },
+      [gone]: { '/work/app': { main: opus([7, 0, 0, 0, 1]) }, '/work/app-old': { 'fix/old': opus([5, 0, 0, 0, 1]) } },
+    },
+  }));
+  let sources = [folderSource(logs)];
+  const options = { dataDir: dir, sources: () => sources, now: () => now, pause: async () => {}, worktrees: async () => worktreeList() };
+  const usage = new TokenUsage(options);
+  assert.equal(usage.state.version, VERSION);
+  // The branch each worktree's own conversations had, for those removed since.
+  assert.deepEqual(usage.state.worktrees, {
+    [folderKey('/work/app')]: { folder: '/work/app', branch: 'main' },
+    [folderKey('/work/app-old')]: { folder: '/work/app-old', branch: 'fix/old' },
+  });
+  await usage.scan();
+  const today = (folder, branch) => `${dayOf(now)} ${folder} ${branch} claude claude-opus-5-5`;
+  const expected = {
+    [today('/work/app', 'main')]: [1, 0, 0, 0, 1],
+    [today('/work/app-task', 'feat/task')]: [10, 0, 0, 0, 1],
+    [today('/work/app-old', 'fix/old')]: [100, 0, 0, 0, 1],
+    [`${gone} /work/app main claude claude-opus-5-5`]: [7, 0, 0, 0, 1],
+    [`${gone} /work/app-old fix/old claude claude-opus-5-5`]: [5, 0, 0, 0, 1],
+  };
+  // Until the WSL distribution is read again, days() shows the old counts only where the logs
+  // are gone, and today's calls once, in their worktrees.
+  assert.deepEqual(totals(usage, { branches: true, days: usage.days() }), expected);
+  assert.ok(new TokenUsage(options).state.legacy, 'kept aside across a restart');
+  sources = [folderSource(logs), { ...folderSource(path.join(dir, 'empty')), id: 'wsl:ubuntu', list: async () => [] }];
+  await usage.scan();
+  assert.equal(usage.state.legacy, undefined);
+  assert.deepEqual(totals(usage, { branches: true }), expected);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8')).version, VERSION);
+});
+
+test('the Usage, worktree scope and PR views take the worktree the calls went to', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(toolUse(now, 'msg_1', [10, 0, 0, 0], 'Bash', { command: 'git -C /work/app-task diff' })));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {}, worktrees: async () => worktreeList() });
+  await usage.scan();
+  /** @type {any} */
+  const pulls = { refreshing: null, repo: () => undefined, want(wanted) { this.wanted = wanted; } };
+  const known = [{ folder: '/work/app', repo: '/work/app' }, { folder: '/work/app-task', repo: '/work/app' }];
+  const data = await usageData(usage, { known, active: { repo: '/work/app', folder: '/work/app-task' }, now, pulls });
+  // Flags 3: the active tab's repository and its worktree.
+  assert.deepEqual(data.rows, [[dayOf(now), 0, 0, 0, 3, 10, 0, 0, 0]]);
+  assert.deepEqual([...pulls.wanted.get(keyOf('/work/app')).branches.keys()], ['feat/task']);
+});
+
+test('a day whose old logs are gone keeps the calls the older file could not have counted', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const readAt = now - 3 * hour;
+  // Version 2 counted two calls this morning; their logs are gone. Two calls came after its read:
+  // as many as it had, which must not hide the two it counted.
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(
+    assistant(now - hour, 'msg_new', [5, 0, 0, 0], { branch: 'main' }),
+    assistant(now - hour + 1, 'msg_new2', [5, 0, 0, 0], { branch: 'main' }),
+  ));
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, sources: { local: { readAt, files: {} } }, folders: {},
+    days: { [dayOf(now)]: { '/work/app': { main: { claude: { 'claude-opus-5-5': [20, 0, 0, 0, 2] } } } } },
+  }));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {} });
+  await usage.scan();
+  assert.equal(usage.state.legacy, undefined, 'settled: its only source was read again');
+  assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [30, 0, 0, 0, 4] });
+});
+
+test('a followed worktree that switched branches gives new calls its branch now', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'a.jsonl');
+  fs.writeFileSync(file, lines(toolUse(now, 'msg_1', [1, 0, 0, 0], 'Read', { file_path: '/work/app-task/a.js' })));
+  let branch = 'feat/task';
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {},
+    worktrees: async () => [{ folder: '/work/app', branch: 'main' }, { folder: '/work/app-task', branch }] });
+  await usage.scan();
+  branch = 'feat/next';
+  fs.appendFileSync(file, lines(assistant(now + 1, 'msg_2', [2, 0, 0, 0], { branch: 'main' })));
+  await usage.refresh(0);
+  const key = (name) => `${dayOf(now)} /work/app-task ${name} claude claude-opus-5-5`;
+  assert.deepEqual(totals(usage, { branches: true })[key('feat/task')], [1, 0, 0, 0, 1]);
+  assert.deepEqual(totals(usage, { branches: true })[key('feat/next')], [2, 0, 0, 0, 1]);
+});
+
+test('a reply read apart during a rebuild moves with its fresh copy', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'a.jsonl');
+  // Version 2 counted two calls whose logs are gone; a reply came after its read.
+  fs.writeFileSync(file, lines(assistant(now - hour, 'msg_r', [5, 0, 0, 0], { branch: 'main' })));
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, sources: { local: { readAt: now - 3 * hour, files: {} }, 'wsl:ubuntu': { readAt: now - 3 * hour, files: {} } }, folders: {},
+    days: { [dayOf(now)]: { '/work/app': { main: { claude: { 'claude-opus-5-5': [20, 0, 0, 0, 2] } } } } },
+  }));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {}, worktrees: async () => worktreeList() });
+  await usage.scan();
+  fs.appendFileSync(file, lines(toolUse(now - hour, 'msg_r', [5, 0, 0, 0], 'Read', { file_path: '/work/app-task/a.js' })));
+  await usage.refresh(0);
+  assert.ok(usage.state.legacy, 'the WSL distribution is not read again yet');
+  const key = (folder, name) => `${dayOf(now)} ${folder} ${name} claude claude-opus-5-5`;
+  assert.deepEqual(totals(usage, { branches: true, days: usage.days() }), {
+    [key('/work/app', 'main')]: [20, 0, 0, 0, 2],
+    [key('/work/app-task', 'feat/task')]: [5, 0, 0, 0, 1],
+  });
 });
