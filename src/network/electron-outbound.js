@@ -21,6 +21,12 @@ const { NETWORK_FILTER, requestHooks } = require('./request-hooks');
  * Any other session is `other`, and its requests have an unknown source.
  * @typedef {'app' | 'tabs' | 'header' | 'github' | 'other'} SessionName
  */
+/**
+ * What tells who sent a request: the page (`webContentsId`), or for a request with no page, such
+ * as a service worker's, the origin Chromium gives as its initiator. A page's script cannot set
+ * either.
+ * @typedef {{ webContentsId?: number | null, initiatorOrigin?: string }} OwnerHint
+ */
 
 const APP = Object.freeze({ kind: /** @type {const} */ ('app') });
 // The order of the outbound check among a session's request handlers: first, so a denied request
@@ -115,10 +121,35 @@ function workbenchServices({ source, destination, tabs, ports, probe, webviewHos
 }
 
 /**
+ * The owner of a request without a page in the tabs' sessions, from the origin Chromium gives as
+ * its initiator: a service worker runs on its code-server's origin (127.0.0.1, localhost, or a
+ * webview's <hash>.localhost site) and port. The tab whose code-server runs on that port, `probe`
+ * for the update probe's, or null when no running code-server has that port.
+ * @template {{ folder: string, server?: string }} T
+ * @param {{ origin: string | undefined, tabs: Iterable<T>, ports: Map<string, number>, probe: boolean, webviewHost: string }} state
+ * @returns {T | 'probe' | null}
+ */
+function workbenchOwner({ origin, tabs, ports, probe, webviewHost }) {
+  let url;
+  try {
+    url = new URL(String(origin));
+  } catch {
+    return null;
+  }
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname.endsWith(webviewHost);
+  const port = Number(url.port);
+  if (url.protocol !== 'http:' || !local || !port) return null;
+  for (const tab of tabs) {
+    if ((tab.server === 'starting' || tab.server === 'running') && ports.get(tab.folder) === port) return tab;
+  }
+  return probe && ports.get('') === port ? 'probe' : null;
+}
+
+/**
  * @param {{
  *   rules: () => { policy: import('./policy').Policy | null },
  *   activity: ReturnType<typeof import('./activity').createActivity>,
- *   sourceOf: (name: SessionName, webContentsId: number | null | undefined) => Source,
+ *   sourceOf: (name: SessionName, request: OwnerHint) => Source | Source[],
  *   localServices: (name: SessionName, source: Source, destination: Destination) => LocalService[],
  *   hostAddresses?: () => string[],
  *   log?: (line: string) => void,
@@ -129,34 +160,45 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
    * Decides one request and records it. The tabs' own local services (their workbench and
    * webviews) are not recorded when allowed: they are most of a tab's requests and say nothing
    * about where data goes.
-   * @param {{ path: string, name: SessionName, source: Source, url: string, kind?: string | null,
+   * @param {{ path: string, name: SessionName, source: Source | Source[], url: string, kind?: string | null,
    *   handoff?: 'browser' | null, quiet?: boolean }} request
    * @returns {boolean} whether it may go ahead
    */
   function decide({ path, name, source, url, kind = null, handoff = null, quiet = false }) {
     const { policy } = rules();
-    const monitor = Boolean(policy) && modeOf(/** @type {import('./policy').Policy} */ (policy), source) === 'monitor';
+    // Candidates for a request no owner was found for: it goes ahead only if each would let it.
+    const sources = Array.isArray(source) ? source : [source];
+    const monitor = (/** @type {Source} */ who) => Boolean(policy) && modeOf(/** @type {import('./policy').Policy} */ (policy), who) === 'monitor';
     const destination = destinationFromUrl(url);
     if (!destination) {
       // Chromium sent a request the rules cannot read. Only Monitor lets it through.
-      log(`outbound: ${monitor ? 'allowed' : 'denied'} a request to an address the rules cannot read`);
-      return monitor;
+      const allowed = sources.every(monitor);
+      log(`outbound: ${allowed ? 'allowed' : 'denied'} a request to an address the rules cannot read`);
+      return allowed;
     }
-    /** @type {Decision} */
-    let decision;
-    try {
-      decision = evaluate(policy, { source, destination }, { localServices: localServices(name, source, destination), hostAddresses: hostAddresses() });
-    } catch (error) {
-      log(`outbound: ${/** @type {Error} */ (error).message}`);
-      decision = /** @type {Decision} */ ({ action: monitor ? 'allow' : 'deny', reason: 'invalid-request', mode: null, rule: null, scope: null,
-        addresses: [], unresolved: true, approval: null, via: null });
-    }
-    // A request the rules found malformed is only recorded in Monitor, which blocks nothing.
-    if (decision.reason === 'invalid-request' && monitor) decision = { ...decision, action: 'allow' };
+    /** @param {Source} who */
+    const judge = who => {
+      /** @type {Decision} */
+      let decision;
+      try {
+        decision = evaluate(policy, { source: who, destination }, { localServices: localServices(name, who, destination), hostAddresses: hostAddresses() });
+      } catch (error) {
+        log(`outbound: ${/** @type {Error} */ (error).message}`);
+        decision = /** @type {Decision} */ ({ action: monitor(who) ? 'allow' : 'deny', reason: 'invalid-request', mode: null, rule: null, scope: null,
+          addresses: [], unresolved: true, approval: null, via: null });
+      }
+      // A request the rules found malformed is only recorded in Monitor, which blocks nothing.
+      if (decision.reason === 'invalid-request' && monitor(who)) decision = { ...decision, action: 'allow' };
+      return decision;
+    };
+    const decisions = sources.map(judge);
     // There is no place to ask yet (#372): a decision that would ask is denied, and says so.
-    const allowed = decision.action === 'allow';
+    const denied = decisions.find(decision => decision.action !== 'allow');
+    const decision = denied || decisions[0];
+    const allowed = !denied;
     if (!(allowed && (quiet || decision.reason === 'local-service'))) {
-      activity.record({ path, source, destination, decision, action: allowed ? 'allow' : 'deny', handoff, kind });
+      // Candidates are recorded as the first of them, the unknown source: the owner is not known.
+      activity.record({ path, source: sources[0], destination, decision, action: allowed ? 'allow' : 'deny', handoff, kind });
     }
     return allowed;
   }
@@ -172,7 +214,7 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
     const nameOf = typeof sessionName === 'function' ? sessionName : () => sessionName;
     requestHooks(session).add('beforeRequest', NETWORK_FILTER, details => {
       const name = nameOf();
-      const source = sourceOf(name, details.webContentsId);
+      const source = sourceOf(name, { webContentsId: details.webContentsId, initiatorOrigin: details.initiatorOrigin });
       return decide({ path: `electron-${name}`, name, source, url: details.url, kind: details.resourceType }) ? undefined : { cancel: true };
     }, { order: ORDER });
     // A download was decided hop by hop as a request already. Deciding its URLs again catches a
@@ -180,7 +222,7 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
     session.on('will-download', (/** @type {any} */ event, /** @type {any} */ item, /** @type {any} */ contents) => {
       const name = nameOf();
       const path = `electron-${name}`;
-      const source = sourceOf(name, contents && contents.id);
+      const source = sourceOf(name, { webContentsId: contents && contents.id });
       const chain = typeof item.getURLChain === 'function' ? item.getURLChain() : [item.getURL()];
       if (!chain.every((/** @type {string} */ url) => decide({ path, name, source, url, kind: 'download', quiet: true }))) {
         event.preventDefault();
@@ -208,4 +250,4 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
   return { attach, decide, opener };
 }
 
-module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices };
+module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchOwner, workbenchServices };

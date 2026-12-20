@@ -3,7 +3,7 @@ const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const test = require('node:test');
 const { createActivity } = require('../src/network/activity');
-const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices } = require('../src/network/electron-outbound');
+const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchOwner, workbenchServices } = require('../src/network/electron-outbound');
 const { defaultPolicy, parsePolicy } = require('../src/network/policy');
 const { requestHooks } = require('../src/network/request-hooks');
 const { createWebviewSites } = require('../src/tabs/webview-sites');
@@ -27,11 +27,12 @@ function fakeSession() {
   const ask = (name, details) => new Promise(resolve => (listeners[name] ? listeners[name](details, resolve) : resolve({})));
   /**
    * @param {string} url
-   * @param {{ webContentsId?: number, resourceType?: string }} [details]
+   * @param {{ webContentsId?: number, initiatorOrigin?: string, resourceType?: string }} [details]
    * @returns {Promise<string>}
    */
   async function send(url, details = {}) {
-    const request = { url, webContentsId: details.webContentsId, resourceType: details.resourceType || 'xhr', requestHeaders: {} };
+    const request = { url, webContentsId: details.webContentsId, initiatorOrigin: details.initiatorOrigin,
+      resourceType: details.resourceType || 'xhr', requestHeaders: {} };
     if ((await ask('onBeforeRequest', request)).cancel) return 'blocked';
     const headers = await ask('onBeforeSendHeaders', request);
     if (headers.cancel) return 'blocked';
@@ -69,9 +70,9 @@ function setup({ policy = defaultPolicy(), sources = {}, services = [] } = {}) {
   const asked = [];
   const outbound = createElectronOutbound({
     rules: () => state, activity, hostAddresses: () => [],
-    sourceOf: (name, id) => {
-      asked.push([name, id]);
-      return sources[id] || { kind: 'unknown' };
+    sourceOf: (name, request) => {
+      asked.push([name, request.webContentsId]);
+      return typeof sources === 'function' ? sources(request) : sources[request.webContentsId] || { kind: 'unknown' };
     },
     localServices: (name, source, destination) => (typeof services === 'function' ? services(name, source, destination) : services),
   });
@@ -155,6 +156,51 @@ test('in Strict a tab reaches its own code-server and webviews, and nothing else
     ['workload', 'internal-address', null, 'deny'], ['workload', 'not-allowed', 'unavailable', 'deny'], ['unknown', 'internal-address', null, 'deny'],
   ]);
   assert.deepEqual(events[0].source, { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a' });
+});
+
+test('a request without a page keeps the scope of the code-server that started it, or must pass every candidate', async (t) => {
+  const own = await server(t);
+  const outside = await server(t);
+  const origin = `http://127.0.0.1:${own.port}`;
+  // The app is Monitor; the tab's worktree is Strict. A service worker must not escape into the app's Monitor.
+  const policy = policyOf({ mode: 'monitor', scopes: [{ worktree: TAB.worktree, mode: 'strict' }] });
+  const sources = request => (request.webContentsId === 7 || request.initiatorOrigin === origin ? TAB : [{ kind: 'unknown' }, { kind: 'app' }, TAB]);
+  const services = (name, source) => (source.worktree === TAB.worktree ? [{ host: '127.0.0.1', port: own.port }] : []);
+  const { outbound, activity } = setup({ policy, sources, services });
+  const session = fakeSession();
+  outbound.attach(session, 'tabs');
+  assert.equal(await session.send(`http://127.0.0.1:${own.port}/sw`, { initiatorOrigin: origin }), 'ok');
+  assert.equal(await session.send(`http://127.0.0.1:${outside.port}/sw`, { initiatorOrigin: origin }), 'blocked');
+  // Nobody can be named: the request goes out only if the app and every tab would let it.
+  assert.equal(await session.send(`http://127.0.0.1:${outside.port}/nobody`), 'blocked');
+  assert.equal(outbound.decide({ path: 'electron-tabs', name: 'tabs', source: [{ kind: 'unknown' }, TAB], url: 'http://[::1/' }), false);
+  assert.equal(outbound.decide({ path: 'electron-tabs', name: 'tabs', source: [{ kind: 'unknown' }, { kind: 'app' }], url: 'http://[::1/' }), true);
+  assert.deepEqual(outside.hits, []);
+  const events = activity.recent();
+  assert.deepEqual(events.map(event => [event.source.kind, event.reason, event.action]), [
+    ['workload', 'internal-address', 'deny'], ['unknown', 'internal-address', 'deny'],
+  ]);
+  // Every candidate allowed: recorded once, as unknown.
+  const { outbound: open, activity: seen } = setup({ policy: policyOf({ mode: 'standard' }), sources: () => [{ kind: 'unknown' }, TAB] });
+  const second = fakeSession();
+  open.attach(second, 'tabs');
+  assert.equal(await second.send(`http://registry.example:${outside.port}/`), 'ok');
+  assert.deepEqual(seen.recent().map(event => [event.source.kind, event.action]), [['unknown', 'allow']]);
+});
+
+test("a request without a page belongs to the running code-server on its initiator's port", () => {
+  const ports = new Map([['C:/repo-a', 5001], ['C:/repo-b', 5002], ['', 5009]]);
+  const tabs = [{ folder: 'C:/repo-a', server: 'running' }, { folder: 'C:/repo-b', server: 'stopped' }];
+  const owner = (origin, probe = true) => workbenchOwner({ origin, tabs, ports, probe, webviewHost: '.localhost' });
+  assert.equal(owner('http://127.0.0.1:5001'), tabs[0]);
+  assert.equal(owner('http://localhost:5001'), tabs[0]);
+  assert.equal(owner('http://abc.localhost:5001'), tabs[0]);
+  assert.equal(owner('http://127.0.0.1:5009'), 'probe');
+  assert.equal(owner('http://127.0.0.1:5009', false), null);
+  // A stopped tab's old port, another host or scheme, no port, or no origin at all name nobody.
+  for (const origin of ['http://127.0.0.1:5002', 'http://example.com:5001', 'https://127.0.0.1:5001', 'http://127.0.0.1', 'null', undefined]) {
+    assert.equal(owner(origin), null, String(origin));
+  }
 });
 
 test('with no policy it may apply, only the local services go out', async (t) => {

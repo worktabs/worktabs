@@ -26,7 +26,7 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
-const { APP: APP_SOURCE, createElectronOutbound, workbenchServices } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
@@ -329,18 +329,26 @@ app.on('session-created', (ses) => protectSession(ses));
 const openLink = outbound.opener((url) => shell.openExternal(url));
 
 // Who sent a request: a tab's workbench is that tab's worktree, Worktabs' own pages and the main
-// process are the app, and anything else (a service worker, a page nobody owns) is unknown: it
-// never borrows the scope of the tab in front.
-/** @returns {import('./network/policy').Source} */
-function outboundSource(name, contentsId) {
+// process are the app. A request with no page in the tabs' sessions (a service worker's) belongs
+// to the code-server whose origin started it. Anything else is unknown, and never borrows the scope
+// of the tab in front. In the tabs' sessions that would let a tab's script escape its worktree's
+// rules through a service worker, so there it must pass the rules of the app and of every open tab.
+/** @returns {import('./network/policy').Source | import('./network/policy').Source[]} */
+function outboundSource(name, { webContentsId: contentsId, initiatorOrigin }) {
   if (name === 'app' || name === 'header' || name === 'github') return APP_SOURCE;
-  if (name !== 'tabs' || typeof contentsId !== 'number') return { kind: 'unknown' };
-  if (updateProbeContents.has(contentsId)) return APP_SOURCE;
-  for (const tab of tabs.values()) {
-    const contents = tab.view?.webContents;
-    if (contents && !contents.isDestroyed() && contents.id === contentsId) return tabSource(tab);
+  if (name !== 'tabs') return { kind: 'unknown' };
+  if (typeof contentsId === 'number') {
+    if (updateProbeContents.has(contentsId)) return APP_SOURCE;
+    for (const tab of tabs.values()) {
+      const contents = tab.view?.webContents;
+      if (contents && !contents.isDestroyed() && contents.id === contentsId) return tabSource(tab);
+    }
+  } else {
+    const owner = workbenchOwner({ origin: initiatorOrigin, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
+    if (owner === 'probe') return APP_SOURCE;
+    if (owner) return tabSource(owner);
   }
-  return { kind: 'unknown' };
+  return [{ kind: 'unknown' }, ...[...tabs.values()].map(tabSource)];
 }
 
 /** @returns {import('./network/policy').Source} */
