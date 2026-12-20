@@ -274,9 +274,10 @@ test('counts are kept per branch, and version 1 is read again once without losin
   ));
   // Version 1's file: the same calls without branches, one day whose logs are gone since, a
   // folder placed, and a WSL distribution it read.
+  // It read them just after the last call.
   const gone = dayOf(now - 40 * day);
   fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
-    version: 1, seen: {}, sources: { local: { readAt: now - hour, files: {} }, 'wsl:ubuntu': { readAt: now - hour, files: {} } },
+    version: 1, seen: {}, sources: { local: { readAt: now + 1000, files: {} }, 'wsl:ubuntu': { readAt: now + 1000, files: {} } },
     folders: { '/work/app': { repo: '/work/app', worktree: '/work/app' } },
     days: {
       [dayOf(now)]: { '/work/app': { claude: { 'claude-opus-5-5': [11, 22, 33, 44, 2] } } },
@@ -494,7 +495,7 @@ test('version 2 is read again once for worktrees, keeping the days whose logs ar
   const gone = dayOf(now - 40 * day);
   const opus = (counts) => ({ claude: { 'claude-opus-5-5': counts } });
   fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
-    version: 2, seen: {}, sources: { local: { readAt: now - hour, files: {} }, 'wsl:ubuntu': { readAt: now - hour, files: {} } },
+    version: 2, seen: {}, sources: { local: { readAt: now + 1000, files: {} }, 'wsl:ubuntu': { readAt: now + 1000, files: {} } },
     folders: {
       [folderKey('/work/app')]: { repo: '/work/app', worktree: '/work/app' },
       [folderKey('/work/app-old')]: { repo: '/work/app', worktree: '/work/app-old' },
@@ -554,8 +555,12 @@ test('a day whose old logs are gone keeps the calls the older file could not hav
   const logs = path.join(dir, 'logs');
   fs.mkdirSync(logs);
   const readAt = now - 3 * hour;
-  // Version 2 counted two calls this morning; their logs are gone. One call came after its read.
-  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(assistant(now - hour, 'msg_new', [5, 0, 0, 0], { branch: 'main' })));
+  // Version 2 counted two calls this morning; their logs are gone. Two calls came after its read:
+  // as many as it had, which must not hide the two it counted.
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(
+    assistant(now - hour, 'msg_new', [5, 0, 0, 0], { branch: 'main' }),
+    assistant(now - hour + 1, 'msg_new2', [5, 0, 0, 0], { branch: 'main' }),
+  ));
   fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
     version: 2, seen: {}, sources: { local: { readAt, files: {} } }, folders: {},
     days: { [dayOf(now)]: { '/work/app': { main: { claude: { 'claude-opus-5-5': [20, 0, 0, 0, 2] } } } } },
@@ -563,5 +568,5 @@ test('a day whose old logs are gone keeps the calls the older file could not hav
   const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {} });
   await usage.scan();
   assert.equal(usage.state.legacy, undefined, 'settled: its only source was read again');
-  assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [25, 0, 0, 0, 3] });
+  assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [30, 0, 0, 0, 4] });
 });

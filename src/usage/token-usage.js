@@ -162,9 +162,11 @@ function addCounts(days, day, folder, branch, agent, model, counts) {
  */
 function addLegacy(days, legacy, fresh = {}) {
   for (const [day, old] of Object.entries(legacy)) {
+    // The calls read again that the older file had counted too: all but the fresh ones.
     const counted = callsOf(days[day]);
+    const added = callsOf(fresh[day]);
     for (const [id, calls] of callsOf(old)) {
-      if (calls <= (counted.get(id) || 0)) continue;
+      if (calls <= (counted.get(id) || 0) - (added.get(id) || 0)) continue;
       const [agent, model] = JSON.parse(id);
       const folders = (days[day] ||= {});
       for (const [folder, branches] of Object.entries(folders)) {
