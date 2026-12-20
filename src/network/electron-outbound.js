@@ -121,6 +121,49 @@ function workbenchServices({ source, destination, tabs, ports, probe, webviewHos
 }
 
 /**
+ * Which tab each page belongs to, for as long as the page lives. A tab leaves the open tabs as it
+ * closes, but its page stays a moment to save its state (closeTabPage), and its script still runs:
+ * it keeps its tab's scope until it is destroyed. After that, a service worker of its webviews may
+ * outlive it, so the closed tab's source stays among the candidates a request nobody can be named
+ * for must pass, for the rest of the run: one per worktree.
+ * @template T
+ * @param {{ sourceOf: (owner: T, contentsId: number) => Source }} options
+ */
+function createPageOwners({ sourceOf }) {
+  /** @type {Map<number, T>} */
+  const pages = new Map();
+  /** @type {Map<string, Source>} */
+  const closed = new Map();
+  return {
+    /**
+     * @param {number} contentsId
+     * @param {T} owner
+     * @param {{ once: (event: 'destroyed', listener: () => void) => unknown }} contents
+     */
+    add(contentsId, owner, contents) {
+      pages.set(contentsId, owner);
+      contents.once('destroyed', () => {
+        pages.delete(contentsId);
+        const source = sourceOf(owner, contentsId);
+        closed.set(source.worktree || `#${contentsId}`, source);
+      });
+    },
+    /** @param {number} contentsId */
+    ownerOf: contentsId => pages.get(contentsId),
+    /**
+     * The unknown source, then the open tabs', the closing pages' and the closed tabs' sources.
+     * @param {T[]} open
+     * @param {(owner: T) => Source} openSource
+     * @returns {Source[]}
+     */
+    candidates(open, openSource) {
+      const closing = [...pages].filter(([, owner]) => !open.includes(owner)).map(([id, owner]) => sourceOf(owner, id));
+      return [{ kind: 'unknown' }, ...open.map(openSource), ...closing, ...closed.values()];
+    },
+  };
+}
+
+/**
  * The owner of a request without a page in the tabs' sessions, from the origin Chromium gives as
  * its initiator: a service worker runs on its code-server's origin (127.0.0.1, localhost, or a
  * webview's <hash>.localhost site) and port. The tab whose code-server runs on that port, `probe`
@@ -250,4 +293,4 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
   return { attach, decide, opener };
 }
 
-module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchOwner, workbenchServices };
+module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, workbenchOwner, workbenchServices };

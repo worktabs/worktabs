@@ -26,7 +26,7 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
-const { APP: APP_SOURCE, createElectronOutbound, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
@@ -310,6 +310,7 @@ const outboundActivity = createActivity();
 // the tabs' local services. The update probe connects with no folder ('').
 const instancePorts = new Map();
 const updateProbeContents = new Set();
+const pageOwners = createPageOwners({ sourceOf: tabSource });
 const sessionNames = new WeakMap();
 const protectedSessions = new WeakSet();
 const outbound = createElectronOutbound({
@@ -332,28 +333,29 @@ const openLink = outbound.opener((url) => shell.openExternal(url));
 // process are the app. A request with no page in the tabs' sessions (a service worker's) belongs
 // to the code-server whose origin started it. Anything else is unknown, and never borrows the scope
 // of the tab in front. In the tabs' sessions that would let a tab's script escape its worktree's
-// rules through a service worker, so there it must pass the rules of the app and of every open tab.
+// rules through a service worker, so there it must pass the rules of the app and of every tab whose
+// page is open, closing or was closed (createPageOwners).
 /** @returns {import('./network/policy').Source | import('./network/policy').Source[]} */
 function outboundSource(name, { webContentsId: contentsId, initiatorOrigin }) {
   if (name === 'app' || name === 'header' || name === 'github') return APP_SOURCE;
   if (name !== 'tabs') return { kind: 'unknown' };
   if (typeof contentsId === 'number') {
     if (updateProbeContents.has(contentsId)) return APP_SOURCE;
-    for (const tab of tabs.values()) {
-      const contents = tab.view?.webContents;
-      if (contents && !contents.isDestroyed() && contents.id === contentsId) return tabSource(tab);
-    }
+    // Until its page is destroyed, a closing tab's script keeps its tab's scope.
+    const tab = pageOwners.ownerOf(contentsId);
+    if (tab) return tabSource(tab, contentsId);
   } else {
     const owner = workbenchOwner({ origin: initiatorOrigin, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
     if (owner === 'probe') return APP_SOURCE;
     if (owner) return tabSource(owner);
   }
-  return [{ kind: 'unknown' }, ...[...tabs.values()].map(tabSource)];
+  return pageOwners.candidates([...tabs.values()], (tab) => tabSource(tab));
 }
 
+// The contents id is given for a page that may be destroyed, whose id can no longer be read.
 /** @returns {import('./network/policy').Source} */
-function tabSource(tab) {
-  return { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}), launch: `${tab.id}:${tab.view?.webContents.id}` };
+function tabSource(tab, contentsId = tab.view?.webContents.id) {
+  return { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}), launch: `${tab.id}:${contentsId}` };
 }
 
 // The exact local endpoints a request may use in every mode: the open visualizer for the header,
@@ -629,6 +631,7 @@ function tabDependencies() {
     }),
     mount: (tab) => {
       tab.view = createTabView(tab);
+      pageOwners.add(tab.view.webContents.id, tab, tab.view.webContents);
       tab.view.setVisible(false);
       addView(tab.view);
       layout();

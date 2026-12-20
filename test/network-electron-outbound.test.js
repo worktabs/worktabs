@@ -3,7 +3,7 @@ const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const test = require('node:test');
 const { createActivity } = require('../src/network/activity');
-const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchOwner, workbenchServices } = require('../src/network/electron-outbound');
+const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, workbenchOwner, workbenchServices } = require('../src/network/electron-outbound');
 const { defaultPolicy, parsePolicy } = require('../src/network/policy');
 const { requestHooks } = require('../src/network/request-hooks');
 const { createWebviewSites } = require('../src/tabs/webview-sites');
@@ -201,6 +201,37 @@ test("a request without a page belongs to the running code-server on its initiat
   for (const origin of ['http://127.0.0.1:5002', 'http://example.com:5001', 'https://127.0.0.1:5001', 'http://127.0.0.1', 'null', undefined]) {
     assert.equal(owner(origin), null, String(origin));
   }
+});
+
+test("a closing tab's page keeps its scope until it is destroyed, and a closed tab stays a candidate", () => {
+  const sourceOf = (tab, id) => ({ kind: /** @type {const} */ ('workload'), worktree: tab.folder, launch: `${tab.id}:${id}` });
+  const owners = createPageOwners({ sourceOf });
+  const a = { id: 'a', folder: 'C:/repo-a' };
+  const b = { id: 'b', folder: 'C:/repo-b' };
+  const pageA = new EventEmitter();
+  const pageB = new EventEmitter();
+  owners.add(1, a, pageA);
+  owners.add(2, b, pageB);
+  const open = tab => sourceOf(tab, 0);
+  assert.equal(owners.ownerOf(1), a);
+  assert.deepEqual(owners.candidates([a, b], open).map(source => source.worktree || source.kind), ['unknown', 'C:/repo-a', 'C:/repo-b']);
+  // Tab a has left the open tabs, but its page has not gone yet: it is still a's.
+  assert.equal(owners.ownerOf(1), a);
+  assert.deepEqual(owners.candidates([b], open).map(source => source.launch || source.kind), ['unknown', 'b:0', 'a:1']);
+  pageA.emit('destroyed');
+  assert.equal(owners.ownerOf(1), undefined);
+  // A service worker of a's webviews may outlive its page, so a's rules still apply to the unattributed.
+  assert.deepEqual(owners.candidates([b], open).map(source => source.launch || source.kind), ['unknown', 'b:0', 'a:1']);
+  // Reopened and closed again, the worktree is listed once, as its last page.
+  const pageA2 = new EventEmitter();
+  owners.add(3, a, pageA2);
+  pageA2.emit('destroyed');
+  assert.deepEqual(owners.candidates([b], open).map(source => source.launch || source.kind), ['unknown', 'b:0', 'a:3']);
+  const nobody = createPageOwners({ sourceOf: () => ({ kind: /** @type {const} */ ('unknown') }) });
+  const page = new EventEmitter();
+  nobody.add(9, a, page);
+  page.emit('destroyed');
+  assert.equal(nobody.candidates([], open).length, 2);
 });
 
 test('with no policy it may apply, only the local services go out', async (t) => {
