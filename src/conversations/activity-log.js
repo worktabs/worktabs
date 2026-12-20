@@ -44,7 +44,8 @@ const SAVE_DELAY = 30 * 1000;
  * @typedef {{ spans: [string, number, number | null][], completedAt: number | null }} SavedTrack
  * @typedef {{ version: number, savedAt: number, days: Record<string, Record<string, Entry>>,
  *   recent: Record<string, SavedTrack> }} ActivityState
- * @typedef {{ kind: 'working' | 'waiting' | 'finished', since: number, folder: string, turnEnd: number | null }} Live
+ * @typedef {{ kind: 'working' | 'waiting' | 'finished', since: number, counted: number, folder: string, turnEnd: number | null }} Live
+ * `since`: when the state began, for a wait's duration; `counted`: how far its time is already in `days`.
  * @typedef {{ id: string, folder: string, state: string | null }} Family a family's state, null when not observed
  * @typedef {{ id: string, spans: { state: string, start: number, end: number | null }[], completedAt: number | null }} Timeline
  */
@@ -170,6 +171,13 @@ class ActivityLog {
       this.observe(key, family.folder, family.state, at);
     }
     for (const key of [...this.live.keys()]) if (!seen.has(key)) this.observe(key, '', null, at);
+    if (this.counting(at)) this.touch();
+  }
+
+  // Whether an open state still adds time: then saves go on, so that what has elapsed is kept
+  // (save) even if the app does not quit cleanly.
+  counting(at) {
+    return [...this.live.values()].some((live) => live.kind !== 'finished' || (live.turnEnd !== null && at < live.turnEnd + PROMPT_CAP));
   }
 
   /** @param {string} key @param {string} folder @param {string | null} state @param {number} at */
@@ -178,16 +186,23 @@ class ActivityLog {
     /** @type {Live['kind'] | null} */
     const kind = state === 'working' || state === 'waiting' ? state : state ? 'finished' : null;
     if (live && live.kind === kind) {
-      if (folder) live.folder = folder;
+      // A move to another folder (Claude following a worktree) gives the time so far to the old
+      // one. The wait goes on, for its duration.
+      if (folder && folder !== live.folder) {
+        if (at >= live.counted) this.close(this.state.days, key, live, at, false);
+        live.counted = Math.max(live.counted, at);
+        live.folder = folder;
+        this.touch();
+      }
       return;
     }
-    if (live && at >= live.since) this.close(this.state.days, key, live, at, kind !== null);
+    if (live && at >= live.counted) this.close(this.state.days, key, live, at, kind !== null);
     if (!kind) this.live.delete(key);
     else {
       // A turn ends when the family stops working or waiting. A finished state seen first (a row
       // loaded idle or done) starts no wait.
       const turnEnd = kind === 'finished' && live && live.kind !== 'finished' ? at : null;
-      this.live.set(key, { kind, since: at, folder: folder || live?.folder || '', turnEnd });
+      this.live.set(key, { kind, since: at, counted: at, folder: folder || live?.folder || '', turnEnd });
     }
     this.touch();
   }
@@ -198,13 +213,13 @@ class ActivityLog {
    * @param {ActivityState['days']} days @param {string} key @param {Live} live @param {number} at @param {boolean} answered
    */
   close(days, key, live, at, answered) {
-    if (live.kind === 'working') this.add(days, key, live.folder, 'work', live.since, at);
+    if (live.kind === 'working') this.add(days, key, live.folder, 'work', live.counted, at);
     else if (live.kind === 'waiting') {
-      this.add(days, key, live.folder, 'approval', live.since, at);
+      this.add(days, key, live.folder, 'approval', live.counted, at);
       if (answered) this.sample(days, key, live.folder, 'approval', live.since, at - live.since);
     } else if (live.turnEnd !== null) {
       const end = Math.min(at, live.turnEnd + PROMPT_CAP);
-      this.add(days, key, live.folder, 'prompt', live.turnEnd, end);
+      this.add(days, key, live.folder, 'prompt', live.counted, end);
       if (answered) this.sample(days, key, live.folder, 'prompt', live.turnEnd, end - live.turnEnd);
     }
   }
@@ -244,17 +259,19 @@ class ActivityLog {
   entries(now = this.now()) {
     /** @type {ActivityState['days']} */
     const open = {};
-    for (const [key, live] of this.live) if (now >= live.since) this.close(open, key, live, now, false);
+    for (const [key, live] of this.live) if (now >= live.counted) this.close(open, key, live, now, false);
     return [this.state.days, open].flatMap((days) => Object.entries(days)
       .flatMap(([day, entries]) => Object.values(entries).map((entry) => ({ ...entry, day }))));
   }
 
-  // Saves soon: once per SAVE_DELAY at most, as a burst of hooks changes the states.
+  // Saves soon: once per SAVE_DELAY at most, as a burst of hooks changes the states, and again
+  // while time counts.
   touch() {
     if (this.timer || this.stopped) return;
     this.timer = this.schedule(() => {
       this.timer = null;
       this.save();
+      if (this.counting(this.now())) this.touch();
     }, SAVE_DELAY);
     this.timer?.unref?.();
   }
@@ -287,7 +304,8 @@ class ActivityLog {
     return Object.fromEntries(kept);
   }
 
-  // Synchronous, for the last write when the app quits. Each write replaces the whole file.
+  // Synchronous, for the last write when the app quits. Each write replaces the whole file, with
+  // what is open counted up to now (without durations), so a crash loses at most SAVE_DELAY.
   save() {
     if (this.timer) this.cancel(this.timer);
     this.timer = null;
@@ -295,7 +313,9 @@ class ActivityLog {
     const state = this.state;
     const first = this.keepFrom(now);
     for (const day of Object.keys(state.days)) if (day < first) delete state.days[day];
-    const text = JSON.stringify({ version: VERSION, savedAt: now, days: state.days, recent: this.recent(now) });
+    const days = this.live.size ? structuredClone(state.days) : state.days;
+    for (const [key, live] of this.live) if (now >= live.counted) this.close(days, key, live, now, false);
+    const text = JSON.stringify({ version: VERSION, savedAt: now, days, recent: this.recent(now) });
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       replaceFileSync(this.file, text);

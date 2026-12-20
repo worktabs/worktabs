@@ -242,3 +242,33 @@ test('a resting row is not observed, and a restart gives its intervals back to A
   assert.equal(next.families()[0].state, 'working');
   assert.equal(next.displayRows('tab', { timeline: true })[0].timeline.spans.length, 2);
 });
+
+test('a save keeps the time still open, so a crash loses at most the time since the last write', (t) => {
+  const { dir, log, state, timers, at } = fixture(t);
+  state('a', 'working', 0);
+  at(10);
+  timers[0].fn();
+  // Saves go on while time counts, even without state changes.
+  assert.equal(timers.length, 2);
+  const crashed = new ActivityLog({ dataDir: dir, now: () => start + 20 * minute });
+  assert.equal(crashed.entries().reduce((total, entry) => total + entry.work, 0), 10 * minute);
+  // The open part is not counted twice in this run.
+  state('a', 'done', 15);
+  assert.equal(log.entries().reduce((total, entry) => total + entry.work, 0), 15 * minute);
+});
+
+test('time goes to the folder it was spent in when a conversation moves, and a wait keeps its whole duration', (t) => {
+  const { log, state } = fixture(t);
+  const other = path.resolve('/work/app-task');
+  state('a', 'working', 0);
+  state('a', 'working', 10, other);
+  state('a', 'waiting', 15, other);
+  state('a', 'waiting', 17, folder);
+  state('a', 'working', 20, folder);
+  const by = (where, field) => log.entries().filter((entry) => entry.folder === where).reduce((total, entry) => total + entry[field], 0);
+  assert.equal(by(folder, 'work'), 10 * minute);
+  assert.equal(by(other, 'work'), 5 * minute);
+  assert.equal(by(other, 'approval'), 2 * minute);
+  assert.equal(by(folder, 'approval'), 3 * minute);
+  assert.deepEqual(log.entries().flatMap((entry) => entry.approvalTimes), [300]);
+});
