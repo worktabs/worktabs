@@ -1,3 +1,5 @@
+const { parseLinuxPath } = require('../wsl/wsl');
+
 // Calls the helper extension in each running tab's VS Code, where it said it listens (`helpers`:
 // tab id -> { port, token }).
 /**
@@ -45,4 +47,15 @@ function createHelperClient(helpers, { request = (...args) => fetch(...args), ti
   return { callHelper, applySettings };
 }
 
-module.exports = { createHelperClient };
+// The agent that calls a tab's helper for it, or null to call it here. A helper in WSL or on an
+// SSH host listens on that system's 127.0.0.1. The agent runs beside it, so a call does not
+// depend on WSL's localhost forwarding, which can be off, or blocked by a firewall.
+/**
+ * @param {string | undefined} folder the tab's folder
+ * @param {(folder: string) => { wsl: any }} forFolder the code-server manager of a folder
+ */
+function helperAgent(folder, forFolder) {
+  return folder && parseLinuxPath(folder) ? forFolder(folder).wsl : null;
+}
+
+module.exports = { createHelperClient, helperAgent };

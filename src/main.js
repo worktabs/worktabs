@@ -101,7 +101,7 @@ const { parseLaunchArgs } = require('./conversations/notifications');
 const { ChatWidths } = require('./conversations/secondary-sidebar');
 const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleCodexFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
-const { createHelperClient } = require('./tabs/helper-client');
+const { createHelperClient, helperAgent } = require('./tabs/helper-client');
 const { hostKeyAction } = require('./window/host-keys');
 const { createSessionNotices } = require('./conversations/session-notices');
 const { createTabRisks } = require('./tabs/tab-risks');
@@ -324,10 +324,7 @@ const { stopRisks, riskLines, confirmStop, confirmCloseTogether, suspendIdleTabs
 // Where the helper extension in each running tab's VS Code listens: id -> { port, token }.
 const helpers = new Map();
 const { callHelper, applySettings } = createHelperClient(helpers, {
-  remote: (id) => {
-    const folder = tabs.get(id)?.folder;
-    return parseSshPath(folder) ? codeServers.forFolder(folder).wsl : null;
-  },
+  remote: (id) => helperAgent(tabs.get(id)?.folder, (folder) => codeServers.forFolder(folder)),
 });
 // Worktrees being removed (lowercase folder paths), shown as such in the side bar.
 const removing = new Set();
