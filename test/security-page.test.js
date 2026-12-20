@@ -78,6 +78,7 @@ function setup() {
     ] },
     policy: { mode: 'strict', status: 'trusted', rules: 2, scopes: 0, pending: false },
   };
+  data.active = [data.records[0]];
   const host = {
     securityGet: async () => data,
     securityHistory: async (range) => { log('history', range); return data.records; },
@@ -188,6 +189,29 @@ test('a link handed to another app shows its scheme alone, with no rule button',
   const cell = $('sec-table-body').querySelectorAll('tr')[0];
   assert.equal(cell.querySelector('.sec-dest').textContent, 'mailto:');
   assert.equal(cell.querySelectorAll('.sec-act').length, 0);
+});
+
+test('the countdown keeps the approval buttons, and open connections outlive the feed', async () => {
+  const { view, flush, $, document, emit } = setup();
+  view.show(true);
+  await flush();
+  const allowOnce = $('sec-prompts').querySelectorAll('button')[1];
+  allowOnce.focus();
+  // A countdown tick and a new feed record leave the focused button in place.
+  await flush();
+  emit('add', { record: record(7, { time: NOW }), open: false });
+  await flush();
+  assert.equal($('sec-prompts').querySelectorAll('button')[1], allowOnce);
+  assert.equal(document.activeElement, allowOnce);
+  // Clearing the feed keeps the open connection listed and counted.
+  $('sec-clear-feed').click();
+  await flush();
+  assert.equal($('sec-feed-body').querySelectorAll('tr.sec-row').length, 0);
+  assert.equal($('sec-active-list').querySelectorAll('li').length, 1);
+  assert.match($('sec-live-active').textContent, /1/);
+  emit('update', { record: { ...record(1), outcome: 'ok' }, open: false });
+  await flush();
+  assert.match($('sec-active-list').textContent, /No open connections/);
 });
 
 test('filters apply to the feed and to the report, and the report reads its period', async () => {

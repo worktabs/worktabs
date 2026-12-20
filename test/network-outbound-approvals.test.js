@@ -153,3 +153,15 @@ test('how an allowed request ended reaches the activity with its duration', asyn
   listeners.onCompleted({ id: 99, url: 'https://x.example.com/' });
   assert.deepEqual(ends, [[events[0].seq, { outcome: 'ok', duration: 250 }], [events[1].seq, { outcome: 'closed', duration: 250 }], [events[2].seq, { outcome: 'error', duration: 250 }]]);
 });
+
+test('a redirect ends the hop before it, so each hop is finished once', async () => {
+  const policy = parsePolicy(JSON.stringify({ version: 1, mode: 'standard' })).policy;
+  const { listeners, events, ends, tick } = setup({ policy });
+  const hop = (url) => new Promise(resolve => listeners.onBeforeRequest({ id: 5, url, webContentsId: 7, resourceType: 'mainFrame' }, resolve));
+  await hop('https://a.example.com/start');
+  tick(100);
+  await hop('https://b.example.com/landing');
+  tick(50);
+  listeners.onCompleted({ id: 5, url: 'https://b.example.com/landing' });
+  assert.deepEqual(ends, [[events[0].seq, { outcome: 'ok', duration: 100 }], [events[1].seq, { outcome: 'ok', duration: 50 }]]);
+});

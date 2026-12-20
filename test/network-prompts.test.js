@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { MAX_OPEN, createPrompts } = require('../src/network/prompts');
+const { MAX_OPEN, MAX_WAITERS, createPrompts } = require('../src/network/prompts');
 
 function setup() {
   let clock = 1000;
@@ -89,4 +89,11 @@ test('too many open prompts deny at once instead of holding more requests', asyn
   const { prompts } = setup();
   for (let i = 0; i < MAX_OPEN; i++) prompts.ask({ path: 'electron-tabs', source, destination: { ...destination, port: 1000 + i }, reason: 'not-allowed' });
   assert.deepEqual(await prompts.ask({ path: 'electron-tabs', source, destination: { ...destination, port: 9 }, reason: 'not-allowed' }), { answer: 'deny', by: 'dismissed' });
+});
+
+test('one prompt holds a bounded number of requests; more are denied at once', async () => {
+  const { prompts } = setup();
+  for (let i = 0; i < MAX_WAITERS; i++) prompts.ask({ path: 'electron-tabs', source, destination, reason: 'not-allowed' });
+  assert.deepEqual(await prompts.ask({ path: 'electron-tabs', source, destination, reason: 'not-allowed' }), { answer: 'deny', by: 'dismissed' });
+  assert.equal(prompts.list()[0].attempts, MAX_WAITERS);
 });

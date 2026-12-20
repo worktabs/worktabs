@@ -376,6 +376,8 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
       const result = run({ path: `electron-${name}`, name, source, url: details.url, kind: details.resourceType, ask: true });
       /** @param {{ allowed: boolean, seq: number | null }} answer */
       const answer = ({ allowed, seq }) => {
+        // A redirect keeps the request's id: the hop before this one ended by redirecting.
+        ended(details, 'ok');
         if (allowed && seq !== null) {
           started.set(details.id, { seq, at: now() });
           if (started.size > MAX_STARTED) started.delete(/** @type {number} */ (started.keys().next().value));

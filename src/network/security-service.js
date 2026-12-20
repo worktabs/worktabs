@@ -226,7 +226,9 @@ function createSecurityService({ history, prompts, rules, capabilities = () => [
   /** What the view shows when it opens. */
   function get() {
     const since = now() - 24 * 60 * 60 * 1000;
-    return { records: history.list({ since }).slice(-FEED), open: [...open], prompts: prompts.list(), coverage: coverage(), policy: policySummary() };
+    // Open connections come whole, as the feed may no longer hold one that started long ago.
+    const active = history.list().filter(record => open.has(record.id));
+    return { records: history.list({ since }).slice(-FEED), open: [...open], active, prompts: prompts.list(), coverage: coverage(), policy: policySummary() };
   }
 
   /** @param {unknown} range */

@@ -159,7 +159,7 @@ In Strict, a connection to a destination no rule allows asks the user. A card in
 - **Allow once** creates a [one-time approval](#approvals) for this destination, scope and launch. It lets one connection through. If that request turns into a download, the download goes ahead too, unless a rule saved since then denies it.
 - **Allow with a scope…** saves an allow rule (see below) and decides the connection again with it.
 
-Worktabs holds the connection until then and sends nothing. Repeated attempts at the same destination from the same scope and launch wait on one card. Deny and Allow with a scope answer all of them. Allow once lets the oldest through, and the rest keep waiting with a new 2 minutes. An approval that expires, is dismissed, or whose tab closes or restarts denies the connection. At most 50 approvals wait at once; more are denied at once.
+Worktabs holds the connection until then and sends nothing. Repeated attempts at the same destination from the same scope and launch wait on one card. Deny and Allow with a scope answer all of them. Allow once lets the oldest through, and the rest keep waiting with a new 2 minutes. One card holds at most 20 attempts; further ones are denied at once. An approval that expires, is dismissed, or whose tab closes or restarts denies the connection. At most 50 approvals wait at once; more are denied at once.
 
 Only paths that can hold a connection ask: today, the requests Electron sends. On a path that can only observe, a connection the rules would deny is recorded as a rule violation and shown on its row, without buttons to approve it.
 

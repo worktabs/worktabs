@@ -25,8 +25,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     visible: false, tab: 'live', paused: false, filters: model.defaultFilters(),
     /** @type {Map<number, any>} the live feed, by id */
     live: new Map(),
-    /** ids of connections not ended yet */
-    open: new Set(),
+    /** connections not ended yet, by id */
+    open: new Map(),
     prompts: [], coverage: { paths: [], mode: null }, policy: null,
     report: { period: '7d', records: [], since: 0, until: 0, loaded: false },
     sort: /** @type {{ key: any, descending: boolean }} */ ({ key: 'time', descending: true }), page: 0,
@@ -164,7 +164,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const data = await host.securityGet().catch(() => null);
     if (!data) return;
     state.live = new Map(data.records.slice(-FEED_LIMIT).map((record) => [record.id, record]));
-    state.open = new Set(data.open || []);
+    // Kept apart from the feed, which is bounded, can be paused and cleared: a connection open
+    // for long stays listed and counted until it ends.
+    state.open = new Map((data.active || []).map((record) => [record.id, record]));
     state.prompts = data.prompts || [];
     state.coverage = data.coverage || { paths: [], mode: null };
     state.policy = data.policy || null;
@@ -192,7 +194,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       state.report.records = [];
     } else if ((type === 'add' || type === 'update') && data && data.record) {
       const { record } = data;
-      if (data.open) state.open.add(record.id);
+      if (data.open) state.open.set(record.id, record);
       else state.open.delete(record.id);
       if (!state.paused || state.live.has(record.id)) {
         state.live.set(record.id, record);
@@ -351,7 +353,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderFilters(records);
     const shown = model.filterRecords(records, state.filters);
     const sum = model.totals(shown);
-    const active = shown.filter((record) => state.open.has(record.id));
+    const active = model.filterRecords([...state.open.values()], state.filters);
     $('sec-live-active').replaceChildren(tile(t('Open now'), whole.format(active.length), t('Connections not ended yet')));
     $('sec-live-outcomes').replaceChildren(...outcomeTiles(sum.counts));
     $('sec-live-transfer').replaceChildren(...transferTiles(sum));
@@ -360,8 +362,29 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderFeed(shown.slice().reverse());
   }
 
+  /** @type {{ key: string, timers: { node: HTMLElement, expiresAt: number }[] }} */
+  let promptCards = { key: '', timers: [] };
+
+  const timeLeft = (/** @type {number} */ expiresAt) => {
+    const left = Math.max(0, expiresAt - now());
+    return t('{time} left', { time: `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` });
+  };
+
+  // The countdowns alone: the cards and their buttons stay, so a focused answer keeps its focus.
+  function renderPromptTimers() {
+    for (const { node, expiresAt } of promptCards.timers) node.textContent = timeLeft(expiresAt);
+  }
+
   function renderPrompts() {
     const box = $('sec-prompts');
+    // Built again only when the approvals change: the feed's updates and the countdown must not
+    // replace the buttons under a keyboard user.
+    const key = JSON.stringify(state.prompts.map((prompt) => [prompt.id, prompt.attempts, prompt.expiresAt]));
+    if (key === promptCards.key) {
+      renderPromptTimers();
+      return;
+    }
+    promptCards = { key, timers: [] };
     box.replaceChildren();
     for (const prompt of state.prompts) {
       const card = el('section', 'sec-prompt');
@@ -369,8 +392,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const head = el('div', 'sec-prompt-head');
       head.append(badge('pending'), el('h3', null, t('Waiting for your approval')),
         el('em', null, t('Worktabs holds this connection until you decide. Nothing is sent before that.')));
-      const left = Math.max(0, prompt.expiresAt - now());
-      head.append(el('span', 'sec-timer', t('{time} left', { time: `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` })));
+      const timer = el('span', 'sec-timer', timeLeft(prompt.expiresAt));
+      promptCards.timers.push({ node: timer, expiresAt: prompt.expiresAt });
+      head.append(timer);
       const body = el('div', 'sec-prompt-body');
       const main = el('div', 'sec-prompt-main');
       main.append(el('span', 'sec-dest', `${prompt.host}:${prompt.port}`), el('span', 'sec-proto', prompt.protocol),
@@ -901,7 +925,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function tick() {
     tickTimer = null;
     if (!state.visible) return;
-    if (state.tab === 'live' && (state.prompts.length || state.open.size)) render();
+    if (state.tab === 'live') {
+      renderPromptTimers();
+      if (state.open.size) renderActive(model.filterRecords([...state.open.values()], state.filters));
+    }
     tickTimer = schedule(tick, 1000);
   }
 

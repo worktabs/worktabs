@@ -29,6 +29,9 @@ const TIMEOUT = 2 * 60 * 1000;
 // Prompts open at once. More are denied at once, so a flood of new destinations cannot hold
 // an unbounded number of requests.
 const MAX_OPEN = 50;
+// Requests held on one prompt, at most: a page that repeats a blocked request must not hold an
+// unbounded number of them. Further attempts are denied at once while the prompt stays open.
+const MAX_WAITERS = 20;
 
 /**
  * @param {{ timeout?: number, now?: () => number, schedule?: (fn: () => void, ms: number) => any,
@@ -75,6 +78,7 @@ function createPrompts({ timeout = TIMEOUT, now = Date.now, schedule = setTimeou
     const key = JSON.stringify([path, Approvals.key(source, destination)]);
     for (const entry of open.values()) {
       if (entry.key !== key) continue;
+      if (entry.waiters.length >= MAX_WAITERS) return Promise.resolve({ answer: 'deny', by: 'dismissed' });
       entry.view.attempts++;
       changed();
       return new Promise(resolve => entry.waiters.push(resolve));
@@ -148,4 +152,4 @@ function createPrompts({ timeout = TIMEOUT, now = Date.now, schedule = setTimeou
   return { ask, respond, dismiss, endLaunch, list, subscribe };
 }
 
-module.exports = { MAX_OPEN, TIMEOUT, createPrompts };
+module.exports = { MAX_OPEN, MAX_WAITERS, TIMEOUT, createPrompts };
