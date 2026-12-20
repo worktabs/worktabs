@@ -2,6 +2,22 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.26.0] - 2026-12-20
+
+### Features
+- connect Claude Code and Codex in WSL tabs to local MCP ([#429](https://github.com/worktabs/worktabs/pull/429))
+- record token usage per repository and show it in a Dashboard tab ([#428](https://github.com/worktabs/worktabs/pull/428))
+- show Claude background commands that outlive a turn ([#426](https://github.com/worktabs/worktabs/pull/426))
+- let Codex delegate tasks from local MCP Settings ([#427](https://github.com/worktabs/worktabs/pull/427))
+- edit release waiting days and install a waiting release early from Settings ([#418](https://github.com/worktabs/worktabs/pull/418))
+- let Claude Code delegate tasks from local MCP Settings ([#419](https://github.com/worktabs/worktabs/pull/419))
+- connect Claude Code and Codex to local MCP from Settings ([#416](https://github.com/worktabs/worktabs/pull/416))
+- add an Appearance section with twelve named themes ([#417](https://github.com/worktabs/worktabs/pull/417))
+
+### Bug fixes
+- name a Codex child thread after its assignment ([#411](https://github.com/worktabs/worktabs/pull/411))
+- deliver reports to a Codex parent reopened after a restart ([#410](https://github.com/worktabs/worktabs/pull/410))
+
 ## [0.25.0] - 2026-12-19
 
 ### Features
