@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="startup.css" />
     <link rel="stylesheet" href="overview.css" />
     <link rel="stylesheet" href="usage.css" />
+    <link rel="stylesheet" href="stalled.css" />
   </head>
   <body>
     <nav data-i18n-aria-label="View">
@@ -132,6 +133,16 @@
               </div>
               <div id="overview-error" role="alert"></div>
               <div id="overview-empty"></div>
+              <section id="stalled" hidden aria-labelledby="stalled-title">
+                <div class="stalled-head">
+                  <button id="stalled-toggle" type="button" aria-expanded="true" aria-controls="stalled-list">
+                    <span id="stalled-title" data-i18n="Stalled conversations and worktrees"></span>
+                    <span id="stalled-count"></span>
+                  </button>
+                  <button id="stalled-settings" class="stalled-action" type="button" data-i18n="Change period"></button>
+                </div>
+                <div id="stalled-list"></div>
+              </section>
               <p id="overview-legend"></p>
               <div id="overview-axis" hidden>
                 <span data-i18n="Conversation / worktree"></span>
@@ -290,6 +301,8 @@
     <script src="model.js"></script>
     <script src="timeline.js"></script>
     <script src="overview.js"></script>
+    <script src="stalled-model.js"></script>
+    <script src="stalled.js"></script>
     <script src="usage-model.js"></script>
     <script src="time-model.js"></script>
     <script src="usage.js"></script>

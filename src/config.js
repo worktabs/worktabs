@@ -8,6 +8,7 @@ const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranch
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
 const { defaultReleaseAge, editReleaseAge, normalizeReleaseAge, releaseAgeOverrides } = require('./code-server/release-age');
+const { stalledDays } = require('./repos/stalled');
 
 const DEFAULTS = {
   // Where the side bar's repository list comes from, besides `repos`: "ghq" (ghq's roots here,
@@ -64,6 +65,9 @@ const DEFAULTS = {
   // Suspend a background tab after this many idle minutes (0 = never). Only tabs whose Claude
   // sessions are not working, waiting or unread are suspended; selecting the tab resumes it.
   idleSuspendMinutes: 0,
+  // Days without a prompt, a commit or a file change after which the Dashboard lists a
+  // conversation or worktree as stalled (src/repos/stalled.js).
+  stalledDays: 7,
   // Width of the side bar with the tabs and repositories, in pixels.
   sidebarWidth: 260,
   // Hosts of GitHub Enterprise Server whose remotes are on GitHub, besides github.com, the hosts
@@ -110,6 +114,7 @@ const SAVED_KEYS = [
   'codexApprovalMode',
   'pasteFallback',
   'idleSuspendMinutes',
+  'stalledDays',
   'updateCheck',
   'restrictExtensionGallery',
   'editorSettings',
@@ -152,6 +157,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   // Which of them the file sets itself, for Settings to tell them from the defaults.
   config.releaseAgeOverrides = releaseAgeOverrides(user.minimumReleaseAge);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
+  config.stalledDays = stalledDays(config.stalledDays);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
   config.resolvedExtensionsDir = config.extensionsDir || path.join(userDataDir, 'extensions');

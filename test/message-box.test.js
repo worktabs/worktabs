@@ -62,12 +62,16 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   assert.equal(settingsDialog({ platform: 'darwin' }).platform, 'darwin');
   assert.equal(release.appVersion, '0.17.0');
   assert.equal(release.canCheckApp, true);
+  // The Dashboard's "Change period" opens Settings at its field.
+  assert.deepEqual([settingsDialog({ section: 'general', focus: 'stalledDays', stalledDays: 14 })].map(({ focus, stalledDays }) => [focus, stalledDays]), [['stalledDays', 14]]);
+  assert.equal(settingsDialog({ focus: 'elsewhere' }).focus, undefined);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
     platform: process.platform,
     appVersion: '',
     canCheckApp: false,
+    stalledDays: 7,
     editorSettings,
     agents: ['claude', 'codex'],
     defaultAgent: 'codex',

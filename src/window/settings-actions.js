@@ -14,11 +14,12 @@ const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
 const { checkedSourceChoices } = require('../repos/repo-sources');
+const { stalledDays } = require('../repos/stalled');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, saveSources = (_choices) => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices) => {}, dashboardChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -56,12 +57,16 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     const changes = agentsChanged ? { ...agentSettings } : {};
     const previous = effectiveEditorSettings(config.editorSettings);
     const previousButtons = config.editorSettings?.agentLaunchButtons;
+    // The Dashboard's stalled period (Agents page), a whole number of days.
+    const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
+    if (stalled !== config.stalledDays) changes.stalledDays = stalled;
     if (input?.editorSettings !== undefined) {
       // The narrower dialog no longer edits an existing title bar preference.
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
+    if ('stalledDays' in changes) dashboardChanged();
     if (agentsChanged) agentSetupPending = true;
     const local = servers();
     if (local) local.managedSettings = managedSettings();

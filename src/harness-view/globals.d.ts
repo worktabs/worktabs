@@ -14,6 +14,7 @@ declare const activityAxis: typeof import('./timeline.js');
 declare const harnessModel: typeof import('./model.js');
 declare const usageModel: typeof import('./usage-model.js');
 declare const timeModel: typeof import('./time-model.js');
+declare const stalledModel: typeof import('./stalled-model.js');
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {

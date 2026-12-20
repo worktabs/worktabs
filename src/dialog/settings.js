@@ -11,6 +11,7 @@ let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
+const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
 const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
 
 let settingsDialog = null;
@@ -184,8 +185,10 @@ function showSettingsForm(dialog) {
   fillAgentSelect(settingsDefaultAgentEl, agents, dialog.defaultAgent);
   fillBranchSelect(agents, dialog.branchAgent);
   settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
+  settingsStalledDaysEl.value = String(dialog.stalledDays);
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
+  if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
 }
 
 function hideSettingsForm() {
@@ -231,6 +234,14 @@ for (const section of settingsSections) {
 async function saveSettings() {
   if (!settingsDialog || settingsSaveEl.hidden) return;
   const dialog = settingsDialog;
+  // A period that is not a whole number of days in range is not saved as something else.
+  if (!settingsStalledDaysEl.checkValidity()) {
+    showSettingsSection('general');
+    settingsStalledDaysEl.focus();
+    settingsErrorEl.textContent = t('Enter a whole number of days from 1 to 365.');
+    settingsErrorEl.hidden = false;
+    return;
+  }
   await runPending(settingsSaveEl, t('Saving…'), async () => {
     settingsErrorEl.hidden = true;
     const inputs = agentInputs();
@@ -240,6 +251,7 @@ async function saveSettings() {
       defaultAgent: settingsDefaultAgentEl.value,
       branchAgent: settingsBranchAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
+      stalledDays: Number(settingsStalledDaysEl.value),
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
     }).catch((error) => ({ error: error.message }));

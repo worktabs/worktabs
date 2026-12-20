@@ -12,6 +12,20 @@
   --control-height: 28px;
   --control-radius: 4px;
   --control-padding: 8px;
+  /* Pull requests in GitHub's colors for their states, and checks: the sidebar's rows and the
+     Dashboard's chips. */
+  --pull-draft: #59636e;
+  --pull-open: #1a7f37;
+  --pull-merged: #8250df;
+  --pull-closed: #cf222e;
+  --checks-pending: #9a6700;
+  --checks-success: #13793a;
+  --checks-failure: #b42318;
+  /* What a worktree still holds, for the Dashboard's chips: changes not committed, commits not
+     pushed, and nothing left. */
+  --hold-uncommitted: #9a6700;
+  --hold-unpushed: #0969da;
+  --hold-clean: #59636e;
 }
 
 :root[data-scheme='dark'] {
@@ -23,6 +37,16 @@
   --quota-fill: #68d5de;
   --quota-warning: #ffc16c;
   --quota-limit: #ff9890;
+  --pull-draft: #9198a1;
+  --pull-open: #3fb950;
+  --pull-merged: #ab7df8;
+  --pull-closed: #f85149;
+  --checks-pending: #d29922;
+  --checks-success: #3ccf7a;
+  --checks-failure: #ff6b6b;
+  --hold-uncommitted: #d29922;
+  --hold-unpushed: #4493f8;
+  --hold-clean: #9198a1;
 }
 
 /* Only animate the current mark. The header buttons and Activity rows also
