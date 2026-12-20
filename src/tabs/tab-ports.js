@@ -8,6 +8,10 @@
 //
 // A port goes when the worktree is removed in the app, when its folder is found gone at start
 // (removed outside the app), and when more than KEPT_CLOSED closed tabs were used after it.
+//
+// A port that goes is held (`hold`) until what the browser kept for it is deleted: until then a
+// service worker of the old tab could still run on its origin, and the outbound rules would take
+// it for the port's new tab. A port whose deletion failed is not given out again in this run.
 
 // Closed tabs whose ports are kept: those used last.
 const KEPT_CLOSED = 200;
@@ -23,6 +27,12 @@ class TabPorts {
     this.limit = limit;
     // id -> { folder, port }, the one used longest ago first.
     this.kept = new Map();
+    // Ports whose storage is being deleted (port -> deletions in progress), and those whose
+    // deletion failed.
+    /** @type {Map<number, number>} */
+    this.held = new Map();
+    /** @type {Set<number>} */
+    this.spoiled = new Set();
   }
 
   // Takes the ports in tabs.json (`saved`): the closed tabs' (`ports`, folder -> port) and the
@@ -49,9 +59,31 @@ class TabPorts {
     return this.kept.get(id)?.port || 0;
   }
 
-  // The ports the other tabs keep, which the tab's code-server must not take.
+  // The ports the other tabs keep, which the tab's code-server must not take, and those being
+  // cleared or that could not be.
   reserved(id) {
-    return new Set([...this.kept].filter(([other]) => other !== id).map(([, entry]) => entry.port));
+    return new Set([...[...this.kept].filter(([other]) => other !== id).map(([, entry]) => entry.port), ...this.held.keys(), ...this.spoiled]);
+  }
+
+  // Keeps `ports`, which no tab keeps any more, from every code-server until `deletion` (of what
+  // the browser kept for them) settles. A deletion that fails or resolves false keeps them out
+  // for the rest of the run. Resolves whether it succeeded.
+  /**
+   * @param {number[]} ports
+   * @param {Promise<unknown>} deletion
+   * @returns {Promise<boolean>}
+   */
+  hold(ports, deletion) {
+    for (const port of ports) this.held.set(port, (this.held.get(port) || 0) + 1);
+    return Promise.resolve(deletion).then((result) => result !== false, () => false).then((ok) => {
+      for (const port of ports) {
+        const left = (this.held.get(port) || 1) - 1;
+        if (left) this.held.set(port, left);
+        else this.held.delete(port);
+        if (!ok) this.spoiled.add(port);
+      }
+      return ok;
+    });
   }
 
   // The tab's code-server listens on `port` now: the tab keeps it, as the one used last. Returns

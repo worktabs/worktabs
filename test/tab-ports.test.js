@@ -133,3 +133,34 @@ test('what is not a port in tabs.json is left out', () => {
     assert.deepEqual(other.closed(), {});
   }
 });
+
+test('a released port is not given out again until its storage is deleted, nor ever after a failed deletion', async () => {
+  const { ports } = makePorts({ open: ['b'] });
+  ports.use('a', 'A', 5001);
+  // As pickPort takes ports the OS gives: the first one not to avoid. The OS gives 5001 again first.
+  const pick = (id) => [5001, 5003].find((port) => !ports.reserved(id).has(port));
+  let finish;
+  const released = ports.forget('a');
+  assert.deepEqual(released, [5001]);
+  const held = ports.hold(released, new Promise((resolve) => { finish = resolve; }));
+  // Tab b starts while the old tab's storage is still being deleted: it gets another port.
+  assert.equal(pick('b'), 5003);
+  assert.ok(ports.reserved('a').has(5001));
+  finish(true);
+  assert.equal(await held, true);
+  assert.equal(pick('b'), 5001);
+  // A deletion that fails, or says it did not finish, keeps the port out for the rest of the run.
+  assert.equal(await ports.hold([5001], Promise.reject(new Error('busy'))), false);
+  assert.equal(pick('b'), 5003);
+  assert.equal(await ports.hold([5004], Promise.resolve(false)), false);
+  assert.ok(ports.reserved('b').has(5004));
+  // Two deletions of one port: it stays held until both are done.
+  let first;
+  const one = ports.hold([5005], new Promise((resolve) => { first = resolve; }));
+  const two = ports.hold([5005], Promise.resolve(true));
+  await two;
+  assert.ok(ports.reserved('b').has(5005));
+  first(undefined);
+  assert.equal(await one, true);
+  assert.equal(ports.reserved('b').has(5005), false);
+});

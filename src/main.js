@@ -550,11 +550,19 @@ function scheduleTabSave() {
 /** @type {import('electron').ClearStorageDataOptions['storages']} */
 const ORIGIN_STORAGES = ['filesystem', 'indexdb', 'localstorage', 'serviceworkers', 'cachestorage'];
 
+// Resolves whether every deletion succeeded; never rejects.
 function clearPortStorage(ports) {
   const partitions = [PARTITION, ...[...sshSessions.values()].map((entry) => entry.partition)];
   const origins = ports.flatMap((port) => [`http://127.0.0.1:${port}`, `http://localhost:${port}`, ...pageOwners.sitesOn(port)]);
   return Promise.all(partitions.flatMap((partition) => origins.map((origin) =>
-    session.fromPartition(partition).clearStorageData({ origin, storages: ORIGIN_STORAGES }).catch(() => {}))));
+    session.fromPartition(partition).clearStorageData({ origin, storages: ORIGIN_STORAGES }).then(() => true, () => false))))
+    .then((results) => results.every(Boolean));
+}
+
+// Ports no tab keeps any more: no code-server takes them until their storage is deleted
+// (TabPorts.hold).
+function releasePorts(ports) {
+  return tabPorts.hold(ports, clearPortStorage(ports));
 }
 
 // ---- Layout --------------------------------------------------------------------------------
@@ -701,7 +709,7 @@ function tabDependencies() {
     reload: (tab) => tab.view.webContents.reload(),
     metadata: (tab) => ({ provider: tabAgent(tab), conversations: sessions.history(tab.id) }),
     restoreMetadata: (tab, entry) => sessions.restoreHistory(tab.id, entry.conversations),
-    clearStorage: clearPortStorage,
+    clearStorage: (ports) => releasePorts(ports),
     save: saveTabs,
     scheduleSave: scheduleTabSave,
     changed: pushState,
@@ -1197,7 +1205,7 @@ const { addWorktreeDialog, addingTo, addWorktreeTab } = createWorktreeAdding({
 
 const { removalCheck, confirmRemoveWorktree, removeWorktreeNow } = createWorktreeRemoval({
   tabs, removing, tabIdFor, stopRisks, conversations: (id) => sessions.conversations(id),
-  messageBox, openTab, closeTab, pushState, refreshGit, serversFor: codeServers.forFolder, clearPortStorage,
+  messageBox, openTab, closeTab, pushState, refreshGit, serversFor: codeServers.forFolder, clearPortStorage: releasePorts,
   forgetPort: (id) => tabPorts.forget(id), saveTabs, notifyBranchDeleted: (branch, tip) => notifyBranchDeleted(branch, tip),
   removableWorktree, worktreeChanges, unsharedCommits, ignoredOnlyHere, githubRepo, branchLinks,
   branchPulls, mergedAtHead, removeWorktree, deleteBranch, gitMessage,
