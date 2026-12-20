@@ -44,6 +44,35 @@ test('a local process exit carries the owner of its start', async (t) => {
   }
 });
 
+test('a local tab gets the outbound variables only when the dev hook is set', async (t) => {
+  const dir = tempDir(t);
+  const script = path.join(dir, 'server.js');
+  fs.writeFileSync(script, `
+    const http = require('node:http');
+    const bind = process.argv[process.argv.indexOf('--bind-addr') + 1];
+    http.createServer((req, res) => res.end(process.env.WORKTABS_OUTBOUND_PROBE || 'none'))
+      .listen(Number(bind.split(':').pop()), '127.0.0.1');
+  `);
+  /** @param {CodeServerManager} manager */
+  const probe = async (manager) => {
+    Object.defineProperty(manager, 'nodeExe', { value: process.execPath });
+    manager.baseArgs = () => [script];
+    try {
+      const { port } = await manager.start('tab', dir, 0, { owner: {} });
+      return await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    } finally {
+      manager.stopAll();
+    }
+  };
+  const extensionsDir = path.join(dir, 'extensions');
+  assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir })), 'none');
+  /** @type {string[]} */
+  const asked = [];
+  const outboundEnv = async (/** @type {string} */ tabId) => { asked.push(tabId); return { WORKTABS_OUTBOUND_PROBE: 'set' }; };
+  assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir, outboundEnv })), 'set');
+  assert.deepEqual(asked, ['tab']);
+});
+
 test('pickPort takes the preferred port while it is free', async () => {
   const free = await pickPort();
   assert.equal(await pickPort(free), free);
