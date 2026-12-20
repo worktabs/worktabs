@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('child_process');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const readline = require('readline');
 const test = require('node:test');
@@ -201,6 +202,113 @@ test('the agent forwards authenticated Codex metadata without changing its body'
   assert.deepEqual(await agent.next((m) => m.event === 'request'), {
     event: 'request', route: 'codex', tab: 'tab', proc: null, body,
   });
+});
+
+// What a wrapper's token request (node wsl-agent.js token <agent>) prints, as the app answers it.
+function tokenCommand(agent, hookPort, env) {
+  const proc = spawn(process.execPath, [AGENT, 'token', agent], {
+    env: { ...process.env, WORKTABS_HOOK_URL: `http://127.0.0.1:${hookPort}/hook`, WORKTABS_HOOK_TOKEN: 'secret', WORKTABS_TAB_ID: 't1',
+      WORKTABS_PROC_ID: '4242', WORKTABS_CLAUDE_MCP_KEY: 'claude-key', WORKTABS_CODEX_MCP_KEY: 'codex-key', ...env },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let out = '';
+  proc.stdout.setEncoding('utf8');
+  proc.stdout.on('data', (chunk) => (out += chunk));
+  return new Promise((resolve) => proc.on('exit', (code) => resolve({ code, out })));
+}
+
+test('the agent asks the app for a wrapper\'s token and passes back only its answer', async (t) => {
+  const agent = startAgent(t);
+  const { hookPort } = await agent.request({ op: 'init', token: 'secret' });
+  const token = 'ab'.repeat(32);
+
+  const printed = tokenCommand('claude', hookPort);
+  const asked = await agent.next((m) => m.event === 'ask');
+  assert.deepEqual({ ...asked, ask: 0 }, { event: 'ask', ask: 0, route: 'agent-token', tab: 't1', proc: 4242, key: 'claude-key', body: '{"agent":"claude"}' });
+  await agent.request({ op: 'answer', ask: asked.ask, status: 200, body: `${token}\n--mcp-config={}` });
+  assert.deepEqual(await printed, { code: 0, out: `${token}\n--mcp-config={}` });
+
+  // Codex's key for Codex. Nothing printed for no token, or for an answer that is not one.
+  const none = tokenCommand('codex', hookPort);
+  const codex = await agent.next((m) => m.event === 'ask');
+  assert.equal(codex.key, 'codex-key');
+  await agent.request({ op: 'answer', ask: codex.ask, status: 204 });
+  assert.deepEqual(await none, { code: 0, out: '' });
+  const odd = tokenCommand('claude', hookPort);
+  await agent.request({ op: 'answer', ask: (await agent.next((m) => m.event === 'ask')).ask, status: 200, body: 'not a token' });
+  assert.deepEqual(await odd, { code: 0, out: '' });
+  // Without its key, or for another agent, the command does not ask.
+  assert.deepEqual(await tokenCommand('claude', hookPort, { WORKTABS_CLAUDE_MCP_KEY: '' }), { code: 0, out: '' });
+  assert.deepEqual(await tokenCommand('gemini', hookPort), { code: 0, out: '' });
+
+  // The hook token is required, and a page cannot ask.
+  const post = (headers, route = '/agent-token') => fetch(`http://127.0.0.1:${hookPort}${route}`, {
+    method: 'POST', headers: { 'X-Wrapper-Token': 'secret', 'X-Wrapper-Tab': 't1', 'X-Wrapper-Proc': '4242', ...headers }, body: '{"agent":"codex"}',
+  });
+  assert.equal((await post({ 'X-Wrapper-Token': 'wrong' })).status, 404);
+  assert.equal((await post({ Origin: 'http://example.com' })).status, 404);
+  const released = post({ 'X-Agent-Key': 'codex-key' }, '/agent-token/release');
+  const release = await agent.next((m) => m.event === 'ask');
+  assert.equal(release.route, 'agent-token/release');
+  await agent.request({ op: 'answer', ask: release.ask, status: 204 });
+  assert.equal((await released).status, 204);
+  // A question the app has stopped waiting for is answered once only.
+  await agent.request({ op: 'answer', ask: release.ask, status: 200, body: token });
+});
+
+test('the agent says when a process that asked for a token ends: claude cannot give it back', linux, async (t) => {
+  const agent = startAgent(t);
+  const { hookPort } = await agent.request({ op: 'init', token: 'secret' });
+  const claude = spawn('sleep', ['30']);
+  t.after(() => claude.kill());
+  const printed = tokenCommand('claude', hookPort, { WORKTABS_PROC_ID: String(claude.pid) });
+  const asked = await agent.next((m) => m.event === 'ask');
+  assert.equal(asked.proc, claude.pid);
+  await agent.request({ op: 'answer', ask: asked.ask, status: 204 });
+  await printed;
+  claude.kill();
+  assert.deepEqual(await agent.next((m) => m.event === 'proc-exit' && m.proc === claude.pid), { event: 'proc-exit', proc: claude.pid });
+});
+
+// A request to the agent's MCP relay with the headers a fetch cannot set.
+function mcpPost(port, { method = 'POST', headers = {}, body = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method, headers: { 'Content-Type': 'application/json', ...headers } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (text += chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('the agent relays MCP requests to the app and refuses what a page could send', async (t) => {
+  const agent = startAgent(t);
+  const { hookPort } = await agent.request({ op: 'init', token: 'secret' });
+  const body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+
+  const reply = mcpPost(hookPort, { headers: { Authorization: 'Bearer token', 'MCP-Protocol-Version': '2025-06-18', Cookie: 'no' }, body });
+  const asked = await agent.next((m) => m.event === 'ask');
+  // Only the headers the listener reads go on: no hook token is needed, the listener checks the
+  // bearer token.
+  assert.deepEqual({ ...asked, ask: 0 }, { event: 'ask', ask: 0, route: 'mcp', body,
+    headers: { authorization: 'Bearer token', 'content-type': 'application/json', 'mcp-protocol-version': '2025-06-18' } });
+  await agent.request({ op: 'answer', ask: asked.ask, status: 200, type: 'application/json', body: '{"result":{}}' });
+  const answered = await reply;
+  assert.equal(answered.status, 200);
+  assert.equal(answered.headers['content-type'], 'application/json');
+  assert.equal(answered.headers['cache-control'], 'no-store');
+  assert.equal(answered.body, '{"result":{}}');
+  const refused = mcpPost(hookPort, { body });
+  await agent.request({ op: 'answer', ask: (await agent.next((m) => m.event === 'ask')).ask, status: 401 });
+  assert.equal((await refused).status, 401);
+
+  assert.equal((await mcpPost(hookPort, { headers: { Origin: 'http://example.com' }, body })).status, 403);
+  assert.equal((await mcpPost(hookPort, { headers: { Host: `localhost:${hookPort}` }, body })).status, 403);
+  assert.equal((await mcpPost(hookPort, { method: 'GET' })).status, 405);
+  assert.equal((await mcpPost(hookPort, { body: 'x'.repeat(16 * 1024 + 1) })).status, 413);
 });
 
 test('the agent passes on hook requests with the token, and says when their process ends', linux, async (t) => {

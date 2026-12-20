@@ -11,12 +11,19 @@
 //     or is gone;
 //   - receives the Claude Code hooks and the helper extension's requests on 127.0.0.1 and passes
 //     them on to the app (with WSL's default NAT networking, Windows' 127.0.0.1 cannot be
-//     reached from here), and tells the app when a claude process that sent hooks has ended.
+//     reached from here), and tells the app when a claude process that sent hooks has ended;
+//   - relays the agents' local MCP traffic, which needs an answer: a wrapper's request for its
+//     agent's token, and the agent's requests to /mcp, which go on to the app's listener.
 //
 //   node wsl-agent.js hook
 //     Command hook for SessionStart, which cannot use an http hook: posts standard input to
 //     WORKTABS_HOOK_URL with the headers the http hooks send. Prints nothing and always exits 0,
 //     so it never blocks or decides anything.
+//
+//   node wsl-agent.js token <agent>
+//     For the claude wrapper (wsl-claude-wrap.sh): asks for the agent's local MCP token as
+//     claude-wrap.exe does, and prints the answer (the token, then one argument per line), or
+//     nothing. Always exits 0: claude starts without access when there is none.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -26,6 +33,12 @@ const path = require('path');
 const readline = require('readline');
 
 const ROUTES = new Set(['/hook', '/codex', '/helper', '/explore', '/theme']);
+// Requests the app answers (see ask): a wrapper's token request and release, and local MCP.
+const TOKEN_ROUTES = new Set(['/agent-token', '/agent-token/release']);
+// The largest MCP request the app's listener takes, and how long an MCP call may run: creating a
+// worktree waits for git.
+const MCP_LIMIT = 16 * 1024;
+const MCP_TIMEOUT = 6 * 60 * 1000;
 // code-server reads these as its own login secret; the app gives each instance its own.
 const DROP_ENV = new Set(['PASSWORD', 'HASHED_PASSWORD']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -280,6 +293,81 @@ let token = null;
 let server = null;
 // The claude processes that sent hooks, watched so the app hears when one ends.
 const watched = new Set();
+// Requests waiting for the app's answer (op answer), by number.
+const asks = new Map();
+let nextAsk = 0;
+
+// Passes a request to the app and resolves its answer ({ status, type, body }), or a 504 when
+// the app does not answer in time.
+function ask(request, timeout) {
+  const number = ++nextAsk;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      asks.delete(number);
+      resolve({ status: 504 });
+    }, timeout);
+    asks.set(number, (answer) => {
+      clearTimeout(timer);
+      resolve(answer);
+    });
+    send({ event: 'ask', ask: number, ...request });
+  });
+}
+
+function answer({ ask: number, status, type, body }) {
+  const resolve = asks.get(number);
+  asks.delete(number);
+  resolve?.({ status, type, body });
+  return {};
+}
+
+// Reads a request body up to `limit` bytes; null past that.
+function readBody(req, limit) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= limit) chunks.push(chunk);
+    });
+    req.on('end', () => resolve(size <= limit ? Buffer.concat(chunks).toString('utf8') : null));
+    req.on('error', () => resolve(null));
+  });
+}
+
+// The agents' MCP requests, for the app's listener on Windows. Nothing here checks the bearer
+// token: the listener does. Like the listener, refuse what a browser page could send.
+async function relayMcp(req, res) {
+  const port = server.address().port;
+  const refuse = (status) => {
+    res.writeHead(status, { Connection: 'close' });
+    res.end();
+    req.resume();
+  };
+  if (req.headers.origin !== undefined || req.headers.host !== `127.0.0.1:${port}`) return refuse(403);
+  if (req.method !== 'POST') return refuse(405);
+  const body = await readBody(req, MCP_LIMIT);
+  if (body === null) return refuse(413);
+  const pick = (name) => (typeof req.headers[name] === 'string' ? req.headers[name] : undefined);
+  const reply = await ask({ route: 'mcp', headers: {
+    authorization: pick('authorization'), 'content-type': pick('content-type'), 'mcp-protocol-version': pick('mcp-protocol-version'),
+  }, body }, MCP_TIMEOUT);
+  res.writeHead(reply.status, { 'Cache-Control': 'no-store', ...(reply.type ? { 'Content-Type': reply.type } : {}) });
+  res.end(reply.body || '');
+}
+
+// A wrapper's request for its agent's token, or its release. The answer goes back to the wrapper
+// only, never to the log.
+async function relayToken(req, res) {
+  const body = await readBody(req, 1024);
+  const proc = /^\d+$/.test(/** @type {string} */ (req.headers['x-wrapper-proc'] || '')) ? Number(req.headers['x-wrapper-proc']) : null;
+  // A token stops with its process: claude replaces its wrapper and never gives it back.
+  if (proc) watched.add(proc);
+  const reply = await ask({ route: req.url.slice(1), tab: req.headers['x-wrapper-tab'] || '', proc,
+    key: typeof req.headers['x-agent-key'] === 'string' ? req.headers['x-agent-key'] : '', body: body ?? '' }, 5000);
+  res.writeHead(reply.status === 200 ? 200 : 204, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(reply.status === 200 ? reply.body || '' : '');
+}
 
 // Only restrict Worktabs writes. A process-wide umask would also change
 // permissions in the user's repositories and interactive terminals.
@@ -289,6 +377,14 @@ function listen({ token: given, privateState: restricted = false }) {
   token = given;
   if (server) return { hookPort: server.address().port };
   server = http.createServer((req, res) => {
+    if (req.url === '/mcp') {
+      relayMcp(req, res);
+      return;
+    }
+    if (req.method === 'POST' && TOKEN_ROUTES.has(req.url) && req.headers['x-wrapper-token'] === token && req.headers.origin === undefined) {
+      relayToken(req, res);
+      return;
+    }
     if (req.method !== 'POST' || !ROUTES.has(req.url) || req.headers['x-wrapper-token'] !== token) {
       res.writeHead(404);
       res.end();
@@ -354,6 +450,7 @@ async function readRange({ path: file, start, end }) {
 }
 
 const OPS = {
+  answer,
   editorSocket,
   helper,
   readRange,
@@ -446,5 +543,36 @@ function postHook() {
   });
 }
 
+// The token wrapper's request, as codex-wrap.js agentToken sends it.
+function printToken(agent) {
+  setTimeout(() => process.exit(0), 5000).unref();
+  const { WORKTABS_HOOK_URL: url, WORKTABS_HOOK_TOKEN, WORKTABS_TAB_ID, WORKTABS_PROC_ID } = process.env;
+  const key = { claude: 'WORKTABS_CLAUDE_MCP_KEY', codex: 'WORKTABS_CODEX_MCP_KEY' }[agent];
+  if (!url || !key || !process.env[key]) process.exit(0);
+  const body = JSON.stringify({ agent });
+  const req = http.request(new URL('agent-token', url), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(body),
+      'X-Wrapper-Token': WORKTABS_HOOK_TOKEN || '',
+      'X-Wrapper-Tab': WORKTABS_TAB_ID || '',
+      'X-Wrapper-Proc': WORKTABS_PROC_ID || '',
+      'X-Agent-Key': process.env[key],
+    },
+  }, (res) => {
+    let text = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
+    res.on('end', () => {
+      if (res.statusCode === 200 && /^[0-9a-f]{64}\n/.test(text)) process.stdout.write(text);
+      process.exit(0);
+    });
+  });
+  req.on('error', () => process.exit(0));
+  req.end(body);
+}
+
 if (process.argv[2] === 'hook') postHook();
+else if (process.argv[2] === 'token') printToken(process.argv[3]);
 else serve();

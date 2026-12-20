@@ -250,23 +250,28 @@ function withParent(client, caller) {
 }
 
 /**
- * What the hook server answers a wrapper (HookServer.agentToken). A token goes out only while
+ * What the hook server answers a wrapper (HookServer.tokenAnswer). A token goes out only while
  * local MCP is on and listening on its port, the agent is on, and the tab is one whose agents
  * Worktabs connects: a token for a listener that is not there would only make the agent report a
- * failed server.
+ * failed server. A WSL tab's wrapper asks through its WSL agent, which passes the address that
+ * relays to the listener (url); a request that comes another way than its tab's gets nothing.
  * @param {{ tokens: AgentTokens, read: () => any, listener: () => { port: number, state: string } | null,
- *   localTab: (tabId: string) => boolean }} options read: the result of readGrants
+ *   tabKind: (tabId: string) => 'local' | 'wsl' | null }} options read: the result of readGrants;
+ *   tabKind: where a tab's agents run, or null for a tab Worktabs does not connect
  */
-function agentLauncher({ tokens, read, listener, localTab }) {
+function agentLauncher({ tokens, read, listener, tabKind }) {
   return {
-    /** @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key the wrapper's key */
-    issue(agent, tabId, procId, key) {
-      if (!isAgent(agent) || !tokens.keyOf(agent, key) || !localTab(tabId)) return null;
+    /**
+     * @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key the wrapper's key
+     * @param {string | null} [url] where a WSL agent relays local MCP; null from this machine
+     */
+    issue(agent, tabId, procId, key, url = null) {
+      if (!isAgent(agent) || !tokens.keyOf(agent, key) || tabKind(tabId) !== (url ? 'wsl' : 'local')) return null;
       const config = read();
       if (!config?.agents?.[agent]?.enabled) return null;
       const status = listener();
       if (status?.state !== 'listening' || status.port !== config.port) return null;
-      return { token: tokens.issue(agent, tabId, procId), args: launchArgs(agent, `http://127.0.0.1:${config.port}/mcp`) };
+      return { token: tokens.issue(agent, tabId, procId), args: launchArgs(agent, url || `http://127.0.0.1:${config.port}/mcp`) };
     },
     /** @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key */
     release(agent, tabId, procId, key) {

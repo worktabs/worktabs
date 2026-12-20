@@ -26,7 +26,8 @@ Nothing needs to be copied or edited. Each time Worktabs launches the agent in a
 - Claude Code gets an `--mcp-config` argument and Codex gets `-c` overrides. Both name a server `worktabs-app`, which reads the token from that environment. `~/.claude.json` and `~/.codex/config.toml` are not changed. Claude Code or Codex started outside Worktabs gets no access.
 - The token works only while the agent's switch and local MCP are on. Turning either off stops access at once. A token also stops when its process ends or its tab stops.
 - A session started before you turned the agent on has no access. The page shows how many have access and how many started earlier. Claude Code starts a new process for each conversation, so start a new conversation. Codex runs one process per tab, so restart the tab. After you turn local MCP off and on again, start them again as well.
-- Tabs in WSL or on SSH hosts are not connected yet ([#415](https://github.com/worktabs/worktabs/issues/415)). Their agents cannot reach the listener on this machine's `127.0.0.1`.
+- Tabs in WSL are connected as well. Their agents cannot reach the listener on Windows' `127.0.0.1`, so a small Worktabs program in the distribution passes their requests on from a port on the distribution's own `127.0.0.1`. It passes only tokens Worktabs gave an agent of that distribution. Worktabs cannot yet deliver messages or reports to conversations in WSL. A conversation there can view and send, but it cannot delegate: its `create_worktree` and `start_conversation` calls are `unavailable`, since the report could not come back.
+- Tabs on SSH hosts are not connected: the listener would be open to the remote host.
 
 Worktabs leaves the agents' own MCP settings alone. If an agent also has a `worktabs` entry with a client token from [Connect another program](#connect-another-program), it sees the Worktabs tools twice. The page says so while you have clients and an agent switch on. To use only the automatic connection, remove that entry from the agent's settings, then remove the client.
 
@@ -34,7 +35,7 @@ Worktabs leaves the agents' own MCP settings alone. If an agent also has a `work
 
 With **View, send and delegate**, the agent can also create a branch with its worktree, [start a new assignment](#start-a-new-assignment) in Claude Code or Codex in any granted folder, and get [one report](#return-one-report-to-the-parent) back from each. It gets `create_worktree`, `start_conversation` and `cancel_assignment` as well.
 
-- The parent is the conversation that calls, so there is no parent to configure.
+- The parent is the conversation that calls, so there is no parent to configure. It must run in a tab on this machine: Worktabs cannot deliver reports to a conversation in WSL yet.
   - **Claude Code**: one claude process runs one conversation at a time, and its hooks tell Worktabs which one. After `/clear`, the new conversation becomes the parent.
   - **Codex**: one Codex process runs many threads. Each tool call carries its own ID, and the Codex wrapper reports which thread started the call with that ID. That thread is the parent, while the call is part of its current turn. A call the wrapper has not reported within three seconds is `unavailable`.
 - The tools are listed from the start, because an agent lists them once, before any conversation calls them. A call is `unavailable` until Worktabs knows the calling conversation, and while that conversation's folder is excluded. Exclude a folder to keep its conversations from delegating.

@@ -36,7 +36,7 @@ const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
-const { startLocalMcp, listenerStatus } = require('./mcp/server');
+const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
@@ -626,14 +626,23 @@ function createWslServers(distro) {
     locale: config.resolvedLocale,
     managedSettings: managedSettings(),
     log: logUpdate,
+    // Local MCP reaches WSL tabs through their WSL agent. SSH tabs are not connected.
+    agentEnv: host ? undefined : { [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
   });
   manager.on('exit', onServerExit);
+  // What the distribution's agent relays for local MCP. SSH tabs are not connected.
+  const relay = wslRelay({ manager, tokens: agentTokens, hooks, listener: () => listenerStatus(localMcpServer) });
+  manager.on('ask', (request, reply) => (host ? reply({ status: 404 }) : relay(request, reply)));
   // Hooks and the helper extension's requests from the distribution, through its agent.
   manager.on('request', (route, tabId, procId, raw) => {
     if (host && (!manager.instances.has(tabId) || route === 'explore')) return;
     hooks.receive(route, tabId, procId, raw);
   });
-  manager.on('proc-exit', (procId) => sessions.endProc(procId));
+  manager.on('proc-exit', (procId) => {
+    sessions.endProc(procId);
+    // claude gives no token back: it replaces its wrapper, which cannot release it at exit.
+    agentTokens.drop((holder) => holder.procId === procId);
+  });
   return manager;
 }
 
@@ -943,12 +952,15 @@ const LOCAL_MCP_FILE = path.join(dataDir, 'local-mcp.json');
 let localMcpServer;
 // The tokens of the agent processes Worktabs connects to local MCP (Settings → Local MCP).
 const agentTokens = new AgentTokens();
-// WSL and SSH tabs are left out for now: their agents cannot reach the listener on this
-// machine's 127.0.0.1 (#415).
-const agentTab = (/** @type {string} */ tabId) => {
+// Where a tab's agents run, for local MCP: WSL tabs reach the listener through their WSL agent.
+// SSH tabs are left out: the listener would be open to the remote host.
+/** @param {string} tabId @returns {'local' | 'wsl' | null} */
+const agentTabKind = (tabId) => {
   const tab = tabs.get(tabId);
-  return !!tab && !parseLinuxPath(tab.folder) && !parseSshPath(tab.folder);
+  if (!tab || parseSshPath(tab.folder)) return null;
+  return parseLinuxPath(tab.folder) ? 'wsl' : 'local';
 };
+const agentTab = (/** @type {string} */ tabId) => !!agentTabKind(tabId);
 // The agents' processes that run in those tabs now, as their hooks and events name them.
 function agentProcs() {
   /** @type {import('./mcp/settings').AgentProc[]} */
@@ -968,7 +980,7 @@ const localMcp = new LocalMcpSettings({
   listener: () => listenerStatus(localMcpServer), tokens: agentTokens, agentProcs,
 });
 hooks.agentTokens = agentLauncher({
-  tokens: agentTokens, read: () => readGrants(LOCAL_MCP_FILE), listener: () => listenerStatus(localMcpServer), localTab: agentTab,
+  tokens: agentTokens, read: () => readGrants(LOCAL_MCP_FILE), listener: () => listenerStatus(localMcpServer), tabKind: agentTabKind,
 });
 const localMcpErrors = {
   invalid: () => t('local-mcp.json has an entry Worktabs cannot read. Open the file to fix it.'),

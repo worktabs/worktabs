@@ -184,4 +184,69 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
   return server;
 }
 
-module.exports = { createMcpServer, startLocalMcp, listenerStatus };
+// The largest reply passed back to a WSL agent: far above any tool result.
+const replyLimit = 4 * 1024 * 1024;
+
+/**
+ * Sends a request that a WSL agent relayed (wsl-agent.js relayMcp) to the listener on `port`, as
+ * its agent would have sent it, and resolves the reply to pass back. The listener checks it as
+ * any other request: only the headers it reads go on.
+ * @param {number} port
+ * @param {{ headers?: Record<string, unknown>, body?: unknown }} request
+ * @param {number} [timeout] creating a worktree waits for git
+ * @returns {Promise<{ status: number, type?: string, body?: string }>}
+ */
+function forwardMcp(port, { headers = {}, body = '' }, timeout = 6 * 60 * 1000) {
+  const text = typeof body === 'string' ? body : '';
+  /** @type {Record<string, string | number>} */
+  const sent = { 'Content-Length': Buffer.byteLength(text) };
+  for (const name of ['authorization', 'content-type', 'mcp-protocol-version']) {
+    if (typeof headers?.[name] === 'string') sent[name] = /** @type {string} */ (headers[name]);
+  }
+  return new Promise(resolve => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers: sent, timeout }, res => {
+      const chunks = [];
+      let bytes = 0;
+      res.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes <= replyLimit) chunks.push(chunk);
+      });
+      res.on('end', () => resolve(bytes > replyLimit ? { status: 502 } : {
+        status: res.statusCode || 502,
+        type: typeof res.headers['content-type'] === 'string' ? res.headers['content-type'] : undefined,
+        body: Buffer.concat(chunks).toString('utf8'),
+      }));
+      res.on('error', () => resolve({ status: 502 }));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve({ status: 502 }));
+    req.end(text);
+  });
+}
+
+/**
+ * Answers what a WSL distribution's agent asks (WslCodeServerManager 'ask'): its wrappers' token
+ * requests, and its agents' requests to local MCP. Only a token Worktabs gave an agent process of
+ * that distribution, in one of its tabs, goes on to the listener.
+ * @param {{ manager: { instances: Map<string, unknown>, procId: (pid: string) => string, mcpUrl: string | null },
+ *   tokens: { holderOf: (authorization: unknown) => { tabId: string, procId: string } | null },
+ *   hooks: { tokenAnswer: (route: string, tabId: unknown, procId: string, key: unknown, raw: string, url?: string | null) => { status: number, body?: string } },
+ *   listener: () => { port: number, state: string } | null }} options
+ */
+function wslRelay({ manager, tokens, hooks, listener }) {
+  /** @param {any} request @param {(reply: { status: number, type?: string, body?: string }) => void} reply */
+  return (request, reply) => {
+    if (request.route === 'mcp') {
+      const holder = tokens.holderOf(request.headers?.authorization);
+      if (!holder || !manager.instances.has(holder.tabId) || !holder.procId.startsWith(manager.procId(''))) return reply({ status: 401 });
+      const status = listener();
+      if (status?.state !== 'listening') return reply({ status: 503 });
+      forwardMcp(status.port, request).then(reply);
+      return;
+    }
+    if (typeof request.tab !== 'string' || !manager.instances.has(request.tab) || typeof request.proc !== 'string') return reply({ status: 204 });
+    reply(hooks.tokenAnswer(request.route, request.tab, request.proc, request.key, String(request.body ?? ''), manager.mcpUrl));
+  };
+}
+
+module.exports = { createMcpServer, forwardMcp, startLocalMcp, listenerStatus, wslRelay };
