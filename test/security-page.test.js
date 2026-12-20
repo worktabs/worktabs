@@ -237,6 +237,10 @@ test('filters apply to the feed and to the report, and the report reads its peri
   emit('add', { record: { ...view.state.live.get(3), id: 9, time: NOW }, open: false });
   await flush();
   assert.equal($('sec-table-body').querySelectorAll('tr').length, 2);
+  // One after the report's period waits for the next read.
+  emit('add', { record: { ...view.state.live.get(3), id: 10, time: NOW + 1 }, open: false });
+  await flush();
+  assert.equal($('sec-table-body').querySelectorAll('tr').length, 2);
   $('sec-filter-reset').click();
   await flush();
   assert.equal($('sec-table-body').querySelectorAll('tr').length, 4);

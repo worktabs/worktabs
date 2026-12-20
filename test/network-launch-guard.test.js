@@ -11,7 +11,7 @@ function setup({ answers = [], paths = NONE } = {}) {
   let current = paths;
   const guard = createLaunchGuard({
     ask: async (options) => { asked.push(options); return { response: answers.shift() ?? 1 }; },
-    modeOf: (tab) => modes.get(tab.folder) ?? 'standard', paths: () => current,
+    modeOf: (tab) => modes.has(tab.folder) ? modes.get(tab.folder) : 'standard', paths: () => current,
     worktreeOf: (tab) => tab.folder, nameOf: (tab) => tab.name,
   });
   return { guard, asked, modes, setPaths: (next) => { current = next; } };
@@ -24,9 +24,21 @@ test('Standard and Monitor start without asking, also where nothing is covered',
   assert.equal(await guard.check({ folder: 'C:/repos/web', name: 'web' }), true);
   modes.set('C:/repos/api', 'monitor');
   assert.equal(await guard.check(tab), true);
-  modes.set('C:/repos/api', null);
-  assert.equal(await guard.check(tab), true);
   assert.equal(asked.length, 0);
+});
+
+test('while no policy applies (the rules wait for review), a launch where nothing is covered asks first', async () => {
+  const { guard, asked, modes } = setup({ answers: [1, 0] });
+  modes.set('C:/repos/api', null);
+  assert.equal(await guard.check(tab), false);
+  assert.match(asked[0].message, /before the outbound rules are reviewed/);
+  assert.equal(await guard.check(tab), true);
+  assert.equal(await guard.check(tab), true);
+  assert.equal(asked.length, 2);
+  // Strict for the same worktree is a different answer, asked about on its own.
+  modes.set('C:/repos/api', 'strict');
+  await guard.check(tab);
+  assert.equal(asked.length, 3);
 });
 
 test('Strict where it cannot apply asks first, and a refusal does not start the tab', async () => {

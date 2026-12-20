@@ -182,7 +182,7 @@ A record has the time, the path, the outcome, the action and reason, the rule, t
 
 ### Launching unprotected
 
-When a worktree's mode is Strict or Offline and a path its programs use cannot apply it, Worktabs asks before it starts the tab: **Start without protection** starts it with its programs' connections neither blocked nor recorded, while Worktabs' own pages keep the mode. **Don't start** leaves the tab stopped; selecting it asks again. The answer is remembered for that worktree and mode until the app quits. A changed mode, or a path whose enforcement stopped working, asks again. Standard and Monitor start without asking; their gaps show in the coverage strip.
+When a worktree's mode is Strict or Offline and a path its programs use cannot apply it, Worktabs asks before it starts the tab: **Start without protection** starts it with its programs' connections neither blocked nor recorded, while Worktabs' own pages keep the mode. **Don't start** leaves the tab stopped; selecting it asks again. The answer is remembered for that worktree and mode until the app quits. A changed mode, or a path whose enforcement stopped working, asks again. Standard and Monitor start without asking; their gaps show in the coverage strip. While the rules file waits for review or cannot be used, the worktree's mode is not known, so Worktabs asks the same way as for Strict.
 
 ## How it is built
 

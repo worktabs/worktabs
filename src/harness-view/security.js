@@ -200,7 +200,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
         state.live.set(record.id, record);
         while (state.live.size > FEED_LIMIT) state.live.delete(state.live.keys().next().value);
       }
-      if (state.tab === 'report' && record.time >= state.report.since) {
+      // The report shows a fixed period: a record after it waits for the next read.
+      if (state.tab === 'report' && record.time >= state.report.since && record.time <= state.report.until) {
         const at = state.report.records.findIndex((item) => item.id === record.id);
         if (at >= 0) state.report.records[at] = record;
         else state.report.records.push(record);
