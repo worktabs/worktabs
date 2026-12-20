@@ -1,6 +1,6 @@
 // Sessions uses the same tab snapshots and reveal action as Explorer. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIcon, activityLine, updateArchive, backgroundChip, loadStored, store, conversationName, text }) {
+function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, loadStored, store, conversationName, text }) {
   const { LABELS, WSL_PATH, AGENT_LABELS } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
@@ -8,12 +8,15 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
   const explorer = document.getElementById('explorer-view');
   const sessions = document.getElementById('sessions-view');
   const repos = document.getElementById('repos');
+  // Refresh and add act on the repository list, which only Explorer shows.
+  const repoActions = document.getElementById('repo-actions');
   const attentionTitle = el('h2', 'session-title', t('Needs attention'));
   const dates = createSessionDates(pageLanguage, loadStored('sessionFolds', []));
   let today;
   const filters = new Map();
   let query = '';
-  let status = '';
+  // The states shown; none selected shows every state.
+  const selected = new Set();
   let lastTabs;
 
   function count(label, number) {
@@ -29,12 +32,25 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     const button = el('button');
     button.type = 'button';
     button.addEventListener('click', () => {
-      status = status === label ? '' : label;
+      if (!selected.delete(label)) selected.add(label);
       update(true);
     });
     filters.set(label, button);
     counts.append(button);
   }
+  // Stays in place, disabled while nothing is selected, so the counts do not move when it is used.
+  const clear = el('button', 'session-clear');
+  clear.type = 'button';
+  clear.title = t('Clear the state filters');
+  clear.setAttribute('aria-label', clear.title);
+  clear.append(icon('clear'));
+  clear.addEventListener('click', () => {
+    selected.clear();
+    update(true);
+    // The button is disabled now; keep the focus in the row.
+    filters.values().next().value?.focus({ preventScroll: true });
+  });
+  counts.append(clear);
 
   function hostOf(folder) {
     const ssh = /^ssh:\/\/([^/]+)\//i.exec(folder)?.[1];
@@ -79,7 +95,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     lastTabs = state.tabs;
     const cards = sidebarModel.sessionCards(state.tabs, conversationName);
     const term = query.trim().toLowerCase();
-    const filtering = !!(term || status);
+    const filtering = !!(term || selected.size);
     const totals = new Map();
     const focused = /** @type {HTMLElement} */ (document.activeElement);
     const current = [...list.children];
@@ -108,7 +124,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     const matches = cards.filter((card) => {
       if (term && !card.search.some((item) => item?.toLowerCase().includes(term))) return false;
       totals.set(card.state, (totals.get(card.state) || 0) + 1);
-      return !status || status === card.state;
+      return !selected.size || selected.has(card.state);
     });
     function addCard(card, shortcut = false) {
       const { tab: { id: tabId }, conversation: { id } } = card;
@@ -138,9 +154,10 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
       const mark = count(label, totals.get(label) || 0);
       button.title = mark.title;
       button.setAttribute('aria-label', mark.title);
-      button.setAttribute('aria-pressed', String(label === status));
+      button.setAttribute('aria-pressed', String(selected.has(label)));
       button.replaceChildren(mark);
     }
+    clear.disabled = !selected.size;
     if (!next.length) next.push(el('p', 'session-empty', t('No conversations in the open tabs in this scope.')));
     if (next.length !== current.length || next.some((node, i) => node !== current[i])) {
       list.replaceChildren(...next);
@@ -161,6 +178,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, agentIc
     githubBar.close();
     panel.hidden = !show;
     repos.hidden = show;
+    repoActions.hidden = show;
     sessions.setAttribute('aria-pressed', String(show));
     explorer.setAttribute('aria-pressed', String(!show));
     filterEl.value = show ? query : state.filter;

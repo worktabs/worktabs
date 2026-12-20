@@ -1221,19 +1221,39 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   const shortcuts = () => list.querySelectorAll('.session-shortcut');
   const firstThree = () => cards().slice(0, 3).map((card) => card.querySelector('.session-name').textContent);
   search('feature');
+  assert.equal(byId('repo-actions').hidden, false);
   byId('sessions-view').click();
   assert.equal(byId('repos').hidden, true);
+  assert.equal(byId('repo-actions').hidden, true);
   assert.equal(localStorage.getItem('showSessions'), 'true');
   assert.equal(byId('filter').value, '');
   assert.deepEqual(firstThree(), ['First', 'Second', 'Archive']);
   assert.equal(cards().length, 3);
   const unknown = () => list.querySelectorAll('.session-group').at(-1);
   assert.equal(unknown().textContent, '▸ Date unknown (18)');
-  const idle = byId('session-counts').querySelectorAll('button').at(-1);
+  const state = (name) => byId('session-counts').querySelectorAll('button').find((button) => button.querySelector('.dot.' + name));
+  const clear = byId('session-counts').querySelector('.session-clear');
+  assert.equal(clear.disabled, true);
+  const idle = state('idle');
   idle.click();
   assert.equal(cards().length, 19);
+  assert.equal(clear.disabled, false);
   idle.click();
   assert.equal(cards().length, 3);
+  assert.equal(clear.disabled, true);
+  // States add up, and the clear button turns them all off at once.
+  state('waiting').click();
+  state('done').click();
+  assert.deepEqual(firstThree(), ['First', 'Second']);
+  assert.equal(state('waiting').getAttribute('aria-pressed'), 'true');
+  assert.equal(state('done').getAttribute('aria-pressed'), 'true');
+  clear.focus();
+  clear.click();
+  assert.equal(cards().length, 3);
+  assert.equal(state('waiting').getAttribute('aria-pressed'), 'false');
+  assert.equal(state('done').getAttribute('aria-pressed'), 'false');
+  assert.equal(clear.disabled, true);
+  assert.equal(document.activeElement, state('waiting'));
   assert.match(cards()[0].textContent, /one\/demo/);
   assert.match(cards()[1].textContent, /WSL · Ubuntu.*two\/demo.*main/);
   assert.equal(shortcuts().length, 1);
@@ -1285,6 +1305,7 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(cards().length, 21);
   byId('explorer-view').click();
   assert.equal(byId('filter').value, 'feature');
+  assert.equal(byId('repo-actions').hidden, false);
   const restored = await loadSidebar({ host, localStorageValues: {
     showSessions: true, sessionFolds: JSON.parse(localStorage.getItem('sessionFolds')),
   } });

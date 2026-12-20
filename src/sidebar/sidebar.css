@@ -193,6 +193,26 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Clears the state filters: an icon at the end of the counts, as wide as the filter's actions. */
+#session-counts .session-clear {
+  flex: none;
+  width: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--icon);
+}
+
+#session-counts .session-clear .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+
+#session-counts .session-clear:disabled {
+  opacity: 0.35;
+  background-color: transparent;
+}
+
 #sidebar-views button:hover, #sessions button:hover {
   background-color: var(--row-hover);
 }

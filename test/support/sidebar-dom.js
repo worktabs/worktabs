@@ -312,8 +312,9 @@ function makeDocument() {
   add(sessions, 'div', 'session-list');
   const filterBox = add(body, 'div');
   add(filterBox, 'input', 'filter');
-  add(filterBox, 'button', 'refresh');
-  add(filterBox, 'button', 'add');
+  const actions = add(filterBox, 'div', 'repo-actions');
+  add(actions, 'button', 'refresh');
+  add(actions, 'button', 'add');
   const repos = add(body, 'main', 'repos');
   for (const name of ['open', 'other', 'uncloned']) {
     const section = add(repos, 'section', `${name}-section`);

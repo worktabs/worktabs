@@ -65,6 +65,7 @@ const ICONS = {
   ],
   checkPassed: [['path', { d: 'M3.5 8.5l3 3 6-7' }]],
   checkFailed: [['path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }]],
+  clear: [['path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }]],
   checkPending: [['circle', { cx: 8, cy: 8, r: 3.5, class: 'fill' }]],
   archive: [['path', { d: 'M2.5 3.5h11V6h-11zM3.5 6v6.5h9V6M6.5 8.5h3' }]],
   trash: [['path', { d: 'M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.75 8.5h6.5L12 4.5M6.75 7v3.5M9.25 7v3.5' }]],
