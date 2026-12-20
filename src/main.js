@@ -61,10 +61,12 @@ const {
   checksUrl,
   forgetHostLookups,
   gitProtocol,
+  githubRemote,
   githubRepo,
   hasBranchPage,
   lookup: githubLookup,
   mergedAtHead,
+  mergedPulls,
   ownedRepos,
   pageUrl,
   readGithubRepo,
@@ -83,6 +85,7 @@ const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
 const { createPullMemo, createStalledFeed, readWorktreeFacts } = require('./repos/stalled');
 const { TokenUsage } = require('./usage/token-usage');
+const { PullUsage } = require('./usage/pull-usage');
 const { usageSources } = require('./usage/usage-sources');
 const { usageData } = require('./usage/usage-view');
 const { ActivityLog } = require('./conversations/activity-log');
@@ -350,6 +353,8 @@ const codeServers = createServerRegistry({ createWsl: createWslServers });
 // Token usage from the agents' logs, here and in the connected WSL distributions, for the
 // Dashboard (src/usage/). It is part of what harnessRecord records.
 const tokenUsage = harnessRecord ? new TokenUsage({ dataDir, sources: () => usageSources(codeServers) }) : null;
+// The merged pull requests those tokens went into, asked of GitHub with gh and kept for a while.
+const pullUsage = tokenUsage ? new PullUsage({ dataDir, remote: githubRemote, mergedPulls }) : null;
 let tokenUsageTimer;
 let win;
 let sidebar;
@@ -1285,9 +1290,17 @@ const stalled = createStalledFeed({
 const visualizer = createVisualizer({
   revealSession,
   stalled,
-  usage: tokenUsage ? {
-    refresh: () => tokenUsage.refresh(),
-    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog || undefined }),
+  usage: tokenUsage && pullUsage ? {
+    refresh: async () => {
+      const counted = await tokenUsage.refresh();
+      return (await pullUsage.refresh()) || counted;
+    },
+    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog || undefined, pulls: pullUsage }),
+    refreshPulls: () => pullUsage.refresh({ force: true }),
+    openPull: (key) => {
+      const target = pullUsage.shown.get(key);
+      if (target) void openNumbered(target.folder, 'pull', target.number);
+    },
   } : undefined,
   teamSources: () => teamSources(codeServers),
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),

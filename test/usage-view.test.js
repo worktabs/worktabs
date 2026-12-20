@@ -103,14 +103,14 @@ test('rows are summed by day, repository, model and agent, with the active tab\'
   const now = new Date(2026, 11, 20, 12).getTime();
   const counts = (n) => [n, n * 2, n * 10, n, 1];
   const days = {
-    '2025-11-30': { [repo]: { claude: { m: counts(9) } } },
-    '2026-01-01': { [repo]: { claude: { m: counts(1) } } },
+    '2025-11-30': { [repo]: { '': { claude: { m: counts(9) } } } },
+    '2026-01-01': { [repo]: { main: { claude: { m: counts(1) } } } },
     '2026-12-20': {
-      [path.join(repo, 'src')]: { claude: { m: counts(1) }, codex: { g: counts(2) } },
-      [repo]: { claude: { m: counts(3) } },
-      [sibling]: { claude: { m: counts(4) } },
-      [path.join(root, 'x', 'app')]: { claude: { m: counts(5) } },
-      [path.join(root, 'plain')]: { claude: { m: counts(6) } },
+      [path.join(repo, 'src')]: { a: { claude: { m: counts(1) } }, b: { codex: { g: counts(2) } } },
+      [repo]: { '': { claude: { m: counts(1) } }, main: { claude: { m: counts(2) } } },
+      [sibling]: { '': { claude: { m: counts(4) } } },
+      [path.join(root, 'x', 'app')]: { '': { claude: { m: counts(5) } } },
+      [path.join(root, 'plain')]: { '': { claude: { m: counts(6) } } },
     },
   };
   const places = new Map([
@@ -136,7 +136,7 @@ test('usageData places the recorded folders and keeps what it found', async (t) 
   const dir = tempDir(t);
   const now = new Date(2026, 11, 20, 12).getTime();
   const usage = new TokenUsage({ dataDir: dir, sources: () => [], now: () => now });
-  usage.state.days[dayOf(now)] = { [repo]: { claude: { m: [1, 2, 3, 4, 1] } } };
+  usage.state.days[dayOf(now)] = { [repo]: { main: { claude: { m: [1, 2, 3, 4, 1] } } } };
   const data = await usageData(usage, { known: [{ folder: repo, repo }], active: { repo, folder: repo } });
   assert.deepEqual(data.rows, [[dayOf(now), 0, 0, 0, 3, 1, 2, 3, 4]]);
   assert.equal(data.reading, false);

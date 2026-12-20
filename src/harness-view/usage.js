@@ -1,7 +1,13 @@
-// The Dashboard's Usage column: Usage (tokens) or Time (work and waits), each with tiles, a stacked
-// column chart and lists, drawn from usageModel and timeModel for the scope above both columns.
-// `request` asks the main process for the data, which arrives through update().
-function createUsagePanel(request) {
+// The Dashboard's Usage column: Usage (tokens), Time (work and waits) or PRs (tokens per merged
+// pull request), each with tiles, a column chart and lists, drawn from usageModel, timeModel and
+// pullModel for the scope above both columns. `request` asks the main process for the data, which
+// arrives through update(); `send` sends the PR view's actions (open a pull request, ask GitHub
+// again).
+/**
+ * @param {() => void} request
+ * @param {(message: { type: string, key?: string }) => void} send
+ */
+function createUsagePanel(request, send) {
   const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const panel = byId('overview');
   const column = byId('usage');
@@ -18,6 +24,8 @@ function createUsagePanel(request) {
   const monthName = new Intl.DateTimeFormat(pageLanguage, { month: 'short' });
   const longMonth = new Intl.DateTimeFormat(pageLanguage, { year: 'numeric', month: 'long' });
   const tokens = (n) => usageModel.formatTokens(n);
+  const clockTime = new Intl.DateTimeFormat(pageLanguage, { hour: 'numeric', minute: '2-digit' });
+  const { icon } = createIcons({ document });
   /** @type {any} */
   let data = null;
   let watching = false;
@@ -27,7 +35,7 @@ function createUsagePanel(request) {
   const TIME_NAMES = { work: () => t('Work'), approval: () => t('Waiting for approval or answer'), prompt: () => t('Waiting for the next prompt') };
   // Each view draws its own [data-view] part of the column; the period and the scope apply to all
   // of them. Another view needs a button in #usage-views, a part and an entry here.
-  const VIEWS = { usage: () => drawUsage(), time: () => drawTime() };
+  const VIEWS = { usage: () => drawUsage(), time: () => drawTime(), pulls: () => drawPulls() };
 
   function node(tag, className = '', text = null) {
     const element = document.createElement(tag);
@@ -348,6 +356,117 @@ function createUsagePanel(request) {
     drawRank('time-repos', view.repos, [t('Wait time'), t('Share of work')],
       (item) => item.name === null ? t('Unknown folder') : item.name, (item) => item.waiting,
       (item) => [duration(item.waiting), item.share === null ? '—' : share.format(item.share)], t('No waiting time in this scope yet.'));
+  }
+
+  // ---- PRs ----------------------------------------------------------------------------------
+
+  const pullChart = columnChart('pull-chart');
+  // The list shows this many until "Show all".
+  const SHOWN_PULLS = 10;
+  let allPulls = false;
+  const pullCount = (count) => (count === 1 ? t('1 PR') : t('{count} PRs', { count }));
+  byId('pull-refresh').addEventListener('click', () => {
+    byId('pull-status-text').textContent = t('Asking GitHub for merged PRs…');
+    send({ type: 'usage-pulls' });
+  });
+  byId('pull-more').addEventListener('click', () => {
+    allPulls = !allPulls;
+    draw();
+  });
+
+  // What GitHub said for the scope's repositories, then when it was asked.
+  function pullStatus(view, asking) {
+    const names = (status) => view.status.filter((item) => item.status === status)
+      .map((item) => item.name === null ? t('Unknown folder') : item.name).join(', ');
+    const lines = [];
+    if (asking) lines.push(t('Asking GitHub for merged PRs…'));
+    const said = {
+      'no-gh': (repos) => t('gh is not installed for {repos}. Their tokens count as not in a merged PR.', { repos }),
+      'signed-out': (repos) => t('gh is not signed in for {repos}. Their tokens count as not in a merged PR.', { repos }),
+      'not-github': (repos) => t('Not on GitHub: {repos}. Their tokens count as not in a merged PR.', { repos }),
+      error: (repos) => t('Could not reach GitHub for {repos}. Showing saved answers.', { repos }),
+    };
+    for (const [status, text] of Object.entries(said)) {
+      const repos = names(status);
+      if (repos) lines.push(text(repos));
+    }
+    const checked = view.status.filter((item) => item.status === 'ok').map((item) => item.checkedAt);
+    if (!asking && checked.length) lines.push(t('Merged PRs as of {time}.', { time: clockTime.format(Math.min(...checked)) }));
+    byId('pull-status-text').textContent = lines.join(' ');
+  }
+
+  function drawPullTiles(view) {
+    const { count, median, max, outside, outsideShare, inside, insideShare } = view.tiles;
+    const ofAll = (value) => (value === null ? '—' : t('{share} of all tokens', { share: share.format(value) }));
+    byId('pull-tiles').replaceChildren(
+      tile(t('Merged PRs'), whole.format(count), periodText(view)),
+      tile(t('Per PR'), median === null ? '—' : tokens(median), max === null ? t('Median') : t('Median · max {tokens}', { tokens: tokens(max) })),
+      tile(t('Not in a merged PR'), tokens(outside), ofAll(outsideShare)),
+      tile(t('In merged PRs'), tokens(inside), ofAll(insideShare)),
+    );
+  }
+
+  // A merged pull request: its number and title, which open it on GitHub, its tokens, a bar, and
+  // its repository and day under them (#424 adds its rework there).
+  function pullRow(pull, top) {
+    const row = node('div', 'pull');
+    const first = node('div', 'pull-line');
+    const link = /** @type {HTMLButtonElement} */ (node('button', 'pull-link'));
+    link.type = 'button';
+    link.title = t('Open PR #{number} on GitHub', { number: pull.number });
+    const number = node('span', 'pull-number');
+    number.append(icon('pullMerged'), `#${pull.number}`);
+    link.append(number, node('span', 'pull-title', pull.title));
+    link.addEventListener('click', () => send({ type: 'usage-pull', key: pull.key }));
+    first.append(link, node('span', 'pull-tokens', tokens(pull.tokens)));
+    const track = node('span', 'meter');
+    const fill = node('span', 'meter-fill');
+    fill.style.width = pull.tokens / top * 100 + '%';
+    track.append(fill);
+    const second = node('div', 'pull-line pull-meta');
+    second.append(node('span', '', pull.name === null ? t('Unknown folder') : pull.name),
+      node('span', '', t('Merged {date}', { date: shortDate.format(usageModel.dateOf(pull.merged)) })));
+    row.append(first, track, second);
+    return row;
+  }
+
+  function drawPulls() {
+    const body = byId('pull-body');
+    const pulls = data.pulls;
+    byId('pull-status').hidden = true;
+    if (data.error || !pulls || !Array.isArray(pulls.rows)) {
+      status.textContent = data.error ? t('Could not read token usage. {error}', { error: data.error }) : '';
+      body.hidden = true;
+      return;
+    }
+    const period = chosen(switches.period) === 'monthly' ? 'monthly' : 'daily';
+    const view = pullModel.summarize(pulls, data.today, { scope: chosen(scopes) || 'all', period });
+    const span = periodText(view);
+    status.textContent = data.reading ? t('Reading agent logs…') : view.empty ? t('No token usage in this scope yet.') : '';
+    byId('pull-status').hidden = view.empty;
+    pullStatus(view, pulls.asking);
+    body.hidden = false;
+    drawPullTiles(view);
+    byId('pull-chart-card').hidden = !view.monthly;
+    if (view.monthly) {
+      byId('pull-chart-title').textContent = t('Tokens per PR · {period}', { period: span });
+      pullChart.draw(view, {
+        name: () => t('Median per PR'), amount: tokens, axis: tokens,
+        totals: (item) => [[t('Merged PRs'), whole.format(item.count)]],
+      });
+    }
+    byId('pull-list-title').textContent = t('PRs with the most tokens · {period}', { period: span });
+    const shown = allPulls ? view.merged : view.merged.slice(0, SHOWN_PULLS);
+    const top = view.merged[0]?.tokens || 1;
+    byId('pull-list').replaceChildren(...(shown.length ? shown.map((pull) => pullRow(pull, top))
+      : [node('span', 'none', t('No merged PRs with tokens in this scope yet.'))]));
+    const more = byId('pull-more');
+    more.hidden = view.merged.length <= SHOWN_PULLS;
+    more.textContent = allPulls ? t('Show fewer') : t('Show all {count}', { count: view.merged.length });
+    byId('pull-repos-title').textContent = t('Per PR by repository · {period}', { period: span });
+    drawRank('pull-repos', view.repos, [t('Median'), t('PRs')],
+      (item) => item.name === null ? t('Unknown folder') : item.name, (item) => item.median || 0,
+      (item) => [item.median === null ? '—' : tokens(item.median), pullCount(item.count)], t('No token usage in this scope yet.'));
   }
 
   function draw() {

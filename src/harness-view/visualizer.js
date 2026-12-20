@@ -6,7 +6,7 @@ const showAgents = (() => {
   const status = byId('graph-status');
   const tabs = byId('tools').querySelectorAll('button');
   const overview = createSessionList((key) => window.host.graph({ type: 'reveal', key }));
-  const usage = createUsagePanel(() => window.host.graph({ type: 'usage' }));
+  const usage = createUsagePanel(() => window.host.graph({ type: 'usage' }), (message) => window.host.graph(message));
   const stalled = createStalledCard(() => window.host.graph({ type: 'stalled' }), (message) => window.host.graph(message));
   // The Dashboard's two columns are live only while it is in view.
   const watch = (on) => {

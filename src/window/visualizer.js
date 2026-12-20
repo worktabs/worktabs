@@ -2,9 +2,12 @@ const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
 
 /**
- * @typedef {{ refresh: () => Promise<boolean>, data: (tab: any) => Promise<any> }} UsageFeed
+ * @typedef {{ refresh: () => Promise<boolean>, data: (tab: any) => Promise<any>,
+ *   refreshPulls?: () => Promise<boolean>, openPull?: (key: string) => void }} UsageFeed
  * The Dashboard's token usage (src/usage/): `data` for a tab, and `refresh`, which reads the
- * agents' logs again unless they were just read and resolves whether anything was counted.
+ * agents' logs again unless they were just read (and asks GitHub about merged pull requests
+ * unless it was just asked) and resolves whether anything changed. `refreshPulls` asks GitHub
+ * again now (the PR view's Refresh), and `openPull` opens a pull request the PR view shows.
  */
 
 // Team belongs to the window. Rungraph and pending launches still belong
@@ -191,6 +194,11 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     if (message.type === 'web') return openWeb(message.tool, message.scopeId);
     if (message.type === 'stop') return stop();
     if (message.type === 'usage') return sendUsage();
+    if (message.type === 'usage-pulls' && usage?.refreshPulls) {
+      await usage.refreshPulls();
+      return sendUsage();
+    }
+    if (message.type === 'usage-pull' && typeof message.key === 'string') return usage?.openPull?.(message.key);
     if (message.type === 'stalled') return sendStalled();
     // The card's actions, then the list again: an archived conversation or a removed worktree goes.
     if (stalled && typeof message.type === 'string' && message.type.startsWith('stalled-')) {

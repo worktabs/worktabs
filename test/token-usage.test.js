@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { tempDir } = require('./support');
 const { claudeCalls, codexCalls } = require('../src/usage/usage-logs');
-const { TokenUsage, dayOf, FILE, MARGIN } = require('../src/usage/token-usage');
+const { TokenUsage, dayOf, FILE, MARGIN, VERSION } = require('../src/usage/token-usage');
 const { localSource, wslSource, usageSources, connectedWsl, mountedPath } = require('../src/usage/usage-sources');
 
 // Synthetic log lines: the shapes of Claude Code transcripts and Codex rollout files, with
 // placeholder text where the real logs hold prompts and replies.
 const at = (time) => new Date(time).toISOString();
-function assistant(time, id, usage, { cwd = '/work/app', model = 'claude-opus-5-5', request = 'req_' + id, text = 'REPLY TEXT' } = {}) {
+function assistant(time, id, usage, { cwd = '/work/app', model = 'claude-opus-5-5', request = 'req_' + id, text = 'REPLY TEXT', branch = undefined } = {}) {
   return JSON.stringify({
-    type: 'assistant', timestamp: at(time), cwd, requestId: request, sessionId: 's1',
+    type: 'assistant', timestamp: at(time), cwd, requestId: request, sessionId: 's1', gitBranch: branch,
     message: { id, model, role: 'assistant', content: [{ type: 'text', text }], usage: {
       input_tokens: usage[0], output_tokens: usage[1], cache_read_input_tokens: usage[2], cache_creation_input_tokens: usage[3],
     } },
@@ -20,7 +20,8 @@ function assistant(time, id, usage, { cwd = '/work/app', model = 'claude-opus-5-
 }
 const user = (time) => JSON.stringify({ type: 'user', timestamp: at(time), message: { role: 'user', content: 'PROMPT TEXT with "usage" and "assistant"' } });
 const turn = (time, model = 'gpt-5-codex', cwd = '/work/app') => JSON.stringify({ type: 'turn_context', timestamp: at(time), payload: { model, cwd } });
-const meta = (time, cwd = '/work/app') => JSON.stringify({ type: 'session_meta', timestamp: at(time), payload: { id: 's', cwd, base_instructions: 'TEXT' } });
+const meta = (time, cwd = '/work/app', branch = undefined) => JSON.stringify({ type: 'session_meta', timestamp: at(time),
+  payload: { id: 's', cwd, base_instructions: 'TEXT', ...(branch ? { git: { commit_hash: 'a'.repeat(40), branch, repository_url: 'https://github.com/o/r' } } : {}) } });
 function tokens(time, total, last) {
   return JSON.stringify({ type: 'event_msg', timestamp: at(time), payload: { type: 'token_count', info: {
     total_token_usage: { total_tokens: total },
@@ -43,10 +44,10 @@ test('Claude transcripts give usage, model, time and folder, never the text', ()
     '{"type":"assistant","usage" broken',
   ) + JSON.stringify({ type: 'assistant', timestamp: 'never', message: { model: 'm', usage: {} } }));
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0], { time: now, cwd: '/work/app', model: 'claude-opus-5-5', input: 3, output: 40, cacheRead: 1000, cacheWrite: 200, key: 'msg_1:req_msg_1' });
+  assert.deepEqual(calls[0], { time: now, cwd: '/work/app', branch: '', model: 'claude-opus-5-5', input: 3, output: 40, cacheRead: 1000, cacheWrite: 200, key: 'msg_1:req_msg_1' });
   assert.ok(!JSON.stringify(calls).includes('TEXT'));
   const plain = claudeCalls(JSON.stringify({ type: 'assistant', timestamp: at(now), message: { model: 'm', usage: { input_tokens: -1, output_tokens: 2.5, cache_read_input_tokens: 4 } } }));
-  assert.deepEqual(plain, [{ time: now, cwd: '', model: 'm', input: 0, output: 0, cacheRead: 4, cacheWrite: 0 }]);
+  assert.deepEqual(plain, [{ time: now, cwd: '', branch: '', model: 'm', input: 0, output: 0, cacheRead: 4, cacheWrite: 0 }]);
 });
 
 test('Codex rollouts count each change of the total once, with the turn model and folder', () => {
@@ -61,19 +62,36 @@ test('Codex rollouts count each change of the total once, with the turn model an
     tokens(now + 3, 5300.5, [1, 0, 0]),
   ), state);
   assert.deepEqual(calls, [
-    { time: now, cwd: '/work/start', model: '', input: 40, output: 10, cacheRead: 60, cacheWrite: 0, key: `codex:${at(now)}:5000:40:10` },
-    { time: now + 1, cwd: '/work/app', model: 'gpt-5-codex', input: 90, output: 10, cacheRead: 200, cacheWrite: 0, key: `codex:${at(now + 1)}:5300:90:10` },
+    { time: now, cwd: '/work/start', branch: '', model: '', input: 40, output: 10, cacheRead: 60, cacheWrite: 0, key: `codex:${at(now)}:5000:40:10` },
+    { time: now + 1, cwd: '/work/app', branch: '', model: 'gpt-5-codex', input: 90, output: 10, cacheRead: 200, cacheWrite: 0, key: `codex:${at(now + 1)}:5300:90:10` },
   ]);
-  assert.deepEqual(state, { cwd: '/work/app', model: 'gpt-5-codex', total: 5300 });
+  assert.deepEqual(state, { cwd: '/work/app', branch: '', model: 'gpt-5-codex', total: 5300 });
   // Later reads continue from the state kept for the file.
   const write = JSON.stringify({ type: 'event_msg', timestamp: at(now + 4), payload: { type: 'token_count', info: {
     total_token_usage: { total_tokens: 5400 }, last_token_usage: { input_tokens: 90, cached_input_tokens: 40, cache_write_input_tokens: 30, output_tokens: 10 } } } });
-  assert.deepEqual(codexCalls(write, state), [{ time: now + 4, cwd: '/work/app', model: 'gpt-5-codex', input: 20, output: 10, cacheRead: 40, cacheWrite: 30, key: `codex:${at(now + 4)}:5400:20:10` }]);
+  assert.deepEqual(codexCalls(write, state), [{ time: now + 4, cwd: '/work/app', branch: '', model: 'gpt-5-codex', input: 20, output: 10, cacheRead: 40, cacheWrite: 30, key: `codex:${at(now + 4)}:5400:20:10` }]);
   // A deep folder is kept whole, in both logs: a cut one would be another folder.
   const deep = '/work/' + 'nested/'.repeat(60) + 'app';
   assert.equal(codexCalls(lines(turn(now, 'gpt-5-codex', deep), tokens(now + 5, 6000, [10, 0, 1])), state)[0].cwd, deep);
   assert.equal(claudeCalls(assistant(now, 'msg_deep', [1, 1, 1, 1], { cwd: deep }))[0].cwd, deep);
   assert.deepEqual(codexCalls(lines('{"type":"turn_context" broken', JSON.stringify({ type: 'turn_context' }), JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: null } })), state), []);
+});
+
+test('calls carry the branch: Claude\'s gitBranch, and the branch a Codex session started on', () => {
+  const claude = claudeCalls(lines(
+    assistant(now, 'msg_1', [1, 1, 1, 1], { branch: 'feat/a' }),
+    assistant(now, 'msg_2', [1, 1, 1, 1], { branch: 'HEAD' }),
+    assistant(now, 'msg_3', [1, 1, 1, 1], { branch: 'x'.repeat(300) }),
+  ));
+  assert.deepEqual(claude.map((call) => call.branch), ['feat/a', '', '']);
+  const state = {};
+  const codex = codexCalls(lines(meta(now, '/work/app', 'fix/b'), turn(now), tokens(now, 100, [10, 0, 1])), state);
+  assert.equal(codex[0].branch, 'fix/b');
+  // A copied session_meta (a fork) keeps the first; later reads continue with the kept state.
+  codexCalls(meta(now, '/work/app', 'other'), state);
+  assert.equal(codexCalls(tokens(now + 1, 200, [10, 0, 1]), state)[0].branch, 'fix/b');
+  // An older rollout without git: no branch.
+  assert.equal(codexCalls(lines(meta(now), tokens(now, 50, [5, 0, 1])), {})[0].branch, '');
 });
 
 // A source over files in a folder, as localSource reads them, with its own listing.
@@ -92,12 +110,18 @@ function folderSource(dir, { id = 'local', kinds = {} } = {}) {
   };
 }
 
-function totals(usage) {
+// The counts by "day folder agent model", with "branch" after the folder when `branches`.
+function totals(usage, { branches = false, days = usage.state.days } = {}) {
   const sum = {};
-  for (const [date, folders] of Object.entries(usage.state.days)) {
-    for (const [folder, providers] of Object.entries(folders)) {
-      for (const [provider, models] of Object.entries(providers)) {
-        for (const [model, counts] of Object.entries(models)) sum[[date, folder, provider, model].join(' ')] = counts;
+  for (const [date, folders] of Object.entries(days)) {
+    for (const [folder, byBranch] of Object.entries(folders)) {
+      for (const [branch, providers] of Object.entries(byBranch)) {
+        for (const [provider, models] of Object.entries(providers)) {
+          for (const [model, counts] of Object.entries(models)) {
+            const key = [date, folder, ...(branches ? [branch] : []), provider, model].join(' ');
+            sum[key] = sum[key] ? sum[key].map((value, i) => value + counts[i]) : counts;
+          }
+        }
       }
     }
   }
@@ -234,6 +258,52 @@ test('a stop keeps what was read and writes it once', async (t) => {
   // A broken or older file starts empty.
   fs.writeFileSync(path.join(dir, FILE), '{"version":0}');
   assert.deepEqual(new TokenUsage({ dataDir: dir, sources: () => [] }).state.days, {});
+});
+
+test('counts are kept per branch, and version 1 is read again once without losing deleted logs', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(
+    assistant(now, 'msg_1', [1, 2, 3, 4], { branch: 'feat/a' }),
+    assistant(now, 'msg_2', [10, 20, 30, 40], { branch: 'main' }),
+    assistant(now - day, 'msg_3', [5, 5, 5, 5]),
+  ));
+  // Version 1's file: the same calls without branches, one day whose logs are gone since, a
+  // folder placed, and a WSL distribution it read.
+  const gone = dayOf(now - 40 * day);
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 1, seen: {}, sources: { local: { readAt: now - hour, files: {} }, 'wsl:ubuntu': { readAt: now - hour, files: {} } },
+    folders: { '/work/app': { repo: '/work/app', worktree: '/work/app' } },
+    days: {
+      [dayOf(now)]: { '/work/app': { claude: { 'claude-opus-5-5': [11, 22, 33, 44, 2] } } },
+      [dayOf(now - day)]: { '/work/app': { claude: { 'claude-opus-5-5': [5, 5, 5, 5, 1] } } },
+      [gone]: { '/work/old': { codex: { g: [7, 0, 0, 0, 1] } } },
+    },
+  }));
+  let sources = [folderSource(logs)];
+  const options = { dataDir: dir, sources: () => sources, now: () => now, pause: async () => {} };
+  const usage = new TokenUsage(options);
+  assert.equal(usage.state.version, VERSION);
+  assert.deepEqual(usage.state.folders, { '/work/app': { repo: '/work/app', worktree: '/work/app' } });
+  await usage.scan();
+  assert.deepEqual(totals(usage, { branches: true }), {
+    [`${dayOf(now)} /work/app feat/a claude claude-opus-5-5`]: [1, 2, 3, 4, 1],
+    [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [10, 20, 30, 40, 1],
+    [`${dayOf(now - day)} /work/app  claude claude-opus-5-5`]: [5, 5, 5, 5, 1],
+  });
+  // Until the WSL distribution is read again, days() adds what only version 1 has, on branch ''.
+  const merged = totals(usage, { branches: true, days: usage.days() });
+  assert.deepEqual(merged[`${gone} /work/old  codex g`], [7, 0, 0, 0, 1]);
+  assert.equal(merged[`${dayOf(now)} /work/app  claude claude-opus-5-5`], undefined, 'read again: nothing added');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8')).legacy, 'kept aside across a restart');
+  assert.ok(new TokenUsage(options).state.legacy);
+  // Once it is read again, the difference is kept for good.
+  sources = [folderSource(logs), { ...folderSource(path.join(dir, 'empty')), id: 'wsl:ubuntu', list: async () => [] }];
+  await usage.scan();
+  assert.equal(usage.state.legacy, undefined);
+  assert.deepEqual(totals(usage, { branches: true })[`${gone} /work/old  codex g`], [7, 0, 0, 0, 1]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8')).legacy, undefined);
 });
 
 test('the local source finds transcripts, subagent transcripts and rollouts where the agents keep them', async (t) => {
