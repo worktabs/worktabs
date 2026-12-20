@@ -58,10 +58,11 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'default', editorSettings });
   const { editorFields, visualizerVersions, ...options } = settingsDialog(dialog);
   assert.equal(visualizerVersions.office, require('../src/harness/visualizers.json').office.version);
-  const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true }));
+  const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true, previewReleases: true }));
   assert.equal(settingsDialog({ platform: 'darwin' }).platform, 'darwin');
   assert.equal(release.appVersion, '0.17.0');
   assert.equal(release.canCheckApp, true);
+  assert.equal(release.previewReleases, true);
   // The Dashboard's "Change period" opens Settings at its field.
   assert.deepEqual([settingsDialog({ section: 'general', focus: 'stalledDays', stalledDays: 14 })].map(({ focus, stalledDays }) => [focus, stalledDays]), [['stalledDays', 14]]);
   assert.equal(settingsDialog({ focus: 'elsewhere' }).focus, undefined);
@@ -71,6 +72,7 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     platform: process.platform,
     appVersion: '',
     canCheckApp: false,
+    previewReleases: false,
     stalledDays: 7,
     editorSettings,
     agents: ['claude', 'codex'],

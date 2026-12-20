@@ -173,7 +173,6 @@ function showCredits() {
 
 function showSettingsForm(dialog) {
   settingsDialog = dialog;
-  document.getElementById('settings-version').textContent = dialog.appVersion ? `v${dialog.appVersion}` : '';
   settingsErrorEl.hidden = true;
   followSettingsUpdates(dialog);
   resetRepoSources(dialog.platform);

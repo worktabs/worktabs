@@ -131,10 +131,15 @@ test('update controls require the current Settings page and share the sidebar op
 });
 
 test('only the active Settings dialog can check a release build for app updates', async () => {
-  const selfUpdate = { check: (options) => options };
+  const saved = [];
+  const selfUpdate = { check: (options) => options, setPreviewReleases: (enabled) => saved.push(enabled) };
   for (const allowed of [false, true]) {
     const page = setup({ canCheckApp: () => allowed, selfUpdate });
     assert.deepEqual(await page.call('settings:check-app'), allowed ? { manual: true } : null);
+    assert.deepEqual(await page.call('settings:return-to-stable'), allowed ? { manual: true, returnToStable: true } : null);
+    await page.call('settings:preview-releases', 'yes');
+    await page.call('settings:preview-releases', true);
+    assert.deepEqual(saved, allowed ? [true] : []);
   }
   const other = setup({ fromSettingsDialog: () => false, canCheckApp: () => true, selfUpdate });
   assert.deepEqual(await other.call('settings:check-app'), { error: 'Open Settings first.' });

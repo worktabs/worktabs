@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('host', {
   settings: {
     updates: () => ipcRenderer.invoke('settings:updates'),
     onUpdates: (callback) => ipcRenderer.on('settings:updates', (_event, state) => callback(state)),
-    startAppUpdate: () => ipcRenderer.invoke('settings:app-update:start'),
+    startAppUpdate: (confirmedStable) => ipcRenderer.invoke('settings:app-update:start', confirmedStable),
     restartAppUpdate: () => ipcRenderer.invoke('settings:app-update:restart'),
     installOnQuit: () => ipcRenderer.invoke('settings:install-on-quit'),
     cancelAppUpdate: () => ipcRenderer.invoke('settings:app-update:cancel'),
@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('host', {
     openAppReleaseNotes: () => ipcRenderer.invoke('settings:app-update:notes'),
     cancelUpdate: () => ipcRenderer.invoke('settings:update:cancel'),
     dismissUpdate: () => ipcRenderer.invoke('settings:update:dismiss'),
+    setPreviewReleases: (enabled) => ipcRenderer.invoke('settings:preview-releases', enabled),
+    returnToStable: () => ipcRenderer.invoke('settings:return-to-stable'),
     checkApp: () => ipcRenderer.invoke('settings:check-app'),
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),

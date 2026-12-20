@@ -150,6 +150,43 @@ test('Settings follows a live update across reopen without another check or star
   assert.deepEqual({ starts, checks, lists }, { starts: 1, checks: 0, lists: 3 });
 });
 
+test('the installed preview label stays when leaving previews and only a saved change allows a return', async () => {
+  const ui = setup();
+  const saved = [];
+  let returns = 0;
+  ui.context.settingsDialog = { appVersion: '0.7.0-preview.1', previewReleases: true, canCheckApp: true };
+  ui.context.window.host.settings = {
+    onUpdates: () => {}, updates: async () => ({ appUpdate: { status: 'none' }, update: { status: 'none' } }),
+    setPreviewReleases: async (value) => saved.push(value) === 1 ? { error: 'read only' } : { ok: true },
+    returnToStable: async () => { returns++; return { offered: true }; },
+  };
+  ui.context.listText = String;
+  ui.context.createAppUpdateCard = ui.context.createUpdateCard = () => ({ render: () => {}, block: () => {} });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'dialog', 'settings-updates.js'), 'utf8'), ui.context);
+  ui.run('followSettingsUpdates(settingsDialog)');
+  await tick();
+  const check = ui.element('settings-previews');
+  const stable = ui.element('settings-stable');
+  assert.equal(check.checked, true);
+  assert.equal(stable.hidden, true);
+  check.checked = false;
+  await check.listeners.change();
+  assert.equal(check.checked, true);
+  assert.equal(ui.element('settings-update-status').textContent, 'read only');
+  check.checked = false;
+  await check.listeners.change();
+  assert.deepEqual(saved, [false, false]);
+  assert.equal(stable.hidden, false);
+  assert.equal(returns, 0);
+  assert.equal(ui.element('settings-version').textContent, 'Preview v0.7.0-preview.1');
+  await stable.listeners.click();
+  assert.equal(returns, 1);
+  ui.run("settingsDialog = { appVersion: '0.6.0', canCheckApp: true }; followSettingsUpdates(settingsDialog)");
+  assert.equal(ui.element('settings-version').textContent, 'Stable v0.6.0');
+  assert.equal(stable.hidden, true);
+  assert.equal(check.checked, false);
+});
+
 test('an import error stays visible without closing the settings dialog', async () => {
   const ui = setup({ import: async () => ({ error: 'Wrong platform' }) });
   ui.run('showExtensionManager()');

@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld('host', {
   startUpdate: () => ipcRenderer.invoke('update:start'),
   cancelUpdate: () => ipcRenderer.invoke('update:cancel'),
   dismissUpdate: () => ipcRenderer.invoke('update:dismiss'),
-  startAppUpdate: () => ipcRenderer.invoke('app-update:start'),
+  startAppUpdate: (confirmedStable) => ipcRenderer.invoke('app-update:start', confirmedStable),
   restartAppUpdate: () => ipcRenderer.invoke('app-update:restart'),
   cancelAppUpdate: () => ipcRenderer.invoke('app-update:cancel'),
   skipAppUpdate: () => ipcRenderer.invoke('app-update:skip'),
