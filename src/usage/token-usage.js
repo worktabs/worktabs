@@ -26,8 +26,10 @@
 // days() compares each day, agent and model across folders: where the old file counted more calls
 // (its logs are gone), it shows the old counts as they were, with the calls the old file cannot
 // have counted (`fresh`), else the new ones. A call is fresh when it lies past where the old file
-// had read its log file, or comes from a source the old file never read. In a log file the old
-// file had not read, or one replaced since (shorter than that read), it is fresh when it is later
+// had read its log file, or comes from a source the old file never read. A Codex rollout moved to
+// archived_sessions since keeps its name, which finds where the old file had read it before the
+// move. In a log file the old file had not read, or one replaced since (shorter than that read),
+// or a moved rollout whose name the old file had read more than once, it is fresh when it is later
 // than the old file's read of that source. Its time alone cannot say more: a call written while
 // that read ran can be later than when it started and still be counted by it. Once every source
 // the old file had read has been read again, that is kept for good and `legacy` goes.
@@ -256,6 +258,9 @@ class TokenUsage {
     // The folders git could not place in this run (usage-view.js).
     /** @type {Set<string>} */
     this.misses = new Set();
+    // An older file's offsets by file name, per source (oldOffset).
+    /** @type {WeakMap<object, Map<string, number | undefined>>} */
+    this.offsetNames = new WeakMap();
   }
 
   /** @returns {UsageState} */
@@ -524,7 +529,7 @@ class TokenUsage {
     }
     // How far an older file had read this one, while its counts are kept aside (see the top of
     // this file). Chunks stop there, so each lies wholly before or past it.
-    const old = this.state.legacy?.offsets?.[source.id]?.[entry.file];
+    const old = this.oldOffset(source, entry);
     const boundary = Number.isFinite(old) && entry.size >= old ? old : Infinity;
     let counted = false;
     let position = known.offset;
@@ -571,6 +576,30 @@ class TokenUsage {
       await this.pause();
     }
     return counted;
+  }
+
+  /**
+   * How far an older file had read a log file, while its counts are kept aside. Codex moves a
+   * rollout to archived_sessions under the same name (rollout-<time>-<id>.jsonl), so a rollout not
+   * found at its path takes the offset of the one file of that name the older file had read in the
+   * same source. With none, or more than one, the older file's read time decides (see the top).
+   * @param {UsageSource} source @param {LogFile} entry @returns {number | undefined}
+   */
+  oldOffset(source, entry) {
+    const offsets = this.state.legacy?.offsets?.[source.id];
+    if (!isObject(offsets)) return undefined;
+    const own = offsets[entry.file];
+    if (Number.isFinite(own) || entry.kind !== 'codex') return own;
+    let names = this.offsetNames.get(offsets);
+    if (!names) {
+      names = new Map();
+      for (const [file, offset] of Object.entries(offsets)) {
+        const name = path.basename(file);
+        names.set(name, names.has(name) ? undefined : offset);
+      }
+      this.offsetNames.set(offsets, names);
+    }
+    return names.get(path.basename(entry.file));
   }
 
   /**
