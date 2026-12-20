@@ -196,3 +196,27 @@ test('a transcript record from a quiet child makes it active again', () => {
   assert.equal(display().children, 1);
   assert.equal(display().quietChildren, 1);
 });
+
+test('settling a child takes the decisions it waited for, so the session does not stay waiting', () => {
+  const { store, send, child, session } = fixture();
+  send('UserPromptSubmit');
+  child('SubagentStart', 'a1');
+  send('PostToolUse', { tool_name: 'Agent', tool_use_id: 't1', tool_response: { agentId: 'a1', status: 'async_launched' } });
+  send('Stop');
+  child('PermissionRequest', 'a1', { tool_name: 'Bash', tool_use_id: 'b1' });
+  assert.equal(session().state, 'waiting');
+  store.endTasks(session(), [{ id: 'a1', status: 'failed' }]);
+  assert.equal(session().requests.size, 0);
+  assert.equal(session().state, 'done');
+
+  // The same through a hook: the parent's Agent result ends a foreground child that waited.
+  const f = fixture();
+  f.send('UserPromptSubmit');
+  f.child('SubagentStart', 'c1');
+  f.child('PermissionRequest', 'c1', { tool_name: 'Bash', tool_use_id: 'b2' });
+  assert.equal(f.session().state, 'waiting');
+  f.send('PostToolUse', { tool_name: 'Agent', tool_use_id: 't2', tool_response: { agentId: 'c1', status: 'completed' } });
+  assert.equal(f.session().state, 'working');
+  f.send('Stop');
+  assert.equal(f.session().state, 'done');
+});

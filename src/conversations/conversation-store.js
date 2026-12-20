@@ -429,10 +429,11 @@ class ConversationStore extends EventEmitter {
     if (!ends.length || session.provider === 'codex') return;
     const background = endBackground(session, ends.map((end) => end.id));
     const children = settleChildren(session, ends);
-    if (children && session.state === 'working' && !session.children?.size && !session.requests?.size &&
-      ['done', 'error'].includes(session.parentState)) {
+    // As claudeState would after the child's SubagentStop: its decisions went with it.
+    const next = session.requests?.size ? 'waiting' : session.children?.size ? 'working' : session.parentState;
+    if (children && next && next !== session.state && ['working', 'waiting'].includes(session.state)) {
       const id = [...this.sessions].find(([, s]) => s === session)?.[0];
-      if (id) this.setState(id, session, session.parentState);
+      if (id) this.setState(id, session, next);
     }
     if (background || children) this.emit('change', session.tabId);
   }

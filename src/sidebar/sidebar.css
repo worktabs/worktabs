@@ -239,7 +239,9 @@ body {
 
 #session-list .session-row { position: relative; }
 
-.session-row .archive-session {
+/* A card's action: archive, or × for a finished conversation's silent subagents (#457). A card
+   never has both: archiving needs a finished conversation, and × one that still works. */
+.session-row :is(.archive-session, .dismiss-children) {
   position: absolute;
   top: 5px;
   right: 6px;
@@ -248,12 +250,12 @@ body {
   pointer-events: none;
 }
 
-.session-row:is(:hover, :focus-within) .archive-session {
+.session-row:is(:hover, :focus-within) :is(.archive-session, .dismiss-children) {
   opacity: 1;
   pointer-events: auto;
 }
 
-.session-row:is(:hover, :focus-within):has(.archive-session) .session-line:first-child {
+.session-row:is(:hover, :focus-within):has(.archive-session, .dismiss-children) .session-line:first-child {
   padding-right: 22px;
 }
 

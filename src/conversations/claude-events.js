@@ -75,6 +75,8 @@ function claudeState(session, input) {
 
 function forgetChild(session, agent) {
   session.children?.delete(agent);
+  // A decision a settled child waited for can no longer be answered, as on SubagentStop.
+  for (const [key, request] of session.requests || []) if (request.agent === agent) session.requests.delete(key);
   session.childSeen?.delete(agent);
   session.dismissedChildren?.delete(agent);
 }
