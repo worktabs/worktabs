@@ -1,19 +1,18 @@
-// The Dashboard's Usage column: tiles, a stacked column chart and lists by model and repository,
-// drawn from usageModel for the scope above both columns. `request` asks the main process for the
-// data, which arrives through update().
+// The Dashboard's Usage column: Usage (tokens) or Time (work and waits), each with tiles, a stacked
+// column chart and lists, drawn from usageModel and timeModel for the scope above both columns.
+// `request` asks the main process for the data, which arrives through update().
 function createUsagePanel(request) {
   const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const panel = byId('overview');
+  const column = byId('usage');
   const status = byId('usage-status');
-  const body = byId('usage-body');
-  const tiles = byId('usage-tiles');
-  const legend = byId('usage-legend');
-  const chart = byId('usage-chart');
+  const views = byId('usage-views');
   const scopes = byId('overview-scope');
   const switches = { period: byId('usage-period'), breakdown: byId('usage-breakdown') };
   const percent = new Intl.NumberFormat(pageLanguage, { style: 'percent', maximumFractionDigits: 1 });
   const share = new Intl.NumberFormat(pageLanguage, { style: 'percent', maximumFractionDigits: 0 });
   const rate = new Intl.NumberFormat(pageLanguage, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const whole = new Intl.NumberFormat(pageLanguage, { maximumFractionDigits: 0 });
   const shortDate = new Intl.DateTimeFormat(pageLanguage, { month: 'numeric', day: 'numeric' });
   const longDate = new Intl.DateTimeFormat(pageLanguage, { month: 'long', day: 'numeric', weekday: 'short' });
   const monthName = new Intl.DateTimeFormat(pageLanguage, { month: 'short' });
@@ -23,12 +22,12 @@ function createUsagePanel(request) {
   let data = null;
   let watching = false;
   let clock;
-  // The column the keyboard is on, kept across redraws.
-  let focusKey = '';
-  /** @type {HTMLElement | null} */
-  let focusTarget = null;
 
   const PART_NAMES = { cacheRead: () => t('Cache read'), cacheWrite: () => t('Cache write'), output: () => t('Output'), input: () => t('Input') };
+  const TIME_NAMES = { work: () => t('Work'), approval: () => t('Waiting for approval or answer'), prompt: () => t('Waiting for the next prompt') };
+  // Each view draws its own [data-view] part of the column; the period and the scope apply to all
+  // of them. Another view needs a button in #usage-views, a part and an entry here.
+  const VIEWS = { usage: () => drawUsage(), time: () => drawTime() };
 
   function node(tag, className = '', text = null) {
     const element = document.createElement(tag);
@@ -38,13 +37,37 @@ function createUsagePanel(request) {
   }
 
   const chosen = (group) => /** @type {HTMLButtonElement | null} */ (group.querySelector('[aria-pressed=true]'))?.value;
+  function press(group, value) {
+    for (const button of group.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.value === value));
+  }
   for (const group of Object.values(switches)) {
     for (const button of group.querySelectorAll('button')) {
       button.addEventListener('click', () => {
-        for (const other of group.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === button));
+        press(group, button.value);
         draw();
       });
     }
+  }
+  // The view is a per-viewer convenience, like Activity's period; storage may be unavailable.
+  function storedView() {
+    try {
+      const value = JSON.parse(localStorage.getItem('usageView'));
+      return typeof value === 'string' && Object.hasOwn(VIEWS, value) ? value : 'usage';
+    } catch {
+      return 'usage';
+    }
+  }
+  press(views, storedView());
+  for (const button of views.querySelectorAll('button')) {
+    button.addEventListener('click', () => {
+      press(views, button.value);
+      try {
+        localStorage.setItem('usageView', JSON.stringify(button.value));
+      } catch {
+        // Not remembered; the column still follows the choice.
+      }
+      draw();
+    });
   }
   // overview.js marks the chosen scope first: its listener was added first.
   for (const button of scopes.querySelectorAll('button')) button.addEventListener('click', () => draw());
@@ -63,156 +86,197 @@ function createUsagePanel(request) {
     return box;
   }
 
-  function drawTiles(view) {
+  const columnDate = (view, key) => (view.monthly ? longMonth : longDate).format(usageModel.dateOf(key));
+  const rateText = (value) => (value === null ? '—' : percent.format(value));
+  const periodText = (view) => (view.monthly ? t('Last 12 months') : t('Last 30 days'));
+
+  /**
+   * A stacked column chart with a legend, a tip on hover or keyboard focus, and arrow keys between
+   * its columns. The keyboard stays on its column across redraws.
+   * @param {string} id the chart's element, `<name>-chart`, beside `<name>-legend` and `<name>-chart-title`
+   */
+  function columnChart(id) {
+    const chart = byId(id);
+    const legend = byId(id.replace(/-chart$/, '-legend'));
+    let focusKey = '';
+    /** @type {HTMLElement | null} */
+    let focusTarget = null;
+
+    /**
+     * @param {any} view columns with `key`, `total` and `values` by series; `series` with `slot`; `top` and `ticks`
+     * @param {{ name: (item: any) => string, amount: (value: number) => string, axis: (value: number) => string,
+     *   totals: (column: any) => [string, string][] }} format `totals`: the lines under the series in the tip
+     */
+    function draw(view, format) {
+      const refocus = chart.contains(document.activeElement);
+      legend.replaceChildren(...view.series.map((item) => {
+        const entry = node('span');
+        entry.append(node('i', `slot-${item.slot}`), format.name(item));
+        return entry;
+      }));
+      const columnLabel = (column) => [columnDate(view, column.key),
+        ...view.series.map((item, i) => `${format.name(item)} ${format.amount(column.values[i])}`),
+        ...format.totals(column).map(([name, text]) => `${name} ${text}`)].join(', ');
+
+      const yAxis = node('div', 'y-axis');
+      yAxis.setAttribute('aria-hidden', 'true');
+      const plot = node('div', 'plot');
+      for (const value of view.ticks) {
+        const height = view.top ? value / view.top * 100 : 0;
+        const label = node('span', '', value ? format.axis(value) : '0');
+        label.style.bottom = height + '%';
+        yAxis.append(label);
+        if (value) {
+          const line = node('div', 'grid');
+          line.style.bottom = height + '%';
+          plot.append(line);
+        }
+      }
+
+      // The details of one column beside it.
+      function showTip(column, element) {
+        plot.querySelector('.tip')?.remove();
+        const tip = node('div', 'tip');
+        tip.setAttribute('aria-hidden', 'true');
+        tip.append(node('b', '', columnDate(view, column.key)));
+        view.series.forEach((item, i) => {
+          const line = node('div');
+          const name = node('span');
+          name.append(node('i', `slot-${item.slot}`), format.name(item));
+          line.append(name, format.amount(column.values[i]));
+          tip.append(line);
+        });
+        tip.append(node('hr'));
+        format.totals(column).forEach(([name, text], i) => {
+          const line = node('div');
+          line.append(node('span', '', name), i ? text : node('strong', '', text));
+          tip.append(line);
+        });
+        plot.append(tip);
+        const box = plot.getBoundingClientRect();
+        const at = element.getBoundingClientRect();
+        const width = tip.offsetWidth || 180;
+        let left = at.left - box.left - width - 8;
+        if (left < 0) left = Math.min(at.right - box.left + 8, Math.max(0, box.width - width));
+        tip.style.left = left + 'px';
+        tip.style.top = '4px';
+        for (const other of plot.querySelectorAll('.col.hover')) other.classList.remove('hover');
+        element.classList.add('hover');
+      }
+
+      function hideTip() {
+        plot.querySelector('.tip')?.remove();
+        for (const other of plot.querySelectorAll('.col.hover')) other.classList.remove('hover');
+      }
+
+      const columns = node('div', 'columns');
+      columns.setAttribute('role', 'group');
+      columns.setAttribute('aria-label', byId(id + '-title').textContent);
+      const focusable = view.columns.some((item) => item.key === focusKey) ? focusKey : view.columns.at(-1).key;
+      const elements = view.columns.map((item, index) => {
+        const element = node('div', 'col');
+        element.style.height = (view.top ? item.total / view.top * 100 : 0) + '%';
+        element.tabIndex = item.key === focusable ? 0 : -1;
+        element.setAttribute('role', 'img');
+        element.setAttribute('aria-label', columnLabel(item));
+        view.series.forEach((series, i) => {
+          if (!item.values[i]) return;
+          const part = node('div', `slot-${series.slot}`);
+          part.style.flexGrow = String(item.values[i]);
+          element.append(part);
+        });
+        element.addEventListener('pointerenter', () => showTip(item, element));
+        element.addEventListener('pointerleave', () => hideTip());
+        element.addEventListener('focus', () => {
+          focusKey = item.key;
+          showTip(item, element);
+        });
+        element.addEventListener('blur', () => hideTip());
+        element.addEventListener('keydown', (event) => {
+          const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: view.columns.length - 1 }[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          const target = elements[Math.max(0, Math.min(elements.length - 1, next))];
+          element.tabIndex = -1;
+          target.tabIndex = 0;
+          target.focus();
+        });
+        if (item.key === focusable) focusTarget = element;
+        columns.append(element);
+        return element;
+      });
+      plot.append(columns);
+      const xAxis = node('div', 'x-axis');
+      xAxis.setAttribute('aria-hidden', 'true');
+      view.columns.forEach((item, index) => {
+        const date = usageModel.dateOf(item.key);
+        // Every other month back from this one, or each Monday and today.
+        const last = view.columns.length - 1;
+        if (view.monthly ? (last - index) % 2 !== 0 : date.getDay() !== 1 && index !== last) return;
+        const label = node('span', '', view.monthly ? monthName.format(date) : shortDate.format(date));
+        label.style.left = (index + 0.5) / view.columns.length * 100 + '%';
+        xAxis.append(label);
+      });
+      chart.classList.toggle('monthly', view.monthly);
+      chart.replaceChildren(yAxis, plot, node('div'), xAxis);
+      // Keep keyboard focus on the chart when a live update redraws it.
+      if (refocus) focusTarget?.focus();
+    }
+    return { draw };
+  }
+
+  /**
+   * A ranked list: a name, a bar for `value(item)`, then the two `cells` of each item.
+   * @param {string} id @param {any[]} items @param {string[]} heads the headings of the two cells
+   * @param {(item: any) => string} name @param {(item: any) => number} value
+   * @param {(item: any) => [string | Node, string]} cells @param {string} none shown without items
+   */
+  function drawRank(id, items, heads, name, value, cells, none) {
+    const list = byId(id);
+    const head = [node('span', 'head'), node('span', 'head'), ...heads.map((text) => node('span', 'head number', text))];
+    const top = (items.length && value(items[0])) || 1;
+    const rows = items.flatMap((item) => {
+      const track = node('span', 'meter');
+      const fill = node('span', 'meter-fill');
+      fill.style.width = value(item) / top * 100 + '%';
+      track.append(fill);
+      const label = name(item);
+      const [first, second] = cells(item);
+      const amount = node('span', 'number');
+      amount.append(first);
+      return [Object.assign(node('span', 'name', label), { title: label }), track, amount, node('span', 'number muted', second)];
+    });
+    list.replaceChildren(...(items.length ? [...head, ...rows] : [node('span', 'none', none)]));
+  }
+
+  // ---- Usage --------------------------------------------------------------------------------
+
+  const tokenChart = columnChart('usage-chart');
+
+  function drawUsageTiles(view) {
     const { today, month, recent, hitRate } = view.tiles;
     const total = recent.agents.claude + recent.agents.codex;
     const part = (n) => share.format(total ? n / total : 0);
-    tiles.replaceChildren(
+    byId('usage-tiles').replaceChildren(
       tile(t('Today'), tokens(today.total), t('Excluding cache reads {tokens}', { tokens: tokens(today.total - today.cacheRead) })),
       tile(t('This month ({from}–{to})', { from: shortDate.format(usageModel.dateOf(month.from)), to: shortDate.format(usageModel.dateOf(view.today)) }),
         tokens(month.total), t('Daily average {tokens}', { tokens: tokens(month.average) })),
-      tile(view.monthly ? t('Last 12 months') : t('Last 30 days'), tokens(recent.total),
+      tile(periodText(view), tokens(recent.total),
         t('Claude Code {claude} · Codex {codex}', { claude: part(recent.agents.claude), codex: part(recent.agents.codex) })),
       tile(t('Cache hit rate'), hitRate === null ? '—' : rate.format(hitRate * 100), t('Share of input read from the cache'), hitRate === null ? '' : '%'),
     );
   }
 
-  const columnDate = (view, key) => (view.monthly ? longMonth : longDate).format(usageModel.dateOf(key));
-  const rateText = (value) => (value === null ? '—' : percent.format(value));
-
-  function columnLabel(view, column) {
-    return [columnDate(view, column.key), ...view.series.map((item, i) => `${seriesName(item)} ${tokens(column.values[i])}`),
-      t('Total {tokens}', { tokens: tokens(column.total) }), t('Cache hit rate {rate}', { rate: rateText(column.hitRate) })].join(', ');
-  }
-
-  // The details of one column beside it, on hover or keyboard focus.
-  function showTip(plot, view, column, element) {
-    plot.querySelector('.tip')?.remove();
-    const tip = node('div', 'tip');
-    tip.setAttribute('aria-hidden', 'true');
-    tip.append(node('b', '', columnDate(view, column.key)));
-    view.series.forEach((item, i) => {
-      const line = node('div');
-      const name = node('span');
-      const swatch = node('i', `slot-${item.slot}`);
-      name.append(swatch, seriesName(item));
-      line.append(name, tokens(column.values[i]));
-      tip.append(line);
-    });
-    tip.append(node('hr'));
-    const total = node('div');
-    total.append(node('span', '', t('Total')), node('strong', '', tokens(column.total)));
-    const hit = node('div');
-    hit.append(node('span', '', t('Cache hit rate')), rateText(column.hitRate));
-    tip.append(total, hit);
-    plot.append(tip);
-    const box = plot.getBoundingClientRect();
-    const at = element.getBoundingClientRect();
-    const width = tip.offsetWidth || 180;
-    let left = at.left - box.left - width - 8;
-    if (left < 0) left = Math.min(at.right - box.left + 8, Math.max(0, box.width - width));
-    tip.style.left = left + 'px';
-    tip.style.top = '4px';
-    for (const other of plot.querySelectorAll('.col.hover')) other.classList.remove('hover');
-    element.classList.add('hover');
-  }
-
-  function hideTip(plot) {
-    plot.querySelector('.tip')?.remove();
-    for (const other of plot.querySelectorAll('.col.hover')) other.classList.remove('hover');
-  }
-
-  function drawChart(view) {
-    legend.replaceChildren(...view.series.map((item) => {
-      const entry = node('span');
-      entry.append(node('i', `slot-${item.slot}`), seriesName(item));
-      return entry;
-    }));
-    const yAxis = node('div', 'y-axis');
-    yAxis.setAttribute('aria-hidden', 'true');
-    const plot = node('div', 'plot');
-    for (const value of view.ticks) {
-      const height = view.top ? value / view.top * 100 : 0;
-      const label = node('span', '', value ? tokens(value) : '0');
-      label.style.bottom = height + '%';
-      yAxis.append(label);
-      if (value) {
-        const line = node('div', 'grid');
-        line.style.bottom = height + '%';
-        plot.append(line);
-      }
-    }
-    const columns = node('div', 'columns');
-    columns.setAttribute('role', 'group');
-    columns.setAttribute('aria-label', byId('usage-chart-title').textContent);
-    const focusable = view.columns.some((column) => column.key === focusKey) ? focusKey : view.columns.at(-1).key;
-    const elements = view.columns.map((column, index) => {
-      const element = node('div', 'col');
-      element.style.height = (view.top ? column.total / view.top * 100 : 0) + '%';
-      element.tabIndex = column.key === focusable ? 0 : -1;
-      element.setAttribute('role', 'img');
-      element.setAttribute('aria-label', columnLabel(view, column));
-      view.series.forEach((item, i) => {
-        if (!column.values[i]) return;
-        const part = node('div', `slot-${item.slot}`);
-        part.style.flexGrow = String(column.values[i]);
-        element.append(part);
-      });
-      element.addEventListener('pointerenter', () => showTip(plot, view, column, element));
-      element.addEventListener('pointerleave', () => hideTip(plot));
-      element.addEventListener('focus', () => {
-        focusKey = column.key;
-        showTip(plot, view, column, element);
-      });
-      element.addEventListener('blur', () => hideTip(plot));
-      element.addEventListener('keydown', (event) => {
-        const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: view.columns.length - 1 }[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        const target = elements[Math.max(0, Math.min(elements.length - 1, next))];
-        element.tabIndex = -1;
-        target.tabIndex = 0;
-        target.focus();
-      });
-      if (column.key === focusable) focusTarget = element;
-      columns.append(element);
-      return element;
-    });
-    plot.append(columns);
-    const xAxis = node('div', 'x-axis');
-    xAxis.setAttribute('aria-hidden', 'true');
-    view.columns.forEach((column, index) => {
-      const date = usageModel.dateOf(column.key);
-      // Every other month back from this one, or each Monday and today.
-      const last = view.columns.length - 1;
-      if (view.monthly ? (last - index) % 2 !== 0 : date.getDay() !== 1 && index !== last) return;
-      const label = node('span', '', view.monthly ? monthName.format(date) : shortDate.format(date));
-      label.style.left = (index + 0.5) / view.columns.length * 100 + '%';
-      xAxis.append(label);
-    });
-    chart.classList.toggle('monthly', view.monthly);
-    chart.replaceChildren(yAxis, plot, node('div'), xAxis);
-  }
-
-  function drawRank(id, items, name) {
-    const list = byId(id);
-    const head = [node('span', 'head'), node('span', 'head'), node('span', 'head number', t('Tokens')), node('span', 'head number', t('Hit rate'))];
-    const top = items[0]?.total || 1;
-    const rows = items.flatMap((item) => {
-      const track = node('span', 'meter');
-      const fill = node('span', 'meter-fill');
-      fill.style.width = item.total / top * 100 + '%';
-      track.append(fill);
-      const label = name(item);
-      const amount = node('span', 'number');
+  function drawTokenRank(id, items, name) {
+    drawRank(id, items, [t('Tokens'), t('Hit rate')], name, (item) => item.total, (item) => {
+      const amount = node('span');
       amount.append(tokens(item.total) + ' ', node('small', '', share.format(item.share)));
-      return [Object.assign(node('span', 'name', label), { title: label }), track, amount, node('span', 'number muted', rateText(item.hitRate))];
-    });
-    list.replaceChildren(...(items.length ? [...head, ...rows] : [node('span', 'none', t('No token usage in this scope yet.'))]));
+      return [amount, rateText(item.hitRate)];
+    }, t('No token usage in this scope yet.'));
   }
 
-  function draw() {
-    if (panel.hidden || !data) return;
+  function drawUsage() {
+    const body = byId('usage-body');
     if (data.error || !Array.isArray(data.rows)) {
       status.textContent = data.error ? t('Could not read token usage. {error}', { error: data.error }) : '';
       body.hidden = true;
@@ -221,19 +285,76 @@ function createUsagePanel(request) {
     const period = chosen(switches.period) === 'monthly' ? 'monthly' : 'daily';
     const breakdown = /** @type {'type' | 'model' | 'repo'} */ (chosen(switches.breakdown) || 'type');
     const view = usageModel.summarize(data, { scope: chosen(scopes) || 'all', period, breakdown });
-    const span = view.monthly ? t('Last 12 months') : t('Last 30 days');
+    const span = periodText(view);
     byId('usage-chart-title').textContent = t('Tokens · {period}', { period: span });
     byId('usage-models-title').textContent = t('By model · {period}', { period: span });
     byId('usage-repos-title').textContent = t('By repository · {period}', { period: span });
     status.textContent = data.reading ? t('Reading agent logs…') : view.empty ? t('No token usage in this scope yet.') : '';
     body.hidden = false;
-    // Keep keyboard focus on the chart when a live update redraws it.
-    const refocus = chart.contains(document.activeElement);
-    drawTiles(view);
-    drawChart(view);
-    drawRank('usage-models', view.models, (item) => item.name || t('Unknown model'));
-    drawRank('usage-repos', view.repos, (item) => item.name === null ? t('Unknown folder') : item.name);
-    if (refocus) focusTarget?.focus();
+    drawUsageTiles(view);
+    tokenChart.draw(view, {
+      name: seriesName, amount: tokens, axis: tokens,
+      totals: (item) => [[t('Total'), tokens(item.total)], [t('Cache hit rate'), rateText(item.hitRate)]],
+    });
+    drawTokenRank('usage-models', view.models, (item) => item.name || t('Unknown model'));
+    drawTokenRank('usage-repos', view.repos, (item) => item.name === null ? t('Unknown folder') : item.name);
+  }
+
+  // ---- Time ---------------------------------------------------------------------------------
+
+  const timeChart = columnChart('time-chart');
+  const HOUR = timeModel.HOUR;
+  const hours = (ms) => rate.format(ms / HOUR);
+  // A duration for the tip and the list: minutes under an hour, else hours to a tenth.
+  const duration = (ms) => (ms < HOUR ? t('{minutes} min', { minutes: whole.format(ms / 60000) }) : t('{hours} h', { hours: hours(ms) }));
+  // Minutes from seconds, to a tenth under ten minutes.
+  const minutes = (seconds) => (seconds < 600 ? rate : whole).format(seconds / 60);
+  // The y-axis in hours, or in minutes below one hour.
+  const axisHours = (value) => (value >= 1 ? t('{hours}h', { hours: String(value) }) : t('{minutes}m', { minutes: String(Math.round(value * 60)) }));
+
+  function drawTimeTiles(view) {
+    const { work, workPerDay, waiting, waitingShare, approvalMedian, approvalsPerDay, promptMedian } = view.tiles;
+    byId('time-tiles').replaceChildren(
+      tile(t('Work · {period}', { period: periodText(view) }), hours(work), t('{hours} h a day on average', { hours: hours(workPerDay) }), t('h')),
+      tile(t('Time waiting for you'), hours(waiting), waitingShare === null ? '—' : t('{share} of work time', { share: share.format(waitingShare) }), t('h')),
+      tile(t('Reply to approvals and questions'), approvalMedian === null ? '—' : minutes(approvalMedian),
+        t('Median · {count} a day', { count: rate.format(approvalsPerDay) }), approvalMedian === null ? '' : t('min')),
+      tile(t('Until the next prompt'), promptMedian === null ? '—' : minutes(promptMedian),
+        t('Median · after a finished turn'), promptMedian === null ? '' : t('min')),
+    );
+  }
+
+  function drawTime() {
+    const body = byId('time-body');
+    const time = data.time;
+    if (data.error || !time || !Array.isArray(time.rows)) {
+      status.textContent = data.error ? t('Could not read token usage. {error}', { error: data.error }) : '';
+      body.hidden = true;
+      return;
+    }
+    const period = chosen(switches.period) === 'monthly' ? 'monthly' : 'daily';
+    const view = timeModel.summarize(time, data.today, { scope: chosen(scopes) || 'all', period });
+    const span = periodText(view);
+    byId('time-chart-title').textContent = t('Time · {period}', { period: span });
+    byId('time-repos-title').textContent = t('Waiting by repository · {period}', { period: span });
+    status.textContent = view.empty ? t('No observed time in this scope yet.') : '';
+    body.hidden = false;
+    drawTimeTiles(view);
+    timeChart.draw(view, {
+      name: (item) => TIME_NAMES[item.id](), amount: (value) => duration(value * HOUR), axis: axisHours,
+      totals: (item) => [[t('Total'), duration(item.total * HOUR)],
+        [t('Waiting share'), item.work ? share.format((item.approval + item.prompt) / item.work) : '—']],
+    });
+    drawRank('time-repos', view.repos, [t('Wait time'), t('Share of work')],
+      (item) => item.name === null ? t('Unknown folder') : item.name, (item) => item.waiting,
+      (item) => [duration(item.waiting), item.share === null ? '—' : share.format(item.share)], t('No waiting time in this scope yet.'));
+  }
+
+  function draw() {
+    if (panel.hidden || !data) return;
+    const view = chosen(views) || 'usage';
+    for (const part of /** @type {NodeListOf<HTMLElement>} */ (column.querySelectorAll('[data-view]'))) part.hidden = part.dataset.view !== view;
+    VIEWS[view]();
   }
 
   return {

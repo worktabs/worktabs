@@ -150,3 +150,23 @@ test('Claude without child identities produces only parent history and a suspens
   assert.equal(result.completedAt, 6 * minute);
   assert.doesNotMatch(JSON.stringify(result), /private/);
 });
+
+test('restored intervals are closed, bounded and never replace a row\'s own history', () => {
+  const history = new ActivityHistory();
+  const now = 2 * WINDOW_MS;
+  const spans = Array.from({ length: MAX_INTERVALS + 3 }, (_, i) => ({ state: 'working', start: now - 1000 * minute + i * 10, end: now - 1000 * minute + i * 10 + 5 }));
+  history.restore(1, { spans: [{ state: 'waiting', start: 0, end: minute }, ...spans, { state: 'working', start: now - minute, end: now + minute }], completedAt: now - 2 * minute }, now);
+  const restored = history.read(1, now);
+  assert.equal(restored.spans.length, MAX_INTERVALS, 'the oldest, the expired and the future ones are left out');
+  assert.equal(restored.completedAt, now - 2 * minute);
+  history.observe(2, 'working', now - minute);
+  history.restore(2, { spans: [{ state: 'waiting', start: now - 3 * minute, end: now - 2 * minute }], completedAt: null }, now);
+  assert.deepEqual(history.read(2, now).spans, [{ state: 'working', start: now - minute, end: null }]);
+  history.restore(3, { spans: [{ state: 'working', start: 0, end: minute }], completedAt: null }, now);
+  assert.deepEqual(history.read(3, now), { spans: [], completedAt: null });
+  history.restore(4, null, now);
+  // New work after a restored row starts a new interval: the gap stays.
+  history.observe(1, 'working', now);
+  assert.equal(history.read(1, now).spans.at(-1).end, null);
+  assert.equal(history.read(1, now).spans.length, MAX_INTERVALS);
+});

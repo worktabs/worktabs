@@ -60,6 +60,21 @@ class ActivityHistory {
     if (this.tracks.size > MAX_ROWS) this.tracks.delete(this.tracks.keys().next().value);
   }
 
+  // Intervals from before a restart (activity-log.js), for a row that has none yet. They are
+  // closed: nothing was observed between the last record and now.
+  restore(seq, history, now) {
+    if (!history || this.tracks.has(seq)) return;
+    const spans = history.spans
+      .filter((span) => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end > span.start && span.end <= now)
+      .slice(-MAX_INTERVALS)
+      .map(({ state, start, end }) => ({ state, start, end }));
+    const completedAt = Number.isFinite(history.completedAt) && history.completedAt <= now ? history.completedAt : null;
+    const track = { spans, at: Math.max(completedAt ?? 0, ...spans.map((span) => span.end)), completedAt };
+    if (!trim(track, now - WINDOW_MS)) return;
+    this.tracks.set(seq, track);
+    if (this.tracks.size > MAX_ROWS) this.tracks.delete(this.tracks.keys().next().value);
+  }
+
   read(seq, now) {
     this.sweep(now);
     const track = this.tracks.get(seq);
