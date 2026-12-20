@@ -3,7 +3,7 @@ const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const test = require('node:test');
 const { createActivity } = require('../src/network/activity');
-const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, workbenchOwner, workbenchServices } = require('../src/network/electron-outbound');
+const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, webviewSite, workbenchOwner, workbenchServices } = require('../src/network/electron-outbound');
 const { defaultPolicy, parsePolicy } = require('../src/network/policy');
 const { requestHooks } = require('../src/network/request-hooks');
 const { createWebviewSites } = require('../src/tabs/webview-sites');
@@ -232,6 +232,26 @@ test("a closing tab's page keeps its scope until it is destroyed, and a closed t
   nobody.add(9, a, page);
   page.emit('destroyed');
   assert.equal(nobody.candidates([], open).length, 2);
+});
+
+test("a webview site keeps the worktree whose page loaded it first, after its port goes to another tab", () => {
+  const owners = createPageOwners({ sourceOf: (tab, id) => ({ kind: /** @type {const} */ ('workload'), worktree: tab.folder, launch: `${tab.id}:${id}` }) });
+  const offline = { kind: /** @type {const} */ ('workload'), worktree: 'C:/repo-a' };
+  const open = { kind: /** @type {const} */ ('workload'), worktree: 'C:/repo-b' };
+  owners.bind('http://abc.localhost:5001', offline);
+  // The port's new tab loads a page on the same site: the site stays with the worktree it came from.
+  owners.bind('http://abc.localhost:5001', open);
+  owners.bind('http://def.localhost:5002', open);
+  assert.equal(owners.siteOwner('http://abc.localhost:5001'), offline);
+  assert.equal(owners.siteOwner('http://xyz.localhost:5001'), undefined);
+  assert.equal(owners.siteOwner(undefined), undefined);
+  // Released with its port, the site's storage (its service workers) goes too.
+  assert.deepEqual(owners.sitesOn(5001), ['http://abc.localhost:5001']);
+  assert.deepEqual(owners.sitesOn(5003), []);
+  assert.equal(webviewSite(`http://abc.localhost:5001${WEBVIEW_PATH}/index.html?id=1`, '.localhost'), 'http://abc.localhost:5001');
+  for (const url of ['http://127.0.0.1:5001/', 'http://localhost:5001/', 'https://abc.localhost:5001/', 'http://abc.localhost/', 'http://[::1/', undefined]) {
+    assert.equal(webviewSite(url, '.localhost'), null, String(url));
+  }
 });
 
 test('with no policy it may apply, only the local services go out', async (t) => {

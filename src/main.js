@@ -26,7 +26,7 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
-const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
@@ -336,15 +336,24 @@ const openLink = outbound.opener((url) => shell.openExternal(url));
 // rules through a service worker, so there it must pass the rules of the app and of every tab whose
 // page is open, closing or was closed (createPageOwners).
 /** @returns {import('./network/policy').Source | import('./network/policy').Source[]} */
-function outboundSource(name, { webContentsId: contentsId, initiatorOrigin }) {
+function outboundSource(name, { webContentsId: contentsId, initiatorOrigin, url }) {
   if (name === 'app' || name === 'header' || name === 'github') return APP_SOURCE;
   if (name !== 'tabs') return { kind: 'unknown' };
   if (typeof contentsId === 'number') {
     if (updateProbeContents.has(contentsId)) return APP_SOURCE;
     // Until its page is destroyed, a closing tab's script keeps its tab's scope.
     const tab = pageOwners.ownerOf(contentsId);
-    if (tab) return tabSource(tab, contentsId);
+    if (tab) {
+      const source = tabSource(tab, contentsId);
+      const site = webviewSite(url, WEBVIEW_HOST);
+      if (site) pageOwners.bind(site, source);
+      return source;
+    }
   } else {
+    // A webview's service worker belongs to the worktree whose page loaded its site, even once
+    // the site's port has gone to another tab.
+    const site = pageOwners.siteOwner(initiatorOrigin);
+    if (site) return site;
     const owner = workbenchOwner({ origin: initiatorOrigin, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
     if (owner === 'probe') return APP_SOURCE;
     if (owner) return tabSource(owner);
@@ -522,15 +531,17 @@ function scheduleTabSave() {
 }
 
 // What VS Code web kept in the browser for the instances that listened on `ports`, which no tab
-// keeps any more (tab-ports.js): deleted, so that a tab given one of them later starts empty. Not
-// the cookies: they are not kept apart by port, so the other tabs' would go too.
+// keeps any more (tab-ports.js): deleted, so that a tab given one of them later starts empty, with
+// the webview sites seen on those ports, so that no service worker of the old tab's webviews is
+// left there. Not the cookies: they are not kept apart by port, so the other tabs' would go too.
 /** @type {import('electron').ClearStorageDataOptions['storages']} */
 const ORIGIN_STORAGES = ['filesystem', 'indexdb', 'localstorage', 'serviceworkers', 'cachestorage'];
 
 function clearPortStorage(ports) {
   const partitions = [PARTITION, ...[...sshSessions.values()].map((entry) => entry.partition)];
-  return Promise.all(partitions.flatMap((partition) => ports.map((port) =>
-    session.fromPartition(partition).clearStorageData({ origin: `http://127.0.0.1:${port}`, storages: ORIGIN_STORAGES }).catch(() => {}))));
+  const origins = ports.flatMap((port) => [`http://127.0.0.1:${port}`, ...pageOwners.sitesOn(port)]);
+  return Promise.all(partitions.flatMap((partition) => origins.map((origin) =>
+    session.fromPartition(partition).clearStorageData({ origin, storages: ORIGIN_STORAGES }).catch(() => {}))));
 }
 
 // ---- Layout --------------------------------------------------------------------------------

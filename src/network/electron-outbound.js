@@ -25,7 +25,7 @@ const { NETWORK_FILTER, requestHooks } = require('./request-hooks');
  * What tells who sent a request: the page (`webContentsId`), or for a request with no page, such
  * as a service worker's, the origin Chromium gives as its initiator. A page's script cannot set
  * either.
- * @typedef {{ webContentsId?: number | null, initiatorOrigin?: string }} OwnerHint
+ * @typedef {{ webContentsId?: number | null, initiatorOrigin?: string, url?: string }} OwnerHint
  */
 
 const APP = Object.freeze({ kind: /** @type {const} */ ('app') });
@@ -126,6 +126,11 @@ function workbenchServices({ source, destination, tabs, ports, probe, webviewHos
  * it keeps its tab's scope until it is destroyed. After that, a service worker of its webviews may
  * outlive it, so the closed tab's source stays among the candidates a request nobody can be named
  * for must pass, for the rest of the run: one per worktree.
+ *
+ * Each webview site (`<uuid>.localhost:<port>`) belongs to the tab whose page first loaded it. VS
+ * Code makes its uuids up and keeps them in the storage of its own origin, which is cleared when a
+ * port goes to another tab (TabPorts), so a tab on a reused port gets new sites. A service worker
+ * left on an old site keeps the scope of the worktree it came from, not the port's new tab's.
  * @template T
  * @param {{ sourceOf: (owner: T, contentsId: number) => Source }} options
  */
@@ -134,6 +139,8 @@ function createPageOwners({ sourceOf }) {
   const pages = new Map();
   /** @type {Map<string, Source>} */
   const closed = new Map();
+  /** @type {Map<string, Source>} */
+  const sites = new Map();
   return {
     /**
      * @param {number} contentsId
@@ -151,6 +158,21 @@ function createPageOwners({ sourceOf }) {
     /** @param {number} contentsId */
     ownerOf: contentsId => pages.get(contentsId),
     /**
+     * The first page to load a site names its owner; a later page cannot take it over.
+     * @param {string} origin
+     * @param {Source} source
+     */
+    bind(origin, source) {
+      if (!sites.has(origin)) sites.set(origin, source);
+    },
+    /** @param {string | undefined} origin */
+    siteOwner: origin => (origin ? sites.get(origin) : undefined),
+    /**
+     * The sites seen on a port, whose storage goes with the port's.
+     * @param {number} port
+     */
+    sitesOn: port => [...sites.keys()].filter(origin => Number(new URL(origin).port) === port),
+    /**
      * The unknown source, then the open tabs', the closing pages' and the closed tabs' sources.
      * @param {T[]} open
      * @param {(owner: T) => Source} openSource
@@ -161,6 +183,20 @@ function createPageOwners({ sourceOf }) {
       return [{ kind: 'unknown' }, ...open.map(openSource), ...closing, ...closed.values()];
     },
   };
+}
+
+/**
+ * The origin of a webview site (`<uuid>.localhost:<port>`) a URL is on, or null.
+ * @param {string | undefined} url
+ * @param {string} webviewHost
+ */
+function webviewSite(url, webviewHost) {
+  try {
+    const site = new URL(String(url));
+    return site.protocol === 'http:' && site.hostname.endsWith(webviewHost) && site.port ? site.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -257,7 +293,7 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
     const nameOf = typeof sessionName === 'function' ? sessionName : () => sessionName;
     requestHooks(session).add('beforeRequest', NETWORK_FILTER, details => {
       const name = nameOf();
-      const source = sourceOf(name, { webContentsId: details.webContentsId, initiatorOrigin: details.initiatorOrigin });
+      const source = sourceOf(name, { webContentsId: details.webContentsId, initiatorOrigin: details.initiatorOrigin, url: details.url });
       return decide({ path: `electron-${name}`, name, source, url: details.url, kind: details.resourceType }) ? undefined : { cancel: true };
     }, { order: ORDER });
     // A download was decided hop by hop as a request already. Deciding its URLs again catches a
@@ -293,4 +329,4 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
   return { attach, decide, opener };
 }
 
-module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, workbenchOwner, workbenchServices };
+module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, webviewSite, workbenchOwner, workbenchServices };
