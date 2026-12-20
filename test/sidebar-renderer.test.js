@@ -395,6 +395,16 @@ test('the notice cards float above the usage footer, after the tree and the sess
   }
 });
 
+test('rows scrolled into view stop above the floating notices', () => {
+  // scrollIntoView and focus scrolling go by the scroll padding, not the padding.
+  const css = fs.readFileSync(path.join(__dirname, '../src/sidebar/sidebar.css'), 'utf8');
+  for (const selector of ['main', '#session-list']) {
+    const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace('#', '\\#')} \\{([^}]*)\\}`));
+    assert.ok(rule, selector);
+    assert.match(rule[1], /scroll-padding-bottom: var\(--notices-height, 0px\);/, selector);
+  }
+});
+
 test('the tree leaves room under its last rows for the floating notices', async () => {
   const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
   const host = new Proxy({

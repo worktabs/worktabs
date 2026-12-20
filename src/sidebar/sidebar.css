@@ -219,6 +219,7 @@ body {
   flex: 1;
   overflow-y: auto;
   padding: 4px 0 calc(12px + var(--notices-height, 0px));
+  scroll-padding-bottom: var(--notices-height, 0px);
   scrollbar-color: var(--scrollbar) transparent;
 }
 
@@ -404,8 +405,10 @@ main {
   container: tree / inline-size;
   flex: 1;
   overflow-y: auto;
-  /* Room for the floating notices too (--notices-height, see "Notices"). */
+  /* Room for the floating notices too (--notices-height, see "Notices"). The scroll padding keeps
+     rows that scroll into view (scrollIntoView, focus) above the cards rather than under them. */
   padding-bottom: calc(12px + var(--notices-height, 0px));
+  scroll-padding-bottom: var(--notices-height, 0px);
   scrollbar-color: var(--scrollbar) transparent;
 }
 
