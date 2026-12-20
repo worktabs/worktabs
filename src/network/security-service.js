@@ -23,7 +23,7 @@ const { draftOptions, previewRule } = require('./rule-draft');
  *   protocol: string, host: string, port: number, action: 'allow' | 'deny', reason: string, rule: string | null,
  *   mode: string | null, scope: string | null, via: string | null, unresolved: boolean,
  *   matched: { action: string, reason: string, rule: string | null } | null,
- *   prompt?: string | null, handoff: string | null }} Decided
+ *   prompt?: string | null, handoff: string | null, seq?: number }} Decided
  */
 /**
  * The rules file, as the rules store gives it. `text` is the policy applied now, as text, or null
@@ -84,8 +84,10 @@ function coveragePaths(mode, capabilities, environments) {
 function recordInput(event, { environment, agent = null, level = null }) {
   const outcome = event.handoff ? 'handoff' : event.action === 'deny' ? 'rejected' : 'ok';
   const broke = event.action === 'allow' && event.matched && event.matched.action === 'deny';
+  // A denied approval says how it ended: the user's no, or the prompt's end without an answer.
+  const asked = event.action === 'deny' && event.prompt ? { denied: 'user-deny', expired: 'expired', dismissed: 'dismissed', ended: 'ended' }[event.prompt] : null;
   return {
-    time: event.time, path: event.path, outcome, action: event.action, reason: event.reason, rule: event.rule, mode: event.mode,
+    time: event.time, path: event.path, outcome, action: event.action, reason: asked || event.reason, rule: event.rule, mode: event.mode,
     scope: event.scope, via: event.via, handoff: event.handoff, unresolved: event.unresolved, level,
     protocol: event.protocol, host: event.host, port: event.port,
     source: { kind: event.source.kind, repository: event.source.repository || null, worktree: event.source.worktree || null, environment, agent, process: null },
@@ -182,6 +184,29 @@ function createSecurityService({ history, prompts, rules, capabilities = () => [
     } finally {
       opening = false;
     }
+  }
+
+  /** @type {Map<number, number>} history ids by activity seq, for the ends that follow */
+  const bySeq = new Map();
+
+  /**
+   * Records what the outbound modules decide (src/network/activity.js), and how it ends.
+   * @param {ReturnType<typeof import('./activity').createActivity>} activity
+   * @param {(event: Decided) => { environment: string, agent?: string | null, level?: 'enforce' | 'observe' | null }} whereOf
+   */
+  function attach(activity, whereOf) {
+    activity.subscribe(event => {
+      const record = track(/** @type {Decided} */ (/** @type {unknown} */ (event)), whereOf(/** @type {Decided} */ (/** @type {unknown} */ (event))));
+      if (!record || record.outcome !== 'ok') return;
+      bySeq.set(event.seq, record.id);
+      if (bySeq.size > MAX_OPEN) bySeq.delete(/** @type {number} */ (bySeq.keys().next().value));
+    });
+    activity.onEnd((seq, change) => {
+      const id = bySeq.get(seq);
+      if (id === undefined) return;
+      bySeq.delete(seq);
+      end(id, { ...change, ...(change.outcome === 'error' ? { reason: 'network-error' } : {}) });
+    });
   }
 
   /**
@@ -302,7 +327,7 @@ function createSecurityService({ history, prompts, rules, capabilities = () => [
     return true;
   }
 
-  return { track, end, get, list, draft, preview, save, respond, clear, refresh, coverage };
+  return { attach, track, end, get, list, draft, preview, save, respond, clear, refresh, coverage };
 }
 
 module.exports = { coveragePaths, createSecurityService, pathGroup, recordInput };

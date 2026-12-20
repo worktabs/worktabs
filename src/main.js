@@ -26,8 +26,13 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
-const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, electronPaths, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { createHistory } = require('./network/history');
+const { createLaunchGuard, notStartedError } = require('./network/launch-guard');
+const { Approvals, modeOf: outboundModeOf } = require('./network/policy');
+const { createPrompts } = require('./network/prompts');
 const { createRulesStore } = require('./network/rules-store');
+const { createSecurityService } = require('./network/security-service');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
@@ -313,12 +318,18 @@ const dataDir = app.getPath('userData');
 
 // Read before the first request, so a session never sends one under no rules. Monitor, which
 // blocks nothing, when there is no rules file.
+// The Security view's side (src/network/security-service.js), set up below once its parts exist.
+let security = null;
 const outboundRules = createRulesStore({
   file: path.join(dataDir, 'outbound-rules.json'), trustedFile: path.join(dataDir, 'outbound-trusted.json'),
   ask: (options) => messageBox(options), log: (line) => console.error(line),
+  changed: () => security?.refresh(),
 });
 outboundRules.load();
 const outboundActivity = createActivity();
+// Requests that ask wait here for an answer in the Security view; only an answer from it grants.
+const outboundPrompts = createPrompts();
+const outboundApprovals = new Approvals();
 // The port of the code-server serving each folder in the workbench sessions (connectInstance):
 // the tabs' local services. The update probe connects with no folder ('').
 const instancePorts = new Map();
@@ -329,7 +340,56 @@ const protectedSessions = new WeakSet();
 const outbound = createElectronOutbound({
   rules: () => outboundRules.current(), activity: outboundActivity,
   sourceOf: outboundSource, localServices: outboundLocalServices, log: (line) => console.error(line),
+  prompts: outboundPrompts, approvals: outboundApprovals,
 });
+const outboundHistory = createHistory({ dir: dataDir, log: (line) => console.error(line) });
+outboundHistory.load();
+security = createSecurityService({
+  history: outboundHistory, prompts: outboundPrompts, rules: outboundRules,
+  capabilities: () => electronPaths(), environments: () => [...new Set([...tabs.values()].map((tab) => outboundEnvironment(tab.folder)))],
+  send: (type, data) => {
+    if (harnessView && !harnessView.webContents.isDestroyed()) harnessView.webContents.send('security:event', type, data);
+  },
+  // An approval expires, so it is not left to be found: unless the view is already in front.
+  notify: (prompt) => {
+    if (harness.header().mode !== 'security' || !win?.isFocused()) notifyApproval(prompt, () => harness.openSecurity());
+  },
+  confirmClear: async () => (await messageBox({
+    type: 'warning', message: t('Clear the outbound history?'),
+    detail: t('This removes every recorded connection from this computer. The rules and approvals stay.'),
+    buttons: [t('Clear history'), t('Cancel')], defaultId: 1, cancelId: 1,
+  })).response === 0,
+});
+// Every Electron path enforces: a decision recorded there was applied.
+security.attach(outboundActivity, (event) => ({
+  environment: event.source.kind === 'app' ? 'app' : event.source.worktree ? outboundEnvironment(event.source.worktree) : 'unknown',
+  level: 'enforce',
+}));
+// A worktree in Strict or Offline whose programs the rules cannot reach yet starts unprotected
+// only after the user says so (docs/outbound.md#launching-unprotected).
+const launchGuard = createLaunchGuard({
+  ask: (options) => messageBox(options),
+  modeOf: (tab) => {
+    const { policy } = outboundRules.current();
+    return policy ? outboundModeOf(policy, { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}) }) : null;
+  },
+  paths: (tab) => electronPaths().filter((item) => item.environment === 'tabs').map((item) => ({ ...item, environment: outboundEnvironment(tab.folder) })),
+  worktreeOf: (tab) => tab.folder, nameOf: (tab) => tab.name,
+});
+
+// The environment a folder's programs run in, as the Security view names it.
+function outboundEnvironment(folder) {
+  const wsl = parseWslPath(folder);
+  if (wsl) return `wsl:${wsl.distro}`;
+  if (/^ssh:/i.test(folder)) {
+    try {
+      return parseSshPath(folder).distro;
+    } catch {
+      return 'ssh';
+    }
+  }
+  return { win32: 'windows', darwin: 'macos' }[process.platform] || 'linux';
+}
 // Every session gets the rules when it is created, before its first request; the ones Worktabs
 // names are named before they load anything. A session nobody named has unknown sources.
 function protectSession(ses, name = undefined) {
@@ -664,6 +724,14 @@ function tabDependencies() {
     mount: (tab) => {
       tab.view = createTabView(tab);
       pageOwners.add(tab.view.webContents.id, tab, tab.view.webContents);
+      // The page's launch ends with it: its prompts deny and its approvals go (policy.js).
+      const launch = `${tab.id}:${tab.view.webContents.id}`;
+      tab.view.webContents.once('destroyed', () => {
+        outboundPrompts.endLaunch(launch);
+        outboundApprovals.revokeLaunch(launch);
+        security.refresh();
+      });
+      security.refresh();
       tab.view.setVisible(false);
       addView(tab.view);
       layout();
@@ -680,7 +748,9 @@ function tabDependencies() {
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
     used: (tab) => tabStore.markTabUsed(tab),
-    prepare: (tab) => startup.wait().then(() => agentReady(tab)),
+    prepare: (tab) => startup.wait().then(() => agentReady(tab)).then(async () => {
+      if (!await launchGuard.check(tab)) throw notStartedError(tab.name);
+    }),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
@@ -1276,7 +1346,7 @@ function handleHostKeys(event, input, contents) {
   else cycleTab(action === 'next' ? 1 : -1);
 }
 
-const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({
+const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval } = createSessionNotices({
   Notification, window: () => win, tabs, sessions, activeId: () => lifecycle.activeId,
   refreshSeen: () => seenConversations.refresh(), revealSession, refreshGit, refreshApproved,
 });
@@ -1452,7 +1522,7 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  enabled: Boolean(harnessRecord), layout, callHelper,
+  enabled: Boolean(harnessRecord), layout, callHelper, security: true,
   visualizer: config.visualizer === true ? visualizer : undefined,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
@@ -1525,6 +1595,7 @@ registerIpc(ipcMain, appIpcRoutes({
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
+  isSecurityPage: (sender) => sender === harnessView?.webContents, security: () => security, openSecurity: () => harness.openSecurity(),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().mode === 'viewer'
     : appDialogs.fromSettingsDialog(sender),
@@ -1627,6 +1698,7 @@ function finishQuit(event) {
   savingSession = true;
   claudeObserver.stop();
   harnessRecord?.flush();
+  outboundHistory.close();
   activityLog?.stop();
   clearInterval(tokenUsageTimer);
   tokenUsage?.stop();

@@ -110,6 +110,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       case 'proxy-target-unknown': return t('Through your upstream proxy, without seeing the final destination');
       case 'invalid-request': return t('A request the rules cannot read');
       case 'network-error': return t('The connection failed');
+      case 'user-deny': return t('You denied it');
       case 'expired': return t('The approval expired before you answered');
       case 'dismissed': return t('You dismissed the approval');
       case 'ended': return t('Its tab closed before you answered');

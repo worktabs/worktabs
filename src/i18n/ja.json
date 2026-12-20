@@ -1464,5 +1464,10 @@
   "If it starts, their connections are neither blocked nor recorded. Worktabs’ own pages keep {mode}.": "起動すると、それらの接続は遮断も記録もされません。Worktabs 自身の画面は{mode}のままです。",
   "Start without protection": "保護なしで起動",
   "Don’t start": "起動しない",
-  "{name} was not started: its mode cannot be applied to its programs yet.": "{name} は起動していません: そのモードをまだプログラムに適用できません。"
+  "{name} was not started: its mode cannot be applied to its programs yet.": "{name} は起動していません: そのモードをまだプログラムに適用できません。",
+  "You denied it": "あなたが拒否しました",
+  "Could not save the rules file: {message}": "ルールファイルを保存できませんでした: {message}",
+  "Clear the outbound history?": "外向き通信の履歴を消去しますか？",
+  "This removes every recorded connection from this computer. The rules and approvals stay.": "このコンピューターに記録したすべての接続を削除します。ルールと承認は残ります。",
+  "Clear history": "履歴を消去"
 }

@@ -162,3 +162,23 @@ test('the view’s first read carries coverage, the policy and only valid period
   assert.equal(service.list({ since: 'yesterday', until: {} }).length, 1);
   assert.equal(service.list({ since: Date.now() + 60000 }).length, 0);
 });
+
+test('activity events become records, and their ends finish them', (t) => {
+  const { createActivity } = require('../src/network/activity');
+  const { service, history } = setup(t);
+  const activity = createActivity();
+  service.attach(activity, (event) => ({ environment: event.source.kind === 'app' ? 'app' : 'windows', level: 'enforce' }));
+  const destination = { protocol: 'https', host: 'api.example.com', port: 443 };
+  const decision = { action: 'allow', reason: 'default-allow', rule: null, mode: 'standard', scope: null, matched: null, via: null, unresolved: false };
+  const source = { kind: 'workload', repository: REPO, worktree: TREE };
+  const ok = activity.record({ path: 'electron-tabs', source, destination, decision });
+  const failed = activity.record({ path: 'electron-tabs', source, destination, decision });
+  activity.record({ path: 'electron-tabs', source, destination, decision: { ...decision, action: 'prompt', reason: 'not-allowed', mode: 'strict' }, action: 'deny', asked: { answer: 'deny', by: 'expired' } });
+  activity.record({ path: 'electron-tabs', source, destination, decision: { ...decision, action: 'prompt', reason: 'not-allowed', mode: 'strict' }, action: 'deny', asked: { answer: 'deny', by: 'user' } });
+  assert.deepEqual(service.get().open.length, 2);
+  activity.finish(ok.seq, { outcome: 'ok', duration: 30 });
+  activity.finish(failed.seq, { outcome: 'error', duration: 5 });
+  const records = history.list();
+  assert.deepEqual(records.map(item => [item.outcome, item.reason, item.duration]), [['ok', 'default-allow', 30], ['error', 'network-error', 5], ['rejected', 'expired', null], ['rejected', 'user-deny', null]]);
+  assert.deepEqual(service.get().open, []);
+});
