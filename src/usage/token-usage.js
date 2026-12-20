@@ -65,7 +65,8 @@ const KEEP_MONTHS = 13;
 /**
  * Where a Claude reply was counted: its hash (as in `seen`), place and counts, so a later block of
  * the reply, read after it, can still move it to the worktree its tool call names.
- * @typedef {{ hash: string, day: string, folder: string, branch: string, model: string, counts: number[] }} CountedReply
+ * `fresh`: whether it was also counted among the calls an older file cannot have counted.
+ * @typedef {{ hash: string, day: string, folder: string, branch: string, model: string, counts: number[], fresh?: boolean }} CountedReply
  */
 /**
  * A log file's read position, with what Codex said before it (CodexState), the worktree its
@@ -337,7 +338,9 @@ class TokenUsage {
     if (!call.worktree) return { folder, branch: call.branch };
     const own = this.findWorktree(folder);
     if (own && folderKey(own.folder) === folderKey(call.worktree.folder)) return { folder, branch: call.branch };
-    return call.worktree;
+    // The branch it has now, as listed, which the file's state may have from before a switch.
+    const listed = this.findWorktree(call.worktree.folder);
+    return listed && folderKey(listed.folder) === folderKey(call.worktree.folder) ? listed : call.worktree;
   }
 
   /**
@@ -354,12 +357,14 @@ class TokenUsage {
    * @param {CountedReply} reply @param {Worktree} to
    */
   moveReply(reply, to) {
-    const { days } = this.state;
-    const cell = days[reply.day]?.[reply.folder]?.[reply.branch]?.claude;
-    if (!cell?.[reply.model]) return;
-    reply.counts.forEach((value, i) => { cell[reply.model][i] -= value; });
-    if (!cell[reply.model].some(Boolean)) delete cell[reply.model];
-    addCounts(days, reply.day, to.folder, to.branch || '', 'claude', reply.model, reply.counts);
+    const legacy = this.state.legacy;
+    for (const days of [this.state.days, ...(reply.fresh && legacy ? [legacy.fresh] : [])]) {
+      const cell = days[reply.day]?.[reply.folder]?.[reply.branch]?.claude;
+      if (!cell?.[reply.model]) continue;
+      reply.counts.forEach((value, i) => { cell[reply.model][i] -= value; });
+      if (!cell[reply.model].some(Boolean)) delete cell[reply.model];
+      addCounts(days, reply.day, to.folder, to.branch || '', 'claude', reply.model, reply.counts);
+    }
     reply.folder = to.folder;
     reply.branch = to.branch || '';
     this.dirty = true;
@@ -542,13 +547,13 @@ class TokenUsage {
       if (hash) this.seen.set(hash, call.time);
       const day = dayOf(call.time);
       this.add(day, place.folder, place.branch, kind, call);
-      if (hash && kind === 'claude') {
-        known.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts: [...PARTS.map((part) => call[part]), 1] };
-      }
       // A call the older file cannot have counted (see the top of this file).
       const legacy = this.state.legacy;
       const readAt = legacy?.readAt[source.id] ?? (legacy?.sources.includes(source.id) ? Infinity : -Infinity);
-      if (legacy && call.time >= readAt) addCounts(legacy.fresh, day, place.folder, place.branch || '', kind, call.model, [...PARTS.map((part) => call[part]), 1]);
+      const fresh = Boolean(legacy) && call.time >= readAt;
+      const counts = [...PARTS.map((part) => call[part]), 1];
+      if (fresh && legacy) addCounts(legacy.fresh, day, place.folder, place.branch || '', kind, call.model, counts);
+      if (hash && kind === 'claude') known.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts, fresh };
       counted = true;
     }
     if (counted) this.dirty = true;
