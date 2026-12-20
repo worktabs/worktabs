@@ -60,6 +60,13 @@ Versions released after the repository is made public also carry proof of which 
 - The settings file is `~/Library/Application Support/Worktabs/config.json`. code-server, the extensions, and the open tabs are kept in the same folder.
 - WSL tabs are not available (Windows only).
 
+## Uninstalling
+
+- Windows installer: uninstall Worktabs from "Installed apps" in Windows Settings. With the zip, delete its folder.
+- macOS: delete `Worktabs.app`.
+- Neither removes your settings and data. Delete the data folder as well if you no longer need them: `%APPDATA%\Worktabs` on Windows, `~/Library/Application Support/Worktabs` on macOS ([config.md](config.md)).
+- Each WSL distribution where you opened a tab keeps Worktabs' own files in `~/.worktabs`. [wsl.md](wsl.md#removing-worktabs-from-a-distribution) says what is there and how to remove it.
+
 ## App icon
 
 Worktabs uses a blue and violet mark of three stacked editor windows. While the app runs, its macOS Dock icon and Windows window icon follow the OS light or dark appearance, independently of the VS Code theme. On Windows, this follows the system appearance rather than the separate app appearance.
