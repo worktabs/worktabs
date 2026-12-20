@@ -4,7 +4,7 @@ const path = require('node:path');
 const { once } = require('node:events');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { discovery } = require('../src/mcp/discovery');
-const { Delivery } = require('../src/mcp/delivery');
+const { Delivery, eligible } = require('../src/mcp/delivery');
 const { createDelivery, serverOutput, connectDelivery } = require('../src/codex/codex-delivery');
 const { CodexObserver } = require('../src/codex/codex-events');
 const { jsonScanner } = require('../src/codex/codex-wrap');
@@ -15,7 +15,8 @@ const client = { id: 'reviewer', tokenHash: 'ab'.repeat(32), workspaces: [
   { alias: 'api', folder, conversations: '*', actions: ['list_conversations', 'send_message'] },
 ] };
 
-async function fixture(t, provider = 'codex') {
+// proc: the process that runs the conversation, as the app names it.
+async function fixture(t, provider = 'codex', proc = '42') {
   const tab = { id: 'tab', server: 'running', folder };
   const sessions = new ConversationStore();
   const tabs = new Map([[tab.id, tab]]);
@@ -30,7 +31,7 @@ async function fixture(t, provider = 'codex') {
     emit({});
   } else {
     for (const hook_event_name of ['UserPromptSubmit', 'Stop']) {
-      sessions.handle('tab', { session_id: 'session', prompt_id: 'prior', hook_event_name, cwd: folder }, '42');
+      sessions.handle('tab', { session_id: 'session', prompt_id: 'prior', hook_event_name, cwd: folder }, proc);
     }
   }
   const frame = {};
@@ -402,11 +403,11 @@ test('only an opted-in local launch receives delivery commands and can acknowled
 });
 
 // A Claude conversation whose process passed its inbox with SessionStart.
-async function inboxFixture(t, { policy = 'accept', post } = {}) {
-  const f = await fixture(t, 'claude');
+async function inboxFixture(t, { policy = 'accept', post, proc = '42' } = {}) {
+  const f = await fixture(t, 'claude', proc);
   const posted = [];
-  const inbox = { tabId: 'tab', proc: '42', socket: '/inbox', token: 'tok' };
-  f.delivery.claude = { get: (session, tabId, proc) => session === 'session' && tabId === 'tab' && proc === '42' ? inbox : null,
+  const inbox = { tabId: 'tab', proc, socket: '/inbox', token: 'tok' };
+  f.delivery.claude = { get: (session, tabId, owner) => session === 'session' && tabId === 'tab' && owner === proc ? inbox : null,
     post: post || (async (target, text) => { posted.push([target, text]); }), forget() {} };
   f.delivery.policy = async () => policy;
   const asked = [];
@@ -440,6 +441,19 @@ test('Claude receives a message through its inbox without review, and the receip
   f.delivery.clear('tab');
   await f.delivery.review('tab', 'session');
   assert.equal(f.asked.length, 1);
+});
+
+test('a Claude Code conversation in a WSL distribution is a destination, and one over SSH is not', async t => {
+  const f = await inboxFixture(t, { proc: 'wsl:Ubuntu:42' });
+  assert.deepEqual(await f.send.run(f.args), { status: 'pending' });
+  assert.equal(f.posted.length, 1);
+  assert.equal(f.posted[0][0], f.inbox);
+  // An SSH host's process (wsl:ssh:<host>:<pid>) has no inbox Worktabs can reach.
+  const target = owner => ({ tab: { server: 'running', folder }, row: { cwd: folder, display: { state: 'done' } },
+    live: { owner, turnId: 'prior', pendingRequests: [], currentState: 'idle' } });
+  assert.equal(eligible(target('wsl:Ubuntu:42')), null);
+  assert.equal(eligible(target('wsl:ssh:build:42')), 'unavailable');
+  assert.equal(eligible(target('wsl:Ubuntu:')), 'unavailable');
 });
 
 test('a busy Claude conversation with an inbox is a destination, and a message it absorbs joins the running turn', async t => {

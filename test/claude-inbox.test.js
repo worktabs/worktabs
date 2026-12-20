@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { EventEmitter, once } = require('node:events');
 const { ClaudeInboxes, inboundPolicy, inboundSettingsFiles, inboxText } = require('../src/mcp/claude-inbox');
+const { windowsPath } = require('../src/wsl/wsl');
 const { tempDir } = require('./support');
 
 // A pipe on Windows and a socket elsewhere, as Claude Code listens.
@@ -41,6 +42,18 @@ test('an inbox post rejects when nothing listens or the connection never opens',
   const never = () => Object.assign(new EventEmitter(), { setTimeout: (ms, fn) => setTimeout(fn, ms), destroy() {}, end() {} });
   const stuck = new ClaudeInboxes({ timeout: 50, connect: /** @type {any} */ (never) });
   await assert.rejects(stuck.post({ tabId: 'tab', proc: '42', socket: 'unused', token: 'tok' }, 'x'), /timeout/);
+});
+
+test('an inbox in WSL posts through the distribution\'s agent, which alone can open it', async () => {
+  const inboxes = new ClaudeInboxes({ connect: /** @type {any} */ (() => assert.fail('connected')) });
+  const posted = [];
+  inboxes.remember('tab', 'wsl:Ubuntu:42', 'session', { socket: 'wsl:ab12', token: '', post: async text => { posted.push(text); return { ok: true }; } });
+  const inbox = inboxes.get('session', 'tab', 'wsl:Ubuntu:42');
+  assert.equal(await inboxes.post(/** @type {any} */ (inbox), 'Done.'), undefined);
+  assert.deepEqual(posted, ['Done.']);
+  // A post the agent could not make rejects like one to a socket.
+  const gone = Object.assign(new Error('No such inbox'), { code: 'ENOENT' });
+  await assert.rejects(inboxes.post({ tabId: 'tab', proc: 'wsl:Ubuntu:42', socket: 'wsl:cd34', token: '', post: async () => { throw gone; } }, 'x'), /No such inbox/);
 });
 
 test('an inbox belongs to the tab and process that started the session', () => {
@@ -87,6 +100,18 @@ test('the settings files cover managed, user, project and local settings', () =>
   assert.equal(windows[0], 'D:\\Apps\\ClaudeCode\\managed-settings.json');
   assert.equal(windows[1], path.join(path.resolve('config'), 'settings.json'));
   assert.equal(inboundSettingsFiles(folder, { platform: 'darwin', env: {} })[0], '/Library/Application Support/ClaudeCode/managed-settings.json');
+});
+
+test('a folder in WSL has its distribution\'s settings files, and none while its Claude Code folder is not known', async () => {
+  const folder = windowsPath('Ubuntu', '/home/me/app');
+  assert.equal(inboundSettingsFiles(folder), null);
+  assert.equal(await inboundPolicy(folder, { files: null, read: async () => assert.fail('read') }), 'unknown');
+  const asked = [];
+  // The folder CLAUDE_CONFIG_DIR names there, or ~/.claude.
+  const files = inboundSettingsFiles(folder, { wslClaudeDir: distro => { asked.push(distro); return '/home/me/.config/claude'; } });
+  assert.deepEqual(asked, ['Ubuntu']);
+  assert.deepEqual(files, [windowsPath('Ubuntu', '/etc/claude-code/managed-settings.json'), windowsPath('Ubuntu', '/home/me/.config/claude/settings.json'),
+    windowsPath('Ubuntu', '/home/me/app/.claude/settings.json'), windowsPath('Ubuntu', '/home/me/app/.claude/settings.local.json')]);
 });
 
 test('the delivered text names its sender and carries the marker', () => {

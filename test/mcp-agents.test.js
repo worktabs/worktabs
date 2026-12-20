@@ -416,7 +416,7 @@ test('an agent with Delegate lists its tools at once, and Claude Code delegates 
 });
 
 // A WSL folder is a Windows path (\\wsl.localhost\...), which other systems do not take as absolute.
-test('a conversation in WSL is the caller of its calls, but cannot delegate: its report could not come back',
+test('a conversation in WSL is the caller of the calls its token makes through the relay',
   { skip: process.platform !== 'win32' && 'WSL tabs run on Windows only' }, async t => {
   const { port, settings, hooks, start, sessions, file, tokens, listener } = await setup(t);
   settings.setAgent('claude', { enabled: true, preset: 'delegate' });
@@ -427,13 +427,38 @@ test('a conversation in WSL is the caller of its calls, but cannot delegate: its
   const read = () => expandGrants(withAgents(readGrants(file), tokens), openTabs());
   assert.equal(authenticate(read, port, 'Bearer ' + token, tokens, holder => callerOf(sessions, openTabs(), holder, null, tokens))?.parent?.conversation,
     'claude:boss');
-  // Worktabs cannot deliver to a conversation in WSL yet, so it starts nothing for one.
-  const workspaces = await invoke(port, token, 'list_workspaces', {});
-  assert.equal(workspaces.length, 2);
-  const alias = workspaces[0].alias;
-  assert.deepEqual(await invoke(port, token, 'start_conversation', { requestId: 'job', workspace: alias, provider: 'claude', message: 'Work' }),
-    { status: 'unavailable' });
-  assert.deepEqual(await invoke(port, token, 'create_worktree', { requestId: 'branch', repository: alias, branch: 'feat/x' }), { status: 'unavailable' });
+});
+
+test('the relay answers a prompt submitted in WSL with the message the user attached in Review, and nothing else', async () => {
+  const contexts = [];
+  const delivery = { inbox: new Map(), context: async (tab, proc, input) => {
+    contexts.push([tab, proc, input]);
+    if (input.prompt === 'fail') throw new Error('gone');
+    return input.prompt === 'attach' ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'From reviewer' } } : null;
+  } };
+  const hooks = /** @type {any} */ ({ delivery, tokenAnswer: () => assert.fail('token') });
+  // The hook input names the distribution's paths, which the app reads as its own.
+  const relay = wslRelay({ manager: ubuntu, tokens: /** @type {any} */ ({}), hooks, listener: () => null,
+    localInput: (tab, input) => ({ ...input, cwd: 'local:' + input.cwd }) });
+  const prompt = (fields, body = JSON.stringify({ hook_event_name: 'UserPromptSubmit', cwd: '/home/me/app', ...fields })) =>
+    relayed(relay, { route: 'prompt', tab: 'w', proc: 'wsl:Ubuntu:900', body });
+  // Nothing waits for review, so no prompt is held up.
+  assert.deepEqual(await prompt({ prompt: 'attach' }), { status: 204 });
+  assert.equal(contexts.length, 0);
+  delivery.inbox.set('message', {});
+  const attached = await prompt({ prompt: 'attach' });
+  assert.equal(attached.status, 200);
+  assert.equal(attached.type, 'application/json');
+  assert.equal(JSON.parse(attached.body).hookSpecificOutput.additionalContext, 'From reviewer');
+  assert.deepEqual(contexts[0], ['w', 'wsl:Ubuntu:900', { hook_event_name: 'UserPromptSubmit', cwd: 'local:/home/me/app', prompt: 'attach' }]);
+  assert.deepEqual(await prompt({ prompt: 'plain' }), { status: 204 });
+  assert.deepEqual(await prompt({ prompt: 'fail' }), { status: 204 });
+  // Another hook, a body that is not JSON, and a tab of another distribution get no context.
+  assert.deepEqual(await prompt({ hook_event_name: 'Stop', prompt: 'attach' }), { status: 204 });
+  assert.deepEqual(await prompt({}, 'not json'), { status: 204 });
+  assert.deepEqual(await relayed(relay, { route: 'prompt', tab: 'a', proc: 'wsl:Ubuntu:900', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'attach' }) }),
+    { status: 204 });
+  assert.equal(contexts.length, 3);
 });
 
 test('Codex with Delegate delegates from the thread that makes the call, as its wrapper reports it', async t => {
@@ -478,10 +503,11 @@ test('Codex with Delegate delegates from the thread that makes the call, as its 
 });
 
 // Assignments of a delegating agent, whose conversation "boss" runs in process 100 of tab b.
-function delegating(t, agent = 'claude') {
+// away names the parent's folder when it is not on this machine.
+function delegating(t, agent = 'claude', away = null) {
   const dir = tempDir(t);
-  const folders = { boss: path.join(dir, 'boss'), kid: path.join(dir, 'kid') };
-  for (const folder of Object.values(folders)) fs.mkdirSync(folder);
+  const folders = { boss: away || path.join(dir, 'boss'), kid: path.join(dir, 'kid') };
+  for (const folder of Object.values(folders)) if (folder !== away) fs.mkdirSync(folder);
   const tabs = new Map([['b', { id: 'b', folder: folders.boss, server: 'running' }]]);
   const file = path.join(dir, 'local-mcp.json');
   fs.writeFileSync(file, JSON.stringify({ port: 4000, clients: [],
@@ -571,6 +597,37 @@ test('a Claude Code parent gets its child\'s report through its inbox, and anoth
   // The ledger keeps digests: neither the parent's folder and conversation nor the assignment.
   const ledger = fs.readFileSync(path.join(dir, 'mcp-assignments.json'), 'utf8');
   for (const secret of ['boss', 'Private prompt']) assert.ok(!ledger.includes(secret), secret);
+});
+
+// A WSL folder is a Windows path (\\wsl.localhost\...), which other systems do not take as absolute.
+test('a Claude Code conversation in WSL delegates to this machine, and Codex there cannot yet: its report could not come back',
+  { skip: process.platform !== 'win32' && 'WSL tabs run on Windows only' }, async t => {
+  const { folders, tabs, sessions, discover, router, opened, posted, me } = delegating(t, 'claude', wsl);
+  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
+  const kid = [...discover.workspaces(me(), 'start_conversation')].find(item => item.scope.folder === folders.kid).scope.alias;
+  const call = { workspace: kid, provider: 'codex', message: 'Work', requestId: 'job' };
+  const begin = () => router.tools(me()).find(tool => tool.name === 'start_conversation').run(call);
+  const { assignment, status } = await begin();
+  assert.equal(status, 'review_required');
+  const { tab, prompt } = opened[0];
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'working', started: true, submitted: true, prompt }, '51');
+  assert.equal((await begin()).status, 'started');
+  claudeTurn(sessions, 'b', wsl, 'boss', 'turn-1', '100', true);
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'done', outcome: 'completed',
+    report: 'Worktabs ' + assignment + ' result: done' }, '51');
+  router.replies.schedule();
+  for (let i = 0; i < 20 && !posted.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  // The inbox of a session in WSL posts through the distribution's agent (claude-inbox.js).
+  assert.equal(posted.length, 1);
+  assert.match(posted[0][1], new RegExp('Worktabs assignment ' + assignment + ' result: done'));
+
+  // Codex in WSL keeps its wrapper's connection there, which Worktabs does not reach yet.
+  const codex = delegating(t, 'codex', wsl);
+  codex.tabs.set(codex.folders.kid, { id: codex.folders.kid, folder: codex.folders.kid, server: 'running' });
+  const target = [...codex.discover.workspaces(codex.me(), 'start_conversation')].find(item => item.scope.folder === codex.folders.kid).scope.alias;
+  assert.deepEqual(await codex.router.tools(codex.me()).find(tool => tool.name === 'start_conversation').run({ ...call, workspace: target }),
+    { status: 'unavailable' });
+  assert.equal(codex.opened.length, 0);
 });
 
 test('a delegating Claude Code creates the branch it names next to a granted repository, opens its tab and starts a child there', async t => {

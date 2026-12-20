@@ -8,6 +8,7 @@ const { Ledger, digest } = require('./ledger');
 const { inboxText } = require('./claude-inbox');
 const { withParent } = require('./agent-tokens');
 const { branchName } = require('./grants');
+const { parseWslPath } = require('../wsl/wsl');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
 const request = { requestId: id, workspace: id };
@@ -33,6 +34,11 @@ function local(folder) {
   if (!folder || path.resolve(folder) !== folder || /^[\\/]{2}/.test(folder)) return false;
   try { return fs.statSync(folder).isDirectory() && sameFolder(fs.realpathSync.native(folder), folder); }
   catch { return false; }
+}
+
+// A parent its report can reach: a local folder, or a Claude Code conversation in a WSL folder.
+function reachable(parent) {
+  return local(parent.tab.folder) || (parent.provider === 'claude' && !!parseWslPath(parent.tab.folder));
 }
 
 function selector(target) {
@@ -172,9 +178,10 @@ class Assignments {
     if (existing) return existing.hash === hash ? this.result(client, existing) : { status: 'conflict' };
     const scope = client.workspaces.find(s => s.alias === (args.repository ?? args.workspace) && s.actions.includes(action));
     const parent = this.parent(client);
-    // The parent must run on this machine: Delivery cannot bring a report to a conversation in WSL.
+    // The parent runs on this machine, or is a Claude Code conversation in WSL, whose report the
+    // distribution's agent delivers. Codex in WSL cannot be reached yet.
     if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
-        !sameFolder(parent.row.cwd, parent.tab.folder) || !local(parent.tab.folder)) return { status: 'unavailable' };
+        !sameFolder(parent.row.cwd, parent.tab.folder) || !reachable(parent)) return { status: 'unavailable' };
     if (args.provider && (!scope.providers?.includes(args.provider) || !this.runtime.providers().includes(args.provider))) {
       return { status: 'unsupported_provider' };
     }

@@ -9,13 +9,15 @@
 // refused message, so Worktabs reads that setting first and leaves those
 // sessions to the review flow.
 const { EventEmitter } = require('node:events');
-const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { parseWslPath, windowsPath } = require('../wsl/wsl');
+const { readText } = require('../wsl/wsl-files');
 
 /**
- * @typedef {{ tabId: string, proc: string, socket: string, token: string }} Inbox
+ * @typedef {{ tabId: string, proc: string, socket: string, token: string, post?: (text: string) => Promise<unknown> }} Inbox
+ *   post: an inbox in a WSL distribution, which only the distribution's agent can open
  */
 
 // Emits 'session' (tabId, proc, sessionId) for each inbox it learns: a new assignment waits
@@ -36,11 +38,11 @@ class ClaudeInboxes extends EventEmitter {
    * A session's inbox, from its SessionStart. A resumed session in another
    * process replaces the old one.
    * @param {string} tabId @param {string} proc @param {string} sessionId
-   * @param {{ socket: string, token: string }} inbox
+   * @param {{ socket: string, token: string, post?: (text: string) => Promise<unknown> }} inbox
    * @param {string} [source] How the session started: startup, resume, clear or compact.
    */
-  remember(tabId, proc, sessionId, { socket, token }, source = '') {
-    this.sessions.set(sessionId, { tabId, proc, socket, token });
+  remember(tabId, proc, sessionId, { socket, token, post }, source = '') {
+    this.sessions.set(sessionId, { tabId, proc, socket, token, ...(post ? { post } : {}) });
     if (this.sessions.size > 1024) this.sessions.delete(this.sessions.keys().next().value);
     this.emit('session', tabId, proc, sessionId, source);
   }
@@ -68,6 +70,7 @@ class ClaudeInboxes extends EventEmitter {
    * @param {string} text
    */
   post(inbox, text) {
+    if (inbox.post) return inbox.post(text).then(() => undefined);
     return new Promise((resolve, reject) => {
       const socket = this.connect(inbox.socket);
       let settled = false;
@@ -90,11 +93,25 @@ class ClaudeInboxes extends EventEmitter {
 
 /**
  * The settings files that can set `crossSessionInbound` for a session in
- * `folder`: managed, user, project and local.
+ * `folder`: managed, user, project and local. A folder in WSL has the
+ * distribution's managed and user settings, by their \\wsl.localhost paths;
+ * null while its Claude Code settings folder is not known, since a file that
+ * cannot be checked keeps the review flow.
  * @param {string} folder
- * @param {{ home?: string, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ home?: string, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv,
+ *   wslClaudeDir?: (distro: string) => string | null | undefined }} [options] wslClaudeDir:
+ *   the Linux path of Claude Code's settings folder in the distribution
+ *   (WslCodeServerManager.claudeConfigDir)
+ * @returns {string[] | null}
  */
-function inboundSettingsFiles(folder, { home = os.homedir(), platform = process.platform, env = process.env } = {}) {
+function inboundSettingsFiles(folder, { home = os.homedir(), platform = process.platform, env = process.env, wslClaudeDir = () => null } = {}) {
+  const wsl = parseWslPath(folder);
+  if (wsl) {
+    const config = wslClaudeDir(wsl.distro);
+    if (!config) return null;
+    return [windowsPath(wsl.distro, '/etc/claude-code/managed-settings.json'), windowsPath(wsl.distro, path.posix.join(config, 'settings.json')),
+      path.win32.join(folder, '.claude', 'settings.json'), path.win32.join(folder, '.claude', 'settings.local.json')];
+  }
   const managed = platform === 'win32' ? path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json')
     : platform === 'darwin' ? '/Library/Application Support/ClaudeCode/managed-settings.json'
       : '/etc/claude-code/managed-settings.json';
@@ -109,10 +126,12 @@ function inboundSettingsFiles(folder, { home = os.homedir(), platform = process.
  * as JSON, keeps the review flow, since Worktabs could not tell a held
  * message from a lost one.
  * @param {string} folder
- * @param {{ files?: string[], read?: (file: string) => Promise<string> }} [options]
+ * @param {{ files?: string[] | null, read?: (file: string) => Promise<string> }} [options] read: through the
+ *   distribution's agent for a file in WSL while it runs (wsl-files.js)
  * @returns {Promise<'accept' | 'hold' | 'refuse' | 'unknown'>}
  */
-async function inboundPolicy(folder, { files = inboundSettingsFiles(folder), read = file => fs.promises.readFile(file, 'utf8') } = {}) {
+async function inboundPolicy(folder, { files = inboundSettingsFiles(folder), read = file => readText(file) } = {}) {
+  if (!files) return 'unknown';
   for (const file of files) {
     let text;
     try {

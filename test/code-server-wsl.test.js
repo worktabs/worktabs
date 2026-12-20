@@ -400,3 +400,23 @@ test('a WSL VSIX that fails still fails the sync, after the rest are installed',
   await assert.rejects(f.manager.syncExtensions(), /acme\.broken-1\.0\.0\.vsix: Error: .*acme\.broken-1\.0\.0\.vsix is not reachable/);
   assert.deepEqual(f.installs().map((event) => path.posix.basename(event.slice('install '.length))), ['acme.broken-1.0.0.vsix', 'acme.up', 'acme.other-1.0.0.vsix']);
 });
+
+test('Claude Code\'s settings folder in WSL is the one CLAUDE_CONFIG_DIR names in the user\'s shell, else ~/.claude', async (t) => {
+  const { manager } = distro(t);
+  const wsl = /** @type {any} */ (manager.wsl);
+  // Without its agent nothing is asked: the caller keeps the review flow.
+  assert.equal(await manager.claudeConfigDir(), null);
+  wsl.agent = {};
+  const calls = [];
+  let value = '';
+  wsl.exec = async (command, args, options) => { calls.push([command, args, options.shellEnv]); return `${value}\n`; };
+  assert.equal(await manager.claudeConfigDir(), '/home/me/.claude');
+  assert.deepEqual(calls[0], ['/server/lib/node', ['-p', 'process.env.CLAUDE_CONFIG_DIR || ""'], true]);
+  value = '/opt/claude';
+  assert.equal(await manager.claudeConfigDir(), '/opt/claude');
+  value = '.config/claude';
+  assert.equal(await manager.claudeConfigDir(), '/home/me/.config/claude');
+  manager.home = null;
+  assert.equal(await manager.claudeConfigDir(), null);
+  assert.equal(calls.length, 3);
+});

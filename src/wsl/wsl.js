@@ -200,7 +200,9 @@ class WslDistro extends EventEmitter {
     };
     proc.on('exit', (code) => gone(`code ${code}${agent.stderr ? `: ${agent.stderr.trim()}` : ''}`));
     proc.on('error', (error) => gone(error.message));
-    const { hookPort } = await this.request({ op: 'init', token, privateState: !!this.host }, this.host ? 30000 : 0).catch((error) => {
+    // Messages reach the Claude Code sessions of a WSL distribution through the agent. SSH hosts
+    // are not connected to local MCP.
+    const { hookPort } = await this.request({ op: 'init', token, privateState: !!this.host, delivery: !this.host }, this.host ? 30000 : 0).catch((error) => {
       if (this.host) proc.kill();
       throw error;
     });
@@ -267,7 +269,7 @@ class WslDistro extends EventEmitter {
     }
     switch (message.event) {
       case 'request':
-        this.emit('request', message.route, message.tab, message.proc, message.body);
+        this.emit('request', message.route, message.tab, message.proc, message.body, typeof message.inbox === 'string' ? message.inbox : null);
         break;
       case 'proc-exit':
         this.emit('proc-exit', message.proc);

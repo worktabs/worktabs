@@ -138,7 +138,9 @@ class WslCodeServerManager extends InstanceManager {
       instance.output = (instance.output + text).slice(-4000);
       fs.appendFile(this.logFile(tabId), text, () => {});
     });
-    this.wsl.on('request', (route, tabId, pid, raw) => this.emit('request', route, tabId, pid ? this.procId(pid) : null, raw));
+    // A Claude Code session's inbox stays with the agent, which posts to it (wsl-agent.js inboxPost).
+    this.wsl.on('request', (route, tabId, pid, raw, handle) => this.emit('request', route, tabId, pid ? this.procId(pid) : null, raw,
+      handle && pid ? { socket: `wsl:${handle}`, token: '', post: (/** @type {string} */ text) => this.wsl.request({ op: 'inboxPost', handle, text }, 10000) } : null));
     this.wsl.on('proc-exit', (pid) => this.emit('proc-exit', this.procId(pid)));
     // A request that needs the app's answer (wsl-agent.js ask): route, tab, the wrapper's process
     // as the app names it, and the rest as the agent sent it; reply({ status, type, body }) answers.
@@ -174,6 +176,16 @@ class WslCodeServerManager extends InstanceManager {
 
   get nodeExe() {
     return `${this.codeServerDir}/lib/node`;
+  }
+
+  // Claude Code's settings folder in this distribution: CLAUDE_CONFIG_DIR as the user's shell
+  // sets it, since the extension host, and so claude, starts with that environment; else
+  // ~/.claude. Null without a running agent or a known home, and for SSH hosts, which get no
+  // delivery: the caller keeps the review flow.
+  async claudeConfigDir() {
+    if (this.host || !this.home || !this.wsl.agent) return null;
+    const value = (await this.wsl.exec(this.nodeExe, ['-p', 'process.env.CLAUDE_CONFIG_DIR || ""'], { shellEnv: true, timeout: 5000 })).trim();
+    return value ? path.posix.resolve(this.home, value) : path.posix.join(this.home, '.claude');
   }
 
   // A claude process in this distribution, as the SessionTracker names it: its pid alone

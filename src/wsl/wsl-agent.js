@@ -13,7 +13,10 @@
 //     them on to the app (with WSL's default NAT networking, Windows' 127.0.0.1 cannot be
 //     reached from here), and tells the app when a claude process that sent hooks has ended;
 //   - relays the agents' local MCP traffic, which needs an answer: a wrapper's request for its
-//     agent's token, and the agent's requests to /mcp, which go on to the app's listener.
+//     agent's token, and the agent's requests to /mcp, which go on to the app's listener;
+//   - in WSL, delivers the app's messages to Claude Code sessions: it keeps each session's
+//     cross-session inbox and posts to it for the app, and asks the app whether a reviewed
+//     message goes with a prompt being submitted.
 //
 //   node wsl-agent.js hook
 //     Command hook for SessionStart, which cannot use an http hook: posts standard input to
@@ -28,6 +31,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const readline = require('readline');
@@ -377,12 +381,70 @@ async function relayToken(req, res) {
   res.end(reply.status === 200 ? reply.body || '' : '');
 }
 
+// ---- Delivery to Claude Code ----------------------------------------------------------------
+// For a WSL distribution (not an SSH host), the app delivers messages to the Claude Code sessions
+// here. A session's cross-session inbox is a Unix socket in this system, which the app cannot
+// open from Windows. Its token stays here: the app names an inbox by a handle and asks this agent
+// to post to it (inboxPost).
+let delivery = false;
+// How long a prompt may wait for the app to say whether a reviewed message goes with it.
+const PROMPT_TIMEOUT = 3000;
+// handle -> { socket, token, proc }
+const inboxes = new Map();
+
+// Whether a hook body is a prompt being submitted, the only hook the app may answer.
+function promptSubmit(raw) {
+  if (!delivery || !raw.includes('"UserPromptSubmit"')) return false;
+  try { return JSON.parse(raw)?.hook_event_name === 'UserPromptSubmit'; } catch { return false; }
+}
+
+// The inbox SessionStart passes (wsl-agent.js hook adds it, as claude-wrap does on Windows), kept
+// under a new handle; null when there is none. The app takes an inbox from SessionStart only.
+function keepInbox(headers, raw, proc) {
+  if (!delivery || !raw.includes('"SessionStart"')) return null;
+  try { if (JSON.parse(raw)?.hook_event_name !== 'SessionStart') return null; } catch { return null; }
+  const socket = headers['x-claude-inbox'];
+  const secret = headers['x-claude-inbox-token'];
+  if (typeof socket !== 'string' || typeof secret !== 'string' || !socket.startsWith('/') || socket.length > 1024 ||
+      !secret || secret.length > 512 || /[\x00-\x1f\x7f]/.test(socket + secret)) return null;
+  const handle = crypto.randomBytes(16).toString('hex');
+  inboxes.set(handle, { socket, token: secret, proc });
+  if (inboxes.size > 1024) inboxes.delete(inboxes.keys().next().value);
+  return handle;
+}
+
+// Writes the auth line and one message to an inbox, then closes, as ClaudeInboxes.post does on
+// Windows. Resolves once both lines are flushed; rejects when they could not be written.
+function inboxPost({ handle, text }) {
+  const inbox = inboxes.get(handle);
+  if (!inbox || typeof text !== 'string') throw Object.assign(new Error('No such inbox'), { code: 'ENOENT' });
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(inbox.socket);
+    let settled = false;
+    const settle = (error) => {
+      if (settled) return;
+      settled = true;
+      if (error) {
+        socket.destroy();
+        reject(error);
+      } else resolve({});
+    };
+    socket.setTimeout(5000, () => settle(new Error('timeout')));
+    socket.on('error', settle);
+    socket.on('finish', () => settle(null));
+    socket.on('connect', () => {
+      socket.end(`${JSON.stringify({ type: 'auth', token: inbox.token })}\n${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`);
+    });
+  });
+}
+
 // Only restrict Worktabs writes. A process-wide umask would also change
 // permissions in the user's repositories and interactive terminals.
 let privateState = false;
-function listen({ token: given, privateState: restricted = false }) {
+function listen({ token: given, privateState: restricted = false, delivery: deliver = false }) {
   privateState = restricted;
   token = given;
+  delivery = deliver;
   if (server) return { hookPort: server.address().port };
   server = http.createServer((req, res) => {
     if (req.url === '/mcp') {
@@ -401,14 +463,24 @@ function listen({ token: given, privateState: restricted = false }) {
     let raw = '';
     req.setEncoding('utf8');
     req.on('data', (chunk) => (raw += chunk));
-    req.on('end', () => {
-      // Empty 2xx: no decision, so permission prompts stay with the extension's UI.
-      res.writeHead(200);
-      res.end();
+    req.on('end', async () => {
       // Node joins repeated custom headers into one string, so only set-cookie is an array.
       const proc = /^\d+$/.test(/** @type {string} */ (req.headers['x-wrapper-proc'] || '')) ? Number(req.headers['x-wrapper-proc']) : null;
+      const tab = req.headers['x-wrapper-tab'] || '';
+      // A message the user attached to their next prompt goes with it as hook context, which only
+      // the app knows of. Every other hook gets an empty 2xx: no decision, so permission prompts
+      // stay with the extension's UI.
+      const reply = req.url === '/hook' && proc && promptSubmit(raw) ? await ask({ route: 'prompt', tab, proc, body: raw }, PROMPT_TIMEOUT) : null;
+      if (reply?.status === 200 && reply.type === 'application/json' && reply.body) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(reply.body);
+      } else {
+        res.writeHead(200);
+        res.end();
+      }
       if ((req.url === '/hook' || req.url === '/codex') && proc) watched.add(proc);
-      send({ event: 'request', route: req.url.slice(1), tab: req.headers['x-wrapper-tab'] || '', proc, body: raw });
+      const inbox = req.url === '/hook' && proc ? keepInbox(req.headers, raw, proc) : null;
+      send({ event: 'request', route: req.url.slice(1), tab, proc, body: raw, ...(inbox ? { inbox } : {}) });
     });
   });
   return new Promise((resolve, reject) => {
@@ -421,6 +493,7 @@ setInterval(() => {
   for (const pid of watched) {
     if (alive(pid)) continue;
     watched.delete(pid);
+    for (const [handle, inbox] of inboxes) if (inbox.proc === pid) inboxes.delete(handle);
     send({ event: 'proc-exit', proc: pid });
   }
 }, 2000).unref();
@@ -459,6 +532,7 @@ async function readRange({ path: file, start, end }) {
 
 const OPS = {
   answer,
+  inboxPost,
   editorSocket,
   helper,
   readRange,
@@ -542,6 +616,11 @@ function postHook() {
         'X-Wrapper-Token': WORKTABS_HOOK_TOKEN || '',
         'X-Wrapper-Tab': WORKTABS_TAB_ID || '',
         'X-Wrapper-Proc': WORKTABS_PROC_ID || '',
+        // The session's cross-session inbox, which Claude Code exports only to hooks.
+        ...(process.env.CLAUDE_CODE_MESSAGING_SOCKET && process.env.CLAUDE_CODE_MESSAGING_TOKEN ? {
+          'X-Claude-Inbox': process.env.CLAUDE_CODE_MESSAGING_SOCKET,
+          'X-Claude-Inbox-Token': process.env.CLAUDE_CODE_MESSAGING_TOKEN,
+        } : {}),
       },
     }, (res) => {
       res.resume();
