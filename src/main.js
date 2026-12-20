@@ -37,6 +37,7 @@ const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources')
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
 const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
+const { inboundPolicy, inboundSettingsFiles } = require('./mcp/claude-inbox');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
@@ -50,7 +51,7 @@ const { createMenus, groupName } = require('./window/menus');
 const { createSettingsActions } = require('./window/settings-actions');
 const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
-const { wireHooks } = require('./conversations/hook-events');
+const { localHookInput, wireHooks } = require('./conversations/hook-events');
 const { createTabStore } = require('./tabs/tab-store');
 const { createWindowLayout, overlayColors } = require('./window/window-layout');
 const { viewPreferences } = require('./window/web-preferences');
@@ -640,12 +641,14 @@ function createWslServers(distro) {
   });
   manager.on('exit', onServerExit);
   // What the distribution's agent relays for local MCP. SSH tabs are not connected.
-  const relay = wslRelay({ manager, tokens: agentTokens, hooks, listener: () => listenerStatus(localMcpServer) });
+  const relay = wslRelay({ manager, tokens: agentTokens, hooks, listener: () => listenerStatus(localMcpServer),
+    localInput: (tabId, input) => localHookInput(tabs.get(tabId)?.folder, input) });
   manager.on('ask', (request, reply) => (host ? reply({ status: 404 }) : relay(request, reply)));
   // Hooks and the helper extension's requests from the distribution, through its agent.
-  manager.on('request', (route, tabId, procId, raw) => {
+  // A Claude Code session's inbox comes with its SessionStart. SSH hosts get no delivery.
+  manager.on('request', (route, tabId, procId, raw, inbox) => {
     if (host && (!manager.instances.has(tabId) || route === 'explore')) return;
-    hooks.receive(route, tabId, procId, raw);
+    hooks.receive(route, tabId, procId, raw, host ? null : inbox);
   });
   manager.on('proc-exit', (procId) => {
     sessions.endProc(procId);
@@ -1485,6 +1488,10 @@ app.whenReady().then(async () => {
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
+      // Whether Claude Code takes messages from other sessions, from the settings files of the
+      // session's system: a WSL session reads its distribution's.
+      policy: (folder) => inboundPolicy(folder, { files: inboundSettingsFiles(folder, {
+        wslHome: () => /** @type {any} */ (codeServers.forFolder(folder))?.home || null }) }),
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation
       // there. The tab the user is in stays in front.

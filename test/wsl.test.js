@@ -158,11 +158,13 @@ test('WslDistro passes on the events of its agent, and changes to the watch they
   const events = [];
   for (const name of ['request', 'proc-exit', 'instance-exit', 'output']) distro.on(name, (...args) => events.push([name, ...args]));
   distro.onLine(JSON.stringify({ event: 'request', route: '/hook', tab: 't1', proc: 7, body: '{}' }));
+  // A SessionStart names the handle the agent keeps the session's inbox under.
+  distro.onLine(JSON.stringify({ event: 'request', route: '/hook', tab: 't1', proc: 7, body: '{}', inbox: 'ab12' }));
   distro.onLine(JSON.stringify({ event: 'proc-exit', proc: 7 }));
   distro.onLine(JSON.stringify({ event: 'exit', name: 'cs', code: 0 }));
   distro.onLine(JSON.stringify({ event: 'output', name: 'cs', text: 'hi' }));
   distro.onLine(JSON.stringify({ event: 'unknown' }));
-  assert.deepEqual(events, [['request', '/hook', 't1', 7, '{}'], ['proc-exit', 7], ['instance-exit', 'cs', 0], ['output', 'cs', 'hi']]);
+  assert.deepEqual(events, [['request', '/hook', 't1', 7, '{}', null], ['request', '/hook', 't1', 7, '{}', 'ab12'], ['proc-exit', 7], ['instance-exit', 'cs', 0], ['output', 'cs', 'hi']]);
 
   const changes = [];
   const watching = distro.watch(['/repo'], (folder, file) => changes.push([folder, file]));

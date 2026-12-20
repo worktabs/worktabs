@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const path = require('path');
 const readline = require('readline');
 const test = require('node:test');
@@ -348,6 +349,93 @@ test('the agent passes on hook requests with the token, and says when their proc
 
   claude.kill();
   assert.deepEqual(await agent.next((m) => m.event === 'proc-exit'), { event: 'proc-exit', proc: claude.pid });
+});
+
+test('in WSL the agent asks the app what goes with a prompt being submitted, and only then', async (t) => {
+  const agent = startAgent(t);
+  const { hookPort } = await agent.request({ op: 'init', token: 'secret', delivery: true });
+  const post = (body) => fetch(`http://127.0.0.1:${hookPort}/hook`, {
+    method: 'POST', headers: { 'X-Wrapper-Token': 'secret', 'X-Wrapper-Tab': 't1', 'X-Wrapper-Proc': '4242' }, body,
+  });
+  const prompt = '{"hook_event_name":"UserPromptSubmit","prompt":"Go"}';
+  const context = JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'From reviewer' } });
+
+  const attached = post(prompt);
+  const asked = await agent.next((m) => m.event === 'ask');
+  assert.deepEqual({ ...asked, ask: 0 }, { event: 'ask', ask: 0, route: 'prompt', tab: 't1', proc: 4242, body: prompt });
+  await agent.request({ op: 'answer', ask: asked.ask, status: 200, type: 'application/json', body: context });
+  const response = await attached;
+  assert.equal(response.headers.get('content-type'), 'application/json');
+  assert.equal(await response.text(), context);
+  // The hook still reaches the app as every hook does.
+  assert.equal((await agent.next((m) => m.event === 'request')).body, prompt);
+
+  // No context: the prompt goes on as it is.
+  const plain = post(prompt);
+  await agent.request({ op: 'answer', ask: (await agent.next((m) => m.event === 'ask')).ask, status: 204 });
+  assert.equal(await (await plain).text(), '');
+  // Other hooks are not asked about, and neither is a prompt on an SSH host.
+  assert.equal(await (await post('{"hook_event_name":"Stop"}')).text(), '');
+  await agent.request({ op: 'init', token: 'secret', delivery: false });
+  assert.equal(await (await post(prompt)).text(), '');
+  // The three hooks after the first, and no other question.
+  const events = [];
+  for (let i = 0; i < 3; i++) events.push((await agent.next((m) => m.event === 'request' || m.event === 'ask')).event);
+  assert.deepEqual(events, ['request', 'request', 'request']);
+});
+
+test('in WSL the agent keeps a Claude Code session\'s inbox from its SessionStart and posts the app\'s message to it', linux, async (t) => {
+  const dir = tempDir(t);
+  const socket = path.join(dir, 'inbox.sock');
+  const received = [];
+  const inbox = net.createServer((connection) => {
+    let text = '';
+    connection.setEncoding('utf8');
+    connection.on('data', (chunk) => (text += chunk));
+    connection.on('end', () => received.push(text));
+  });
+  await new Promise((resolve) => inbox.listen(socket, resolve));
+  t.after(() => inbox.close());
+  const agent = startAgent(t);
+  const { hookPort } = await agent.request({ op: 'init', token: 'secret', delivery: true });
+  const claude = spawn('sleep', ['30']);
+  t.after(() => claude.kill());
+  // What Claude Code runs for SessionStart, with the inbox it exports to its hooks.
+  const hook = (body, env = {}) => {
+    const proc = spawn(process.execPath, [AGENT, 'hook'], { env: { ...process.env, WORKTABS_HOOK_URL: `http://127.0.0.1:${hookPort}/hook`,
+      WORKTABS_HOOK_TOKEN: 'secret', WORKTABS_TAB_ID: 't1', WORKTABS_PROC_ID: String(claude.pid),
+      CLAUDE_CODE_MESSAGING_SOCKET: socket, CLAUDE_CODE_MESSAGING_TOKEN: 'inbox-secret', ...env } });
+    proc.stdin.end(body);
+    return new Promise((resolve) => proc.on('exit', resolve));
+  };
+  assert.equal(await hook('{"hook_event_name":"SessionStart","session_id":"s1"}'), 0);
+  const started = await agent.next((m) => m.event === 'request');
+  // The app gets a handle, never the socket or its token.
+  assert.match(started.inbox, /^[0-9a-f]{32}$/);
+  assert.ok(!JSON.stringify(started).includes('inbox-secret'));
+  assert.ok(!JSON.stringify(started).includes(socket));
+
+  assert.equal((await agent.request({ op: 'inboxPost', handle: started.inbox, text: 'Done.\nAll pass.' })).ok, true);
+  await waitFor(() => received.length === 1);
+  assert.deepEqual(received[0].split('\n').filter(Boolean).map((line) => JSON.parse(line)), [
+    { type: 'auth', token: 'inbox-secret' },
+    { type: 'user', message: { role: 'user', content: 'Done.\nAll pass.' } },
+  ]);
+  const unknown = await agent.request({ op: 'inboxPost', handle: 'ab'.repeat(16), text: 'x' });
+  assert.deepEqual([unknown.ok, unknown.code], [false, 'ENOENT']);
+
+  // Only SessionStart passes an inbox, and only in WSL: the app delivers nothing to an SSH host.
+  assert.equal(await hook('{"hook_event_name":"Stop"}'), 0);
+  assert.equal((await agent.next((m) => m.event === 'request')).inbox, undefined);
+  await agent.request({ op: 'init', token: 'secret', delivery: false });
+  assert.equal(await hook('{"hook_event_name":"SessionStart","session_id":"s2"}'), 0);
+  assert.equal((await agent.next((m) => m.event === 'request')).inbox, undefined);
+
+  // The inbox goes with its process.
+  claude.kill();
+  await agent.next((m) => m.event === 'proc-exit');
+  assert.equal((await agent.request({ op: 'inboxPost', handle: started.inbox, text: 'x' })).code, 'ENOENT');
+  assert.equal(received.length, 1);
 });
 
 test('the agent stops an instance with everything under it', linux, async (t) => {

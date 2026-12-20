@@ -50,7 +50,9 @@ function sameFolder(cwd, folder) {
 
 function eligible(target) {
   const { tab, row, live } = target;
-  if (tab.server !== 'running' || !/^\d+$/.test(live.owner) || !live.turnId || !sameFolder(row.cwd, tab.folder)) return 'unavailable';
+  // A process of this machine, or of a WSL distribution (wsl:<distro>:<pid>), which the
+  // distribution's agent delivers to. SSH sessions are not connected.
+  if (tab.server !== 'running' || !/^(\d+|wsl:[^:]+:\d+)$/.test(live.owner) || !live.turnId || !sameFolder(row.cwd, tab.folder)) return 'unavailable';
   if (row.display.state === 'waiting' || live.pendingRequests.length) return 'waiting';
   if (live.currentState !== 'idle' || row.display.state === 'working' || row.display.children) return 'busy';
   return null;

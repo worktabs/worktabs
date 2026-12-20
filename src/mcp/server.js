@@ -226,14 +226,18 @@ function forwardMcp(port, { headers = {}, body = '' }, timeout = 6 * 60 * 1000) 
 
 /**
  * Answers what a WSL distribution's agent asks (WslCodeServerManager 'ask'): its wrappers' token
- * requests, and its agents' requests to local MCP. Only a token Worktabs gave an agent process of
- * that distribution, in one of its tabs, goes on to the listener.
+ * requests, its agents' requests to local MCP, and whether a prompt being submitted carries a
+ * message the user attached in Review (route prompt, as HookServer answers UserPromptSubmit on
+ * this machine). Only a token Worktabs gave an agent process of that distribution, in one of its
+ * tabs, goes on to the listener.
  * @param {{ manager: { instances: Map<string, unknown>, procId: (pid: string) => string, mcpUrl: string | null },
  *   tokens: { holderOf: (authorization: unknown) => { tabId: string, procId: string } | null },
  *   hooks: { tokenAnswer: (route: string, tabId: unknown, procId: string, key: unknown, raw: string, url?: string | null) => { status: number, body?: string } },
- *   listener: () => { port: number, state: string } | null }} options
+ *   listener: () => { port: number, state: string } | null,
+ *   localInput?: (tabId: string, input: any) => any }} options localInput: the hook input with
+ *   the app's paths for the distribution's Linux paths (localHookInput)
  */
-function wslRelay({ manager, tokens, hooks, listener }) {
+function wslRelay({ manager, tokens, hooks, listener, localInput = (_tabId, input) => input }) {
   /** @param {any} request @param {(reply: { status: number, type?: string, body?: string }) => void} reply */
   return (request, reply) => {
     if (request.route === 'mcp') {
@@ -242,6 +246,19 @@ function wslRelay({ manager, tokens, hooks, listener }) {
       const status = listener();
       if (status?.state !== 'listening') return reply({ status: 503 });
       forwardMcp(status.port, request).then(reply);
+      return;
+    }
+    if (request.route === 'prompt') {
+      const delivery = /** @type {any} */ (hooks).delivery;
+      if (typeof request.tab !== 'string' || !manager.instances.has(request.tab) || typeof request.proc !== 'string' || !delivery?.inbox.size) {
+        return reply({ status: 204 });
+      }
+      let input;
+      try { input = JSON.parse(String(request.body ?? '')); } catch { return reply({ status: 204 }); }
+      if (input?.hook_event_name !== 'UserPromptSubmit') return reply({ status: 204 });
+      Promise.resolve(delivery.context(request.tab, request.proc, localInput(request.tab, input)))
+        .then((context) => reply(context ? { status: 200, type: 'application/json', body: JSON.stringify(context) } : { status: 204 }),
+          () => reply({ status: 204 }));
       return;
     }
     if (typeof request.tab !== 'string' || !manager.instances.has(request.tab) || typeof request.proc !== 'string') return reply({ status: 204 });

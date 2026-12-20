@@ -138,7 +138,9 @@ class WslCodeServerManager extends InstanceManager {
       instance.output = (instance.output + text).slice(-4000);
       fs.appendFile(this.logFile(tabId), text, () => {});
     });
-    this.wsl.on('request', (route, tabId, pid, raw) => this.emit('request', route, tabId, pid ? this.procId(pid) : null, raw));
+    // A Claude Code session's inbox stays with the agent, which posts to it (wsl-agent.js inboxPost).
+    this.wsl.on('request', (route, tabId, pid, raw, handle) => this.emit('request', route, tabId, pid ? this.procId(pid) : null, raw,
+      handle && pid ? { socket: `wsl:${handle}`, token: '', post: (/** @type {string} */ text) => this.wsl.request({ op: 'inboxPost', handle, text }, 10000) } : null));
     this.wsl.on('proc-exit', (pid) => this.emit('proc-exit', this.procId(pid)));
     // A request that needs the app's answer (wsl-agent.js ask): route, tab, the wrapper's process
     // as the app names it, and the rest as the agent sent it; reply({ status, type, body }) answers.
