@@ -385,6 +385,28 @@ test('a declared upstream proxy is neither an internal destination nor an allow 
   assert.equal(evaluate(offlineRule, { source: tabA, destination: toProxy }).reason, 'offline');
 });
 
+test('every address of a declared proxy name is judged by itself', () => {
+  const proxies = [{ host: 'proxy.corp.example', port: 8080 }];
+  const toProxy = { protocol: 'tcp', host: 'proxy.corp.example', port: 8080 };
+  const standard = policy({ mode: 'standard', proxies, rules: [{ id: 'no-old', action: 'deny', cidr: '10.9.0.0/16' }] });
+  const both = evaluate(standard, { source: tabA, destination: toProxy, addresses: ['10.1.0.1', '10.9.0.1'] });
+  assert.deepEqual([both.action, both.reason, both.addresses], ['allow', 'upstream-proxy', ['10.1.0.1']]);
+  const reversed = evaluate(standard, { source: tabA, destination: toProxy, addresses: ['10.9.0.1', '10.1.0.1'] });
+  assert.deepEqual(reversed.addresses, ['10.1.0.1']);
+  assert.equal(evaluate(standard, { source: tabA, destination: toProxy, addresses: ['10.9.0.1'] }).reason, 'rule-deny');
+  const strict = policy({ mode: 'strict', proxies, rules: [{ id: 'proxy-a', action: 'allow', cidr: '10.1.0.0/16' }, { id: 'npm', action: 'allow', host: 'registry.npmjs.org' }] });
+  const blind = evaluate(strict, { source: tabA, destination: toProxy, addresses: ['10.2.0.1', '10.1.0.1'] });
+  assert.deepEqual([blind.action, blind.rule, blind.addresses], ['allow', 'proxy-a', ['10.1.0.1']]);
+  // With a target, a deny on one proxy address leaves the others, and a deny on all denies.
+  const target = evaluate(standard, { source: tabA, destination: toProxy, addresses: ['10.9.0.1', '10.1.0.1'], target: https('registry.npmjs.org') });
+  assert.deepEqual([target.action, target.addresses], ['allow', ['10.1.0.1']]);
+  const closed = evaluate(standard, { source: tabA, destination: toProxy, addresses: ['10.9.0.1'], target: https('registry.npmjs.org') });
+  assert.deepEqual([closed.action, closed.reason, closed.rule], ['deny', 'rule-deny', 'no-old']);
+  const watched = evaluate(policy({ proxies, rules: [{ id: 'no-old', action: 'deny', cidr: '10.9.0.0/16' }] }),
+    { source: tabA, destination: toProxy, addresses: ['10.9.0.1'], target: https('registry.npmjs.org') });
+  assert.deepEqual([watched.action, watched.reason, watched.addresses], ['allow', 'monitor', ['10.9.0.1']]);
+});
+
 test('parsePolicy reads upstream proxies and reports bad ones', () => {
   assert.deepEqual(policy({ proxies: [{ host: 'Proxy.Corp.example', port: 8080 }] }).proxies, [{ host: 'proxy.corp.example', port: 8080 }]);
   const bad = parsePolicy(JSON.stringify({ version: 1, proxies: [{ host: '127.0.0.1' }, 'x', { host: '127.0.0.1', port: 3128, user: 'a' }, { host: '127.0.0.1', port: 3128 }, { host: '127.0.0.1', port: 3128 }] }));

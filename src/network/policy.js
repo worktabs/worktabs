@@ -488,26 +488,43 @@ function evaluate(policy, request, context = {}) {
  */
 function throughProxy(policy, request, context, { mode, chain, destination, addresses, all }) {
   const via = /** @type {'upstream-proxy'} */ ('upstream-proxy');
+  const unresolved = addresses[0] === null;
+  // Each address of the proxy is judged by itself, as for any destination, and only the allowed
+  // ones are returned. A rule on the proxy endpoint applies to every hop to it.
+  const hops = addresses.map(address => {
+    const match = ruleFor(policy, chain, destination, address, false);
+    return { address, match, rule: match ? match.rule.id : null, scope: match ? match.scope : null };
+  });
+  /** @param {typeof hops} items */
+  const formatted = items => items.filter(item => item.address).map(item => formatIp(item.address));
   if (request.target !== undefined) {
     const target = request.target && parseDestination(request.target);
     if (!target) return decision({ action: 'deny', reason: 'invalid-request', via });
+    const open = hops.filter(item => !item.match || item.match.rule.action !== 'deny');
+    if (!open.length && mode !== 'monitor') return decision({ action: 'deny', reason: 'rule-deny', mode, rule: hops[0].rule, scope: hops[0].scope, via, unresolved });
     // The target is decided by itself: not as a local service (it is the proxy's machine that
     // would connect to it), and not as another proxy hop.
     const inner = evaluate({ ...policy, proxies: [] }, { source: request.source, destination: target }, { ...context, localServices: [] });
-    return { ...inner, addresses: inner.action === 'allow' ? all : [], via };
+    const addressesOut = inner.action !== 'allow' ? [] : mode === 'monitor' ? all : formatted(open);
+    return { ...inner, addresses: addressesOut, unresolved: true, via };
   }
-  const match = ruleFor(policy, chain, destination, addresses[0], false);
-  const rule = match ? match.rule.id : null, scope = match ? match.scope : null;
-  const base = { mode, rule, scope, via, unresolved: addresses[0] === null };
-  /** @type {{ action: 'allow' | 'deny', reason: Reason }} */
-  let result;
-  if (match && match.rule.action === 'deny') result = { action: 'deny', reason: 'rule-deny' };
-  else if (mode === 'offline') result = { action: 'deny', reason: 'offline' };
-  else if (match) result = { action: 'allow', reason: 'rule-allow' };
-  else if (mode === 'strict') result = { action: 'deny', reason: 'proxy-target-unknown' };
-  else result = { action: 'allow', reason: 'upstream-proxy' };
-  if (mode === 'monitor') return decision({ ...base, action: 'allow', reason: 'monitor', addresses: all, matched: { ...result, rule } });
-  return decision({ ...base, ...result, addresses: result.action === 'allow' ? all : [] });
+  const judged = hops.map(item => {
+    /** @type {{ action: 'allow' | 'deny', reason: Reason }} */
+    let result;
+    if (item.match && item.match.rule.action === 'deny') result = { action: 'deny', reason: 'rule-deny' };
+    else if (mode === 'offline') result = { action: 'deny', reason: 'offline' };
+    else if (item.match) result = { action: 'allow', reason: 'rule-allow' };
+    else if (mode === 'strict') result = { action: 'deny', reason: 'proxy-target-unknown' };
+    else result = { action: 'allow', reason: 'upstream-proxy' };
+    return { ...item, ...result };
+  });
+  const allowed = judged.filter(item => item.action === 'allow');
+  const chosen = allowed[0] || judged[0];
+  const base = { mode, rule: chosen.rule, scope: chosen.scope, via, unresolved };
+  if (mode === 'monitor') {
+    return decision({ ...base, action: 'allow', reason: 'monitor', addresses: all, matched: { action: chosen.action, reason: chosen.reason, rule: chosen.rule } });
+  }
+  return decision({ ...base, action: chosen.action, reason: chosen.reason, addresses: formatted(allowed) });
 }
 
 /**
