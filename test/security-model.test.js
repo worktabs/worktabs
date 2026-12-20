@@ -69,6 +69,17 @@ test('violations, breakdowns and top destinations', () => {
   assert.deepEqual(top.items[0].sources, ['C:/repos/api']);
 });
 
+test('a link handed to another app counts by its scheme and never as a host', () => {
+  const links = [record({ outcome: 'handoff', handoff: 'app', protocol: 'mailto', host: null, port: null }),
+    record({ outcome: 'handoff', handoff: 'app', protocol: 'mailto', host: null, port: null }), record()];
+  assert.equal(model.destinationText(links[0]), 'mailto:');
+  assert.equal(model.totals(links).hosts, 2);
+  assert.deepEqual(model.topDestinations(links).items.map((item) => [item.host, item.total]), [['mailto:', 2], ['registry.npmjs.org', 1]]);
+  const filters = { ...model.defaultFilters(), destination: 'mailto' };
+  assert.equal(model.filterRecords(links, filters).length, 2);
+  assert.equal(model.tablePage(links, { key: 'destination', descending: false }, 0, 10).rows[0].protocol, 'mailto');
+});
+
 test('the detail table sorts and pages', () => {
   const records = [record({ time: base, port: 8080 }), record({ time: base + 1, port: 443 }), record({ time: base + 2, port: 22, host: 'a.example' })];
   assert.deepEqual(model.tablePage(records, { key: 'time', descending: true }, 0, 2).rows.map((item) => item.time), [base + 2, base + 1]);

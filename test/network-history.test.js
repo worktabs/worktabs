@@ -63,6 +63,19 @@ test('a host carrying credentials, a path or spaces is refused whole', () => {
   assert.equal(historyRecord({ ...base, id: 1, time: 1, host: '2001:db8::1' }).host, '2001:db8::1');
 });
 
+test('a link handed to another app is kept with its scheme alone', () => {
+  const link = { ...base, id: 1, time: 1, outcome: 'handoff', handoff: 'app', protocol: 'mailto', host: null, port: null };
+  const record = historyRecord(link);
+  assert.equal(record.protocol, 'mailto');
+  assert.equal(record.host, null);
+  assert.equal(record.port, null);
+  // Only a handoff to another app may lack a destination, and only a scheme's name is kept.
+  assert.equal(historyRecord({ ...link, handoff: null }), null);
+  assert.equal(historyRecord({ ...link, handoff: 'browser' }), null);
+  assert.equal(historyRecord({ ...link, port: 443 }), null);
+  assert.equal(historyRecord({ ...link, protocol: 'mailto:someone@example.com' }), null);
+});
+
 test('a record waits for its end, and the end replaces it on the next read', (t) => {
   const dir = tempDir(t);
   const timers = fakeTimers();

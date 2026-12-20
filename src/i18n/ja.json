@@ -1411,7 +1411,7 @@
   "Rule…": "ルール…",
   "Make a rule for {host}": "{host} のルールを作る",
   "Handed to the system browser. What it loads is outside Worktabs.": "既定のブラウザーに引き渡しました。そこで読み込まれるものは Worktabs の外です。",
-  "Handed to your upstream proxy.": "上流プロキシに引き渡しました。",
+  "Handed to another app by its scheme. What it opens is outside Worktabs.": "スキームで別のアプリに引き渡しました。そのアプリが開く先は Worktabs の外です。",
   "Chromium resolved the name itself, so address rules could not apply": "Chromium が名前を自分で解決したため、アドレスのルールは適用できませんでした",
   "No connections match the filters.": "フィルターに合う接続はありません。",
   "No outbound connections recorded yet.": "外向き通信の記録はまだありません。",

@@ -20,7 +20,7 @@ const { draftOptions, previewRule } = require('./rule-draft');
 /**
  * The decision of one connection, as the outbound module recorded it (src/network/activity.js).
  * @typedef {{ time?: number, path: string, source: { kind: string, repository?: string, worktree?: string },
- *   protocol: string, host: string, port: number, action: 'allow' | 'deny', reason: string, rule: string | null,
+ *   protocol: string, host: string | null, port: number | null, action: 'allow' | 'deny', reason: string, rule: string | null,
  *   mode: string | null, scope: string | null, via: string | null, unresolved: boolean,
  *   matched: { action: string, reason: string, rule: string | null } | null,
  *   prompt?: string | null, handoff: string | null, seq?: number }} Decided
@@ -251,7 +251,8 @@ function createSecurityService({ history, prompts, rules, capabilities = () => [
     }
     if (!Number.isSafeInteger(recordId)) return null;
     const record = history.list().find(item => item.id === recordId);
-    if (!record) return null;
+    // A link handed to another app keeps only its scheme: no rule can name it.
+    if (!record || record.host === null || record.port === null) return null;
     const internal = record.reason === 'internal-address' || record.violation?.reason === 'internal-address';
     return { prompt: null, from: { protocol: record.protocol, host: record.host, port: record.port, internal, source: record.source } };
   }

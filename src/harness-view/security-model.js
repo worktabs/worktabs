@@ -8,6 +8,12 @@ const securityModel = (() => {
   // pending connection has not ended.
   const OUTCOMES = /** @type {const} */ (['ok', 'closed', 'rejected', 'error']);
   const FEED_OUTCOMES = /** @type {const} */ (['ok', 'closed', 'rejected', 'error', 'handoff']);
+
+  // A link handed to another app keeps only its scheme (mailto:), with no host or port.
+  /** @param {{ protocol: string, host: string | null, port: number | null }} record */
+  const destinationText = (record) => record.host === null ? `${record.protocol}:` : `${record.host}:${record.port}`;
+  /** @param {{ protocol: string, host: string | null }} record */
+  const hostKey = (record) => record.host === null ? `${record.protocol}:` : record.host;
   const DAY = 24 * 60 * 60 * 1000;
 
   /**
@@ -39,11 +45,11 @@ const securityModel = (() => {
       if (filters[key] && valueOf(record, key) !== filters[key]) return false;
     }
     const destination = filters.destination.trim().toLowerCase();
-    return !destination || `${record.host}:${record.port}`.includes(destination);
+    return !destination || destinationText(record).includes(destination);
   }
 
   // What the text search looks at: the destination, the source, the reason and the rule.
-  const searchText = (record) => [record.host, record.port, record.source.repository, record.source.worktree, record.source.process,
+  const searchText = (record) => [destinationText(record), record.source.repository, record.source.worktree, record.source.process,
     record.source.agent, record.reason, record.rule, record.violation && record.violation.reason, record.violation && record.violation.rule,
   ].filter((value) => value !== null && value !== undefined).join(' ').toLowerCase();
 
@@ -88,7 +94,7 @@ const securityModel = (() => {
     const hosts = new Set();
     for (const record of records) {
       counts[record.outcome]++;
-      hosts.add(record.host);
+      hosts.add(hostKey(record));
       if (record.violation) violations++;
       if (record.bytesUp === null && record.bytesDown === null) {
         if (record.outcome !== 'rejected' && record.outcome !== 'pending') unmeasured++;
@@ -146,7 +152,8 @@ const securityModel = (() => {
     /** @type {Map<string, any>} */
     const byHost = new Map();
     for (const record of records) {
-      const item = byHost.get(record.host) || { host: record.host, total: 0, ...emptyCounts(), handoff: 0, pending: 0, up: 0, down: 0, measured: false, sources: new Set() };
+      const key = hostKey(record);
+      const item = byHost.get(key) || { host: key, total: 0, ...emptyCounts(), handoff: 0, pending: 0, up: 0, down: 0, measured: false, sources: new Set() };
       item.total++;
       item[record.outcome]++;
       if (record.bytesUp !== null || record.bytesDown !== null) {
@@ -155,7 +162,7 @@ const securityModel = (() => {
         item.down += record.bytesDown || 0;
       }
       item.sources.add(record.source.kind === 'workload' ? record.source.repository || record.source.worktree : record.source.kind);
-      byHost.set(record.host, item);
+      byHost.set(key, item);
     }
     const all = [...byHost.values()].sort((a, b) => b.total - a.total || a.host.localeCompare(b.host));
     return { count: all.length, items: all.slice(0, limit).map((item) => ({ ...item, sources: [...item.sources].filter(Boolean).slice(0, 3) })) };
@@ -178,7 +185,7 @@ const securityModel = (() => {
     time: (record) => record.time,
     source: (record) => `${record.source.repository || ''} ${record.source.worktree || ''}`,
     environment: (record) => record.source.environment,
-    destination: (record) => `${record.host}:${String(record.port).padStart(5, '0')}`,
+    destination: (record) => record.host === null ? destinationText(record) : `${record.host}:${String(record.port).padStart(5, '0')}`,
     outcome: (record) => FEED_OUTCOMES.indexOf(record.outcome),
     reason: (record) => record.rule || record.reason,
     up: (record) => record.bytesUp ?? -1,
@@ -258,6 +265,6 @@ const securityModel = (() => {
     return { chips: [...chips.values()], handoffs };
   }
 
-  return { OUTCOMES, FEED_OUTCOMES, NONE, defaultFilters, filterRecords, filterOptions, passes, inSources, totals, charts, topDestinations, breakdowns, tablePage, formatBytes, axis, coverageChips, valueOf };
+  return { OUTCOMES, FEED_OUTCOMES, NONE, destinationText, defaultFilters, filterRecords, filterOptions, passes, inSources, totals, charts, topDestinations, breakdowns, tablePage, formatBytes, axis, coverageChips, valueOf };
 })();
 if (typeof module === 'object') module.exports = securityModel;

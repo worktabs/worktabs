@@ -13,8 +13,8 @@ const { replaceFileSync } = require('../replace-file');
 
 /**
  * How a connection ended, as the view labels it. `pending` waits for the user; the others are
- * final. `handoff` went to another app (the system browser or an upstream proxy), whose own
- * connections are outside Worktabs.
+ * final. `handoff` went to another app (the system browser for a web link, or the app a link's
+ * scheme opens), whose own connections are outside Worktabs.
  * @typedef {'ok' | 'closed' | 'rejected' | 'error' | 'pending' | 'handoff'} Outcome
  */
 /**
@@ -26,12 +26,13 @@ const { replaceFileSync } = require('../replace-file');
 /**
  * One connection. `violation` is a rule the connection broke without being stopped: in Monitor,
  * or on a path that can only observe. `bytesUp` and `bytesDown` are null where they are not
- * measured (Electron does not report them).
+ * measured (Electron does not report them). A link handed to another app by its scheme (handoff
+ * `app`) keeps only that scheme: its host and port are null.
  * @typedef {{
  *   id: number, time: number, path: string, outcome: Outcome, action: 'allow' | 'deny',
  *   reason: string, rule: string | null, mode: string | null, scope: string | null,
  *   via: string | null, handoff: string | null, unresolved: boolean, level: 'enforce' | 'observe' | null,
- *   protocol: string, host: string, port: number, source: RecordSource,
+ *   protocol: string, host: string | null, port: number | null, source: RecordSource,
  *   violation: { reason: string, rule: string | null } | null,
  *   bytesUp: number | null, bytesDown: number | null, duration: number | null,
  * }} HistoryRecord
@@ -47,6 +48,8 @@ const FLUSH_DELAY = 1000;
 const OUTCOMES = ['ok', 'closed', 'rejected', 'error', 'pending', 'handoff'];
 const SOURCE_KINDS = ['app', 'workload', 'unknown'];
 const PROTOCOLS = ['http', 'https', 'ws', 'wss', 'tcp', 'udp'];
+// A link's scheme as activity.js keeps it (mailto, vscode, file): a name, never what follows it.
+const SCHEME = /^[a-z][a-z0-9+.-]{0,31}$/;
 
 /** A label from a fixed vocabulary: a reason code, a mode, a path name. */
 const code = (/** @type {unknown} */ value) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value) ? value : null;
@@ -69,12 +72,15 @@ const count = (/** @type {unknown} */ value) => Number.isSafeInteger(value) && /
  */
 function historyRecord(input) {
   if (!input || typeof input !== 'object') return null;
-  const host = hostName(input.host);
-  const port = count(input.port);
   const time = count(input.time);
   const id = count(input.id);
   const source = input.source && typeof input.source === 'object' ? input.source : {};
-  if (!host || !port || port > 65535 || time === null || id === null || !PROTOCOLS.includes(input.protocol)) return null;
+  if (time === null || id === null) return null;
+  const schemeOnly = input.handoff === 'app' && input.host === null && input.port === null;
+  const host = schemeOnly ? null : hostName(input.host);
+  const port = schemeOnly ? null : count(input.port);
+  if (schemeOnly ? typeof input.protocol !== 'string' || !SCHEME.test(input.protocol)
+    : !host || !port || port > 65535 || !PROTOCOLS.includes(input.protocol)) return null;
   if (!OUTCOMES.includes(input.outcome) || !['allow', 'deny'].includes(input.action) || !SOURCE_KINDS.includes(source.kind)) return null;
   const violation = input.violation && typeof input.violation === 'object' && code(input.violation.reason)
     ? { reason: /** @type {string} */ (code(input.violation.reason)), rule: text(input.violation.rule, 200) } : null;

@@ -170,6 +170,26 @@ test('answers and rules name only the prompt or the record', async () => {
   assert.equal(reached, false);
 });
 
+test('a link handed to another app shows its scheme alone, with no rule button', async () => {
+  const { view, flush, $, emit, data } = setup();
+  view.show(true);
+  await flush();
+  const link = record(8, { time: NOW, outcome: 'handoff', handoff: 'app', protocol: 'mailto', host: null, port: null });
+  data.records.push(link);
+  emit('add', { record: link, open: false });
+  await flush();
+  const row = $('sec-feed-body').querySelectorAll('tr.sec-row')[0];
+  assert.equal(row.querySelector('.sec-dest').textContent, 'mailto:');
+  const meta = $('sec-feed-body').querySelectorAll('tr.sec-meta-row')[0];
+  assert.match(meta.textContent, /Handed to another app by its scheme/);
+  assert.equal(meta.querySelectorAll('.sec-act').length, 0);
+  $('sec-tabs').querySelectorAll('button')[1].click();
+  await flush();
+  const cell = $('sec-table-body').querySelectorAll('tr')[0];
+  assert.equal(cell.querySelector('.sec-dest').textContent, 'mailto:');
+  assert.equal(cell.querySelectorAll('.sec-act').length, 0);
+});
+
 test('filters apply to the feed and to the report, and the report reads its period', async () => {
   const { view, flush, $, calls, emit } = setup();
   view.show(true);

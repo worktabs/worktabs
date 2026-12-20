@@ -400,7 +400,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     }
     for (const record of active.slice().reverse()) {
       const item = el('li');
-      item.append(el('span', 'sec-dest', `${record.host}:${record.port}`), el('span', 'sec-elapsed', durationText(now() - record.time)));
+      item.append(el('span', 'sec-dest', model.destinationText(record)), el('span', 'sec-elapsed', durationText(now() - record.time)));
       const meta = el('span', 'sec-meta');
       meta.append(sourceNode(record), ` · ${environmentLabel(record.source.environment)}`);
       item.append(meta, transferNode(record));
@@ -411,7 +411,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function ruleButton(record) {
     const label = record.outcome === 'rejected' ? t('Allow with a scope…') : t('Rule…');
     const node = button(label, 'sec-act', () => openDialog({ record: record.id }, record.outcome === 'rejected' || record.violation ? 'allow' : 'deny'));
-    node.title = t('Make a rule for {host}', { host: `${record.host}:${record.port}` });
+    node.title = t('Make a rule for {host}', { host: model.destinationText(record) });
     return node;
   }
 
@@ -425,10 +425,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const agent = record.source.agent ? el('span', `sec-agent ${record.source.agent}`) : null;
     if (agent) cell.append(agent);
     cell.append(parts.join(' · '), ' · ', reasonText(record));
-    if (record.handoff) cell.append(` · ${record.handoff === 'browser' ? t('Handed to the system browser. What it loads is outside Worktabs.') : t('Handed to your upstream proxy.')}`);
+    if (record.handoff) cell.append(` · ${record.handoff === 'browser' ? t('Handed to the system browser. What it loads is outside Worktabs.') : t('Handed to another app by its scheme. What it opens is outside Worktabs.')}`);
     if (record.unresolved && record.outcome !== 'handoff') cell.title = t('Chromium resolved the name itself, so address rules could not apply');
     if (record.violation) cell.append(el('span', 'sec-violation', ` · ${violationText(record)}`));
-    if (record.outcome !== 'pending') cell.append(ruleButton(record));
+    // A link handed to another app keeps only its scheme, which no rule can name.
+    if (record.outcome !== 'pending' && record.host !== null) cell.append(ruleButton(record));
     return cell;
   }
 
@@ -452,7 +453,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       source.append(sourceNode(record));
       const transfer = el('td', 'r');
       transfer.append(transferNode(record));
-      top.append(el('td', 'sec-time', clock.format(record.time)), source, el('td', 'sec-dest', `${record.host}:${record.port}`), outcome, transfer,
+      top.append(el('td', 'sec-time', clock.format(record.time)), source, el('td', 'sec-dest', model.destinationText(record)), outcome, transfer,
         el('td', 'r sec-time', durationText(record.duration)));
       const meta = el('tr', `sec-meta-row${tone}`);
       meta.append(metaLine(record));
@@ -645,10 +646,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       why.append(record.rule ? el('span', 'sec-rule', record.rule) : '', record.rule ? ' · ' : '', record.reason);
       if (record.violation) why.append(el('span', 'sec-violation', ` · ${record.violation.rule || record.violation.reason}`));
       const actions = el('td');
-      if (record.outcome !== 'pending') actions.append(ruleButton(record));
+      if (record.outcome !== 'pending' && record.host !== null) actions.append(ruleButton(record));
       row.append(el('td', 'sec-time', dayAndTime.format(record.time)), source, el('td', null, agentLabel(record.source.agent)),
         el('td', null, environmentLabel(record.source.environment)), el('td', null, record.source.process || '—'),
-        el('td', 'sec-dest', `${record.host}:${record.port}`), outcome, why,
+        el('td', 'sec-dest', model.destinationText(record)), outcome, why,
         el('td', 'r', model.formatBytes(record.bytesUp) ? Object.values(model.formatBytes(record.bytesUp)).join(' ') : '—'),
         el('td', 'r', model.formatBytes(record.bytesDown) ? Object.values(model.formatBytes(record.bytesDown)).join(' ') : '—'), actions);
       body.append(row);

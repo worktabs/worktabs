@@ -107,6 +107,15 @@ test('a rule is made from the recorded connection, never from fields the page se
   assert.equal(parsePolicy(files.text).policy.rules[0].id, 'allow-registry.npmjs.org');
 });
 
+test('a link handed to another app is recorded by its scheme, and no rule is made from it', (t) => {
+  const { service } = setup(t);
+  const record = service.track(decided({ protocol: 'vscode', host: null, port: null, handoff: 'app', reason: 'handoff' }), { environment: 'app', level: 'enforce' });
+  assert.equal(record.outcome, 'handoff');
+  assert.equal(record.protocol, 'vscode');
+  assert.equal(record.host, null);
+  assert.match(service.draft({ record: record.id }).error, /no longer/);
+});
+
 test('no rule is added while the rules file waits for the user’s review', (t) => {
   const { service, files } = setup(t, { text: '{"version":1,"mode":"strict"}' });
   const record = service.track(decided({ action: 'deny', reason: 'not-allowed', mode: 'strict' }), { environment: 'app' });
