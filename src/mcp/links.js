@@ -1,6 +1,15 @@
 // A local code-server launch gets its own capability. The wrapper opens
 // the response stream, so Worktabs never dials a client-supplied address.
+// In WSL the distribution's agent holds that stream for the app (wsl-agent.js
+// relayDelivery), which reaches it through open() and receipt().
 const crypto = require('node:crypto');
+
+/**
+ * @typedef {{ write: (command: { until: number, [key: string]: unknown }) => void, end: () => void, closed: () => boolean }} Stream
+ *   A wrapper's open delivery stream: an HTTP response here, or one the WSL agent holds. A
+ *   command's until is this machine's time; the agent turns it into the distribution's, whose
+ *   clock can differ.
+ */
 
 class DeliveryLinks {
   constructor() {
@@ -28,21 +37,51 @@ class DeliveryLinks {
   // The authenticated hook listener handles only registration and receipts
   // here. It never takes a message or an approval from this route.
   accept(req, res, tabId, proc) {
-    const run = this.runs.get(tabId);
-    if (!proc || !run || run.key !== req.headers['x-delivery-key']) return res.writeHead(404).end();
+    const key = req.headers['x-delivery-key'];
+    if (!this.authorized(tabId, proc, key)) return res.writeHead(404).end();
     req.resume();
     if (req.url === '/receipt') {
-      const link = run.links.get(proc);
-      link?.receipt(req.headers['x-delivery-id'], req.headers['x-delivery-status'], req.headers['x-delivery-turn'],
+      this.receipt(tabId, proc, key, req.headers['x-delivery-id'], req.headers['x-delivery-status'], req.headers['x-delivery-turn'],
         req.headers['x-delivery-thread']);
       return res.writeHead(204).end();
     }
-    if (run.links.has(proc)) return res.writeHead(409).end();
+    const link = this.open(tabId, proc, key, { write: command => res.write(JSON.stringify(command) + '\n'), end: () => res.end(),
+      closed: () => res.destroyed || res.writableEnded });
+    if (!link) return res.writeHead(409).end();
+    res.once('close', link.close);
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+    res.flushHeaders();
+    this.connected?.();
+  }
+
+  authorized(tabId, proc, key) {
+    const run = this.runs.get(tabId);
+    return !!proc && !!run && typeof key === 'string' && run.key === key;
+  }
+
+  // A receipt from the wrapper of `proc`, which names its delivery key. False when the key is not
+  // the tab's.
+  receipt(tabId, proc, key, id, status, turn, thread) {
+    if (!this.authorized(tabId, proc, key)) return false;
+    this.runs.get(tabId).links.get(proc)?.receipt(id, status, turn, thread);
+    return true;
+  }
+
+  /**
+   * Links the delivery stream of the wrapper of `proc`, which names its delivery key. Null when
+   * the key is not the tab's, or that wrapper has a stream already. The caller calls the link's
+   * close when the stream closes, and connected once it is open.
+   * @param {string} tabId @param {string | null} proc @param {unknown} key @param {Stream} stream
+   */
+  open(tabId, proc, key, stream) {
+    if (!this.authorized(tabId, proc, key)) return null;
+    const run = this.runs.get(tabId);
+    if (run.links.has(proc)) return null;
     const pending = new Map();
     const link = {
       id: crypto.randomUUID(),
       send: command => new Promise(resolve => {
-        if (res.destroyed || res.writableEnded || run.links.get(proc) !== link) return resolve({ status: 'unavailable' });
+        if (stream.closed() || run.links.get(proc) !== link) return resolve({ status: 'unavailable' });
         const id = crypto.randomUUID();
         const timer = setTimeout(() => finish({ status: 'uncertain' }), 10000);
         function finish(result) {
@@ -51,7 +90,7 @@ class DeliveryLinks {
           resolve(result);
         }
         pending.set(id, finish);
-        res.write(JSON.stringify({ ...command, id, until: Date.now() + 3000 }) + '\n');
+        stream.write({ ...command, id, until: Date.now() + 3000 });
       }),
       // A started conversation (codex-delivery.js) names its thread as well.
       receipt(id, status, turn, thread) {
@@ -63,14 +102,11 @@ class DeliveryLinks {
       close() {
         if (run.links.get(proc) === link) run.links.delete(proc);
         for (const done of pending.values()) done({ status: 'uncertain' });
-        res.end();
+        stream.end();
       },
     };
     run.links.set(proc, link);
-    res.once('close', link.close);
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
-    res.flushHeaders();
-    this.connected?.();
+    return link;
   }
 }
 

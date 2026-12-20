@@ -12,7 +12,8 @@ async function prepareCodex({ files, extensionsDir, dir, node, platform = proces
   for (const name of ['codex-wrap.js', 'codex-events.js', 'codex-quota.js', 'codex-delivery.js']) {
     await files.write(files.join(dir, name), await fs.promises.readFile(path.join(__dirname, name), 'utf8'));
   }
-  await files.write(files.join(dir, 'codex-launch.json'), `${JSON.stringify({ node, binary, deliveryKey })}\n`);
+  // The delivery key stays the user's own where others can read files (a WSL distribution).
+  await files.write(files.join(dir, 'codex-launch.json'), `${JSON.stringify({ node, binary, deliveryKey })}\n`, deliveryKey ? 0o600 : undefined);
   let wrapper;
   if (platform === 'win32') {
     if (!nativeLauncher) throw new Error(t('Codex launcher is missing. Run npm run build:native.'));

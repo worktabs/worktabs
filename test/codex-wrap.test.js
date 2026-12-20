@@ -211,6 +211,18 @@ test('prepareCodex selects the extension CLI and installs a quoted macOS/WSL lau
   }
 });
 
+test('prepareCodex keeps a launch file with a delivery key to its user', async () => {
+  const store = new Map([['/extensions/extensions.json', JSON.stringify([{ identifier: { id: 'openai.chatgpt' }, relativeLocation: 'openai.chatgpt-1' }])]]);
+  const modes = new Map();
+  const files = { join: path.posix.join, read: async (file) => store.get(file), chmod: async () => {},
+    write: async (file, value, mode) => { store.set(file, value); modes.set(file, mode); } };
+  await prepareCodex({ files, extensionsDir: '/extensions', dir: '/codex', node: '/node', platform: 'linux', arch: 'x64', deliveryKey: 'k' });
+  assert.equal(JSON.parse(store.get('/codex/codex-launch.json')).deliveryKey, 'k');
+  assert.equal(modes.get('/codex/codex-launch.json'), 0o600);
+  await prepareCodex({ files, extensionsDir: '/extensions', dir: '/codex', node: '/node', platform: 'linux', arch: 'x64' });
+  assert.equal(modes.get('/codex/codex-launch.json'), undefined);
+});
+
 const CSC = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
 const skip = process.platform !== 'win32' || !fs.existsSync(CSC) ? 'needs Windows and its C# compiler' : false;
 

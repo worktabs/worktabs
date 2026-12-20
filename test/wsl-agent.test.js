@@ -438,6 +438,85 @@ test('in WSL the agent keeps a Claude Code session\'s inbox from its SessionStar
   assert.equal(received.length, 1);
 });
 
+// A Codex wrapper's delivery stream, as connectDelivery opens it: the lines it reads, and its end.
+function deliveries(hookPort, headers = {}) {
+  const lines = [];
+  let response = null;
+  const ended = new Promise((resolve) => {
+    const request = http.request(`http://127.0.0.1:${hookPort}/deliveries`, { method: 'POST',
+      headers: { 'X-Wrapper-Token': 'secret', 'X-Wrapper-Tab': 't1', 'X-Wrapper-Proc': '4242', 'X-Delivery-Key': 'key', ...headers } }, (res) => {
+      response = res;
+      res.setEncoding('utf8');
+      let text = '';
+      res.on('data', (chunk) => {
+        text += chunk;
+        let at;
+        while ((at = text.indexOf('\n')) >= 0) {
+          lines.push(JSON.parse(text.slice(0, at)));
+          text = text.slice(at + 1);
+        }
+      });
+      res.on('end', () => resolve(res.statusCode));
+      res.on('error', () => resolve(res.statusCode));
+    });
+    request.on('error', () => resolve(null));
+    request.end();
+  });
+  return { lines, ended, status: () => response?.statusCode, close: () => response?.destroy() };
+}
+
+test('in WSL the agent holds a Codex wrapper\'s delivery stream for the app and passes its receipts on', async (t) => {
+  const agent = startAgent(t);
+  const { hookPort } = await agent.request({ op: 'init', token: 'secret', delivery: true });
+  const stream = deliveries(hookPort);
+  const asked = await agent.next((m) => m.event === 'ask');
+  assert.deepEqual({ ...asked, ask: 0, link: 0 }, { event: 'ask', ask: 0, route: 'deliveries', tab: 't1', proc: 4242, key: 'key', link: 0 });
+  assert.ok(Number.isInteger(asked.link));
+  // A command the app sends as it answers waits for the stream to open.
+  await agent.request({ op: 'answer', ask: asked.ask, status: 200 });
+  const before = Date.now();
+  assert.equal((await agent.request({ op: 'linkWrite', link: asked.link, command: { type: 'message', id: 'd1' }, ttl: 3000 })).ok, true);
+  await waitFor(() => stream.lines.length === 1);
+  assert.equal(stream.status(), 200);
+  // The deadline is this system's time.
+  const [first] = stream.lines;
+  assert.equal(first.type, 'message');
+  assert.ok(first.until >= before + 3000 && first.until <= Date.now() + 3000);
+
+  // A receipt goes to the app, which checks its key.
+  const receipt = fetch(`http://127.0.0.1:${hookPort}/receipt`, { method: 'POST', headers: { 'X-Wrapper-Token': 'secret', 'X-Wrapper-Tab': 't1',
+    'X-Wrapper-Proc': '4242', 'X-Delivery-Key': 'key', 'X-Delivery-Id': 'd1', 'X-Delivery-Status': 'delivered', 'X-Delivery-Turn': 'turn-2' } });
+  const told = await agent.next((m) => m.event === 'ask');
+  assert.deepEqual({ ...told, ask: 0 }, { event: 'ask', ask: 0, route: 'receipt', tab: 't1', proc: 4242, key: 'key',
+    receipt: { id: 'd1', status: 'delivered', turn: 'turn-2', thread: '' } });
+  await agent.request({ op: 'answer', ask: told.ask, status: 204 });
+  assert.equal((await receipt).status, 204);
+
+  // The app ends the stream; a write after that tells it the stream is gone.
+  await agent.request({ op: 'linkClose', link: asked.link });
+  assert.equal(await stream.ended, 200);
+  const gone = await agent.request({ op: 'linkWrite', link: asked.link, command: { type: 'message' }, ttl: 3000 });
+  assert.deepEqual([gone.ok, gone.code], [false, 'ENOENT']);
+
+  // The wrapper leaving tells the app.
+  const second = deliveries(hookPort);
+  const again = await agent.next((m) => m.event === 'ask');
+  await agent.request({ op: 'answer', ask: again.ask, status: 200 });
+  await waitFor(() => second.status() === 200);
+  second.close();
+  assert.deepEqual(await agent.next((m) => m.event === 'link-close'), { event: 'link-close', link: again.link });
+
+  // The app refuses a second stream of one wrapper, and a key it does not know.
+  const twice = deliveries(hookPort);
+  await agent.request({ op: 'answer', ask: (await agent.next((m) => m.event === 'ask')).ask, status: 409 });
+  assert.equal(await twice.ended, 409);
+  // Nothing is asked without a key or the hook token, nor on an SSH host.
+  assert.equal(await deliveries(hookPort, { 'X-Delivery-Key': '' }).ended, 404);
+  assert.equal(await deliveries(hookPort, { 'X-Wrapper-Token': 'wrong' }).ended, 404);
+  await agent.request({ op: 'init', token: 'secret', delivery: false });
+  assert.equal(await deliveries(hookPort).ended, 404);
+});
+
 test('the agent stops an instance with everything under it', linux, async (t) => {
   const agent = startAgent(t);
   const file = path.join(tempDir(t), 'pids');

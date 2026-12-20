@@ -461,6 +461,53 @@ test('the relay answers a prompt submitted in WSL with the message the user atta
   assert.equal(contexts.length, 3);
 });
 
+test('the relay links a Codex wrapper\'s stream in WSL by its delivery key and takes its receipts', async () => {
+  const { DeliveryLinks } = require('../src/mcp/links');
+  const links = new DeliveryLinks();
+  const key = links.prepare('w');
+  let connected = 0;
+  links.connected = () => connected++;
+  // The streams the agent holds, by link number.
+  const streams = new Map();
+  const manager = { ...ubuntu, deliveryStream: (/** @type {number} */ link) => {
+    const stream = { written: [], ended: false, close: () => {},
+      write: (/** @type {any} */ command) => stream.written.push(command), end: () => { stream.ended = true; },
+      closed: () => stream.ended, onClose: (/** @type {() => void} */ fn) => { stream.close = fn; } };
+    streams.set(link, stream);
+    return stream;
+  } };
+  const relay = wslRelay({ manager, tokens: /** @type {any} */ ({}), hooks: /** @type {any} */ ({ delivery: { links }, tokenAnswer: () => assert.fail('token') }),
+    listener: () => null });
+  const open = (fields) => relayed(relay, { route: 'deliveries', tab: 'w', proc: 'wsl:Ubuntu:600', key, link: 1, ...fields });
+  // Not without the tab's key, for a tab of another distribution, or without a link.
+  assert.deepEqual(await open({ key: 'other' }), { status: 404 });
+  assert.deepEqual(await open({ tab: 'a' }), { status: 404 });
+  assert.deepEqual(await open({ link: 'one' }), { status: 404 });
+  assert.equal(streams.size, 0);
+  assert.deepEqual(await open({}), { status: 200 });
+  assert.equal(connected, 1);
+  const link = links.get('w', 'wsl:Ubuntu:600');
+  assert.ok(link);
+  // One stream per wrapper.
+  assert.deepEqual(await open({ link: 2 }), { status: 409 });
+
+  const sent = link.send({ type: 'message', threadId: 'boss' });
+  const [command] = streams.get(1).written;
+  assert.equal(command.threadId, 'boss');
+  assert.ok(command.until > Date.now());
+  const receipt = (fields) => relayed(relay, { route: 'receipt', tab: 'w', proc: 'wsl:Ubuntu:600', key,
+    receipt: { id: command.id, status: 'delivered', turn: 'turn-2', thread: '' }, ...fields });
+  assert.deepEqual(await receipt({ key: 'other' }), { status: 404 });
+  assert.deepEqual(await receipt({}), { status: 204 });
+  assert.deepEqual(await sent, { status: 'delivered', turn: 'turn-2' });
+  // The wrapper leaving drops its link, and stopping the tab ends a stream.
+  streams.get(1).close();
+  assert.equal(links.get('w', 'wsl:Ubuntu:600'), undefined);
+  assert.deepEqual(await open({ link: 3 }), { status: 200 });
+  links.clear('w');
+  assert.equal(streams.get(3).ended, true);
+});
+
 test('Codex with Delegate delegates from the thread that makes the call, as its wrapper reports it', async t => {
   const { port, settings, hooks, start, sessions, file, tokens } = await setup(t);
   settings.setAgent('codex', { enabled: true, preset: 'delegate' });
@@ -600,7 +647,7 @@ test('a Claude Code parent gets its child\'s report through its inbox, and anoth
 });
 
 // A WSL folder is a Windows path (\\wsl.localhost\...), which other systems do not take as absolute.
-test('a Claude Code conversation in WSL delegates to this machine, and Codex there cannot yet: its report could not come back',
+test('a Claude Code conversation in WSL delegates to this machine and gets its report through its inbox',
   { skip: process.platform !== 'win32' && 'WSL tabs run on Windows only' }, async t => {
   const { folders, tabs, sessions, discover, router, opened, posted, me } = delegating(t, 'claude', wsl);
   tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
@@ -620,14 +667,30 @@ test('a Claude Code conversation in WSL delegates to this machine, and Codex the
   // The inbox of a session in WSL posts through the distribution's agent (claude-inbox.js).
   assert.equal(posted.length, 1);
   assert.match(posted[0][1], new RegExp('Worktabs assignment ' + assignment + ' result: done'));
+});
 
-  // Codex in WSL keeps its wrapper's connection there, which Worktabs does not reach yet.
-  const codex = delegating(t, 'codex', wsl);
-  codex.tabs.set(codex.folders.kid, { id: codex.folders.kid, folder: codex.folders.kid, server: 'running' });
-  const target = [...codex.discover.workspaces(codex.me(), 'start_conversation')].find(item => item.scope.folder === codex.folders.kid).scope.alias;
-  assert.deepEqual(await codex.router.tools(codex.me()).find(tool => tool.name === 'start_conversation').run({ ...call, workspace: target }),
-    { status: 'unavailable' });
-  assert.equal(codex.opened.length, 0);
+// The link of a Codex parent in WSL is the stream the distribution's agent holds (wslRelay).
+test('a Codex conversation in WSL delegates to this machine and gets its report through its wrapper\'s stream',
+  { skip: process.platform !== 'win32' && 'WSL tabs run on Windows only' }, async t => {
+  const { folders, tabs, sessions, discover, router, opened, sent, me } = delegating(t, 'codex', wsl);
+  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
+  assert.equal(me().parent.conversation, 'codex:boss');
+  const kid = [...discover.workspaces(me(), 'start_conversation')].find(item => item.scope.folder === folders.kid).scope.alias;
+  const call = { workspace: kid, provider: 'codex', message: 'Work', requestId: 'job' };
+  const begin = () => router.tools(me()).find(tool => tool.name === 'start_conversation').run(call);
+  const { assignment, status } = await begin();
+  assert.equal(status, 'review_required');
+  const { tab, prompt } = opened[0];
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'working', started: true, submitted: true, prompt }, '51');
+  assert.equal((await begin()).status, 'started');
+  sessions.handleCodex('b', { threadId: 'boss', turnId: 'turn-1', state: 'done', outcome: 'completed', cwd: wsl }, '100');
+  sessions.handleCodex(tab.id, { cwd: tab.folder, threadId: 'kid', turnId: 'k1', state: 'done', outcome: 'completed',
+    report: 'Worktabs ' + assignment + ' result: done' }, '51');
+  router.replies.schedule();
+  for (let i = 0; i < 20 && !sent.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].threadId, 'boss');
+  assert.equal(sent[0].content.message, 'Worktabs assignment ' + assignment + ' result: done');
 });
 
 test('a delegating Claude Code creates the branch it names next to a granted repository, opens its tab and starts a child there', async t => {

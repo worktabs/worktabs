@@ -16,7 +16,8 @@
 //     agent's token, and the agent's requests to /mcp, which go on to the app's listener;
 //   - in WSL, delivers the app's messages to Claude Code sessions: it keeps each session's
 //     cross-session inbox and posts to it for the app, and asks the app whether a reviewed
-//     message goes with a prompt being submitted.
+//     message goes with a prompt being submitted. It also holds the Codex wrappers' delivery
+//     streams open for the app and passes their receipts on.
 //
 //   node wsl-agent.js hook
 //     Command hook for SessionStart, which cannot use an http hook: posts standard input to
@@ -438,6 +439,82 @@ function inboxPost({ handle, text }) {
   });
 }
 
+// ---- Delivery to Codex ----------------------------------------------------------------------
+// A Codex wrapper (codex-delivery.js connectDelivery) opens one long POST to /deliveries, reads
+// the app's commands from it one JSON line at a time, and posts each receipt to /receipt. The app
+// checks the wrapper's delivery key (DeliveryLinks); this agent only holds the stream, a "link",
+// and writes to it what the app sends (linkWrite) until either side ends it (linkClose, or the
+// link-close event).
+const DELIVERY_ROUTES = new Set(['/deliveries', '/receipt']);
+const LINK_TIMEOUT = 5000;
+let nextLink = 0;
+// link -> { res, open, queue }: lines the app sent before its answer opened the stream wait.
+const links = new Map();
+
+function relayDelivery(req, res) {
+  req.resume();
+  const refuse = (status = 404) => {
+    res.writeHead(status);
+    res.end();
+  };
+  const proc = /^\d+$/.test(/** @type {string} */ (req.headers['x-wrapper-proc'] || '')) ? Number(req.headers['x-wrapper-proc']) : null;
+  const tab = req.headers['x-wrapper-tab'] || '';
+  const key = req.headers['x-delivery-key'];
+  if (!delivery || !proc || typeof key !== 'string' || !key) return refuse();
+  if (req.url === '/receipt') {
+    // Apart from the ask's own fields: a message with an id is an answer to the app.
+    const receipt = Object.fromEntries(['id', 'status', 'turn', 'thread'].map((name) => [name, String(req.headers[`x-delivery-${name}`] || '')]));
+    ask({ route: 'receipt', tab, proc, key, receipt }, LINK_TIMEOUT).then((reply) => refuse(reply.status === 204 ? 204 : 404));
+    return;
+  }
+  const link = ++nextLink;
+  const entry = { res, open: false, queue: [] };
+  links.set(link, entry);
+  res.once('close', () => {
+    if (links.get(link) !== entry) return;
+    links.delete(link);
+    if (entry.open) send({ event: 'link-close', link });
+  });
+  ask({ route: 'deliveries', tab, proc, key, link }, LINK_TIMEOUT).then((reply) => {
+    if (links.get(link) !== entry || res.destroyed) {
+      // The wrapper left while the app opened its link: the app closes it again.
+      links.delete(link);
+      if (reply.status === 200) send({ event: 'link-close', link });
+      return;
+    }
+    if (reply.status !== 200) {
+      links.delete(link);
+      return refuse(reply.status === 409 ? 409 : 404);
+    }
+    entry.open = true;
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+    res.flushHeaders();
+    for (const line of entry.queue) res.write(line);
+    entry.queue = [];
+  });
+}
+
+// One of the app's commands to a wrapper's stream. Its deadline comes as the time left (ttl) and
+// goes on in this system's clock, which can differ from Windows'. ENOENT tells the app the
+// stream has ended.
+function linkWrite({ link, command, ttl }) {
+  const entry = links.get(link);
+  if (!entry) throw Object.assign(new Error('No such link'), { code: 'ENOENT' });
+  if (!command || typeof command !== 'object' || Array.isArray(command) || !Number.isFinite(ttl)) throw new Error('Bad command');
+  const line = `${JSON.stringify({ ...command, until: Date.now() + Math.max(0, Math.min(ttl, 10000)) })}\n`;
+  if (line.length > 1024 * 1024) throw new Error('Command too long');
+  if (entry.open) entry.res.write(line);
+  else entry.queue.push(line);
+  return {};
+}
+
+function linkClose({ link }) {
+  const entry = links.get(link);
+  links.delete(link);
+  entry?.res.end();
+  return {};
+}
+
 // Only restrict Worktabs writes. A process-wide umask would also change
 // permissions in the user's repositories and interactive terminals.
 let privateState = false;
@@ -453,6 +530,10 @@ function listen({ token: given, privateState: restricted = false, delivery: deli
     }
     if (req.method === 'POST' && TOKEN_ROUTES.has(req.url) && req.headers['x-wrapper-token'] === token && req.headers.origin === undefined) {
       relayToken(req, res);
+      return;
+    }
+    if (req.method === 'POST' && DELIVERY_ROUTES.has(req.url) && req.headers['x-wrapper-token'] === token && req.headers.origin === undefined) {
+      relayDelivery(req, res);
       return;
     }
     if (req.method !== 'POST' || !ROUTES.has(req.url) || req.headers['x-wrapper-token'] !== token) {
@@ -533,6 +614,8 @@ async function readRange({ path: file, start, end }) {
 const OPS = {
   answer,
   inboxPost,
+  linkWrite,
+  linkClose,
   editorSocket,
   helper,
   readRange,

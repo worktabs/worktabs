@@ -36,9 +36,10 @@ function local(folder) {
   catch { return false; }
 }
 
-// A parent its report can reach: a local folder, or a Claude Code conversation in a WSL folder.
+// A parent its report can reach: a conversation in a local folder or in a WSL folder, whose
+// distribution's agent delivers it. Not one on an SSH host.
 function reachable(parent) {
-  return local(parent.tab.folder) || (parent.provider === 'claude' && !!parseWslPath(parent.tab.folder));
+  return local(parent.tab.folder) || !!parseWslPath(parent.tab.folder);
 }
 
 function selector(target) {
@@ -178,8 +179,7 @@ class Assignments {
     if (existing) return existing.hash === hash ? this.result(client, existing) : { status: 'conflict' };
     const scope = client.workspaces.find(s => s.alias === (args.repository ?? args.workspace) && s.actions.includes(action));
     const parent = this.parent(client);
-    // The parent runs on this machine, or is a Claude Code conversation in WSL, whose report the
-    // distribution's agent delivers. Codex in WSL cannot be reached yet.
+    // The parent runs on this machine or in WSL, whose report the distribution's agent delivers.
     if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
         !sameFolder(parent.row.cwd, parent.tab.folder) || !reachable(parent)) return { status: 'unavailable' };
     if (args.provider && (!scope.providers?.includes(args.provider) || !this.runtime.providers().includes(args.provider))) {
