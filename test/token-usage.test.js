@@ -571,6 +571,60 @@ test('a day whose old logs are gone keeps the calls the older file could not hav
   assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [30, 0, 0, 0, 4] });
 });
 
+test('a call the older file had read is not fresh, however late its time', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'a.jsonl');
+  const readAt = now - 3 * hour;
+  // Version 2's last read started at readAt and, while it ran, also read msg_during, written
+  // later. It counted that call with two this morning whose logs are gone; msg_after came later.
+  const read = lines(assistant(readAt + 1000, 'msg_during', [5, 0, 0, 0], { branch: 'main' }));
+  fs.writeFileSync(file, read + lines(assistant(now - hour, 'msg_after', [5, 0, 0, 0], { branch: 'main' })));
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, folders: {},
+    sources: { local: { readAt, files: { [file]: { offset: Buffer.byteLength(read) } } }, 'wsl:ubuntu': { readAt, files: {} } },
+    days: { [dayOf(now)]: { '/work/app': { main: { claude: { 'claude-opus-5-5': [25, 0, 0, 0, 3] } } } } },
+  }));
+  let sources = [folderSource(logs)];
+  const options = { dataDir: dir, sources: () => sources, now: () => now, pause: async () => {} };
+  const usage = new TokenUsage(options);
+  await usage.scan();
+  const key = `${dayOf(now)} /work/app main claude claude-opus-5-5`;
+  assert.deepEqual(totals(usage, { branches: true, days: usage.days() }), { [key]: [30, 0, 0, 0, 4] });
+  // The offsets are kept until the WSL distribution is read again, also across a restart.
+  fs.appendFileSync(file, lines(assistant(now, 'msg_later', [5, 0, 0, 0], { branch: 'main' })));
+  const restarted = new TokenUsage(options);
+  assert.ok(restarted.state.legacy?.offsets);
+  await restarted.scan();
+  assert.deepEqual(totals(restarted, { branches: true, days: restarted.days() }), { [key]: [35, 0, 0, 0, 5] });
+  sources = [folderSource(logs), { ...folderSource(path.join(dir, 'empty')), id: 'wsl:ubuntu', list: async () => [] }];
+  await restarted.scan();
+  assert.equal(restarted.state.legacy, undefined);
+  assert.deepEqual(totals(restarted, { branches: true }), { [key]: [35, 0, 0, 0, 5] });
+});
+
+test('a file rebuilt before offsets were kept still settles, by the time of the older read', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const readAt = now - 3 * hour;
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(
+    assistant(now - 4 * hour, 'msg_old', [5, 0, 0, 0], { branch: 'main' }),
+    assistant(now - hour, 'msg_new', [5, 0, 0, 0], { branch: 'main' }),
+  ));
+  // Version 3 with an older file's counts aside, as saved before `offsets`: nothing read again yet.
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: VERSION, seen: {}, sources: {}, folders: {}, worktrees: {}, days: {}, rounds: {}, roundsSince: now - day,
+    legacy: { sources: ['local'], readAt: { local: readAt }, fresh: {},
+      days: { [dayOf(now)]: { '/work/app': { main: { claude: { 'claude-opus-5-5': [25, 0, 0, 0, 3] } } } } } },
+  }));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {} });
+  await usage.scan();
+  assert.equal(usage.state.legacy, undefined);
+  assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [30, 0, 0, 0, 4] });
+});
+
 test('a followed worktree that switched branches gives new calls its branch now', async (t) => {
   const dir = tempDir(t);
   const logs = path.join(dir, 'logs');
