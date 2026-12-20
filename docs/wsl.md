@@ -65,4 +65,29 @@ VS Code settings are shared among the tabs of worktrees of the same repository, 
 
 - Claude in WSL tabs does not report usage yet ([usage.md](usage.md#claude-usage)).
 
+## Removing Worktabs from a distribution
+
+Worktabs keeps everything it puts in a distribution in `~/.worktabs`. It installs no packages, uses no other node, and changes no shell profile or setting of the distribution. The folder holds:
+
+| Location | Contents |
+|---|---|
+| `bin/` | The WSL agent (`wsl-agent.js`) and the claude wrapper (`claude-wrap`). Rewritten when the agent starts |
+| `hook-settings.json` | The Claude Code hooks Worktabs adds with `--settings` to the sessions it starts |
+| `code-server/` | The Linux build of code-server, and the node it comes with, which the agent runs on |
+| `code-server.yaml`, `install/`, `vsix/`, `unpinned-extensions.json` | code-server's settings, and what installing extensions needs |
+| `extensions/` | The extensions of the distribution's tabs |
+| `instances/<tab ID>/` | Each tab's VS Code user data, with its settings and the Codex wrapper |
+| `team-readers/` | What the Team view reads the distribution's sessions with |
+| `ssh/<host>/` | The same files for a host you reach over SSH, kept on that host ([ssh.md](ssh.md)) |
+
+To remove them, close the distribution's tabs or quit Worktabs, then run this in the distribution:
+
+```sh
+rm -rf ~/.worktabs
+```
+
+If you set up SSH to the distribution itself with [ssh.md](ssh.md#connect-to-wsl-on-this-pc), also remove `~/.worktabs-sshd` as that guide says. The next WSL tab you open puts the files back.
+
+What Claude Code and Codex write themselves, such as `~/.claude` (sign-in and conversation history) and `~/.codex`, is theirs. It stays.
+
 The environments where WSL was tested are in [limitations.md](limitations.md), and how it works is in [architecture.md](architecture.md#wsl-windows).
