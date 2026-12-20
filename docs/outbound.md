@@ -50,7 +50,7 @@ Addresses:
 
 ## Local services
 
-A tab needs some local connections to work, such as its code-server, the helper extension and the hook server. Worktabs passes these as exact endpoints (host and port, optionally protocol), and they are allowed in every mode. A name such as `localhost` must still resolve to this machine. No other local address, port or local network is exempt.
+A tab needs some local connections to work, such as its code-server, the helper extension and the hook server. Worktabs passes these as exact endpoints (host and port, optionally protocol), and they are allowed in every mode. A name must still resolve to this machine. Without resolved addresses, only `localhost` and the names under it count, since they always mean loopback. No other local address, port or local network is exempt.
 
 ## Upstream proxies
 

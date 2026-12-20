@@ -138,6 +138,13 @@ test('local services are allowed as exact endpoints only, ahead of rules and in 
   }
   const strict = policy({ mode: 'strict' });
   assert.equal(ask(strict, tabA, { protocol: 'ws', host: 'localhost', port: 9000 }, ['127.0.0.1', '::1'], { localServices }).reason, 'local-service');
+  // Unresolved, only localhost and the names under it are known to be local.
+  assert.equal(ask(strict, tabA, { protocol: 'ws', host: 'localhost', port: 9000 }, undefined, { localServices }).reason, 'local-service');
+  const named = [{ host: 'tab.localhost', port: 9001 }, { host: 'devbox', port: 9002 }];
+  assert.equal(ask(strict, tabA, { protocol: 'http', host: 'tab.localhost', port: 9001 }, undefined, { localServices: named }).reason, 'local-service');
+  assert.equal(ask(strict, tabA, { protocol: 'http', host: 'devbox', port: 9002 }, undefined, { localServices: named }).action, 'prompt');
+  assert.equal(ask(policy({ mode: 'offline' }), tabA, { protocol: 'http', host: 'devbox', port: 9002 }, undefined, { localServices: named }).reason, 'offline');
+  assert.equal(ask(strict, tabA, { protocol: 'http', host: 'devbox', port: 9002 }, ['127.0.0.1'], { localServices: named }).reason, 'local-service');
   // A name that is supposed to be local but resolves elsewhere is not the local service.
   assert.equal(ask(strict, tabA, { protocol: 'ws', host: 'localhost', port: 9000 }, [PUBLIC], { localServices }).action, 'prompt');
   // No blanket exception: another private address or port is decided as any destination.
@@ -405,6 +412,7 @@ test('every address of a declared proxy name is judged by itself', () => {
   const watched = evaluate(policy({ proxies, rules: [{ id: 'no-old', action: 'deny', cidr: '10.9.0.0/16' }] }),
     { source: tabA, destination: toProxy, addresses: ['10.9.0.1'], target: https('registry.npmjs.org') });
   assert.deepEqual([watched.action, watched.reason, watched.addresses], ['allow', 'monitor', ['10.9.0.1']]);
+  assert.deepEqual(watched.matched, { action: 'deny', reason: 'rule-deny', rule: 'no-old' });
 });
 
 test('parsePolicy reads upstream proxies and reports bad ones', () => {

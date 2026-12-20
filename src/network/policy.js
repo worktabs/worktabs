@@ -401,8 +401,11 @@ function ruleFor(policy, chain, destination, address, internal) {
 function isLocalService(services, destination, addresses, hostAddresses) {
   return services.some(service => (!service.protocol || service.protocol === destination.protocol) &&
     service.port === destination.port && normalizeHost(service.host) === destination.host) &&
-    // A local service by name, such as localhost, must still resolve to this machine.
-    addresses.every(address => !address || addressClass(address) === 'loopback' || isHostAddress(address, hostAddresses));
+    // A local service by name must still resolve to this machine. Without addresses that is known
+    // only for localhost and the names under it, which always mean loopback (RFC 6761, and
+    // Chromium resolves them so without asking DNS).
+    addresses.every(address => address ? addressClass(address) === 'loopback' || isHostAddress(address, hostAddresses) :
+      destination.host === 'localhost' || destination.host.endsWith('.localhost'));
 }
 
 /**
@@ -501,7 +504,12 @@ function throughProxy(policy, request, context, { mode, chain, destination, addr
     const target = request.target && parseDestination(request.target);
     if (!target) return decision({ action: 'deny', reason: 'invalid-request', via });
     const open = hops.filter(item => !item.match || item.match.rule.action !== 'deny');
-    if (!open.length && mode !== 'monitor') return decision({ action: 'deny', reason: 'rule-deny', mode, rule: hops[0].rule, scope: hops[0].scope, via, unresolved });
+    if (!open.length) {
+      const denied = { mode, rule: hops[0].rule, scope: hops[0].scope, via, unresolved };
+      if (mode !== 'monitor') return decision({ ...denied, action: 'deny', reason: 'rule-deny' });
+      return decision({ ...denied, action: 'allow', reason: 'monitor', addresses: all, unresolved: true,
+        matched: { action: 'deny', reason: 'rule-deny', rule: hops[0].rule } });
+    }
     // The target is decided by itself: not as a local service (it is the proxy's machine that
     // would connect to it), and not as another proxy hop.
     const inner = evaluate({ ...policy, proxies: [] }, { source: request.source, destination: target }, { ...context, localServices: [] });
