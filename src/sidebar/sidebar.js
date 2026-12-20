@@ -385,7 +385,7 @@ const activityClocks = new WeakMap();
 function activityLine(display, now) {
   const line = el('span', 'activity-readout');
   const { label, detail, elapsed } = activityText(display, now);
-  line.append(el('span', 'dot ' + display.state));
+  line.append(el('span', 'dot ' + display.state + (display.state === 'working' && display.possibleStall ? ' stalled' : '')));
   const name = el('span', 'activity-name', label);
   const time = el('span', 'activity-time', elapsed);
   const more = el('span', 'activity-detail', detail);
@@ -667,7 +667,7 @@ function renderRefresh() {
 // let go (pressHold in press.js). The asks come in bursts, so they render once a frame.
 const renders = pressHold(renderNow);
 // Row actions stay in the page; renderers do not start reads or own interaction timers.
-const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip } = createSidebarRows({
+const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip, quietChip } = createSidebarRows({
   state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton, activityClocks },
   select: { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
@@ -689,7 +689,7 @@ window.addEventListener('beforeunload', () => data.dispose());
 // A tree read can request another frame while this one is rendering.
 let pending = new Set();
 const sidebarSessions = createSidebarSessions({
-  state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, loadStored, store, conversationName,
+  state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName,
   text: { LABELS, WSL_PATH, AGENT_LABELS },
 });
 

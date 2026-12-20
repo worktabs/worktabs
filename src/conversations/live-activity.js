@@ -23,6 +23,39 @@ function estimate(session, now) {
   };
 }
 
+// A Claude session's children as the side bar tells them (#457): those heard from within the
+// stall window (active), those silent for longer (quiet: whether they ended is unknown), those
+// the user dismissed (hidden), and those whose failure a record confirmed. `heard` is when the
+// last child was heard from. Silence alone settles nothing.
+function childView(session, now) {
+  let active = 0;
+  let quiet = 0;
+  let hidden = 0;
+  let heard = 0;
+  for (const id of session.children || []) {
+    const at = session.childSeen?.get(id) ?? session.since;
+    heard = Math.max(heard, at);
+    if (session.dismissedChildren?.has(id)) hidden++;
+    else if (now - at >= STALL_MS) quiet++;
+    else active++;
+  }
+  return { active, quiet, hidden, failed: session.failedChildren?.size || 0, heard };
+}
+
+// The quiet children that the user may dismiss.
+function quietChildren(session, now) {
+  return [...(session.children || [])].filter((id) => !session.dismissedChildren?.has(id) &&
+    now - (session.childSeen?.get(id) ?? session.since) >= STALL_MS);
+}
+
+// Whether a session that still works is working only for children nobody has heard from: its
+// own turn ended, and no child is active or waits for a decision. The row then shows the
+// parent's result, while the session stays working for stop warnings and deliveries.
+function settledParent(session, view) {
+  return session.state === 'working' && ['done', 'error'].includes(session.parentState) &&
+    !!session.children?.size && !view.active && !session.requests?.size;
+}
+
 function begin(session, now) {
   session.work = { items: new Map(), generalSince: now, lastProgressAt: now };
 }
@@ -84,4 +117,4 @@ function describeActivity(session) {
   return { ...current, lastProgressAt: work.lastProgressAt, active };
 }
 
-module.exports = { estimate, progressAt, claudeActivity, codexActivity, codexProgress, describeActivity };
+module.exports = { STALL_MS, estimate, progressAt, childView, quietChildren, settledParent, claudeActivity, codexActivity, codexProgress, describeActivity };

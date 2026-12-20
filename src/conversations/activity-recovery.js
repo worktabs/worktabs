@@ -21,7 +21,14 @@ function claudeProgress(session, id, record, now) {
   if (!session.work || !session.turnId || record?.sessionId !== id || record.promptId !== session.turnId) return;
   if (record.agentId ? !session.children?.has(record.agentId) :
     record.isSidechain || ['done', 'error'].includes(session.parentState)) return;
-  if (record.type === 'assistant' || record.type === 'progress') observe(session, record, now);
+  if (record.type !== 'assistant' && record.type !== 'progress') return;
+  observe(session, record, now);
+  // A child heard from after it went quiet is active again, and shown again if dismissed (#457).
+  const at = typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN;
+  if (record.agentId && at <= now && at > (session.childSeen?.get(record.agentId) ?? session.since)) {
+    (session.childSeen ??= new Map()).set(record.agentId, at);
+    session.dismissedChildren?.delete(record.agentId);
+  }
 }
 
 function codexProgress(session, cursor, record, now) {

@@ -1224,6 +1224,12 @@ function revealNext(state) {
   revealSession(next.tabId, next.id);
 }
 
+// Hides the indicators of a finished conversation's subagents that were never heard to end
+// (#457). Nothing stops, and the stop warnings still count them.
+function dismissQuietChildren(tabId, sessionId) {
+  if (sessions.dismissQuietChildren(tabId, sessionId)) pushState();
+}
+
 // Takes a conversation off the side bar's list. Its claude goes on (see SessionTracker.archive).
 function archiveSession(tabId, sessionId) {
   if (sessions.archive(tabId, sessionId)) {
@@ -1397,7 +1403,7 @@ registerIpc(ipcMain, appIpcRoutes({
   respondToReveal: conversationOpening.respond,
   reviewMessage: (tabId, sessionId) => hooks.delivery?.review(tabId, sessionId),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
-  showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
+  dismissQuietChildren, showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
   settingsUpdates: stateView.updates,
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),

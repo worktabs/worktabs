@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('host', {
   revealSession: (id, sessionId) => ipcRenderer.invoke('sessions:reveal', id, sessionId),
   reviewMessage: (id, sessionId) => ipcRenderer.invoke('sessions:review-message', id, sessionId),
   archiveSession: (id, sessionId) => ipcRenderer.invoke('sessions:archive', id, sessionId),
+  dismissQuietChildren: (id, sessionId) => ipcRenderer.invoke('sessions:dismiss-children', id, sessionId),
   github: (folder) => ipcRenderer.invoke('github:get', folder),
   openGithub: (folder, page) => ipcRenderer.invoke('github:open', folder, page),
   openIssue: (folder, number) => ipcRenderer.invoke('github:issue', folder, number),

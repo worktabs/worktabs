@@ -27,7 +27,7 @@ function setup({ select = {}, state = {} } = {}) {
     state: { visibility: {}, approved: {}, removing: new Set(), ...state },
     host: Object.fromEntries(['addWorktree', 'showRepoMenu', 'open', 'activate', 'close',
       'showWorktreeMenu', 'showTabMenu', 'openIssue', 'openPull', 'openChecks', 'openGithub',
-      'removeWorktree', 'reviewMessage', 'archiveSession', 'revealSession'].map((name) => [name, action(name)])),
+      'removeWorktree', 'reviewMessage', 'archiveSession', 'dismissQuietChildren', 'revealSession'].map((name) => [name, action(name)])),
     dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent || 'claude'), rowButton, activityClocks },
     select: {
       keyOf: (value) => value.toLowerCase(), sourceLabel: (value) => value,
@@ -293,4 +293,38 @@ test('a finished row with background commands keeps its outcome and shows a chip
   const plain = rows.renderConversation({ id: 'tab' }, { id: 'other', title: 'Plain', state: 'done', display: { state: 'idle', since: 1000 } });
   assert.equal(plain.querySelector('.background-chip'), null);
   assert.ok(plain.querySelector('.archive-session'));
+});
+
+test('a possible stall stops the spinner, and a settled row offers × for its silent children', () => {
+  const { rows, calls } = setup();
+  const stalled = rows.renderConversation({ id: 'tab' }, {
+    id: 'stalled', title: 'Refactor', state: 'working',
+    display: { state: 'working', since: 0, progress: 0, possibleStall: true, children: 0, quietChildren: 2 },
+  });
+  assert.ok(stalled.querySelector('.dot.working.stalled'));
+  assert.equal(stalled.querySelector('.quiet-chip'), null);
+  assert.equal(stalled.querySelector('.dismiss-children'), null);
+  assert.match(stalled.title, /Possible stall/);
+  assert.match(stalled.title, /Subagents not responding: 2/);
+
+  const settled = rows.renderConversation({ id: 'tab' }, {
+    id: 'settled', title: 'Refactor', state: 'working',
+    display: { state: 'done', since: 0, progress: 0, settled: true, children: 0, quietChildren: 6 },
+  });
+  assert.ok(settled.querySelector('.dot.done'));
+  assert.equal(settled.querySelector('.dot.stalled'), null);
+  assert.equal(settled.querySelector('.quiet-chip').textContent, '?6');
+  assert.equal(settled.querySelector('.archive-session'), null);
+  assert.match(settled.title, /Subagents not confirmed to end: 6/);
+  settled.querySelector('.dismiss-children').click();
+  assert.deepEqual(calls.at(-1), ['dismissQuietChildren', 'tab', 'settled']);
+
+  // Once dismissed, the chip and × go and the tooltip says what was hidden.
+  const dismissed = rows.renderConversation({ id: 'tab' }, {
+    id: 'settled', title: 'Refactor', state: 'working',
+    display: { state: 'done', since: 0, progress: 0, settled: true, children: 0, quietChildren: 0, hiddenChildren: 6 },
+  });
+  assert.equal(dismissed.querySelector('.quiet-chip'), null);
+  assert.equal(dismissed.querySelector('.dismiss-children'), null);
+  assert.match(dismissed.title, /Dismissed subagents: 6/);
 });

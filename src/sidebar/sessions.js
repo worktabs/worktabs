@@ -1,6 +1,6 @@
 // Sessions uses the same tab snapshots and reveal action as Explorer. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, loadStored, store, conversationName, text }) {
+function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName, text }) {
   const { LABELS, WSL_PATH, AGENT_LABELS } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
@@ -71,6 +71,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, a
     if (shortcut) line.append(el('span', 'dot waiting'));
     line.append(agentIcon(agent), el('span', 'session-name', title));
     if (children.length) line.append(el('span', 'session-children', '+' + children.length));
+    if (conversation.display?.settled && conversation.display.quietChildren) line.append(quietChip(conversation.display.quietChildren));
     if (conversation.display?.background) line.append(backgroundChip(conversation.display.background));
     const date = dates.stamp(card.lastPromptAt, today);
     if (!shortcut) line.append(el('span', 'prompt-date', date));

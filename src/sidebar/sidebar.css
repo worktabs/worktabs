@@ -623,6 +623,25 @@ main [role='tree'] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Subagents never heard to end, beside a finished parent's result (#457). Dashed in the warning
+   color: whether they ended, and how, is not known. */
+.quiet-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 15px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in srgb, var(--quota-warning) 70%, transparent);
+  border-radius: 8px;
+  color: var(--quota-warning);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
 .background-chip .icon {
   width: 10px;
   height: 10px;

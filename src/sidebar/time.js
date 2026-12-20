@@ -73,7 +73,16 @@ function activityText(display, now) {
   let label = t('Idle');
   const extra = [];
   let elapsed = elapsedText(state, since, now);
-  if (state === 'waiting') {
+  const quiet = display.quietChildren || 0;
+  if (display.settled) {
+    // The parent's turn ended while children it started were never heard to end (#457).
+    label = state === 'error' ? t('Error') : t('Done');
+    if (quiet) {
+      const age = Number.isFinite(progress) ? elapsedText('working', progress, now) : '';
+      extra.push(age ? t('Subagents not confirmed to end: {count} (last heard {age} ago)', { count: quiet, age })
+        : t('Subagents not confirmed to end: {count}', { count: quiet }), t('Whether they succeeded is unknown.'));
+    }
+  } else if (state === 'waiting') {
     label = questions && approvals ? t('Approval and question') : questions ? t('Question') : t('Approval');
     if (questions + approvals > 1) extra.push(t('Pending decisions: {count}', { count: questions + approvals }));
   } else if (state === 'working') {
@@ -95,7 +104,15 @@ function activityText(display, now) {
     label = t('Completed · read');
   } else if (outcome === 'failed') label = t('Last turn failed');
   if (state === 'idle' && outcome) elapsed = elapsedText('done', display.outcomeAt, now);
-  if (children) extra.unshift(t('Active subagents: {count}', { count: children }));
+  // Children: active ones, those not heard from in the stall window, and the failures a record
+  // confirmed. Silence counts as neither a success nor a failure.
+  const kids = [
+    children ? t('Active subagents: {count}', { count: children }) : '',
+    quiet && !display.settled ? t('Subagents not responding: {count}', { count: quiet }) : '',
+    display.failedChildren ? t('Failed subagents: {count}', { count: display.failedChildren }) : '',
+    display.hiddenChildren ? t('Dismissed subagents: {count} (shown again on new activity)', { count: display.hiddenChildren }) : '',
+  ].filter(Boolean);
+  extra.unshift(...kids);
   // Commands that outlive the turn: the row keeps its outcome and says they still run.
   if (background) extra.push(t('Background commands: {count}', { count: background }));
   if (!elapsed && ['waiting', 'working'].includes(state) && Number.isFinite(since) && since <= now) elapsed = t('<1 min');
