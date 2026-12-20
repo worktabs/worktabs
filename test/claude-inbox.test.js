@@ -102,14 +102,15 @@ test('the settings files cover managed, user, project and local settings', () =>
   assert.equal(inboundSettingsFiles(folder, { platform: 'darwin', env: {} })[0], '/Library/Application Support/ClaudeCode/managed-settings.json');
 });
 
-test('a folder in WSL has its distribution\'s settings files, and none while its user\'s home is not known', async () => {
+test('a folder in WSL has its distribution\'s settings files, and none while its Claude Code folder is not known', async () => {
   const folder = windowsPath('Ubuntu', '/home/me/app');
   assert.equal(inboundSettingsFiles(folder), null);
   assert.equal(await inboundPolicy(folder, { files: null, read: async () => assert.fail('read') }), 'unknown');
-  const homes = [];
-  const files = inboundSettingsFiles(folder, { wslHome: distro => { homes.push(distro); return '/home/me'; } });
-  assert.deepEqual(homes, ['Ubuntu']);
-  assert.deepEqual(files, [windowsPath('Ubuntu', '/etc/claude-code/managed-settings.json'), windowsPath('Ubuntu', '/home/me/.claude/settings.json'),
+  const asked = [];
+  // The folder CLAUDE_CONFIG_DIR names there, or ~/.claude.
+  const files = inboundSettingsFiles(folder, { wslClaudeDir: distro => { asked.push(distro); return '/home/me/.config/claude'; } });
+  assert.deepEqual(asked, ['Ubuntu']);
+  assert.deepEqual(files, [windowsPath('Ubuntu', '/etc/claude-code/managed-settings.json'), windowsPath('Ubuntu', '/home/me/.config/claude/settings.json'),
     windowsPath('Ubuntu', '/home/me/app/.claude/settings.json'), windowsPath('Ubuntu', '/home/me/app/.claude/settings.local.json')]);
 });
 

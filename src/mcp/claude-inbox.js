@@ -95,20 +95,21 @@ class ClaudeInboxes extends EventEmitter {
  * The settings files that can set `crossSessionInbound` for a session in
  * `folder`: managed, user, project and local. A folder in WSL has the
  * distribution's managed and user settings, by their \\wsl.localhost paths;
- * null while its user's home is not known, since a file that cannot be
- * checked keeps the review flow.
+ * null while its Claude Code settings folder is not known, since a file that
+ * cannot be checked keeps the review flow.
  * @param {string} folder
  * @param {{ home?: string, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv,
- *   wslHome?: (distro: string) => string | null | undefined }} [options] wslHome: the
- *   distribution user's home, as its code-server manager read it
+ *   wslClaudeDir?: (distro: string) => string | null | undefined }} [options] wslClaudeDir:
+ *   the Linux path of Claude Code's settings folder in the distribution
+ *   (WslCodeServerManager.claudeConfigDir)
  * @returns {string[] | null}
  */
-function inboundSettingsFiles(folder, { home = os.homedir(), platform = process.platform, env = process.env, wslHome = () => null } = {}) {
+function inboundSettingsFiles(folder, { home = os.homedir(), platform = process.platform, env = process.env, wslClaudeDir = () => null } = {}) {
   const wsl = parseWslPath(folder);
   if (wsl) {
-    const linuxHome = wslHome(wsl.distro);
-    if (!linuxHome) return null;
-    return [windowsPath(wsl.distro, '/etc/claude-code/managed-settings.json'), windowsPath(wsl.distro, path.posix.join(linuxHome, '.claude', 'settings.json')),
+    const config = wslClaudeDir(wsl.distro);
+    if (!config) return null;
+    return [windowsPath(wsl.distro, '/etc/claude-code/managed-settings.json'), windowsPath(wsl.distro, path.posix.join(config, 'settings.json')),
       path.win32.join(folder, '.claude', 'settings.json'), path.win32.join(folder, '.claude', 'settings.local.json')];
   }
   const managed = platform === 'win32' ? path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json')

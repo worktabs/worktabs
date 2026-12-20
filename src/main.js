@@ -1490,8 +1490,11 @@ app.whenReady().then(async () => {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
       // Whether Claude Code takes messages from other sessions, from the settings files of the
       // session's system: a WSL session reads its distribution's.
-      policy: (folder) => inboundPolicy(folder, { files: inboundSettingsFiles(folder, {
-        wslHome: () => /** @type {any} */ (codeServers.forFolder(folder))?.home || null }) }),
+      policy: async (folder) => {
+        const manager = /** @type {any} */ (codeServers.forFolder(folder));
+        const config = manager?.wsl ? await manager.claudeConfigDir?.().catch(() => null) : null;
+        return inboundPolicy(folder, { files: inboundSettingsFiles(folder, { wslClaudeDir: () => config }) });
+      },
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation
       // there. The tab the user is in stays in front.

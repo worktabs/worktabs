@@ -178,6 +178,16 @@ class WslCodeServerManager extends InstanceManager {
     return `${this.codeServerDir}/lib/node`;
   }
 
+  // Claude Code's settings folder in this distribution: CLAUDE_CONFIG_DIR as the user's shell
+  // sets it, since the extension host, and so claude, starts with that environment; else
+  // ~/.claude. Null without a running agent or a known home, and for SSH hosts, which get no
+  // delivery: the caller keeps the review flow.
+  async claudeConfigDir() {
+    if (this.host || !this.home || !this.wsl.agent) return null;
+    const value = (await this.wsl.exec(this.nodeExe, ['-p', 'process.env.CLAUDE_CONFIG_DIR || ""'], { shellEnv: true, timeout: 5000 })).trim();
+    return value ? path.posix.resolve(this.home, value) : path.posix.join(this.home, '.claude');
+  }
+
   // A claude process in this distribution, as the SessionTracker names it: its pid alone
   // could be a process of Windows or of another distribution.
   procId(pid) {
