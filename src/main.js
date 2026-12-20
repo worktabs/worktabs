@@ -83,6 +83,7 @@ const { createVisualizer } = require('./window/visualizer');
 const { TokenUsage } = require('./usage/token-usage');
 const { usageSources } = require('./usage/usage-sources');
 const { usageData } = require('./usage/usage-view');
+const { ActivityLog } = require('./conversations/activity-log');
 const { sessionOverview } = require('./window/session-overview');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
 const { SeenConversations } = require('./conversations/seen-conversations');
@@ -295,6 +296,17 @@ const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') 
 const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions).start();
 const harnessRecord = config.harnessRecord ? new HarnessRecord({ dataDir }) : null;
+// What Activity observes, kept for Dashboard's Time view and for the timeline after a restart
+// (activity-log.js). It is part of what harnessRecord records. Rows take back their intervals
+// as the tabs are restored, so this is set up before them.
+const activityLog = harnessRecord ? new ActivityLog({ dataDir, timelines: () => sessions.timelines() }) : null;
+if (activityLog) sessions.recall = (id) => activityLog.recall(id);
+// The families' states after each change; a conversation without a known folder is the tab's.
+function syncActivity() {
+  activityLog?.sync(sessions.families().map((family) => ({
+    id: family.id, state: family.state, folder: family.cwd || tabs.get(family.tabId)?.folder || '',
+  })));
+}
 const usage = new UsageTracker(path.join(dataDir, 'usage.json'));
 const codexUsage = new CodexUsageTracker();
 const usagePolling = new UsagePolling({
@@ -1189,6 +1201,7 @@ function revealNext(state) {
 // Takes a conversation off the side bar's list. Its claude goes on (see SessionTracker.archive).
 function archiveSession(tabId, sessionId) {
   if (sessions.archive(tabId, sessionId)) {
+    syncActivity();
     saveTabs();
     pushState();
   }
@@ -1231,7 +1244,7 @@ const visualizer = createVisualizer({
   revealSession,
   usage: tokenUsage ? {
     refresh: () => tokenUsage.refresh(),
-    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit }),
+    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog || undefined }),
   } : undefined,
   teamSources: () => teamSources(codeServers),
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),
@@ -1418,6 +1431,7 @@ function finishQuit(event) {
   savingSession = true;
   claudeObserver.stop();
   harnessRecord?.flush();
+  activityLog?.stop();
   clearInterval(tokenUsageTimer);
   tokenUsage?.stop();
   clearTimeout(tabSaveTimer);
@@ -1568,6 +1582,8 @@ app.whenReady().then(async () => {
   }, 60 * 1000);
   sessions.on('state', onSessionState);
   sessions.on('change', onSessionsChange);
+  sessions.on('state', syncActivity);
+  sessions.on('change', syncActivity);
   sessions.on('restore-failed', conversationOpening.restoreFailed);
 
   const servers = await prepareCodeServer({

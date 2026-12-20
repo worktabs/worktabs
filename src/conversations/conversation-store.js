@@ -100,6 +100,14 @@ class ConversationStore extends EventEmitter {
     this.seq = 0;
     this.lastPromptAt = 0;
     this.timeline = new ActivityHistory();
+    // The intervals a row had before a restart (ActivityLog.recall), if they are kept.
+    /** @type {((id: string) => { spans: { state: string, start: number, end: number }[], completedAt: number | null } | null) | null} */
+    this.recall = null;
+  }
+
+  // A new row takes back the Activity intervals its conversation had before the restart.
+  restoreTimeline(id, session) {
+    if (this.recall) this.timeline.restore(session.seq, this.recall(id), this.now());
   }
 
   // Two provider hooks can arrive in the same millisecond. Keep their order
@@ -144,6 +152,7 @@ class ConversationStore extends EventEmitter {
     if (!session) {
       session = { tabId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
       this.sessions.set(id, session);
+      this.restoreTimeline(id, session);
     }
     const moved = session.tabId !== tabId;
     if (moved) this.timeline.forget(session.seq);
@@ -201,6 +210,7 @@ class ConversationStore extends EventEmitter {
     if (!['working', 'waiting'].includes(state)) session.work = null;
     session.state = state;
     session.since = now;
+    session.unobserved = false;
     if (!session.archived) this.timeline.observe(session.seq, state, now);
     this.emit('state', session.tabId, id, state);
   }
@@ -260,6 +270,7 @@ class ConversationStore extends EventEmitter {
     if (!session) {
       session = { tabId, provider: 'codex', threadId: input.threadId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
       this.sessions.set(id, session);
+      this.restoreTimeline(id, session);
     }
     if (session.tabId !== tabId) return;
     if (!this.codexProcs.has(procId)) this.codexProcs.set(procId, new Set());
@@ -346,6 +357,8 @@ class ConversationStore extends EventEmitter {
     session.owner = null;
     session.state = 'idle';
     session.since = this.now();
+    // Nothing reports this row's state until a hook or the extension names it again.
+    session.unobserved = true;
     this.timeline.observe(session.seq, 'idle', session.since);
     session.unread = false;
     session.transcript = null;
@@ -506,6 +519,34 @@ class ConversationStore extends EventEmitter {
     return rows;
   }
 
+  // One entry per conversation family on Activity's list: its ID, the parent's working folder and
+  // tab, and its state as Activity shows it (a waiting member first, then a working one, then the
+  // parent's own state). null while the parent is not observed (a row resting or restored) and no
+  // member works or waits. A child adds no time of its own (activity-log.js).
+  families() {
+    const families = [];
+    for (const tabId of new Set([...this.sessions.values()].map((session) => session.tabId))) {
+      let family = null;
+      for (const { conversation, depth } of nestConversations(this.conversations(tabId))) {
+        const session = this.sessions.get(conversation.id);
+        if (!depth || !family) {
+          family = { id: conversation.id, tabId, cwd: conversation.cwd, state: session.unobserved ? null : session.state };
+          families.push(family);
+        } else if (!session.unobserved && session.state === 'waiting') family.state = 'waiting';
+        else if (!session.unobserved && session.state === 'working' && family.state !== 'waiting') family.state = 'working';
+      }
+    }
+    return families;
+  }
+
+  // Every row's Activity intervals, by row ID, for ActivityLog to keep across a restart.
+  timelines() {
+    const now = this.now();
+    return [...this.sessions].filter(([, session]) => !session.archived)
+      .map(([id, session]) => ({ id, ...this.timeline.read(session.seq, now) }))
+      .filter((row) => row.spans.length || row.completedAt !== null);
+  }
+
   // The tab's rows for tabs.json, in the order they started. Store only navigation metadata,
   // never process IDs, live state, unread marks, transcripts, or credentials. A Claude row keeps
   // its two titles apart, so that a title given by hand still beats a newer AI one.
@@ -534,7 +575,7 @@ class ConversationStore extends EventEmitter {
         ? Math.min(item.lastPromptAt, this.now()) : 0;
       this.lastPromptAt = Math.max(this.lastPromptAt, lastPromptAt);
       const row = { tabId, lastPromptAt, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
-        state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false };
+        state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false, unobserved: true };
       if (item.agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
         const id = `codex:${tabId}:${item.threadId}`;
         if (this.sessions.has(id)) continue;
@@ -542,10 +583,12 @@ class ConversationStore extends EventEmitter {
           ...(item.subagent === true ? { subagent: true, parentThreadId: text('parentThreadId'),
             agentNickname: text('agentNickname'), agentRole: text('agentRole'), agentPath: text('agentPath') } : {}),
           customTitle: text('title'), seq: ++this.seq });
+        this.restoreTimeline(id, this.sessions.get(id));
       } else if (item.agent === 'claude' && typeof item.sessionId === 'string' && SAVED_ID.test(item.sessionId)) {
         // A Claude session is one tab's at a time: the last tab whose claude ran it.
         if (this.sessions.has(item.sessionId)) continue;
         this.sessions.set(item.sessionId, { ...row, customTitle: text('title'), aiTitle: text('aiTitle'), seq: ++this.seq });
+        this.restoreTimeline(item.sessionId, this.sessions.get(item.sessionId));
       }
     }
     this.emit('change', tabId);

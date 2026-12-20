@@ -21,6 +21,7 @@
     "timeline.js",
     "overview.js",
     "usage-model.js",
+    "time-model.js",
     "usage.js",
     "visualizer.js",
     "startup.js",

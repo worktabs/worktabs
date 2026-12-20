@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const { Document } = require('./support/sidebar-dom');
 const { t } = require('../src/i18n');
 const usageModel = require('../src/harness-view/usage-model');
+const timeModel = require('../src/harness-view/time-model');
 
 const { summarize, hitRate, formatTokens, axis, shiftDay, shiftMonth } = usageModel;
 
@@ -81,7 +82,7 @@ test('a breakdown by model or repository colors the largest four and folds the r
   assert.deepEqual(byRepo.columns[1].values, [0, 0, 0, 0, 3]);
 });
 
-function panel() {
+function panel({ storage = new Map() } = {}) {
   const document = new Document();
   const add = (parent, tag, id, attrs = {}) => {
     const node = document.createElement(tag);
@@ -102,8 +103,14 @@ function panel() {
       for (const other of scope.children) other.setAttribute('aria-pressed', String(other === button));
     });
   }
-  for (const id of ['usage-status', 'usage-body', 'usage-tiles', 'usage-legend', 'usage-chart', 'usage-chart-title', 'usage-models-title',
-    'usage-repos-title', 'usage-models', 'usage-repos']) add(overview, 'div', id);
+  const column = add(overview, 'div', 'usage');
+  const views = add(column, 'div', 'usage-views');
+  for (const value of ['usage', 'time']) add(views, 'button', null, { value, 'aria-pressed': String(value === 'usage') });
+  add(column, 'div', 'usage-status');
+  const parts = { usage: add(column, 'div', null, { 'data-view': 'usage' }), time: add(column, 'div', null, { 'data-view': 'time' }) };
+  for (const id of ['usage-body', 'usage-tiles', 'usage-legend', 'usage-chart', 'usage-chart-title', 'usage-models-title',
+    'usage-repos-title', 'usage-models', 'usage-repos']) add(parts.usage, 'div', id);
+  for (const id of ['time-body', 'time-tiles', 'time-legend', 'time-chart', 'time-chart-title', 'time-repos-title', 'time-repos']) add(parts.time, 'div', id);
   const period = add(overview, 'div', 'usage-period');
   for (const value of ['daily', 'monthly']) add(period, 'button', null, { value, 'aria-pressed': String(value === 'daily') });
   const breakdown = add(overview, 'div', 'usage-breakdown');
@@ -111,13 +118,14 @@ function panel() {
   let requests = 0;
   let clock;
   const context = vm.createContext({
-    document, t, pageLanguage: 'en', usageModel, Intl,
+    document, t, pageLanguage: 'en', usageModel, timeModel, Intl, JSON, Object,
+    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     setInterval: (fn) => { clock = fn; return 1; }, clearInterval: () => { clock = null; },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/usage.js'), 'utf8'), context);
   const view = context.createUsagePanel(() => requests++);
   const $ = (id) => document.getElementById(id);
-  return { view, document, $, scope, period, breakdown, requests: () => requests, clock: () => clock };
+  return { view, document, $, scope, period, breakdown, views, parts, storage, requests: () => requests, clock: () => clock };
 }
 
 test('the Usage column draws tiles, a chart with keyboard access and lists, and asks again while in view', () => {
@@ -184,4 +192,53 @@ test('the Usage column draws tiles, a chart with keyboard access and lists, and 
   view.watch(false);
   assert.equal(clock(), null);
   view.watch(false);
+});
+
+test('the Time view shares the period and the scope, and the chosen view is remembered', () => {
+  const hour = 60 * 60 * 1000;
+  const time = {
+    repos: ['app'],
+    rows: [['2026-12-20', 0, 3, 2 * hour, 6 * 60 * 1000, 0.5 * hour, 2, 1, [120, 600], [1800]], ['2026-12-19', -1, 0, hour, 0, 0, 0, 0, [], []]],
+  };
+  const storage = new Map();
+  const { view, $, views, parts, scope, period } = panel({ storage });
+  view.watch(true);
+  view.update({ ...data, time });
+  assert.equal(parts.time.hidden, true);
+  views.children[1].click();
+  assert.equal(storage.get('usageView'), '"time"');
+  assert.equal(parts.usage.hidden, true);
+  assert.equal(parts.time.hidden, false);
+  assert.deepEqual($('time-tiles').children.map((tile) => tile.textContent), [
+    'Work · Last 30 days3.0h0.1 h a day on average', 'Time waiting for you0.6h20% of work time',
+    'Reply to approvals and questions6.0minMedian · 0.1 a day', 'Until the next prompt30minMedian · after a finished turn',
+  ]);
+  assert.deepEqual($('time-legend').children.map((item) => item.textContent), ['Work', 'Waiting for approval or answer', 'Waiting for the next prompt']);
+  const last = $('time-chart').querySelectorAll('.col').at(-1);
+  assert.match(last.getAttribute('aria-label'),
+    /December 20, Work 2\.0 h, Waiting for approval or answer 6 min, Waiting for the next prompt 30 min, Total 2\.6 h, Waiting share 30%$/);
+  last.dispatchEvent({ type: 'focus' });
+  assert.match($('time-chart').querySelector('.tip').textContent, /Total2\.6 h/);
+  assert.deepEqual($('time-repos').querySelectorAll('.name').map((item) => item.textContent), ['app']);
+  assert.match($('time-repos').textContent, /36 min30%/);
+
+  period.children[1].click();
+  assert.equal($('time-chart-title').textContent, 'Time · Last 12 months');
+  assert.equal($('time-chart').querySelectorAll('.col').length, 12);
+  scope.children[1].click();
+  assert.equal($('time-tiles').children[0].textContent, 'Work · Last 12 months2.0h0.0 h a day on average');
+
+  view.update({ ...data, time: { repos: [], rows: [] } });
+  assert.equal($('usage-status').textContent, 'No observed time in this scope yet.');
+  assert.match($('time-repos').textContent, /No waiting time/);
+  assert.equal($('time-tiles').children[2].textContent, 'Reply to approvals and questions—Median · 0.0 a day');
+  view.update({ error: 'broken' });
+  assert.equal($('time-body').hidden, true);
+
+  // The next page opens on the view chosen last.
+  const again = panel({ storage });
+  again.view.watch(true);
+  again.view.update({ ...data, time });
+  assert.equal(again.parts.time.hidden, false);
+  assert.equal(again.views.children[1].getAttribute('aria-pressed'), 'true');
 });

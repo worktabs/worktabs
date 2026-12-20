@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { git, makeRepo, tempDir } = require('./support');
 const { runGit } = require('../src/commands');
-const { placeFolders, gitPlace, guessRepo, usageRows, usageData, within, keyOf, repoName } = require('../src/usage/usage-view');
+const { placeFolders, gitPlace, guessRepo, usageRows, timeRows, usageData, within, keyOf, repoName } = require('../src/usage/usage-view');
 const { TokenUsage, dayOf } = require('../src/usage/token-usage');
+const { ActivityLog } = require('../src/conversations/activity-log');
 
 const root = path.resolve('/work');
 const repo = path.join(root, 'app');
@@ -142,4 +143,31 @@ test('usageData places the recorded folders and keeps what it found', async (t) 
   assert.equal(usage.dirty, true);
   usage.save();
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'token-usage.json'), 'utf8')).folders[keyOf(repo)]);
+});
+
+test('time rows are summed by day and repository, with the active tab\'s scopes and the waits\' durations', () => {
+  const now = new Date(2026, 11, 20, 12).getTime();
+  const entry = (day, folder, work, times = []) => ({ day, folder, work, approval: 1, prompt: 2, approvals: times.length, prompts: 1, approvalTimes: times, promptTimes: [9] });
+  const places = new Map([[repo, { repo, worktree: repo }], [sibling, { repo, worktree: sibling }]]);
+  const data = timeRows([
+    entry('2026-12-20', sibling, 5, [3]), entry('2025-11-30', repo, 99), entry('2026-12-20', sibling, 7, [4, 6]),
+    entry('2026-12-19', repo, 1), entry('2026-12-20', path.join(root, 'plain'), 2),
+  ], places, { repo, folder: sibling }, now);
+  assert.deepEqual(data.repos, ['app']);
+  assert.deepEqual(data.rows, [
+    ['2026-12-19', 0, 1, 1, 1, 2, 0, 1, [], [9]],
+    ['2026-12-20', 0, 3, 12, 2, 4, 3, 2, [3, 4, 6], [9, 9]],
+    ['2026-12-20', -1, 0, 2, 1, 2, 0, 1, [], [9]],
+  ]);
+});
+
+test('usageData adds the Time view\'s rows when Activity is recorded, placing their folders too', async (t) => {
+  const dir = tempDir(t);
+  const now = new Date(2026, 11, 20, 12).getTime();
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [], now: () => now });
+  const activity = new ActivityLog({ dataDir: dir, now: () => now, schedule: () => null });
+  activity.sync([{ id: 'a', folder: sibling, state: 'working' }], now - 60000);
+  const data = await usageData(usage, { known: [{ folder: repo, repo }, { folder: sibling, repo }], active: { repo, folder: repo }, activity });
+  assert.deepEqual(data.time, { repos: ['app'], rows: [[dayOf(now), 0, 1, 60000, 0, 0, 0, 0, [], []]] });
+  assert.equal((await usageData(usage, { known: [], active: null })).time, undefined);
 });

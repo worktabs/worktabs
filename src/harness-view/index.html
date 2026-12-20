@@ -142,37 +142,57 @@
             </section>
             <section id="usage" class="pane" aria-labelledby="usage-title">
               <div class="pane-head">
-                <h2 id="usage-title" data-i18n="Usage"></h2>
+                <h2 id="usage-title"><span id="usage-views" role="group" data-i18n-aria-label="View">
+                  <button type="button" value="usage" aria-pressed="true" data-i18n="Usage"></button>
+                  <button type="button" value="time" aria-pressed="false" data-i18n="Time"></button>
+                </span></h2>
                 <div id="usage-period" class="switch" role="group" data-i18n-aria-label="Period">
                   <button type="button" value="daily" aria-pressed="true" data-i18n="Daily"></button>
                   <button type="button" value="monthly" aria-pressed="false" data-i18n="Monthly"></button>
                 </div>
               </div>
               <div id="usage-status" role="status"></div>
-              <div id="usage-body" hidden>
-                <div id="usage-tiles"></div>
-                <section class="usage-card">
-                  <div class="card-head">
-                    <h3 id="usage-chart-title"></h3>
-                    <div id="usage-breakdown" class="switch" role="group" data-i18n-aria-label="Break down by">
-                      <button type="button" value="type" aria-pressed="true" data-i18n="Type"></button>
-                      <button type="button" value="model" aria-pressed="false" data-i18n="Model"></button>
-                      <button type="button" value="repo" aria-pressed="false" data-i18n="Repository"></button>
+              <div data-view="usage">
+                <div id="usage-body" class="view-body" hidden>
+                  <div id="usage-tiles" class="tiles"></div>
+                  <section class="usage-card">
+                    <div class="card-head">
+                      <h3 id="usage-chart-title"></h3>
+                      <div id="usage-breakdown" class="switch" role="group" data-i18n-aria-label="Break down by">
+                        <button type="button" value="type" aria-pressed="true" data-i18n="Type"></button>
+                        <button type="button" value="model" aria-pressed="false" data-i18n="Model"></button>
+                        <button type="button" value="repo" aria-pressed="false" data-i18n="Repository"></button>
+                      </div>
                     </div>
-                  </div>
-                  <div id="usage-legend"></div>
-                  <div id="usage-chart" class="chart"></div>
-                </section>
-                <section class="usage-card">
-                  <div class="card-head"><h3 id="usage-models-title"></h3></div>
-                  <div id="usage-models" class="rank"></div>
-                </section>
-                <section class="usage-card">
-                  <div class="card-head"><h3 id="usage-repos-title"></h3></div>
-                  <div id="usage-repos" class="rank"></div>
-                </section>
+                    <div id="usage-legend" class="legend"></div>
+                    <div id="usage-chart" class="chart"></div>
+                  </section>
+                  <section class="usage-card">
+                    <div class="card-head"><h3 id="usage-models-title"></h3></div>
+                    <div id="usage-models" class="rank"></div>
+                  </section>
+                  <section class="usage-card">
+                    <div class="card-head"><h3 id="usage-repos-title"></h3></div>
+                    <div id="usage-repos" class="rank"></div>
+                  </section>
+                </div>
+                <p id="usage-foot" class="foot" data-i18n="Counts only the usage fields in Claude Code and Codex logs. Prompts and replies are never stored. Covers this computer and connected WSL distributions, not SSH hosts."></p>
               </div>
-              <p id="usage-foot" data-i18n="Counts only the usage fields in Claude Code and Codex logs. Prompts and replies are never stored. Covers this computer and connected WSL distributions, not SSH hosts."></p>
+              <div data-view="time" hidden>
+                <div id="time-body" class="view-body" hidden>
+                  <div id="time-tiles" class="tiles"></div>
+                  <section class="usage-card">
+                    <div class="card-head"><h3 id="time-chart-title"></h3></div>
+                    <div id="time-legend" class="legend"></div>
+                    <div id="time-chart" class="chart"></div>
+                  </section>
+                  <section class="usage-card">
+                    <div class="card-head"><h3 id="time-repos-title"></h3></div>
+                    <div id="time-repos" class="rank"></div>
+                  </section>
+                </div>
+                <p id="time-foot" class="foot" data-i18n="Counts only the time Worktabs observed. Time while the app was closed or a state could not be read never counts as waiting. A subagent counts as one with its parent conversation."></p>
+              </div>
             </section>
           </div>
         </div>
@@ -271,6 +291,7 @@
     <script src="timeline.js"></script>
     <script src="overview.js"></script>
     <script src="usage-model.js"></script>
+    <script src="time-model.js"></script>
     <script src="usage.js"></script>
     <script src="visualizer.js"></script>
     <script src="startup.js"></script>

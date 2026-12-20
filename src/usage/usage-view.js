@@ -1,6 +1,7 @@
 // What the Dashboard's Usage column is sent: the counts of token-usage.js by day, repository,
-// model and agent, with whether each belongs to the active tab's repository or worktree. The
-// page sums them for the scope, the period and the breakdown chosen (harness-view/usage-model.js).
+// model and agent, and the times of activity-log.js by day and repository, with whether each
+// belongs to the active tab's repository or worktree. The page sums them for the scope, the period
+// and the breakdown chosen (harness-view/usage-model.js and time-model.js).
 // Testable without Electron.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -108,6 +109,45 @@ async function gitPlace(folder, runGit) {
 }
 
 /**
+ * Numbers the repositories of placed folders in the order they come, and flags each place: 1 for
+ * the active tab's repository, 2 for its worktree. `labels` gives their names; two repositories of
+ * one name (a local and a WSL clone, say) get their parent folder's name too.
+ * @param {{ repo?: string | null, folder?: string } | null} active
+ */
+function repoIndex(active) {
+  const activeRepo = active?.repo ? keyOf(active.repo) : null;
+  const activeFolder = active?.folder ? keyOf(active.folder) : null;
+  /** @type {string[]} */
+  const repos = [];
+  const indexes = new Map();
+  // The spelling of each repository's folder as it was first found, for its name.
+  const spelling = new Map();
+  return {
+    /** @param {Place} place @returns {{ repo: number, flags: number }} */
+    place(place) {
+      const repoKey = place.repo ? keyOf(place.repo) : '';
+      if (repoKey && !indexes.has(repoKey)) {
+        spelling.set(repoKey, place.repo);
+        indexes.set(repoKey, repos.push(repoKey) - 1);
+      }
+      const flags = (repoKey && repoKey === activeRepo ? 1 : 0) | (place.worktree && keyOf(place.worktree) === activeFolder ? 2 : 0);
+      return { repo: repoKey ? indexes.get(repoKey) : -1, flags };
+    },
+    labels() {
+      const names = repos.map((key) => repoName(spelling.get(key)));
+      return repos.map((key, i) => (names.filter((name) => name === names[i]).length > 1
+        ? `${path.basename(path.dirname(normalizeFolder(spelling.get(key))))}/${names[i]}` : names[i]));
+    },
+  };
+}
+
+// The first day the page shows: the first of the month MONTHS - 1 months back.
+function firstDay(now) {
+  const date = new Date(now);
+  return dayOf(new Date(date.getFullYear(), date.getMonth() - (MONTHS - 1), 1).getTime());
+}
+
+/**
  * The page's data. Rows are [day, repository index, model index, agent index, scope flags,
  * input, output, cache read, cache write]; flags: 1 for the active tab's repository, 2 for its
  * worktree. A repository index of -1 is a folder outside any known repository.
@@ -117,15 +157,8 @@ async function gitPlace(folder, runGit) {
  * @param {number} now
  */
 function usageRows(days, places, active, now) {
-  const date = new Date(now);
-  const first = dayOf(new Date(date.getFullYear(), date.getMonth() - (MONTHS - 1), 1).getTime());
-  const activeRepo = active?.repo ? keyOf(active.repo) : null;
-  const activeFolder = active?.folder ? keyOf(active.folder) : null;
-  /** @type {string[]} */
-  const repos = [];
-  const repoIndex = new Map();
-  // The spelling of each repository's folder as it was first found, for its name.
-  const spelling = new Map();
+  const first = firstDay(now);
+  const placed = repoIndex(active);
   /** @type {string[]} */
   const models = [];
   const modelIndex = new Map();
@@ -137,11 +170,7 @@ function usageRows(days, places, active, now) {
   for (const day of Object.keys(days).sort()) {
     if (day < first) continue;
     for (const [folder, providers] of Object.entries(days[day])) {
-      const place = places.get(folder) || { repo: '', worktree: folder };
-      const repoKey = place.repo ? keyOf(place.repo) : '';
-      if (repoKey && !spelling.has(repoKey)) spelling.set(repoKey, place.repo);
-      const repo = repoKey ? index(repoIndex, repos, repoKey) : -1;
-      const flags = (repoKey && repoKey === activeRepo ? 1 : 0) | (place.worktree && keyOf(place.worktree) === activeFolder ? 2 : 0);
+      const { repo, flags } = placed.place(places.get(folder) || { repo: '', worktree: folder });
       for (const provider of PROVIDERS) {
         for (const [model, counts] of Object.entries(providers[provider] || {})) {
           const id = JSON.stringify([day, repo, model, provider, flags]);
@@ -152,28 +181,60 @@ function usageRows(days, places, active, now) {
       }
     }
   }
-  const names = repos.map((key) => repoName(spelling.get(key)));
-  // Two repositories of one name (a local and a WSL clone, say) get their parent folder's name too.
-  const labels = repos.map((key, i) => (names.filter((name) => name === names[i]).length > 1
-    ? `${path.basename(path.dirname(normalizeFolder(spelling.get(key))))}/${names[i]}` : names[i]));
-  return { today: dayOf(now), repos: labels, models, providers: PROVIDERS, rows: [...rows.values()] };
+  return { today: dayOf(now), repos: placed.labels(), models, providers: PROVIDERS, rows: [...rows.values()] };
 }
 
 /**
- * The page's data for the active tab, placing the folders first (placeFolders).
+ * The Time view's data, from ActivityLog.entries. Rows are [day, repository index, scope flags,
+ * work, wait for an approval or answer, wait for the next prompt (milliseconds), the number of
+ * each wait that ended, and their durations (seconds, for medians)], as usageRows places them.
+ * @param {(import('../conversations/activity-log').Entry & { day: string })[]} entries
+ * @param {Map<string, Place>} places
+ * @param {{ repo?: string | null, folder?: string } | null} active
+ * @param {number} now
+ */
+function timeRows(entries, places, active, now) {
+  const first = firstDay(now);
+  const placed = repoIndex(active);
+  const rows = new Map();
+  for (const entry of [...entries].sort((a, b) => a.day.localeCompare(b.day))) {
+    if (entry.day < first) continue;
+    const { repo, flags } = placed.place(places.get(entry.folder) || { repo: '', worktree: entry.folder });
+    const id = JSON.stringify([entry.day, repo, flags]);
+    const row = rows.get(id) || [entry.day, repo, flags, 0, 0, 0, 0, 0, [], []];
+    row[3] += entry.work;
+    row[4] += entry.approval;
+    row[5] += entry.prompt;
+    row[6] += entry.approvals;
+    row[7] += entry.prompts;
+    row[8].push(...entry.approvalTimes);
+    row[9].push(...entry.promptTimes);
+    rows.set(id, row);
+  }
+  return { repos: placed.labels(), rows: [...rows.values()] };
+}
+
+/**
+ * The page's data for the active tab, placing the folders first (placeFolders): token usage, and
+ * the Time view's rows when `activity` (ActivityLog) is given. Both share the places token usage saves.
  * @param {InstanceType<typeof import('./token-usage').TokenUsage>} usage
  * @param {{ known: KnownFolder[], active: { repo?: string | null, folder?: string } | null,
- *   runGit?: (folder: string, args: string[], timeout?: number) => Promise<string>, now?: number }} options
+ *   runGit?: (folder: string, args: string[], timeout?: number) => Promise<string>, now?: number,
+ *   activity?: InstanceType<typeof import('../conversations/activity-log').ActivityLog> }} options
  */
-async function usageData(usage, { known, active, runGit, now = usage.now() }) {
+async function usageData(usage, { known, active, runGit, now = usage.now(), activity }) {
   const { days, folders: saved } = usage.state;
-  const folders = new Set();
+  const entries = activity ? activity.entries(now) : [];
+  const folders = new Set(entries.map((entry) => entry.folder));
   for (const day of Object.values(days)) for (const folder of Object.keys(day)) folders.add(folder);
   const { places, changed } = await placeFolders([...folders], {
     known, saved, misses: usage.misses, gitPlace: runGit && ((folder) => gitPlace(folder, runGit)),
   });
   if (changed) usage.dirty = true;
-  return { ...usageRows(days, places, active, now), reading: Boolean(usage.scanning) };
+  return {
+    ...usageRows(days, places, active, now), reading: Boolean(usage.scanning),
+    ...(activity ? { time: timeRows(entries, places, active, now) } : {}),
+  };
 }
 
-module.exports = { placeFolders, gitPlace, guessRepo, usageRows, usageData, keyOf, within, repoName };
+module.exports = { placeFolders, gitPlace, guessRepo, usageRows, timeRows, usageData, keyOf, within, repoName };
