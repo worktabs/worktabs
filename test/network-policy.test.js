@@ -143,6 +143,11 @@ test('local services are allowed as exact endpoints only, ahead of rules and in 
   // No blanket exception: another private address or port is decided as any destination.
   assert.equal(ask(strict, tabA, https('192.168.1.1'), undefined, { localServices }).reason, 'internal-address');
   assert.equal(ask(strict, tabA, { protocol: 'https', host: '127.0.0.1', port: 8123 }, undefined, { localServices }).reason, 'internal-address');
+  // The machine's own private address is local too, when it is one of its addresses.
+  const lan = [{ host: '192.168.1.5', port: 7000 }];
+  assert.equal(ask(strict, tabA, { protocol: 'tcp', host: '192.168.1.5', port: 7000 }, undefined, { localServices: lan, hostAddresses: ['192.168.1.5'] }).reason, 'local-service');
+  assert.equal(ask(strict, tabA, { protocol: 'tcp', host: 'fd00::5', port: 7000 }, undefined, { localServices: [{ host: 'fd00::5', port: 7000 }], hostAddresses: ['fd00::5'] }).reason, 'local-service');
+  assert.equal(ask(strict, tabA, { protocol: 'tcp', host: '192.168.1.5', port: 7000 }, undefined, { localServices: lan }).reason, 'internal-address');
   // A local service works even when no policy can be applied.
   assert.equal(ask(null, tabA, { protocol: 'http', host: '127.0.0.1', port: 8123 }, undefined, { localServices }).reason, 'local-service');
 });
@@ -229,6 +234,14 @@ test('a one-time approval is for one connection from one scope and launch, until
   const denied = policy({ mode: 'strict', rules: [{ id: 'no', action: 'deny', host: 'new.example' }] });
   assert.equal(ask(denied, tabA, destination, [PUBLIC], context).reason, 'rule-deny');
   assert.equal(approvals.grants.size, 1);
+  // An approval used by any returned address is consumed, also when another address has a rule.
+  const mixed = policy({ mode: 'strict', rules: [{ id: 'v6', action: 'allow', cidr: '2606:4700::/32' }] });
+  const viaRule = ask(mixed, tabA, destination, ['2606:4700::1', PUBLIC], context);
+  assert.equal(viaRule.reason, 'rule-allow');
+  assert.deepEqual(viaRule.addresses, ['2606:4700::1', PUBLIC]);
+  assert.ok(viaRule.approval);
+  assert.equal(approvals.grants.size, 0);
+  approvals.grant({ source: tabA, destination, expiresAt: 5000 });
   // Monitor and Standard do not use approvals up.
   ask(policy({ mode: 'standard' }), tabA, destination, [PUBLIC], context);
   assert.equal(approvals.grants.size, 1);

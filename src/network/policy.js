@@ -1,7 +1,7 @@
 // The outbound rules: reading the rules file, and deciding one connection (docs/outbound.md).
 // Nothing here connects, resolves or blocks: the enforcement layers ask, and act on the answer.
 const crypto = require('node:crypto');
-const { addressClass, cidrCovers, formatIp, parseCidr, parseIp } = require('./addresses');
+const { addressClass, cidrCovers, formatIp, isHostAddress, parseCidr, parseIp } = require('./addresses');
 const { PROTOCOLS, hostMatches, normalizeHost, parseDestination, parseHostPattern, parsePortRange } = require('./destinations');
 
 const MODES = ['monitor', 'standard', 'strict', 'offline'];
@@ -374,7 +374,7 @@ function isLocalService(services, destination, addresses, hostAddresses) {
   return services.some(service => (!service.protocol || service.protocol === destination.protocol) &&
     service.port === destination.port && normalizeHost(service.host) === destination.host) &&
     // A local service by name, such as localhost, must still resolve to this machine.
-    addresses.every(address => !address || ['loopback', 'host'].includes(addressClass(address, hostAddresses)));
+    addresses.every(address => !address || addressClass(address) === 'loopback' || isHostAddress(address, hostAddresses));
 }
 
 /**
@@ -431,7 +431,8 @@ function evaluate(policy, request, context = {}) {
     return { ...result, action: 'allow', reason: 'monitor', addresses: all,
       matched: { action: chosen.action === 'deny' ? 'deny' : 'allow', reason: chosen.reason, rule: chosen.rule } };
   }
-  if (result.reason === 'approval') {
+  // The approval is used when any address returned depends on it, not only the first.
+  if (allowed.some(item => item.reason === 'approval')) {
     approvals.consume(approval);
     result.approval = approval;
   }

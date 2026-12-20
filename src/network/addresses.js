@@ -176,8 +176,18 @@ function addressClass(ip, hostAddresses = []) {
     const innerClass = addressClass(inner, hostAddresses);
     if (innerClass !== 'public') return innerClass;
   }
+  return isHostAddress(ip, hostAddresses) ? 'host' : 'public';
+}
+
+/**
+ * Whether `ip` is one of this machine's own addresses, whatever its range: the machine's
+ * private address is both `private` and its own.
+ * @param {Ip} ip
+ * @param {Iterable<string>} hostAddresses
+ */
+function isHostAddress(ip, hostAddresses) {
   const own = new Set([...hostAddresses].map(parseIp).filter(Boolean).map(formatIp));
-  return own.has(formatIp(ip)) ? 'host' : 'public';
+  return own.has(formatIp(ip));
 }
 
 /**
@@ -190,4 +200,4 @@ function cidrCovers(cidr, ip) {
   return inCidr(cidr, ip) || Boolean(inner && inCidr(cidr, inner));
 }
 
-module.exports = { addressClass, cidrCovers, embeddedIpv4, formatIp, parseCidr, parseIp };
+module.exports = { addressClass, cidrCovers, embeddedIpv4, formatIp, isHostAddress, parseCidr, parseIp };
