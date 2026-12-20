@@ -3,7 +3,7 @@ const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const test = require('node:test');
 const { createActivity } = require('../src/network/activity');
-const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader } = require('../src/network/electron-outbound');
+const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices } = require('../src/network/electron-outbound');
 const { defaultPolicy, parsePolicy } = require('../src/network/policy');
 const { requestHooks } = require('../src/network/request-hooks');
 const { createWebviewSites } = require('../src/tabs/webview-sites');
@@ -269,4 +269,26 @@ test("this machine's addresses are read again only now and then", () => {
   assert.equal(reads, 1);
   const broken = hostAddressReader(() => { throw new Error('no interfaces'); });
   assert.deepEqual(broken(), []);
+});
+
+test("a tab's local services are its own running code-server, and an unknown source gets none", () => {
+  const ports = new Map([['C:/repo-a', 5001], ['C:/repo-b', 5002], ['', 5009]]);
+  const tabs = [{ folder: 'C:/repo-a', server: 'running' }, { folder: 'C:/repo-b', server: 'stopped' }];
+  const at = (host, port = 5001) => ({ protocol: 'http', host, port });
+  const services = (source, destination = at('127.0.0.1'), probe = false) =>
+    workbenchServices({ source: /** @type {any} */ (source), destination, tabs, ports, probe, webviewHost: '.localhost' });
+  assert.deepEqual(services(TAB), [{ host: '127.0.0.1', port: 5001 }, { host: 'localhost', port: 5001 }]);
+  assert.deepEqual(services(TAB, at('abc.localhost')).map(item => item.host), ['127.0.0.1', 'localhost', 'abc.localhost']);
+  // A stopped tab's old port may belong to another server now.
+  assert.deepEqual(services({ ...TAB, worktree: 'C:/repo-b' }), []);
+  assert.deepEqual(services({ ...TAB, worktree: 'C:/elsewhere' }), []);
+  // A tab that restarted on another port has only the new one.
+  ports.set('C:/repo-a', 5003);
+  assert.deepEqual(services(TAB).map(item => item.port), [5003, 5003]);
+  // An unknown source cannot say which tab it serves, and the probe has only its own.
+  assert.deepEqual(services({ kind: 'unknown' }), []);
+  assert.deepEqual(services({ kind: 'app' }), []);
+  assert.deepEqual(services({ kind: 'app' }, at('127.0.0.1'), true).map(item => item.port), [5009, 5009]);
+  ports.delete('');
+  assert.deepEqual(services({ kind: 'app' }, at('127.0.0.1'), true), []);
 });

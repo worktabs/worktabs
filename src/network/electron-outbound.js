@@ -90,6 +90,31 @@ function hostAddressReader(interfaces = os.networkInterfaces) {
 }
 
 /**
+ * The local services of a request in the tabs' sessions: the requesting owner's own code-server
+ * while it runs. A tab gets its port on 127.0.0.1 and localhost, and its webviews' sites on that
+ * port; the update probe (the only app source there) gets its own. An unknown source gets none:
+ * a service worker cannot say which tab it serves. A stopped tab's old port is none either, since
+ * another server may listen there now. `ports` is the port last connected for each folder ('' for
+ * the probe), so a tab that restarted on another port has only the new one.
+ * @param {{ source: Source, destination: Destination, tabs: Iterable<{ folder: string, server?: string }>,
+ *   ports: Map<string, number>, probe: boolean, webviewHost: string }} state
+ * @returns {LocalService[]}
+ */
+function workbenchServices({ source, destination, tabs, ports, probe, webviewHost }) {
+  let port;
+  if (source.kind === 'workload') {
+    for (const tab of tabs) {
+      if (tab.folder === source.worktree && (tab.server === 'starting' || tab.server === 'running')) port = ports.get(tab.folder);
+    }
+  } else if (source.kind === 'app' && probe) {
+    port = ports.get('');
+  }
+  if (!port) return [];
+  const hosts = ['127.0.0.1', 'localhost', ...(destination.host.endsWith(webviewHost) ? [destination.host] : [])];
+  return hosts.map(host => ({ host, port }));
+}
+
+/**
  * @param {{
  *   rules: () => { policy: import('./policy').Policy | null },
  *   activity: ReturnType<typeof import('./activity').createActivity>,
@@ -183,4 +208,4 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
   return { attach, decide, opener };
 }
 
-module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader };
+module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices };

@@ -26,7 +26,7 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
-const { APP: APP_SOURCE, createElectronOutbound } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
@@ -206,7 +206,7 @@ function workbenchSession(folder) {
 // Sets an instance's session cookie, and has its webviews get it too.
 function connectInstance(port, cookie, folder = '') {
   const { partition, sites } = workbenchSession(folder);
-  workbenchPorts.set(Number(port), folder);
+  instancePorts.set(folder, Number(port));
   sites.connect(port, cookie);
   return session.fromPartition(partition).cookies.set({ url: `http://127.0.0.1:${port}/`, path: '/', sameSite: 'lax', ...cookie });
 }
@@ -306,9 +306,9 @@ const outboundRules = createRulesStore({
 });
 outboundRules.load();
 const outboundActivity = createActivity();
-// The ports of the code-server instances in the workbench sessions, with the folder each serves
-// (connectInstance): the tabs' local services. The update probe serves no tab's folder.
-const workbenchPorts = new Map();
+// The port of the code-server serving each folder in the workbench sessions (connectInstance):
+// the tabs' local services. The update probe connects with no folder ('').
+const instancePorts = new Map();
 const updateProbeContents = new Set();
 const sessionNames = new WeakMap();
 const protectedSessions = new WeakSet();
@@ -348,22 +348,15 @@ function tabSource(tab) {
   return { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}), launch: `${tab.id}:${tab.view?.webContents.id}` };
 }
 
-// The exact local endpoints a request may use in every mode: a tab's own code-server (and its
-// webviews' <hash>.localhost sites on that port), or the open visualizer for the header. No other
-// local address or port is exempt.
+// The exact local endpoints a request may use in every mode: the open visualizer for the header,
+// and in the tabs' sessions the requesting owner's own running code-server (workbenchServices).
 function outboundLocalServices(name, source, destination) {
   if (name === 'header') {
     const service = visualizer.localService();
     return service ? [service] : [];
   }
   if (name !== 'tabs') return [];
-  const hosts = ['127.0.0.1', 'localhost', ...(destination.host.endsWith(WEBVIEW_HOST) ? [destination.host] : [])];
-  const services = [];
-  for (const [port, folder] of workbenchPorts) {
-    if (source.kind === 'workload' && folder !== source.worktree) continue;
-    for (const host of hosts) services.push({ host, port });
-  }
-  return services;
+  return workbenchServices({ source, destination, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
 }
 const extensionImports = new ExtensionImports(path.join(dataDir, 'extension-imports'));
 // The wrapper the Claude Code extension runs for every claude (claudeCode.claudeProcessWrapper).
@@ -874,6 +867,7 @@ const probeInstance = createUpdateProbe({
         hooks.off('helper', registered);
         helpers.delete(UPDATE_PROBE_ID);
         updateProbeContents.delete(contentsId);
+        instancePorts.delete('');
         win.contentView.removeChildView(view);
         view.webContents.close();
       },
