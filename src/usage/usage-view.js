@@ -9,6 +9,8 @@ const path = require('node:path');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
 const { dayOf } = require('./token-usage');
 const { pullOf } = require('./pull-usage');
+// Whether a folder is another or inside it, both keys (keyOf).
+const { within } = require('./worktree-paths');
 
 const PROVIDERS = ['claude', 'codex'];
 // Twelve months, this one included, for the Monthly view.
@@ -20,11 +22,6 @@ const MONTHS = 12;
 // One spelling for comparisons: the app's folder spelling, in lower case (repoIdFor does the same).
 const keyOf = (folder) => normalizeFolder(folder).toLowerCase();
 
-// Whether `child` is `parent` or inside it. Both are keys (keyOf).
-function within(child, parent) {
-  if (!parent || !child.startsWith(parent)) return false;
-  return child.length === parent.length || /[\\/]$/.test(parent) || /[\\/]/.test(child[parent.length]);
-}
 
 // A repository's name as the lists show it: its folder's name, without a bare repository's .git.
 const repoName = (repo) => path.basename(normalizeFolder(repo).replace(/[\\/]+$/, '')).replace(/\.git$/i, '');

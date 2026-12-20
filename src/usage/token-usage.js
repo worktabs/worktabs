@@ -14,11 +14,18 @@
 //   margin for calls still being written then) can only be such a copy.
 // - The last line of a log still being written is read when it is complete.
 //
-// Version 1 had no branches. Its file is read again from the start once, and its counts are kept
-// aside (`legacy`) meanwhile: days() takes the larger of the two for each count, the difference
-// on branch '', so that the days of logs the agents deleted since (Claude Code keeps transcripts
-// for 30 days by default) are not lost. Once every source version 1 read has been read again, the
-// difference is kept for good and `legacy` goes.
+// A call goes to the worktree its conversation works in: the last known worktree a tool call
+// pointed into, in that log file (worktree-paths.js), with the branch that worktree had when it
+// was read. Before any, the log's own folder and branch. The worktree followed is kept with the
+// file's read position, and the worktrees found (`worktrees`), so a removed one keeps its branch.
+//
+// Version 1 had no branches and version 2 put each call on the log's folder. An older file is
+// read again from the start once, and its counts are kept aside (`legacy`) meanwhile, so that the
+// days of logs the agents deleted since (Claude Code keeps transcripts for 30 days by default) are
+// not lost. The calls moved to other folders make the old and new counts of a folder differ, so
+// days() compares each day, agent and model across folders: where the old file counted more calls
+// (its logs are gone), it shows the old counts as they were, else the new ones. Once every source
+// the old file had read has been read again, that is kept for good and `legacy` goes.
 //
 // Runs no Electron code, so the tests can load it.
 const crypto = require('node:crypto');
@@ -26,10 +33,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
 const { PARTS, claudeCalls, codexCalls } = require('./usage-logs');
+const { folderKey, worktreeFinder } = require('./worktree-paths');
 
 // usage.json is Claude's limits (usage.js).
 const FILE = 'token-usage.json';
-const VERSION = 2;
+const VERSION = 3;
 // A call is written when its reply ends, with the time it started. Allow for a long reply.
 const MARGIN = 60 * 60 * 1000;
 // How long the IDs of counted calls are kept, as one-way hashes, to catch copies.
@@ -46,20 +54,28 @@ const KEEP_MONTHS = 13;
 /** @typedef {{ file: string, size: number, mtimeMs: number, kind: 'claude' | 'codex' }} LogFile */
 /**
  * Where logs are read: this machine, or a connected WSL distribution (usage-sources.js).
- * `folder` turns a call's working folder into the folder the app uses (a WSL path as
- * \\wsl.localhost\...). `list` rejects when the logs cannot be listed.
+ * `folder` turns a call's working folder, or a path in a tool call, into the folder the app uses
+ * (a WSL path as \\wsl.localhost\...), '' when it cannot. `list` rejects when the logs cannot be
+ * listed.
  * @typedef {{ id: string, label: string, list: () => Promise<LogFile[]>,
  *   read: (file: string, start: number, end: number) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
  */
-/** @typedef {{ offset: number, model?: string, cwd?: string, branch?: string, total?: number }} FileState */
+/**
+ * A log file's read position, with what Codex said before it (CodexState) and the worktree its
+ * conversation works in (WorktreeState).
+ * @typedef {{ offset: number } & import('./usage-logs').CodexState} FileState
+ */
 /** @typedef {[number, number, number, number, number]} Counts input, output, cache read, cache write, calls */
 /** @typedef {Record<string, Record<string, Counts>>} AgentCounts agent -> model -> counts */
 /** @typedef {Record<string, Record<string, Record<string, AgentCounts>>>} Days day -> folder -> branch -> agents */
-/** @typedef {Record<string, Record<string, AgentCounts>>} LegacyDays version 1: day -> folder -> agents */
+/** @typedef {Record<string, Record<string, AgentCounts>>} Version1Days version 1: day -> folder -> agents */
+/** @typedef {import('./worktree-paths').Worktree} Worktree */
 /**
+ * `worktrees`: the worktrees calls were attributed to, by key (folderKey), with their branch then.
+ * `legacy`: an older file's counts, by day, folder and branch, while its sources are read again.
  * @typedef {{ version: number, sources: Record<string, { readAt?: number, files: Record<string, FileState> }>,
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
- *   days: Days, legacy?: { sources: string[], days: LegacyDays } }} UsageState
+ *   worktrees: Record<string, Worktree>, days: Days, legacy?: { sources: string[], days: Days } }} UsageState
  */
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -71,17 +87,17 @@ function dayOf(time) {
 
 /** @returns {UsageState} */
 function emptyState() {
-  return { version: VERSION, sources: {}, seen: {}, folders: {}, days: {} };
+  return { version: VERSION, sources: {}, seen: {}, folders: {}, worktrees: {}, days: {} };
 }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * `days` with what `legacy` counted beyond them on branch '', for each day, folder, agent and model
- * (see the top of this file). Changes `days` in place.
- * @param {Days} days @param {LegacyDays} legacy
+ * Version 2's rule for version 1's counts: `days` with what `legacy` counted beyond them on branch
+ * '', for each day, folder, agent and model. Changes `days` in place.
+ * @param {Days} days @param {Version1Days} legacy
  */
-function addLegacy(days, legacy) {
+function addVersion1(days, legacy) {
   for (const [day, folders] of Object.entries(legacy)) {
     for (const [folder, agents] of Object.entries(folders)) {
       for (const [agent, models] of Object.entries(agents)) {
@@ -100,15 +116,95 @@ function addLegacy(days, legacy) {
   return days;
 }
 
+// Version 1's counts on branch '', as later versions keep them.
+/** @param {Version1Days} days @returns {Days} */
+function version1Days(days) {
+  return Object.fromEntries(Object.entries(days).map(([day, folders]) => [day,
+    Object.fromEntries(Object.entries(folders).map(([folder, agents]) => [folder, { '': agents }]))]));
+}
+
+// The calls of each agent and model on a day, across folders and branches.
+function callsOf(folders) {
+  /** @type {Map<string, number>} */
+  const calls = new Map();
+  for (const branches of Object.values(folders || {})) {
+    for (const agents of Object.values(branches)) {
+      for (const [agent, models] of Object.entries(agents)) {
+        for (const [model, counts] of Object.entries(models)) {
+          const id = JSON.stringify([agent, model]);
+          calls.set(id, (calls.get(id) || 0) + (Number(counts[4]) || 0));
+        }
+      }
+    }
+  }
+  return calls;
+}
+
+/**
+ * `days` with an older file's counts where they hold more calls of a day, agent and model (see
+ * the top of this file). Changes `days` in place.
+ * @param {Days} days @param {Days} legacy
+ */
+function addLegacy(days, legacy) {
+  for (const [day, old] of Object.entries(legacy)) {
+    const counted = callsOf(days[day]);
+    for (const [id, calls] of callsOf(old)) {
+      if (calls <= (counted.get(id) || 0)) continue;
+      const [agent, model] = JSON.parse(id);
+      const folders = (days[day] ||= {});
+      for (const [folder, branches] of Object.entries(folders)) {
+        for (const [branch, agents] of Object.entries(branches)) {
+          if (!agents[agent]) continue;
+          delete agents[agent][model];
+          if (!Object.keys(agents[agent]).length) delete agents[agent];
+          if (!Object.keys(agents).length) delete branches[branch];
+        }
+        if (!Object.keys(branches).length) delete folders[folder];
+      }
+      for (const [folder, branches] of Object.entries(old)) {
+        for (const [branch, agents] of Object.entries(branches)) {
+          const counts = agents[agent]?.[model];
+          if (counts) (((folders[folder] ||= {})[branch] ||= {})[agent] ||= {})[model] = [...counts];
+        }
+      }
+    }
+  }
+  return days;
+}
+
+/**
+ * The branch of each worktree in an older file's counts, for the worktrees removed since: the
+ * branch of the last day the worktree's own folder had tokens (as `cwd`) on a branch.
+ * @param {Days} days @param {Record<string, { repo: string, worktree: string }>} folders
+ */
+function oldBranches(days, folders) {
+  /** @type {Record<string, Worktree>} */
+  const worktrees = {};
+  for (const day of Object.keys(days).sort()) {
+    for (const [folder, branches] of Object.entries(days[day])) {
+      const key = folderKey(folder);
+      const place = folders[key];
+      const branch = Object.keys(branches).find(Boolean);
+      if (place && branch && folderKey(place.worktree) === key) worktrees[key] = { folder: place.worktree, branch };
+    }
+  }
+  return worktrees;
+}
+
 class TokenUsage {
   /**
    * @param {{ dataDir: string, sources: () => UsageSource[], now?: () => number,
-   *   pause?: () => Promise<void> }} options
+   *   pause?: () => Promise<void>, worktrees?: (used: Set<string>) => Promise<Worktree[]> }} options
    * `pause` lets the main process handle other work between chunks of a long first read.
+   * `worktrees`: the known repositories' worktrees with their branches now (worktreeLister in
+   * worktree-paths.js), given the keys of the repositories with usage.
    */
-  constructor({ dataDir, sources, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)) }) {
+  constructor({ dataDir, sources, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees }) {
     this.file = path.join(dataDir, FILE);
     this.sources = sources;
+    this.listWorktrees = worktrees;
+    /** @type {(folder: string) => Worktree | null} the worktree a folder lies in, for this read */
+    this.findWorktree = () => null;
     this.now = now;
     this.pause = pause;
     /** @type {UsageState | null} */
@@ -142,19 +238,23 @@ class TokenUsage {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       const valid = ['sources', 'seen', 'folders', 'days'].every((key) => isObject(saved?.[key]));
-      if (valid && saved.version === VERSION) return saved;
-      // Read the logs again for their branches, keeping the old counts and folder places.
-      if (valid && saved.version === 1) {
+      if (valid && saved.version === VERSION) return { ...saved, worktrees: isObject(saved.worktrees) ? saved.worktrees : {} };
+      // Read the logs again for their branches (version 1) and worktrees, keeping the old counts
+      // and folder places.
+      if (valid && (saved.version === 1 || saved.version === 2)) {
         this.dirty = true;
-        return { ...emptyState(), folders: saved.folders, legacy: { sources: Object.keys(saved.sources), days: saved.days } };
+        const days = saved.version === 1 ? version1Days(saved.days)
+          : isObject(saved.legacy?.days) ? addVersion1(structuredClone(saved.days), saved.legacy.days) : saved.days;
+        const sources = [...new Set([...Object.keys(saved.sources), ...(Array.isArray(saved.legacy?.sources) ? saved.legacy.sources : [])])];
+        return { ...emptyState(), folders: saved.folders, worktrees: oldBranches(days, saved.folders), legacy: { sources, days } };
       }
     } catch {}
     return emptyState();
   }
 
   /**
-   * The counts by day, folder, branch, agent and model, with what version 1 counted beyond them
-   * while its logs are read again (see the top of this file).
+   * The counts by day, folder, branch, agent and model, with an older file's counts where it
+   * counted more, while its logs are read again (see the top of this file).
    * @returns {Days}
    */
   days() {
@@ -162,7 +262,7 @@ class TokenUsage {
     return legacy ? addLegacy(structuredClone(days), legacy.days) : days;
   }
 
-  // Keeps version 1's difference for good once all its sources were read again.
+  // Keeps the older file's counts for good once all its sources were read again.
   settleLegacy() {
     const state = this.state;
     if (!state.legacy || !state.legacy.sources.every((id) => Number.isFinite(state.sources[id]?.readAt))) return;
@@ -202,9 +302,26 @@ class TokenUsage {
     if (!this.scanning) for (const [key, time] of this.seen) if (time < since) this.seen.delete(key);
   }
 
-  /** @param {string} day @param {string} folder @param {'claude' | 'codex'} provider @param {Call} call */
-  add(day, folder, provider, call) {
-    const models = ((((this.state.days[day] ||= {})[folder] ||= {})[call.branch || ''] ||= {})[provider] ||= {});
+  /**
+   * Where a call counts: the worktree its tool calls worked in, or the log's folder and branch
+   * before any. When that worktree is the log's own folder, the log's folder and branch stay: the
+   * branch the log gives is the one checked out then.
+   * @param {UsageSource} source @param {Call} call @returns {Worktree}
+   */
+  placeCall(source, call) {
+    const folder = source.folder(call.cwd);
+    if (!call.worktree) return { folder, branch: call.branch };
+    const own = this.findWorktree(folder);
+    if (own && folderKey(own.folder) === folderKey(call.worktree.folder) && call.branch) return { folder, branch: call.branch };
+    return call.worktree;
+  }
+
+  /**
+   * @param {string} day @param {string} folder @param {string} branch @param {'claude' | 'codex'} provider
+   * @param {Call} call
+   */
+  add(day, folder, branch, provider, call) {
+    const models = ((((this.state.days[day] ||= {})[folder] ||= {})[branch || ''] ||= {})[provider] ||= {});
     const counts = (models[call.model] ||= [0, 0, 0, 0, 0]);
     PARTS.forEach((part, i) => { counts[i] += call[part]; });
     counts[4] += 1;
@@ -233,6 +350,7 @@ class TokenUsage {
 
   async readSources() {
     let counted = false;
+    this.findWorktree = await this.worktreeFinder();
     for (const source of this.sources()) {
       if (this.stopped) break;
       try {
@@ -244,6 +362,43 @@ class TokenUsage {
       this.save();
     }
     return counted;
+  }
+
+  /**
+   * The worktrees calls can go to: those listed now with their branches, then those calls went to
+   * before and the worktrees of the folders placed (usage-view.js), for the removed ones.
+   * @returns {Promise<(folder: string) => Worktree | null>}
+   */
+  async worktreeFinder() {
+    const { folders, worktrees } = this.state;
+    /** @type {Map<string, Worktree>} */
+    const known = new Map();
+    for (const place of Object.values(folders)) if (place?.worktree) known.set(folderKey(place.worktree), { folder: place.worktree, branch: '' });
+    for (const [key, item] of Object.entries(worktrees)) known.set(key, item);
+    const used = new Set(Object.values(folders).filter((place) => place?.repo).map((place) => folderKey(place.repo)));
+    const listed = this.listWorktrees ? await this.listWorktrees(used).catch(() => []) : [];
+    for (const item of listed) known.set(folderKey(item.folder), item);
+    return worktreeFinder([...known.values()]);
+  }
+
+  /**
+   * The worktree of the first of `paths`, as the source names them, that lies in a known one. Kept
+   * with its branch, for when it is removed.
+   * @param {UsageSource} source @param {string[]} paths
+   */
+  resolve(source, paths) {
+    for (const p of paths) {
+      const found = this.findWorktree(source.folder(p));
+      if (!found) continue;
+      const key = folderKey(found.folder);
+      const saved = this.state.worktrees[key];
+      if (saved?.folder !== found.folder || saved.branch !== found.branch) {
+        this.state.worktrees[key] = { folder: found.folder, branch: found.branch };
+        this.dirty = true;
+      }
+      return found;
+    }
+    return null;
   }
 
   /** @param {UsageSource} source */
@@ -334,7 +489,8 @@ class TokenUsage {
    * @param {FileState} known @param {number} after @param {number} keepFrom
    */
   take(source, kind, text, known, after, keepFrom) {
-    const calls = kind === 'claude' ? claudeCalls(text) : codexCalls(text, known);
+    const resolve = (paths) => this.resolve(source, paths);
+    const calls = kind === 'claude' ? claudeCalls(text, known, resolve) : codexCalls(text, known, resolve);
     let counted = false;
     for (const call of calls) {
       if (call.time < after || call.time < keepFrom) continue;
@@ -343,7 +499,8 @@ class TokenUsage {
         if (this.seen.has(hash)) continue;
         this.seen.set(hash, call.time);
       }
-      this.add(dayOf(call.time), source.folder(call.cwd), kind, call);
+      const { folder, branch } = this.placeCall(source, call);
+      this.add(dayOf(call.time), folder, branch, kind, call);
       counted = true;
     }
     if (counted) this.dirty = true;

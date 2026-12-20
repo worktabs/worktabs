@@ -88,6 +88,7 @@ const { TokenUsage } = require('./usage/token-usage');
 const { PullUsage } = require('./usage/pull-usage');
 const { usageSources } = require('./usage/usage-sources');
 const { usageData } = require('./usage/usage-view');
+const { worktreeLister } = require('./usage/worktree-paths');
 const { ActivityLog } = require('./conversations/activity-log');
 const { sessionOverview } = require('./window/session-overview');
 const { harnessViewData, harnessRepos, recordedRepos } = require('./harness/harness-view-data');
@@ -352,7 +353,16 @@ const cloning = new Set();
 const codeServers = createServerRegistry({ createWsl: createWslServers });
 // Token usage from the agents' logs, here and in the connected WSL distributions, for the
 // Dashboard (src/usage/). It is part of what harnessRecord records.
-const tokenUsage = harnessRecord ? new TokenUsage({ dataDir, sources: () => usageSources(codeServers) }) : null;
+// Its calls go to the worktree their tool calls worked in, among the listed repositories' worktrees
+// (`repositories` is created below; the list is read only when a read starts).
+const tokenUsage = harnessRecord ? new TokenUsage({
+  dataDir, sources: () => usageSources(codeServers),
+  worktrees: worktreeLister({
+    repos: () => (repositories.list || []).map((repo) => repo.path),
+    cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),
+    read: (repo) => gitWorktrees(repo),
+  }),
+}) : null;
 // The merged pull requests those tokens went into, asked of GitHub with gh and kept for a while.
 const pullUsage = tokenUsage ? new PullUsage({ dataDir, remote: githubRemote, mergedPulls }) : null;
 let tokenUsageTimer;
