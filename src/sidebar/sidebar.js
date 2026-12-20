@@ -689,7 +689,7 @@ window.addEventListener('beforeunload', () => data.dispose());
 // A tree read can request another frame while this one is rendering.
 let pending = new Set();
 const sidebarSessions = createSidebarSessions({
-  state, filterEl, githubBar, render, el, agentIcon, activityLine, updateArchive, backgroundChip, loadStored, store, conversationName,
+  state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, loadStored, store, conversationName,
   text: { LABELS, WSL_PATH, AGENT_LABELS },
 });
 

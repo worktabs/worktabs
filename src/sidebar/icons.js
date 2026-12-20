@@ -65,6 +65,7 @@ const ICONS = {
   ],
   checkPassed: [['path', { d: 'M3.5 8.5l3 3 6-7' }]],
   checkFailed: [['path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }]],
+  clear: [['path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }]],
   checkPending: [['circle', { cx: 8, cy: 8, r: 3.5, class: 'fill' }]],
   // Commits not pushed: up.
   unpushed: [['path', { d: 'M8 13V3.5M4 7.5l4-4 4 4' }]],

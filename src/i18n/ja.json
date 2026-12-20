@@ -333,6 +333,7 @@
   "{count} days ago": "{count}日前",
   "Unread": "未読",
   "Sessions": "セッション",
+  "Clear the state filters": "ステータスの絞り込みを解除",
   "This host": "この端末",
   "{host} · 24 hours": "{host} · 24時間",
   "All projects on {host} in the last 24 hours": "{host} 上の全プロジェクトの過去24時間の活動",

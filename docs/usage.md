@@ -20,7 +20,9 @@ To archive an idle, done or failed conversation, hover over its card or focus it
 
 **Today** and **Past 7 days** (yesterday through seven days ago) start expanded. Expand **Past 30 days** for days 8–30 or a month for earlier conversations. **Date unknown** comes last for conversations saved without a prompt time. Collapsed headings show the conversation count and any waiting, working or unread counts.
 
-Click a state count above the list to filter and click again to clear it. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
+Click state counts above the list to show only those states. You can pick several, and clicking a count again takes it off. **Clear the state filters** (×) at the end of the row turns them all off and leaves the search text. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
+
+The refresh and add buttons next to the filter act on the repository list, so only **Explorer** shows them.
 
 Explorer, Sessions and Activity use the same conversation state and timing. In Explorer, hover over a conversation for details. Sessions and Activity show those details beside the conversation. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The elapsed time measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The conversation still counts as working. Opening a result clears the unread mark and keeps the last outcome.
 
