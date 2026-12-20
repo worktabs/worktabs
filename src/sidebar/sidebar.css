@@ -45,30 +45,15 @@
   --color-scheme: dark;
 }
 
-/* WSL, pull requests and check results retain their own colors. */
+/* WSL retains its own colors. Pull requests and checks have theirs in ui.css. */
 :root {
   --wsl: #6d28d9;
   --wsl-bg: #ede9fe;
-  /* Pull requests in GitHub's colors for their states, and checks that are still running. */
-  --pull-draft: #59636e;
-  --pull-open: #1a7f37;
-  --pull-merged: #8250df;
-  --pull-closed: #cf222e;
-  --checks-pending: #9a6700;
-  --checks-success: #13793a;
-  --checks-failure: #b42318;
 }
 
 :root[data-scheme='dark'] {
   --wsl: #c4b5fd;
   --wsl-bg: rgba(139, 92, 246, 0.28);
-  --pull-draft: #9198a1;
-  --pull-open: #3fb950;
-  --pull-merged: #ab7df8;
-  --pull-closed: #f85149;
-  --checks-pending: #d29922;
-  --checks-success: #3ccf7a;
-  --checks-failure: #ff6b6b;
 }
 
 * {

@@ -80,6 +80,7 @@ const { removeLegacyViewer } = require('./harness/visualizer-cache');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
+const { createPullMemo, createStalledFeed, readWorktreeFacts } = require('./repos/stalled');
 const { TokenUsage } = require('./usage/token-usage');
 const { usageSources } = require('./usage/usage-sources');
 const { usageData } = require('./usage/usage-view');
@@ -140,7 +141,8 @@ const { createConversationOpening } = require('./conversations/conversation-open
 const { REFRESH_EVERY } = require('./agents/usage-refresh');
 const { UsagePolling } = require('./agents/usage-polling');
 const { keepPage } = require('./util');
-const { listDistros, normalizeFolder, parseLinuxPath } = require('./wsl/wsl');
+const { listDistros, normalizeFolder, parseLinuxPath, parseWslPath, wslDistro } = require('./wsl/wsl');
+const { fileStat } = require('./wsl/wsl-files');
 const {
   addWorktree,
   branchLinks,
@@ -953,6 +955,8 @@ const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensio
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, saveSources: sourcesPane.save,
+  // A new stalled period shows on the Dashboard at once.
+  dashboardChanged: () => visualizer.refreshStalled(),
 });
 
 // The Local MCP page in Settings. The listener itself starts once, when the app does.
@@ -1023,8 +1027,9 @@ function restartApp() {
 }
 
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
-function openSettingsDialog(section = 'general') {
-  return appDialogs.openOnce(settingsDialog({ ...config, section, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
+// `focus`: the field to put the focus on, for a link that opens Settings at one option.
+function openSettingsDialog(section = 'general', focus = '') {
+  return appDialogs.openOnce(settingsDialog({ ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
 }
 
 // Shows a folder in the file manager, or with `select` an item selected in its folder. On
@@ -1240,8 +1245,43 @@ function knownFolders() {
   return known;
 }
 
+// The pull requests the side bar's worktree rows read, which the Dashboard's stalled list shows.
+const sidebarPulls = createPullMemo();
+
+// The worktrees the side bar lists, for the Dashboard's stalled list.
+function listedWorktrees() {
+  const spelled = new Map((repositories.list || []).map((repo) => [repo.path.toLowerCase(), repo.path]));
+  const list = [];
+  for (const [key, items] of repositories.worktrees) {
+    const repo = spelled.get(key);
+    if (!repo) continue;
+    for (const item of items || []) if (item?.path) list.push({ folder: item.path, repo, branch: item.branch || null, main: Boolean(item.main) });
+  }
+  return list;
+}
+
+const stalled = createStalledFeed({
+  days: () => config.stalledDays,
+  worktrees: listedWorktrees,
+  conversations: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)), (id) => sessions.displayRows(id))
+    .map((entry) => ({ ...entry, folder: tabs.get(entry.tabId).folder, repo: tabs.get(entry.tabId).repo || null })),
+  readFacts: (folder) => readWorktreeFacts(folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file) }),
+  // Only where reading starts nothing: here, or a WSL distribution whose agent already runs.
+  canRead: (folder) => {
+    const wsl = parseWslPath(folder);
+    return !wsl || Boolean(wslDistro(wsl.distro).agent);
+  },
+  pull: sidebarPulls.pull,
+  openTab: (folder) => openTab(folder),
+  confirmRemoveWorktree,
+  archiveSession,
+  openPull: (repo, number) => openNumbered(repo, 'pull', number),
+  openSettings: () => openSettingsDialog('general', 'stalledDays'),
+});
+
 const visualizer = createVisualizer({
   revealSession,
+  stalled,
   usage: tokenUsage ? {
     refresh: () => tokenUsage.refresh(),
     data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog || undefined }),
@@ -1407,7 +1447,12 @@ registerIpc(ipcMain, appIpcRoutes({
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
   queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
-  repoInfo, openGithub, openNumbered, openChecks, pullRequests,
+  repoInfo, openGithub, openNumbered, openChecks,
+  pullRequests: async (folder, branches, numbers, heads) => {
+    const found = await pullRequests(folder, branches, numbers, heads);
+    sidebarPulls.remember(folder, branches, found);
+    return found;
+  },
   startUpdate: applyOfferedUpdate, cancelUpdate, dismissUpdate, selfUpdate,
   fromDialog: appDialogs.fromDialog,
   dialogReady: appDialogs.ready,

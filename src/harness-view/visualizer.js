@@ -7,10 +7,12 @@ const showAgents = (() => {
   const tabs = byId('tools').querySelectorAll('button');
   const overview = createSessionList((key) => window.host.graph({ type: 'reveal', key }));
   const usage = createUsagePanel(() => window.host.graph({ type: 'usage' }));
+  const stalled = createStalledCard(() => window.host.graph({ type: 'stalled' }), (message) => window.host.graph(message));
   // The Dashboard's two columns are live only while it is in view.
   const watch = (on) => {
     overview.watch(on);
     usage.watch(on);
+    stalled.watch(on);
   };
   const viewer = document.createElement('iframe');
   viewer.id = 'viewer';
@@ -131,6 +133,7 @@ const showAgents = (() => {
     if (type === 'team-scope') return showTeamScope(data);
     if (type === 'overview') return overview.update(data);
     if (type === 'usage') return usage.update(data);
+    if (type === 'stalled') return stalled.update(data);
     if (type === 'stopped') {
       const resume = next;
       next = null;

@@ -128,6 +128,9 @@
           </select>
           <div class="hint" data-i18n="Codex keeps manual approval when automatic review is unavailable."></div>
           <div class="hint" data-i18n="Existing conversations keep their selected mode."></div>
+          <label class="label" for="settings-stalled-days" data-i18n="Dashboard: stalled after (days)"></label>
+          <input id="settings-stalled-days" class="field" type="number" min="1" max="365" step="1" required />
+          <div class="hint" data-i18n="Conversations and worktrees with no prompt, commit or file change for this many days are listed on the Dashboard."></div>
           </div>
           <div id="settings-appearance" role="tabpanel" aria-labelledby="settings-appearance-tab" hidden>
             <div class="editor-heading">

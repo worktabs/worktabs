@@ -9,8 +9,13 @@ const { parseSshPath } = require('../wsl/ssh');
 
 // Team belongs to the window. Rungraph and pending launches still belong
 // to one worktree, including the download confirmation.
-/** @param {{ revealSession: any, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed }} options */
-function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSources = () => [], usage }) {
+/**
+ * @typedef {{ data: (tab: any) => Promise<any>, command: (message: any, tab: any) => Promise<void> }} StalledFeed
+ * The Dashboard's stalled conversations and worktrees (createStalledFeed in src/repos/stalled.js).
+ */
+
+/** @param {{ revealSession: any, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed, stalled?: StalledFeed }} options */
+function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSources = () => [], usage, stalled }) {
   let lastScope = '';
   function scope() {
     const sources = run?.sources || teamSources();
@@ -27,8 +32,9 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
   let previousCards = '';
   let run = null;
   let request = 0;
-  // Whether the page showed the Dashboard's usage since the view was last shown.
+  // Whether the page showed the Dashboard's usage (and its stalled list) since the view was last shown.
   let usageShown = false;
+  let stalledShown = false;
   const preparing = new Map();
 
   // Bind consent to one pending launch. A delayed WSL probe or a click from
@@ -89,6 +95,19 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     }
   }
 
+  // The stalled list for the page's tab, dropped when another tab took its place.
+  async function sendStalled() {
+    const tab = owner;
+    if (!stalled || !visible || !tab) return;
+    stalledShown = true;
+    try {
+      const data = await stalled.data(tab);
+      if (visible && owner === tab) send('stalled', data);
+    } catch (error) {
+      if (visible && owner === tab) send('stalled', { error: error.message });
+    }
+  }
+
   function sync(tab, showing, list = undefined, force = false) {
     if (force) lastScope = '';
     const team = run?.tool === 'office' && run.viewer && tab?.repo && !parseSshPath(tab.folder);
@@ -98,9 +117,12 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     const moved = tab !== owner;
     owner = tab;
     visible = Boolean(tab && showing);
-    if (!visible) usageShown = false;
+    if (!visible) usageShown = stalledShown = false;
     // The scopes follow the active tab.
-    else if (moved && usageShown) void sendUsage();
+    else if (moved) {
+      if (usageShown) void sendUsage();
+      if (stalledShown) void sendStalled();
+    }
     if (!visible || !overview) {
       previousCards = '';
       return;
@@ -169,6 +191,12 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     if (message.type === 'web') return openWeb(message.tool, message.scopeId);
     if (message.type === 'stop') return stop();
     if (message.type === 'usage') return sendUsage();
+    if (message.type === 'stalled') return sendStalled();
+    // The card's actions, then the list again: an archived conversation or a removed worktree goes.
+    if (stalled && typeof message.type === 'string' && message.type.startsWith('stalled-')) {
+      await stalled.command(message, owner);
+      return sendStalled();
+    }
     if (message.type === 'download') {
       if (!run?.pending || message.id !== run.pending.id) return;
       run.pending.resolve({ response: 0 });
@@ -184,7 +212,7 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
     }
   }
 
-  return { attach, command, sync, stop };
+  return { attach, command, sync, stop, refreshStalled: () => (stalledShown ? sendStalled() : undefined) };
 }
 
 module.exports = { createVisualizer };

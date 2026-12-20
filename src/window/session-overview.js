@@ -42,7 +42,8 @@ function sessionOverview(active, tabs, conversations) {
         state: row.display?.state || state, since: row.display?.since ?? row.since, display: row.display, available, saved,
       };
       parent = card;
-      entries.push({ card, tabId: tab.id, sessionId: row.id });
+      // background: commands that outlive the turn, which keep the side bar from archiving it.
+      entries.push({ card, tabId: tab.id, sessionId: row.id, background: Boolean(row.background) });
     }
   }
   return entries;

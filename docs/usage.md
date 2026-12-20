@@ -439,6 +439,20 @@ Hover over a bar for its times and duration. Keyboard users can focus the timeli
 
 Choose **Open conversation** to switch to its tab and open the chat as you would from the sidebar. Worktabs resumes a suspended tab. A disabled button explains why the conversation is unavailable. The list uses the sidebar’s activity data and starts no viewer.
 
+#### Stalled conversations and worktrees
+
+A card at the top of **Activity** lists the conversations and worktrees that nobody touched for 7 days. Its heading shows how many there are and the period. The card is hidden when nothing is stalled. Choose its heading to fold it. Worktabs remembers that until it quits.
+
+- The last touch is the latest of the last prompt, the last commit and the last file change. A worktree counts the prompts of the conversations in its tab. A conversation counts the commits and file changes of its worktree. The file change is the newest modification time among the files Git reports as changed, so Worktabs does not scan the whole worktree.
+- Each row shows the age and what touched it last.
+- The chips show what the worktree still holds: changes not committed, commits on no remote branch, and the branch's pull request in the sidebar's colors. Choose the pull request chip to open it. **Nothing left behind** means none of them. A repository without a remote shows no chip for commits.
+- A worktree row offers **Open worktree** and **Remove this worktree…**. A conversation row offers **Open conversation** and **Archive**. Removing uses the sidebar's removal checks and confirmation. Archiving takes the conversation off the list, as the sidebar's archive button does.
+- The main worktree of each repository, the worktree of the active tab, and conversations that are working, waiting or running background commands are never listed. The scope buttons apply. **Current worktree** shows nothing, because the active tab's worktree is never listed.
+- Worktabs reads the worktrees the sidebar lists and the conversations of the open tabs, when Dashboard opens and every 5 minutes while it is open. It reads Git again for a worktree only after a few minutes. The pull requests are the ones the sidebar's rows already read, so Worktabs makes no GitHub calls for the card. A repository whose rows the sidebar has not shown yet has no pull request chip.
+- Worktrees in WSL are read only while Worktabs is connected to the distribution. Worktabs never starts a distribution for the card. Worktrees and conversations on SSH hosts are not listed.
+
+To change the period, choose **Change period** on the card. It opens **Worktabs settings > Agents > Dashboard: stalled after (days)**. You can also set `stalledDays` in the settings file ([config.md](config.md)).
+
 The right column has two views, **Usage** and **Time**. Choose one in the column's heading. The page remembers the choice until Worktabs quits, as it does Activity's period. **Daily** shows the last 30 days and **Monthly** the last 12 months, in both views. The scope buttons apply to both.
 
 **Usage** counts the tokens Claude Code and Codex used. **All** covers every repository and folder.

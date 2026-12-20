@@ -20,6 +20,8 @@
     "model.js",
     "timeline.js",
     "overview.js",
+    "stalled-model.js",
+    "stalled.js",
     "usage-model.js",
     "time-model.js",
     "usage.js",
