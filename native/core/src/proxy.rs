@@ -197,10 +197,13 @@ fn unadmitted(core: &Core, scope: &ScopeInfo, rec: &Record) -> Option<Decision> 
 }
 
 /// A connection the rules let through: the addresses it may use (of the destination, or of the
-/// user's proxy), and on a scope that enforces, what it takes to decide it again later.
+/// user's proxy), and on a scope that enforces, what it takes to decide it again later. On a
+/// scope that only records, `recorded` is the request to decide again for the address actually
+/// reached, since the connection may use any address of the name.
 struct Admitted {
     addrs: Vec<IpAddr>,
     guard: Option<Guard>,
+    recorded: Option<Request>,
 }
 
 /// Why a connection was not made: refused by the rules, or the destination could not be
@@ -273,7 +276,11 @@ async fn admit(
                 }
                 rec.decision = Some(Decision::invalid().recorded());
                 let addrs = lookup(core, host, port).await.map_err(Stop::Failed)?;
-                return Ok(Admitted { addrs, guard: None });
+                return Ok(Admitted {
+                    addrs,
+                    guard: None,
+                    recorded: None,
+                });
             };
             let mut request = Request {
                 source: scope.source.clone(),
@@ -296,7 +303,12 @@ async fn admit(
     let decision = core.decide(scope, &request, proxy_ref);
     if !scope.enforce {
         rec.decision = Some(decision.recorded());
-        return Ok(Admitted { addrs, guard: None });
+        let recorded = (request.target == Target::None).then_some(request);
+        return Ok(Admitted {
+            addrs,
+            guard: None,
+            recorded,
+        });
     }
     let (decision, approved) = match decision.action {
         Verdict::Allow => (decision, false),
@@ -355,17 +367,47 @@ async fn admit(
     Ok(Admitted {
         addrs: allowed,
         guard: Some(guard),
+        recorded: None,
     })
 }
 
-/// Keeps what it takes to decide the connection again, now that it is open: with the address
-/// it actually reached, when the core knows it.
-fn watch(live: &Live, guard: Option<Guard>, ip: Option<IpAddr>) {
-    if let Some(mut guard) = guard {
-        if let (Some(ip), Target::None) = (ip, &guard.request.target) {
-            guard.request.addresses = vec![ip];
+/// The connection is open but nothing is relayed yet. On a scope that only records, the
+/// decision becomes the one for the address actually reached. On a scope that enforces, the
+/// connection is watched from now on, with that address, and checked against the rules as they
+/// are now: they may have changed while it was being set up, before `redecide` could see it.
+/// True when it must close before anything is relayed.
+fn connected(
+    core: &Core,
+    scope: &ScopeInfo,
+    live: &Live,
+    rec: &mut Record,
+    admitted: Admitted,
+    ip: Option<IpAddr>,
+) -> bool {
+    if let (Some(request), Some(ip)) = (admitted.recorded, ip) {
+        let request = Request {
+            addresses: vec![ip],
+            ..request
+        };
+        rec.decision = Some(core.decide(scope, &request, None).recorded());
+    }
+    let Some(mut guard) = admitted.guard else {
+        return false;
+    };
+    if let (Some(ip), Target::None) = (ip, &guard.request.target) {
+        guard.request.addresses = vec![ip];
+    }
+    // Registered before the check: a change after this point finds it in `redecide`, and one
+    // before it is in the rules the check reads.
+    let mut slot = live.guard.lock().unwrap();
+    let denied = core.denies_now(&guard);
+    *slot = Some(guard);
+    match denied {
+        Some(decision) => {
+            rec.decision = Some(decision);
+            true
         }
-        *live.guard.lock().unwrap() = Some(guard);
+        None => false,
     }
 }
 
@@ -452,7 +494,10 @@ async fn serve_socks(
     match establish(scope, &admitted.addrs, &req.host, req.port).await {
         Ok((up, ip, early)) => {
             rec.ip = ip;
-            watch(live, admitted.guard, ip);
+            if connected(core, scope, live, rec, admitted, ip) {
+                let _ = socks::reply(&mut sock, socks::REP_NOT_ALLOWED).await;
+                return finish(rec, "rejected", "policy_denied");
+            }
             if socks::reply(&mut sock, socks::REP_OK).await.is_err()
                 || sock.write_all(&early).await.is_err()
             {
@@ -684,7 +729,9 @@ async fn serve_http(
             }
         };
         rec.ip = ip;
-        watch(live, admitted.guard, ip);
+        if connected(core, scope, live, rec, admitted, ip) {
+            return refuse(&mut sock, rec, Stop::Blocked("policy_denied")).await;
+        }
         let ok = b"HTTP/1.1 200 Connection Established\r\n\r\n";
         if sock.write_all(ok).await.is_err()
             || sock.write_all(&early).await.is_err()
@@ -762,7 +809,9 @@ async fn serve_http(
         }
     };
     rec.ip = ip;
-    watch(live, admitted.guard, ip);
+    if connected(core, scope, live, rec, admitted, ip) {
+        return refuse(&mut sock, rec, Stop::Blocked("policy_denied")).await;
+    }
     if up.write_all(out.as_bytes()).await.is_err() || up.write_all(&rest).await.is_err() {
         respond(&mut sock, "502 Bad Gateway").await;
         return finish(rec, "error", "connect_error");

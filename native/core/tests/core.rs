@@ -1157,3 +1157,63 @@ async fn rules_the_core_cannot_read_apply_no_policy_and_queries_decide_without_c
     assert_eq!(coverage["start"], false, "{coverage}");
     assert_eq!(coverage["report"]["paths"][0]["reason"], "monitor-only");
 }
+
+#[tokio::test]
+async fn a_recording_scope_records_the_decision_for_the_address_it_reached() {
+    let echo = echo_server().await;
+    // IPv4 goes first, so the core reaches 127.0.0.1, which the rules deny, although the name
+    // also has an address they allow.
+    let table = Table::new(&[("mixed.test", &[&["::1", "127.0.0.1"]])]);
+    let rules = serde_json::json!({ "version": 1, "mode": "standard",
+        "rules": [{ "id": "no-v4-loopback", "action": "deny", "cidr": "127.0.0.0/8" }] });
+    let (core, mut events) = rules_core(table, rules).await;
+    let port = open_scope(&core, "wt", false, None).await;
+    let (s, head) = connect_to(port, &format!("mixed.test:{echo}")).await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    drop(s);
+    let f = next_finished(&mut events).await;
+    assert_eq!(f["ip"], "127.0.0.1", "{f}");
+    assert_eq!(f["decision"]["matched"]["action"], "deny", "{f}");
+    assert_eq!(f["decision"]["matched"]["rule"], "no-v4-loopback");
+}
+
+#[tokio::test]
+async fn rules_that_change_while_a_connection_is_set_up_still_apply_to_it() {
+    let echo = echo_server().await;
+    // A user's proxy that answers the CONNECT only when the test says so.
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up = l.local_addr().unwrap().port();
+    let (go_tx, go) = tokio::sync::oneshot::channel::<()>();
+    let (asked_tx, asked) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        read_head(&mut s).await;
+        asked_tx.send(()).unwrap();
+        go.await.unwrap();
+        s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        let mut e = TcpStream::connect(("127.0.0.1", echo)).await.unwrap();
+        let _ = tokio::io::copy_bidirectional(&mut s, &mut e).await;
+    });
+    let (core, mut events) = rules_core(
+        Table::new(&[]),
+        serde_json::json!({ "version": 1, "mode": "standard" }),
+    )
+    .await;
+    let port = open_scope(&core, "wt", true, Some(format!("http://127.0.0.1:{up}"))).await;
+    let held = tokio::spawn(async move { connect_to(port, "late.test:443").await });
+    asked.await.unwrap();
+    let rules = serde_json::json!({ "version": 1, "mode": "standard",
+        "rules": [{ "id": "no-late", "action": "deny", "host": "late.test" }] });
+    let line = serde_json::json!({ "id": 2, "op": "setRules", "rules": rules.to_string() });
+    core.handle_line(&line.to_string()).await;
+    go_tx.send(()).unwrap();
+    let (_s, head) = held.await.unwrap();
+    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+    let f = next_finished(&mut events).await;
+    assert_eq!(
+        (f["outcome"].as_str(), f["reason"].as_str()),
+        (Some("rejected"), Some("policy_denied")),
+        "{f}"
+    );
+    assert_eq!(f["decision"]["rule"], "no-late");
+}

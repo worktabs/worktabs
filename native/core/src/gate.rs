@@ -14,8 +14,8 @@ use crate::policy::addresses::parse_ip;
 use crate::policy::coverage::{Capability, coverage_report, launch_check};
 use crate::policy::destinations::Destination;
 use crate::policy::{
-    Context, Decision, LocalService, Mode, Policy, Request, Source, evaluate, evaluate_handoff,
-    parse_policy, should_close,
+    Context, Decision, LocalService, Mode, Policy, Request, Source, Verdict, evaluate,
+    evaluate_handoff, parse_policy, should_close,
 };
 
 /// Questions waiting for the user at once, and per scope. Past either, a connection that would
@@ -83,6 +83,25 @@ pub struct Query<'a> {
     pub local_services: &'a [LocalService],
 }
 
+fn guard_context<'a>(rules: &'a Rules, g: &'a Guard) -> Context<'a> {
+    Context {
+        local_services: &g.local_services,
+        host_addresses: &rules.host,
+        approvals: None,
+        now: now_ms(),
+        proxy: g.proxy.as_ref().map(|(h, p)| (h.as_str(), *p)),
+    }
+}
+
+fn closes(rules: &Rules, g: &Guard) -> bool {
+    should_close(
+        rules.policy.as_ref(),
+        &g.request,
+        g.approved,
+        &mut guard_context(rules, g),
+    )
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -121,17 +140,22 @@ impl Core {
         for live in self.active.lock().unwrap().values() {
             let guard = live.guard.lock().unwrap();
             let Some(g) = guard.as_ref() else { continue };
-            let mut ctx = Context {
-                local_services: &g.local_services,
-                host_addresses: &rules.host,
-                approvals: None,
-                now: now_ms(),
-                proxy: g.proxy.as_ref().map(|(h, p)| (h.as_str(), *p)),
-            };
-            if should_close(rules.policy.as_ref(), &g.request, g.approved, &mut ctx) {
+            if closes(&rules, g) {
                 live.cancel.notify_one();
             }
         }
+    }
+
+    /// The decision that refuses a connection under the rules as they are now, if they deny it.
+    pub fn denies_now(&self, g: &Guard) -> Option<Decision> {
+        let rules = Arc::clone(&self.rules.read().unwrap());
+        closes(&rules, g).then(|| {
+            let mut ctx = guard_context(&rules, g);
+            Decision {
+                action: Verdict::Deny,
+                ..evaluate(rules.policy.as_ref(), &g.request, &mut ctx)
+            }
+        })
     }
 
     /// A launch ended: its approvals go, and its waiting questions end, so neither can pass to
