@@ -33,6 +33,9 @@ class CoreProcess extends EventEmitter {
     this.child = child;
     if (!child.stdout) throw new Error('the core has no stdout');
     readline.createInterface({ input: child.stdout }).on('line', (line) => this.receive(line));
+    // A core that exits while a request is being written fails the write with EPIPE on stdin,
+    // apart from the exit event. Unhandled, that would be an uncaught exception in the app.
+    child.stdin?.on('error', (error) => this.fail(error));
     child.on('exit', (code) => {
       this.child = null;
       this.fail(new Error(`the core exited (${code})`));
