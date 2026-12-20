@@ -196,13 +196,18 @@ pub fn percent_decode(text: &str) -> Vec<u8> {
     out
 }
 
+/// A plain connection to the user's proxy, for requests it forwards itself.
+pub async fn connect_proxy(proxy: &Upstream) -> Result<TcpStream, Failure> {
+    let addrs = resolve(&proxy.host, proxy.port).await?;
+    Ok(connect_any(&addrs, proxy.port).await?.0)
+}
+
 pub async fn connect_upstream(
     proxy: &Upstream,
     host: &str,
     port: u16,
 ) -> Result<TcpStream, Failure> {
-    let addrs = resolve(&proxy.host, proxy.port).await?;
-    let (mut s, _) = connect_any(&addrs, proxy.port).await?;
+    let mut s = connect_proxy(proxy).await?;
     let authority = if host.contains(':') {
         format!("[{host}]:{port}")
     } else {
