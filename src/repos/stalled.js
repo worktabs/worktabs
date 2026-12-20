@@ -17,7 +17,7 @@ const FACTS_TTL = 4 * 60 * 1000;
 const READS_AT_ONCE = 4;
 // The changed files whose times are read for the last file change: enough to tell when the
 // worktree was last edited without a walk of the whole tree.
-const STAT_LIMIT = 20;
+const STAT_LIMIT = 50;
 
 /** @param {unknown} value */
 function stalledDays(value) {
@@ -58,7 +58,8 @@ function statusFiles(out) {
  */
 async function readWorktreeFacts(folder, { git, stat }) {
   const [status, log, remotes] = await Promise.all([
-    git(folder, ['status', '--porcelain', '-z']),
+    // Each untracked file on its own: a new folder's time does not move when a file in it is edited.
+    git(folder, ['status', '--porcelain', '-z', '--untracked-files=all']),
     git(folder, ['log', '-1', '--format=%ct']).catch(() => ''),
     git(folder, ['remote']).catch(() => ''),
   ]);
@@ -106,8 +107,8 @@ function holdsOf(facts, pull) {
 /**
  * The stalled items, newest first. Leaves out the main worktrees, the active tab's worktree, the
  * conversations that work or wait (or run background commands), and what was touched within the
- * period. A conversation counts its worktree's commits and file changes too; a worktree counts the
- * prompts of the conversations in it.
+ * period, with the worktrees those busy conversations are in. A conversation counts its worktree's
+ * commits and file changes too; a worktree counts the prompts of the conversations in it.
  * @param {{ now: number, days: number, active: { folder?: string, repo?: string | null } | null,
  *   worktrees: StalledWorktree[], conversations: StalledConversation[],
  *   facts: (folder: string) => WorktreeFacts | null | undefined,
@@ -120,14 +121,18 @@ function selectStalled({ now, days, active, worktrees, conversations, facts, pul
   const sameRepo = (repo) => same(repo, active?.repo);
   const repoName = (repo, folder) => (repo || folder).split(/[\\/]/).filter(Boolean).pop() || '';
   const pullOf = (repo, branch) => (repo && branch ? pull(repo, branch) : null);
+  const busy = (entry) => entry.card.state === 'working' || entry.card.state === 'waiting' || Boolean(entry.background);
   const items = [];
   const prompts = new Map();
+  const occupied = new Set();
   for (const entry of conversations) {
     const key = entry.folder.toLowerCase();
     prompts.set(key, Math.max(prompts.get(key) || 0, entry.card.lastPromptAt || 0));
+    if (busy(entry)) occupied.add(key);
   }
   for (const worktree of worktrees) {
     if (worktree.main || current(worktree.folder) || same(worktree.folder, worktree.repo)) continue;
+    if (occupied.has(worktree.folder.toLowerCase())) continue;
     const known = facts(worktree.folder);
     if (!known) continue;
     const touch = lastTouch(prompts.get(worktree.folder.toLowerCase()) || 0, known);
@@ -141,7 +146,7 @@ function selectStalled({ now, days, active, worktrees, conversations, facts, pul
   }
   for (const entry of conversations) {
     const { card } = entry;
-    if (card.state === 'working' || card.state === 'waiting' || entry.background) continue;
+    if (busy(entry)) continue;
     if (current(entry.folder) || same(entry.folder, entry.repo) || parseSshPath(entry.folder)) continue;
     const known = entry.repo ? facts(entry.folder) : null;
     const touch = lastTouch(card.lastPromptAt || 0, known);

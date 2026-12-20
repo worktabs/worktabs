@@ -40,10 +40,17 @@ test('a worktree\'s facts come from git and the times of its changed files', asy
   fs.writeFileSync(changed, 'changed\n');
   const when = new Date(Date.UTC(2026, 0, 2));
   fs.utimesSync(changed, when, when);
-  fs.writeFileSync(path.join(folder, 'new.txt'), 'new\n');
-  fs.utimesSync(path.join(folder, 'new.txt'), when, when);
+  // A file edited in an old untracked folder counts with its own time.
+  const notes = path.join(folder, 'notes');
+  fs.mkdirSync(notes);
+  fs.writeFileSync(path.join(notes, 'a.txt'), 'a\n');
+  fs.writeFileSync(path.join(notes, 'b.txt'), 'b\n');
+  const older = new Date(Date.UTC(2025, 0, 1));
+  fs.utimesSync(path.join(notes, 'a.txt'), older, older);
+  fs.utimesSync(path.join(notes, 'b.txt'), when, when);
+  fs.utimesSync(notes, older, older);
   const facts = await readWorktreeFacts(folder, { git: runGit, stat });
-  assert.equal(facts.uncommitted, 2);
+  assert.equal(facts.uncommitted, 3);
   assert.equal(facts.changeAt, when.getTime());
   assert.ok(Math.abs(facts.commitAt - Date.now()) < 60 * 60 * 1000);
   // Without a remote nothing could have been pushed.
@@ -77,20 +84,23 @@ function scene() {
     { folder: at('b'), repo, branch: 'feat/b', main: false },
     { folder: at('c'), repo, branch: 'feat/c', main: false },
     { folder: at('x'), repo: path.resolve('/other'), branch: 'feat/x', main: false },
+    { folder: at('d'), repo, branch: 'feat/d', main: false },
   ];
   const facts = new Map([
     [at('a'), { commitAt: daysAgo(12), changeAt: daysAgo(9), uncommitted: 3, unpushed: 0 }],
     [at('b'), { commitAt: daysAgo(2), changeAt: 0, uncommitted: 0, unpushed: 1 }],
     [at('c'), { commitAt: daysAgo(30), changeAt: 0, uncommitted: 0, unpushed: 0 }],
     [at('x'), { commitAt: daysAgo(40), changeAt: 0, uncommitted: 0, unpushed: 0 }],
+    [at('d'), { commitAt: daysAgo(60), changeAt: 0, uncommitted: 0, unpushed: 0 }],
     [repo, { commitAt: daysAgo(50), changeAt: 0, uncommitted: 0, unpushed: 0 }],
   ]);
   const card = (key, extra) => ({ key, repo: 'r', branch: 'feat/a', provider: 'claude', title: key, state: 'idle', sameRepo: true, lastPromptAt: daysAgo(20), ...extra });
   const conversations = [
     { card: card('old'), tabId: 't1', sessionId: 's1', folder: at('a'), repo },
-    { card: card('busy', { state: 'working' }), tabId: 't1', sessionId: 's2', folder: at('a'), repo },
-    { card: card('asking', { state: 'waiting' }), tabId: 't1', sessionId: 's3', folder: at('a'), repo },
-    { card: card('terminal'), tabId: 't1', sessionId: 's4', folder: at('a'), repo, background: true },
+    // Busy conversations, and so their worktree d, are left out.
+    { card: card('busy', { state: 'working', branch: 'feat/d' }), tabId: 't5', sessionId: 's2', folder: at('d'), repo },
+    { card: card('asking', { state: 'waiting', branch: 'feat/d' }), tabId: 't5', sessionId: 's3', folder: at('d'), repo },
+    { card: card('terminal', { branch: 'feat/d' }), tabId: 't5', sessionId: 's4', folder: at('d'), repo, background: true },
     { card: card('primary', { branch: 'main' }), tabId: 't0', sessionId: 's5', folder: repo, repo },
     { card: card('here', { branch: 'feat/c' }), tabId: 't2', sessionId: 's6', folder: at('c'), repo },
     { card: card('fresh', { branch: 'feat/b', lastPromptAt: daysAgo(30) }), tabId: 't3', sessionId: 's7', folder: at('b'), repo },
@@ -122,7 +132,7 @@ test('stalled items leave out the main and current worktrees, busy conversations
   // A longer period lists fewer; a worktree that is touched by a prompt is not stalled.
   const longer = selectStalled({ now: NOW, days: 10, active, worktrees, conversations, facts: (folder) => facts.get(folder), pull: () => undefined });
   assert.deepEqual(longer.map((item) => item.key), [at('x')]);
-  const prompted = conversations.map((entry) => (entry.card.key === 'busy' ? { ...entry, card: { ...entry.card, lastPromptAt: daysAgo(1) } } : entry));
+  const prompted = conversations.map((entry) => (entry.card.key === 'old' ? { ...entry, card: { ...entry.card, lastPromptAt: daysAgo(1) } } : entry));
   const touched = selectStalled({ now: NOW, days: 7, active, worktrees, conversations: prompted, facts: (folder) => facts.get(folder), pull: () => undefined });
   assert.ok(!touched.some((item) => item.key === at('a')));
   // A worktree not read is not listed.
