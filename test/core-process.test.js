@@ -1,74 +1,75 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
-const { PassThrough } = require('node:stream');
 const test = require('node:test');
 
-const { CoreProcess, proxyEnv, upstreamProxy } = require('../src/network/core-process');
-
-// A stand-in for the core: answers each request line, and can push events.
-function fakeCore(answer) {
-  const child = new EventEmitter();
-  child.stdin = new PassThrough();
-  child.stdout = new PassThrough();
-  let buffer = '';
-  child.stdin.on('data', (chunk) => {
-    buffer += chunk;
-    let i;
-    while ((i = buffer.indexOf('\n')) >= 0) {
-      const request = JSON.parse(buffer.slice(0, i));
-      buffer = buffer.slice(i + 1);
-      const reply = answer(request);
-      if (reply) child.stdout.write(`${JSON.stringify({ id: request.id, ...reply })}\n`);
-    }
-  });
-  return child;
-}
+const { CoreError, CoreProcess } = require('../src/network/core-process');
+const { fakeCore } = require('./core-fixture');
 
 test('requests get the reply with their own id, and events are passed on', async () => {
+  /** @type {any} */
   let child;
   const core = new CoreProcess({
     exe: 'core',
-    spawn: /** @type {any} */ (() => (child = fakeCore((r) => (r.op === 'openScope' ? { ok: true, port: 4100, token: 't' } : { ok: false, error: 'nope' })))),
+    spawn: /** @type {any} */ (() => (child = fakeCore((r) => (r.op === 'openScope' ? { ok: true, port: 4100 } : r.op === 'hello' ? undefined : { ok: false, code: 'bad-request', error: 'nope' })))),
   });
+  const hello = await core.start();
+  assert.deepEqual(hello, { version: 1, capabilities: ['connect'] });
   const events = [];
   core.on('event', (e) => events.push(e));
   const [open, refused] = await Promise.allSettled([core.request('openScope', { scope: 'wt' }), core.request('other')]);
-  assert.deepEqual(open.status === 'fulfilled' && [open.value.port, open.value.token], [4100, 't']);
-  assert.equal(refused.status === 'rejected' && refused.reason.message, 'nope');
-  child.stdout.write('{"event":"finished","conn":1}\nnot json\n');
+  assert.equal(open.status === 'fulfilled' && open.value.port, 4100);
+  assert.ok(refused.status === 'rejected' && refused.reason instanceof CoreError);
+  assert.equal(refused.status === 'rejected' && refused.reason.code, 'bad-request');
+  child.stdout.write('{"event":"finished","conn":1}\nnot json\nnull\n{"id":999,"ok":true}\n');
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(events, [{ event: 'finished', conn: 1 }]);
 });
 
-test('requests in flight fail when the core exits', async () => {
+test('a core that speaks another protocol version is not used', async () => {
+  /** @type {any} */
   let child;
-  const core = new CoreProcess({ exe: 'core', spawn: /** @type {any} */ (() => (child = fakeCore(() => null))) });
-  const pending = core.request('hello');
+  const core = new CoreProcess({ exe: 'core', spawn: /** @type {any} */ (() => (child = fakeCore(() => undefined, { version: 2 }))) });
+  await assert.rejects(core.start(), /protocol 2/);
+  assert.equal(child.killed, true);
+});
+
+test('requests in flight fail when the core exits, and later ones fail at once', async () => {
+  /** @type {any} */
+  let child;
+  const core = new CoreProcess({ exe: 'core', spawn: /** @type {any} */ (() => (child = fakeCore((r) => (r.op === 'hello' ? undefined : null)))) });
+  await core.start();
+  const exits = [];
+  core.on('exit', (code) => exits.push(code));
+  const pending = core.request('openScope');
+  child.emit('exit', 1);
   child.emit('exit', 1);
   await assert.rejects(pending, /exited/);
+  await assert.rejects(core.request('openScope'), /not running/);
+  assert.deepEqual(exits, [1], 'one exit, however the process reports it');
 });
 
 test('a failed write to the core fails the requests instead of throwing', async () => {
+  /** @type {any} */
   let child;
-  const core = new CoreProcess({ exe: 'core', spawn: /** @type {any} */ (() => (child = fakeCore(() => null))) });
-  const pending = core.request('hello');
+  const core = new CoreProcess({ exe: 'core', spawn: /** @type {any} */ (() => (child = fakeCore((r) => (r.op === 'hello' ? undefined : null)))) });
+  await core.start();
+  const pending = core.request('openScope');
   child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
   await assert.rejects(pending, /EPIPE/);
 });
 
-test('proxy variables carry the token and keep local addresses direct', () => {
-  const env = proxyEnv({ port: 4100, token: 'abc', env: { NO_PROXY: 'corp.example, localhost' }, local: ['127.0.0.1:9000'] });
-  assert.equal(env.HTTPS_PROXY, 'http://wt:abc@127.0.0.1:4100');
-  assert.equal(env.ALL_PROXY, 'socks5h://wt:abc@127.0.0.1:4100');
-  assert.equal(env.https_proxy, env.HTTPS_PROXY);
-  assert.equal(env.NO_PROXY, 'localhost,127.0.0.1,::1,127.0.0.1:9000,corp.example');
+test('a request the core never answers times out', async () => {
+  const core = new CoreProcess({ exe: 'core', timeout: 10, spawn: /** @type {any} */ (() => fakeCore((r) => (r.op === 'hello' ? undefined : null))) });
+  await core.start();
+  await assert.rejects(core.request('openScope'), /did not answer openScope/);
 });
 
-test('only an http:// proxy of the user is chained', () => {
-  assert.equal(upstreamProxy({ HTTPS_PROXY: 'http://127.0.0.1:3128' }), 'http://127.0.0.1:3128');
-  assert.equal(upstreamProxy({ http_proxy: 'http://proxy:8080' }), 'http://proxy:8080');
-  assert.equal(upstreamProxy({ HTTPS_PROXY: 'socks5://127.0.0.1:1080' }), null);
-  assert.equal(upstreamProxy({}), null);
+test('a core that cannot be spawned fails its start', async () => {
+  /** @type {any} */
+  let child;
+  const core = new CoreProcess({ exe: 'missing', spawn: /** @type {any} */ (() => (child = fakeCore(() => null))) });
+  const started = core.start();
+  child.emit('error', Object.assign(new Error('spawn missing ENOENT'), { code: 'ENOENT' }));
+  await assert.rejects(started, /ENOENT/);
 });

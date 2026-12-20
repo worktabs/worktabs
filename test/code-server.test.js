@@ -44,7 +44,7 @@ test('a local process exit carries the owner of its start', async (t) => {
   }
 });
 
-test('a local tab gets the outbound variables only when the dev hook is set', async (t) => {
+test('a local tab gets the outbound variables only when recording gives them, until its launch ends', async (t) => {
   const dir = tempDir(t);
   const script = path.join(dir, 'server.js');
   fs.writeFileSync(script, `
@@ -57,20 +57,35 @@ test('a local tab gets the outbound variables only when the dev hook is set', as
   const probe = async (manager) => {
     Object.defineProperty(manager, 'nodeExe', { value: process.execPath });
     manager.baseArgs = () => [script];
-    try {
-      const { port } = await manager.start('tab', dir, 0, { owner: {} });
-      return await (await fetch(`http://127.0.0.1:${port}/`)).text();
-    } finally {
-      manager.stopAll();
-    }
+    const { port } = await manager.start('tab', dir, 0, { owner: {} });
+    const exited = new Promise((resolve) => manager.instances.get('tab').proc.once('exit', resolve));
+    const text = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    manager.stopAll();
+    await exited;
+    return text;
   };
   const extensionsDir = path.join(dir, 'extensions');
   assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir })), 'none');
+  assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir, outbound: async () => null })), 'none');
   /** @type {string[]} */
-  const asked = [];
-  const outboundEnv = async (/** @type {string} */ tabId) => { asked.push(tabId); return { WORKTABS_OUTBOUND_PROBE: 'set' }; };
-  assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir, outboundEnv })), 'set');
-  assert.deepEqual(asked, ['tab']);
+  const calls = [];
+  const outbound = async (/** @type {string} */ tabId, /** @type {Record<string, string | undefined>} */ base) => {
+    calls.push(`open ${tabId} ${typeof base.PATH === 'string' || typeof base.Path === 'string'}`);
+    return { env: { WORKTABS_OUTBOUND_PROBE: 'set' }, close: () => calls.push('close') };
+  };
+  assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir, outbound })), 'set');
+  assert.deepEqual(calls, ['open tab true', 'close']);
+});
+
+test('a scope opened for a launch that cannot spawn is closed', async (t) => {
+  const dir = tempDir(t);
+  const manager = new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions'),
+    outbound: async () => ({ env: {}, close: () => closed++ }) });
+  let closed = 0;
+  manager.runtime = { ...manager.runtime, spawn: () => { throw new Error('spawn failed'); } };
+  Object.defineProperty(manager, 'nodeExe', { value: process.execPath });
+  await assert.rejects(manager.start('tab', dir, 0, { owner: {} }), /spawn failed/);
+  assert.equal(closed, 1);
 });
 
 test('pickPort takes the preferred port while it is free', async () => {
