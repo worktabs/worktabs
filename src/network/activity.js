@@ -11,8 +11,10 @@
  * One decision.
  * - `path`: the way out it took (`electron-app`, `electron-tabs`, `external-links`, ...).
  * - `source`: who opened it, without its launch id.
- * - `action`: what happened to it. A decision that would have asked the user (`prompt`) is
- *   denied while there is no place to ask, and says so in `prompt: 'unavailable'`.
+ * - `action`: what happened to it. A decision that asks the user (`prompt`) waits in the Security
+ *   view (src/network/prompts.js) on a path that can hold the connection, and `prompt` says how
+ *   it ended: `allowed` or `denied` by the user, `expired`, `dismissed`, or `ended` with its tab.
+ *   Where there is no place to ask, it is denied and says so in `prompt: 'unavailable'`.
  * - `handoff`: the connection went to another app: `browser` for a web link, `app` for a link
  *   another app opens by its scheme (mailto:, vscode:, file:). Such a link keeps only its scheme
  *   (`protocol`), with no host or port.
@@ -22,13 +24,19 @@
  *   protocol: string, host: string | null, port: number | null,
  *   action: 'allow' | 'deny', reason: Decision['reason'], rule: string | null, mode: Decision['mode'], scope: string | null,
  *   matched: Decision['matched'] | null, via: Decision['via'], unresolved: boolean,
- *   prompt: 'unavailable' | null, handoff: Handoff | null, kind: string | null,
+ *   prompt: 'unavailable' | 'allowed' | 'denied' | 'expired' | 'dismissed' | 'ended' | null, handoff: Handoff | null, kind: string | null,
  * }} ActivityEvent
  */
 /** @typedef {'browser' | 'app'} Handoff */
 /**
  * @typedef {{ path: string, source: Source, destination: Destination | { protocol: string, host: null, port: null },
- *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null }} ActivityInput
+ *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null,
+ *   asked?: import('./prompts').Result | null }} ActivityInput
+ */
+/**
+ * How an allowed connection ended: `ok` when it completed, `closed` when it was aborted, `error`
+ * when it failed. `duration` in milliseconds.
+ * @typedef {{ outcome: 'ok' | 'closed' | 'error', duration: number | null }} ActivityEnd
  */
 
 const LIMIT = 1000;
@@ -41,13 +49,15 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
   let events = [];
   /** @type {Set<(event: ActivityEvent) => void>} */
   const listeners = new Set();
+  /** @type {Set<(seq: number, end: ActivityEnd) => void>} */
+  const endListeners = new Set();
   let seq = 0;
 
   /**
    * @param {ActivityInput} input
    * @returns {ActivityEvent}
    */
-  function record({ path, source, destination, decision, action, handoff = null, kind = null }) {
+  function record({ path, source, destination, decision, action, handoff = null, kind = null, asked = null }) {
     const final = action || (decision.action === 'allow' ? 'allow' : 'deny');
     /** @type {ActivityEvent['source']} */
     const who = { kind: source.kind };
@@ -63,7 +73,7 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
       host: destination.host, port: destination.port,
       action: final, reason: decision.reason, rule: decision.rule, mode: decision.mode, scope: decision.scope,
       matched: decision.matched ? { ...decision.matched } : null, via: decision.via, unresolved: decision.unresolved,
-      prompt: decision.action === 'prompt' ? 'unavailable' : null, handoff,
+      prompt: asked ? promptEnd(asked, final) : decision.action === 'prompt' ? 'unavailable' : null, handoff,
       // The kind of request (Electron's resource type, such as mainFrame or xhr), when known.
       kind: typeof kind === 'string' && /^[A-Za-z]{1,32}$/.test(kind) ? kind : null,
     };
@@ -76,6 +86,28 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
       } catch {}
     }
     return event;
+  }
+
+  /**
+   * The end of a connection recorded earlier, by its `seq`.
+   * @param {number} seq
+   * @param {ActivityEnd} end
+   */
+  function finish(seq, end) {
+    for (const listener of endListeners) {
+      try {
+        listener(seq, end);
+      } catch {}
+    }
+  }
+
+  /**
+   * @param {(seq: number, end: ActivityEnd) => void} listener
+   * @returns {() => void} unsubscribes
+   */
+  function onEnd(listener) {
+    endListeners.add(listener);
+    return () => endListeners.delete(listener);
   }
 
   /** The events kept, oldest first. */
@@ -96,7 +128,17 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
     events = [];
   }
 
-  return { record, recent, subscribe, clear };
+  return { record, recent, subscribe, clear, finish, onEnd };
+}
+
+/**
+ * @param {import('./prompts').Result} asked
+ * @param {'allow' | 'deny'} action
+ * @returns {ActivityEvent['prompt']}
+ */
+function promptEnd(asked, action) {
+  if (asked.by !== 'user') return asked.by;
+  return action === 'allow' ? 'allowed' : 'denied';
 }
 
 module.exports = { createActivity };

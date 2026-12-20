@@ -59,3 +59,22 @@ test('the history is bounded, oldest out first, and listeners are told of each e
   activity.clear();
   assert.deepEqual(activity.recent(), []);
 });
+
+test('an asked decision records how its approval ended, and an end reaches its listeners', () => {
+  const activity = createActivity({ now: () => 5 });
+  const destination = { protocol: 'https', host: 'api.example.com', port: 443 };
+  const source = { kind: 'workload', worktree: 'C:/w', launch: 't1:2' };
+  const decision = { action: 'prompt', reason: 'not-allowed', rule: null, mode: 'strict', scope: 'app', matched: null, via: null, unresolved: false };
+  const asks = [
+    [{ answer: 'allow-once', by: 'user' }, 'allow', 'allowed'], [{ answer: 'deny', by: 'user' }, 'deny', 'denied'],
+    [{ answer: 'deny', by: 'expired' }, 'deny', 'expired'], [{ answer: 'deny', by: 'ended' }, 'deny', 'ended'],
+  ];
+  for (const [asked, action, prompt] of asks) assert.equal(activity.record({ path: 'electron-tabs', source, destination, decision, action, asked }).prompt, prompt);
+  assert.equal(activity.record({ path: 'electron-tabs', source, destination, decision }).prompt, 'unavailable');
+  const ends = [];
+  const stop = activity.onEnd((seq, end) => ends.push([seq, end]));
+  activity.finish(2, { outcome: 'closed', duration: 40 });
+  stop();
+  activity.finish(3, { outcome: 'ok', duration: 1 });
+  assert.deepEqual(ends, [[2, { outcome: 'closed', duration: 40 }]]);
+});

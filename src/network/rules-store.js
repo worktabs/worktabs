@@ -178,7 +178,44 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     watching = false;
   }
 
-  return { load, current, review, confirm: () => confirm(pendingKey()), watch, close };
+  /**
+   * The text of the policy applied now, for a change made from it: null for the defaults. While a
+   * version waits for the user, the applied one is the trusted copy, not the file.
+   * @returns {string | null}
+   */
+  function text() {
+    if (state.status === 'default') return null;
+    const trusted = readTrusted(trustedFile);
+    return trusted ? trusted.text : null;
+  }
+
+  /**
+   * Saves a version Worktabs made itself, from a choice in its own UI (the Security view's rule
+   * dialog): the file and the trusted copy, then applies it. Refused while another version waits
+   * for the user, so a change from outside is never trusted along with it.
+   * @param {string} next
+   * @returns {true | { error: string }}
+   */
+  function write(next) {
+    load();
+    if (state.pending) return { error: t('The rules file changed outside Worktabs. Review it before you add a rule.') };
+    const { policy, errors } = parsePolicy(next);
+    if (!policy) return { error: errors.map(item => `${item.path}: ${item.message}`).join('\n') };
+    try {
+      // The file first: if the trusted copy then fails, the file waits for the user's review, as
+      // a change from outside does, rather than a trusted copy naming a file that never came.
+      replaceFileSync(file, next);
+      replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(next), text: next })}\n`);
+    } catch (error) {
+      log(`outbound rules: ${/** @type {Error} */ (error).message}`);
+      return { error: t('Could not save the rules file: {message}', { message: /** @type {Error} */ (error).message }) };
+    }
+    applied = undefined;
+    load();
+    return true;
+  }
+
+  return { load, current, review, confirm: () => confirm(pendingKey()), watch, close, text, write };
 }
 
 module.exports = { createRulesStore };

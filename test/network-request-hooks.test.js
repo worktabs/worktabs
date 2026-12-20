@@ -116,3 +116,25 @@ test('a removed handler is no longer asked', () => {
   remove();
   assert.deepEqual(fire('onBeforeRequest', { url: 'http://a.test/' }), {});
 });
+
+test('the ends of requests reach every listener through one registration per event', () => {
+  const listeners = {};
+  const calls = { onCompleted: 0, onErrorOccurred: 0 };
+  const webRequest = Object.fromEntries(Object.keys(calls).map(name => [name, (filter, listener) => {
+    calls[name]++;
+    listeners[name] = { filter, listener };
+  }]));
+  const hooks = requestHooks({ webRequest });
+  const heard = [];
+  hooks.listen('completed', () => { throw new Error('broken'); });
+  const stop = hooks.listen('completed', (details) => heard.push(['a', details.id]));
+  hooks.listen('errorOccurred', (details) => heard.push(['error', details.error]));
+  assert.equal(calls.onCompleted, 1);
+  assert.equal(calls.onErrorOccurred, 1);
+  listeners.onCompleted.listener({ id: 1, url: 'https://a.test/' });
+  listeners.onErrorOccurred.listener({ id: 2, url: 'https://a.test/', error: 'net::ERR_ABORTED' });
+  stop();
+  listeners.onCompleted.listener({ id: 3, url: 'https://a.test/' });
+  assert.deepEqual(heard, [['a', 1], ['error', 'net::ERR_ABORTED']]);
+  assert.throws(() => hooks.listen('beforeRequest', () => {}), /Unknown/);
+});

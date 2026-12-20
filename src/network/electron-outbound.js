@@ -6,7 +6,7 @@
 const os = require('node:os');
 const { coverageReport } = require('./coverage');
 const { destinationFromUrl } = require('./destinations');
-const { evaluate, evaluateHandoff, modeOf } = require('./policy');
+const { approvable, evaluate, evaluateHandoff, modeOf } = require('./policy');
 const { NETWORK_FILTER, requestHooks } = require('./request-hooks');
 
 /** @typedef {import('./policy').Source} Source */
@@ -32,6 +32,12 @@ const APP = Object.freeze({ kind: /** @type {const} */ ('app') });
 // The order of the outbound check among a session's request handlers: first, so a denied request
 // reaches no other handler (request-hooks.js).
 const ORDER = -100;
+// How long a one-time approval waits for the request it was granted for, which is decided again at
+// once. It is consumed then, or revoked: it never lets a later request through.
+const GRANT_WINDOW = 10 * 1000;
+// Allowed requests whose end is awaited, per session. Electron reports every end; a lost one
+// must not keep an entry forever.
+const MAX_STARTED = 5000;
 
 /**
  * The ways out that Electron's part of Worktabs covers, and those it does not. Electron's own
@@ -234,18 +240,75 @@ function workbenchOwner({ origin, tabs, ports, probe }) {
  *   localServices: (name: SessionName, source: Source, destination: Destination) => LocalService[],
  *   hostAddresses?: () => string[],
  *   log?: (line: string) => void,
+ *   prompts?: ReturnType<typeof import('./prompts').createPrompts>,
+ *   approvals?: InstanceType<typeof import('./policy').Approvals>,
+ *   now?: () => number,
  * }} options
+ * `prompts` and `approvals`: where a request that asks waits for the user (the Security view).
+ * Without them, a request that would ask is denied.
  */
-function createElectronOutbound({ rules, activity, sourceOf, localServices, hostAddresses = hostAddressReader(), log = () => {} }) {
+function createElectronOutbound({ rules, activity, sourceOf, localServices, hostAddresses = hostAddressReader(), log = () => {},
+  prompts, approvals, now = Date.now }) {
+  /**
+   * @param {import('./policy').Policy | null} policy
+   * @param {SessionName} name
+   * @param {Source} who
+   * @param {Destination} destination
+   * @param {InstanceType<typeof import('./policy').Approvals>} [granted]
+   * @returns {Decision}
+   */
+  function judge(policy, name, who, destination, granted) {
+    const monitor = Boolean(policy) && modeOf(/** @type {import('./policy').Policy} */ (policy), who) === 'monitor';
+    /** @type {Decision} */
+    let decision;
+    try {
+      decision = evaluate(policy, { source: who, destination },
+        { localServices: localServices(name, who, destination), hostAddresses: hostAddresses(), approvals: granted, now: now() });
+    } catch (error) {
+      log(`outbound: ${/** @type {Error} */ (error).message}`);
+      decision = /** @type {Decision} */ ({ action: monitor ? 'allow' : 'deny', reason: 'invalid-request', mode: null, rule: null, scope: null,
+        addresses: [], unresolved: true, approval: null, via: null });
+    }
+    // A request the rules found malformed is only recorded in Monitor, which blocks nothing.
+    if (decision.reason === 'invalid-request' && monitor) decision = { ...decision, action: 'allow' };
+    return decision;
+  }
+
+  /**
+   * Holds a request until the user answers in the Security view, then decides it again: with a
+   * one-time approval for this request alone, or with the rule just saved. Every other end
+   * denies it. Recorded once, as it ends up.
+   * @param {{ path: string, name: SessionName, source: Source, destination: Destination, decision: Decision,
+   *   kind: string | null, handoff: 'browser' | 'app' | null }} request
+   * @returns {Promise<{ allowed: boolean, seq: number }>}
+   */
+  async function askUser({ path, name, source, destination, decision, kind, handoff }) {
+    const asked = await /** @type {NonNullable<typeof prompts>} */ (prompts).ask({ path, source, destination, reason: decision.reason });
+    let final = decision;
+    if (asked.answer === 'allow-once') {
+      const granted = /** @type {InstanceType<typeof import('./policy').Approvals>} */ (approvals);
+      const id = granted.grant({ source, destination, expiresAt: now() + GRANT_WINDOW });
+      final = judge(rules().policy, name, source, destination, granted);
+      // Consumed if it was used; otherwise it must not wait for a later request.
+      if (id) granted.consume(id);
+    } else if (asked.answer === 'allow-rule') {
+      final = judge(rules().policy, name, source, destination);
+    }
+    const allowed = asked.answer !== 'deny' && final.action === 'allow';
+    const event = activity.record({ path, source, destination, decision: final, action: allowed ? 'allow' : 'deny', handoff, kind, asked });
+    return { allowed, seq: event.seq };
+  }
+
   /**
    * Decides one request and records it. The tabs' own local services (their workbench and
    * webviews) are not recorded when allowed: they are most of a tab's requests and say nothing
-   * about where data goes.
+   * about where data goes. With `ask`, a decision that asks waits for the user where one known
+   * source with a launch sent it: the answer must bind to that launch.
    * @param {{ path: string, name: SessionName, source: Source | Source[], url: string, kind?: string | null,
-   *   handoff?: 'browser' | 'app' | null, quiet?: boolean }} request
-   * @returns {boolean} whether it may go ahead
+   *   handoff?: 'browser' | 'app' | null, quiet?: boolean, ask?: boolean }} request
+   * @returns {{ allowed: boolean, seq: number | null } | Promise<{ allowed: boolean, seq: number | null }>}
    */
-  function decide({ path, name, source, url, kind = null, handoff = null, quiet = false }) {
+  function run({ path, name, source, url, kind = null, handoff = null, quiet = false, ask = false }) {
     const { policy } = rules();
     // Candidates for a request no owner was found for: it goes ahead only if each would let it.
     const sources = Array.isArray(source) ? source : [source];
@@ -255,33 +318,30 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
       // Chromium sent a request the rules cannot read. Only Monitor lets it through.
       const allowed = sources.every(monitor);
       log(`outbound: ${allowed ? 'allowed' : 'denied'} a request to an address the rules cannot read`);
-      return allowed;
+      return { allowed, seq: null };
     }
-    /** @param {Source} who */
-    const judge = who => {
-      /** @type {Decision} */
-      let decision;
-      try {
-        decision = evaluate(policy, { source: who, destination }, { localServices: localServices(name, who, destination), hostAddresses: hostAddresses() });
-      } catch (error) {
-        log(`outbound: ${/** @type {Error} */ (error).message}`);
-        decision = /** @type {Decision} */ ({ action: monitor(who) ? 'allow' : 'deny', reason: 'invalid-request', mode: null, rule: null, scope: null,
-          addresses: [], unresolved: true, approval: null, via: null });
-      }
-      // A request the rules found malformed is only recorded in Monitor, which blocks nothing.
-      if (decision.reason === 'invalid-request' && monitor(who)) decision = { ...decision, action: 'allow' };
-      return decision;
-    };
-    const decisions = sources.map(judge);
-    // There is no place to ask yet (#372): a decision that would ask is denied, and says so.
+    const decisions = sources.map(who => judge(policy, name, who, destination));
     const denied = decisions.find(decision => decision.action !== 'allow');
     const decision = denied || decisions[0];
     const allowed = !denied;
-    if (!(allowed && (quiet || decision.reason === 'local-service'))) {
-      // Candidates are recorded as the first of them, the unknown source: the owner is not known.
-      activity.record({ path, source: sources[0], destination, decision, action: allowed ? 'allow' : 'deny', handoff, kind });
+    // A request no owner was found for has no launch to bind an answer to: it is denied, as
+    // where there is no place to ask, and says so.
+    if (!allowed && ask && prompts && approvals && decision.action === 'prompt' && sources.length === 1 && approvable(sources[0])) {
+      return askUser({ path, name, source: sources[0], destination, decision, kind, handoff });
     }
-    return allowed;
+    if (allowed && (quiet || decision.reason === 'local-service')) return { allowed, seq: null };
+    // Candidates are recorded as the first of them, the unknown source: the owner is not known.
+    const event = activity.record({ path, source: sources[0], destination, decision, action: allowed ? 'allow' : 'deny', handoff, kind });
+    return { allowed, seq: event.seq };
+  }
+
+  /**
+   * Decides a request at once, without asking.
+   * @param {Parameters<typeof run>[0]} request
+   * @returns {boolean} whether it may go ahead
+   */
+  function decide(request) {
+    return /** @type {{ allowed: boolean }} */ (run({ ...request, ask: false })).allowed;
   }
 
   /**
@@ -293,11 +353,34 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
    */
   function attach(session, sessionName) {
     const nameOf = typeof sessionName === 'function' ? sessionName : () => sessionName;
-    requestHooks(session).add('beforeRequest', NETWORK_FILTER, details => {
+    const hooks = requestHooks(session);
+    /** @type {Map<number, { seq: number, at: number }>} allowed requests by Electron's id, until they end */
+    const started = new Map();
+    hooks.add('beforeRequest', NETWORK_FILTER, details => {
       const name = nameOf();
       const source = sourceOf(name, { webContentsId: details.webContentsId, initiatorOrigin: details.initiatorOrigin, url: details.url });
-      return decide({ path: `electron-${name}`, name, source, url: details.url, kind: details.resourceType }) ? undefined : { cancel: true };
+      const result = run({ path: `electron-${name}`, name, source, url: details.url, kind: details.resourceType, ask: true });
+      /** @param {{ allowed: boolean, seq: number | null }} answer */
+      const answer = ({ allowed, seq }) => {
+        if (allowed && seq !== null) {
+          started.set(details.id, { seq, at: now() });
+          if (started.size > MAX_STARTED) started.delete(/** @type {number} */ (started.keys().next().value));
+        }
+        return allowed ? undefined : { cancel: true };
+      };
+      return 'then' in result ? result.then(answer) : answer(result);
     }, { order: ORDER });
+    // How each recorded request ended, for the history. An aborted one (a page that went away,
+    // a closed WebSocket) is CLOSED; any other network error is ERROR.
+    /** @param {any} details @param {'ok' | 'closed' | 'error'} outcome */
+    const ended = (details, outcome) => {
+      const entry = started.get(details.id);
+      if (!entry) return;
+      started.delete(details.id);
+      activity.finish(entry.seq, { outcome, duration: Math.max(0, now() - entry.at) });
+    };
+    hooks.listen('completed', details => ended(details, 'ok'));
+    hooks.listen('errorOccurred', details => ended(details, details.error === 'net::ERR_ABORTED' ? 'closed' : 'error'));
     // A download was decided hop by hop as a request already. Deciding its URLs again catches a
     // policy that changed in between; only a denial is recorded again.
     session.on('will-download', (/** @type {any} */ event, /** @type {any} */ item, /** @type {any} */ contents) => {

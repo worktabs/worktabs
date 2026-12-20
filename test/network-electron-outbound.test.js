@@ -22,7 +22,7 @@ function fakeSession() {
   const session = new EventEmitter();
   /** @type {Record<string, Function>} */
   const listeners = {};
-  session.webRequest = Object.fromEntries(['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived']
+  session.webRequest = Object.fromEntries(['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived', 'onCompleted', 'onErrorOccurred']
     .map(name => [name, (_filter, listener) => { listeners[name] = listener; }]));
   const ask = (name, details) => new Promise(resolve => (listeners[name] ? listeners[name](details, resolve) : resolve({})));
   /**

@@ -219,3 +219,31 @@ test('a change to the file is picked up while the app runs', async (t) => {
   store.close();
   store.close();
 });
+
+test('a rule saved from the Security view applies as Worktabs’ own change, never along with an outside one', async (t) => {
+  const { make, file, asked } = setup(t);
+  const store = make();
+  store.load();
+  assert.equal(store.text(), null);
+  assert.equal(store.write(STRICT), true);
+  assert.equal(store.current().status, 'trusted');
+  assert.equal(store.current().policy.mode, 'strict');
+  assert.equal(store.text(), STRICT);
+  assert.equal(fs.readFileSync(file, 'utf8'), STRICT);
+  // Read again at the next start, it is still trusted: nothing is asked.
+  assert.equal(make().load().status, 'trusted');
+  assert.deepEqual(asked, []);
+  // An outside change waits; the view cannot add a rule over it, and the applied text stays.
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
+  assert.match(store.write(JSON.stringify({ version: 1, mode: 'monitor' })).error, /changed outside Worktabs/);
+  assert.equal(store.text(), STRICT);
+  assert.equal(fs.readFileSync(file, 'utf8'), OFFLINE);
+  assert.equal(store.current().policy.mode, 'strict');
+  // A text the parser refuses is not written.
+  const other = setup(t);
+  const fresh = other.make();
+  fresh.load();
+  assert.ok(fresh.write('{"version":1,"mode":"loud"}').error);
+  assert.equal(fs.existsSync(other.file), false);
+});

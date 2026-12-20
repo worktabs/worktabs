@@ -15,7 +15,14 @@ const EVENTS = /** @type {const} */ ({
   headersReceived: 'onHeadersReceived',
 });
 
+// Events that only tell what happened: their listeners answer nothing.
+const NOTICES = /** @type {const} */ ({
+  completed: 'onCompleted',
+  errorOccurred: 'onErrorOccurred',
+});
+
 /** @typedef {keyof typeof EVENTS} HookEvent */
+/** @typedef {keyof typeof NOTICES} NoticeEvent */
 /**
  * What a handler answers: `cancel` stops the request (the first cancel wins and later handlers
  * are not asked); the headers replace those the next handler and Electron get. Nothing, or an
@@ -135,7 +142,36 @@ function createHooks(session) {
     };
   }
 
-  return { add };
+  /** @type {Record<NoticeEvent, ((details: HookDetails) => void)[]>} */
+  const notices = { completed: [], errorOccurred: [] };
+
+  /**
+   * Adds a listener for the end of requests. A listener that throws does not keep the others
+   * from hearing it.
+   * @param {NoticeEvent} event
+   * @param {(details: HookDetails) => void} listener
+   * @returns {() => void} removes the listener
+   */
+  function listen(event, listener) {
+    if (!NOTICES[event]) throw new Error(`Unknown webRequest event: ${event}`);
+    const list = notices[event];
+    if (!list.length) {
+      session.webRequest[NOTICES[event]](NETWORK_FILTER, (/** @type {HookDetails} */ details) => {
+        for (const each of list.slice()) {
+          try {
+            each(details);
+          } catch {}
+        }
+      });
+    }
+    list.push(listener);
+    return () => {
+      const at = list.indexOf(listener);
+      if (at >= 0) list.splice(at, 1);
+    };
+  }
+
+  return { add, listen };
 }
 
 /**
