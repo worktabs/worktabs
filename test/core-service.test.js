@@ -6,7 +6,6 @@ const test = require('node:test');
 
 const { createActivity } = require('../src/network/activity');
 const { createCoreService, holdPort, protocolOf } = require('../src/network/core-service');
-const { parsePolicy } = require('../src/network/policy');
 const { fakeCore } = require('./core-fixture');
 
 const source = (/** @type {string} */ worktree) => /** @type {const} */ ({ kind: 'workload', worktree, repository: 'C:/repo' });
@@ -14,10 +13,11 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * A service over fake cores, with timers and port holds the test drives.
- * @param {{ enabled?: boolean, answer?: (request: any) => any, platform?: NodeJS.Platform, fail?: boolean, policy?: any }} [options]
+ * @param {{ enabled?: boolean, answer?: (request: any) => any, platform?: NodeJS.Platform, fail?: boolean, rules?: string | null,
+ *   ask?: (question: any) => Promise<'allowOnce' | 'deny' | null> }} [options]
  */
-function harness({ enabled = true, answer = () => undefined, platform = 'win32', fail = false, policy = null } = {}) {
-  const state = { enabled, fail, answer };
+function harness({ enabled = true, answer = () => undefined, platform = 'win32', fail = false, rules = '{"version":1}', ask = undefined } = {}) {
+  const state = { enabled, fail, answer, rules };
   /** @type {any[]} */
   const children = [];
   /** @type {{ fn: () => void, ms: number }[]} */
@@ -29,7 +29,8 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
   let tokens = 0;
   const activity = createActivity();
   const service = createCoreService({
-    exe: 'core', enabled: () => state.enabled, activity, rules: () => policy, log: (line) => logs.push(line), platform,
+    exe: 'core', enabled: () => state.enabled, activity, rulesText: () => state.rules, hostAddresses: () => ['192.168.1.5'], ask,
+    log: (line) => logs.push(line), platform,
     token: () => `${String(++tokens).padStart(2, '0')}${'t'.repeat(46)}`,
     spawn: /** @type {any} */ (() => {
       const child = fakeCore(state.fail ? () => null : state.answer);
@@ -188,50 +189,101 @@ test('a new tab during an interruption starts the core at once', async () => {
   a?.close();
 });
 
-test('finished connections become activity events with the worktree, the outcome and what the rules would do', async () => {
-  const policy = parsePolicy(JSON.stringify({ version: 1, mode: 'strict', scopes: [], proxies: [],
-    rules: [{ id: 'npm', action: 'allow', host: 'registry.npmjs.org' }] })).policy;
-  const h = harness({ policy });
+test('finished connections become activity events with the worktree, the outcome and the core\'s decision', async () => {
+  const h = harness();
   const a = await h.service.open(tab('a'), {});
+  const recorded = (/** @type {object} */ matched) => ({ action: 'allow', reason: 'monitor', mode: 'strict', rule: null, scope: 'app',
+    addresses: [], unresolved: false, approval: null, via: null, matched });
   const send = (/** @type {object} */ event) => h.children[0].stdout.write(`${JSON.stringify({ event: 'finished', scope: 'a:1', via: 'direct', ...event })}\n`);
-  send({ method: 'CONNECT', host: 'registry.npmjs.org', port: 443, ip: '104.16.0.1', outcome: 'ok', reason: null, up: 10, down: 20, ms: 30, token: 'valid', challenged: true });
-  send({ method: 'HTTP', host: 'example.com', port: 80, ip: '93.184.216.34', outcome: 'rejected', reason: 'token_missing', up: 0, down: 0, ms: 1, token: 'missing' });
-  send({ method: 'SOCKS5', host: 'git.example', port: 22, outcome: 'ok', reason: null, up: 1, down: 1, ms: 1, token: 'valid', via: 'upstream' });
+  send({ method: 'CONNECT', host: 'registry.npmjs.org', port: 443, ip: '104.16.0.1', outcome: 'ok', reason: null, up: 10, down: 20, ms: 30, token: 'valid',
+    challenged: true, decision: { ...recorded({ action: 'allow', reason: 'rule-allow', rule: 'npm' }), rule: 'npm', addresses: ['104.16.0.1'] } });
+  send({ method: 'HTTP', host: 'example.com', port: 80, ip: null, outcome: 'rejected', reason: 'token_missing', up: 0, down: 0, ms: 1, token: 'missing',
+    decision: recorded({ action: 'deny', reason: 'not-allowed', rule: null }) });
+  send({ method: 'SOCKS5', host: 'git.example', port: 22, outcome: 'ok', reason: null, up: 1, down: 1, ms: 1, token: 'valid', via: 'upstream',
+    decision: { ...recorded({ action: 'allow', reason: 'default-allow', rule: null }), via: 'upstream-proxy', unresolved: true } });
+  send({ method: 'CONNECT', host: 'blocked.example', port: 443, outcome: 'rejected', reason: 'policy_denied', up: 0, down: 0, ms: 1, token: 'valid',
+    enforced: true, decision: { ...recorded(undefined), action: 'deny', reason: 'rule-deny', rule: 'no', matched: undefined } });
   send({ method: 'UNKNOWN', host: null, port: null, outcome: 'error', reason: 'header_timeout' });
-  send({ method: 'CONNECT', host: 'x.example', port: 443, scope: 'nobody:9', outcome: 'ok' });
-  send({ method: 'CONNECT', host: 'bad host', port: 443, outcome: 'ok' });
+  send({ method: 'CONNECT', host: 'x.example', port: 443, scope: 'nobody:9', outcome: 'ok', decision: recorded(null) });
+  send({ method: 'CONNECT', host: 'bad host', port: 443, outcome: 'ok', decision: recorded(null) });
+  send({ method: 'CONNECT', host: 'no-decision.example', port: 443, outcome: 'ok' });
   h.children[0].stdout.write('{"event":"stats","conns":[]}\n');
   await tick();
   // A connection that ends after its tab still has the tab's worktree.
   a?.close();
-  send({ method: 'CONNECT', host: 'late.example', port: 8443, outcome: 'closed', reason: 'client_reset', up: 0, down: 0, ms: 9, token: 'valid' });
+  send({ method: 'CONNECT', host: 'late.example', port: 8443, outcome: 'closed', reason: 'client_reset', up: 0, down: 0, ms: 9, token: 'valid',
+    decision: recorded({ action: 'allow', reason: 'default-allow', rule: null }) });
   await tick();
   const events = h.activity.recent();
   assert.deepEqual(events.map((e) => [e.path, e.protocol, e.host, e.port, e.kind, e.action, e.reason, e.mode]), [
     ['core-local', 'https', 'registry.npmjs.org', 443, 'connect', 'allow', 'monitor', 'strict'],
     ['core-local', 'http', 'example.com', 80, 'http', 'deny', 'monitor', 'strict'],
     ['core-local', 'tcp', 'git.example', 22, 'socks', 'allow', 'monitor', 'strict'],
+    ['core-local', 'https', 'blocked.example', 443, 'connect', 'deny', 'rule-deny', 'strict'],
     ['core-local', 'tcp', 'late.example', 8443, 'connect', 'allow', 'monitor', 'strict'],
   ]);
   assert.deepEqual(events[0].source, { kind: 'workload', worktree: 'C:/repo-a', repository: 'C:/repo' });
   assert.deepEqual(events[0].matched, { action: 'allow', reason: 'rule-allow', rule: 'npm' });
-  assert.deepEqual(events[1].matched, { action: 'deny', reason: 'not-allowed', rule: null }, 'Strict would have asked, and nothing could');
+  assert.deepEqual(events[1].matched, { action: 'deny', reason: 'not-allowed', rule: null });
   assert.deepEqual(events[0].outcome, { result: 'ok', reason: null, up: 10, down: 20, ms: 30, token: 'valid', challenged: true });
   assert.equal(events[1].outcome?.reason, 'token_missing');
   assert.deepEqual([events[2].via, events[2].unresolved], ['upstream-proxy', true]);
-  assert.equal(events[0].unresolved, false, 'the core connected the address it resolved');
+  assert.equal(events[3].outcome?.reason, 'policy_denied');
 });
 
-test('under Monitor rules or none at all, the decision is the one evaluate gives', async () => {
-  const monitor = parsePolicy(JSON.stringify({ version: 1, mode: 'monitor', scopes: [], proxies: [], rules: [] })).policy;
-  for (const policy of [monitor, null]) {
-    const h = harness({ policy });
-    assert.ok(await h.service.open(tab('a'), {}));
-    h.children[0].stdout.write(`${JSON.stringify({ event: 'finished', scope: 'a:1', method: 'CONNECT', host: 'x.example', port: 443, via: 'direct', outcome: 'ok' })}\n`);
-    await tick();
-    const [event] = h.activity.recent();
-    assert.deepEqual([event.action, event.reason], ['allow', policy ? 'monitor' : 'policy-unavailable']);
-  }
+test('the core gets the rules before any scope, again when they change, and scopes that only record', async () => {
+  const h = harness({ rules: '{"version":1,"mode":"strict"}' });
+  assert.ok(await h.service.open(tab('a'), {}));
+  const requests = () => h.children[0].requests.map((/** @type {any} */ r) => r.op);
+  assert.deepEqual(requests(), ['hello', 'setRules', 'openScope']);
+  const [rules, open] = h.children[0].requests.slice(1);
+  assert.deepEqual([rules.rules, rules.hostAddresses], ['{"version":1,"mode":"strict"}', ['192.168.1.5']]);
+  assert.deepEqual([open.enforce, open.source], [false, { kind: 'workload', worktree: 'C:/repo-a', repository: 'C:/repo' }]);
+  h.state.rules = null;
+  h.service.rulesChanged();
+  await tick();
+  assert.deepEqual(h.children[0].requests.at(-1), { op: 'setRules', id: 4, rules: null, hostAddresses: ['192.168.1.5'] });
+  // A core that refuses the rules applies none; the app says so in its log.
+  const refusing = harness({ answer: (r) => (r.op === 'setRules' ? { ok: false, code: 'bad-rules', error: 'the rules are invalid' } : undefined) });
+  assert.ok(await refusing.service.open(tab('a'), {}));
+  assert.match(refusing.logs.join('\n'), /the rules were not applied \(the rules are invalid\)/);
+});
+
+test('a connection the core holds is asked about, and the answer goes back to the core', async () => {
+  /** @type {any[]} */
+  const asked = [];
+  /** @type {((answer: 'allowOnce' | 'deny') => void)[]} */
+  const answers = [];
+  const h = harness({ ask: (question) => { asked.push(question); return new Promise((resolve) => answers.push(resolve)); } });
+  assert.ok(await h.service.open(tab('a'), {}));
+  const push = (/** @type {object} */ event) => h.children[0].stdout.write(`${JSON.stringify(event)}\n`);
+  const sent = () => h.children[0].requests.filter((/** @type {any} */ r) => r.op === 'answer').map((/** @type {any} */ r) => [r.pending, r.answer]);
+  push({ event: 'pending', id: 'pending-1', scope: 'a:1', protocol: 'https', host: 'new.example', port: 443, timeoutMs: 60000 });
+  await tick();
+  assert.deepEqual([asked[0].tabId, asked[0].destination, asked[0].timeoutMs], ['a', { protocol: 'https', host: 'new.example', port: 443 }, 60000]);
+  answers[0]('allowOnce');
+  await tick();
+  assert.deepEqual(sent(), [['pending-1', 'allowOnce']]);
+  // A question that ended before the user answered is withdrawn, and its answer is not sent.
+  push({ event: 'pending', id: 'pending-2', scope: 'a:1', protocol: 'https', host: 'new.example', port: 443, timeoutMs: 60000 });
+  await tick();
+  push({ event: 'pendingEnded', id: 'pending-2', result: 'expired' });
+  await tick();
+  assert.equal(asked[1].signal.aborted, true);
+  answers[1]('allowOnce');
+  await tick();
+  assert.deepEqual(sent(), [['pending-1', 'allowOnce']]);
+  // A scope the app does not know is never asked about.
+  push({ event: 'pending', id: 'pending-3', scope: 'nobody:1', protocol: 'https', host: 'new.example', port: 443 });
+  await tick();
+  assert.equal(asked.length, 2);
+  assert.deepEqual(sent().at(-1), ['pending-3', 'deny']);
+  // Without a way to ask, the answer is no.
+  const silent = harness();
+  assert.ok(await silent.service.open(tab('a'), {}));
+  silent.children[0].stdout.write(`${JSON.stringify({ event: 'pending', id: 'pending-1', scope: 'a:1', protocol: 'https', host: 'x.example', port: 443 })}\n`);
+  await tick();
+  assert.deepEqual(silent.children[0].requests.at(-1), { op: 'answer', id: 4, pending: 'pending-1', answer: 'deny' });
 });
 
 test('an upstream that asks for NTLM leaves later tabs unrecorded', async () => {

@@ -2,7 +2,9 @@
 //! asking the user's own upstream proxy to do it.
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -119,8 +121,31 @@ pub async fn resolve(host: &str, port: u16) -> Result<Vec<IpAddr>, Failure> {
     Ok(addrs)
 }
 
-/// Connects one of the addresses that were resolved (and, later, judged), never a second
-/// lookup's answer: that is what keeps a rule's decision bound to the address actually used.
+/// Looks names up. The core resolves each name once per connection and judges the answer, so
+/// tests can give it a resolver whose answers change between lookups.
+pub trait Resolve: Send + Sync {
+    fn resolve<'a>(
+        &'a self,
+        host: &'a str,
+        port: u16,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, Failure>> + Send + 'a>>;
+}
+
+/// The system's resolver.
+pub struct System;
+
+impl Resolve for System {
+    fn resolve<'a>(
+        &'a self,
+        host: &'a str,
+        port: u16,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, Failure>> + Send + 'a>> {
+        Box::pin(resolve(host, port))
+    }
+}
+
+/// Connects one of the addresses that were resolved and judged, never a second lookup's
+/// answer: that is what keeps a rule's decision bound to the address actually used.
 pub async fn connect_any(addrs: &[IpAddr], port: u16) -> Result<(TcpStream, IpAddr), Failure> {
     let deadline = Instant::now() + CONNECT_TOTAL;
     let mut last = Failure::ConnectTimeout;
@@ -201,10 +226,10 @@ pub fn percent_decode(text: &str) -> Vec<u8> {
     out
 }
 
-/// A plain connection to the user's proxy, for requests it forwards itself.
-pub async fn connect_proxy(proxy: &Upstream) -> Result<TcpStream, Failure> {
-    let addrs = resolve(&proxy.host, proxy.port).await?;
-    Ok(connect_any(&addrs, proxy.port).await?.0)
+/// A plain connection to the user's proxy at the addresses that were judged, for requests it
+/// forwards itself.
+pub async fn connect_proxy(proxy: &Upstream, addrs: &[IpAddr]) -> Result<TcpStream, Failure> {
+    Ok(connect_any(addrs, proxy.port).await?.0)
 }
 
 /// Opens a tunnel to `host:port` through the user's proxy with CONNECT. The proxy resolves the
@@ -212,10 +237,11 @@ pub async fn connect_proxy(proxy: &Upstream) -> Result<TcpStream, Failure> {
 /// the proxy sent after its reply head belong to the tunnel and are returned with it.
 pub async fn connect_upstream(
     proxy: &Upstream,
+    addrs: &[IpAddr],
     host: &str,
     port: u16,
 ) -> Result<(TcpStream, Vec<u8>), Failure> {
-    let mut s = connect_proxy(proxy).await?;
+    let mut s = connect_proxy(proxy, addrs).await?;
     let authority = if host.contains(':') {
         format!("[{host}]:{port}")
     } else {

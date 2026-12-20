@@ -69,13 +69,14 @@ function recorded(activity, match) {
   });
 }
 
-test('the real core records a tab\'s connection and comes back on the same port after it is killed', { skip: !exe && 'native/core is not built' }, async (t) => {
+test('the real core records a tab\'s connection with what the rules decide, and comes back on the same port after it is killed', { skip: !exe && 'native/core is not built' }, async (t) => {
   const echo = await echoServer(t);
   const activity = createActivity();
   /** @type {import('node:child_process').ChildProcess[]} */
   const children = [];
   const service = createCoreService({
     exe: /** @type {string} */ (exe), enabled: () => true, activity, platform: 'win32',
+    rulesText: () => JSON.stringify({ version: 1, mode: 'standard', rules: [{ id: 'no-loopback', action: 'deny', cidr: '127.0.0.0/8' }] }),
     spawn: /** @type {any} */ ((/** @type {any[]} */ ...args) => {
       const child = childProcess.spawn(...args);
       children.push(child);
@@ -89,6 +90,8 @@ test('the real core records a tab\'s connection and comes back on the same port 
   await tunnel(proxy, echo);
   const event = await recorded(activity, (e) => e.port === echo);
   assert.deepEqual([event.path, event.host, event.source.worktree, event.outcome?.result, event.outcome?.token], ['core-local', '127.0.0.1', 'C:/repo-a', 'ok', 'valid']);
+  // A local tab's scope only records: the rules deny the address, and the connection still went.
+  assert.deepEqual([event.action, event.reason, event.mode, event.matched], ['allow', 'monitor', 'standard', { action: 'deny', reason: 'rule-deny', rule: 'no-loopback' }]);
 
   children[0].kill();
   await new Promise((resolve) => children[0].once('exit', resolve));

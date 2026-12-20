@@ -30,6 +30,8 @@ test('without a rules file the policy is Monitor, and nothing is asked', async (
   const state = store.load();
   assert.equal(state.status, 'default');
   assert.equal(state.policy.mode, 'monitor');
+  // The core reads the rules itself, from the text of what is applied.
+  assert.equal(state.text, '{"version":1}');
   assert.equal(store.current(), state);
   await store.review();
   assert.equal(asked.length, 0);
@@ -46,6 +48,7 @@ test('a file Worktabs never trusted applies only after the user confirms it', as
   // Nothing was applied before, so nothing but the tabs' local services goes out meanwhile.
   assert.equal(state.status, 'changed');
   assert.equal(state.policy, null);
+  assert.equal(state.text, null);
   await store.review();
   assert.equal(asked.length, 1);
   assert.equal(asked[0].message, 'Apply the changed outbound rules?');
@@ -61,6 +64,7 @@ test('a file Worktabs never trusted applies only after the user confirms it', as
   assert.equal(asked.length, 2);
   assert.equal(store.current().status, 'trusted');
   assert.equal(store.current().policy.mode, 'strict');
+  assert.equal(store.current().text, `${STRICT}\n`);
   assert.equal(JSON.parse(fs.readFileSync(trustedFile, 'utf8')).text, `${STRICT}\n`);
 });
 
@@ -73,10 +77,12 @@ test('a change outside Worktabs keeps the last applied policy, also after a rest
   assert.equal(first.current().policy.mode, 'strict');
   fs.writeFileSync(file, OFFLINE);
   assert.equal(first.load().policy.mode, 'strict');
+  assert.equal(first.current().text, STRICT);
   const restarted = make();
   const state = restarted.load();
   assert.equal(state.status, 'changed');
   assert.equal(state.policy.mode, 'strict');
+  assert.equal(state.text, STRICT);
   answer(1);
   await restarted.review();
   assert.match(asked[0].detail, /keeps the outbound rules it applied last/);

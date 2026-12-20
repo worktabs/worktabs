@@ -86,6 +86,7 @@ cargo test --locked
 
 - A run from source (`npm start`) starts the core from `native/core/target/release` when **Outbound recording** is on in Settings. Build it first with `npm run build:core`. Without a build, tabs start unrecorded and the log says why.
 - `npm run build:native` (and so `npm run pack` and `npm run dist`) builds the release binary, copies it to `native/worktabs-core(.exe)` for packaging, and writes `native/worktabs-core-licenses.txt` with the license texts of the crates it links. On macOS it signs the copy ad hoc.
+- `test/fixtures/outbound-policy.json` holds the cases of the outbound rules. `test/network-policy-fixtures.test.js` and `native/core/tests/policy_fixtures.rs` both run them, so the rules in `src/network/` and in the core give the same results. When you change how a connection is decided, change both and add a case there.
 - `test/core-binary.test.js` runs the JavaScript side against the real binary in `native/core/target` (release, else debug). It is skipped when there is no build. CI builds it before the tests.
 
 ## App icon

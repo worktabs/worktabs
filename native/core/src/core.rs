@@ -2,16 +2,20 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::Sender;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::auth::{Token, valid_token};
+use crate::gate::{Guard, Rules, Waiting};
+use crate::net::{Resolve, System};
+use crate::policy::approvals::Approvals;
+use crate::policy::{LocalService, Source};
 use crate::protocol::{CAPABILITIES, Envelope, Request, VERSION, reply_err, reply_ok};
 
 /// What a connection needs to know about the scope it came in on. Owned and cloned into each
@@ -21,6 +25,11 @@ pub struct ScopeInfo {
     pub name: String,
     pub token: String,
     pub upstream: Option<crate::net::Upstream>,
+    /// Who the connections come from, with the scope as its launch.
+    pub source: Source,
+    /// Whether the core blocks what the rules deny on this scope, or only records it.
+    pub enforce: bool,
+    pub local_services: Arc<Vec<LocalService>>,
 }
 
 struct ScopeEntry {
@@ -43,11 +52,14 @@ pub const OUT_QUEUE: usize = 4096;
 /// The slot a connection holds until it shows its scope's token.
 pub type Unauthenticated = Option<OwnedSemaphorePermit>;
 
-/// Byte counters of one open connection, read by the stats tick while the relay writes them.
+/// One open connection: byte counters, read by the stats tick while the relay writes them, and
+/// what it takes to close it when the rules change and now deny it.
 #[derive(Default)]
 pub struct Live {
     pub up: AtomicU64,
     pub down: AtomicU64,
+    pub cancel: Notify,
+    pub guard: Mutex<Option<Guard>>,
 }
 
 pub struct Core {
@@ -56,14 +68,34 @@ pub struct Core {
     connections: Arc<Semaphore>,
     scopes: Mutex<HashMap<String, ScopeEntry>>,
     next_conn: AtomicU64,
-    active: Mutex<HashMap<u64, Arc<Live>>>,
+    pub(crate) active: Mutex<HashMap<u64, Arc<Live>>>,
+    /// Swapped whole, so a decision sees one version of the rules.
+    pub(crate) rules: RwLock<Arc<Rules>>,
+    pub(crate) approvals: Mutex<Approvals>,
+    pub(crate) pending: Mutex<HashMap<String, Waiting>>,
+    pub(crate) next_pending: AtomicU64,
+    pub(crate) resolver: Arc<dyn Resolve>,
+    pub(crate) approval_wait: Mutex<Duration>,
 }
 
-/// Why a scope could not be opened: a stable code for the app and a message for its log.
-type Refusal = (&'static str, String);
+/// Why a request was refused: a stable code for the app and a message for its log.
+pub(crate) type Refusal = (&'static str, String);
+
+/// What a scope is opened with besides its name, token and port.
+struct Options {
+    upstream: Option<String>,
+    source: Option<Source>,
+    enforce: bool,
+    local_services: Vec<LocalService>,
+}
 
 impl Core {
     pub fn new(out: Sender<Value>) -> Arc<Self> {
+        Core::with_resolver(out, Arc::new(System))
+    }
+
+    /// A core that looks names up with `resolver`, for tests whose answers change.
+    pub fn with_resolver(out: Sender<Value>, resolver: Arc<dyn Resolve>) -> Arc<Self> {
         let core = Arc::new(Core {
             out,
             dropped: AtomicU64::new(0),
@@ -71,9 +103,22 @@ impl Core {
             scopes: Mutex::new(HashMap::new()),
             next_conn: AtomicU64::new(1),
             active: Mutex::new(HashMap::new()),
+            // Until the app sends its rules, no policy applies: the core fails closed where it
+            // enforces, and records that on scopes that only record.
+            rules: RwLock::new(Arc::new(Rules::default())),
+            approvals: Mutex::new(Approvals::default()),
+            pending: Mutex::new(HashMap::new()),
+            next_pending: AtomicU64::new(1),
+            resolver,
+            approval_wait: Mutex::new(crate::gate::APPROVAL_WAIT),
         });
         tokio::spawn(stats_loop(Arc::downgrade(&core)));
         core
+    }
+
+    /// How long a connection waits for the user's answer; tests shorten it.
+    pub fn set_approval_wait(&self, wait: Duration) {
+        *self.approval_wait.lock().unwrap() = wait;
     }
 
     pub fn emit(&self, event: Value) {
@@ -107,15 +152,59 @@ impl Core {
                 token,
                 port,
                 upstream,
-            } => match self.open_scope(scope, token, port, upstream).await {
-                Ok(port) => reply_ok(&id, json!({ "port": port })),
-                Err((code, message)) => reply_err(&id, code, &message),
-            },
+                source,
+                enforce,
+                local_services,
+            } => {
+                let options = Options {
+                    upstream,
+                    source,
+                    enforce,
+                    local_services,
+                };
+                match self.open_scope(scope, token, port, options).await {
+                    Ok(port) => reply_ok(&id, json!({ "port": port })),
+                    Err((code, message)) => reply_err(&id, code, &message),
+                }
+            }
             Request::CloseScope { scope } => {
                 if let Some(entry) = self.scopes.lock().unwrap().remove(&scope) {
                     entry.accept.abort();
                 }
+                self.end_launch(&scope);
                 reply_ok(&id, json!({}))
+            }
+            Request::SetRules {
+                rules,
+                host_addresses,
+            } => match self.set_rules(rules.as_deref(), &host_addresses) {
+                Ok(()) => reply_ok(&id, json!({})),
+                Err(message) => reply_err(&id, "bad-rules", &message),
+            },
+            Request::Answer { pending, answer } => match self.answer(&pending, &answer) {
+                Ok(()) => reply_ok(&id, json!({})),
+                Err((code, message)) => reply_err(&id, code, &message),
+            },
+            Request::Query {
+                kind,
+                request,
+                source,
+                mode,
+                capabilities,
+                local_services,
+            } => {
+                let query = crate::gate::Query {
+                    kind: &kind,
+                    request: &request,
+                    source: source.as_ref(),
+                    mode: &mode,
+                    capabilities: &capabilities,
+                    local_services: &local_services,
+                };
+                match self.query(query) {
+                    Ok(fields) => reply_ok(&id, fields),
+                    Err(message) => reply_err(&id, "bad-request", &message),
+                }
             }
         }
     }
@@ -125,11 +214,22 @@ impl Core {
         name: String,
         token: String,
         port: Option<u16>,
-        upstream: Option<String>,
+        options: Options,
     ) -> Result<u16, Refusal> {
         if name.is_empty() {
             return Err(("bad-request", "scope is empty".into()));
         }
+        let mut source = options.source.unwrap_or(Source {
+            kind: "unknown".into(),
+            ..Source::default()
+        });
+        if !matches!(source.kind.as_str(), "app" | "workload" | "unknown") {
+            return Err((
+                "bad-request",
+                format!("unknown source kind {}", source.kind),
+            ));
+        }
+        source.launch = Some(name.clone());
         if !valid_token(&token) {
             return Err((
                 "bad-token",
@@ -139,7 +239,8 @@ impl Core {
         if let Some(entry) = self.scopes.lock().unwrap().get(&name) {
             return same_scope(entry, &token, port);
         }
-        let upstream = upstream
+        let upstream = options
+            .upstream
             .map(|u| parse_upstream(&u))
             .transpose()
             .map_err(|e| ("bad-upstream", e))?;
@@ -167,6 +268,9 @@ impl Core {
             name: name.clone(),
             token: token.clone(),
             upstream,
+            source,
+            enforce: options.enforce,
+            local_services: Arc::new(options.local_services),
         };
         let core = Arc::clone(self);
         let waiting = Arc::new(Semaphore::new(MAX_UNAUTHENTICATED));
