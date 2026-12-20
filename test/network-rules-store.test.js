@@ -119,6 +119,27 @@ test('removing a trusted file returns to the defaults only once the user confirm
   assert.equal(fs.existsSync(trustedFile), false);
 });
 
+test('a declined removal is asked about again after the file came back and went again', async (t) => {
+  const { make, file, asked } = setup(t);
+  fs.writeFileSync(file, STRICT);
+  const store = make();
+  store.load();
+  store.confirm();
+  fs.rmSync(file);
+  store.load();
+  await store.review();
+  fs.writeFileSync(file, STRICT);
+  assert.equal(store.load().status, 'trusted');
+  fs.rmSync(file);
+  store.load();
+  await store.review();
+  assert.deepEqual(asked.map(options => options.message), ['Use the default outbound rules?', 'Use the default outbound rules?']);
+  // Declined twice, it is not asked again until the file changes.
+  store.load();
+  await store.review();
+  assert.equal(asked.length, 2);
+});
+
 test('a file that changes again while the dialog is open is not applied', async (t) => {
   const { file, trustedFile, asked } = setup(t);
   fs.writeFileSync(file, STRICT);
@@ -185,8 +206,14 @@ test('a change to the file is picked up while the app runs', async (t) => {
   store.watch(20);
   store.watch(20);
   t.after(() => store.close());
-  fs.writeFileSync(file, STRICT);
-  for (let i = 0; i < 200 && !asked.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  // The watcher takes its first look in the background: on a busy machine the file may already be
+  // there by then, and that is no change. Written again until it is seen; the same text is asked
+  // about once.
+  for (let i = 0; i < 500 && !asked.length; i++) {
+    if (i % 10 === 0) fs.writeFileSync(file, STRICT);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(asked.length, 1);
   assert.equal(store.current().status, 'changed');
   store.close();

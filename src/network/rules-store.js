@@ -82,6 +82,8 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     if (result.status === 'default' || result.status === 'trusted') {
       applied = result.policy;
       state = { status: result.status, policy: applied, pending: null };
+      // Nothing is pending any more: the same change made again is a new one to ask about.
+      asked = '';
     } else {
       // Keep what was applied last; after a restart that is the trusted copy, if there is one.
       if (applied === undefined) applied = trusted ? parsePolicy(trusted.text).policy : null;
