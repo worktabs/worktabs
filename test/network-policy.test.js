@@ -21,7 +21,7 @@ const https = host => ({ protocol: 'https', host, port: 443 });
 const ask = (p, source, destination, addresses, context) => evaluate(p, { source, destination, addresses }, context);
 
 test('a missing rules file is Monitor, which allows everything and records what rules would do', () => {
-  assert.deepEqual(defaultPolicy(), { version: 1, mode: 'monitor', scopes: [], rules: [] });
+  assert.deepEqual(defaultPolicy(), { version: 1, mode: 'monitor', scopes: [], rules: [], proxies: [] });
   const p = policy({ rules: [{ id: 'no-paste', action: 'deny', host: 'paste.example' }] });
   const result = ask(p, tabA, https('paste.example'), [PUBLIC]);
   assert.equal(result.action, 'allow');
@@ -52,7 +52,7 @@ test('Strict asks about new destinations, and the narrowest scope wins', () => {
   const npm = https('registry.npmjs.org');
   assert.deepEqual(ask(p, tabA, npm, [PUBLIC]), {
     action: 'allow', reason: 'rule-allow', mode: 'strict', rule: 'npm-a', scope: `worktree:${WORKTREE_A}`,
-    addresses: [PUBLIC], unresolved: false, approval: null,
+    addresses: [PUBLIC], unresolved: false, approval: null, via: null,
   });
   assert.equal(ask(p, tabB, npm, [PUBLIC]).rule, 'no-npm');
   assert.equal(ask(p, tabB, https('github.com'), [PUBLIC]).reason, 'rule-allow');
@@ -324,4 +324,70 @@ test('connectionsToClose closes what the new policy denies, and keeps approved o
   assert.deepEqual(connectionsToClose(after, connections), ['api', 'once-denied']);
   // With no policy to apply, everything but local services closes.
   assert.deepEqual(connectionsToClose(null, connections), ['api', 'cdn', 'once', 'once-denied']);
+});
+
+test('in Standard a narrower allow for an internal name keeps its place over a broader deny', () => {
+  const doc = {
+    rules: [
+      { id: 'corp-git', action: 'allow', host: 'git.corp.example', worktree: WORKTREE_A },
+      { id: 'no-lan', action: 'deny', cidr: '192.168.0.0/16' },
+    ],
+  };
+  assert.equal(ask(policy({ mode: 'standard', ...doc }), tabA, https('git.corp.example'), ['192.168.1.20']).rule, 'corp-git');
+  assert.deepEqual(ask(policy({ mode: 'monitor', ...doc }), tabA, https('git.corp.example'), ['192.168.1.20']).matched,
+    { action: 'allow', reason: 'rule-allow', rule: 'corp-git' });
+  // Strict needs internal: true for that, so the broader deny decides.
+  assert.equal(ask(policy({ mode: 'strict', ...doc }), tabA, https('git.corp.example'), ['192.168.1.20']).rule, 'no-lan');
+});
+
+test('a declared upstream proxy is neither an internal destination nor an allow for all it relays', () => {
+  // The user's own proxy app, as WSL tools reach it: 127.0.0.1:3128 with mirrored networking, or
+  // the Windows host's vEthernet (WSL) address with NAT.
+  const proxies = [{ host: '127.0.0.1', port: 3128 }, { host: '172.28.64.1', port: 3128 }];
+  const toProxy = { protocol: 'tcp', host: '127.0.0.1', port: 3128 };
+  const ordinary = { protocol: 'tcp', host: '127.0.0.1', port: 3129 };
+  for (const mode of ['standard', 'strict', 'offline']) {
+    assert.equal(ask(policy({ mode, proxies }), tabA, ordinary, undefined).action === 'allow', mode === 'standard', mode);
+  }
+  assert.equal(ask(policy({ mode: 'strict', proxies }), tabA, ordinary, undefined).reason, 'internal-address');
+
+  const p = policy({
+    mode: 'strict', proxies,
+    rules: [{ id: 'npm', action: 'allow', host: 'registry.npmjs.org' }, { id: 'no-paste', action: 'deny', host: 'paste.example' }],
+  });
+  // With the target seen before the proxy, the target is decided; its addresses stay unknown.
+  const npm = evaluate(p, { source: tabA, destination: toProxy, target: https('registry.npmjs.org') });
+  assert.deepEqual([npm.action, npm.reason, npm.rule, npm.via, npm.unresolved, npm.addresses], ['allow', 'rule-allow', 'npm', 'upstream-proxy', true, ['127.0.0.1']]);
+  const paste = evaluate(p, { source: tabA, destination: toProxy, target: https('paste.example') });
+  assert.deepEqual([paste.action, paste.reason, paste.addresses], ['deny', 'rule-deny', []]);
+  assert.equal(evaluate(p, { source: tabA, destination: toProxy, target: https('new.example') }).action, 'prompt');
+  // A target on the proxy's machine is not one of the tab's local services.
+  const local = evaluate(p, { source: tabA, destination: toProxy, target: { protocol: 'http', host: '127.0.0.1', port: 8123 } },
+    { localServices: [{ host: '127.0.0.1', port: 8123 }] });
+  assert.equal(local.reason, 'internal-address');
+  assert.equal(evaluate(p, { source: tabA, destination: toProxy, target: { protocol: 'ftp', host: 'x', port: 1 } }).reason, 'invalid-request');
+  // A target is only for a connection to a declared proxy.
+  assert.equal(evaluate(p, { source: tabA, destination: ordinary, target: https('registry.npmjs.org') }).reason, 'invalid-request');
+
+  // With only the connection to the proxy seen, Strict cannot tell where it leads.
+  const blind = evaluate(p, { source: tabA, destination: { protocol: 'tcp', host: '172.28.64.1', port: 3128 } }, { hostAddresses: ['172.28.64.1'] });
+  assert.deepEqual([blind.action, blind.reason, blind.via], ['deny', 'proxy-target-unknown', 'upstream-proxy']);
+  assert.equal(evaluate(policy({ mode: 'standard', proxies }), { source: tabA, destination: toProxy }).reason, 'upstream-proxy');
+  assert.equal(evaluate(policy({ mode: 'offline', proxies }), { source: tabA, destination: toProxy }).reason, 'offline');
+  const watched = evaluate(policy({ proxies }), { source: tabA, destination: toProxy });
+  assert.deepEqual([watched.action, watched.reason, watched.matched.reason], ['allow', 'monitor', 'upstream-proxy']);
+  // Only an explicit rule on the proxy endpoint itself decides a blind hop.
+  const ruled = policy({ mode: 'strict', proxies, rules: [{ id: 'via-proxy', action: 'allow', host: '127.0.0.1', ports: [3128] }] });
+  assert.equal(evaluate(ruled, { source: tabA, destination: toProxy }).rule, 'via-proxy');
+  const denied = policy({ mode: 'standard', proxies, rules: [{ id: 'no-proxy', action: 'deny', cidr: '127.0.0.1' }] });
+  assert.equal(evaluate(denied, { source: tabA, destination: toProxy }).reason, 'rule-deny');
+  const offlineRule = policy({ mode: 'offline', proxies, rules: [{ id: 'via-proxy', action: 'allow', host: '127.0.0.1' }] });
+  assert.equal(evaluate(offlineRule, { source: tabA, destination: toProxy }).reason, 'offline');
+});
+
+test('parsePolicy reads upstream proxies and reports bad ones', () => {
+  assert.deepEqual(policy({ proxies: [{ host: 'Proxy.Corp.example', port: 8080 }] }).proxies, [{ host: 'proxy.corp.example', port: 8080 }]);
+  const bad = parsePolicy(JSON.stringify({ version: 1, proxies: [{ host: '127.0.0.1' }, 'x', { host: '127.0.0.1', port: 3128, user: 'a' }, { host: '127.0.0.1', port: 3128 }, { host: '127.0.0.1', port: 3128 }] }));
+  assert.deepEqual(bad.errors.map(error => error.path), ['proxies[0]', 'proxies[1]', 'proxies[2].user', 'proxies[3]', 'proxies[4]']);
+  assert.equal(parsePolicy('{"version":1,"proxies":{}}').errors[0].path, 'proxies');
 });

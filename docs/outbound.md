@@ -52,6 +52,18 @@ Addresses:
 
 A tab needs some local connections to work, such as its code-server, the helper extension and the hook server. Worktabs passes these as exact endpoints (host and port, optionally protocol), and they are allowed in every mode. A name such as `localhost` must still resolve to this machine. No other local address, port or local network is exempt.
 
+## Upstream proxies
+
+You may send traffic through a proxy of your own, such as a corporate proxy or a separate app that makes the real connections. For example, WSL tools can point `http_proxy`, `https_proxy` and `ALL_PROXY` at a Windows app on `127.0.0.1:3128` with mirrored networking, or on the Windows host's vEthernet (WSL) address with NAT.
+
+- Worktabs never sets, removes or rewrites your proxy variables, `no_proxy`, or system proxy settings.
+- Declare the proxy in the rules file (`proxies`, a host and a port). A connection to that exact endpoint is then not judged as a connection to an internal address. Otherwise every connection through it would stop in Strict and Offline. The declaration does not allow everything the proxy relays either:
+  - When the caller sees where the proxy is asked to connect before the request reaches it (a `CONNECT` line or an absolute URL), the rules decide that target as if it were reached directly. The proxy resolves the target, so its addresses are never known, and the decision is marked `unresolved`.
+  - When the caller sees only the connection to the proxy, a rule on the proxy endpoint itself decides. Otherwise Monitor and Standard allow the connection. Strict denies it (`proxy-target-unknown`) and does not ask, because an approval would cover whatever the proxy relays. Offline denies it, since the proxy leads out.
+- Any other address and port on the same machine is still an ordinary destination.
+- Decisions for these connections are marked `via: upstream-proxy`, and coverage reports them as a handoff to another app.
+- A NAT vEthernet address can change when WSL restarts. Update the declared address when it does.
+
 ## Approvals
 
 In Strict, a connection from a known source to a new destination asks the user. Allowing it once creates a one-time approval:
@@ -66,8 +78,8 @@ In Strict, a connection from a known source to a new destination asks the user. 
 
 The mode you ask for is separate from what an environment can apply. Each way out of an environment (Electron's requests, or a terminal in a WSL worktree, for example) reports a level:
 
-- `enforce`: decides every connection of the workload it covers, so a denied connection sends nothing.
-- `observe`: sees and records connections, but a workload can go around it. An example is a proxy that only proxy-aware tools use.
+- `enforce`: decides every connection of the workload it covers, so a denied connection sends nothing. Examples are an Electron session's request handlers and enforcement by the OS.
+- `observe`: sees and records connections, but a workload can go around it.
 - `none`: not covered.
 
 The level is reported with a state: `active`, `unverified` (works, but was not tested in this combination, such as an OS version or a WSL networking mode) or `interrupted` (stopped working while in use).
@@ -75,6 +87,7 @@ The level is reported with a state: `active`, `unverified` (works, but was not t
 - Monitor needs `observe`. Standard, Strict and Offline need `enforce`.
 - When a path cannot apply the mode, the mode is shown as **unavailable** on that path. It is never shown as Monitor: a protected session is never silently downgraded.
 - A protected launch starts only when every path it uses can apply its mode. An unverified path is shown before the launch starts. To run without protection, you change the mode of that scope in Worktabs. Worktabs never changes it for you.
+- A path that hands connections to another app, such as the system browser or an [upstream proxy](#upstream-proxies), is reported as a **handoff**. Its level covers the hop to that app. What the other app then connects to is outside Worktabs, even under enforcement by the OS that is scoped to Worktabs' workloads. The handoff says whether Worktabs saw the final destination before the hop (`target-visible`) or not (`target-unknown`). A handoff is shown as a gap but does not stop a launch.
 - If enforcement is interrupted, the affected paths become unavailable. New protected launches do not start, and Worktabs shows the interruption. It does not keep the workload running as if it were protected.
 
 When the policy changes, new connections use the new policy at once. Open connections are decided again, and those now denied are closed. A connection opened with a one-time approval stays open until it ends, unless a rule now denies it. Expired approvals affect only new connections.
@@ -104,7 +117,7 @@ This catches accidental and simple changes. It does not stop a determined proces
 - `policy.js`: the rules file (`parsePolicy`, `loadPolicy`), decisions (`evaluate`), one-time approvals (`Approvals`) and the open connections to close after a change (`connectionsToClose`).
 - `coverage.js`: the mode in effect on each path (`protection`, `coverageReport`) and whether a launch may start (`launchCheck`).
 
-Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`) for the activity view's labels. The history records the outcome of each connection separately (ok, closed, rejected, error).
+Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`, `upstream-proxy`, `proxy-target-unknown`) for the activity view's labels. The history records the outcome of each connection separately (ok, closed, rejected, error).
 
 The rules file looks like this:
 
@@ -113,6 +126,7 @@ The rules file looks like this:
   "version": 1,
   "mode": "standard",
   "scopes": [{ "repository": "<repository id>", "mode": "strict" }],
+  "proxies": [{ "host": "127.0.0.1", "port": 3128 }],
   "rules": [
     { "id": "npm", "action": "allow", "host": "registry.npmjs.org", "protocols": ["https"], "ports": [443], "worktree": "<worktree folder>" },
     { "id": "corp-git", "action": "allow", "host": "git.corp.example", "internal": true },
