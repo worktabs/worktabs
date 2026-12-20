@@ -228,9 +228,12 @@ function forwardMcp(port, { headers = {}, body = '' }, timeout = 6 * 60 * 1000) 
  * Answers what a WSL distribution's agent asks (WslCodeServerManager 'ask'): its wrappers' token
  * requests, its agents' requests to local MCP, and whether a prompt being submitted carries a
  * message the user attached in Review (route prompt, as HookServer answers UserPromptSubmit on
- * this machine). Only a token Worktabs gave an agent process of that distribution, in one of its
- * tabs, goes on to the listener.
- * @param {{ manager: { instances: Map<string, unknown>, procId: (pid: string) => string, mcpUrl: string | null },
+ * this machine). It also links a Codex wrapper's delivery stream, which the agent holds, and takes
+ * its receipts (routes deliveries and receipt, as HookServer takes /deliveries and /receipt here).
+ * Only a token Worktabs gave an agent process of that distribution, in one of its tabs, goes on to
+ * the listener.
+ * @param {{ manager: { instances: Map<string, unknown>, procId: (pid: string) => string, mcpUrl: string | null,
+ *     deliveryStream?: (link: number) => import('./links').Stream & { onClose: (fn: () => void) => void } },
  *   tokens: { holderOf: (authorization: unknown) => { tabId: string, procId: string } | null },
  *   hooks: { tokenAnswer: (route: string, tabId: unknown, procId: string, key: unknown, raw: string, url?: string | null) => { status: number, body?: string } },
  *   listener: () => { port: number, state: string } | null,
@@ -259,6 +262,24 @@ function wslRelay({ manager, tokens, hooks, listener, localInput = (_tabId, inpu
       Promise.resolve(delivery.context(request.tab, request.proc, localInput(request.tab, input)))
         .then((context) => reply(context ? { status: 200, type: 'application/json', body: JSON.stringify(context) } : { status: 204 }),
           () => reply({ status: 204 }));
+      return;
+    }
+    if (request.route === 'deliveries' || request.route === 'receipt') {
+      const links = /** @type {any} */ (hooks).delivery?.links;
+      const known = typeof request.tab === 'string' && manager.instances.has(request.tab) && typeof request.proc === 'string';
+      if (!links || !known || !manager.deliveryStream) return reply({ status: 404 });
+      if (request.route === 'receipt') {
+        const { id, status, turn, thread } = request.receipt || {};
+        const ok = links.receipt(request.tab, request.proc, request.key, id, status, turn, thread);
+        return reply({ status: ok ? 204 : 404 });
+      }
+      if (!Number.isInteger(request.link) || !links.authorized(request.tab, request.proc, request.key)) return reply({ status: 404 });
+      const stream = manager.deliveryStream(request.link);
+      const link = links.open(request.tab, request.proc, request.key, stream);
+      if (!link) return reply({ status: 409 });
+      stream.onClose(link.close);
+      reply({ status: 200 });
+      links.connected?.();
       return;
     }
     if (typeof request.tab !== 'string' || !manager.instances.has(request.tab) || typeof request.proc !== 'string') return reply({ status: 204 });

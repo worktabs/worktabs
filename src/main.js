@@ -655,6 +655,8 @@ function createWslServers(distro) {
     log: logUpdate,
     // Local MCP reaches WSL tabs through their WSL agent. SSH tabs are not connected.
     agentEnv: host ? undefined : { [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
+    // Codex in WSL gets its messages through the agent (wslRelay). SSH tabs get no delivery.
+    deliveryKey: host ? undefined : (id) => tabs.has(id) ? hooks.delivery?.prepare(tabs.get(id)) : undefined,
   });
   manager.on('exit', onServerExit);
   // What the distribution's agent relays for local MCP. SSH tabs are not connected.

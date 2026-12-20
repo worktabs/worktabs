@@ -107,7 +107,7 @@ class Delivery {
     return found?.agent && client.parent ? withParent(found, client.parent) : found;
   }
 
-  // Every local tab gets a key while the listener runs, even while local MCP
+  // Every local and WSL tab gets a key while the listener runs, even while local MCP
   // is turned off. Granting send later, turning it on again or opening a
   // folder a grant covers then needs no restart of the tab. The key alone
   // delivers nothing: each message is checked against the grants when sent.

@@ -69,7 +69,8 @@ class WslCodeServerManager extends InstanceManager {
   // hooks (the HookServer), locale, managedSettings (as for CodeServerManager, without the
   // claude wrapper, which is this distribution's), log(line) (what went wrong without stopping
   // a tab), agentEnv (each agent's local MCP launch key, by its variable: given to WSL tabs, whose
-  // wrappers ask for a token through the WSL agent, and not to SSH tabs)
+  // wrappers ask for a token through the WSL agent, and not to SSH tabs), deliveryKey(tabId)
+  // (the Codex wrapper's delivery key for a WSL tab, as CodeServerManager has it; SSH tabs get none)
   /**
    * @param {{ distro: string, dataDir: string, version?: () => string, customDir?: string,
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
@@ -79,7 +80,7 @@ class WslCodeServerManager extends InstanceManager {
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
    *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
-   *   runtime?: object, wsl?: any, agentEnv?: Record<string, string> }} options
+   *   runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
    */
   constructor(options) {
     super();
@@ -110,6 +111,11 @@ class WslCodeServerManager extends InstanceManager {
     this.managedSettings = options.managedSettings;
     this.log = options.log;
     this.agentEnv = options.agentEnv || null;
+    this.deliveryKey = this.host ? undefined : options.deliveryKey;
+    // The Codex wrappers' delivery streams the agent holds for the app (deliveryStream), by link
+    // number: what to run when one ends.
+    /** @type {Map<number, () => void>} */
+    this.links = new Map();
     this.runtime = { forward, ...launchRuntime(options.runtime) };
     this.wsl = options.wsl || wslDistro(this.distro);
     this.seq = 0;
@@ -121,7 +127,7 @@ class WslCodeServerManager extends InstanceManager {
     this.files = {
       join: path.posix.join,
       read: (file) => this.wsl.readFile(file),
-      write: (file, text) => this.wsl.writeFile(file, text),
+      write: (file, text, mode) => this.wsl.writeFile(file, text, mode),
       chmod: (file, mode) => this.wsl.exec('chmod', [mode.toString(8), file]),
       remove: (file) => this.wsl.removeFile(file),
       list: (dir) => this.wsl.listFiles(dir),
@@ -129,7 +135,10 @@ class WslCodeServerManager extends InstanceManager {
       watch: (folders, onChange) => this.wsl.watch(folders, onChange),
     };
     this.wsl.on('instance-exit', (key, code) => this.onExit(key, code));
+    this.wsl.on('link-close', (link) => this.endLink(link));
     this.wsl.on('agent-exit', () => {
+      // Its links ended with it, and their numbers start again.
+      for (const link of [...this.links.keys()]) this.endLink(link);
       for (const instance of [...this.instances.values()]) this.onExit(instance.key, this.host ? t('SSH connection ended') : t('The WSL agent ended'));
     });
     this.wsl.on('output', (key, text) => {
@@ -186,6 +195,49 @@ class WslCodeServerManager extends InstanceManager {
     if (this.host || !this.home || !this.wsl.agent) return null;
     const value = (await this.wsl.exec(this.nodeExe, ['-p', 'process.env.CLAUDE_CONFIG_DIR || ""'], { shellEnv: true, timeout: 5000 })).trim();
     return value ? path.posix.resolve(this.home, value) : path.posix.join(this.home, '.claude');
+  }
+
+  /**
+   * The delivery stream of a Codex wrapper in this distribution, which the agent holds as `link`
+   * (wsl-agent.js relayDelivery), for DeliveryLinks.open. onClose(fn) runs fn once it ends: when
+   * the wrapper goes, the agent ends, or a write finds it gone.
+   * @param {number} link
+   */
+  deliveryStream(link) {
+    const agent = this.wsl.agent;
+    let open = true;
+    let closing = () => {};
+    const close = () => {
+      if (!open) return;
+      open = false;
+      this.links.delete(link);
+      closing();
+    };
+    return {
+      /** @param {{ until: number, [key: string]: unknown }} command */
+      write: ({ until, ...command }) => {
+        if (!open) return;
+        this.wsl.request({ op: 'linkWrite', link, command, ttl: until - Date.now() }, 10000).catch(close);
+      },
+      end: () => {
+        if (!open) return;
+        close();
+        this.wsl.request({ op: 'linkClose', link }, 10000).catch(() => {});
+      },
+      closed: () => !open || this.wsl.agent !== agent,
+      /** @param {() => void} fn */
+      onClose: (fn) => {
+        closing = fn;
+        if (!open || this.wsl.agent !== agent) close();
+        else this.links.set(link, close);
+      },
+    };
+  }
+
+  endLink(link) {
+    const close = this.links.get(link);
+    this.links.delete(link);
+    close?.();
   }
 
   // A claude process in this distribution, as the SessionTracker names it: its pid alone
@@ -545,7 +597,7 @@ class WslCodeServerManager extends InstanceManager {
       userDir: (id) => `${this.userDataDir(id)}/User`,
       managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
       shareSettings,
-      wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64' },
+      wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
     });
     const instance = { key: `${tabId}:${++this.seq}`, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
     this.instances.set(tabId, instance);

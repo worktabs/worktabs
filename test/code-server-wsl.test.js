@@ -420,3 +420,58 @@ test('Claude Code\'s settings folder in WSL is the one CLAUDE_CONFIG_DIR names i
   assert.equal(await manager.claudeConfigDir(), null);
   assert.equal(calls.length, 3);
 });
+
+test('a Codex wrapper\'s delivery stream in WSL writes through the agent and ends with the wrapper, a failed write or the agent', async (t) => {
+  const { manager } = distro(t);
+  const wsl = /** @type {any} */ (manager.wsl);
+  wsl.agent = {};
+  const requests = [];
+  let fail = false;
+  wsl.request = async (message) => {
+    requests.push(message);
+    if (fail) throw Object.assign(new Error('No such link'), { code: 'ENOENT' });
+    return {};
+  };
+  const ends = [];
+  const stream = manager.deliveryStream(7);
+  stream.onClose(() => ends.push(7));
+  // The deadline goes as the time left, which the agent counts in the distribution's clock.
+  stream.write({ type: 'message', id: 'd1', until: Date.now() + 3000 });
+  assert.equal(requests[0].op, 'linkWrite');
+  assert.equal(requests[0].link, 7);
+  assert.deepEqual(requests[0].command, { type: 'message', id: 'd1' });
+  assert.ok(requests[0].ttl > 2900 && requests[0].ttl <= 3000);
+  assert.equal(stream.closed(), false);
+  // The agent says the wrapper has gone.
+  wsl.emit('link-close', 7);
+  assert.deepEqual(ends, [7]);
+  assert.equal(stream.closed(), true);
+  stream.write({ until: Date.now() + 3000 });
+  assert.equal(requests.length, 1);
+
+  // A write that finds the stream gone ends it.
+  const lost = manager.deliveryStream(8);
+  lost.onClose(() => ends.push(8));
+  fail = true;
+  lost.write({ until: Date.now() + 3000 });
+  await tick();
+  assert.deepEqual(ends, [7, 8]);
+  fail = false;
+
+  // The app ends one; the agent ending ends the rest.
+  const ended = manager.deliveryStream(9);
+  ended.onClose(() => ends.push(9));
+  ended.end();
+  assert.deepEqual(requests.at(-1), { op: 'linkClose', link: 9 });
+  assert.deepEqual(ends, [7, 8, 9]);
+  const left = manager.deliveryStream(10);
+  left.onClose(() => ends.push(10));
+  wsl.agent = null;
+  wsl.emit('agent-exit');
+  assert.deepEqual(ends, [7, 8, 9, 10]);
+  // One opened as its agent went ends at once.
+  const late = manager.deliveryStream(11);
+  wsl.agent = {};
+  late.onClose(() => ends.push(11));
+  assert.deepEqual(ends, [7, 8, 9, 10, 11]);
+});

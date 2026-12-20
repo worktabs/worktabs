@@ -274,6 +274,10 @@ class WslDistro extends EventEmitter {
       case 'proc-exit':
         this.emit('proc-exit', message.proc);
         break;
+      // A Codex wrapper's delivery stream that the agent held for the app has ended.
+      case 'link-close':
+        if (Number.isInteger(message.link)) this.emit('link-close', message.link);
+        break;
       // A request the agent holds open until the app answers it (answer): a wrapper's local MCP
       // token request, or an agent's request to local MCP.
       case 'ask':
