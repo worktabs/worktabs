@@ -164,6 +164,7 @@ The token is how the core knows which worktree a connection belongs to. A connec
 - A request with no token gets one `407` answer with `Proxy-Authenticate: Basic realm="worktabs"`. Tools built on libcurl, such as git, send the proxy URL's credentials only after this challenge. The connection stays open so they can send them on it, and it is recorded once.
 - A wrong token, or still no token after the challenge, is refused. SOCKS5 clients must log in with the token (RFC 1929). One that offers no login is refused after its destination is read, so the attempt is still recorded.
 - Tokens are compared in constant time, and the listeners accept only loopback connections.
+- Any program on this machine, including other users', can reach a loopback port. A scope keeps at most 64 connections that have not shown its token, and the core at most 1,024 connections in all. A connection past either limit is closed at once, so someone who finds a scope's port can slow that scope but cannot exhaust the core or reach the other scopes. If Worktabs reads the core's events too slowly, the core drops events and counts them in its stats rather than holding them all.
 
 ### What is recorded
 

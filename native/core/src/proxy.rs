@@ -17,7 +17,7 @@ use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout};
 
 use crate::auth::{Token, basic_credential};
-use crate::core::{Core, Live, ScopeInfo};
+use crate::core::{Core, Live, ScopeInfo, Unauthenticated};
 use crate::net::{self, Failure};
 use crate::relay::{self, End};
 use crate::socks;
@@ -51,13 +51,21 @@ struct Record {
     token: Token,
     /// The core answered 407 on this connection before the client sent its token.
     challenged: bool,
+    /// Released once the token is shown (MAX_UNAUTHENTICATED).
+    unauthenticated: Unauthenticated,
     ip: Option<IpAddr>,
     via: &'static str,
     outcome: &'static str,
     reason: Option<&'static str>,
 }
 
-pub async fn handle(core: Arc<Core>, scope: ScopeInfo, sock: TcpStream, peer: SocketAddr) {
+pub async fn handle(
+    core: Arc<Core>,
+    scope: ScopeInfo,
+    sock: TcpStream,
+    peer: SocketAddr,
+    unauthenticated: Unauthenticated,
+) {
     let started = Instant::now();
     let (id, live) = core.begin();
     core.emit(
@@ -69,6 +77,7 @@ pub async fn handle(core: Arc<Core>, scope: ScopeInfo, sock: TcpStream, peer: So
         port: None,
         token: Token::Missing,
         challenged: false,
+        unauthenticated,
         ip: None,
         via: if scope.upstream.is_some() {
             "upstream"
@@ -184,6 +193,7 @@ async fn serve_socks(
         let _ = socks::reply(&mut sock, socks::REP_NOT_ALLOWED).await;
         return finish(rec, "rejected", "token_missing");
     }
+    rec.unauthenticated = None;
     dest(core, id, rec);
     match establish(scope, &req.host, req.port).await {
         Ok((up, ip, early)) => {
@@ -377,7 +387,10 @@ async fn serve_http(
         }
         rec.token = Token::check(&scope.token, req.credential().as_deref());
         match rec.token {
-            Token::Valid => break (req, rest),
+            Token::Valid => {
+                rec.unauthenticated = None;
+                break (req, rest);
+            }
             Token::Missing if !rec.challenged => {
                 rec.challenged = true;
                 // Bytes already sent after the head (a body, data sent before the tunnel was

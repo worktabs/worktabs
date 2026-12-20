@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::auth::{Token, valid_token};
@@ -28,6 +29,20 @@ struct ScopeEntry {
     accept: JoinHandle<()>,
 }
 
+/// Connections open at once, across scopes. Past this a new one is closed at once, so a flood
+/// cannot use up the core's sockets or memory.
+pub const MAX_CONNECTIONS: usize = 1024;
+/// Connections of one scope that have not shown its token yet. Any local user can reach a
+/// loopback port, so this keeps one who found a scope's port from holding the core's resources
+/// with connections that never authenticate; the other scopes keep working.
+pub const MAX_UNAUTHENTICATED: usize = 64;
+/// Lines waiting for the app. Events past this are dropped and counted in `stats`, so a busy or
+/// stalled app cannot make the core's memory grow without bound. Replies wait instead.
+pub const OUT_QUEUE: usize = 4096;
+
+/// The slot a connection holds until it shows its scope's token.
+pub type Unauthenticated = Option<OwnedSemaphorePermit>;
+
 /// Byte counters of one open connection, read by the stats tick while the relay writes them.
 #[derive(Default)]
 pub struct Live {
@@ -36,7 +51,9 @@ pub struct Live {
 }
 
 pub struct Core {
-    out: UnboundedSender<Value>,
+    out: Sender<Value>,
+    dropped: AtomicU64,
+    connections: Arc<Semaphore>,
     scopes: Mutex<HashMap<String, ScopeEntry>>,
     next_conn: AtomicU64,
     active: Mutex<HashMap<u64, Arc<Live>>>,
@@ -46,9 +63,11 @@ pub struct Core {
 type Refusal = (&'static str, String);
 
 impl Core {
-    pub fn new(out: UnboundedSender<Value>) -> Arc<Self> {
+    pub fn new(out: Sender<Value>) -> Arc<Self> {
         let core = Arc::new(Core {
             out,
+            dropped: AtomicU64::new(0),
+            connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             scopes: Mutex::new(HashMap::new()),
             next_conn: AtomicU64::new(1),
             active: Mutex::new(HashMap::new()),
@@ -58,8 +77,11 @@ impl Core {
     }
 
     pub fn emit(&self, event: Value) {
-        // A closed channel means the app has gone; the process is about to exit anyway.
-        let _ = self.out.send(event);
+        // A full queue drops the event (counted); a closed one means the app has gone and the
+        // process is about to exit anyway.
+        if self.out.try_send(event).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// Handles one request line and returns the reply line.
@@ -147,15 +169,25 @@ impl Core {
             upstream,
         };
         let core = Arc::clone(self);
+        let waiting = Arc::new(Semaphore::new(MAX_UNAUTHENTICATED));
         let accept = tokio::spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((sock, peer)) => {
+                        // Over a limit the socket is dropped (closed) with no task and no event.
+                        let (Ok(slot), Ok(unauthenticated)) = (
+                            Arc::clone(&core.connections).try_acquire_owned(),
+                            Arc::clone(&waiting).try_acquire_owned(),
+                        ) else {
+                            continue;
+                        };
                         let core = Arc::clone(&core);
                         let info = info.clone();
-                        tokio::spawn(
-                            async move { crate::proxy::handle(core, info, sock, peer).await },
-                        );
+                        tokio::spawn(async move {
+                            let _slot = slot;
+                            crate::proxy::handle(core, info, sock, peer, Some(unauthenticated))
+                                .await
+                        });
                     }
                     // Out of file handles and the like: back off a little instead of spinning
                     // on an error that will repeat at once.
@@ -224,7 +256,8 @@ async fn stats_loop(core: std::sync::Weak<Core>) {
             })
             .collect();
         if !conns.is_empty() {
-            core.emit(json!({ "event": "stats", "conns": conns }));
+            let dropped = core.dropped.load(Ordering::Relaxed);
+            core.emit(json!({ "event": "stats", "conns": conns, "dropped": dropped }));
         }
     }
 }
@@ -272,7 +305,7 @@ mod tests {
 
     #[tokio::test]
     async fn reopening_needs_the_same_token_and_port() {
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, _rx) = tokio::sync::mpsc::channel(OUT_QUEUE);
         let core = Core::new(tx);
         let token = "t".repeat(32);
         let open = |token: &str, port: Option<u16>| {

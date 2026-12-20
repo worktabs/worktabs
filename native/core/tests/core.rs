@@ -7,21 +7,21 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
 
-use worktabs_core::core::Core;
+use worktabs_core::core::{Core, MAX_UNAUTHENTICATED, OUT_QUEUE};
 
 const TOKEN_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const TOKEN_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 struct Harness {
-    events: UnboundedReceiver<Value>,
+    events: Receiver<Value>,
     port: u16,
     token: String,
 }
 
 async fn harness(upstream: Option<String>) -> Harness {
-    let (tx, events) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, events) = tokio::sync::mpsc::channel(OUT_QUEUE);
     let core = Core::new(tx);
     let port = open(&core, "wt-a", TOKEN_A, upstream).await;
     Harness {
@@ -48,7 +48,7 @@ impl Harness {
     }
 }
 
-async fn next_finished(events: &mut UnboundedReceiver<Value>) -> Value {
+async fn next_finished(events: &mut Receiver<Value>) -> Value {
     loop {
         let e = tokio::time::timeout(Duration::from_secs(10), events.recv())
             .await
@@ -404,7 +404,7 @@ async fn socks5_with_credentials_tunnels() {
 #[tokio::test]
 async fn two_worktrees_reaching_the_same_host_at_once_are_told_apart() {
     let echo = echo_server().await;
-    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut events) = tokio::sync::mpsc::channel(OUT_QUEUE);
     let core = Core::new(tx);
     let a = open(&core, "wt-a", TOKEN_A, None).await;
     let b = open(&core, "wt-b", TOKEN_B, None).await;
@@ -456,6 +456,58 @@ async fn two_worktrees_reaching_the_same_host_at_once_are_told_apart() {
         (f["scope"].as_str(), f["reason"].as_str()),
         (Some("wt-b"), Some("token_invalid"))
     );
+}
+
+#[tokio::test]
+async fn connections_that_never_show_the_token_cannot_hold_the_core() {
+    let echo = echo_server().await;
+    let (tx, mut events) = tokio::sync::mpsc::channel(OUT_QUEUE);
+    let core = Core::new(tx);
+    let a = open(&core, "wt-a", TOKEN_A, None).await;
+    let b = open(&core, "wt-b", TOKEN_B, None).await;
+    // Someone who found wt-a's port opens connections and sends nothing.
+    let mut stalled = Vec::new();
+    for _ in 0..MAX_UNAUTHENTICATED {
+        stalled.push(TcpStream::connect(("127.0.0.1", a)).await.unwrap());
+    }
+    // Let the core take them all in before the one past the limit.
+    for _ in 0..MAX_UNAUTHENTICATED {
+        loop {
+            let e = events.recv().await.unwrap();
+            if e["event"] == "opened" {
+                break;
+            }
+        }
+    }
+    let mut over = TcpStream::connect(("127.0.0.1", a)).await.unwrap();
+    let read = tokio::time::timeout(Duration::from_secs(2), over.read(&mut [0u8; 1])).await;
+    assert!(
+        matches!(read, Ok(Ok(0)) | Ok(Err(_))),
+        "a connection past the limit is closed at once"
+    );
+    // Another worktree's listener keeps working.
+    let mut s = TcpStream::connect(("127.0.0.1", b)).await.unwrap();
+    let req = format!(
+        "CONNECT 127.0.0.1:{echo} HTTP/1.1\r\nProxy-Authorization: {}\r\n\r\n",
+        basic(TOKEN_B)
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    assert!(read_head(&mut s).await.starts_with("HTTP/1.1 200"));
+    // An authenticated connection gives its slot back, so the limit counts only waiting ones.
+    drop(stalled.pop());
+    loop {
+        let f = next_finished(&mut events).await;
+        if f["scope"] == "wt-a" {
+            break;
+        }
+    }
+    let mut ok = TcpStream::connect(("127.0.0.1", a)).await.unwrap();
+    let req = format!(
+        "CONNECT 127.0.0.1:{echo} HTTP/1.1\r\nProxy-Authorization: {}\r\n\r\n",
+        basic(TOKEN_A)
+    );
+    ok.write_all(req.as_bytes()).await.unwrap();
+    assert!(read_head(&mut ok).await.starts_with("HTTP/1.1 200"));
 }
 
 #[tokio::test]

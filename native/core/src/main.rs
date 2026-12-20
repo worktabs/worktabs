@@ -6,11 +6,11 @@ use std::io::Write;
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use worktabs_core::core::Core;
+use worktabs_core::core::{Core, OUT_QUEUE};
 
 #[tokio::main]
 async fn main() {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<serde_json::Value>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<serde_json::Value>(OUT_QUEUE);
     // One writer, so replies and events never interleave inside a line.
     let writer = std::thread::spawn(move || {
         let mut stdout = std::io::stdout().lock();
@@ -30,7 +30,7 @@ async fn main() {
             continue;
         }
         let reply = core.handle_line(&line).await;
-        if tx.send(reply).is_err() {
+        if tx.send(reply).await.is_err() {
             break;
         }
     }
