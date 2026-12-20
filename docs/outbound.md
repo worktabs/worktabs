@@ -190,7 +190,7 @@ On a scope that enforces, the core acts on the decision:
 - A denied connection is refused before anything is sent: an HTTP request or `CONNECT` gets `403 Forbidden`, a SOCKS5 request gets "not allowed by ruleset". The outcome is `rejected` with reason `policy_denied`.
 - In Strict, a connection that would ask is held while Worktabs asks you, for up to 60 seconds. **Allow once** grants a [one-time approval](#approvals) that this connection uses at once; the rules are checked again then, so a deny rule added meanwhile still wins. **Deny**, no answer in time, or the end of the launch refuses it (`approval_denied`, `approval_expired`, `scope_closed`). Only Worktabs answers: it is the only program that writes to the core's input.
 - At most 8 connections of a scope, and 64 in all, wait for an answer at once. Another connection that would ask is refused (`approval_busy`), so a workload that retries in a loop cannot bury you in prompts.
-- When the rules change, open connections are decided again, and those now denied are closed (`closed` with reason `policy_changed`). One opened with an approval stays unless a rule now denies it.
+- When the rules change, open connections are decided again, and those now denied are closed (`closed` with reason `policy_changed`). Each is decided for the address it actually reached: the destination's, or through your proxy the proxy's, with the target still unresolved. One opened with an approval stays unless a rule now denies it.
 
 No path enforces yet. Enforcement in WSL, on SSH hosts and by the OS comes in later stages ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)).
 

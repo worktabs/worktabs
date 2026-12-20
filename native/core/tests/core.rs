@@ -1217,3 +1217,33 @@ async fn rules_that_change_while_a_connection_is_set_up_still_apply_to_it() {
     );
     assert_eq!(f["decision"]["rule"], "no-late");
 }
+
+#[tokio::test]
+async fn a_tunnel_through_the_users_proxy_is_watched_at_the_proxy_address_it_reached() {
+    let echo = echo_server().await;
+    let (up, _seen) = upstream_to(echo).await;
+    // The proxy's name has two addresses; IPv4 goes first, so the core reaches 127.0.0.1.
+    let table = Table::new(&[("proxy.test", &[&["::1", "127.0.0.1"]])]);
+    let (core, mut events) = rules_core(
+        table,
+        serde_json::json!({ "version": 1, "mode": "standard" }),
+    )
+    .await;
+    let port = open_scope(&core, "wt", true, Some(format!("http://proxy.test:{up}"))).await;
+    let (mut s, head) = connect_to(port, "ok.test:443").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+
+    // Denying the address it reached closes it, although the other address stays allowed.
+    let rules = serde_json::json!({ "version": 1, "mode": "standard",
+        "rules": [{ "id": "no-v4-loopback", "action": "deny", "cidr": "127.0.0.0/8" }] });
+    let line = serde_json::json!({ "id": 2, "op": "setRules", "rules": rules.to_string() });
+    assert_eq!(core.handle_line(&line.to_string()).await["ok"], true);
+    // Bounded as a whole: `stats` keeps coming while the tunnel stays open.
+    let f = tokio::time::timeout(Duration::from_secs(10), next_finished(&mut events))
+        .await
+        .expect("the tunnel closes");
+    assert_eq!(f["reason"], "policy_changed", "{f}");
+    assert_eq!(f["ip"], Value::Null, "the proxy resolved the target");
+    let mut rest = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut rest)).await;
+}

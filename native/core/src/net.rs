@@ -227,21 +227,25 @@ pub fn percent_decode(text: &str) -> Vec<u8> {
 }
 
 /// A plain connection to the user's proxy at the addresses that were judged, for requests it
-/// forwards itself.
-pub async fn connect_proxy(proxy: &Upstream, addrs: &[IpAddr]) -> Result<TcpStream, Failure> {
-    Ok(connect_any(addrs, proxy.port).await?.0)
+/// forwards itself, with the proxy address it reached.
+pub async fn connect_proxy(
+    proxy: &Upstream,
+    addrs: &[IpAddr],
+) -> Result<(TcpStream, IpAddr), Failure> {
+    connect_any(addrs, proxy.port).await
 }
 
 /// Opens a tunnel to `host:port` through the user's proxy with CONNECT. The proxy resolves the
 /// name, so Worktabs only knows the name it asked for (the record says so with `via`). Bytes
-/// the proxy sent after its reply head belong to the tunnel and are returned with it.
+/// the proxy sent after its reply head belong to the tunnel and are returned with it, along
+/// with the proxy address it reached.
 pub async fn connect_upstream(
     proxy: &Upstream,
     addrs: &[IpAddr],
     host: &str,
     port: u16,
-) -> Result<(TcpStream, Vec<u8>), Failure> {
-    let mut s = connect_proxy(proxy, addrs).await?;
+) -> Result<(TcpStream, IpAddr, Vec<u8>), Failure> {
+    let (mut s, ip) = connect_proxy(proxy, addrs).await?;
     let authority = if host.contains(':') {
         format!("[{host}]:{port}")
     } else {
@@ -257,7 +261,7 @@ pub async fn connect_upstream(
         .map_err(|e| Failure::Upstream(e.to_string()))?;
     let (head, rest) = read_reply_head(&mut s).await?;
     match reply_status(&head)? {
-        200 => Ok((s, rest)),
+        200 => Ok((s, ip, rest)),
         code => Err(refused(code, &head)),
     }
 }
