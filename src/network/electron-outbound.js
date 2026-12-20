@@ -6,7 +6,7 @@
 const os = require('node:os');
 const { coverageReport } = require('./coverage');
 const { destinationFromUrl } = require('./destinations');
-const { evaluate, modeOf } = require('./policy');
+const { evaluate, evaluateHandoff, modeOf } = require('./policy');
 const { NETWORK_FILTER, requestHooks } = require('./request-hooks');
 
 /** @typedef {import('./policy').Source} Source */
@@ -242,7 +242,7 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
    * webviews) are not recorded when allowed: they are most of a tab's requests and say nothing
    * about where data goes.
    * @param {{ path: string, name: SessionName, source: Source | Source[], url: string, kind?: string | null,
-   *   handoff?: 'browser' | null, quiet?: boolean }} request
+   *   handoff?: 'browser' | 'app' | null, quiet?: boolean }} request
    * @returns {boolean} whether it may go ahead
    */
   function decide({ path, name, source, url, kind = null, handoff = null, quiet = false }) {
@@ -313,16 +313,38 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
   }
 
   /**
-   * An opener for external links. An http(s) link is decided as a handoff to the browser: a
-   * denied one never reaches `open`. Other schemes (mailto:) are not network destinations of
-   * Worktabs, and open as before.
+   * A link another app opens by its scheme. Recorded with the scheme alone: the rest of such a
+   * link (an address, a path, a query) is the other app's business and may be private.
+   * @param {Source} source
+   * @param {string} scheme
+   */
+  function handOff(source, scheme) {
+    const decision = evaluateHandoff(rules().policy, source);
+    const allowed = decision.action === 'allow';
+    activity.record({ path: 'external-links', source, destination: { protocol: scheme, host: null, port: null }, decision,
+      action: allowed ? 'allow' : 'deny', handoff: 'app', kind: 'external' });
+    return allowed;
+  }
+
+  /**
+   * An opener for external links. Every link is decided before it reaches `open`, and a denied one
+   * never does. A web link is a handoff to the browser, decided by its destination; so is any
+   * other link with a destination the rules can read. Any other scheme (mailto:, vscode:, file:,
+   * a custom one) is a handoff to another app, which no rule can allow: Strict and Offline deny it.
    * @param {(url: string) => Promise<void>} open
    * @returns {(url: string, source?: Source) => Promise<boolean>} whether the link was opened
    */
   function opener(open) {
     return async (url, source = APP) => {
       if (typeof url !== 'string') return false;
-      if (/^https?:/i.test(url) && !decide({ path: 'external-links', name: 'app', source, url, kind: 'external', handoff: 'browser' })) return false;
+      const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(url)?.[1].toLowerCase();
+      const web = scheme === 'http' || scheme === 'https';
+      // A link without a scheme, or one the rules can read or that cannot be read, is decided as
+      // a request: one the rules cannot read goes only in Monitor.
+      const allowed = scheme && !web && !destinationFromUrl(url)
+        ? handOff(source, scheme)
+        : decide({ path: 'external-links', name: 'app', source, url, kind: 'external', handoff: web ? 'browser' : 'app' });
+      if (!allowed) return false;
       await open(url);
       return true;
     };

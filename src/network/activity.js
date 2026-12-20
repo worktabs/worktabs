@@ -13,19 +13,22 @@
  * - `source`: who opened it, without its launch id.
  * - `action`: what happened to it. A decision that would have asked the user (`prompt`) is
  *   denied while there is no place to ask, and says so in `prompt: 'unavailable'`.
- * - `handoff`: the connection went to another app (`browser` for an external link).
+ * - `handoff`: the connection went to another app: `browser` for a web link, `app` for a link
+ *   another app opens by its scheme (mailto:, vscode:, file:). Such a link keeps only its scheme
+ *   (`protocol`), with no host or port.
  * @typedef {{
  *   seq: number, time: number, path: string,
  *   source: { kind: Source['kind'], repository?: string, worktree?: string },
- *   protocol: string, host: string, port: number,
+ *   protocol: string, host: string | null, port: number | null,
  *   action: 'allow' | 'deny', reason: Decision['reason'], rule: string | null, mode: Decision['mode'], scope: string | null,
  *   matched: Decision['matched'] | null, via: Decision['via'], unresolved: boolean,
- *   prompt: 'unavailable' | null, handoff: 'browser' | null, kind: string | null,
+ *   prompt: 'unavailable' | null, handoff: Handoff | null, kind: string | null,
  * }} ActivityEvent
  */
+/** @typedef {'browser' | 'app'} Handoff */
 /**
- * @typedef {{ path: string, source: Source, destination: Destination, decision: Decision,
- *   action?: 'allow' | 'deny', handoff?: 'browser' | null, kind?: string | null }} ActivityInput
+ * @typedef {{ path: string, source: Source, destination: Destination | { protocol: string, host: null, port: null },
+ *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null }} ActivityInput
  */
 
 const LIMIT = 1000;
@@ -55,7 +58,9 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
     /** @type {ActivityEvent} */
     const event = {
       seq: ++seq, time: now(), path, source: who,
-      protocol: destination.protocol, host: destination.host, port: destination.port,
+      // Only a scheme's name: a link's scheme is whatever its page wrote.
+      protocol: /^[a-z][a-z0-9+.-]{0,31}$/.test(destination.protocol) ? destination.protocol : 'invalid',
+      host: destination.host, port: destination.port,
       action: final, reason: decision.reason, rule: decision.rule, mode: decision.mode, scope: decision.scope,
       matched: decision.matched ? { ...decision.matched } : null, via: decision.via, unresolved: decision.unresolved,
       prompt: decision.action === 'prompt' ? 'unavailable' : null, handoff,

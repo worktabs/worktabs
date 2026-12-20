@@ -328,16 +328,60 @@ test('a denied external link never reaches the opener; an allowed one is a hando
   const open = outbound.opener(async url => { opened.push(url); });
   assert.equal(await open('https://a.paste.example/x?secret=1'), false);
   assert.equal(await open('https://github.com/worktabs/worktabs', /** @type {any} */ (TAB)), true);
-  assert.equal(await open('mailto:someone@example.com'), true);
   assert.equal(await open(/** @type {any} */ (null)), false);
   assert.equal(await open('https://[bad/'), false);
-  assert.deepEqual(opened, ['https://github.com/worktabs/worktabs', 'mailto:someone@example.com']);
+  assert.deepEqual(opened, ['https://github.com/worktabs/worktabs']);
   const events = activity.recent();
   assert.deepEqual(events.map(event => [event.path, event.action, event.handoff, event.host, event.source.kind]), [
     ['external-links', 'deny', 'browser', 'a.paste.example', 'app'],
     ['external-links', 'allow', 'browser', 'github.com', 'workload'],
   ]);
   assert.ok(!JSON.stringify(events).includes('secret'));
+});
+
+test('a link another app opens is checked too, and recorded by its scheme alone', async () => {
+  const links = ['mailto:someone@example.com?subject=secret', 'vscode://file/C:/secret/a.js', 'file:///C:/secret/report.html', 'X-Custom+App:open?token=secret'];
+  const run = async (policy, source = undefined) => {
+    const { outbound, activity } = setup({ policy });
+    const opened = [];
+    const open = outbound.opener(async url => { opened.push(url); });
+    const results = [];
+    for (const url of links) results.push(await open(url, source));
+    return { results, opened, events: activity.recent() };
+  };
+  // Standard lets them go, as a handoff to another app with nothing but the scheme.
+  const standard = await run(policyOf({ mode: 'standard' }));
+  assert.deepEqual(standard.results, [true, true, true, true]);
+  assert.deepEqual(standard.opened, links);
+  assert.deepEqual(standard.events.map(event => [event.protocol, event.host, event.port, event.handoff, event.action, event.reason]), [
+    ['mailto', null, null, 'app', 'allow', 'default-allow'], ['vscode', null, null, 'app', 'allow', 'default-allow'],
+    ['file', null, null, 'app', 'allow', 'default-allow'], ['x-custom+app', null, null, 'app', 'allow', 'default-allow'],
+  ]);
+  assert.ok(!JSON.stringify(standard.events).includes('secret') && !JSON.stringify(standard.events).includes('example.com'));
+  // Monitor opens them and records what Standard would do.
+  const monitor = await run(defaultPolicy());
+  assert.deepEqual(monitor.results, [true, true, true, true]);
+  assert.deepEqual(monitor.events[0].matched, { action: 'allow', reason: 'default-allow', rule: null });
+  // No rule can allow a scheme: Strict and Offline deny them, and nothing reaches the opener.
+  const strict = await run(policyOf({ mode: 'strict', rules: [{ id: 'gh', action: 'allow', host: 'github.com' }] }), /** @type {any} */ (TAB));
+  assert.deepEqual(strict.results, [false, false, false, false]);
+  assert.deepEqual(strict.opened, []);
+  assert.deepEqual(strict.events.map(event => [event.action, event.reason, event.scope, event.source.kind]), Array(4).fill(['deny', 'not-allowed', 'app', 'workload']));
+  const offline = await run(policyOf({ mode: 'standard', scopes: [{ worktree: TAB.worktree, mode: 'offline' }] }), /** @type {any} */ (TAB));
+  assert.deepEqual(offline.opened, []);
+  assert.deepEqual(new Set(offline.events.map(event => `${event.reason} ${event.scope}`)), new Set([`offline worktree:${TAB.worktree}`]));
+  assert.deepEqual((await run(policyOf({ mode: 'strict' }), { kind: 'unknown' })).events[0].reason, 'unknown-source');
+  // With no policy to apply, nothing goes.
+  assert.deepEqual((await run(null)).opened, []);
+  // A link the rules can read is decided by its destination, as a handoff to another app.
+  const { outbound, activity } = setup({ policy: policyOf({ mode: 'strict', rules: [{ id: 'ws', action: 'allow', host: 'socket.example' }] }) });
+  const open = outbound.opener(async () => {});
+  assert.equal(await open('wss://socket.example/feed'), true);
+  assert.equal(await open('wss://other.example/feed'), false);
+  assert.deepEqual(activity.recent().map(event => [event.host, event.handoff, event.action]), [['socket.example', 'app', 'allow'], ['other.example', 'app', 'deny']]);
+  // A link with no scheme cannot be read: only Monitor lets it go.
+  assert.equal(await outbound.opener(async () => {})('no scheme at all'), false);
+  assert.equal(await setup().outbound.opener(async () => {})('no scheme at all'), true);
 });
 
 test('the coverage report names what Electron covers and what it does not', () => {

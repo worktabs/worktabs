@@ -34,6 +34,11 @@ test('a decision that would ask is recorded as denied, with no place to ask', ()
   assert.equal(event.action, 'deny');
   assert.equal(event.prompt, 'unavailable');
   assert.equal(activity.record({ path: 'p', source: { kind: 'app' }, destination, decision: /** @type {any} */ (decision({ action: 'allow' })), handoff: 'browser', kind: 'not a kind!' }).kind, null);
+  // A link to another app keeps its scheme alone, and only a scheme's name.
+  const app = { protocol: 'mailto', host: null, port: null };
+  assert.deepEqual(['protocol', 'host', 'port', 'handoff'].map(key => activity.record({ path: 'external-links', source: { kind: 'app' }, destination: app,
+    decision: /** @type {any} */ (decision({ action: 'allow' })), handoff: 'app' })[key]), ['mailto', null, null, 'app']);
+  assert.equal(activity.record({ path: 'p', source: { kind: 'app' }, destination: { ...app, protocol: 'mailto:a@b.c' }, decision: /** @type {any} */ (decision()) }).protocol, 'invalid');
   // An app or unknown source carries no scope of a tab.
   assert.deepEqual(activity.record({ path: 'p', source: /** @type {any} */ ({ kind: 'unknown', worktree: 'w' }), destination, decision: /** @type {any} */ (decision()) }).source, { kind: 'unknown' });
 });
