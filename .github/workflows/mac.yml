@@ -43,8 +43,8 @@ jobs:
     # Run by hand, the job above is skipped; !cancelled() keeps that from skipping this one too.
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.untested.outputs.run == 'true') }}
     runs-on: macos-latest
-    # It takes under a minute. A test that never ends would otherwise run for GitHub's 6 hours.
-    timeout-minutes: 10
+    # It takes a few minutes. A test that never ends would otherwise run for GitHub's 6 hours.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -53,5 +53,30 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native/core/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/core/Cargo.lock', 'native/core/rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: cargo fmt --check
+        working-directory: native/core
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: native/core
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo test
+        working-directory: native/core
+        run: cargo test --locked
+      - name: cargo build
+        working-directory: native/core
+        run: cargo build --locked
       - run: npm test
       - run: npm run pack:mac
+      # The core inside the bundle: signed, and it runs.
+      - run: |
+          core=dist/mac-arm64/Worktabs.app/Contents/Resources/native/worktabs-core
+          codesign --verify --verbose "$core"
+          node scripts/check-core.js "$core"

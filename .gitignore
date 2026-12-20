@@ -16,5 +16,7 @@ node_modules/
 # Packaged app and installer (npm run dist)
 /dist/
 
-# Cargo build output of the native core
+# Cargo build output of the native core, and the copy and license file build:native makes
 native/core/target/
+/native/worktabs-core
+/native/worktabs-core-licenses.txt
