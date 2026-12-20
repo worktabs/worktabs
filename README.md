@@ -160,7 +160,6 @@ Each page also has a Japanese version under [docs/ja/](docs/ja/), except [docs/r
 | [docs/wsl.md](docs/wsl.md) | Repositories in WSL |
 | [docs/config.md](docs/config.md) | Settings file and data folder |
 | [docs/limitations.md](docs/limitations.md) | Known limitations |
-| [docs/outbound.md](docs/outbound.md) | Outbound rules: modes, scopes, matching, approvals, coverage, and how they apply to Electron's requests (in progress) |
 | [docs/architecture.md](docs/architecture.md) | How it works |
 | [docs/development.md](docs/development.md) | Development (run from source, tests, dev checks) |
 | [docs/translations.md](docs/translations.md) | Updating the Japanese documents and UI strings |
