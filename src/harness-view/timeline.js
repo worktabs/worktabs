@@ -15,8 +15,8 @@ const activityAxis = (() => {
 
   /**
    * Bars as percentages of the axis. `minWidth`, also a percentage, keeps a short interval
-   * visible: it pushes the start of the next bar instead of hiding under it. `start` and `until`
-   * stay the observed times for the inspector.
+   * visible; `short` marks one widened to it, which the page draws over its neighbours.
+   * `start` and `until` stay the observed times for the inspector.
    * @param {{ spans?: { state: string, start: number, end: number | null }[], completedAt?: number | null } | null | undefined} history
    * @param {number} now
    * @param {number} duration
@@ -30,21 +30,14 @@ const activityAxis = (() => {
       const until = end === null ? now : Math.min(end, now);
       if (!Number.isFinite(start) || !Number.isFinite(until) || until <= from || until <= start) continue;
       const left = percent(Math.max(from, start));
-      bars.push({ state, start, until, left, width: percent(until) - left, open: end === null });
+      bars.push({ state, start, until, left, width: percent(until) - left, open: end === null, short: false });
     }
-    let edge = 0;
+    // Widen in place, so a dense stretch overlaps rather than shifting later bars off their times.
     for (const bar of bars) {
-      const right = bar.left + bar.width;
-      bar.left = Math.max(bar.left, edge);
-      bar.width = Math.max(right - bar.left, minWidth);
-      edge = bar.left + bar.width;
-    }
-    // Widened bars at the right end move back inside the axis.
-    let limit = 100;
-    for (let i = bars.length - 1; i >= 0 && bars[i].left + bars[i].width > limit; i--) {
-      bars[i].left = Math.max(0, Math.min(bars[i].left, limit - minWidth));
-      bars[i].width = limit - bars[i].left;
-      limit = bars[i].left;
+      if (bar.width >= minWidth) continue;
+      bar.short = true;
+      bar.width = minWidth;
+      bar.left = Math.max(0, Math.min(bar.left, 100 - minWidth));
     }
     const completion = history?.completedAt;
     const check = Number.isFinite(completion) && completion >= from && completion <= now ? percent(completion) : null;

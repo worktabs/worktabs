@@ -44,7 +44,7 @@ test('Activity shares an axis, preserves real starts and leaves gaps blank', () 
   assert.deepEqual(wide.bars.map((b) => [b.left, b.width]), [[50, 25]]);
 });
 
-test('short intervals keep a minimum width without hiding their neighbours or their real times', () => {
+test('short intervals keep a minimum width in place without moving their neighbours or real times', () => {
   const day = 24 * 60 * minute;
   const second = 1000;
   const now = day;
@@ -56,21 +56,21 @@ test('short intervals keep a minimum width without hiding their neighbours or th
   ];
   const { bars } = activityAxis.layout({ spans }, now, day, 0.5);
   const [first, wait, work, last] = bars;
-  assert.equal(first.left, 0);
-  assert.equal(first.width, 50);
-  assert.equal(wait.left, 50);
-  assert.equal(wait.width, 0.5);
+  assert.deepEqual([first.left, first.width, first.short], [0, 50, false]);
+  assert.deepEqual([wait.left, wait.width, wait.short], [50, 0.5, true]);
   assert.equal(wait.until - wait.start, second);
-  // The next bar starts after the widened one and still ends at its own time.
-  assert.equal(work.left, 50.5);
-  assert.equal(work.left + work.width, 75);
-  assert.equal(work.start, spans[2].start);
+  // The next bar keeps its own place; the short one is drawn over its start.
+  assert.ok(Math.abs(work.left - 50) < 0.01);
+  assert.equal(work.short, false);
   // A short bar at the right end stays inside the axis.
-  assert.equal(last.left, 99.5);
-  assert.equal(last.width, 0.5);
-  assert.ok(bars.every((b) => b.left >= 0 && b.left + b.width <= 100));
+  assert.deepEqual([last.left, last.width, last.short], [99.5, 0.5, true]);
   // Without a minimum, the widths are exact.
   assert.ok(activityAxis.layout({ spans }, now, day).bars[1].width < 0.01);
+  // More short intervals than fit at the minimum overlap at their own times, never piled at an end.
+  const dense = Array.from({ length: 1000 }, (_, i) => ({ state: i % 2 ? 'waiting' : 'working', start: i * 60 * second, end: i * 60 * second + second }));
+  const packed = activityAxis.layout({ spans: dense }, now, day, 1).bars;
+  assert.equal(packed.length, 1000);
+  assert.ok(packed.every((b, i) => b.width === 1 && Math.abs(b.left - Math.min(i * 60 * second / day * 100, 99)) < 1e-9));
 });
 
 test('ticks fall on round local times for each period, before Now', () => {

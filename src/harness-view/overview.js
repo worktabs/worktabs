@@ -69,7 +69,7 @@ function createSessionList(reveal) {
     const marks = [];
     for (const bar of bars) {
       const mark = document.createElement('span');
-      mark.className = 'interval ' + bar.state + (bar.open ? ' ongoing' : '');
+      mark.className = 'interval ' + bar.state + (bar.open ? ' ongoing' : '') + (bar.short ? ' short' : '');
       mark.style.left = bar.left + '%';
       mark.style.width = bar.width + '%';
       mark.title = intervalTitle(bar);

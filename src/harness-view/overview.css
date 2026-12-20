@@ -362,6 +362,8 @@
 }
 
 .interval.ongoing { border-right: 2px solid var(--text); }
+/* Widened to stay visible: drawn over the start of the next interval. */
+.interval.short { z-index: 1; }
 .completion {
   position: absolute;
   top: 50%;
