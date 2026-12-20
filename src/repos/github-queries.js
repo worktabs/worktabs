@@ -236,6 +236,85 @@ function startsChecks(command) {
   return git.test(command) || gh.test(command);
 }
 
+// ---- Rework of merged pull requests --------------------------------------------------------
+
+// The commits asked for each pull request, the last ones (its newest work), and the check suites
+// of each commit: one per workflow run (or other app) a push or the pull request started. They
+// keep the query's cost near 5 points per pull request.
+const REWORK_COMMITS = 50;
+const REWORK_SUITES = 10;
+// How a check suite or one of its runs failed (GitHub's CheckConclusionState). A cancelled,
+// skipped or stale one did not fail.
+const FAILED = ['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE'];
+
+// One GraphQL query for the CI failures of the merged pull requests `numbers` (p0, p1, ...), for
+// the Dashboard's rework (src/usage/pull-usage.js). `failed` counts the check runs that failed in
+// any attempt (checkType ALL), so a workflow that failed and passed when run again counts too.
+function reworkQuery(repo, numbers) {
+  const [owner, name] = repo.slug.split('/');
+  const fields = numbers.map((number, i) => `p${i}: pullRequest(number: ${Math.trunc(number)}) { ...rework }`);
+  const query = [
+    `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(' ')} } }`,
+    `fragment rework on PullRequest { number mergedAt commits(last: ${REWORK_COMMITS}) { totalCount nodes { commit {`,
+    `checkSuites(first: ${REWORK_SUITES}) { totalCount nodes { conclusion createdAt`,
+    `failed: checkRuns(first: 1, filterBy: {checkType: ALL, conclusions: [${FAILED.join(', ')}]}) { totalCount } } } } } } }`,
+  ].join(' ');
+  return { query, variables: { owner, name } };
+}
+
+// The CI failures of each pull request from the answer to reworkQuery: number -> { ci, capped }.
+// `ci`: the check suites on its commits, made before it merged, that failed or had a run that
+// failed. `capped`: it had more commits or suites than were asked, so `ci` may be short. Those
+// GitHub did not give are left out.
+function readRework(answer, numbers) {
+  const fields = (answer && answer.data && answer.data.repository) || {};
+  const found = new Map();
+  numbers.forEach((number, i) => {
+    const pull = fields[`p${i}`];
+    const mergedAt = pull && timeOf(pull.mergedAt);
+    if (!pull || pull.number !== number || mergedAt === null) return;
+    const commits = pull.commits || {};
+    const nodes = (commits.nodes || []).filter(Boolean);
+    let capped = Number.isInteger(commits.totalCount) && commits.totalCount > nodes.length;
+    let ci = 0;
+    for (const { commit } of nodes) {
+      const suites = (commit && commit.checkSuites) || {};
+      const list = (suites.nodes || []).filter(Boolean);
+      if (Number.isInteger(suites.totalCount) && suites.totalCount > list.length) capped = true;
+      for (const suite of list) {
+        const made = timeOf(suite.createdAt);
+        if (made === null || made >= mergedAt) continue;
+        if (FAILED.includes(suite.conclusion) || (suite.failed && suite.failed.totalCount > 0)) ci++;
+      }
+    }
+    found.set(number, { ci, capped });
+  });
+  return found;
+}
+
+// Activities asked for a branch (GitHub's largest page), the newest first.
+const ACTIVITY_PAGE = 100;
+
+// The gh api arguments for the activities of a branch (pushes, force pushes, its creation and
+// deletion), which GitHub keeps after the branch is deleted.
+function activityArgs(repo, branch) {
+  return ['-X', 'GET', `repos/${repo.slug}/activity`, '-f', `ref=refs/heads/${branch}`, '-f', `per_page=${ACTIVITY_PAGE}`];
+}
+
+// The pushes to a pull request's branch after it opened and up to its merge, from the branch's
+// activities (activityArgs), force pushes included. null when they do not say: nothing on the
+// branch up to the merge (GitHub no longer has its history), or a full page that ends after the
+// pull request opened (older pushes were left out), or GitHub gave no time it opened.
+function readPushes(activities, { createdAt, mergedAt }) {
+  if (!Array.isArray(activities) || !Number.isFinite(createdAt)) return null;
+  const items = activities.filter((item) => item && typeof item === 'object')
+    .map((item) => ({ type: item.activity_type, at: timeOf(item.timestamp) }))
+    .filter((item) => item.at !== null);
+  if (!items.some((item) => item.at <= mergedAt)) return null;
+  if (activities.length >= ACTIVITY_PAGE && Math.min(...items.map((item) => item.at)) > createdAt) return null;
+  return items.filter((item) => (item.type === 'push' || item.type === 'force_push') && item.at > createdAt && item.at <= mergedAt).length;
+}
+
 // ---- Visibility of repositories ------------------------------------------------------------
 
 // GitHub's RepositoryVisibility.
@@ -386,6 +465,7 @@ module.exports = {
   OID,
   OWNED_JQ,
   OWNED_PATH,
+  activityArgs,
   answerOf,
   checksUrl,
   isApproved,
@@ -398,7 +478,10 @@ module.exports = {
   readMergedPulls,
   readOwnedRepos,
   readPulls,
+  readPushes,
+  readRework,
   readVisibility,
+  reworkQuery,
   startsChecks,
   visibilityGroups,
   visibilityQuery,

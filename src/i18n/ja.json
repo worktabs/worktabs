@@ -1269,7 +1269,6 @@
   "Median": "中央値",
   "Median · max {tokens}": "中央値 · 最大 {tokens}",
   "Not in a merged PR": "PR に紐づかない",
-  "In merged PRs": "PR に紐づいたトークン",
   "Merged {date}": "{date} マージ",
   "Tokens per PR · {period}": "PR 1 件あたりのトークン · {period}",
   "Median per PR": "PR 1 件あたりの中央値",
@@ -1280,5 +1279,16 @@
   "Per PR by repository · {period}": "リポジトリ別 · PR 1 件あたり · {period}",
   "1 PR": "1 件",
   "{count} PRs": "{count} 件",
-  "A PR gets the tokens of the conversations on its branch, found by the branch's name, also in worktrees removed since. A day's tokens go to the first PR of that branch merged on that day or later. PRs come from GitHub through gh and are kept for 30 minutes. Tokens on a branch without a merged PR, outside git, or in a repository not on GitHub count as not in a merged PR.": "会話が作業したブランチの名前から PR を決めます（削除済みのワークツリーも含む）。ある日のトークンは、そのブランチでその日以降に最初にマージされた PR に数えます。PR は gh で GitHub に問い合わせ、30 分間保存して使い回します。マージされた PR のないブランチ、git の外、GitHub にないリポジトリのトークンは「PR に紐づかない」に数えます。"
+  "A PR gets the tokens of the conversations on its branch, found by the branch's name, also in worktrees removed since. A day's tokens go to the first PR of that branch merged on that day or later. PRs come from GitHub through gh and are kept for 30 minutes. Tokens on a branch without a merged PR, outside git, or in a repository not on GitHub count as not in a merged PR.": "会話が作業したブランチの名前から PR を決めます（削除済みのワークツリーも含む）。ある日のトークンは、そのブランチでその日以降に最初にマージされた PR に数えます。PR は gh で GitHub に問い合わせ、30 分間保存して使い回します。マージされた PR のないブランチ、git の外、GitHub にないリポジトリのトークンは「PR に紐づかない」に数えます。",
+  "Fix rounds": "修正ラウンド",
+  "Average per PR": "PR 1 件あたりの平均",
+  "Average of {known} of {count} PRs": "{known}/{count} 件の平均",
+  "Counted from {date}": "{date} から集計",
+  "1 fix round": "修正 1 回",
+  "{count} fix rounds": "修正 {count} 回",
+  "1 CI failure": "CI 失敗 1 回",
+  "{count} CI failures": "CI 失敗 {count} 回",
+  "1 push after opening": "追加プッシュ 1 回",
+  "{count} pushes after opening": "追加プッシュ {count} 回",
+  "Fix rounds count the prompts sent in the same conversation after the agent's turn had finished, without reading what they say. They are counted from the update that added them, so PRs worked on before it show none. CI failures count the workflow runs on a PR's commits that failed before it merged, and pushes count the pushes to its branch after it opened, both from GitHub. A count that is not known shows no chip.": "修正ラウンドは、エージェントのターンが終わった後に同じ会話で送った指示の数で、指示の内容は読みません。この機能を追加した更新から数え始めるため、それより前に作業した PR には表示しません。CI 失敗は PR のコミットでマージ前に失敗したワークフローの実行、追加プッシュは PR を開いた後のブランチへのプッシュの数で、どちらも GitHub から取得します。分からない数のチップは表示しません。"
 }

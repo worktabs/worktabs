@@ -11,7 +11,14 @@
 // GitHub is asked at most once per TTL for a repository, and a branch is not asked again once a
 // pull request merged on or after its last day of tokens. Without GitHub (another host, no
 // remote), without gh, or with gh signed out, the repository's status says so and its tokens stay
-// outside any pull request. Runs no Electron code, so the tests can load it.
+// outside any pull request.
+//
+// The rework of each pull request that tokens went into (`rework`, by number) comes from GitHub
+// too: its CI failures before the merge and the pushes after it opened (pullRework in
+// github-client.js). A merged pull request's history does not change, so an answer given an hour
+// after the merge is kept for good; one given sooner (checks may still have been finishing), or
+// with a part GitHub left out, is asked again after the TTL. Without an answer, the page shows the
+// rework as unknown. Runs no Electron code, so the tests can load it.
 const fs = require('node:fs');
 const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
@@ -23,8 +30,20 @@ const VERSION = 1;
 const TTL = 30 * 60 * 1000;
 // Answers about branches whose tokens are all gone (token-usage.json keeps 13 months).
 const KEEP = 400 * 24 * 60 * 60 * 1000;
+// How long after a merge its checks are taken as finished.
+const SETTLE = 60 * 60 * 1000;
 
 /** @typedef {{ number: number, title: string, url: string, mergedAt: number, createdAt: number | null }} MergedPull */
+/**
+ * A pull request's rework: its CI failures and pushes after it opened, null where GitHub did not
+ * say. `final`: kept for good (see the top of this file).
+ * @typedef {{ ci: number | null, pushes: number | null, checkedAt: number, final: boolean }} Rework
+ */
+/**
+ * @typedef {(repo: { url: string, slug: string },
+ *   pulls: { number: number, branch: string, createdAt: number | null, mergedAt: number }[], options: { folder: string })
+ *   => Promise<Map<number, { ci: number | null, pushes: number | null, retry: boolean }>>} AskRework
+ */
 /** @typedef {'ok' | 'not-github' | 'no-gh' | 'signed-out' | 'error'} RepoStatus */
 /**
  * A branch's merged pull requests, the first merged first. `since`: when GitHub gave only the
@@ -34,12 +53,17 @@ const KEEP = 400 * 24 * 60 * 60 * 1000;
  */
 /**
  * What is known of a repository: when GitHub was last asked and how that went, its address on
- * GitHub, and each branch asked with its merged pull requests.
+ * GitHub, each branch asked with its merged pull requests, and the rework of pull requests by
+ * number.
  * @typedef {{ checkedAt: number, status: RepoStatus, url?: string,
- *   branches: Record<string, BranchPulls & { checkedAt: number }> }} RepoPulls
+ *   branches: Record<string, BranchPulls & { checkedAt: number }>, rework?: Record<string, Rework> }} RepoPulls
  */
 /** @typedef {{ version: number, repos: Record<string, RepoPulls> }} PullState */
-/** @typedef {{ folder: string, branches: Map<string, string> }} Wanted a repository's folder and each branch's last day of tokens */
+/**
+ * A repository's folder, each branch's last day of tokens, and each branch's days of tokens (for
+ * the pull requests they went into, whose rework is asked).
+ * @typedef {{ folder: string, branches: Map<string, string>, days?: Map<string, Set<string>> }} Wanted
+ */
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -68,18 +92,38 @@ function pullOf({ pulls, since }, day) {
 // Whether a branch needs no new answer: a pull request merged on or after its last day of tokens.
 const settled = (known, lastDay) => Boolean(known && known.pulls.length && dayOf(known.pulls.at(-1).mergedAt) >= lastDay);
 
+/**
+ * The merged pull requests that a wanted branch's days of tokens went into (pullOf), with their
+ * branch.
+ * @param {RepoPulls} known @param {Wanted} wanted
+ */
+function attributed(known, wanted) {
+  const pulls = new Map();
+  for (const [branch, days] of wanted.days || []) {
+    const answer = known.branches[branch];
+    if (!answer) continue;
+    for (const day of days) {
+      const pull = pullOf(answer, day);
+      if (pull) pulls.set(pull.number, { ...pull, branch });
+    }
+  }
+  return [...pulls.values()];
+}
+
 class PullUsage {
   /**
    * @param {{ dataDir: string, remote: (folder: string) => Promise<{ url: string, slug: string } | null>,
    *   mergedPulls: (repo: { url: string, slug: string }, branches: string[], options: { folder: string }) => Promise<Map<string, BranchPulls>>,
-   *   now?: () => number, ttl?: number }} options
+   *   pullRework?: AskRework, now?: () => number, ttl?: number }} options
    * `remote`: the repository's GitHub repository (githubRemote in github-client.js), null when it
-   * is not on GitHub. `mergedPulls`: GitHub's answer (mergedPulls in github-client.js).
+   * is not on GitHub. `mergedPulls`, `pullRework`: GitHub's answers (mergedPulls and pullRework
+   * in github-client.js); without `pullRework`, no rework is asked.
    */
-  constructor({ dataDir, remote, mergedPulls, now = Date.now, ttl = TTL }) {
+  constructor({ dataDir, remote, mergedPulls, pullRework, now = Date.now, ttl = TTL }) {
     this.file = path.join(dataDir, FILE);
     this.remote = remote;
     this.mergedPulls = mergedPulls;
+    this.pullRework = pullRework;
     this.now = now;
     this.ttl = ttl;
     /** @type {PullState | null} */
@@ -115,6 +159,9 @@ class PullUsage {
     const since = this.now() - KEEP;
     for (const repo of Object.values(state.repos)) {
       for (const [branch, known] of Object.entries(repo.branches)) if (known.checkedAt < since) delete repo.branches[branch];
+      // The rework of pull requests no branch kept has.
+      const numbers = new Set(Object.values(repo.branches).flatMap((known) => known.pulls.map((pull) => String(pull.number))));
+      for (const number of Object.keys(repo.rework || {})) if (!numbers.has(number)) delete repo.rework?.[number];
     }
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -171,7 +218,13 @@ class PullUsage {
       if (force || !answer) return true;
       return !settled(answer, lastDay) && now - answer.checkedAt >= this.ttl;
     }).map(([branch]) => branch);
-    if (!due.length) return false;
+    // The pull requests whose rework is missing, or not final and older than the TTL (or asked
+    // again with `force`).
+    const reworkDue = () => (this.pullRework ? attributed(known, wanted).filter((pull) => {
+      const answer = known.rework?.[pull.number];
+      return !answer || (!answer.final && (force || now - answer.checkedAt >= this.ttl));
+    }) : []);
+    if (!due.length && !reworkDue().length) return false;
     let repo;
     let failed = false;
     try {
@@ -188,14 +241,31 @@ class PullUsage {
     }
     known.url = repo.url;
     try {
-      const found = await this.mergedPulls(repo, due, { folder: wanted.folder });
-      for (const branch of due) known.branches[branch] = { checkedAt: now, pulls: [], since: null, ...found.get(branch) };
+      if (due.length) {
+        const found = await this.mergedPulls(repo, due, { folder: wanted.folder });
+        for (const branch of due) known.branches[branch] = { checkedAt: now, pulls: [], since: null, ...found.get(branch) };
+      }
       known.status = 'ok';
     } catch (error) {
       known.status = ghStatus(error);
+      return true;
+    }
+    const asking = reworkDue();
+    if (!asking.length || !this.pullRework) return true;
+    /** @type {Map<number, { ci: number | null, pushes: number | null, retry: boolean }>} */
+    let found = new Map();
+    try {
+      found = await this.pullRework(repo, asking, { folder: wanted.folder });
+    } catch {
+      // Unknown on the page, and asked again after the TTL like a missing part.
+    }
+    const rework = (known.rework ||= {});
+    for (const pull of asking) {
+      const { ci = null, pushes = null, retry = true } = found.get(pull.number) || {};
+      rework[pull.number] = { ci, pushes, checkedAt: now, final: !retry && now - pull.mergedAt >= SETTLE };
     }
     return true;
   }
 }
 
-module.exports = { PullUsage, ghStatus, pullOf, settled, FILE, TTL };
+module.exports = { PullUsage, attributed, ghStatus, pullOf, settled, FILE, SETTLE, TTL };

@@ -611,3 +611,124 @@ test('a reply read apart during a rebuild moves with its fresh copy', async (t) 
     [key('/work/app-task', 'feat/task')]: [5, 0, 0, 0, 1],
   });
 });
+
+// A reply that stopped (end_turn ends the turn, tool_use does not), and lines Claude Code writes
+// as the user's: a prompt typed (origin human) and the rest (meta lines, tool results, task
+// notifications, a subagent's delegation prompt, a compaction's summary).
+function stopped(time, id, stop, options = {}) {
+  const line = JSON.parse(assistant(time, id, [1, 0, 0, 0], options));
+  line.message.stop_reason = stop;
+  if (options.sidechain) line.isSidechain = true;
+  return JSON.stringify(line);
+}
+function said(time, uuid, extra = {}, { cwd = '/work/app', branch = 'main' } = {}) {
+  return JSON.stringify({ type: 'user', uuid, timestamp: at(time), cwd, gitBranch: branch, sessionId: 's1',
+    message: { role: 'user', content: [{ type: 'text', text: 'PROMPT TEXT' }] }, ...extra });
+}
+const human = { origin: { kind: 'human' }, promptSource: 'sdk' };
+const toolResult = (time, uuid) => JSON.stringify({ type: 'user', uuid, timestamp: at(time), origin: { kind: 'human' },
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'TOOL OUTPUT' }] } });
+
+test('fix rounds are prompts typed after a turn ended, never the first, a queued one or the agent\'s own lines', () => {
+  const state = {};
+  const prompts = [];
+  claudeCalls(lines(
+    // The first prompt of a conversation starts the work.
+    said(now, 'u1', human),
+    stopped(now + 1, 'msg_1', 'tool_use'),
+    toolResult(now + 2, 'u2'),
+    // Typed while the agent works: queued, not after a finished turn.
+    said(now + 3, 'u3', human),
+    stopped(now + 4, 'msg_2', 'end_turn'),
+    // Lines that are not the user's prompts, after the turn ended.
+    said(now + 5, 'u4', { isMeta: true }),
+    said(now + 6, 'u5', { origin: { kind: 'task-notification' } }),
+    said(now + 7, 'u6', { origin: { kind: 'peer' }, isMeta: true }),
+    said(now + 8, 'u7', { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+    said(now + 9, 'u8', {}),
+    // A subagent's reply in its parent's file does not end or start the parent's turn.
+    stopped(now + 10, 'msg_s', 'tool_use', { sidechain: true }),
+    said(now + 11, 'u9', human),
+    stopped(now + 12, 'msg_3', 'end_turn'),
+    said(now + 13, 'u10', { ...human, isSidechain: true }),
+  ), state, null, prompts);
+  assert.deepEqual(prompts, [{ time: now + 11, cwd: '/work/app', branch: 'main', key: 'prompt:u9' }]);
+  // The turn state carries to the next read of the file.
+  assert.equal(state.ended, true);
+  const next = [];
+  claudeCalls(lines(said(now + 14, 'u11', human)), state, null, next);
+  assert.deepEqual(next.map((prompt) => prompt.key), ['prompt:u11']);
+  assert.equal(state.ended, false);
+  assert.ok(!JSON.stringify([prompts, next]).includes('TEXT'));
+  // A subagent's transcript: its delegation prompt and tool results are sidechain lines.
+  const sub = [];
+  claudeCalls(lines(
+    said(now, 'a1', { isSidechain: true }),
+    stopped(now + 1, 'msg_a', 'end_turn', { sidechain: true }),
+    said(now + 2, 'a2', { isSidechain: true, origin: { kind: 'coordinator' } }),
+  ), {}, null, sub);
+  assert.deepEqual(sub, []);
+});
+
+test('Codex fix rounds are user messages after a completed or aborted turn', () => {
+  const event = (time, type) => JSON.stringify({ type: 'event_msg', timestamp: at(time), payload: { type, message: 'PROMPT TEXT', images: [] } });
+  const state = {};
+  const prompts = [];
+  codexCalls(lines(
+    meta(now, '/work/app', 'main'), turn(now),
+    event(now + 1, 'user_message'),
+    event(now + 2, 'task_complete'),
+    event(now + 3, 'user_message'),
+    event(now + 4, 'turn_aborted'),
+    event(now + 5, 'user_message'),
+    event(now + 6, 'user_message'),
+  ), state, null, prompts);
+  assert.deepEqual(prompts, [
+    { time: now + 3, cwd: '/work/app', branch: 'main', key: `codex-prompt:${at(now + 3)}` },
+    { time: now + 5, cwd: '/work/app', branch: 'main', key: `codex-prompt:${at(now + 5)}` },
+  ]);
+});
+
+test('fix rounds go where the conversation works, once, and count from when they were added', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const file = path.join(logs, 'main.jsonl');
+  fs.writeFileSync(file, lines(
+    said(now, 'u1', human),
+    toolUse(now + 1, 'msg_1', [1, 0, 0, 0], 'Edit', { file_path: '/work/app-task/a.js', old_string: 'x', new_string: 'y' }),
+    stopped(now + 2, 'msg_2', 'end_turn'),
+    // Sticky: the transcript's own folder says main, the conversation works in the task worktree.
+    said(now + 3, 'u2', human),
+    stopped(now + 4, 'msg_3', 'end_turn'),
+    said(now + 5, 'u3', human),
+  ));
+  // A resumed conversation's copy of the same lines is not counted again.
+  fs.writeFileSync(path.join(logs, 'resumed.jsonl'), lines(stopped(now + 2, 'msg_2', 'end_turn'), said(now + 3, 'u2', human)));
+  const options = { dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {}, worktrees: async () => worktreeList() };
+  const usage = new TokenUsage(options);
+  await usage.scan();
+  assert.deepEqual(usage.rounds(), { [dayOf(now)]: { '/work/app-task': { 'feat/task': { claude: 2 } } } });
+  assert.equal(usage.state.roundsSince, 0, 'a new file read the logs from the start');
+  const saved = fs.readFileSync(path.join(dir, FILE), 'utf8');
+  assert.ok(!saved.includes('PROMPT TEXT') && !saved.includes('u2'), 'neither the text nor the IDs are kept');
+  // A file from before fix rounds is not read again: they count from its next load.
+  const old = JSON.parse(saved);
+  delete old.rounds;
+  delete old.roundsSince;
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify(old));
+  const later = now + 5 * hour;
+  const upgraded = new TokenUsage({ ...options, now: () => later });
+  assert.deepEqual(upgraded.rounds(), {});
+  assert.equal(upgraded.state.roundsSince, later);
+  fs.appendFileSync(file, lines(stopped(later, 'msg_4', 'end_turn'), said(later + 1, 'u4', human)));
+  await upgraded.scan();
+  assert.deepEqual(upgraded.rounds(), { [dayOf(later)]: { '/work/app-task': { 'feat/task': { claude: 1 } } } });
+  assert.equal(new TokenUsage({ ...options, now: () => later + day }).state.roundsSince, later);
+  // Kept as long as the tokens.
+  const year = new TokenUsage({ ...options, now: () => now + 400 * day });
+  assert.ok(year.rounds()[dayOf(now)]);
+  year.dirty = true;
+  year.save();
+  assert.deepEqual(new TokenUsage({ ...options, now: () => now + 400 * day }).rounds(), {});
+});

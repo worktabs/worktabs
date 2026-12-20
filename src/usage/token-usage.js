@@ -29,6 +29,13 @@
 // new ones. Once every source the old file had read has been read again, that is kept for good and
 // `legacy` goes.
 //
+// Fix rounds (prompts the user sent after a turn ended, usage-logs.js) are counted beside the
+// tokens, in `rounds` by day, folder, branch and agent, placed as calls are and counted once by
+// their IDs. Only their number is kept. `rounds` came after version 3 without a version of its
+// own: a file without it is not read again, so rounds count from then on, and `roundsSince` says
+// when that was (0 when the logs were read from the start with it). A pull request whose tokens
+// start before that day has no known fix rounds (usage-view.js).
+//
 // Runs no Electron code, so the tests can load it.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -77,6 +84,7 @@ const KEEP_MONTHS = 13;
 /** @typedef {Record<string, Record<string, Counts>>} AgentCounts agent -> model -> counts */
 /** @typedef {Record<string, Record<string, Record<string, AgentCounts>>>} Days day -> folder -> branch -> agents */
 /** @typedef {Record<string, Record<string, AgentCounts>>} Version1Days version 1: day -> folder -> agents */
+/** @typedef {Record<string, Record<string, Record<string, Record<string, number>>>>} Rounds day -> folder -> branch -> agent -> fix rounds */
 /** @typedef {import('./worktree-paths').Worktree} Worktree */
 /**
  * `worktrees`: the worktrees calls were attributed to, by key (folderKey), with their branch then.
@@ -85,7 +93,7 @@ const KEEP_MONTHS = 13;
  * @typedef {{ sources: string[], readAt: Record<string, number>, days: Days, fresh: Days }} Legacy
  * @typedef {{ version: number, sources: Record<string, { readAt?: number, files: Record<string, FileState> }>,
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
- *   worktrees: Record<string, Worktree>, days: Days, legacy?: Legacy }} UsageState
+ *   worktrees: Record<string, Worktree>, days: Days, rounds: Rounds, roundsSince: number, legacy?: Legacy }} UsageState
  */
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -97,7 +105,7 @@ function dayOf(time) {
 
 /** @returns {UsageState} */
 function emptyState() {
-  return { version: VERSION, sources: {}, seen: {}, folders: {}, worktrees: {}, days: {} };
+  return { version: VERSION, sources: {}, seen: {}, folders: {}, worktrees: {}, days: {}, rounds: {}, roundsSince: 0 };
 }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -258,7 +266,15 @@ class TokenUsage {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       const valid = ['sources', 'seen', 'folders', 'days'].every((key) => isObject(saved?.[key]));
-      if (valid && saved.version === VERSION) return { ...saved, worktrees: isObject(saved.worktrees) ? saved.worktrees : {} };
+      if (valid && saved.version === VERSION) {
+        // A file from before fix rounds: its logs are not read again, so they count from now.
+        const counting = isObject(saved.rounds) && Number.isFinite(saved.roundsSince);
+        if (!counting) this.dirty = true;
+        return {
+          ...saved, worktrees: isObject(saved.worktrees) ? saved.worktrees : {},
+          rounds: counting ? saved.rounds : {}, roundsSince: counting ? saved.roundsSince : this.now(),
+        };
+      }
       // Read the logs again for their branches (version 1) and worktrees, keeping the old counts
       // and folder places.
       if (valid && (saved.version === 1 || saved.version === 2)) {
@@ -268,8 +284,9 @@ class TokenUsage {
         const sources = [...new Set([...Object.keys(saved.sources), ...(Array.isArray(saved.legacy?.sources) ? saved.legacy.sources : [])])];
         const readAt = Object.fromEntries(Object.entries(saved.sources).map(([id, item]) => [id, item?.readAt])
           .filter(([, time]) => Number.isFinite(time)));
+        // Logs the agents deleted since are in the old counts only, without their fix rounds.
         return {
-          ...emptyState(), folders: saved.folders, worktrees: oldBranches(days, saved.folders),
+          ...emptyState(), folders: saved.folders, worktrees: oldBranches(days, saved.folders), roundsSince: this.now(),
           legacy: { sources, readAt, days, fresh: {} },
         };
       }
@@ -285,6 +302,11 @@ class TokenUsage {
   days() {
     const { days, legacy } = this.state;
     return legacy ? addLegacy(structuredClone(days), legacy.days, legacy.fresh) : days;
+  }
+
+  /** The fix rounds by day, folder, branch and agent. @returns {Rounds} */
+  rounds() {
+    return this.state.rounds;
   }
 
   // Keeps the older file's counts for good once all its sources were read again.
@@ -317,7 +339,7 @@ class TokenUsage {
   prune() {
     const state = this.state;
     const first = dayOf(this.keepFrom());
-    for (const day of Object.keys(state.days)) if (day < first) delete state.days[day];
+    for (const days of [state.days, state.rounds]) for (const day of Object.keys(days)) if (day < first) delete days[day];
     if (state.legacy) {
       for (const days of [state.legacy.days, state.legacy.fresh]) for (const day of Object.keys(days)) if (day < first) delete days[day];
       if (!Object.keys(state.legacy.days).length) delete state.legacy;
@@ -328,10 +350,12 @@ class TokenUsage {
   }
 
   /**
-   * Where a call counts: the worktree its tool calls worked in, or the log's folder and branch
-   * before any. When that worktree is the log's own folder, the log's folder and branch stay: the
-   * branch the log gives is the one checked out then, or none on a detached HEAD.
-   * @param {UsageSource} source @param {Call} call @returns {Worktree}
+   * Where a call or a fix round counts: the worktree its conversation's tool calls worked in, or
+   * the log's folder and branch before any. When that worktree is the log's own folder, the log's
+   * folder and branch stay: the branch the log gives is the one checked out then, or none on a
+   * detached HEAD.
+   * @param {UsageSource} source @param {{ cwd: string, branch: string, worktree?: Worktree }} call
+   * @returns {Worktree}
    */
   placeCall(source, call) {
     const folder = source.folder(call.cwd);
@@ -349,6 +373,12 @@ class TokenUsage {
    */
   add(day, folder, branch, provider, call) {
     addCounts(this.state.days, day, folder, branch || '', provider, call.model, [...PARTS.map((part) => call[part]), 1]);
+  }
+
+  /** @param {string} day @param {Worktree} place @param {'claude' | 'codex'} provider */
+  addRound(day, place, provider) {
+    const agents = (((this.state.rounds[day] ||= {})[place.folder] ||= {})[place.branch || ''] ||= {});
+    agents[provider] = (agents[provider] || 0) + 1;
   }
 
   /**
@@ -533,8 +563,18 @@ class TokenUsage {
    */
   take(source, kind, text, known, after, keepFrom) {
     const resolve = (paths) => this.resolve(source, paths);
-    const calls = kind === 'claude' ? claudeCalls(text, known, resolve) : codexCalls(text, known, resolve);
+    /** @type {import('./usage-logs').Prompt[]} */
+    const prompts = [];
+    const calls = kind === 'claude' ? claudeCalls(text, known, resolve, prompts) : codexCalls(text, known, resolve, prompts);
     let counted = false;
+    for (const prompt of prompts) {
+      if (prompt.time < after || prompt.time < keepFrom) continue;
+      const hash = crypto.createHash('sha1').update(prompt.key).digest('hex').slice(0, 16);
+      if (this.seen.has(hash)) continue;
+      this.seen.set(hash, prompt.time);
+      this.addRound(dayOf(prompt.time), this.placeCall(source, prompt), kind);
+      counted = true;
+    }
     for (const call of calls) {
       if (call.time < after || call.time < keepFrom) continue;
       const place = this.placeCall(source, call);
