@@ -604,6 +604,65 @@ test('a call the older file had read is not fresh, however late its time', async
   assert.deepEqual(totals(restarted, { branches: true }), { [key]: [35, 0, 0, 0, 5] });
 });
 
+// This machine's Codex folders under `home`, with the folders as the logs give them.
+const codexHome = (home) => ({ ...localSource({ env: {}, home }), folder: (cwd) => cwd });
+
+test('a rollout moved to archived_sessions since the older read keeps where that read had stopped', async (t) => {
+  const dir = tempDir(t);
+  const name = 'rollout-2026-12-20T09-00-00-0193d8f2.jsonl';
+  const sessions = path.join(dir, '.codex', 'sessions', '2026', '12', '20');
+  const archived = path.join(dir, '.codex', 'archived_sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.mkdirSync(archived, { recursive: true });
+  const readAt = now - 3 * hour;
+  // Version 2's last read started at readAt and, while it ran, also read the call written just
+  // after. It counted that call with two this morning whose logs are gone. One call came later,
+  // and Codex then moved the rollout to its archive.
+  const read = lines(meta(readAt, '/work/app', 'main'), turn(readAt), tokens(readAt + 1000, 100, [10, 0, 1]));
+  fs.writeFileSync(path.join(archived, name), read + lines(tokens(now - hour, 200, [10, 0, 1])));
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, folders: {},
+    sources: { local: { readAt, files: { [path.join(sessions, name)]: { offset: Buffer.byteLength(read) } } } },
+    days: { [dayOf(now)]: { '/work/app': { main: { codex: { 'gpt-5-codex': [30, 3, 0, 0, 3] } } } } },
+  }));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [codexHome(dir)], now: () => now, pause: async () => {} });
+  await usage.scan();
+  // The call the older read counted is not counted again; the one past it is.
+  assert.equal(usage.state.legacy, undefined);
+  assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main codex gpt-5-codex`]: [40, 4, 0, 0, 4] });
+});
+
+test('a moved rollout whose name the older read had more than once, or only in another source, goes by its time', async (t) => {
+  const dir = tempDir(t);
+  const archived = path.join(dir, '.codex', 'archived_sessions');
+  fs.mkdirSync(archived, { recursive: true });
+  const readAt = now - 3 * hour;
+  const rollout = (name, time, total) => {
+    const text = lines(meta(readAt, '/work/app', 'main'), turn(readAt), tokens(time, total, [10, 0, 1]));
+    fs.writeFileSync(path.join(archived, name), text);
+    return Buffer.byteLength(text);
+  };
+  // Both calls came after readAt and lie before the offsets the older file has for these names.
+  const twice = rollout('rollout-2026-12-20T09-00-00-aaaa.jsonl', readAt + 1000, 100);
+  const elsewhere = rollout('rollout-2026-12-20T09-00-00-bbbb.jsonl', readAt + 2000, 300);
+  const old = (folder, name) => path.join(dir, '.codex', 'sessions', folder, name);
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, folders: {},
+    sources: {
+      local: { readAt, files: {
+        [old('19', 'rollout-2026-12-20T09-00-00-aaaa.jsonl')]: { offset: twice },
+        [old('20', 'rollout-2026-12-20T09-00-00-aaaa.jsonl')]: { offset: twice },
+      } },
+      'wsl:ubuntu': { readAt, files: { '/home/me/.codex/sessions/rollout-2026-12-20T09-00-00-bbbb.jsonl': { offset: elsewhere } } },
+    },
+    days: { [dayOf(now)]: { '/work/app': { main: { codex: { 'gpt-5-codex': [100, 10, 0, 0, 5] } } } } },
+  }));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [codexHome(dir)], now: () => now, pause: async () => {} });
+  await usage.scan();
+  // Neither offset is used, so both calls count as fresh by the readAt rule.
+  assert.deepEqual(totals(usage, { branches: true, days: usage.days() }), { [`${dayOf(now)} /work/app main codex gpt-5-codex`]: [120, 12, 0, 0, 7] });
+});
+
 test('a file rebuilt before offsets were kept still settles, by the time of the older read', async (t) => {
   const dir = tempDir(t);
   const logs = path.join(dir, 'logs');
