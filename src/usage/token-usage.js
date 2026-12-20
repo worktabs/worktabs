@@ -25,9 +25,12 @@
 // not lost. The calls moved to other folders make the old and new counts of a folder differ, so
 // days() compares each day, agent and model across folders: where the old file counted more calls
 // (its logs are gone), it shows the old counts as they were, with the calls the old file cannot
-// have counted (`fresh`: after its read of that source, or from a source it never read), else the
-// new ones. Once every source the old file had read has been read again, that is kept for good and
-// `legacy` goes.
+// have counted (`fresh`), else the new ones. A call is fresh when it lies past where the old file
+// had read its log file, or comes from a source the old file never read. In a log file the old
+// file had not read, or one replaced since (shorter than that read), it is fresh when it is later
+// than the old file's read of that source. Its time alone cannot say more: a call written while
+// that read ran can be later than when it started and still be counted by it. Once every source
+// the old file had read has been read again, that is kept for good and `legacy` goes.
 //
 // Fix rounds (prompts the user sent after a turn ended, usage-logs.js) are counted beside the
 // tokens, in `rounds` by day, folder, branch and agent, placed as calls are and counted once by
@@ -89,8 +92,11 @@ const KEEP_MONTHS = 13;
 /**
  * `worktrees`: the worktrees calls were attributed to, by key (folderKey), with their branch then.
  * `legacy`: an older file's counts, by day, folder and branch, while its sources are read again,
- * with when it last read each (`readAt`) and the counts of the calls since (`fresh`).
- * @typedef {{ sources: string[], readAt: Record<string, number>, days: Days, fresh: Days }} Legacy
+ * with when it last read each (`readAt`), how far it had read each log file (`offsets`, by source
+ * and file; missing in a file rebuilt before they were kept) and the counts of the calls since
+ * (`fresh`).
+ * @typedef {{ sources: string[], readAt: Record<string, number>, offsets?: Record<string, Record<string, number>>,
+ *   days: Days, fresh: Days }} Legacy
  * @typedef {{ version: number, sources: Record<string, { readAt?: number, files: Record<string, FileState> }>,
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
  *   worktrees: Record<string, Worktree>, days: Days, rounds: Rounds, roundsSince: number, legacy?: Legacy }} UsageState
@@ -284,10 +290,15 @@ class TokenUsage {
         const sources = [...new Set([...Object.keys(saved.sources), ...(Array.isArray(saved.legacy?.sources) ? saved.legacy.sources : [])])];
         const readAt = Object.fromEntries(Object.entries(saved.sources).map(([id, item]) => [id, item?.readAt])
           .filter(([, time]) => Number.isFinite(time)));
+        // A file read to 0 gave the old file nothing: it is left to readAt like an unread file, which
+        // keeps a copy of older calls (a forked conversation's first lines) from counting as fresh.
+        const offsets = Object.fromEntries(Object.entries(saved.sources).map(([id, item]) => [id, Object.fromEntries(
+          Object.entries(isObject(item?.files) ? item.files : {}).map(([file, known]) => [file, known?.offset])
+            .filter(([, offset]) => Number.isFinite(offset) && offset > 0))]));
         // Logs the agents deleted since are in the old counts only, without their fix rounds.
         return {
           ...emptyState(), folders: saved.folders, worktrees: oldBranches(days, saved.folders), roundsSince: this.now(),
-          legacy: { sources, readAt, days, fresh: {} },
+          legacy: { sources, readAt, offsets, days, fresh: {} },
         };
       }
     } catch {}
@@ -511,6 +522,10 @@ class TokenUsage {
       for (const key of Object.keys(known)) delete known[key];
       known.offset = 0;
     }
+    // How far an older file had read this one, while its counts are kept aside (see the top of
+    // this file). Chunks stop there, so each lies wholly before or past it.
+    const old = this.state.legacy?.offsets?.[source.id]?.[entry.file];
+    const boundary = Number.isFinite(old) && entry.size >= old ? old : Infinity;
     let counted = false;
     let position = known.offset;
     /** @type {Buffer[]} */
@@ -518,7 +533,7 @@ class TokenUsage {
     let heldBytes = 0;
     let skipping = false;
     while (position < entry.size && !this.stopped) {
-      const chunk = await source.read(entry.file, position, Math.min(entry.size, position + CHUNK));
+      const chunk = await source.read(entry.file, position, Math.min(entry.size, position + CHUNK, position < boundary ? boundary : Infinity));
       if (!chunk.length) break;
       const start = position;
       position += chunk.length;
@@ -547,7 +562,8 @@ class TokenUsage {
       // The rest of the chunk starts the next read. Until a line ends with a newline, it may
       // still be being written.
       position = known.offset = start + end + 1;
-      counted = this.take(source, entry.kind, lines.toString('utf8'), known, after, keepFrom) || counted;
+      const past = boundary === Infinity ? undefined : start >= boundary;
+      counted = this.take(source, entry.kind, lines.toString('utf8'), known, after, keepFrom, past) || counted;
       if (this.unsaved >= SAVE_EVERY) {
         this.dirty = true;
         this.save();
@@ -560,8 +576,10 @@ class TokenUsage {
   /**
    * @param {UsageSource} source @param {'claude' | 'codex'} kind @param {string} text
    * @param {FileState} known @param {number} after @param {number} keepFrom
+   * @param {boolean} [past] whether the lines lie past an older file's read of this file, when it
+   * had read it
    */
-  take(source, kind, text, known, after, keepFrom) {
+  take(source, kind, text, known, after, keepFrom, past) {
     const resolve = (paths) => this.resolve(source, paths);
     /** @type {import('./usage-logs').Prompt[]} */
     const prompts = [];
@@ -590,7 +608,7 @@ class TokenUsage {
       // A call the older file cannot have counted (see the top of this file).
       const legacy = this.state.legacy;
       const readAt = legacy?.readAt[source.id] ?? (legacy?.sources.includes(source.id) ? Infinity : -Infinity);
-      const fresh = Boolean(legacy) && call.time >= readAt;
+      const fresh = Boolean(legacy) && (past ?? call.time >= readAt);
       const counts = [...PARTS.map((part) => call[part]), 1];
       if (fresh && legacy) addCounts(legacy.fresh, day, place.folder, place.branch || '', kind, call.model, counts);
       if (hash && kind === 'claude') known.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts, fresh };
