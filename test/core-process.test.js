@@ -50,6 +50,14 @@ test('requests in flight fail when the core exits', async () => {
   await assert.rejects(pending, /exited/);
 });
 
+test('a failed write to the core fails the requests instead of throwing', async () => {
+  let child;
+  const core = new CoreProcess({ exe: 'core', spawn: /** @type {any} */ (() => (child = fakeCore(() => null))) });
+  const pending = core.request('hello');
+  child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+  await assert.rejects(pending, /EPIPE/);
+});
+
 test('proxy variables carry the token and keep local addresses direct', () => {
   const env = proxyEnv({ port: 4100, token: 'abc', env: { NO_PROXY: 'corp.example, localhost' }, local: ['127.0.0.1:9000'] });
   assert.equal(env.HTTPS_PROXY, 'http://wt:abc@127.0.0.1:4100');
