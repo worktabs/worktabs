@@ -878,7 +878,7 @@ async fn a_denied_destination_is_refused_where_the_core_enforces_and_recorded_el
     let table = Table::new(&[("blocked.test", &[&["127.0.0.1"]])]);
     let rules = serde_json::json!({ "version": 1, "mode": "standard",
         "rules": [{ "id": "no-blocked", "action": "deny", "host": "blocked.test" }] });
-    let (core, mut events) = rules_core(table, rules).await;
+    let (core, mut events) = rules_core(Arc::clone(&table), rules).await;
     let enforcing = open_scope(&core, "enforcing", true, None).await;
     let recording = open_scope(&core, "recording", false, None).await;
 
@@ -913,6 +913,8 @@ async fn a_denied_destination_is_refused_where_the_core_enforces_and_recorded_el
     assert_eq!(answer[1], 0x02, "not allowed by the ruleset");
     assert_untouched(&blocked).await;
     assert_eq!(next_finished(&mut events).await["reason"], "policy_denied");
+    // The name is denied whatever it resolves to, so it was never looked up.
+    assert_eq!(table.lookups.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     // Where the core only records, the connection goes ahead and says what the rules would do.
     let (_s, head) = connect_to(recording, &format!("blocked.test:{port}")).await;

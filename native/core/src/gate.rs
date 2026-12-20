@@ -14,8 +14,8 @@ use crate::policy::addresses::parse_ip;
 use crate::policy::coverage::{Capability, coverage_report, launch_check};
 use crate::policy::destinations::Destination;
 use crate::policy::{
-    Context, Decision, LocalService, Mode, Policy, Request, Source, Verdict, evaluate,
-    evaluate_handoff, parse_policy, should_close,
+    Context, Decision, LocalService, Mode, Policy, Request, Source, Verdict, deny_before_lookup,
+    evaluate, evaluate_handoff, parse_policy, should_close,
 };
 
 /// Questions waiting for the user at once, and per scope. Past either, a connection that would
@@ -231,6 +231,19 @@ impl Core {
             proxy,
         };
         evaluate(rules.policy.as_ref(), request, &mut ctx)
+    }
+
+    /// The deny a name gets before it is looked up, if its addresses cannot change it.
+    pub fn deny_before_lookup(&self, scope: &ScopeInfo, request: &Request) -> Option<Decision> {
+        let rules = Arc::clone(&self.rules.read().unwrap());
+        let mut ctx = Context {
+            local_services: &scope.local_services,
+            host_addresses: &rules.host,
+            approvals: None,
+            now: now_ms(),
+            proxy: None,
+        };
+        deny_before_lookup(rules.policy.as_ref(), request, &mut ctx)
     }
 
     /// Decides a connection again after the user allowed it once: grants the approval and

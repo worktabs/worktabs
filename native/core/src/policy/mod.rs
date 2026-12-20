@@ -373,6 +373,60 @@ pub fn evaluate(policy: Option<&Policy>, request: &Request, ctx: &mut Context) -
     evaluate_with(policy, request, ctx, true)
 }
 
+/// The deny a name gets whatever it resolves to, decided before it is looked up, so a denied
+/// name never reaches DNS (where it could carry data out by itself). None when the addresses
+/// could change the outcome: an IP literal (nothing to look up), a local service or declared
+/// proxy endpoint, a range rule in the source's scopes, or in Offline a name rule that allows
+/// (it opens internal addresses only). Otherwise the rules see the name the same way resolved
+/// or not: a deny rule wins in its scope whatever the addresses, and an internal address only
+/// takes allows away.
+pub fn deny_before_lookup(
+    policy: Option<&Policy>,
+    request: &Request,
+    ctx: &mut Context,
+) -> Option<Decision> {
+    let destination = &request.destination;
+    if parse_ip(&destination.host).is_some()
+        || request.target != Target::None
+        || ctx
+            .local_services
+            .iter()
+            .any(|s| s.host == destination.host && s.port == destination.port)
+    {
+        return None;
+    }
+    if let Some(policy) = policy {
+        let chain = request.source.chain();
+        let in_chain = |r: &&Rule| chain.contains(&r.scope);
+        let declared = policy
+            .proxies
+            .iter()
+            .any(|p| p.host == destination.host && p.port == destination.port);
+        let offline_allow = mode_for(policy, &chain).0 == Mode::Offline
+            && policy
+                .rules
+                .iter()
+                .filter(in_chain)
+                .any(|r| r.action == Action::Allow && rule_matches(r, destination, None));
+        if declared
+            || offline_allow
+            || policy
+                .rules
+                .iter()
+                .filter(in_chain)
+                .any(|r| r.cidr.is_some())
+        {
+            return None;
+        }
+    }
+    let unresolved = Request {
+        addresses: Vec::new(),
+        ..request.clone()
+    };
+    let decision = evaluate(policy, &unresolved, ctx);
+    (decision.action == Verdict::Deny).then_some(decision)
+}
+
 fn evaluate_with(
     policy: Option<&Policy>,
     request: &Request,

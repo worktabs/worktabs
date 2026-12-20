@@ -10,8 +10,8 @@ use worktabs_core::policy::approvals::Approvals;
 use worktabs_core::policy::coverage::{Capability, coverage_report, launch_check};
 use worktabs_core::policy::destinations::{destination_from, normalize_host};
 use worktabs_core::policy::{
-    Context, Decision, LocalService, Mode, Policy, Request, Source, evaluate, evaluate_handoff,
-    parse_policy, should_close,
+    Context, Decision, LocalService, Mode, Policy, Request, Source, Verdict, deny_before_lookup,
+    evaluate, evaluate_handoff, parse_policy, should_close,
 };
 
 fn fixtures() -> Value {
@@ -180,4 +180,101 @@ fn handoffs_coverage_and_closing() {
         let close = should_close(policy.as_ref(), &request, approved, &mut Context::default());
         assert_eq!(json!(close), case["close"], "{}", case["name"]);
     }
+}
+
+/// A name refused before its lookup must be one the rules deny whatever it resolves to: across
+/// every shared case, the deny before the lookup never refuses what the resolved request passes.
+#[test]
+fn a_deny_before_the_lookup_never_refuses_what_the_addresses_would_pass() {
+    let mut refused = 0;
+    for case in fixtures()["decisions"].as_array().unwrap() {
+        let policy = policy_of(&case["policy"]);
+        let context = case.get("context").cloned().unwrap_or(json!({}));
+        let services: Vec<LocalService> = context
+            .get("localServices")
+            .map(|s| serde_json::from_value(s.clone()).unwrap())
+            .unwrap_or_default();
+        let host = ips(context.get("hostAddresses"));
+        for step in case["steps"].as_array().unwrap() {
+            let Ok(request) = Request::from_json(&step["request"]) else {
+                continue;
+            };
+            let mut ctx = Context {
+                local_services: &services,
+                host_addresses: &host,
+                ..Context::default()
+            };
+            let Some(early) = deny_before_lookup(policy.as_ref(), &request, &mut ctx) else {
+                continue;
+            };
+            refused += 1;
+            let mut variants = vec![request.addresses.clone()];
+            for a in ["127.0.0.1", "10.0.0.1", "93.184.216.34", "::1"] {
+                variants.push(vec![a.parse().unwrap()]);
+            }
+            for addresses in variants {
+                let resolved = Request {
+                    addresses,
+                    ..request.clone()
+                };
+                let mut ctx = Context {
+                    local_services: &services,
+                    host_addresses: &host,
+                    ..Context::default()
+                };
+                let late = evaluate(policy.as_ref(), &resolved, &mut ctx);
+                assert_eq!(
+                    late.action,
+                    Verdict::Deny,
+                    "{} {early:?} {late:?}",
+                    case["name"]
+                );
+            }
+        }
+    }
+    assert!(
+        refused > 10,
+        "only {refused} cases were refused before the lookup"
+    );
+}
+
+#[test]
+fn a_deny_before_the_lookup_leaves_what_addresses_can_change() {
+    let request = |host: &str| {
+        Request::from_json(&json!({
+            "source": { "kind": "workload", "worktree": "/w", "launch": "l" },
+            "destination": { "protocol": "https", "host": host, "port": 443 },
+        }))
+        .unwrap()
+    };
+    let early = |rules: Value, host: &str, services: &[LocalService]| {
+        let policy = parse_policy(&rules.to_string()).unwrap();
+        let mut ctx = Context {
+            local_services: services,
+            ..Context::default()
+        };
+        deny_before_lookup(Some(&policy), &request(host), &mut ctx).map(|d| d.reason)
+    };
+    let deny = json!({ "version": 1, "mode": "standard",
+        "rules": [{ "id": "d", "action": "deny", "host": "paste.test" }] });
+    assert_eq!(early(deny.clone(), "paste.test", &[]), Some("rule-deny"));
+    assert_eq!(early(deny, "ok.test", &[]), None);
+    // A range rule may match the addresses.
+    let ranged = json!({ "version": 1, "mode": "standard", "rules": [
+        { "id": "d", "action": "deny", "host": "paste.test" },
+        { "id": "r", "action": "allow", "cidr": "10.0.0.0/8" }] });
+    assert_eq!(early(ranged, "paste.test", &[]), None);
+    // Offline lets an allowed name reach internal addresses.
+    let offline = json!({ "version": 1, "mode": "offline",
+        "rules": [{ "id": "a", "action": "allow", "host": "nas.test" }] });
+    assert_eq!(early(offline.clone(), "nas.test", &[]), None);
+    assert_eq!(early(offline, "public.test", &[]), Some("offline"));
+    // A local service must resolve to this machine to pass.
+    let service = LocalService {
+        protocol: None,
+        host: "devbox.test".into(),
+        port: 443,
+    };
+    let none = json!({ "version": 1, "mode": "offline" });
+    assert_eq!(early(none, "devbox.test", &[service]), None);
 }

@@ -288,6 +288,14 @@ async fn admit(
                 addresses: Vec::new(),
                 target: Target::None,
             };
+            // Where the core enforces, a name denied whatever it resolves to is refused before
+            // the lookup: the query alone could carry data out.
+            if scope.enforce
+                && let Some(decision) = core.deny_before_lookup(scope, &request)
+            {
+                rec.decision = Some(decision);
+                return Err(Stop::Blocked("policy_denied"));
+            }
             match lookup(core, host, port).await {
                 Ok(a) => request.addresses = a,
                 Err(f) => {

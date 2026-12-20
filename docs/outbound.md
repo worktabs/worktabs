@@ -181,7 +181,7 @@ Each connection becomes an [activity](#activity) event on the path `core-local`,
 
 The core never terminates or decrypts TLS. It records no URL path or query, headers, cookies or bodies. For plain HTTP it reads the request line and headers to forward them, removes the hop-by-hop headers and the token, and keeps only host and port.
 
-The core resolves a name once and judges every address it got. It connects only to an address the rules allowed, never to a second lookup's answer, so a changed DNS answer cannot reach an address the rules deny. The lookup comes before the decision, so a name the rules deny is still looked up.
+The core resolves a name once and judges every address it got. It connects only to an address the rules allowed, never to a second lookup's answer, so a changed DNS answer cannot reach an address the rules deny. Where the core enforces, a name the rules deny whatever it resolves to (a `host` deny rule, Offline, or a source Strict cannot ask about) is refused before it is looked up, since the DNS query alone could carry data out. When the addresses could change the outcome, such as a `cidr` rule in the source's scopes, a local service endpoint, or an allowed name in Offline, the name is looked up first. Where the core only records, every name is looked up.
 
 ### Where the core enforces
 
