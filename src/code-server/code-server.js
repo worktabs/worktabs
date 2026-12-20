@@ -55,7 +55,8 @@ class CodeServerManager extends InstanceManager {
    * @param {{ codeServerDir?: string, extensionsDir: string, dataDir: string, env?: Record<string, string>,
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
    *   galleryInstallSpec?: (id: string) => Promise<string | null>, galleryInstalled?: (id: string) => void,
-   *   galleryFailed?: (id: string, version: string | null, error: Error) => void }} options
+   *   galleryFailed?: (id: string, version: string | null, error: Error) => void,
+   *   outbound?: (tabId: string, base: Record<string, string | undefined>) => Promise<{ env: Record<string, string>, close: () => void } | null> }} options
    */
   constructor(options) {
     super();
@@ -63,6 +64,10 @@ class CodeServerManager extends InstanceManager {
     this.extensionsDir = options.extensionsDir;
     this.dataDir = options.dataDir;
     this.env = options.env;
+    // Outbound recording (core-service.js): the proxy variables of a scope for one launch of a
+    // tab, given the environment it would otherwise get, and how to close that scope when the
+    // launch ends. Null while recording is off, so tabs start with the environment they always had.
+    this.outbound = options.outbound;
     this.gallerySpecs = options.gallerySpecs;
     this.galleryInstallSpec = options.galleryInstallSpec;
     this.galleryInstalled = options.galleryInstalled;
@@ -216,22 +221,34 @@ class CodeServerManager extends InstanceManager {
     let instance;
     try {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
-      const log = await fs.promises.open(path.join(this.dataDir, 'logs', `code-server-${tabId}.log`), 'a');
+      const outbound = this.outbound ? await this.outbound(tabId, cleanEnv({ ...this.env })) : null;
       let proc;
       try {
-        if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
-        proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
-          env: cleanEnv({ ...this.env, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
-          stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',
-        });
-      } finally {
-        // Attach the exit and error listeners before yielding to the child.
-        log.close().catch(() => {});
+        const log = await fs.promises.open(path.join(this.dataDir, 'logs', `code-server-${tabId}.log`), 'a');
+        try {
+          if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
+          proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
+            env: cleanEnv({ ...this.env, ...outbound?.env, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
+            stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',
+          });
+        } finally {
+          // Attach the exit and error listeners before yielding to the child.
+          log.close().catch(() => {});
+        }
+      } catch (error) {
+        outbound?.close();
+        throw error;
       }
       instance = { proc, port, started: false, stopping: false, shared, owner };
       this.instances.set(tabId, instance);
-      proc.on('exit', (code) => this.instanceEnded(tabId, instance, code));
+      // The scope lives as long as this launch's process: its children (extension host, agents,
+      // terminals) end with it.
+      proc.on('exit', (code) => {
+        outbound?.close();
+        this.instanceEnded(tabId, instance, code);
+      });
       proc.on('error', (error) => {
+        outbound?.close();
         instance.error = error;
         this.instanceFailed(tabId, instance);
       });

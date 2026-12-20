@@ -1,0 +1,6 @@
+# The toolchain CI and builds use, so rustfmt and clippy give the same answers everywhere.
+# rustup installs it on the first cargo command run in this folder.
+[toolchain]
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -26,7 +26,9 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
-const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { supportsEnvProxy } = require('./network/core-env');
+const { createCoreService } = require('./network/core-service');
+const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, hostAddressReader, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
@@ -398,6 +400,15 @@ const WRAP_EXE = process.platform === 'win32'
   ? path.join(NATIVE_DIR, 'claude-wrap.exe')
   : path.join(dataDir, 'bin', 'claude-wrap');
 const config = loadConfig(path.join(__dirname, '..'), dataDir, app.isPackaged);
+// Outbound recording for local tabs (docs/outbound.md#the-core): the Rust core runs only while a
+// tab started with recording on uses it. The packaged app brings the binary in resources/native;
+// a development run uses the cargo build (npm run build:core).
+const CORE_NAME = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
+const coreService = createCoreService({
+  exe: app.isPackaged ? path.join(NATIVE_DIR, CORE_NAME) : path.join(__dirname, '..', 'native', 'core', 'target', 'release', CORE_NAME),
+  enabled: () => config.outboundRecording, activity: outboundActivity, rules: () => outboundRules.current().policy,
+  hostAddresses: hostAddressReader(), log: (line) => console.error(line),
+});
 configureSsh(config);
 setGithubHosts(config.githubHosts);
 fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
@@ -1636,6 +1647,7 @@ function finishQuit(event) {
   usagePolling.stop();
   lifecycle.shutdown();
   for (const manager of codeServers.all()) manager.shutdown();
+  coreService.stop();
   Promise.all([saved, userSettings.settled()]).catch(console.error).finally(() => {
     // Include worktree reads that finished while the session was being written.
     repositories.flush();
@@ -1817,6 +1829,9 @@ app.whenReady().then(async () => {
         galleryInstallSpec: (id) => galleryInstallSpec(id),
         galleryInstalled: (id) => galleryInstalled(id, localTarget()),
         galleryFailed: (id, version, error) => galleryFailed(id, localTarget(), version, error),
+        // Recording, when the user turned it on: each launch gets a scope of the core.
+        outbound: (tabId, base) => coreService.open({ id: tabId, source: tabs.has(tabId) ? tabSource(tabs.get(tabId)) : { kind: 'unknown' } },
+          base, { nodeEnvProxy: supportsEnvProxy(codeServerDir) }),
       });
       manager.on('exit', onServerExit);
       codeServers.setLocal(manager);

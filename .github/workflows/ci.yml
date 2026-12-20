@@ -29,8 +29,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     # Each takes a few minutes. Without this a test that never ends runs for GitHub's 6 hours,
-    # which macOS once did (3,600 minutes billed).
-    timeout-minutes: 10
+    # which macOS once did (3,600 minutes billed). The Rust core adds a few minutes on a cold cache.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -46,6 +46,29 @@ jobs:
           restore-keys: electron-${{ runner.os }}-
       - run: npm ci
       - run: npm run check
+      # The Rust core (native/core). rustup installs the toolchain rust-toolchain.toml names. The
+      # cargo registry and the build output are kept by the lock file and toolchain.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native/core/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/core/Cargo.lock', 'native/core/rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: cargo fmt --check
+        working-directory: native/core
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: native/core
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo test
+        working-directory: native/core
+        run: cargo test --locked
+      # The binary the JavaScript tests run (test/core-binary.test.js finds target/debug).
+      - name: cargo build
+        working-directory: native/core
+        run: cargo build --locked
       # Lint findings do not depend on the OS, so one runner is enough.
       - if: runner.os == 'Linux'
         run: npm run lint
@@ -84,8 +107,10 @@ jobs:
             ${{ runner.temp }}/worktabs-smoke/app.log
             ${{ runner.temp }}/worktabs-smoke/data/logs/
           if-no-files-found: ignore
-      # The app ships for Windows and macOS. Windows builds claude-wrap.exe and the helper VSIX
-      # with the tools it has, then the unpacked app, as `npm run pack` does on a developer's
-      # machine. macOS builds in mac.yml.
+      # The app ships for Windows and macOS. Windows builds claude-wrap.exe, the core and the
+      # helper VSIX with the tools it has, then the unpacked app, as `npm run pack` does on a
+      # developer's machine, and checks the core the app brings. macOS builds in mac.yml.
       - if: runner.os == 'Windows'
         run: npm run pack
+      - if: runner.os == 'Windows'
+        run: node scripts/check-core.js dist/win-unpacked/resources/native/worktabs-core.exe

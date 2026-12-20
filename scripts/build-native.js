@@ -1,5 +1,6 @@
 // Builds the files the app needs besides its JavaScript: the Windows wrappers (the C#
-// compiler of .NET Framework 4, which comes with Windows) and the helper extension's VSIX (tar).
+// compiler of .NET Framework 4, which comes with Windows), the Rust core with the licenses of
+// the crates it links (cargo, see docs/development.md#rust) and the helper extension's VSIX (tar).
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -67,5 +68,53 @@ function buildHelperExtension() {
   console.log(`built ${output}`);
 }
 
+const CORE = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
+
+// In the crate's folder, so rustup takes the toolchain its rust-toolchain.toml names.
+function cargo(args) {
+  return execFileSync('cargo', [...args, '--locked'], {
+    cwd: path.join(nativeDir, 'core'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+// The core for this machine's platform and architecture, which is what the packaged app runs:
+// release.yml and mac.yml build on a runner of each packaged target.
+function buildCore() {
+  try {
+    cargo(['build', '--release']);
+  } catch (error) {
+    console.error(`cargo build failed (${error.message}). Install Rust: docs/development.md#rust`);
+    process.exit(1);
+  }
+  const output = path.join(nativeDir, CORE);
+  fs.copyFileSync(path.join(nativeDir, 'core', 'target', 'release', CORE), output);
+  // Stripping can leave the linker's ad-hoc signature invalid, and Apple silicon runs nothing
+  // unsigned. electron-builder signs the app again around it.
+  if (process.platform === 'darwin') execFileSync('codesign', ['--force', '--sign', '-', output], { stdio: 'inherit' });
+  console.log(`built ${output}`);
+  writeCoreLicenses();
+}
+
+// The license texts of every crate linked into the core (not the build-time macros), which the
+// MIT, Apache-2.0 and Unicode licenses ask to ship with the binary.
+function writeCoreLicenses() {
+  const linked = new Set(cargo(['tree', '-e', 'normal,no-proc-macro', '--prefix', 'none', '--format', '{p}'])
+    .split(/\r?\n/).map((line) => line.replace(/ \(.*$/, '').trim()).filter(Boolean));
+  const { packages } = JSON.parse(cargo(['metadata', '--format-version', '1']));
+  const sections = packages
+    .filter((pkg) => linked.has(`${pkg.name} v${pkg.version}`) && pkg.name !== 'worktabs-core')
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((pkg) => {
+      const dir = path.dirname(pkg.manifest_path);
+      const files = fs.readdirSync(dir).filter((file) => /^(licen[cs]e|copying|notice)/i.test(file)).sort();
+      const texts = files.map((file) => `--- ${file} ---\n${fs.readFileSync(path.join(dir, file), 'utf8').trim()}`);
+      return [`=== ${pkg.name} ${pkg.version} (${pkg.license}) ${pkg.repository || ''}`.trim(), ...texts].join('\n\n');
+    });
+  const output = path.join(nativeDir, 'worktabs-core-licenses.txt');
+  fs.writeFileSync(output, `Crates linked into worktabs-core, with their licenses.\n\n${sections.join('\n\n')}\n`);
+  console.log(`wrote ${output} (${sections.length} crates)`);
+}
+
 buildWrapper();
+buildCore();
 buildHelperExtension();

@@ -60,6 +60,10 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
+    // Outbound recording (Agents page): taken by the tabs started from now on (core-service.js).
+    if (typeof input?.outboundRecording === 'boolean' && input.outboundRecording !== config.outboundRecording) {
+      changes.outboundRecording = input.outboundRecording;
+    }
     if (input?.editorSettings !== undefined) {
       // The narrower dialog no longer edits an existing title bar preference.
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });

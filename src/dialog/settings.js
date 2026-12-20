@@ -5,13 +5,14 @@ const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementBy
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const appearanceFieldsEl = document.getElementById('appearance-fields');
-const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
+const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'network', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
+const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
 const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
 
 let settingsDialog = null;
@@ -186,6 +187,7 @@ function showSettingsForm(dialog) {
   fillBranchSelect(agents, dialog.branchAgent);
   settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
   settingsStalledDaysEl.value = String(dialog.stalledDays);
+  settingsOutboundRecordingEl.checked = dialog.outboundRecording === true;
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
@@ -218,6 +220,7 @@ function showSettingsSection(section) {
     if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
+    else if (section === 'network') settingsOutboundRecordingEl.focus({ preventScroll: true });
     else if (section === 'appearance' || section === 'editor') {
       editorInputs.find(input => input.section === section).focus.focus({ preventScroll: true });
     }
@@ -252,6 +255,7 @@ async function saveSettings() {
       branchAgent: settingsBranchAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
       stalledDays: Number(settingsStalledDaysEl.value),
+      outboundRecording: settingsOutboundRecordingEl.checked,
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
     }).catch((error) => ({ error: error.message }));

@@ -298,3 +298,24 @@ test('Settings saves the stalled period and refreshes the Dashboard', async () =
   await actions.saveSettings({ ...same, stalledDays: 14 });
   assert.deepEqual(calls, [['save', []]]);
 });
+
+test('Settings saves outbound recording for the tabs started from then on', async () => {
+  const calls = [];
+  const config = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'manual', stalledDays: 7, outboundRecording: false, file: '/cfg/config.json' };
+  const actions = createSettingsActions({
+    config, saveConfig: (_c, keys) => calls.push(keys), tabs: new Map(), servers: () => null, wslServers: new Map(),
+    managedSettings: () => ({}), extensionSpecs: () => [], helperExtensions: () => [], refreshResolvedExtensions: () => {},
+    usagePolling: { refresh: () => {} }, pushState: () => {}, messageBox: () => {}, showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    openPath: async () => '', repositories: {}, refreshRepos: () => {}, repoRoot: async () => null,
+    rememberCandidate: () => null, readVsix: () => null, localExtensions: () => [], schedule: () => {},
+  });
+  const same = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'manual' };
+  await actions.saveSettings({ ...same, outboundRecording: true });
+  assert.equal(config.outboundRecording, true);
+  await actions.saveSettings({ ...same, outboundRecording: 'no' });
+  await actions.saveSettings({ ...same });
+  assert.equal(config.outboundRecording, true, 'only a boolean changes it');
+  await actions.saveSettings({ ...same, outboundRecording: false });
+  assert.equal(config.outboundRecording, false);
+  assert.deepEqual(calls, [['outboundRecording'], [], [], ['outboundRecording']]);
+});

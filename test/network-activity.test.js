@@ -22,6 +22,7 @@ test('an event keeps where the connection went and what was decided, and nothing
     seq: 1, time: 1000, path: 'electron-tabs', source: { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a' },
     protocol: 'https', host: 'example.com', port: 443, action: 'deny', reason: 'rule-deny', rule: 'r1', mode: 'standard', scope: 'app',
     matched: { action: 'deny', reason: 'rule-deny', rule: 'r1' }, via: null, unresolved: false, prompt: null, handoff: null, kind: 'xhr',
+    outcome: null,
   });
   assert.ok(!JSON.stringify(activity.recent()).includes('SECRET'));
   assert.ok(!JSON.stringify(activity.recent()).includes('secret-launch'));
@@ -41,6 +42,18 @@ test('a decision that would ask is recorded as denied, with no place to ask', ()
   assert.equal(activity.record({ path: 'p', source: { kind: 'app' }, destination: { ...app, protocol: 'mailto:a@b.c' }, decision: /** @type {any} */ (decision()) }).protocol, 'invalid');
   // An app or unknown source carries no scope of a tab.
   assert.deepEqual(activity.record({ path: 'p', source: /** @type {any} */ ({ kind: 'unknown', worktree: 'w' }), destination, decision: /** @type {any} */ (decision()) }).source, { kind: 'unknown' });
+});
+
+test('a connection outcome keeps checked codes and counts only', () => {
+  const activity = createActivity();
+  const record = (/** @type {any} */ outcome) => activity.record({ path: 'core-local', source: { kind: 'app' }, destination,
+    decision: /** @type {any} */ (decision({ action: 'allow' })), outcome }).outcome;
+  assert.deepEqual(record({ result: 'ok', reason: null, up: 10, down: 20, ms: 5, token: 'valid', challenged: true, host: 'SECRET' }),
+    { result: 'ok', reason: null, up: 10, down: 20, ms: 5, token: 'valid', challenged: true });
+  assert.deepEqual(record({ result: 'rejected', reason: 'token missing: SECRET', up: -1, down: 1.5, ms: 'x', token: 'other' }),
+    { result: 'rejected', reason: null, up: 0, down: 0, ms: 0, token: 'missing', challenged: false });
+  assert.equal(record({ result: 'whatever' }), null);
+  assert.equal(record(undefined), null);
 });
 
 test('the history is bounded, oldest out first, and listeners are told of each event', () => {
