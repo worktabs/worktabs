@@ -12,6 +12,7 @@ const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getEle
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
+const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
 const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
 
 let settingsDialog = null;
@@ -186,6 +187,7 @@ function showSettingsForm(dialog) {
   fillBranchSelect(agents, dialog.branchAgent);
   settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
   settingsStalledDaysEl.value = String(dialog.stalledDays);
+  settingsOutboundRecordingEl.checked = dialog.outboundRecording === true;
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
@@ -252,6 +254,7 @@ async function saveSettings() {
       branchAgent: settingsBranchAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
       stalledDays: Number(settingsStalledDaysEl.value),
+      outboundRecording: settingsOutboundRecordingEl.checked,
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
     }).catch((error) => ({ error: error.message }));

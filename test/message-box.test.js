@@ -65,6 +65,8 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   // The Dashboard's "Change period" opens Settings at its field.
   assert.deepEqual([settingsDialog({ section: 'general', focus: 'stalledDays', stalledDays: 14 })].map(({ focus, stalledDays }) => [focus, stalledDays]), [['stalledDays', 14]]);
   assert.equal(settingsDialog({ focus: 'elsewhere' }).focus, undefined);
+  assert.equal(settingsDialog({ outboundRecording: true }).outboundRecording, true);
+  assert.equal(settingsDialog(/** @type {any} */ ({ outboundRecording: 'yes' })).outboundRecording, false);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
@@ -72,6 +74,7 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     appVersion: '',
     canCheckApp: false,
     stalledDays: 7,
+    outboundRecording: false,
     editorSettings,
     agents: ['claude', 'codex'],
     defaultAgent: 'codex',

@@ -95,8 +95,8 @@ function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
 }
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, stalledDays?: number, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, platform?: string }} [options] */
-function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', stalledDays = 7, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, platform = process.platform } = {}) {
+/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, platform?: string }} [options] */
+function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, platform = process.platform } = {}) {
   return {
     kind: 'settings',
     // The Locations page shows WSL only on Windows, before its own read answers.
@@ -109,6 +109,7 @@ function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode =
     // The field a link opened Settings for (the Dashboard's "Change period").
     ...(focus === 'stalledDays' ? { focus } : {}),
     stalledDays: Number.isInteger(stalledDays) ? stalledDays : 7,
+    outboundRecording: outboundRecording === true,
     agents: Array.isArray(agents) ? agents.map(text) : [],
     defaultAgent: text(defaultAgent),
     branchAgent: text(branchAgent),

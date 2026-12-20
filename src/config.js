@@ -89,6 +89,9 @@ const DEFAULTS = {
   harnessRecord: true,
   // Hide the viewer and block launches without switching off Harness.
   visualizer: true,
+  // Preview: local tabs started while this is true send their proxy-aware connections through
+  // Worktabs' core, which records where each goes and blocks nothing (docs/outbound.md#the-core).
+  outboundRecording: false,
   // Development only: loopback port for scripted checks (0 = off).
   controlPort: 0,
 };
@@ -118,6 +121,7 @@ const SAVED_KEYS = [
   'updateCheck',
   'restrictExtensionGallery',
   'editorSettings',
+  'outboundRecording',
 ];
 
 // The loaded settings: DEFAULTS overlaid with the file, plus what is worked out from them.
@@ -158,6 +162,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.releaseAgeOverrides = releaseAgeOverrides(user.minimumReleaseAge);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.stalledDays = stalledDays(config.stalledDays);
+  config.outboundRecording = config.outboundRecording === true;
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
   config.resolvedExtensionsDir = config.extensionsDir || path.join(userDataDir, 'extensions');
