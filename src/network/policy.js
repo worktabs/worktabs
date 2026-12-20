@@ -358,6 +358,16 @@ function modeFor(policy, chain) {
 }
 
 /**
+ * The mode that applies to a source: its worktree's, else its repository's, else the app's.
+ * @param {Policy} policy
+ * @param {Source} source
+ * @returns {Mode}
+ */
+function modeOf(policy, source) {
+  return modeFor(policy, scopeChain(source)).mode;
+}
+
+/**
  * @param {Rule} rule
  * @param {Destination} destination
  * @param {Ip | null} address
@@ -561,6 +571,26 @@ function judge(mode, match, internal, approval, source) {
 }
 
 /**
+ * A link handed to another app by its scheme (mailto:, vscode:, file:, a custom one), which names
+ * no destination the rules can match: no rule can allow it. Standard lets it go and Monitor
+ * records it; Strict and Offline deny it, as they deny what no rule allows.
+ * @param {Policy | null} policy null when no policy can be applied
+ * @param {Source} source
+ * @returns {Decision}
+ */
+function evaluateHandoff(policy, source) {
+  if (!source || !['app', 'workload', 'unknown'].includes(source.kind)) return decision({ action: 'deny', reason: 'invalid-request' });
+  if (!policy) return decision({ action: 'deny', reason: 'policy-unavailable' });
+  const { mode, scope } = modeFor(policy, scopeChain(source));
+  if (mode === 'monitor') {
+    return decision({ action: 'allow', reason: 'monitor', mode, scope, matched: { action: 'allow', reason: 'default-allow', rule: null } });
+  }
+  if (mode === 'standard') return decision({ action: 'allow', reason: 'default-allow', mode, scope });
+  const reason = mode === 'offline' ? 'offline' : source.kind === 'unknown' ? 'unknown-source' : 'not-allowed';
+  return decision({ action: 'deny', reason, mode, scope });
+}
+
+/**
  * The open connections to close after the policy changed. Each is decided again with the new
  * policy, without approvals, and closed when it is now denied. One that no rule allows any more
  * but was opened with an approval stays: the approval was for that operation, until it ends.
@@ -576,5 +606,5 @@ function connectionsToClose(policy, connections, context = {}) {
 }
 
 module.exports = {
-  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, loadPolicy, parsePolicy, scopeChain, scopeKey,
+  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, evaluateHandoff, loadPolicy, modeOf, parsePolicy, scopeChain, scopeKey,
 };

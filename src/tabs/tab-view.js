@@ -32,7 +32,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
       // code-server's proxy (unproxiedUrl).
       const folder = folderFromUrl(url, tab);
       if (folder) openTab(folder);
-      else if (/^https?:/i.test(url)) openExternal(unproxiedUrl(url, contents.getURL()) || url);
+      else if (/^https?:/i.test(url)) openExternal(unproxiedUrl(url, contents.getURL()) || url, tab);
       return { action: 'deny' };
     });
     // VS Code asks for close confirmation through beforeunload; the tab bar decides instead.

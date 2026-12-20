@@ -2,7 +2,7 @@
 
 Outbound rules decide which destinations the app, a repository or a worktree may connect to. This page defines how they behave. The planned work is tracked in [#369](https://github.com/worktabs/worktabs/issues/369).
 
-**Status:** only the rules and the decisions are built so far (`src/network/`). Nothing reads a rules file, observes a connection or blocks one yet. Later stages connect them to Electron's requests ([#371](https://github.com/worktabs/worktabs/issues/371)), to the activity view ([#372](https://github.com/worktabs/worktabs/issues/372)), and to workloads on each platform ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)).
+**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). There is no view of the activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)).
 
 ## Modes
 
@@ -108,6 +108,38 @@ This catches accidental and simple changes. It does not stop a determined proces
 - An invalid file does not block your tabs' local services, so the tabs keep working while you fix or remove it.
 - The platform stages document how to remove anything they install, and Worktabs leaves existing system firewall rules alone.
 
+## The rules file
+
+The rules are in `outbound-rules.json` in the [data folder](config.md). Without the file, the mode is Monitor.
+
+- Worktabs reads the file at start and checks it again every 2 seconds while it runs.
+- Until the settings page for the rules exists ([#372](https://github.com/worktabs/worktabs/issues/372)), you write the file yourself. Worktabs then shows a dialog: **Apply** applies it, **Not now** keeps the rules applied before. A version you decline is not asked about again until the file changes again. A file you wrote but never applied is also asked about at the next start.
+- Worktabs keeps the version you applied in `outbound-trusted.json` beside it, so the rules applied last survive a restart. If you never applied a file, nothing but the tabs' local services goes out until you apply or remove it.
+- An invalid file is not applied. A dialog lists the problems (the first five, and how many more).
+- If you remove the file after applying one, Worktabs asks before it returns to the defaults.
+
+## Electron
+
+Every session of the app is checked before its first request: the side bar and dialog pages, the tabs' workbenches and their webviews, the hidden update probe, the title bar with Dashboard and the visualizers, and the GitHub view. The main process's `net.fetch` uses the default session, so update checks, the downloads of code-server and extensions, Open VSX and Worktabs' own updates are checked too. A session created by anything else is checked as well, with an unknown source.
+
+- **What is checked:** HTTP and HTTPS requests, WebSocket handshakes, and each redirect hop, as a new request for its destination. A denied request is cancelled before Chromium sends anything, so the destination receives nothing. A download is checked as a request, and its URLs are checked again when it starts.
+- **Sources:** a request from a tab's workbench or its webviews has that tab's worktree and repository as they are listed in the side bar, also while the tab closes and its page stays a moment to save its state. The app's pages, the update probe and the main process are the app. A request no page owns, such as a service worker's, belongs to the code-server whose origin started it: Chromium gives that origin, and a page's script cannot change it. A webview's site (`<uuid>.localhost:<port>`) belongs to the worktree whose page loaded it first, even after its port goes to another tab, and its storage, service workers included, is deleted with the port's. No code-server takes a released port until that deletion is done, or for the rest of the run if it failed. Since that is known only while Worktabs runs, the service workers the tabs' sessions kept from an earlier run are deleted before the first workbench loads; webviews register theirs again as they load. Otherwise it is unknown, and in the tabs' sessions it goes out only if the app's rules and those of every tab open or closed since Worktabs started would let it, so a tab's script cannot leave its worktree's rules through a service worker, which may outlive its tab.
+- **Local services:** while a tab's code-server runs, the tab may reach its port on `127.0.0.1` and `localhost`, and its webviews' sites (`<hash>.localhost`) on that port. The update probe may reach its own code-server, and the title bar the visualizer it opened. Another tab's code-server, a stopped tab's old port and anything an unknown source asks for are not local services.
+- **External links:** every link Worktabs opens in the system browser is checked first, as a handoff to another app. A denied link never starts the browser. What the browser connects to after that is outside Worktabs. A link another app opens by its scheme (`mailto:`, `vscode:`, `file:` or a custom one) is checked as well, as a handoff to that app, and recorded with its scheme alone: no address, path or query. No rule can name such a link, so Standard and Monitor open it, and Strict and Offline deny it. A link with a destination the rules can read, such as `wss:`, is decided by that destination.
+- **Asking:** there is no place to approve a connection yet. In Strict, a connection that would ask is denied, and its activity says no prompt was available.
+- **Existing restrictions stay:** the rules run before the other request handlers of a session, and a request they allow still goes through those. The webview cookie, the visualizer's single origin and the GitHub view's limits keep working as before.
+
+Limits:
+
+- Chromium resolves names itself, so these decisions are `unresolved`: a range rule or an internal address check applies to IP literals only, not to a name that resolves to such an address.
+- A request is decided when it starts. An open WebSocket or download keeps going when the rules change.
+- The main process also connects without Electron, outside these rules: Node's own HTTP for the helper extension and code-server's readiness checks (all to this machine), and the commands it runs (git, gh, ssh, `wsl.exe`, `claude -p`). The coverage report lists these as `none`.
+- Electron's paths are verified on Windows. On macOS and Linux they are reported as `unverified` until they are tested there.
+
+### Activity
+
+Each decision is kept in memory for the activity view ([#372](https://github.com/worktabs/worktabs/issues/372)), the last 1,000 of them. An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
+
 ## How it is built
 
 `src/network/` runs without Electron:
@@ -116,6 +148,10 @@ This catches accidental and simple changes. It does not stop a determined proces
 - `destinations.js`: host spelling, URLs, host patterns and ports.
 - `policy.js`: the rules file (`parsePolicy`, `loadPolicy`), decisions (`evaluate`), one-time approvals (`Approvals`) and the open connections to close after a change (`connectionsToClose`).
 - `coverage.js`: the mode in effect on each path (`protection`, `coverageReport`) and whether a launch may start (`launchCheck`).
+- `request-hooks.js`: Electron keeps one listener of each request event per session, and a second registration replaces the first. Every handler of a session registers here instead and shares that listener. The outbound check runs first.
+- `electron-outbound.js`: the check on each session, the opener for external links, and the coverage of Electron's paths (`electronCoverage`).
+- `activity.js`: the bounded history of decisions, and listeners for new ones.
+- `rules-store.js`: the rules file, the trusted copy and the confirmation dialog.
 
 Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`, `upstream-proxy`, `proxy-target-unknown`) for the activity view's labels. The history records the outcome of each connection separately (ok, closed, rejected, error).
 
