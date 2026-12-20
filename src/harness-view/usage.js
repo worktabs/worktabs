@@ -262,10 +262,11 @@ function createUsagePanel(request, send) {
   }
 
   /**
-   * A ranked list: a name, a bar for `value(item)`, then the two `cells` of each item.
-   * @param {string} id @param {any[]} items @param {string[]} heads the headings of the two cells
+   * A ranked list: a name, a bar for `value(item)`, then the `cells` of each item: the first an
+   * amount, the rest muted. A list with three cells takes the `wide` class (usage.css).
+   * @param {string} id @param {any[]} items @param {string[]} heads the headings of the cells
    * @param {(item: any) => string} name @param {(item: any) => number} value
-   * @param {(item: any) => [string | Node, string]} cells @param {string} none shown without items
+   * @param {(item: any) => [string | Node, ...string[]]} cells @param {string} none shown without items
    * @param {(item: any) => Node[]} [before] shown before the name, such as a provider's mark
    */
   function drawRank(id, items, heads, name, value, cells, none, before = () => []) {
@@ -278,14 +279,15 @@ function createUsagePanel(request, send) {
       fill.style.width = value(item) / top * 100 + '%';
       track.append(fill);
       const label = name(item);
-      const [first, second] = cells(item);
+      const [first, ...rest] = cells(item);
       const amount = node('span', 'number');
       amount.append(first);
       const title = node('span', 'name');
       title.title = label;
       title.append(...before(item), label);
-      return [title, track, amount, node('span', 'number muted', second)];
+      return [title, track, amount, ...rest.map((text) => node('span', 'number muted', text))];
     });
+    list.classList.toggle('wide', heads.length > 2);
     list.replaceChildren(...(items.length ? [...head, ...rows] : [node('span', 'none', none)]));
   }
 
@@ -427,19 +429,45 @@ function createUsagePanel(request, send) {
     byId('pull-status-text').textContent = lines.join(' ');
   }
 
-  function drawPullTiles(view) {
-    const { count, median, max, outside, outsideShare, inside, insideShare } = view.tiles;
+  // The fix rounds tile: the mean of the PRs whose fix rounds are known, and how many those are
+  // when not all.
+  function roundsSub(view, roundsFrom) {
+    const { count, rounds, roundsKnown } = view.tiles;
+    if (rounds === null) {
+      return roundsFrom ? t('Counted from {date}', { date: shortDate.format(usageModel.dateOf(roundsFrom)) }) : t('Average per PR');
+    }
+    return roundsKnown < count ? t('Average of {known} of {count} PRs', { known: whole.format(roundsKnown), count: whole.format(count) })
+      : t('Average per PR');
+  }
+
+  function drawPullTiles(view, roundsFrom) {
+    const { count, median, max, outside, outsideShare, rounds } = view.tiles;
     const ofAll = (value) => (value === null ? '—' : t('{share} of all tokens', { share: share.format(value) }));
     byId('pull-tiles').replaceChildren(
       tile(t('Merged PRs'), whole.format(count), periodText(view)),
       tile(t('Per PR'), median === null ? '—' : tokens(median), max === null ? t('Median') : t('Median · max {tokens}', { tokens: tokens(max) })),
       tile(t('Not in a merged PR'), tokens(outside), ofAll(outsideShare)),
-      tile(t('In merged PRs'), tokens(inside), ofAll(insideShare)),
+      tile(t('Fix rounds'), rounds === null ? '—' : rate.format(rounds), roundsSub(view, roundsFrom)),
     );
   }
 
+  // A chip of a PR's rework (pullModel.chips): amber or red with its icon when it stands out,
+  // quiet otherwise. The words say what it counts, so the color is never all there is.
+  const CHIPS = {
+    rounds: { icon: 'refresh', tone: 'many', text: (count) => (count === 1 ? t('1 fix round') : t('{count} fix rounds', { count })) },
+    ci: { icon: 'checkFailed', tone: 'failed', text: (count) => (count === 1 ? t('1 CI failure') : t('{count} CI failures', { count })) },
+    pushes: { icon: 'unpushed', tone: 'many', text: (count) => (count === 1 ? t('1 push after opening') : t('{count} pushes after opening', { count })) },
+  };
+  function reworkChip({ kind, count, alert }) {
+    const { icon: name, tone, text } = CHIPS[kind];
+    const chip = node('span', `hold rework ${alert ? tone : 'quiet'}`);
+    // No CI failure is a pass, not a quiet cross.
+    chip.append(icon(kind === 'ci' && count === 0 ? 'checkPassed' : name), text(count));
+    return chip;
+  }
+
   // A merged pull request: its number and title, which open it on GitHub, its tokens, a bar, and
-  // its repository and day under them (#424 adds its rework there).
+  // its repository, day and rework under them. Rework that is not known has no chip.
   function pullRow(pull, top) {
     const row = node('div', 'pull');
     const first = node('div', 'pull-line');
@@ -457,7 +485,8 @@ function createUsagePanel(request, send) {
     track.append(fill);
     const second = node('div', 'pull-line pull-meta');
     second.append(node('span', '', pull.name === null ? t('Unknown folder') : pull.name),
-      node('span', '', t('Merged {date}', { date: shortDate.format(usageModel.dateOf(pull.merged)) })));
+      node('span', '', t('Merged {date}', { date: shortDate.format(usageModel.dateOf(pull.merged)) })),
+      ...pullModel.chips(pull).filter((chip) => chip.count !== null).map(reworkChip));
     row.append(first, track, second);
     return row;
   }
@@ -478,7 +507,7 @@ function createUsagePanel(request, send) {
     byId('pull-status').hidden = view.empty;
     pullStatus(view, pulls.asking);
     body.hidden = false;
-    drawPullTiles(view);
+    drawPullTiles(view, pulls.roundsFrom || '');
     byId('pull-chart-card').hidden = !view.monthly;
     if (view.monthly) {
       byId('pull-chart-title').textContent = t('Tokens per PR · {period}', { period: span });
@@ -496,9 +525,10 @@ function createUsagePanel(request, send) {
     more.hidden = view.merged.length <= SHOWN_PULLS;
     more.textContent = allPulls ? t('Show fewer') : t('Show all {count}', { count: view.merged.length });
     byId('pull-repos-title').textContent = t('Per PR by repository · {period}', { period: span });
-    drawRank('pull-repos', view.repos, [t('Median'), t('PRs')],
+    drawRank('pull-repos', view.repos, [t('Median'), t('PRs'), t('Fix rounds')],
       (item) => item.name === null ? t('Unknown folder') : item.name, (item) => item.median || 0,
-      (item) => [item.median === null ? '—' : tokens(item.median), pullCount(item.count)], t('No token usage in this scope yet.'));
+      (item) => [item.median === null ? '—' : tokens(item.median), pullCount(item.count), item.rounds === null ? '—' : rate.format(item.rounds)],
+      t('No token usage in this scope yet.'));
   }
 
   function draw() {

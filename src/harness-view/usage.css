@@ -170,6 +170,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+.rank.wide { grid-template-columns: minmax(60px, max-content) minmax(40px, 1fr) auto auto auto; }
 .rank .head { font-size: 11px; color: var(--text-muted); }
 .rank .name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank .number { text-align: right; white-space: nowrap; }
@@ -230,6 +231,13 @@
 .pull-number { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--pull-merged); }
 .pull-number .icon { width: 13px; height: 13px; align-self: center; stroke-width: 1.4; }
 .pull-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A PR's rework: the stalled card's chips (.hold in stalled.css), amber when it stands out, red for
+   CI failures, and quiet (muted, no border) otherwise. */
+.pull-meta .hold { align-self: center; }
+.hold.rework.many { --hold: var(--hold-uncommitted); }
+.hold.rework.failed { --hold: var(--checks-failure); }
+.hold.rework.quiet { padding: 0 4px; border-color: transparent; background: transparent; font-weight: 400; }
 
 @media (forced-colors: active) {
   .col > div, .meter-fill, #usage .legend i, .tip i { forced-color-adjust: none; border: 1px solid CanvasText; }

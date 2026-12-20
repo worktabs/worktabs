@@ -4,9 +4,9 @@
 const { parseLinuxPath } = require('../wsl/wsl');
 const { hostnameIn, jsonHosts, parseRemote, providerOf, remoteKey, remoteOf, remoteParts, statusHosts } = require('./github-remote');
 const {
-  APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, answerOf, checksUrl, isApproved, mergedAtHead, mergedPullsQuery, pullsQuery,
-  readApproved, readChecks, readHeads, readMergedPulls, readOwnedRepos, readPulls, readVisibility, startsChecks,
-  visibilityGroups, visibilityQuery,
+  APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, activityArgs, answerOf, checksUrl, isApproved, mergedAtHead, mergedPullsQuery,
+  pullsQuery, readApproved, readChecks, readHeads, readMergedPulls, readOwnedRepos, readPulls, readPushes, readRework,
+  readVisibility, reworkQuery, startsChecks, visibilityGroups, visibilityQuery,
 } = require('./github-queries');
 
 function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, runGit }) {
@@ -187,6 +187,48 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
     return found;
   }
 
+  // Pull requests asked about in one call to pullRework: each asks for its commits' check suites.
+  const REWORK_BATCH = 20;
+
+  // The rework of the merged pull requests `pulls` ({ number, branch, createdAt, mergedAt }) of
+  // the GitHub repository `repo`: number -> { ci, pushes, retry }. `ci` (readRework) and
+  // `pushes` (readPushes) are null when GitHub does not say, and `ci` also when it is 0 of a
+  // part (capped): a count it gives may be short, but is never a 0 that is not known. `retry`:
+  // GitHub left the pull request or its branch's activities out this time. One call to gh where
+  // `folder` is for each REWORK_BATCH pull requests, and one for each branch's activities.
+  // Rejects as branchPulls does when the CI query fails.
+  async function pullRework(repo, pulls, { folder = null, timeout = 30000 } = {}) {
+    const host = new URL(repo.url).host;
+    /** @type {Map<number, { ci: number, capped: boolean }>} */
+    const failures = new Map();
+    for (let i = 0; i < pulls.length; i += REWORK_BATCH) {
+      const numbers = pulls.slice(i, i + REWORK_BATCH).map((pull) => pull.number);
+      const { query, variables } = reworkQuery(repo, numbers);
+      const answer = await graphql(host, query, variables, { folder, timeout });
+      for (const [number, found] of readRework(answer, numbers)) failures.set(number, found);
+    }
+    const activities = new Map();
+    for (const branch of new Set(pulls.map((pull) => pull.branch))) {
+      try {
+        const args = ['api', '--hostname', host, ...activityArgs(repo, branch)];
+        activities.set(branch, JSON.parse(await runAt(folder, 'gh', args, timeout, { shellEnv: true })));
+      } catch {
+        // Asked again later; the pull requests' CI failures stand.
+      }
+    }
+    const found = new Map();
+    for (const pull of pulls) {
+      const failed = failures.get(pull.number);
+      const read = activities.has(pull.branch);
+      found.set(pull.number, {
+        ci: failed && (failed.ci || !failed.capped) ? failed.ci : null,
+        pushes: read ? readPushes(activities.get(pull.branch), pull) : null,
+        retry: !read || !failed,
+      });
+    }
+    return found;
+  }
+
   // ---- Visibility of repositories ------------------------------------------------------------
 
   // Repositories asked about in one call: the query names each, and a command line has a limit.
@@ -284,6 +326,7 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
     mergedAtHead,
     mergedPulls,
     ownedRepos,
+    pullRework,
     pageUrl,
     parseRemote,
     providerOf,

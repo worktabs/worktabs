@@ -69,6 +69,7 @@ const {
   mergedPulls,
   ownedRepos,
   pageUrl,
+  pullRework,
   readGithubRepo,
   readRemotes,
   repoVisibility,
@@ -364,7 +365,7 @@ const tokenUsage = harnessRecord ? new TokenUsage({
   }),
 }) : null;
 // The merged pull requests those tokens went into, asked of GitHub with gh and kept for a while.
-const pullUsage = tokenUsage ? new PullUsage({ dataDir, remote: githubRemote, mergedPulls }) : null;
+const pullUsage = tokenUsage ? new PullUsage({ dataDir, remote: githubRemote, mergedPulls, pullRework }) : null;
 let tokenUsageTimer;
 let win;
 let sidebar;

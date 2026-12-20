@@ -285,30 +285,38 @@ test('the Time view shares the period and the scope, and the chosen view is reme
   assert.equal(again.views.children[1].getAttribute('aria-pressed'), 'true');
 });
 
-// [day, repository, flags, pull request, tokens], as pullRows sends them.
+// [day, repository, flags, pull request, tokens, fix rounds], as pullRows sends them. #3 was worked
+// on before fix rounds were counted, and GitHub has not said how often #5 failed CI.
 const checkedAt = new Date(2026, 11, 20, 9, 5).getTime();
 const pulls = {
   repos: ['app', 'lib'],
   list: [
-    { key: 'app#12', repo: 0, number: 12, title: 'Add the PR view', merged: '2026-12-18' },
-    { key: 'lib#3', repo: 1, number: 3, title: 'Fix the parser', merged: '2026-12-10' },
-    { key: 'app#5', repo: 0, number: 5, title: 'Older work', merged: '2026-06-01' },
+    { key: 'app#12', repo: 0, number: 12, title: 'Add the PR view', merged: '2026-12-18', counted: true, ci: 2, pushes: 5 },
+    { key: 'lib#3', repo: 1, number: 3, title: 'Fix the parser', merged: '2026-12-10', counted: false, ci: 0, pushes: null },
+    { key: 'app#5', repo: 0, number: 5, title: 'Older work', merged: '2026-06-01', counted: true, ci: null, pushes: 1 },
   ],
   rows: [
-    ['2026-11-01', 0, 3, 0, 1_000_000],
-    ['2026-12-17', 0, 3, 0, 3_000_000],
-    ['2026-12-09', 1, 0, 1, 2_000_000],
-    ['2026-12-19', 0, 3, -1, 1_000_000],
-    ['2026-05-30', 0, 1, 2, 500_000],
+    ['2026-11-01', 0, 3, 0, 1_000_000, 1],
+    ['2026-12-17', 0, 3, 0, 3_000_000, 3],
+    ['2026-12-09', 1, 0, 1, 2_000_000, 2],
+    ['2026-12-19', 0, 3, -1, 1_000_000, 0],
+    ['2026-05-30', 0, 1, 2, 500_000, 0],
   ],
   status: [{ repo: 0, status: 'ok', checkedAt }, { repo: 1, status: 'signed-out', checkedAt }],
   asking: false,
+  roundsFrom: '2026-10-01',
 };
 
 test('the PR view counts merged PRs of the period with all their tokens, and the tokens in none', () => {
   const daily = pullModel.summarize(pulls, '2026-12-20');
   assert.deepEqual(daily.merged.map((pull) => [pull.number, pull.tokens, pull.name]), [[12, 4_000_000, 'app'], [3, 2_000_000, 'lib']]);
-  assert.deepEqual(daily.tiles, { count: 2, median: 3_000_000, max: 4_000_000, outside: 1_000_000, outsideShare: 1 / 6, inside: 5_000_000, insideShare: 5 / 6 });
+  assert.deepEqual(daily.tiles, {
+    count: 2, median: 3_000_000, max: 4_000_000, outside: 1_000_000, outsideShare: 1 / 6, inside: 5_000_000, insideShare: 5 / 6,
+    rounds: 4, roundsKnown: 1, ci: 2, pushes: 5,
+  });
+  // Rework not known stays null, never 0.
+  assert.deepEqual(daily.merged.map((pull) => [pull.number, pull.rounds, pull.ci, pull.pushes]), [[12, 4, 2, 5], [3, null, 0, null]]);
+  assert.deepEqual(daily.repos.map((item) => item.rounds), [4, null]);
   assert.deepEqual(daily.repos.map((item) => [item.name, item.median, item.count]), [['app', 4_000_000, 1], ['lib', 2_000_000, 1]]);
   assert.deepEqual(daily.columns, []);
   assert.deepEqual(daily.status.map((item) => [item.name, item.status]), [['app', 'ok'], ['lib', 'signed-out']]);
@@ -332,6 +340,17 @@ test('the PR view counts merged PRs of the period with all their tokens, and the
   const empty = pullModel.summarize({ ...pulls, rows: [], list: [] }, '2026-12-20');
   assert.equal(empty.empty, true);
   assert.deepEqual([empty.tiles.median, empty.tiles.max, empty.tiles.outsideShare], [null, null, null]);
+  assert.deepEqual([empty.tiles.rounds, empty.tiles.ci, empty.tiles.pushes], [null, null, null]);
+  // The worktree scope sums its own rows' fix rounds; the monthly period has PR 5's 0.
+  assert.equal(pullModel.summarize(pulls, '2026-12-20', { scope: 'worktree' }).merged[0].rounds, 4);
+  assert.equal(monthly.merged.find((pull) => pull.number === 5).rounds, 0);
+});
+
+test('rework chips stand out at 3 fix rounds, 1 CI failure and 5 pushes, and are unknown without a count', () => {
+  const kinds = (pull) => pullModel.chips(pull).map(({ kind, count, alert }) => `${kind}:${count}:${alert}`);
+  assert.deepEqual(kinds({ rounds: 2, ci: 0, pushes: 4 }), ['rounds:2:false', 'ci:0:false', 'pushes:4:false']);
+  assert.deepEqual(kinds({ rounds: 3, ci: 1, pushes: 5 }), ['rounds:3:true', 'ci:1:true', 'pushes:5:true']);
+  assert.deepEqual(kinds({ rounds: null, ci: null, pushes: 0 }), ['rounds:null:false', 'ci:null:false', 'pushes:0:false']);
 });
 
 test('the PR view lists the PRs, opens one, asks GitHub again, and shows what gh said', () => {
@@ -342,12 +361,18 @@ test('the PR view lists the PRs, opens one, asks GitHub again, and shows what gh
   assert.equal(parts.pulls.hidden, false);
   assert.equal(parts.usage.hidden, true);
   assert.deepEqual($('pull-tiles').children.map((tile) => tile.textContent), [
-    'Merged PRs2Last 30 days', 'Per PR3MMedian · max 4M', 'Not in a merged PR1M17% of all tokens', 'In merged PRs5M83% of all tokens',
+    'Merged PRs2Last 30 days', 'Per PR3MMedian · max 4M', 'Not in a merged PR1M17% of all tokens', 'Fix rounds4.0Average of 1 of 2 PRs',
   ]);
   assert.equal($('pull-list-title').textContent, 'PRs with the most tokens · Last 30 days');
   const rows = $('pull-list').children;
   assert.equal(rows.length, 2);
   assert.match(rows[0].textContent, /^#12Add the PR view4Mapp/);
+  // Rework on the second line: what stands out in its color, the rest quiet, and none for what is
+  // not known.
+  const chips = (row) => [...row.querySelectorAll('.hold')].map((chip) => `${chip.className}|${chip.textContent}`);
+  assert.deepEqual(chips(rows[0]), ['hold rework many|4 fix rounds', 'hold rework failed|2 CI failures', 'hold rework many|5 pushes after opening']);
+  assert.deepEqual(chips(rows[1]), ['hold rework quiet|0 CI failures']);
+  assert.deepEqual([...rows[0].querySelectorAll('.hold')].map((chip) => chip.children[0]?.tagName.toLowerCase()), ['svg', 'svg', 'svg'], 'each chip has an icon');
   rows[0].querySelector('.pull-link').click();
   assert.deepEqual(sent.at(-1), { type: 'usage-pull', key: 'app#12' });
   assert.equal($('pull-more').hidden, true);
@@ -356,7 +381,8 @@ test('the PR view lists the PRs, opens one, asks GitHub again, and shows what gh
   $('pull-refresh').click();
   assert.deepEqual(sent.at(-1), { type: 'usage-pulls' });
   assert.equal($('pull-status-text').textContent, 'Asking GitHub for merged PRs…');
-  assert.match($('pull-repos').textContent, /app4M1 PR/);
+  // Each repository's fix rounds per PR, — where none are known.
+  assert.match($('pull-repos').textContent, /app4M1 PR4\.0lib2M1 PR—/);
 
   period.children[1].click();
   assert.equal($('pull-chart-card').hidden, false);

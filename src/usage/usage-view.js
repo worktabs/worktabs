@@ -224,42 +224,63 @@ function totalOf(agents) {
   return total;
 }
 
+// The fix rounds of an agent's counts (token-usage.js).
+const roundsOf = (agents) => Object.values(agents || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+
 /**
  * The PR view's data, with the pull requests `pulls` (PullUsage) knows. Rows are [day, repository
- * index, scope flags, pull request index (-1 for none), tokens], placed as usageRows places them,
- * over every day kept: a pull request merged in the last 12 months has tokens from before them.
- * `list`: the pull requests rows point to ({ key, repo, number, title, merged: its day });
- * `status`: each repository GitHub was asked about ({ repo, status, checkedAt }, see PullUsage).
- * Tells `pulls` the branches to ask about (want) and the pull requests shown (shown).
+ * index, scope flags, pull request index (-1 for none), tokens, fix rounds], placed as usageRows
+ * places them, over every day kept: a pull request merged in the last 12 months has tokens from
+ * before them. `list`: the pull requests rows point to ({ key, repo, number, title, merged: its
+ * day, counted: whether fix rounds were counted on all its days, ci and pushes: its rework from
+ * GitHub, null when not known }); `status`: each repository GitHub was asked about ({ repo,
+ * status, checkedAt }, see PullUsage). Tells `pulls` the branches to ask about (want) and the pull
+ * requests shown (shown). `roundsFrom`: the day fix rounds started counting, '' for all.
  * @param {import('./token-usage').Days} days
  * @param {Map<string, Place>} places
  * @param {{ repo?: string | null, folder?: string } | null} active
  * @param {InstanceType<typeof import('./pull-usage').PullUsage>} pulls
+ * @param {{ rounds?: import('./token-usage').Rounds, roundsSince?: number }} [counted] the fix
+ *   rounds, and since when they are counted (TokenUsage)
  */
-function pullRows(days, places, active, pulls) {
+function pullRows(days, places, active, pulls, { rounds = {}, roundsSince = 0 } = {}) {
+  const roundsFrom = roundsSince ? dayOf(roundsSince) : '';
   const placed = repoIndex(active);
   /** @type {Map<string, import('./pull-usage').Wanted>} */
   const wanted = new Map();
-  /** @type {{ key: string, repo: number, number: number, title: string, merged: string }[]} */
+  /** @type {{ key: string, repo: number, number: number, title: string, merged: string, counted: boolean,
+   *   ci: number | null, pushes: number | null }[]} */
   const list = [];
   const listed = new Map();
   /** @type {Map<string, { folder: string, number: number }>} */
   const shown = new Map();
   const asked = new Map();
   const rows = new Map();
-  for (const day of Object.keys(days).sort()) {
-    for (const [folder, branches] of Object.entries(days[day])) {
+  // A day's folders and branches with tokens or fix rounds (a prompt's reply can land on the next
+  // day).
+  const cells = (day) => {
+    const folders = new Map();
+    for (const [folder, branches] of [...Object.entries(days[day] || {}), ...Object.entries(rounds[day] || {})]) {
+      folders.set(folder, new Set([...(folders.get(folder) || []), ...Object.keys(branches)]));
+    }
+    return folders;
+  };
+  for (const day of [...new Set([...Object.keys(days), ...Object.keys(rounds)])].sort()) {
+    for (const [folder, branches] of cells(day)) {
       const place = places.get(folder) || { repo: '', worktree: folder };
       const { repo, flags } = placed.place(place);
       const repoKey = place.repo ? keyOf(place.repo) : '';
-      for (const [branch, agents] of Object.entries(branches)) {
-        const total = totalOf(agents);
-        if (!total) continue;
+      for (const branch of branches) {
+        const total = totalOf(days[day]?.[folder]?.[branch] || {});
+        const fixes = roundsOf(rounds[day]?.[folder]?.[branch]);
+        if (!total && !fixes) continue;
         let pull = -1;
         if (repoKey && branch) {
-          const want = wanted.get(repoKey) || { folder: place.repo, branches: new Map() };
+          const want = wanted.get(repoKey) || { folder: place.repo, branches: new Map(), days: new Map() };
           // Days come in order: the last one set is the branch's last day of tokens.
           want.branches.set(branch, day);
+          const dated = (want.days ||= new Map());
+          dated.set(branch, (dated.get(branch) || new Set()).add(day));
           wanted.set(repoKey, want);
           const known = pulls.repo(repoKey);
           if (known) asked.set(repo, known);
@@ -267,15 +288,21 @@ function pullRows(days, places, active, pulls) {
           if (found) {
             const key = `${repoKey}#${found.number}`;
             if (!listed.has(key)) {
-              listed.set(key, list.push({ key, repo, number: found.number, title: found.title, merged: dayOf(found.mergedAt) }) - 1);
+              // Its first day comes first: fix rounds were counted on all its days from then on.
+              const rework = known?.rework?.[found.number];
+              listed.set(key, list.push({
+                key, repo, number: found.number, title: found.title, merged: dayOf(found.mergedAt),
+                counted: day >= roundsFrom, ci: rework?.ci ?? null, pushes: rework?.pushes ?? null,
+              }) - 1);
               shown.set(key, { folder: place.repo, number: found.number });
             }
             pull = listed.get(key);
           }
         }
         const id = JSON.stringify([day, repo, flags, pull]);
-        const row = rows.get(id) || [day, repo, flags, pull, 0];
+        const row = rows.get(id) || [day, repo, flags, pull, 0, 0];
         row[4] += total;
+        row[5] += fixes;
         rows.set(id, row);
       }
     }
@@ -283,7 +310,7 @@ function pullRows(days, places, active, pulls) {
   pulls.want(wanted);
   pulls.shown = shown;
   const status = [...asked].map(([repo, known]) => ({ repo, status: known.status, checkedAt: known.checkedAt }));
-  return { repos: placed.labels(), list, rows: [...rows.values()], status, asking: Boolean(pulls.refreshing) };
+  return { repos: placed.labels(), list, rows: [...rows.values()], status, asking: Boolean(pulls.refreshing), roundsFrom };
 }
 
 /**
@@ -309,7 +336,7 @@ async function usageData(usage, { known, active, runGit, now = usage.now(), acti
   return {
     ...usageRows(days, places, active, now), reading: Boolean(usage.scanning),
     ...(activity ? { time: timeRows(entries, places, active, now) } : {}),
-    ...(pulls ? { pulls: pullRows(days, places, active, pulls) } : {}),
+    ...(pulls ? { pulls: pullRows(days, places, active, pulls, { rounds: usage.rounds(), roundsSince: usage.state.roundsSince }) } : {}),
   };
 }
 
