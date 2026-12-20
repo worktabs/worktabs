@@ -21,11 +21,15 @@ const pull = (number, merged, title = `PR ${number}`) => ({ number, title, url: 
 test('a day of a branch goes to the first PR merged on that day or later, and none after the last merge', () => {
   // The branch name was used for two pull requests.
   const pulls = [pull(10, '2026-12-05'), pull(20, '2026-12-15')];
-  assert.equal(pullOf(pulls, '2026-12-01')?.number, 10);
-  assert.equal(pullOf(pulls, '2026-12-05')?.number, 10, 'the merge day itself');
-  assert.equal(pullOf(pulls, '2026-12-06')?.number, 20);
-  assert.equal(pullOf(pulls, '2026-12-16'), null);
-  assert.equal(pullOf([], '2026-12-01'), null);
+  assert.equal(pullOf({ pulls }, '2026-12-01')?.number, 10);
+  assert.equal(pullOf({ pulls }, '2026-12-05')?.number, 10, 'the merge day itself');
+  assert.equal(pullOf({ pulls }, '2026-12-06')?.number, 20);
+  assert.equal(pullOf({ pulls }, '2026-12-16'), null);
+  assert.equal(pullOf({ pulls: [] }, '2026-12-01'), null);
+  // GitHub gave only the newest: days before the oldest of them may belong to one left out.
+  const since = at('2026-12-03');
+  assert.equal(pullOf({ pulls, since }, '2026-12-02'), null);
+  assert.equal(pullOf({ pulls, since }, '2026-12-03')?.number, 10);
 });
 
 test('merged PRs are asked by head branch, without forks, the first merged first', () => {
@@ -38,10 +42,17 @@ test('merged PRs are asked by head branch, without forks, the first merged first
     node(9, '2026-12-10T00:00:00Z'), node(4, '2026-12-02T00:00:00Z'), node(5, '2026-12-03T00:00:00Z', { isCrossRepository: true }),
     node(6, null), null, node(7, '2026-12-04T00:00:00Z', { url: 'javascript:alert(1)' }),
   ] }, b1: null } } }, ['feat/a', 'main']);
-  assert.deepEqual(found.get('feat/a').map((item) => item.number), [4, 7, 9]);
-  assert.equal(found.get('feat/a')[1].url, '');
-  assert.deepEqual(found.get('feat/a')[0], { number: 4, title: 'T4', url: 'https://github.com/o/app/pull/4', mergedAt: Date.parse('2026-12-02T00:00:00Z'), createdAt: Date.parse('2026-12-01T00:00:00Z') });
-  assert.deepEqual(found.get('main'), []);
+  const { pulls, since } = found.get('feat/a');
+  assert.deepEqual(pulls.map((item) => item.number), [4, 7, 9]);
+  assert.equal(since, null);
+  assert.equal(pulls[1].url, '');
+  assert.deepEqual(pulls[0], { number: 4, title: 'T4', url: 'https://github.com/o/app/pull/4', mergedAt: Date.parse('2026-12-02T00:00:00Z'), createdAt: Date.parse('2026-12-01T00:00:00Z') });
+  assert.deepEqual(found.get('main'), { pulls: [], since: null });
+  // More than one page: the answer says how far back it goes.
+  const older = readMergedPulls({ data: { repository: { b0: { pageInfo: { hasNextPage: true }, nodes: [
+    node(30, '2026-12-10T00:00:00Z', { createdAt: '2026-12-08T00:00:00Z' }), node(29, '2026-12-07T00:00:00Z', { createdAt: '2026-12-06T00:00:00Z' }),
+  ] } } } }, ['release']);
+  assert.equal(older.get('release').since, Date.parse('2026-12-06T00:00:00Z'));
 });
 
 test('the client asks gh where the repository is, a hundred branches at a time', async () => {
@@ -74,7 +85,7 @@ function pullUsage(dir, { clock = { now }, answers = {}, remote = async () => ({
     mergedPulls: async (target, branches, options) => {
       asked.push({ target, branches, folder: options.folder });
       if (answers.error) throw answers.error;
-      return new Map(branches.map((branch) => [branch, answers[branch] || []]));
+      return new Map(branches.map((branch) => [branch, { pulls: answers[branch] || [], since: null }]));
     },
   });
   return { usage, asked };

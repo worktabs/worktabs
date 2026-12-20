@@ -182,7 +182,7 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
       const batch = branches.slice(i, i + MERGED_BATCH);
       const { query, variables } = mergedPullsQuery(repo, batch);
       const answer = await graphql(new URL(repo.url).host, query, variables, { folder, timeout });
-      for (const [branch, pulls] of readMergedPulls(answer, batch)) found.set(branch, pulls);
+      for (const [branch, answered] of readMergedPulls(answer, batch)) found.set(branch, answered);
     }
     return found;
   }

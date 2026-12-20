@@ -266,7 +266,7 @@ function pullRows(days, places, active, pulls) {
           wanted.set(repoKey, want);
           const known = pulls.repo(repoKey);
           if (known) asked.set(repo, known);
-          const found = known?.branches[branch] ? pullOf(known.branches[branch].pulls, day) : null;
+          const found = known?.branches[branch] ? pullOf(known.branches[branch], day) : null;
           if (found) {
             const key = `${repoKey}#${found.number}`;
             if (!listed.has(key)) {

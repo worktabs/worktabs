@@ -151,9 +151,9 @@ function readPulls(answer, branches, numbers = {}) {
 
 // ---- Merged pull requests of branches ------------------------------------------------------
 
-// Merged pull requests asked for each branch: a branch name used again after a merge has one for
-// each use.
-const MERGED_PER_BRANCH = 20;
+// Merged pull requests asked for each branch (GitHub's largest page): a branch name used again
+// after a merge has one for each use. A branch with more says how far back the answer goes.
+const MERGED_PER_BRANCH = 100;
 
 // One GraphQL query for the merged pull requests of `branches`, by their head branch (b0, b1, ...),
 // for the Dashboard's tokens per pull request (src/usage/pull-usage.js). By branch rather than a
@@ -162,7 +162,7 @@ const MERGED_PER_BRANCH = 20;
 function mergedPullsQuery(repo, branches) {
   const [owner, name] = repo.slug.split('/');
   const fields = branches.map((_, i) => `b${i}: pullRequests(headRefName: $b${i}, states: MERGED, first: ${MERGED_PER_BRANCH}, `
-    + 'orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number title url mergedAt createdAt isCrossRepository } }');
+    + 'orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { number title url mergedAt createdAt isCrossRepository } }');
   const query = [
     `query($owner: String!, $name: String!, ${branches.map((_, i) => `$b${i}: String!`).join(', ')}) {`,
     `repository(owner: $owner, name: $name) { ${fields.join(' ')} } }`,
@@ -170,15 +170,21 @@ function mergedPullsQuery(repo, branches) {
   return { query, variables: { owner, name, ...Object.fromEntries(branches.map((branch, i) => [`b${i}`, branch])) } };
 }
 
-// The merged pull requests of each branch from the answer to mergedPullsQuery: branch -> [{ number,
-// title, url, mergedAt (ms), createdAt (ms or null) }], the first merged first. Those from a fork's
-// branch of the same name are someone else's work and left out.
+// The merged pull requests of each branch from the answer to mergedPullsQuery: branch -> { pulls:
+// [{ number, title, url, mergedAt (ms), createdAt (ms or null) }], the first merged first; since:
+// when the answer left older ones out, the time the oldest one given was created (ms), else null }.
+// Those from a fork's branch of the same name are someone else's work and left out.
 function readMergedPulls(answer, branches) {
   const fields = (answer && answer.data && answer.data.repository) || {};
   const found = new Map();
   branches.forEach((branch, i) => {
-    const pulls = ((fields[`b${i}`] && fields[`b${i}`].nodes) || [])
-      .filter((pull) => pull && !pull.isCrossRepository && Number.isInteger(pull.number) && timeOf(pull.mergedAt) !== null)
+    const field = fields[`b${i}`] || {};
+    const nodes = (field.nodes || []).filter(Boolean);
+    // Created, or else merged: either is no later than the days of its own work.
+    const times = nodes.map((pull) => timeOf(pull.createdAt) ?? timeOf(pull.mergedAt)).filter((time) => time !== null);
+    const since = field.pageInfo && field.pageInfo.hasNextPage && times.length ? Math.min(...times) : null;
+    const pulls = nodes
+      .filter((pull) => !pull.isCrossRepository && Number.isInteger(pull.number) && timeOf(pull.mergedAt) !== null)
       .map((pull) => ({
         number: pull.number,
         title: String(pull.title || '').slice(0, 300),
@@ -187,7 +193,7 @@ function readMergedPulls(answer, branches) {
         createdAt: timeOf(pull.createdAt),
       }))
       .sort((a, b) => a.mergedAt - b.mergedAt);
-    found.set(branch, pulls);
+    found.set(branch, { pulls, since });
   });
   return found;
 }

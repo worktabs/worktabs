@@ -27,10 +27,16 @@ const KEEP = 400 * 24 * 60 * 60 * 1000;
 /** @typedef {{ number: number, title: string, url: string, mergedAt: number, createdAt: number | null }} MergedPull */
 /** @typedef {'ok' | 'not-github' | 'no-gh' | 'signed-out' | 'error'} RepoStatus */
 /**
+ * A branch's merged pull requests, the first merged first. `since`: when GitHub gave only the
+ * newest, the time the oldest of them was created; days before it are not attributed, as they may
+ * belong to one left out.
+ * @typedef {{ pulls: MergedPull[], since: number | null }} BranchPulls
+ */
+/**
  * What is known of a repository: when GitHub was last asked and how that went, its address on
- * GitHub, and each branch asked with its merged pull requests, the first merged first.
+ * GitHub, and each branch asked with its merged pull requests.
  * @typedef {{ checkedAt: number, status: RepoStatus, url?: string,
- *   branches: Record<string, { checkedAt: number, pulls: MergedPull[] }> }} RepoPulls
+ *   branches: Record<string, BranchPulls & { checkedAt: number }> }} RepoPulls
  */
 /** @typedef {{ version: number, repos: Record<string, RepoPulls> }} PullState */
 /** @typedef {{ folder: string, branches: Map<string, string> }} Wanted a repository's folder and each branch's last day of tokens */
@@ -51,10 +57,11 @@ function ghStatus(error) {
 
 /**
  * The pull request a day of a branch's tokens went into: the first one merged on that day or
- * later (`pulls` are the first merged first), or null after the last merge.
- * @param {MergedPull[]} pulls @param {string} day
+ * later, or null after the last merge or before what GitHub gave (`since`).
+ * @param {{ pulls: MergedPull[], since?: number | null }} branch @param {string} day
  */
-function pullOf(pulls, day) {
+function pullOf({ pulls, since }, day) {
+  if (Number.isFinite(since) && day < dayOf(since)) return null;
   return pulls.find((pull) => dayOf(pull.mergedAt) >= day) || null;
 }
 
@@ -64,7 +71,7 @@ const settled = (known, lastDay) => Boolean(known && known.pulls.length && dayOf
 class PullUsage {
   /**
    * @param {{ dataDir: string, remote: (folder: string) => Promise<{ url: string, slug: string } | null>,
-   *   mergedPulls: (repo: { url: string, slug: string }, branches: string[], options: { folder: string }) => Promise<Map<string, MergedPull[]>>,
+   *   mergedPulls: (repo: { url: string, slug: string }, branches: string[], options: { folder: string }) => Promise<Map<string, BranchPulls>>,
    *   now?: () => number, ttl?: number }} options
    * `remote`: the repository's GitHub repository (githubRemote in github-client.js), null when it
    * is not on GitHub. `mergedPulls`: GitHub's answer (mergedPulls in github-client.js).
@@ -182,7 +189,7 @@ class PullUsage {
     known.url = repo.url;
     try {
       const found = await this.mergedPulls(repo, due, { folder: wanted.folder });
-      for (const branch of due) known.branches[branch] = { checkedAt: now, pulls: found.get(branch) || [] };
+      for (const branch of due) known.branches[branch] = { checkedAt: now, pulls: [], since: null, ...found.get(branch) };
       known.status = 'ok';
     } catch (error) {
       known.status = ghStatus(error);
