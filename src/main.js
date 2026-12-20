@@ -204,11 +204,24 @@ function workbenchSession(folder) {
 }
 
 // Sets an instance's session cookie, and has its webviews get it too.
-function connectInstance(port, cookie, folder = '') {
+async function connectInstance(port, cookie, folder = '') {
   const { partition, sites } = workbenchSession(folder);
   instancePorts.set(folder, Number(port));
   sites.connect(port, cookie);
+  await workersCleared(partition);
   return session.fromPartition(partition).cookies.set({ url: `http://127.0.0.1:${port}/`, path: '/', sameSite: 'lax', ...cookie });
+}
+
+// The service workers a workbench session kept from earlier runs, deleted once per run before its
+// first workbench loads. Which worktree's page loaded each webview site is known only in this run
+// (createPageOwners), so a worker left from before could not be held to its worktree's outbound
+// rules. Webviews register their worker again each time they load.
+const clearedPartitions = new Map();
+function workersCleared(partition) {
+  if (!clearedPartitions.has(partition)) {
+    clearedPartitions.set(partition, session.fromPartition(partition).clearStorageData({ storages: ['serviceworkers'] }).catch(() => {}));
+  }
+  return clearedPartitions.get(partition);
 }
 // Outside the asar archive in the packaged app, since Windows cannot run an exe from inside it
 // and code-server cannot read a VSIX there.
@@ -354,7 +367,7 @@ function outboundSource(name, { webContentsId: contentsId, initiatorOrigin, url 
     // the site's port has gone to another tab.
     const site = pageOwners.siteOwner(initiatorOrigin);
     if (site) return site;
-    const owner = workbenchOwner({ origin: initiatorOrigin, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
+    const owner = workbenchOwner({ origin: initiatorOrigin, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0 });
     if (owner === 'probe') return APP_SOURCE;
     if (owner) return tabSource(owner);
   }
@@ -539,7 +552,7 @@ const ORIGIN_STORAGES = ['filesystem', 'indexdb', 'localstorage', 'serviceworker
 
 function clearPortStorage(ports) {
   const partitions = [PARTITION, ...[...sshSessions.values()].map((entry) => entry.partition)];
-  const origins = ports.flatMap((port) => [`http://127.0.0.1:${port}`, ...pageOwners.sitesOn(port)]);
+  const origins = ports.flatMap((port) => [`http://127.0.0.1:${port}`, `http://localhost:${port}`, ...pageOwners.sitesOn(port)]);
   return Promise.all(partitions.flatMap((partition) => origins.map((origin) =>
     session.fromPartition(partition).clearStorageData({ origin, storages: ORIGIN_STORAGES }).catch(() => {}))));
 }

@@ -191,10 +191,11 @@ test('a request without a page keeps the scope of the code-server that started i
 test("a request without a page belongs to the running code-server on its initiator's port", () => {
   const ports = new Map([['C:/repo-a', 5001], ['C:/repo-b', 5002], ['', 5009]]);
   const tabs = [{ folder: 'C:/repo-a', server: 'running' }, { folder: 'C:/repo-b', server: 'stopped' }];
-  const owner = (origin, probe = true) => workbenchOwner({ origin, tabs, ports, probe, webviewHost: '.localhost' });
+  const owner = (origin, probe = true) => workbenchOwner({ origin, tabs, ports, probe });
   assert.equal(owner('http://127.0.0.1:5001'), tabs[0]);
   assert.equal(owner('http://localhost:5001'), tabs[0]);
-  assert.equal(owner('http://abc.localhost:5001'), tabs[0]);
+  // A webview's site is named only by the page that loaded it, never by its port.
+  assert.equal(owner('http://abc.localhost:5001'), null);
   assert.equal(owner('http://127.0.0.1:5009'), 'probe');
   assert.equal(owner('http://127.0.0.1:5009', false), null);
   // A stopped tab's old port, another host or scheme, no port, or no origin at all name nobody.

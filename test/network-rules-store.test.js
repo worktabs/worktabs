@@ -138,6 +138,31 @@ test('a file that changes again while the dialog is open is not applied', async 
   assert.equal(store.current().policy, null);
 });
 
+test('a file fixed while its problems are shown is asked about once the warning closes', async (t) => {
+  const { file, trustedFile } = setup(t);
+  fs.writeFileSync(file, '{ "version": 1, "mode": ');
+  const asked = [];
+  const store = createRulesStore({
+    file, trustedFile,
+    ask: async (options) => {
+      asked.push(options.message);
+      if (asked.length === 1) {
+        // The watcher sees the fix while the warning is open: its review finds a dialog open.
+        fs.writeFileSync(file, STRICT);
+        store.load();
+        await store.review();
+      }
+      return { response: 0 };
+    },
+  });
+  store.load();
+  assert.equal(store.current().status, 'invalid');
+  await store.review();
+  assert.deepEqual(asked, ['The outbound rules file has problems', 'Apply the changed outbound rules?']);
+  assert.equal(store.current().status, 'trusted');
+  assert.equal(store.current().policy.mode, 'strict');
+});
+
 test('a damaged trusted copy trusts nothing, and an unreadable file applies in no part', async (t) => {
   const { make, file, trustedFile, dir } = setup(t);
   fs.writeFileSync(file, STRICT);

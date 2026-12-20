@@ -201,21 +201,23 @@ function webviewSite(url, webviewHost) {
 
 /**
  * The owner of a request without a page in the tabs' sessions, from the origin Chromium gives as
- * its initiator: a service worker runs on its code-server's origin (127.0.0.1, localhost, or a
- * webview's <hash>.localhost site) and port. The tab whose code-server runs on that port, `probe`
- * for the update probe's, or null when no running code-server has that port.
+ * its initiator: a service worker runs on its code-server's origin (127.0.0.1 or localhost) and
+ * port. The tab whose code-server runs on that port, `probe` for the update probe's, or null when
+ * no running code-server has that port. Never a webview's site (<uuid>.localhost): only the page
+ * that loaded one names its owner (createPageOwners), as a worker left there by another tab that
+ * had the port would otherwise take the port's new tab's scope.
  * @template {{ folder: string, server?: string }} T
- * @param {{ origin: string | undefined, tabs: Iterable<T>, ports: Map<string, number>, probe: boolean, webviewHost: string }} state
+ * @param {{ origin: string | undefined, tabs: Iterable<T>, ports: Map<string, number>, probe: boolean }} state
  * @returns {T | 'probe' | null}
  */
-function workbenchOwner({ origin, tabs, ports, probe, webviewHost }) {
+function workbenchOwner({ origin, tabs, ports, probe }) {
   let url;
   try {
     url = new URL(String(origin));
   } catch {
     return null;
   }
-  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname.endsWith(webviewHost);
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
   const port = Number(url.port);
   if (url.protocol !== 'http:' || !local || !port) return null;
   for (const tab of tabs) {

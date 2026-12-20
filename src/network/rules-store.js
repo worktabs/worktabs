@@ -136,23 +136,23 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
         const problems = pending.errors.slice(0, MAX_ERRORS_SHOWN).map(error => `${error.path}: ${error.message}`);
         if (pending.errors.length > MAX_ERRORS_SHOWN) problems.push(t('And {count} more.', { count: pending.errors.length - MAX_ERRORS_SHOWN }));
         await ask({ type: 'warning', message: t('The outbound rules file has problems'), detail: `${problems.join('\n')}\n\n${t('Worktabs did not apply any of it.')} ${blocked}`, buttons: [t('OK')] });
-        return;
+      } else {
+        const removed = pending.digest === null;
+        const { response } = await ask({
+          type: 'question',
+          message: removed ? t('Use the default outbound rules?') : t('Apply the changed outbound rules?'),
+          detail: `${removed
+            ? t('The outbound rules file was removed outside Worktabs. Programs running as you can change it, so Worktabs asks before it returns to the defaults.')
+            : t('The outbound rules file changed outside Worktabs. Programs running as you can change it, so Worktabs asks before it applies the change.')} ${blocked}`,
+          buttons: [removed ? t('Use the defaults') : t('Apply'), t('Not now')],
+          defaultId: 1, cancelId: 1,
+        });
+        if (response === 0 && !confirm(key)) log('outbound rules: the file changed again before it was confirmed');
       }
-      const removed = pending.digest === null;
-      const { response } = await ask({
-        type: 'question',
-        message: removed ? t('Use the default outbound rules?') : t('Apply the changed outbound rules?'),
-        detail: `${removed
-          ? t('The outbound rules file was removed outside Worktabs. Programs running as you can change it, so Worktabs asks before it returns to the defaults.')
-          : t('The outbound rules file changed outside Worktabs. Programs running as you can change it, so Worktabs asks before it applies the change.')} ${blocked}`,
-        buttons: [removed ? t('Use the defaults') : t('Apply'), t('Not now')],
-        defaultId: 1, cancelId: 1,
-      });
-      if (response === 0 && !confirm(key)) log('outbound rules: the file changed again before it was confirmed');
     } finally {
       asking = false;
     }
-    // The file may have changed while the dialog was open.
+    // The file may have changed while the dialog was open, a warning's included.
     if (pendingKey() !== asked) await review();
   }
 
