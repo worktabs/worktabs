@@ -417,7 +417,8 @@ test('calls go to the worktree the conversation\'s tool calls work in, sticky pe
     [key('/work/app', 'main')]: [17, 0, 0, 0, 2],
     [key('/work/app-task', 'feat/task')]: [14, 0, 0, 0, 3],
   });
-  assert.deepEqual(usage.state.sources.local.files[file], { offset: fs.statSync(file).size, worktree: '/work/app-task', worktreeBranch: 'feat/task' });
+  const state = usage.state.sources.local.files[file];
+  assert.deepEqual([state.offset, state.worktree, state.worktreeBranch], [fs.statSync(file).size, '/work/app-task', 'feat/task']);
   // After a restart, the next lines continue in that worktree until the main one is named. Back
   // in its own folder, a call keeps the branch the transcript says was checked out then.
   fs.appendFileSync(file, lines(
@@ -436,11 +437,23 @@ test('calls go to the worktree the conversation\'s tool calls work in, sticky pe
     [folderKey('/work/app-task')]: { folder: '/work/app-task', branch: 'feat/task' },
     [folderKey('/work/app')]: { folder: '/work/app', branch: 'main' },
   });
+  // A reply whose tool call is read after its text block still moves, once.
+  fs.appendFileSync(file, lines(assistant(now + 7, 'msg_8', [256, 0, 0, 0], { branch: 'main' })));
+  await again.refresh(0);
+  fs.appendFileSync(file, lines(toolUse(now + 7, 'msg_8', [256, 0, 0, 0], 'Read', { file_path: '/work/app-task/b.js' }, { branch: 'main' })));
+  await again.refresh(0);
+  const moved = totals(again, { branches: true });
+  assert.deepEqual(moved[key('/work/app-task', 'feat/task')], [302, 0, 0, 0, 5]);
+  assert.deepEqual(moved[key('/work/app', 'main')], [17, 0, 0, 0, 2]);
+  // On a detached HEAD in its own worktree, a call keeps having no branch.
+  fs.writeFileSync(path.join(logs, 'detached.jsonl'), lines(toolUse(now + 8, 'msg_d', [1, 0, 0, 0], 'Read', { file_path: '/work/app/a.js' }, { branch: 'HEAD' })));
+  await again.refresh(0);
+  assert.deepEqual(totals(again, { branches: true })[key('/work/app', '')], [1, 0, 0, 0, 1]);
   // Removed since: the worktree is no longer listed, yet keeps its folder and branch.
   fs.writeFileSync(path.join(logs, 'later.jsonl'), lines(toolUse(now + 8, 'msg_7', [128, 0, 0, 0], 'Read', { file_path: '/work/app-task/README.md' })));
   const removed = new TokenUsage({ ...options, worktrees: async () => [] });
   await removed.scan();
-  assert.deepEqual(totals(removed, { branches: true })[key('/work/app-task', 'feat/task')], [174, 0, 0, 0, 5]);
+  assert.deepEqual(totals(removed, { branches: true })[key('/work/app-task', 'feat/task')], [430, 0, 0, 0, 6]);
 });
 
 test('Codex calls go to the worktree of the workdir or paths of the tool call before them', async (t) => {
@@ -534,4 +547,21 @@ test('the Usage, worktree scope and PR views take the worktree the calls went to
   // Flags 3: the active tab's repository and its worktree.
   assert.deepEqual(data.rows, [[dayOf(now), 0, 0, 0, 3, 10, 0, 0, 0]]);
   assert.deepEqual([...pulls.wanted.get(keyOf('/work/app')).branches.keys()], ['feat/task']);
+});
+
+test('a day whose old logs are gone keeps the calls the older file could not have counted', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const readAt = now - 3 * hour;
+  // Version 2 counted two calls this morning; their logs are gone. One call came after its read.
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(assistant(now - hour, 'msg_new', [5, 0, 0, 0], { branch: 'main' })));
+  fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+    version: 2, seen: {}, sources: { local: { readAt, files: {} } }, folders: {},
+    days: { [dayOf(now)]: { '/work/app': { main: { claude: { 'claude-opus-5-5': [20, 0, 0, 0, 2] } } } } },
+  }));
+  const usage = new TokenUsage({ dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {} });
+  await usage.scan();
+  assert.equal(usage.state.legacy, undefined, 'settled: its only source was read again');
+  assert.deepEqual(totals(usage, { branches: true }), { [`${dayOf(now)} /work/app main claude claude-opus-5-5`]: [25, 0, 0, 0, 3] });
 });
