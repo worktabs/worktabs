@@ -16,11 +16,11 @@ use crate::protocol::{CAPABILITIES, Envelope, Request, VERSION, reply_err, reply
 
 /// What a connection needs to know about the scope it came in on. Owned and cloned into each
 /// connection task, so closing a scope never pulls state out from under a live tunnel.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ScopeInfo {
     pub name: String,
     pub token: String,
-    pub upstream: Option<(String, u16)>,
+    pub upstream: Option<crate::net::Upstream>,
 }
 
 struct ScopeEntry {
@@ -197,7 +197,7 @@ async fn stats_loop(core: std::sync::Weak<Core>) {
     }
 }
 
-fn parse_upstream(text: &str) -> Result<(String, u16), String> {
+fn parse_upstream(text: &str) -> Result<crate::net::Upstream, String> {
     let url = url::Url::parse(text).map_err(|e| format!("bad upstream: {e}"))?;
     if url.scheme() != "http" {
         return Err("upstream must be an http:// proxy".into());
@@ -207,7 +207,17 @@ fn parse_upstream(text: &str) -> Result<(String, u16), String> {
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_string();
-    Ok((host, url.port_or_known_default().unwrap_or(80)))
+    let auth = (!url.username().is_empty() || url.password().is_some()).then(|| {
+        let mut login = crate::net::percent_decode(url.username());
+        login.push(b':');
+        login.extend(crate::net::percent_decode(url.password().unwrap_or("")));
+        format!("Basic {}", crate::net::base64_encode(&login))
+    });
+    Ok(crate::net::Upstream {
+        host,
+        port: url.port_or_known_default().unwrap_or(80),
+        auth,
+    })
 }
 
 /// A 128-bit token for a scope's proxy URL.
@@ -238,11 +248,15 @@ mod tests {
 
     #[test]
     fn upstream_must_be_http() {
+        let plain = parse_upstream("http://127.0.0.1:3128").unwrap();
         assert_eq!(
-            parse_upstream("http://127.0.0.1:3128").unwrap(),
-            ("127.0.0.1".into(), 3128)
+            (plain.host.as_str(), plain.port, plain.auth),
+            ("127.0.0.1", 3128, None)
         );
-        assert_eq!(parse_upstream("http://[::1]:8080").unwrap().0, "::1");
+        assert_eq!(parse_upstream("http://[::1]:8080").unwrap().host, "::1");
+        let login = parse_upstream("http://us%40er:p%3Ass@proxy:8080").unwrap();
+        // base64("us@er:p:ss")
+        assert_eq!(login.auth.as_deref(), Some("Basic dXNAZXI6cDpzcw=="));
         assert!(parse_upstream("socks5://127.0.0.1:1080").is_err());
     }
 

@@ -267,22 +267,29 @@ async fn chains_through_the_users_upstream_proxy() {
     tokio::spawn(async move {
         let (mut s, _) = up.accept().await.unwrap();
         let head = read_head(&mut s).await;
-        seen_tx
-            .send(head.lines().next().unwrap().to_string())
-            .unwrap();
+        seen_tx.send(head).unwrap();
         s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
         let mut e = TcpStream::connect(("127.0.0.1", echo)).await.unwrap();
         let _ = tokio::io::copy_bidirectional(&mut s, &mut e).await;
     });
-    let mut h = harness(Some(format!("http://127.0.0.1:{up_port}"))).await;
+    // The user's proxy login rides along to the upstream only, separate from the scope token.
+    let mut h = harness(Some(format!("http://me:p%40ss@127.0.0.1:{up_port}"))).await;
     let mut s = TcpStream::connect(("127.0.0.1", h.port)).await.unwrap();
     s.write_all(b"CONNECT example.test:443 HTTP/1.1\r\n\r\n")
         .await
         .unwrap();
     assert!(read_head(&mut s).await.starts_with("HTTP/1.1 200"));
-    assert_eq!(
-        seen.recv().await.unwrap(),
-        "CONNECT example.test:443 HTTP/1.1"
+    let head = seen.recv().await.unwrap();
+    assert!(
+        head.starts_with("CONNECT example.test:443 HTTP/1.1\r\n"),
+        "{head}"
+    );
+    assert!(
+        head.contains(&format!(
+            "Proxy-Authorization: Basic {}\r\n",
+            b64("me:p@ss")
+        )),
+        "{head}"
     );
     s.write_all(b"abc").await.unwrap();
     let mut got = [0u8; 3];
