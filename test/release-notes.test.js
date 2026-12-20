@@ -57,6 +57,26 @@ test('releaseNotes refuses a missing, repeated or empty section', () => {
   assert.throws(() => releaseNotes(changelog, 'v'), /no version/);
 });
 
+test('preview notes include branch commits without splitting the next stable changelog', (t) => {
+  const repo = makeRepo(tempDir(t));
+  const config = path.join(__dirname, '..', 'cliff.toml');
+  const generate = (tag) => execFileSync(gitCliffPath(), ['--config', config, '--tag', tag], { cwd: repo, encoding: 'utf8' });
+  git(repo, 'tag', 'v0.1.0');
+  git(repo, 'commit', '--allow-empty', '-m', 'feat: first change');
+  const preview = 'v0.2.0-preview.1';
+  assert.match(releaseNotes(generate(preview), preview), /first change/);
+  git(repo, 'commit', '--allow-empty', '-m', 'chore(release): v0.2.0-preview.1');
+  git(repo, 'tag', preview);
+  git(repo, 'commit', '--allow-empty', '-m', 'fix: second change');
+  for (const tag of ['v0.2.0-preview.2', 'v0.2.0']) {
+    const changelog = generate(tag);
+    const notes = releaseNotes(changelog, tag);
+    assert.match(notes, /first change/);
+    assert.match(notes, /second change/);
+    assert.doesNotMatch(changelog, /preview\.1/);
+  }
+});
+
 // The release notes of a real release: git-cliff with this repository's cliff.toml writes the
 // CHANGELOG.md, as `npm version` does, and releaseNotes reads it.
 test('cliff.toml groups the prefixes in order and leaves out releases and merges', (t) => {

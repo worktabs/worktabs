@@ -2,6 +2,7 @@
 // release, downloads and extracts its zip beside the app when asked, and swaps it in once the app
 // quits: at once with "Restart now" (after the working tabs finish), or whenever the app quits
 // next. Everything that touches the network, the disk, or the window is injected.
+const { isPreview } = require('./releases');
 const { t } = require('../i18n');
 const { progressReporter } = require('../util');
 
@@ -13,7 +14,9 @@ const BUSY = ['downloading', 'ready', 'waiting'];
  * `detail` saying why) | 'downloading' | 'ready' (waits for the app to quit) | 'waiting' (for the
  * tabs in `busy`) | 'done' | 'failed'. Each but 'none' has { version, from, notesUrl }.
  * @param {{ currentVersion: string, appPath: string | null, reason?: string,
- *   find: () => Promise<any>, stage: (release: any, onProgress: (mb: number, totalMb: number) => void) => Promise<{ staged: string, container: string }>,
+ *   previewReleases?: boolean, savePreviewReleases?: (enabled: boolean) => void,
+ *   find: (options: { previewReleases: boolean, returnToStable: boolean }) => Promise<any>,
+ *   stage: (release: any, onProgress: (mb: number, totalMb: number) => void) => Promise<{ staged: string, container: string }>,
  *   swap: (staged: { staged: string, container: string }, version: string, relaunch: boolean) => void,
  *   risks: () => Promise<{ busy: string[], unobserved: boolean }>, quit: () => void,
  *   skipped: () => string, skip: (version: string) => void, lastResult: () => ({ version: string, ok: boolean, error: string, details?: string[] } | null),
@@ -21,9 +24,11 @@ const BUSY = ['downloading', 'ready', 'waiting'];
  *   sleep?: (ms: number) => Promise<void>, now?: () => number }} deps
  */
 function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, swap, risks, quit, skipped, skip,
-  lastResult, changed, log, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
+  lastResult, changed, log, previewReleases = false, savePreviewReleases = () => {},
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
   let state = { status: 'none' };
   let release = null;
+  let channelRevision = 0;
   let staged = null;
   // Set by "Restart now": the swap starts the new version. A plain quit only installs it.
   let relaunch = false;
@@ -56,27 +61,52 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     }
   }
 
+  function setPreviewReleases(enabled) {
+    if (enabled === previewReleases) return;
+    // Staging owns a single directory. Let it finish before another update can start.
+    if (state.status === 'downloading') throw new Error(t('Another update is in progress.'));
+    savePreviewReleases(enabled);
+    previewReleases = enabled;
+    channelRevision++;
+    // Switching back also cancels an explicit return, even while a restart waits for tabs.
+    if ((!enabled && isPreview(state.version)) || release?.returnToStable) {
+      waitRun++;
+      relaunch = false;
+      staged = null;
+      release = null;
+      report({ status: 'none' });
+    }
+  }
+
   // Return the result to Settings. A second dialog would queue behind the open one.
-  async function check({ manual = false } = {}) {
+  async function check({ manual = false, returnToStable = false } = {}) {
+    if (returnToStable && (!manual || previewReleases || !isPreview(currentVersion))) return;
+    const revision = channelRevision;
     if (BUSY.includes(state.status)) return { message: t('Another update is in progress.') };
     let found;
     try {
-      found = await find();
+      found = await find({ previewReleases, returnToStable });
     } catch (error) {
       log(`check failed: ${error.message}`);
       if (manual) return { error: t('Could not check for a new version of Worktabs: {error}', { error: error.message }) };
       return;
     }
     if (BUSY.includes(state.status)) return { message: t('Another update is in progress.') };
+    if (revision !== channelRevision) return;
     log(`check: ${found ? `${currentVersion} -> ${found.version}` : 'up to date'}`);
     if (!found || (!manual && found.version === skipped())) {
-      if (state.status === 'available') report({ status: 'none' });
+      // Keep a requested return visible across scheduled checks with no newer stable release.
+      if (!manual && state.returnToStable) return;
+      if (state.status === 'available' || state.returnToStable) report({ status: 'none' });
+      if (returnToStable) return { message: t('No stable release is available for this device.') };
       if (manual) return { message: t('Worktabs {version} is the newest version.', { version: currentVersion }) };
       return;
     }
-    release = found;
-    // The swap of this version failed at the last quit: the card keeps saying so, and can retry.
-    if (state.status === 'failed' && state.version === found.version) {
+    release = returnToStable ? { ...found, returnToStable } : found;
+    if (returnToStable) {
+      report({ status: 'available', ...base(), returnToStable: true, canApply: Boolean(appPath), detail: reason });
+    } else if (state.status === 'failed' && !state.returnToStable && state.version === found.version) {
+      // The swap of this version failed at the last quit. The card keeps saying so and can retry.
       report({ ...state, canApply: Boolean(appPath) });
     } else {
       report({ status: 'available', ...base(), canApply: Boolean(appPath), detail: appPath ? '' : reason });
@@ -84,7 +114,9 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     if (manual) return { offered: true, message: t('Worktabs {version} is available', { version: found.version }) };
   }
 
-  async function start() {
+  async function start(confirmedStable = '') {
+    // A click on an older card must never confirm a different installation.
+    if (confirmedStable !== (state.returnToStable ? state.version : '')) return;
     if (!release || !appPath || !['available', 'failed'].includes(state.status)) return;
     // Checking the zip and extracting it follow the download and report nothing.
     const progress = progressReporter((size, fraction) => report({ status: 'downloading', ...base(), detail: size, progress: fraction }),
@@ -97,7 +129,8 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
     } catch (error) {
       log(`staging failed: ${error.message}`);
       staged = null;
-      report({ status: 'failed', ...base(), detail: error.message });
+      const retry = confirmedStable ? { returnToStable: true, canApply: true } : {};
+      report({ status: 'failed', ...base(), ...retry, detail: error.message });
     }
   }
 
@@ -169,7 +202,7 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
 
   return {
     get state() { return state; },
-    showLastResult, check, start, restart, quitCanceled, cancel, installOnQuit, skipVersion, dismiss, onQuit,
+    showLastResult, setPreviewReleases, check, start, restart, quitCanceled, cancel, installOnQuit, skipVersion, dismiss, onQuit,
   };
 }
 

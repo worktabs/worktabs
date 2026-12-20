@@ -460,7 +460,8 @@ body {
   border-radius: var(--control-radius);
 }
 .settings .update .close:hover { background-color: var(--button2-hover); }
-#settings-app-update { margin: 0 22px 8px; max-height: 30%; overflow: auto; }
+/* A percentage of the grid row would clip the confirmation and its buttons. */
+#settings-app-update { margin: 0 22px 8px; max-height: min(30vh, 200px); overflow: auto; }
 #settings-extensions-tab.has-update::after {
   display: inline-block;
   content: '';
@@ -491,6 +492,10 @@ body {
 #settings-title { margin: 0; font-size: 16px; font-weight: 600; }
 #settings-version { color: var(--text-muted); font-size: 12px; user-select: text; }
 #settings-check { margin: 0 0 0 auto; }
+#settings-channel { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+#settings-channel .agent-row { margin: 0; }
+#settings-channel-hint { font-size: 12px; color: var(--text-muted); }
+#settings-stable { margin: 0 0 0 auto; }
 #settings-update-status.error { color: var(--error-icon); }
 #settings-update-status, #settings-error {
   flex: none;

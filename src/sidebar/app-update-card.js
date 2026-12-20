@@ -9,6 +9,7 @@ function createAppUpdateCard({ element, host, dom, t, listText, settings = false
 
   function title(update) {
     const { version } = update;
+    if (update.returnToStable && update.status === 'available') return t('Return to stable v{version}?', { version });
     switch (update.status) {
       case 'available': return t('Worktabs {version} is available', { version });
       case 'downloading': return t('Downloading Worktabs {version}', { version });
@@ -33,11 +34,16 @@ function createAppUpdateCard({ element, host, dom, t, listText, settings = false
     if (update.status === 'available' && !update.canApply) {
       return [update.detail, t('Download it from the release page.')].filter(Boolean).join('\n');
     }
+    if (update.returnToStable && update.status === 'available') return t('Back up your data first. Older versions may not read settings or data saved by this preview.');
     return update.detail;
   }
 
   function buttons(update) {
     const notes = (label = t('Release notes')) => textButton(label, 'text-button', () => host.openAppReleaseNotes());
+    if (update.returnToStable) {
+      const install = textButton(t('Install stable v{version}', { version: update.version }), 'text-button primary', () => host.startAppUpdate(update.version));
+      return [...(update.canApply ? [install] : []), notes(), textButton(t('Cancel'), 'text-button', () => host.dismissAppUpdate())];
+    }
     switch (update.status) {
       case 'available':
         return update.canApply

@@ -33,6 +33,7 @@ const DEFAULTS = {
   // Look for newer code-server and extension versions at start (GitHub and Open VSX) and offer
   // them in the side bar. Nothing is updated without asking.
   updateCheck: true,
+  previewReleases: false,
   // Days a release of code-server or an extension must have been public before it is offered or
   // installed: the newest release at least that old is taken (release-age.js). A number for all,
   // or { default, "code-server", <extension ID>: days } over these defaults. 0 takes new releases
@@ -116,6 +117,7 @@ const SAVED_KEYS = [
   'idleSuspendMinutes',
   'stalledDays',
   'updateCheck',
+  'previewReleases',
   'restrictExtensionGallery',
   'editorSettings',
 ];
@@ -157,6 +159,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   // Which of them the file sets itself, for Settings to tell them from the defaults.
   config.releaseAgeOverrides = releaseAgeOverrides(user.minimumReleaseAge);
   config.extensions = extensionListForAgents(config.agents, config.extensions);
+  config.previewReleases = user.previewReleases === true;
   config.stalledDays = stalledDays(config.stalledDays);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];

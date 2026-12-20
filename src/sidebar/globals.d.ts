@@ -79,7 +79,7 @@ interface SidebarHost {
   startUpdate(): Promise<any>;
   cancelUpdate(): Promise<any>;
   dismissUpdate(): Promise<any>;
-  startAppUpdate(): Promise<any>;
+  startAppUpdate(confirmedStable?: string): Promise<any>;
   restartAppUpdate(): Promise<any>;
   cancelAppUpdate(): Promise<any>;
   skipAppUpdate(): Promise<any>;

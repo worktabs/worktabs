@@ -269,7 +269,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
 - Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor. [**GitHub**](#github-pages) opens the active repository in Worktabs.
-- Click the gear on the right to open **Worktabs settings**. The title shows the installed version. In release builds, click **Check for Worktabs updates** to see the result in settings.
+- Click the gear on the right to open **Worktabs settings**. The title shows the installed version and whether it is a stable release or a preview. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents**, **Appearance** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
 - **Worktabs settings > Open source** lists code-server and the two optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
 - The buttons beside the sidebar filter work on repositories.
@@ -641,6 +641,14 @@ At start and twice a day after it, Worktabs asks GitHub for its newest release. 
 It replaces the folder or `Worktabs.app` the app runs from, so the installer and the SmartScreen warning are not needed. On Windows, the entry in "Apps & features" shows the new version, and the uninstaller stays. The app cannot update itself when it cannot write to the folder that holds it (for example, if you installed it under Program Files), or on macOS when it runs from where macOS moved it (start it from Applications after removing the mark, [install.md](install.md#macos-zip)). The card then links to the release page to update by hand.
 
 `updateCheck: false` turns off the checks at start ([config.md](config.md)).
+
+### Preview releases
+
+In a release build, open **Worktabs settings** and turn on **Receive preview releases**. The choice is saved immediately. Choose **Check for Worktabs updates** or wait for the next scheduled check. Worktabs offers the newest compatible stable or preview version. This setting does not affect code-server or extensions.
+
+The heading always shows the version you are running. Turning previews off cancels a pending preview installation and leaves the installed version in place. If a download is in progress, wait for it to finish before changing the setting. A newer stable release will be offered as usual. For example, `0.27.0` is newer than `0.27.0-preview.2`.
+
+To **go back now**, turn off previews while running a preview and click **Return to stable…**. Check the version shown. It is the latest stable release for your machine and can be older than your preview. Back up your data folder first. An older version may be unable to read settings or data written by the preview. Choose **Install stable** for the displayed version, then restart or quit as for a normal update. **Cancel** leaves the preview installed and keeps future checks on stable. Turning previews back on before quitting also cancels a pending return.
 
 ## Updating code-server and extensions
 

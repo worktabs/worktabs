@@ -848,7 +848,12 @@ const selfUpdate = createSelfUpdate({
   currentVersion: app.getVersion(),
   appPath: selfTarget.appPath,
   reason: selfTarget.reason,
-  find: async () => newestRelease(await fetchReleases({ runGh: (args) => runAt(null, 'gh', args, 20000), getJson }), app.getVersion()),
+  previewReleases: config.previewReleases,
+  savePreviewReleases: (previewReleases) => {
+    saveConfig({ ...config, previewReleases }, ['previewReleases']);
+    config.previewReleases = previewReleases;
+  },
+  find: async (options) => newestRelease(await fetchReleases({ runGh: (args) => runAt(null, 'gh', args, 20000), getJson }), app.getVersion(), {}, options),
   stage: (release, onProgress) => {
     const net = require('./self-update/net');
     return stageRelease({ release, appPath: selfTarget.appPath, dataDir, onProgress, ...net });

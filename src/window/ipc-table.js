@@ -30,7 +30,7 @@ function appIpcRoutes(app) {
     'update:cancel': () => app.cancelUpdate(),
     'update:dismiss': () => app.dismissUpdate(),
     // Of Worktabs itself. The release notes are the release's own page, not one the page names.
-    'app-update:start': () => app.selfUpdate.start(),
+    'app-update:start': (confirmedStable) => app.selfUpdate.start(confirmedStable),
     'app-update:restart': () => app.selfUpdate.restart(),
     'app-update:cancel': () => app.selfUpdate.cancel(),
     'app-update:skip': () => app.selfUpdate.skipVersion(),
@@ -162,6 +162,12 @@ function appIpcRoutes(app) {
 
       // ---- Settings and extensions
       'settings:check-app': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true }) : null),
+      'settings:preview-releases': fromSettings((enabled) => {
+        if (!app.canCheckApp() || typeof enabled !== 'boolean') return null;
+        app.selfUpdate.setPreviewReleases(enabled);
+        return { ok: true };
+      }),
+      'settings:return-to-stable': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true, returnToStable: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
       // The Locations page. Its rows are saved with Save (settings:save); a root is added at
