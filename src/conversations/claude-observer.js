@@ -3,7 +3,7 @@
 const { fileStat, readRange } = require('../wsl/wsl-files');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
-const { endedTasks } = require('./claude-events');
+const { taskEnds } = require('./claude-events');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
 // Transcript lines with the instruction files a session loaded (at the start, or nested ones as it
@@ -171,7 +171,7 @@ class ClaudeObserver {
       if (QUEUED_TASK.test(line)) {
         try {
           const record = JSON.parse(line);
-          if (record?.type === 'queue-operation') ended.push(...endedTasks(record.content));
+          if (record?.type === 'queue-operation') ended.push(...taskEnds(record.content));
         } catch { /* A partial or malformed record is ignored. */ }
         continue;
       }
@@ -181,7 +181,7 @@ class ClaudeObserver {
       try { (attachment ? attachments : records).push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
     }
     this.store.updateTranscript(session, records);
-    this.store.endBackground(session, ended);
+    this.store.endTasks(session, ended);
     if (attachments.length) this.store.emit('transcript-attachments', session, attachments);
     if (peers.length) this.store.emit('transcript-peer', session, peers);
     if (first || !markers || !work || session.work !== work || session.turnId !== turn ||

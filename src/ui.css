@@ -75,6 +75,18 @@
   animation: status-turn 0.9s linear infinite;
 }
 
+/* A possible stall (#457): the ring stops and takes the warning color. It is drawn whole and
+   dashed, so that it never reads as a frozen frame of the spinner. Progress turns it again. */
+:is(#repos, #sessions) .dot.working.stalled, #overview-list [data-state="working"][data-stalled] {
+  --status: var(--quota-warning);
+}
+
+:is(#repos, #sessions) .dot.working.stalled, #overview-list [data-state="working"][data-stalled] .activity::before {
+  border-style: dashed;
+  border-right-color: var(--ink);
+  animation: none;
+}
+
 :is(#repos, #sessions, #overview-list) .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
   --status: var(--state-waiting);
   --shape: polygon(35% 0, 65% 0, 60% 60%, 40% 60%, 40% 80%, 65% 80%, 65% 100%, 35% 100%, 35% 80%, 40% 80%, 40% 60%);

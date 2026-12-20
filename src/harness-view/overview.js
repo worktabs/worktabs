@@ -207,6 +207,7 @@ function createSessionList(reveal) {
     if (!visibleLines.has(line)) statusText(line, Date.now());
     line.node.classList.remove('departed');
     line.node.dataset.state = data.display?.state || data.state;
+    line.node.toggleAttribute('data-stalled', line.node.dataset.state === 'working' && !!data.display?.possibleStall);
     line.title.title = line.title.textContent = child ? child.name || t('Subagent') : row.title || t('New conversation');
     if (line.date) line.date.textContent = dates.stamp(row.lastPromptAt, today);
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));

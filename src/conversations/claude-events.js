@@ -63,7 +63,7 @@ function claudeState(session, input) {
     (session.children ??= new Set()).add(agent);
     session.parentState ??= 'working';
   } else if (event === 'SubagentStop') {
-    session.children.delete(agent);
+    forgetChild(session, agent);
     (session.finishedChildren ??= new Set()).add(agent);
   } else if (state && !session.children?.has(agent)) {
     session.parentState = state === 'waiting' ? 'working' : state;
@@ -73,9 +73,72 @@ function claudeState(session, input) {
   return session.parentState;
 }
 
+function forgetChild(session, agent) {
+  session.children?.delete(agent);
+  // A decision a settled child waited for can no longer be answered, as on SubagentStop.
+  for (const [key, request] of session.requests || []) if (request.agent === agent) session.requests.delete(key);
+  session.childSeen?.delete(agent);
+  session.dismissedChildren?.delete(agent);
+}
+
+// Statuses of a subagent's end that count as a failure. Any other end (killed, stopped) is only
+// an end: it is neither a success nor a failure.
+const FAILED = new Set(['failed', 'error']);
+
+// The ends of subagents that a record other than their own SubagentStop reports (#457). A
+// SubagentStop can go missing, and a child that never stops keeps its parent working for good.
+// Only a record that names the same child counts: the parent's Agent tool result for a child
+// that ran in the foreground, and a task notification for one that ran in the background (its
+// task ID is the agent ID). A retry under another ID settles nothing.
+function childEnds(input) {
+  const ends = [];
+  const response = input.tool_response;
+  if (!input.agent_id && ['Agent', 'Task'].includes(input.tool_name) && response && typeof response === 'object') {
+    const id = response.agentId;
+    // A child started in the background reports `async_launched` here, and its end later.
+    if (typeof id === 'string' && TASK_ID.test(id)) {
+      if (input.hook_event_name === 'PostToolUse' && typeof response.status === 'string' && response.status !== 'async_launched') {
+        ends.push({ id, status: response.status });
+      } else if (input.hook_event_name === 'PostToolUseFailure') ends.push({ id, status: 'failed' });
+    }
+  }
+  if (input.hook_event_name === 'UserPromptSubmit' && !input.agent_id) ends.push(...taskEnds(input.prompt));
+  return ends;
+}
+
+// Takes the ends of children that were still running. Returns whether any was.
+function settleChildren(session, ends) {
+  let changed = false;
+  for (const { id, status } of ends) {
+    if (!session.children?.has(id)) continue;
+    forgetChild(session, id);
+    (session.finishedChildren ??= new Set()).add(id);
+    if (FAILED.has(status)) (session.failedChildren ??= new Set()).add(id);
+    changed = true;
+  }
+  return changed;
+}
+
+// Tracks what a hook says of the session's children before claudeState: when each was last
+// heard from, which ended according to another record, and which the user dismissed. A child
+// heard from again is shown again.
+function claudeChildren(session, input, now) {
+  const agent = typeof input.agent_id === 'string' && input.agent_id || null;
+  if (input.hook_event_name === 'UserPromptSubmit' && !agent) session.failedChildren = null;
+  settleChildren(session, childEnds(input));
+  if (agent && (input.hook_event_name === 'SubagentStart' || session.children?.has(agent))) {
+    (session.childSeen ??= new Map()).set(agent, now);
+    session.dismissedChildren?.delete(agent);
+  }
+}
+
 function resetClaudeWork(session) {
   session.children = null;
   session.finishedChildren = null;
+  session.failedChildren = null;
+  session.childSeen = null;
+  session.dismissedChildren = null;
+  session.parentEndedAt = null;
   session.requests = null;
   session.parentState = null;
 }
@@ -90,15 +153,21 @@ const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 // Ended IDs are kept so a start reported after its end cannot leave a marker.
 const ENDED_LIMIT = 200;
 
-// The IDs of the tasks whose end `text` reports.
-function endedTasks(text) {
+// The tasks whose end `text` reports, with the status each ended in.
+function taskEnds(text) {
   if (typeof text !== 'string' || !text.includes('<task-notification>')) return [];
-  const ids = [];
+  const ends = [];
   for (const [, body] of text.matchAll(NOTIFICATION)) {
     const id = /<task-id>([^<]*)<\/task-id>/.exec(body)?.[1];
-    if (id && TASK_ID.test(id) && /<status>[a-z_]+<\/status>/.test(body)) ids.push(id);
+    const status = /<status>([a-z_]+)<\/status>/.exec(body)?.[1];
+    if (id && TASK_ID.test(id) && status) ends.push({ id, status });
   }
-  return ids;
+  return ends;
+}
+
+// The IDs of the tasks whose end `text` reports.
+function endedTasks(text) {
+  return taskEnds(text).map((end) => end.id);
 }
 
 // The background task a tool result started, if any. Subagents are tracked by their own hooks,
@@ -143,4 +212,4 @@ function resetBackground(session) {
   session.endedTasks = null;
 }
 
-module.exports = { nextState, claudeState, resetClaudeWork, endedTasks, endBackground, claudeBackground, resetBackground };
+module.exports = { nextState, claudeState, claudeChildren, settleChildren, resetClaudeWork, taskEnds, endedTasks, endBackground, claudeBackground, resetBackground };

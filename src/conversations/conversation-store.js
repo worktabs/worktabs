@@ -1,13 +1,13 @@
 // Conversation state and provider ownership, without timers, files, or process probes.
 const { EventEmitter } = require('events');
-const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate } = require('./live-activity');
+const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate, childView, quietChildren, settledParent } = require('./live-activity');
 const { nestConversations } = require('../sidebar/model');
 const { ActivityHistory } = require('./activity-history');
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
 const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
-const { nextState, claudeState, resetClaudeWork, endBackground, claudeBackground, resetBackground } = require('./claude-events');
+const { nextState, claudeState, claudeChildren, settleChildren, resetClaudeWork, endBackground, claudeBackground, resetBackground } = require('./claude-events');
 
 // The existing badges show done/error even after work stops. Callers deciding
 // whether work is live also need the explicit outcome, independently of unread.
@@ -30,6 +30,16 @@ function displayActivity(session, now) {
   const work = describeActivity(session);
   const signal = estimate(session, now);
   const requests = [...(session.requests?.values() || [])];
+  const children = childView(session, now);
+  const kids = { children: children.active, quietChildren: children.quiet, hiddenChildren: children.hidden, failedChildren: children.failed };
+  const common = { background: session.background?.size || 0, outcome: session.lastOutcome?.status, outcomeAt: session.lastOutcome?.at, unread: session.unread };
+  if (settledParent(session, children)) {
+    // The parent's own result, with what is not known about its children beside it.
+    return {
+      state: session.parentState, since: session.parentEndedAt ?? session.since, kind: undefined,
+      progress: children.heard || null, possibleStall: false, approvals: 0, questions: 0, ...kids, settled: true, ...common,
+    };
+  }
   const state = session.state === 'done' && !session.unread ? 'idle' : session.state;
   return {
     state, since: session.since, kind: work?.kind,
@@ -37,11 +47,14 @@ function displayActivity(session, now) {
     possibleStall: !!signal?.possibleStall,
     approvals: requests.filter((r) => r.kind === 'approval').length,
     questions: requests.filter((r) => r.kind === 'question').length,
-    children: session.children?.size || 0,
-    background: session.background?.size || 0,
-    outcome: session.lastOutcome?.status, outcomeAt: session.lastOutcome?.at,
-    unread: session.unread,
+    ...kids, settled: false, ...common,
   };
+}
+
+// The state the session's badges show: a parent that works only for children nobody has heard
+// from shows its own result (displayActivity).
+function shownState(session, now) {
+  return settledParent(session, childView(session, now)) ? session.parentState : session.state;
 }
 
 function recordOutcome(session, status, now) {
@@ -180,7 +193,11 @@ class ConversationStore extends EventEmitter {
       this.emit('observe-claude', session);
     }
     claudeBackground(session, input);
+    claudeChildren(session, input, now);
     const state = claudeState(session, input);
+    if (!input.agent_id && ['Stop', 'StopFailure', 'UserPromptSubmit'].includes(input.hook_event_name)) {
+      session.parentEndedAt = input.hook_event_name === 'UserPromptSubmit' ? null : now;
+    }
     claudeActivity(session, input, state, now);
     if (state && state !== session.state) {
       if ((state === 'working' || state === 'waiting') && !['working', 'waiting'].includes(session.state)) {
@@ -401,7 +418,37 @@ class ConversationStore extends EventEmitter {
   // The transcript reports background tasks that ended (claude-observer.js). A mid-turn
   // notification sends no hook, so this is the only end signal for it.
   endBackground(session, ids) {
-    if (ids.length && session.provider !== 'codex' && endBackground(session, ids)) this.emit('change', session.tabId);
+    this.endTasks(session, ids.map((id) => ({ id, status: 'completed' })));
+  }
+
+  // The same for tasks with the status each ended in. A background subagent's notification
+  // settles that child (#457). When it was the last child of a parent that already finished,
+  // the conversation takes the parent's result, as the child's SubagentStop would have done.
+  /** @param {{ id: string, status: string }[]} ends */
+  endTasks(session, ends) {
+    if (!ends.length || session.provider === 'codex') return;
+    const background = endBackground(session, ends.map((end) => end.id));
+    const children = settleChildren(session, ends);
+    // As claudeState would after the child's SubagentStop: its decisions went with it.
+    const next = session.requests?.size ? 'waiting' : session.children?.size ? 'working' : session.parentState;
+    if (children && next && next !== session.state && ['working', 'waiting'].includes(session.state)) {
+      const id = [...this.sessions].find(([, s]) => s === session)?.[0];
+      if (id) this.setState(id, session, next);
+    }
+    if (background || children) this.emit('change', session.tabId);
+  }
+
+  // Hides the indicators of the children nobody has heard from for the stall window (#457). It
+  // stops nothing, settles nothing and keeps the stop warnings: the session still works. A child
+  // heard from again is shown again (claudeChildren). Returns true when any was hidden.
+  dismissQuietChildren(tabId, sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.tabId !== tabId || session.provider === 'codex') return false;
+    const quiet = quietChildren(session, this.now());
+    if (!quiet.length) return false;
+    for (const child of quiet) (session.dismissedChildren ??= new Set()).add(child);
+    this.emit('change', tabId);
+    return true;
   }
 
   // The observer supplies complete title records; the store owns navigation metadata.
@@ -441,9 +488,11 @@ class ConversationStore extends EventEmitter {
   // would show an error that no row explains.
   tabState(tabId) {
     let best = null;
+    const now = this.now();
     for (const session of this.sessions.values()) {
       if (session.tabId !== tabId || session.archived) continue;
-      if (best === null || PRIORITY.indexOf(session.state) < PRIORITY.indexOf(best)) best = session.state;
+      const state = shownState(session, now);
+      if (best === null || PRIORITY.indexOf(state) < PRIORITY.indexOf(best)) best = state;
     }
     return best;
   }
@@ -598,8 +647,9 @@ class ConversationStore extends EventEmitter {
   // the order they started: [{ tabId, id }]. The badges at the top of the side bar count them,
   // and go through them in this order.
   inState(state, tabOrder) {
+    const now = this.now();
     return tabOrder.flatMap((tabId) => this.conversations(tabId)
-      .filter((conversation) => conversation.state === state)
+      .filter((conversation) => shownState(this.sessions.get(conversation.id), now) === state)
       .map((conversation) => ({ tabId, id: conversation.id })));
   }
 

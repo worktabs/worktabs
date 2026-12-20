@@ -239,7 +239,9 @@ body {
 
 #session-list .session-row { position: relative; }
 
-.session-row .archive-session {
+/* A card's action: archive, or × for a finished conversation's silent subagents (#457). A card
+   never has both: archiving needs a finished conversation, and × one that still works. */
+.session-row :is(.archive-session, .dismiss-children) {
   position: absolute;
   top: 5px;
   right: 6px;
@@ -248,12 +250,12 @@ body {
   pointer-events: none;
 }
 
-.session-row:is(:hover, :focus-within) .archive-session {
+.session-row:is(:hover, :focus-within) :is(.archive-session, .dismiss-children) {
   opacity: 1;
   pointer-events: auto;
 }
 
-.session-row:is(:hover, :focus-within):has(.archive-session) .session-line:first-child {
+.session-row:is(:hover, :focus-within):has(.archive-session, .dismiss-children) .session-line:first-child {
   padding-right: 22px;
 }
 
@@ -617,6 +619,25 @@ main [role='tree'] {
   border: 1px solid color-mix(in srgb, var(--state-working) 55%, transparent);
   border-radius: 8px;
   color: var(--state-working);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subagents never heard to end, beside a finished parent's result (#457). Dashed in the warning
+   color: whether they ended, and how, is not known. */
+.quiet-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 15px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in srgb, var(--quota-warning) 70%, transparent);
+  border-radius: 8px;
+  color: var(--quota-warning);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;

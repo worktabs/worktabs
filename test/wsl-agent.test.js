@@ -478,10 +478,11 @@ test('in WSL the agent holds a Codex wrapper\'s delivery stream for the app and 
   assert.equal((await agent.request({ op: 'linkWrite', link: asked.link, command: { type: 'message', id: 'd1' }, ttl: 3000 })).ok, true);
   await waitFor(() => stream.lines.length === 1);
   assert.equal(stream.status(), 200);
-  // The deadline is this system's time.
+  // The deadline is this system's time. Two processes on Windows can read the clock a few
+  // milliseconds apart, so the agent's reading may fall just before the test's.
   const [first] = stream.lines;
   assert.equal(first.type, 'message');
-  assert.ok(first.until >= before + 3000 && first.until <= Date.now() + 3000);
+  assert.ok(first.until >= before + 3000 - 100 && first.until <= Date.now() + 3000 + 100, String(first.until - before));
 
   // A receipt goes to the app, which checks its key.
   const receipt = fetch(`http://127.0.0.1:${hookPort}/receipt`, { method: 'POST', headers: { 'X-Wrapper-Token': 'secret', 'X-Wrapper-Tab': 't1',

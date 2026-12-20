@@ -405,6 +405,12 @@ test('rows scrolled into view stop above the floating notices', () => {
   }
 });
 
+test('a Sessions card shows its × for silent subagents where its archive button would be', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../src/sidebar/sidebar.css'), 'utf8');
+  assert.match(css, /\.session-row :is\(\.archive-session, \.dismiss-children\) \{[^}]*position: absolute;/);
+  assert.match(css, /\.session-row:is\(:hover, :focus-within\) :is\(\.archive-session, \.dismiss-children\) \{[^}]*opacity: 1;/);
+});
+
 test('the tree leaves room under its last rows for the floating notices', async () => {
   const state = { tabs: [], removing: [], repoUsed: {}, usage: [] };
   const host = new Proxy({

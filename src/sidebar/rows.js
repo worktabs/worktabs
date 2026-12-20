@@ -323,6 +323,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   // Sessions reuses each row across snapshots. Keep the same action while
   // eligible so an unrelated update cannot interrupt a press or keyboard focus.
   function updateArchive(row, tabId, conversation) {
+    updateDismiss(row, tabId, conversation);
     let button = row.querySelector('.archive-session');
     // Background commands keep a finished row on the list, so stopping the tab still warns.
     if (conversation.state === 'working' || conversation.state === 'waiting' || conversation.background) {
@@ -336,6 +337,33 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       row.append(button);
     }
     button.setAttribute('aria-label', [button.title, conversationName(conversation)].join(' · '));
+  }
+
+  // A finished parent whose children were never heard to end: × hides their indicators (#457).
+  // The conversation keeps working underneath, so the archive button stays away.
+  function updateDismiss(row, tabId, conversation) {
+    let button = row.querySelector('.dismiss-children');
+    const display = conversation.display;
+    if (!display?.settled || !display.quietChildren) {
+      button?.remove();
+      return;
+    }
+    if (!button) {
+      const { id } = conversation;
+      button = rowButton('clear', t('Dismiss subagents not confirmed to end (stops nothing)'), () => host.dismissQuietChildren(tabId, id));
+      button.classList.add('dismiss-children');
+      row.append(button);
+    }
+    button.setAttribute('aria-label', [button.title, conversationName(conversation)].join(' · '));
+  }
+
+  // Children not confirmed to end, beside a finished parent's result. The row's label and title
+  // say it in words (activityText), so the chip is hidden from screen readers.
+  function quietChip(count) {
+    const chip = el('span', 'quiet-chip');
+    chip.setAttribute('aria-hidden', 'true');
+    chip.append('?', String(count));
+    return chip;
   }
 
   // Background commands that outlive the turn: a terminal and their count. The row's label and
@@ -416,8 +444,9 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       });
       row.append(message);
     }
+    if (display?.settled && display.quietChildren) row.append(quietChip(display.quietChildren));
     if (display?.background) row.append(backgroundChip(display.background));
-    row.append(time, el('span', `dot ${badge}`));
+    row.append(time, el('span', `dot ${badge}${badge === 'working' && display?.possibleStall ? ' stalled' : ''}`));
     updateArchive(row, tab.id, conversation);
     row.addEventListener('click', () => {
       actions.endSearch(tab.folder);
@@ -430,7 +459,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return row;
   }
 
-  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip };
+  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip, quietChip };
 }
 
 if (typeof module === 'object') module.exports = { createSidebarRows };

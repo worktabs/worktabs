@@ -69,6 +69,7 @@ interface SidebarHost {
   revealSession(id: string, sessionId: string): Promise<any>;
   reviewMessage(id: string, sessionId: string): Promise<any>;
   archiveSession(id: string, sessionId: string): Promise<any>;
+  dismissQuietChildren(id: string, sessionId: string): Promise<any>;
   github(folder: string): Promise<any>;
   openGithub(folder: string, page: string): Promise<any>;
   openIssue(folder: string, number: number): Promise<any>;
