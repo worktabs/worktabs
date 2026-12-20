@@ -104,6 +104,19 @@ function createPrompts({ timeout = TIMEOUT, now = Date.now, schedule = setTimeou
     if (typeof promptId !== 'string' || !['allow-once', 'allow-rule', 'deny'].includes(/** @type {string} */ (answer))) return false;
     const entry = open.get(promptId);
     if (!entry || entry.view.expiresAt <= now()) return false;
+    if (answer === 'allow-once' && entry.waiters.length > 1) {
+      // Allow once is for one request: the oldest goes ahead, and the ones that came while the
+      // prompt was open keep waiting for an answer of their own, with a fresh timer. Only a
+      // saved rule (or a denial) settles them all at once.
+      const first = /** @type {(result: Result) => void} */ (entry.waiters.shift());
+      cancel(entry.timer);
+      const since = now();
+      entry.view = { ...entry.view, attempts: entry.waiters.length, since, expiresAt: since + timeout };
+      entry.timer = schedule(() => end(promptId, { answer: 'deny', by: 'expired' }), timeout);
+      first({ answer: 'allow-once', by: 'user' });
+      changed();
+      return true;
+    }
     return end(promptId, { answer: /** @type {Answer} */ (answer), by: 'user' });
   }
 

@@ -21,18 +21,26 @@ function setup() {
 const source = { kind: 'workload', repository: 'C:/repos/app', worktree: 'C:/repos/app-a', launch: 'tab-1:7' };
 const destination = { protocol: 'https', host: 'pypi.org', port: 443 };
 
-test('repeated attempts wait on one prompt, and the answer reaches all of them', async () => {
-  const { prompts } = setup();
+test('repeated attempts wait on one prompt; allow once lets one through, and a rule or a denial settles the rest', async () => {
+  const { prompts, advance } = setup();
   const seen = [];
   prompts.subscribe((list) => seen.push(list.map((item) => item.attempts)));
   const first = prompts.ask({ path: 'electron-tabs', source, destination, reason: 'not-allowed' });
   const second = prompts.ask({ path: 'electron-tabs', source, destination, reason: 'not-allowed' });
+  const third = prompts.ask({ path: 'electron-tabs', source, destination, reason: 'not-allowed' });
   const [view] = prompts.list();
-  assert.equal(view.attempts, 2);
+  assert.equal(view.attempts, 3);
   assert.equal('launch' in view, false);
+  advance(3000);
   assert.equal(prompts.respond(view.id, 'allow-once'), true);
   assert.deepEqual(await first, { answer: 'allow-once', by: 'user' });
-  assert.deepEqual(await second, { answer: 'allow-once', by: 'user' });
+  // The others still wait, on the same prompt with a fresh timer.
+  const [rest] = prompts.list();
+  assert.deepEqual([rest.id, rest.attempts, rest.expiresAt - rest.since], [view.id, 2, view.expiresAt - view.since]);
+  assert.ok(rest.expiresAt > view.expiresAt);
+  assert.equal(prompts.respond(view.id, 'allow-rule'), true);
+  assert.deepEqual(await second, { answer: 'allow-rule', by: 'user' });
+  assert.deepEqual(await third, { answer: 'allow-rule', by: 'user' });
   assert.deepEqual(seen.at(-1), []);
 });
 

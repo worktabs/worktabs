@@ -60,6 +60,28 @@ test('starting unprotected is remembered for the worktree and mode, and asked ag
   assert.match(asked[2].detail, /stopped working/);
 });
 
+test('the mode is read only after the tab’s repository lookup ends', async () => {
+  const asked = [];
+  let finish;
+  const lookup = new Promise((resolve) => { finish = resolve; });
+  const scoped = { folder: 'C:/repos/api', name: 'api', repo: null };
+  const guard = createLaunchGuard({
+    ask: async (options) => { asked.push(options); return { response: 1 }; },
+    // The repository's override is Strict; without a repository the app's Standard applies.
+    modeOf: (item) => item.repo ? 'strict' : 'standard', paths: () => NONE,
+    worktreeOf: (item) => item.folder, nameOf: (item) => item.name, ready: () => lookup,
+  });
+  const result = guard.check(scoped);
+  scoped.repo = 'C:/repos/api';
+  finish();
+  assert.equal(await result, false);
+  assert.equal(asked.length, 1);
+  // A failed lookup still decides, with what the tab has.
+  const failed = createLaunchGuard({ ask: async () => ({ response: 1 }), modeOf: () => 'standard', paths: () => NONE,
+    worktreeOf: (item) => item.folder, nameOf: (item) => item.name, ready: () => Promise.reject(new Error('git failed')) });
+  assert.equal(await failed.check({ folder: 'C:/repos/x', name: 'x' }), true);
+});
+
 test('a covered path starts in Strict without asking, and a failed dialog does not start', async () => {
   const covered = setup({ paths: ENFORCED });
   assert.equal(await covered.guard.check(tab), true);

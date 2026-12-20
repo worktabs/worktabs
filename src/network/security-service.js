@@ -82,7 +82,8 @@ function coveragePaths(mode, capabilities, environments) {
  * @param {{ environment: string, agent?: string | null, level?: 'enforce' | 'observe' | null }} where
  */
 function recordInput(event, { environment, agent = null, level = null }) {
-  const outcome = event.handoff ? 'handoff' : event.action === 'deny' ? 'rejected' : 'ok';
+  // A denied link was never handed over: it is REJECTED, whatever it would have been handed to.
+  const outcome = event.action === 'deny' ? 'rejected' : event.handoff ? 'handoff' : 'ok';
   const broke = event.action === 'allow' && event.matched && event.matched.action === 'deny';
   // A denied approval says how it ended: the user's no, or the prompt's end without an answer.
   const asked = event.action === 'deny' && event.prompt ? { denied: 'user-deny', expired: 'expired', dismissed: 'dismissed', ended: 'ended' }[event.prompt] : null;

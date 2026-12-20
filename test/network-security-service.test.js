@@ -59,6 +59,8 @@ test('a decision becomes a record: denies are REJECTED, allowed ones stay open u
   assert.deepEqual(sent.at(-1)[1], { record: { ...allowed, outcome: 'closed', duration: 1200 }, open: false });
   // A handoff went to the browser and is not a connection Worktabs keeps open.
   assert.equal(service.track(decided({ path: 'external-links', handoff: 'browser' }), { environment: 'app' }).outcome, 'handoff');
+  // A denied link was never handed over.
+  assert.equal(service.track(decided({ path: 'external-links', handoff: 'browser', action: 'deny', reason: 'not-allowed' }), { environment: 'app' }).outcome, 'rejected');
   assert.deepEqual(service.get().open, []);
 });
 

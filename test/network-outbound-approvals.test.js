@@ -55,6 +55,9 @@ test('in Strict a tab’s request to a new destination waits for the user, and a
   assert.equal(events.length, 0);
   prompts.respond(prompts.list()[0].id, 'allow-once');
   assert.deepEqual(await first.answer, {});
+  // One click allows one request: the other is still held, until it gets its own answer.
+  assert.equal(prompts.list()[0].attempts, 1);
+  prompts.respond(prompts.list()[0].id, 'allow-once');
   assert.deepEqual(await second.answer, {});
   assert.deepEqual(events.map(event => [event.action, event.reason, event.prompt]), [['allow', 'approval', 'allowed'], ['allow', 'approval', 'allowed']]);
   // Each waiter's approval was used for it, and none is left for a later request.
@@ -92,6 +95,38 @@ test('an expired, dismissed or ended prompt denies, and a saved rule decides the
   await flush();
   prompts.respond(prompts.list()[0].id, 'allow-rule');
   assert.deepEqual(await unruled.answer, { cancel: true });
+});
+
+test('a request allowed once that becomes a download is not cancelled; the next download of it asks again', async () => {
+  const { session, request, prompts, approvals, state, tick } = setup();
+  const download = (url) => {
+    const item = { cancelled: false, getURLChain: () => [url], cancel() { this.cancelled = true; } };
+    const event = { prevented: false, preventDefault() { this.prevented = true; } };
+    session.emit('will-download', event, item, { id: 7 });
+    return [event.prevented, item.cancelled];
+  };
+  const held = request('https://files.example.com/report.zip');
+  await flush();
+  prompts.respond(prompts.list()[0].id, 'allow-once');
+  assert.deepEqual(await held.answer, {});
+  assert.deepEqual(download('https://files.example.com/report.zip'), [false, false]);
+  assert.equal(approvals.grants.size, 0);
+  // Used up: the same download again is decided as any other.
+  assert.deepEqual(download('https://files.example.com/report.zip'), [true, true]);
+  // Another address, a later check or a deny saved since then is not covered.
+  const again = request('https://files.example.com/report.zip');
+  await flush();
+  prompts.respond(prompts.list()[0].id, 'allow-once');
+  await again.answer;
+  assert.deepEqual(download('https://files.example.com/other.zip'), [true, true]);
+  tick(11 * 1000);
+  assert.deepEqual(download('https://files.example.com/report.zip'), [true, true]);
+  const last = request('https://files.example.com/report.zip');
+  await flush();
+  prompts.respond(prompts.list()[0].id, 'allow-once');
+  await last.answer;
+  state.policy = parsePolicy(JSON.stringify({ version: 1, mode: 'strict', rules: [{ id: 'no-files', action: 'deny', host: 'files.example.com' }] })).policy;
+  assert.deepEqual(download('https://files.example.com/report.zip'), [true, true]);
 });
 
 test('a request with no launch to bind an answer to is denied at once, as before', async () => {

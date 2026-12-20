@@ -369,6 +369,8 @@ security.attach(outboundActivity, (event) => ({
 // only after the user says so (docs/outbound.md#launching-unprotected).
 const launchGuard = createLaunchGuard({
   ask: (options) => messageBox(options),
+  // A repository's own mode is known once its lookup ends (startRun waits for it only later).
+  ready: (tab) => tab.repoLookup,
   modeOf: (tab) => {
     const { policy } = outboundRules.current();
     return policy ? outboundModeOf(policy, { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}) }) : null;

@@ -35,6 +35,8 @@ const ORDER = -100;
 // How long a one-time approval waits for the request it was granted for, which is decided again at
 // once. It is consumed then, or revoked: it never lets a later request through.
 const GRANT_WINDOW = 10 * 1000;
+// Addresses allowed once that a download check may still ask about (allowedOnce), at most.
+const MAX_ALLOWED_ONCE = 100;
 // Allowed requests whose end is awaited, per session. Electron reports every end; a lost one
 // must not keep an entry forever.
 const MAX_STARTED = 5000;
@@ -250,6 +252,12 @@ function workbenchOwner({ origin, tabs, ports, probe }) {
 function createElectronOutbound({ rules, activity, sourceOf, localServices, hostAddresses = hostAddressReader(), log = () => {},
   prompts, approvals, now = Date.now }) {
   /**
+   * Addresses a request was allowed once for, by URL, for its launch. A request that becomes a
+   * download is checked again in will-download; the answer the user gave covers that check once.
+   * @type {Map<string, { launch: string, until: number }>}
+   */
+  const allowedOnce = new Map();
+  /**
    * @param {import('./policy').Policy | null} policy
    * @param {SessionName} name
    * @param {Source} who
@@ -279,10 +287,10 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
    * one-time approval for this request alone, or with the rule just saved. Every other end
    * denies it. Recorded once, as it ends up.
    * @param {{ path: string, name: SessionName, source: Source, destination: Destination, decision: Decision,
-   *   kind: string | null, handoff: 'browser' | 'app' | null }} request
+   *   kind: string | null, handoff: 'browser' | 'app' | null, url: string }} request
    * @returns {Promise<{ allowed: boolean, seq: number }>}
    */
-  async function askUser({ path, name, source, destination, decision, kind, handoff }) {
+  async function askUser({ path, name, source, destination, decision, kind, handoff, url }) {
     const asked = await /** @type {NonNullable<typeof prompts>} */ (prompts).ask({ path, source, destination, reason: decision.reason });
     let final = decision;
     if (asked.answer === 'allow-once') {
@@ -295,6 +303,11 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
       final = judge(rules().policy, name, source, destination);
     }
     const allowed = asked.answer !== 'deny' && final.action === 'allow';
+    if (allowed && asked.answer === 'allow-once' && source.launch) {
+      allowedOnce.delete(url);
+      allowedOnce.set(url, { launch: source.launch, until: now() + GRANT_WINDOW });
+      if (allowedOnce.size > MAX_ALLOWED_ONCE) allowedOnce.delete(/** @type {string} */ (allowedOnce.keys().next().value));
+    }
     const event = activity.record({ path, source, destination, decision: final, action: allowed ? 'allow' : 'deny', handoff, kind, asked });
     return { allowed, seq: event.seq };
   }
@@ -305,10 +318,11 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
    * about where data goes. With `ask`, a decision that asks waits for the user where one known
    * source with a launch sent it: the answer must bind to that launch.
    * @param {{ path: string, name: SessionName, source: Source | Source[], url: string, kind?: string | null,
-   *   handoff?: 'browser' | 'app' | null, quiet?: boolean, ask?: boolean }} request
+   *   handoff?: 'browser' | 'app' | null, quiet?: boolean, ask?: boolean,
+   *   granted?: InstanceType<typeof import('./policy').Approvals> }} request
    * @returns {{ allowed: boolean, seq: number | null } | Promise<{ allowed: boolean, seq: number | null }>}
    */
-  function run({ path, name, source, url, kind = null, handoff = null, quiet = false, ask = false }) {
+  function run({ path, name, source, url, kind = null, handoff = null, quiet = false, ask = false, granted }) {
     const { policy } = rules();
     // Candidates for a request no owner was found for: it goes ahead only if each would let it.
     const sources = Array.isArray(source) ? source : [source];
@@ -320,14 +334,14 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
       log(`outbound: ${allowed ? 'allowed' : 'denied'} a request to an address the rules cannot read`);
       return { allowed, seq: null };
     }
-    const decisions = sources.map(who => judge(policy, name, who, destination));
+    const decisions = sources.map(who => judge(policy, name, who, destination, granted));
     const denied = decisions.find(decision => decision.action !== 'allow');
     const decision = denied || decisions[0];
     const allowed = !denied;
     // A request no owner was found for has no launch to bind an answer to: it is denied, as
     // where there is no place to ask, and says so.
     if (!allowed && ask && prompts && approvals && decision.action === 'prompt' && sources.length === 1 && approvable(sources[0])) {
-      return askUser({ path, name, source: sources[0], destination, decision, kind, handoff });
+      return askUser({ path, name, source: sources[0], destination, decision, kind, handoff, url });
     }
     if (allowed && (quiet || decision.reason === 'local-service')) return { allowed, seq: null };
     // Candidates are recorded as the first of them, the unknown source: the owner is not known.
@@ -388,11 +402,31 @@ function createElectronOutbound({ rules, activity, sourceOf, localServices, host
       const path = `electron-${name}`;
       const source = sourceOf(name, { webContentsId: contents && contents.id });
       const chain = typeof item.getURLChain === 'function' ? item.getURLChain() : [item.getURL()];
-      if (!chain.every((/** @type {string} */ url) => decide({ path, name, source, url, kind: 'download', quiet: true }))) {
+      if (!chain.every((/** @type {string} */ url) => downloadAllowed({ path, name, source, url }))) {
         event.preventDefault();
         item.cancel();
       }
     });
+  }
+
+  /**
+   * A download's address, decided again. One the user just allowed once for this launch is
+   * decided with a one-time approval for it, used up here: the rules still apply, so a deny
+   * saved since then wins.
+   * @param {{ path: string, name: SessionName, source: Source | Source[], url: string }} request
+   */
+  function downloadAllowed({ path, name, source, url }) {
+    const once = allowedOnce.get(url);
+    const who = Array.isArray(source) ? null : source;
+    const destination = destinationFromUrl(url);
+    if (!once || !who || who.launch !== once.launch || once.until <= now() || !destination || !approvals) {
+      return decide({ path, name, source, url, kind: 'download', quiet: true });
+    }
+    allowedOnce.delete(url);
+    const id = approvals.grant({ source: who, destination, expiresAt: now() + GRANT_WINDOW });
+    const allowed = decide({ path, name, source, url, kind: 'download', quiet: true, granted: approvals });
+    if (id) approvals.consume(id);
+    return allowed;
   }
 
   /**

@@ -22,12 +22,13 @@ const ASKS = new Set(['strict', 'offline']);
 /**
  * @template T
  * @param {{ ask: Ask, modeOf: (tab: T) => Mode | null, paths: (tab: T) => Capability[],
- *   worktreeOf: (tab: T) => string, nameOf: (tab: T) => string }} options
+ *   worktreeOf: (tab: T) => string, nameOf: (tab: T) => string, ready?: (tab: T) => Promise<unknown> | undefined }} options
+ * `ready`: what the tab's mode depends on that may still be loading (its repository lookup).
  * `modeOf`: the mode of the tab's scope, or null while no policy applies (everything but local
  * services is denied then, so there is nothing to start unprotected).
  * `paths`: the ways out the tab's programs use, in its environment.
  */
-function createLaunchGuard({ ask, modeOf, paths, worktreeOf, nameOf }) {
+function createLaunchGuard({ ask, modeOf, paths, worktreeOf, nameOf, ready = () => undefined }) {
   /** @type {Set<string>} worktree and mode the user started unprotected */
   const accepted = new Set();
   /** @type {Map<string, Promise<boolean>>} */
@@ -39,6 +40,10 @@ function createLaunchGuard({ ask, modeOf, paths, worktreeOf, nameOf }) {
    * @returns {Promise<boolean>}
    */
   async function check(tab) {
+    // A repository's Strict or Offline override is known only once its lookup ends: deciding
+    // before then would read the app's mode and start the tab unasked. A failed lookup leaves
+    // the tab without a repository, as the tab itself then is.
+    await Promise.resolve(ready(tab)).catch(() => {});
     const mode = modeOf(tab);
     if (!mode || !ASKS.has(mode)) return true;
     const report = coverageReport(mode, paths(tab));
