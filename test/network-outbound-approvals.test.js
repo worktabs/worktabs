@@ -142,8 +142,11 @@ test('allow once looks the name up first: an internal or unknown address is deni
     prompts.respond(prompts.list()[0].id, 'allow-once');
     assert.deepEqual(await held.answer, { cancel: true }, url);
   }
-  assert.deepEqual(events.map(event => [event.action, event.reason]),
-    [['deny', 'internal-address'], ['deny', 'internal-address'], ['deny', 'internal-address'], ['deny', 'not-allowed']]);
+  // The user allowed each; the reason says why it was still denied, not "you denied it".
+  assert.deepEqual(events.map(event => [event.action, event.reason, event.prompt]),
+    [['deny', 'internal-address', 'allowed'], ['deny', 'internal-address', 'allowed'], ['deny', 'internal-address', 'allowed'], ['deny', 'not-allowed', 'allowed']]);
+  const { recordInput } = require('../src/network/security-service');
+  assert.equal(recordInput(events[0], { environment: 'app' }).reason, 'internal-address');
   assert.equal(approvals.grants.size, 0);
 });
 

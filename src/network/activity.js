@@ -14,6 +14,7 @@
  * - `action`: what happened to it. A decision that asks the user (`prompt`) waits in the Security
  *   view (src/network/prompts.js) on a path that can hold the connection, and `prompt` says how
  *   it ended: `allowed` or `denied` by the user, `expired`, `dismissed`, or `ended` with its tab.
+ *   An answer the user allowed can still end in a denial (an internal address); `reason` says why.
  *   Where there is no place to ask, it is denied and says so in `prompt: 'unavailable'`.
  * - `handoff`: the connection went to another app: `browser` for a web link, `app` for a link
  *   another app opens by its scheme (mailto:, vscode:, file:). Such a link keeps only its scheme
@@ -73,7 +74,7 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
       host: destination.host, port: destination.port,
       action: final, reason: decision.reason, rule: decision.rule, mode: decision.mode, scope: decision.scope,
       matched: decision.matched ? { ...decision.matched } : null, via: decision.via, unresolved: decision.unresolved,
-      prompt: asked ? promptEnd(asked, final) : decision.action === 'prompt' ? 'unavailable' : null, handoff,
+      prompt: asked ? promptEnd(asked) : decision.action === 'prompt' ? 'unavailable' : null, handoff,
       // The kind of request (Electron's resource type, such as mainFrame or xhr), when known.
       kind: typeof kind === 'string' && /^[A-Za-z]{1,32}$/.test(kind) ? kind : null,
     };
@@ -132,13 +133,13 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
 }
 
 /**
+ * The user's answer, not the outcome: an allow the rules then refused keeps its own reason.
  * @param {import('./prompts').Result} asked
- * @param {'allow' | 'deny'} action
  * @returns {ActivityEvent['prompt']}
  */
-function promptEnd(asked, action) {
+function promptEnd(asked) {
   if (asked.by !== 'user') return asked.by;
-  return action === 'allow' ? 'allowed' : 'denied';
+  return asked.answer === 'deny' ? 'denied' : 'allowed';
 }
 
 module.exports = { createActivity };

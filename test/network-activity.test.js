@@ -68,6 +68,8 @@ test('an asked decision records how its approval ended, and an end reaches its l
   const asks = [
     [{ answer: 'allow-once', by: 'user' }, 'allow', 'allowed'], [{ answer: 'deny', by: 'user' }, 'deny', 'denied'],
     [{ answer: 'deny', by: 'expired' }, 'deny', 'expired'], [{ answer: 'deny', by: 'ended' }, 'deny', 'ended'],
+    // Allowed by the user, then refused (an internal address): not the user's denial.
+    [{ answer: 'allow-once', by: 'user' }, 'deny', 'allowed'],
   ];
   for (const [asked, action, prompt] of asks) assert.equal(activity.record({ path: 'electron-tabs', source, destination, decision, action, asked }).prompt, prompt);
   assert.equal(activity.record({ path: 'electron-tabs', source, destination, decision }).prompt, 'unavailable');
