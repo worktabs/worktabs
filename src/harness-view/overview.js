@@ -8,6 +8,9 @@ function createSessionList(reveal) {
   const error = byId('overview-error');
   const empty = byId('overview-empty');
   const axis = byId('overview-axis');
+  const tickRow = byId('overview-ticks');
+  const legend = byId('overview-legend');
+  const periods = byId('activity-period').querySelectorAll('button');
   const scopes = byId('overview-scope').querySelectorAll('button');
   let scope = scopes[0];
   const dates = createSessionDates(pageLanguage);
@@ -22,6 +25,26 @@ function createSessionList(reveal) {
   let watching = false;
   let hovering = false;
   let origin = 0;
+  let period = storedPeriod();
+  // Percent of the track for the narrowest visible interval, measured with the ticks.
+  let minWidth = 0;
+
+  // The period is a per-viewer convenience, like the sidebar's folds; storage may be unavailable.
+  function storedPeriod() {
+    try {
+      const value = JSON.parse(localStorage.getItem('activityPeriod'));
+      return typeof value === 'string' && Object.hasOwn(activityAxis.periods, value) ? value : activityAxis.defaultPeriod;
+    } catch {
+      return activityAxis.defaultPeriod;
+    }
+  }
+
+  const LEGENDS = {
+    '30m': () => t('Last 30 minutes · Solid bars show work, stripes show waits. Blank time has no observed interval.'),
+    '2h': () => t('Last 2 hours · Solid bars show work, stripes show waits. Blank time has no observed interval.'),
+    '8h': () => t('Last 8 hours · Solid bars show work, stripes show waits. Blank time has no observed interval.'),
+    '24h': () => t('Last 24 hours · Solid bars show work, stripes show waits. Blank time has no observed interval.'),
+  };
 
   function field(parent, name, tag = 'span') {
     const element = document.createElement(tag);
@@ -41,7 +64,7 @@ function createSessionList(reveal) {
 
   function plot(line, now) {
     const { track, data } = line;
-    const { bars, check } = activityAxis.layout(data.timeline, now);
+    const { bars, check } = activityAxis.layout(data.timeline, now, activityAxis.periods[period].duration, minWidth);
     const labels = [];
     const marks = [];
     for (const bar of bars) {
@@ -81,20 +104,59 @@ function createSessionList(reveal) {
     plot(line, now);
   }
 
-  const ticks = activityAxis.ticks(0).map(() => field(byId('overview-ticks'), 'tick'));
+  const nowLabel = field(tickRow, 'tick now');
+  // Labels and grid lines on round times. The ticks share the tracks' column, so their width
+  // also gives the narrowest interval that stays visible: 2px.
+  function placeTicks(now) {
+    const marks = activityAxis.ticks(now, period);
+    const labels = marks.map((mark) => {
+      const label = document.createElement('span');
+      label.className = 'tick';
+      label.style.left = mark.left + '%';
+      label.textContent = activityAxis.time(mark.at);
+      return label;
+    });
+    nowLabel.textContent = t('Now');
+    tickRow.replaceChildren(...labels, nowLabel);
+    const width = tickRow.clientWidth || 0;
+    minWidth = width > 0 ? 2 / width * 100 : 0;
+    const shown = activityAxis.fit(marks, period, width, labels.map((label) => label.offsetWidth || 0), nowLabel.offsetWidth || 0);
+    labels.forEach((label, i) => { label.hidden = !shown[i]; });
+    list.style.setProperty('--grid', marks.map((mark) => `linear-gradient(var(--border), var(--border)) ${mark.left}% 0 / 1px 100% no-repeat`).join(', ') || 'none');
+  }
+
   function tick() {
     if (!watching || panel.hidden) return;
     const now = Date.now();
     if (today !== dates.day(new Date(now))) return draw();
     origin = now;
-    activityAxis.ticks(now).forEach((at, index) => {
-      ticks[index].textContent = index === ticks.length - 1 ? t('Now') : activityAxis.time(at);
-    });
+    placeTicks(now);
     for (const line of visibleLines) refresh(line, now);
   }
 
+  // Moving the divider changes which labels fit and how wide 2px is.
+  new ResizeObserver(() => tick()).observe(tickRow);
+
+  function choosePeriod(value) {
+    period = value;
+    for (const button of periods) button.setAttribute('aria-pressed', String(button.value === period));
+    legend.textContent = LEGENDS[period]();
+  }
+  choosePeriod(period);
+  for (const button of periods) {
+    button.addEventListener('click', () => {
+      choosePeriod(button.value);
+      try {
+        localStorage.setItem('activityPeriod', JSON.stringify(period));
+      } catch {
+        // Not remembered; the view still follows the choice.
+      }
+      tick();
+    });
+  }
+
   // A long history should not redraw hundreds of offscreen charts on
-  // each tick. Moving the divider only changes the width of the grid.
+  // each tick or while the divider moves.
   // The list scrolls in its column, or with the Usage column below it in
   // a narrow window: the viewport, clipped by whichever scrolls, sees both.
   const observer = new IntersectionObserver((entries) => {

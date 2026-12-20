@@ -234,21 +234,20 @@
 #overview-legend, #overview-empty, #overview-controls { color: var(--text-muted); }
 #overview-legend { font-size: 12px; margin: 0 0 12px; }
 
+/* overview.js places the labels on round times and hides those that would collide. */
 #overview-ticks {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 1lh;
   font-variant-numeric: tabular-nums;
 }
 
 .tick {
-  width: 0;
-  display: flex;
-  justify-content: center;
+  position: absolute;
+  transform: translateX(-50%);
   white-space: nowrap;
 }
 
-.tick:first-child { justify-content: start; }
-.tick:last-child { justify-content: end; }
+.tick.now { right: 0; transform: none; }
 
 .departed { visibility: hidden; pointer-events: none; }
 #overview-list button.session-group {
@@ -331,7 +330,8 @@
   --height: 12px;
   position: relative;
   height: 34px;
-  background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(100% / 6));
+  /* Grid lines at the ticks, set by overview.js. */
+  background: var(--grid, none);
   box-shadow: inset -1px 0 var(--border);
 }
 
@@ -341,7 +341,7 @@
   position: absolute;
   top: calc(50% - var(--height) / 2);
   height: var(--height);
-  min-width: 1px;
+  min-width: 2px;
   background: var(--state-working);
   border-radius: 2px;
   box-shadow: inset -1px 0 var(--bg);
@@ -381,10 +381,6 @@
     --text: Highlight;
     --bg: Canvas;
   }
-}
-
-@container (max-width: 760px) {
-  .tick:nth-child(even) { display: none; }
 }
 
 /* Measured on the Activity column, which shares the view with Usage. */

@@ -49,7 +49,7 @@ test('hidden activity records only observed intervals and preserves a disconnect
   assert.equal('timeline' in store.history('a')[0], false);
   assert.equal('timeline' in store.snapshot()[0], false);
   // A quiet live interval can be longer than the entire window.
-  set(60);
+  set(24 * 60 + 30);
   assert.equal(rows()[0].since, 27 * minute);
   assert.deepEqual(rows()[0].timeline.spans, [timeline.spans[3]]);
   assert.equal(rows()[0].display.possibleStall, true);
@@ -79,6 +79,23 @@ test('rapid changes, duplicate and late samples are bounded and reads cannot cha
   for (let i = 0; i < MAX_ROWS * 2; i++) history.observe(i, 'working', 4 * WINDOW_MS + i);
   assert.equal(history.tracks.size, MAX_ROWS);
   assert.equal(history.read(1, 15).spans.length, 0);
+});
+
+test('a day of intervals is kept for every period, and older ones are dropped', () => {
+  const day = 24 * 60 * minute;
+  assert.equal(WINDOW_MS, day);
+  const history = new ActivityHistory();
+  history.observe(1, 'working', 0);
+  history.observe(1, 'waiting', minute);
+  history.observe(1, 'working', 2 * minute);
+  history.observe(1, 'idle', 3 * minute);
+  // A busy day: work and waits that switch every minute for 16 hours fit in one row.
+  for (let i = 0; i < 16 * 60; i++) history.observe(2, i % 2 ? 'waiting' : 'working', 4 * minute + i * minute);
+  assert.equal(history.read(2, day).spans.length, 16 * 60);
+  assert.equal(history.read(1, day + minute - 1).spans.length, 3);
+  assert.deepEqual(history.read(1, day + 2 * minute).spans, [{ state: 'working', start: 2 * minute, end: 3 * minute }]);
+  assert.deepEqual(history.read(1, day + 3 * minute), { spans: [], completedAt: null });
+  assert.equal(history.tracks.has(1), false);
 });
 
 test('Activity only links known children in the same tab, without new navigation targets', () => {

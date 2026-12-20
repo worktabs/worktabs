@@ -431,7 +431,7 @@ To show only **Harness** and prevent viewer downloads and launches, set `"visual
 
 **Activity** uses the same date groups as **Sessions** across the open tabs, including folders outside Git. Completed and inactive conversations stay in the list. **All** lists every open tab. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
 
-The timeline aligns the last 30 minutes across conversations. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab or restarting clears its history.
+The timeline aligns the same period across conversations. Choose **30 minutes**, **2 hours**, **8 hours** or **24 hours** at the top right of the column. It starts at 2 hours and keeps your choice until Worktabs quits. The times under the axis fall on round times, every 5 minutes, 30 minutes, 2 hours or 4 hours. Labels that would not fit are left out. Very short intervals stay at least 2 pixels wide, and hovering over them shows their real times. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab or restarting clears its history.
 
 Hover over a bar for its times and duration. Keyboard users can focus the timeline for a screen reader description. Inspecting a bar leaves the conversation closed. Narrow windows keep the text and actions in view and hide the chart.
 

@@ -123,10 +123,16 @@
               <div class="pane-head">
                 <h2 id="activity-title" data-i18n="Activity"></h2>
                 <div id="overview-summary" role="status"></div>
+                <div id="activity-period" class="switch" role="group" data-i18n-aria-label="Period">
+                  <button type="button" value="30m" aria-pressed="false" data-i18n="30 minutes"></button>
+                  <button type="button" value="2h" aria-pressed="true" data-i18n="2 hours"></button>
+                  <button type="button" value="8h" aria-pressed="false" data-i18n="8 hours"></button>
+                  <button type="button" value="24h" aria-pressed="false" data-i18n="24 hours"></button>
+                </div>
               </div>
               <div id="overview-error" role="alert"></div>
               <div id="overview-empty"></div>
-              <p id="overview-legend" data-i18n="Last 30 minutes · Solid bars show work, stripes show waits. Blank time has no observed interval."></p>
+              <p id="overview-legend"></p>
               <div id="overview-axis" hidden>
                 <span data-i18n="Conversation / worktree"></span>
                 <span id="overview-ticks" aria-hidden="true"></span>

@@ -1,8 +1,11 @@
 // Observed half-open intervals, indexed by the store's in-memory row
 // sequence. Never hold a session object or a provider payload here.
-const WINDOW_MS = 30 * 60 * 1000;
+// Keep the longest period Activity offers whatever it shows, so switching
+// needs no new data. Memory stays under MAX_ROWS × MAX_INTERVALS small
+// objects; a row holds a change every minute for about 17 hours.
+const WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_ROWS = 512;
-const MAX_INTERVALS = 128;
+const MAX_INTERVALS = 1024;
 
 function trim(track, cutoff) {
   while (track.spans.length && track.spans[0].end !== null && track.spans[0].end <= cutoff) track.spans.shift();
