@@ -76,12 +76,35 @@ test('tiles, columns and lists follow the period and the scope', () => {
 
 test('a breakdown by model or repository colors the largest four and folds the rest into Other', () => {
   const byModel = summarize(data, { breakdown: 'model' });
-  assert.deepEqual(byModel.series.map((item) => [item.name, item.slot]), [['claude-opus', 0], ['gpt-codex', 1]]);
+  assert.deepEqual(byModel.series.map((item) => [item.name, item.color, item.provider]), [['claude-opus', 'claude-0', 'claude'], ['gpt-codex', 'codex-0', 'codex']]);
+  assert.deepEqual(byModel.models.map((item) => item.provider), ['claude', 'codex']);
   assert.deepEqual(byModel.columns.at(-1).values, [1000, 100]);
+  // Repositories take the chart's repository colors by rank, and Other its neutral slot.
   const byRepo = summarize(data, { breakdown: 'repo', period: 'monthly' });
-  assert.deepEqual(byRepo.series.map((item) => [item.name, item.slot]), [['app', 0], [null, 1], ['lib', 2], ['docs', 3], ['other', 4]]);
+  assert.deepEqual(byRepo.series.map((item) => [item.name, item.color, item.slot]),
+    [['app', 'repo-0', 0], [null, 'repo-1', 1], ['lib', 'repo-2', 2], ['docs', 'repo-3', 3], ['other', undefined, 4]]);
   assert.deepEqual(byRepo.columns[0].values, [0, 0, 0, 0, 5]);
   assert.deepEqual(byRepo.columns[1].values, [0, 0, 0, 0, 3]);
+});
+
+test('models take two shades of their provider at most, grouped by provider', () => {
+  const day = '2026-12-20';
+  const spent = (model, agent, tokens) => [day, 0, model, agent, 0, tokens, 0, 0, 0];
+  const byModel = summarize({
+    today: day,
+    repos: ['app'],
+    models: ['gpt-a', 'gpt-b', 'gpt-c', 'opus', 'sonnet', 'haiku', 'local'],
+    providers: ['claude', 'codex'],
+    // gpt-c is mostly Codex's, so one Claude row does not make it Claude's. "local" has an agent
+    // without colors.
+    rows: [spent(0, 1, 900), spent(1, 1, 800), spent(2, 1, 700), spent(2, 0, 5), spent(6, 2, 650),
+      spent(3, 0, 600), spent(4, 0, 500), spent(5, 0, 400)],
+  }, { breakdown: 'model' });
+  assert.deepEqual(byModel.series.map((item) => [item.name, item.color]),
+    [['opus', 'claude-0'], ['sonnet', 'claude-1'], ['gpt-a', 'codex-0'], ['gpt-b', 'codex-1'], ['other', undefined]]);
+  // gpt-c, haiku and local share Other.
+  assert.deepEqual(byModel.columns.at(-1).values, [600, 500, 900, 800, 705 + 650 + 400]);
+  assert.deepEqual(byModel.models.map((item) => item.provider), ['codex', 'codex', 'codex', null, 'claude', 'claude', 'claude']);
 });
 
 function panel({ storage = new Map() } = {}) {
@@ -179,8 +202,21 @@ test('the Usage column draws tiles, a chart with keyboard access and lists, and 
   scope.children[2].click();
   assert.equal($('usage-tiles').children[2].textContent, 'Last 30 days1kClaude Code 100% · Codex 0%');
   scope.children[0].click();
+  // Models: grouped by provider behind its mark, in the provider's shade; the list has the marks too.
+  breakdown.children[1].click();
+  const groups = $('usage-legend').children;
+  assert.equal($('usage-legend').classList.contains('grouped'), true);
+  assert.deepEqual(groups.map((group) => [group.querySelector('.agent-icon').classList.contains('codex'), group.textContent]),
+    [[false, 'claude-opus'], [true, 'gpt-codex']]);
+  assert.deepEqual(groups.map((group) => group.querySelector('i').className), ['tone-claude-0', 'tone-codex-0']);
+  assert.equal($('usage-models').querySelectorAll('.agent-icon').length, 2);
+  // The columns' parts take the same colors as the legend.
+  assert.deepEqual($('usage-chart').querySelectorAll('.col').at(-1).children.map((part) => part.className), ['tone-claude-0', 'tone-codex-0']);
   breakdown.children[2].click();
+  assert.equal($('usage-legend').classList.contains('grouped'), false);
   assert.deepEqual($('usage-legend').children.map((item) => item.textContent), ['app', 'Unknown folder', 'lib']);
+  assert.deepEqual($('usage-legend').children.map((item) => item.querySelector('i').className), ['tone-repo-0', 'tone-repo-1', 'tone-repo-2']);
+  assert.equal($('usage-repos').querySelectorAll('.agent-icon').length, 0);
   period.children[1].click();
   assert.equal($('usage-chart-title').textContent, 'Tokens · Last 12 months');
   assert.equal($('usage-chart').querySelectorAll('.col').length, 12);

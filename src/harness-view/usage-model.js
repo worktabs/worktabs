@@ -6,8 +6,11 @@ const usageModel = (() => {
   const PARTS = ['cacheRead', 'cacheWrite', 'output', 'input'];
   // Where each part is in a row: [day, repository, model, agent, flags, input, output, cache read, cache write].
   const COLUMN = { input: 5, output: 6, cacheRead: 7, cacheWrite: 8 };
-  // The chart has four colors. More models or repositories than that share one "Other".
+  // The chart names four models or repositories at most. The rest share one "Other".
   const SLOTS = 4;
+  // A model takes a shade of its provider's color (usage.css), and each provider has two. A
+  // provider's further models, and those of a provider without colors, join "Other".
+  const SHADES = { claude: 2, codex: 2 };
 
   const pad = (n) => String(n).padStart(2, '0');
   const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -31,9 +34,11 @@ const usageModel = (() => {
     return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
   }
 
+  const rowTotal = (row) => PARTS.reduce((total, part) => total + row[COLUMN[part]], 0);
+
   function addRow(sum, row) {
     for (const part of PARTS) sum[part] += row[COLUMN[part]];
-    sum.total += PARTS.reduce((total, part) => total + row[COLUMN[part]], 0);
+    sum.total += rowTotal(row);
     return sum;
   }
 
@@ -89,8 +94,20 @@ const usageModel = (() => {
     const monthSum = rows.filter((row) => row[0] >= monthStart && row[0] <= today).reduce(addRow, emptySum());
     const elapsed = Number(today.slice(8, 10));
     const recentSum = recent.reduce(addRow, emptySum());
+    const providers = data.providers || ['claude', 'codex'];
     const byAgent = (index) => recent.filter((row) => row[3] === index).reduce(addRow, emptySum()).total;
-    const agents = Object.fromEntries((data.providers || ['claude', 'codex']).map((name, i) => [name, byAgent(i)]));
+    const agents = Object.fromEntries(providers.map((name, i) => [name, byAgent(i)]));
+    // A model's provider: the agent that spent most of its tokens in the period.
+    const spent = new Map();
+    for (const row of recent) {
+      const byProvider = spent.get(row[2]) || new Map();
+      byProvider.set(row[3], (byProvider.get(row[3]) || 0) + rowTotal(row));
+      spent.set(row[2], byProvider);
+    }
+    const providerOf = (id) => {
+      const [index] = [...(spent.get(id) || [])].sort((a, b) => b[1] - a[1])[0] || [];
+      return providers[index] ?? null;
+    };
 
     // A model or repository, with its tokens over the period.
     const rank = (column) => {
@@ -100,20 +117,41 @@ const usageModel = (() => {
         .filter((item) => item.total > 0)
         .sort((a, b) => b.total - a.total || String(a.id).localeCompare(String(b.id)));
     };
-    const models = rank(2).map((item) => ({ ...item, name: data.models[item.id] || '' }));
+    const models = rank(2).map((item) => ({ ...item, name: data.models[item.id] || '', provider: providerOf(item.id) }));
     const repos = rank(1).map((item) => ({ ...item, name: item.id >= 0 ? data.repos[item.id] : null }));
 
-    // The stacks: the token types, or the largest models or repositories in their order.
-    /** @type {{ id: string, name: string | null, slot: number, part?: string, match?: (row: any[]) => boolean }[]} */
+    // The stacks: the token types; the largest models, grouped by provider in a shade of its color;
+    // or the largest repositories, in colors of their own by rank. `color` names the class of a
+    // model or repository; the others use their slot. Repositories keep no color of their own.
+    /** @type {{ id: string, name: string | null, slot: number, color?: string, provider?: string | null, part?: string, match?: (row: any[]) => boolean }[]} */
     let series;
     if (breakdown === 'type') {
       series = PARTS.map((part, slot) => ({ id: part, name: part, part, slot }));
     } else {
-      const ranked = breakdown === 'model' ? models : repos;
-      const column = breakdown === 'model' ? 2 : 1;
-      const shown = ranked.length > SLOTS ? ranked.slice(0, SLOTS) : ranked;
-      const named = new Set(shown.map((item) => item.id));
-      series = shown.map((item, slot) => ({ id: String(item.id), name: item.name, slot, match: (row) => row[column] === item.id }));
+      const model = breakdown === 'model';
+      const ranked = model ? models : repos;
+      const column = model ? 2 : 1;
+      /** @type {{ item: any, color: string }[]} */
+      let shown;
+      if (model) {
+        const used = new Map();
+        shown = [];
+        for (const item of ranked) {
+          const shade = used.get(item.provider) || 0;
+          if (shown.length === SLOTS || !(shade < (SHADES[item.provider] || 0))) continue;
+          used.set(item.provider, shade + 1);
+          shown.push({ item, color: `${item.provider}-${shade}` });
+        }
+        // A provider's models sit together, providers in their order; the sort keeps the ranks.
+        shown.sort((a, b) => providers.indexOf(a.item.provider) - providers.indexOf(b.item.provider));
+      } else {
+        shown = ranked.slice(0, SLOTS).map((item, i) => ({ item, color: `repo-${i}` }));
+      }
+      const named = new Set(shown.map(({ item }) => item.id));
+      series = shown.map(({ item, color }, slot) => ({
+        id: String(item.id), name: item.name, slot, color, ...(model ? { provider: item.provider } : {}),
+        match: (row) => row[column] === item.id,
+      }));
       if (ranked.length > shown.length) series.push({ id: 'other', name: 'other', slot: SLOTS, match: (row) => !named.has(row[column]) });
     }
 
@@ -125,7 +163,7 @@ const usageModel = (() => {
         addRow(sum, row);
         series.forEach((item, i) => {
           if (item.part) values[i] += row[COLUMN[item.part]];
-          else if (item.match(row)) values[i] += PARTS.reduce((total, part) => total + row[COLUMN[part]], 0);
+          else if (item.match(row)) values[i] += rowTotal(row);
         });
       }
       return { key, ...sum, hitRate: hitRate(sum), values };
