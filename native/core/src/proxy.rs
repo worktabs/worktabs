@@ -1,9 +1,11 @@
 //! One client connection: telling HTTP from SOCKS5, checking the scope token, reaching the
 //! destination, relaying, and reporting how it ended.
 //!
-//! The token decides only whether a connection is relayed at all: a connection without the
-//! scope's token is never relayed, since it could be any process on this machine claiming a
-//! worktree it does not belong to. Rules on destinations come later (#466); this core records.
+//! The token decides whether a connection is relayed at all: a connection without the scope's
+//! token is never relayed, since it could be any process on this machine claiming a worktree it
+//! does not belong to. Then the rules decide the destination (`admit`): on a scope that
+//! enforces, a denied connection is refused before anything is sent; on one that only records,
+//! it goes ahead and the event says what the rules would have done.
 
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
@@ -18,7 +20,11 @@ use tokio::time::{Instant, timeout};
 
 use crate::auth::{Token, basic_credential};
 use crate::core::{Core, Live, ScopeInfo, Unauthenticated};
+use crate::gate::{Answer, Guard};
 use crate::net::{self, Failure};
+use crate::policy::addresses::parse_ip;
+use crate::policy::destinations::{Destination, normalize_host};
+use crate::policy::{Decision, Request, Target, Verdict};
 use crate::relay::{self, End};
 use crate::socks;
 
@@ -57,6 +63,8 @@ struct Record {
     via: &'static str,
     outcome: &'static str,
     reason: Option<&'static str>,
+    /// What the rules decided, once the destination was known and the token shown.
+    decision: Option<Decision>,
 }
 
 pub async fn handle(
@@ -86,8 +94,12 @@ pub async fn handle(
         },
         outcome: "error",
         reason: None,
+        decision: None,
     };
     serve(&core, &scope, sock, id, &live, &mut rec).await;
+    if rec.decision.is_none() {
+        rec.decision = unadmitted(&core, &scope, &rec);
+    }
     core.end(id);
     core.emit(json!({
         "event": "finished",
@@ -102,6 +114,8 @@ pub async fn handle(
         "challenged": rec.challenged,
         "outcome": rec.outcome,
         "reason": rec.reason,
+        "decision": rec.decision,
+        "enforced": scope.enforce,
         "up": live.up.load(std::sync::atomic::Ordering::Relaxed),
         "down": live.down.load(std::sync::atomic::Ordering::Relaxed),
         "ms": started.elapsed().as_millis() as u64,
@@ -148,20 +162,303 @@ fn dest(core: &Core, id: u64, rec: &Record) {
     }));
 }
 
-/// Reaches the destination, directly or through the user's proxy. Bytes the proxy sent after
-/// its reply belong to the client and are returned with the stream.
-async fn establish(
+/// The protocol a rule would name: plain HTTP is `http`; a tunnel is judged by its port, since
+/// the core never looks inside it (`https` on 443, `http` on 80, else `tcp`).
+pub fn protocol_of(method: &str, port: u16) -> &'static str {
+    match (method, port) {
+        ("HTTP", _) => "http",
+        (_, 443) => "https",
+        (_, 80) => "http",
+        _ => "tcp",
+    }
+}
+
+/// What the rules would have said about a connection refused before they were asked (for its
+/// token): recorded, never acted on, and without a lookup the connection never needed.
+fn unadmitted(core: &Core, scope: &ScopeInfo, rec: &Record) -> Option<Decision> {
+    let (host, port) = (rec.host.as_deref()?, rec.port?);
+    let decision = match normalize_host(host).filter(|_| port != 0) {
+        Some(host) => {
+            let request = Request {
+                source: scope.source.clone(),
+                destination: Destination {
+                    protocol: protocol_of(rec.method, port).into(),
+                    host,
+                    port,
+                },
+                addresses: Vec::new(),
+                target: Target::None,
+            };
+            core.decide(scope, &request, None)
+        }
+        None => Decision::invalid(),
+    };
+    Some(decision.recorded())
+}
+
+/// A connection the rules let through: the addresses it may use (of the destination, or of the
+/// user's proxy), and on a scope that enforces, what it takes to decide it again later. On a
+/// scope that only records, `recorded` is the request to decide again for the address actually
+/// reached, since the connection may use any address of the name.
+struct Admitted {
+    addrs: Vec<IpAddr>,
+    guard: Option<Guard>,
+    recorded: Option<Request>,
+}
+
+/// Why a connection was not made: refused by the rules, or the destination could not be
+/// reached at all.
+enum Stop {
+    Blocked(&'static str),
+    Failed(Failure),
+}
+
+async fn lookup(core: &Core, host: &str, port: u16) -> Result<Vec<IpAddr>, Failure> {
+    match parse_ip(host) {
+        Some(ip) => Ok(vec![ip]),
+        None => core.resolver.resolve(host, port).await,
+    }
+}
+
+/// Decides a connection before it is made. A name is resolved once, here, and every address is
+/// judged; the connection then uses only the addresses the rules allowed, so a second lookup
+/// cannot swap in another (DNS rebinding). Through the user's proxy, the proxy counts as a
+/// declared upstream proxy and the target the core asks it for is decided by itself.
+async fn admit(
+    core: &Core,
     scope: &ScopeInfo,
+    id: u64,
+    rec: &mut Record,
     host: &str,
     port: u16,
-) -> Result<(TcpStream, Option<IpAddr>, Vec<u8>), Failure> {
-    if let Some(up) = &scope.upstream {
-        let (s, rest) = net::connect_upstream(up, host, port).await?;
-        return Ok((s, None, rest));
+) -> Result<Admitted, Stop> {
+    let destination = normalize_host(host)
+        .filter(|_| port != 0)
+        .map(|h| Destination {
+            protocol: protocol_of(rec.method, port).into(),
+            host: h,
+            port,
+        });
+    let unreachable = |rec: &mut Record, decision: Decision, f: Failure| {
+        rec.decision = Some(if scope.enforce {
+            decision
+        } else {
+            decision.recorded()
+        });
+        Stop::Failed(f)
+    };
+    let (request, proxy, addrs) = match &scope.upstream {
+        Some(up) => {
+            let proxy_host = normalize_host(&up.host).unwrap_or_else(|| up.host.clone());
+            let addrs = match lookup(core, &up.host, up.port).await {
+                Ok(a) => a,
+                Err(f) => return Err(unreachable(rec, Decision::invalid(), f)),
+            };
+            let request = Request {
+                source: scope.source.clone(),
+                destination: Destination {
+                    protocol: "tcp".into(),
+                    host: proxy_host.clone(),
+                    port: up.port,
+                },
+                addresses: addrs.clone(),
+                target: destination.map_or(Target::Invalid, Target::Some),
+            };
+            (request, Some((proxy_host, up.port)), addrs)
+        }
+        None => {
+            let Some(destination) = destination else {
+                // A target the rules cannot read is refused where the core enforces, and tried
+                // as before where it only records.
+                if scope.enforce {
+                    rec.decision = Some(Decision::invalid());
+                    return Err(Stop::Blocked("policy_denied"));
+                }
+                rec.decision = Some(Decision::invalid().recorded());
+                let addrs = lookup(core, host, port).await.map_err(Stop::Failed)?;
+                return Ok(Admitted {
+                    addrs,
+                    guard: None,
+                    recorded: None,
+                });
+            };
+            let mut request = Request {
+                source: scope.source.clone(),
+                destination,
+                addresses: Vec::new(),
+                target: Target::None,
+            };
+            // Where the core enforces, a name denied whatever it resolves to is refused before
+            // the lookup: the query alone could carry data out.
+            if scope.enforce
+                && let Some(decision) = core.deny_before_lookup(scope, &request)
+            {
+                rec.decision = Some(decision);
+                return Err(Stop::Blocked("policy_denied"));
+            }
+            match lookup(core, host, port).await {
+                Ok(a) => request.addresses = a,
+                Err(f) => {
+                    let decision = core.decide(scope, &request, None);
+                    return Err(unreachable(rec, decision, f));
+                }
+            }
+            let addrs = request.addresses.clone();
+            (request, None, addrs)
+        }
+    };
+    let proxy_ref = proxy.as_ref().map(|(h, p)| (h.as_str(), *p));
+    let decision = core.decide(scope, &request, proxy_ref);
+    if !scope.enforce {
+        rec.decision = Some(decision.recorded());
+        return Ok(Admitted {
+            addrs,
+            guard: None,
+            recorded: Some(request),
+        });
     }
-    let addrs = net::resolve(host, port).await?;
-    let (s, ip) = net::connect_any(&addrs, port).await?;
-    Ok((s, Some(ip), Vec::new()))
+    let (decision, approved) = match decision.action {
+        Verdict::Allow => (decision, false),
+        Verdict::Deny => {
+            rec.decision = Some(decision);
+            return Err(Stop::Blocked("policy_denied"));
+        }
+        Verdict::Prompt => {
+            // The user approves the destination they are shown: through a proxy, the target.
+            let asked = match &request.target {
+                Target::Some(target) => target.clone(),
+                _ => request.destination.clone(),
+            };
+            let blocked = match core.ask(scope, id, &asked).await {
+                Answer::AllowOnce => None,
+                Answer::Deny => Some("approval_denied"),
+                Answer::Expired => Some("approval_expired"),
+                Answer::Closed => Some("scope_closed"),
+                Answer::Busy => Some("approval_busy"),
+            };
+            if let Some(reason) = blocked {
+                // It was asked about and not allowed: recorded as denied, with the reason the
+                // rules gave for asking and the outcome saying how the question ended.
+                rec.decision = Some(Decision {
+                    action: Verdict::Deny,
+                    ..decision
+                });
+                return Err(Stop::Blocked(reason));
+            }
+            let again = core.decide_approved(scope, &request, proxy_ref, &asked);
+            if again.action != Verdict::Allow {
+                rec.decision = Some(again);
+                return Err(Stop::Blocked("policy_denied"));
+            }
+            (again, true)
+        }
+    };
+    let allowed: Vec<IpAddr> = decision
+        .addresses
+        .iter()
+        .filter_map(|a| parse_ip(a))
+        .collect();
+    rec.decision = Some(decision);
+    if allowed.is_empty() {
+        return Err(Stop::Blocked("policy_denied"));
+    }
+    let guard = Guard {
+        request: Request {
+            addresses: allowed.clone(),
+            ..request
+        },
+        approved,
+        local_services: Arc::clone(&scope.local_services),
+        proxy,
+    };
+    Ok(Admitted {
+        addrs: allowed,
+        guard: Some(guard),
+        recorded: None,
+    })
+}
+
+/// The connection is open but nothing is relayed yet. `reached` is the address it opened to:
+/// the destination's, or through the user's proxy the proxy's, which is the hop the request
+/// names (the target stays unresolved). On a scope that only records, the decision becomes the
+/// one for that address. On a scope that enforces, the connection is watched from now on, with
+/// that address, and checked against the rules as they are now: they may have changed while it
+/// was being set up, before `redecide` could see it. True when it must close before anything is
+/// relayed.
+fn connected(
+    core: &Core,
+    scope: &ScopeInfo,
+    live: &Live,
+    rec: &mut Record,
+    admitted: Admitted,
+    reached: IpAddr,
+) -> bool {
+    // Through the user's proxy the record names no destination address: the proxy resolved it.
+    rec.ip = scope.upstream.is_none().then_some(reached);
+    if let Some(request) = admitted.recorded {
+        let request = Request {
+            addresses: vec![reached],
+            ..request
+        };
+        let proxy = scope
+            .upstream
+            .as_ref()
+            .map(|_| (request.destination.host.as_str(), request.destination.port));
+        rec.decision = Some(core.decide(scope, &request, proxy).recorded());
+    }
+    let Some(mut guard) = admitted.guard else {
+        return false;
+    };
+    guard.request.addresses = vec![reached];
+    // Registered before the check: a change after this point finds it in `redecide`, and one
+    // before it is in the rules the check reads.
+    let mut slot = live.guard.lock().unwrap();
+    let denied = core.denies_now(&guard);
+    *slot = Some(guard);
+    match denied {
+        Some(decision) => {
+            rec.decision = Some(decision);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Relays until either side ends, or until the rules change and now deny the connection.
+async fn relay_watched(live: &Live, relay: impl std::future::Future<Output = End>) -> End {
+    tokio::select! {
+        end = relay => end,
+        _ = live.cancel.notified() => End::Policy,
+    }
+}
+
+/// Answers a connection that was not made, and records why.
+async fn refuse(sock: &mut TcpStream, rec: &mut Record, stop: Stop) {
+    match stop {
+        Stop::Blocked(reason) => {
+            respond(sock, "403 Forbidden").await;
+            finish(rec, "rejected", reason);
+        }
+        Stop::Failed(f) => {
+            respond(sock, f.http_status()).await;
+            finish(rec, "error", f.reason());
+        }
+    }
+}
+
+/// Reaches the destination at the admitted addresses, directly or through the user's proxy.
+/// Bytes the proxy sent after its reply belong to the client and are returned with the stream.
+async fn establish(
+    scope: &ScopeInfo,
+    addrs: &[IpAddr],
+    host: &str,
+    port: u16,
+) -> Result<(TcpStream, IpAddr, Vec<u8>), Failure> {
+    if let Some(up) = &scope.upstream {
+        return net::connect_upstream(up, addrs, host, port).await;
+    }
+    let (s, ip) = net::connect_any(addrs, port).await?;
+    Ok((s, ip, Vec::new()))
 }
 
 async fn serve_socks(
@@ -195,9 +492,23 @@ async fn serve_socks(
     }
     rec.unauthenticated = None;
     dest(core, id, rec);
-    match establish(scope, &req.host, req.port).await {
+    let admitted = match admit(core, scope, id, rec, &req.host, req.port).await {
+        Ok(a) => a,
+        Err(Stop::Blocked(reason)) => {
+            let _ = socks::reply(&mut sock, socks::REP_NOT_ALLOWED).await;
+            return finish(rec, "rejected", reason);
+        }
+        Err(Stop::Failed(f)) => {
+            let _ = socks::reply(&mut sock, socks::REP_HOST_UNREACHABLE).await;
+            return finish(rec, "error", f.reason());
+        }
+    };
+    match establish(scope, &admitted.addrs, &req.host, req.port).await {
         Ok((up, ip, early)) => {
-            rec.ip = ip;
+            if connected(core, scope, live, rec, admitted, ip) {
+                let _ = socks::reply(&mut sock, socks::REP_NOT_ALLOWED).await;
+                return finish(rec, "rejected", "policy_denied");
+            }
             if socks::reply(&mut sock, socks::REP_OK).await.is_err()
                 || sock.write_all(&early).await.is_err()
             {
@@ -205,10 +516,8 @@ async fn serve_socks(
             }
             live.down
                 .fetch_add(early.len() as u64, std::sync::atomic::Ordering::Relaxed);
-            ended(
-                rec,
-                relay::relay(sock, up, TUNNEL_IDLE, WRITE_TIMEOUT, live, false).await,
-            );
+            let relay = relay::relay(sock, up, TUNNEL_IDLE, WRITE_TIMEOUT, live, false);
+            ended(rec, relay_watched(live, relay).await);
         }
         Err(f) => {
             let rep = match f {
@@ -419,14 +728,20 @@ async fn serve_http(
             return finish(rec, "error", "bad_target");
         };
         dest(core, id, rec);
-        let (mut up, ip, early) = match establish(scope, &host, port).await {
+        let admitted = match admit(core, scope, id, rec, &host, port).await {
+            Ok(a) => a,
+            Err(stop) => return refuse(&mut sock, rec, stop).await,
+        };
+        let (mut up, ip, early) = match establish(scope, &admitted.addrs, &host, port).await {
             Ok(v) => v,
             Err(f) => {
                 respond(&mut sock, f.http_status()).await;
                 return finish(rec, "error", f.reason());
             }
         };
-        rec.ip = ip;
+        if connected(core, scope, live, rec, admitted, ip) {
+            return refuse(&mut sock, rec, Stop::Blocked("policy_denied")).await;
+        }
         let ok = b"HTTP/1.1 200 Connection Established\r\n\r\n";
         if sock.write_all(ok).await.is_err()
             || sock.write_all(&early).await.is_err()
@@ -438,10 +753,8 @@ async fn serve_http(
             .fetch_add(rest.len() as u64, std::sync::atomic::Ordering::Relaxed);
         live.down
             .fetch_add(early.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        return ended(
-            rec,
-            relay::relay(sock, up, TUNNEL_IDLE, WRITE_TIMEOUT, live, false).await,
-        );
+        let relay = relay::relay(sock, up, TUNNEL_IDLE, WRITE_TIMEOUT, live, false);
+        return ended(rec, relay_watched(live, relay).await);
     }
 
     let Ok(url) = url::Url::parse(&req.target) else {
@@ -463,6 +776,10 @@ async fn serve_http(
         respond(&mut sock, "501 Not Implemented").await;
         return finish(rec, "rejected", "unsupported_feature");
     }
+    let admitted = match admit(core, scope, id, rec, &host, port).await {
+        Ok(a) => a,
+        Err(stop) => return refuse(&mut sock, rec, stop).await,
+    };
     let listed = req.tokens("connection");
     // Through the user's proxy, plain HTTP goes as an ordinary proxied request in absolute form,
     // not as a CONNECT: many proxies (Squid's default among them) allow CONNECT only to TLS ports.
@@ -470,10 +787,14 @@ async fn serve_http(
         Some(_) => &url[..url::Position::AfterQuery],
         None => &url[url::Position::BeforePath..url::Position::AfterQuery],
     };
-    let mut out = format!("{} {target} HTTP/1.1\r\n", req.method);
+    // The Host is the authority the rules decided, never the client's own header: another
+    // name on the same address would otherwise get the request (RFC 9112 3.2.2 has a proxy
+    // replace it too).
+    let authority = &url[url::Position::BeforeHost..url::Position::AfterPort];
+    let mut out = format!("{} {target} HTTP/1.1\r\nHost: {authority}\r\n", req.method);
     for (name, value) in &req.headers {
         let lower = name.to_ascii_lowercase();
-        if HOP_BY_HOP.contains(&lower.as_str()) || listed.contains(&lower) {
+        if lower == "host" || HOP_BY_HOP.contains(&lower.as_str()) || listed.contains(&lower) {
             continue;
         }
         out.push_str(name);
@@ -487,8 +808,8 @@ async fn serve_http(
     // One request per connection: the destination closes after its answer, and so do we.
     out.push_str("Connection: close\r\n\r\n");
     let conn = match &scope.upstream {
-        Some(proxy) => net::connect_proxy(proxy).await.map(|s| (s, None)),
-        None => establish(scope, &host, port)
+        Some(proxy) => net::connect_proxy(proxy, &admitted.addrs).await,
+        None => establish(scope, &admitted.addrs, &host, port)
             .await
             .map(|(s, ip, _)| (s, ip)),
     };
@@ -499,7 +820,9 @@ async fn serve_http(
             return finish(rec, "error", f.reason());
         }
     };
-    rec.ip = ip;
+    if connected(core, scope, live, rec, admitted, ip) {
+        return refuse(&mut sock, rec, Stop::Blocked("policy_denied")).await;
+    }
     if up.write_all(out.as_bytes()).await.is_err() || up.write_all(&rest).await.is_err() {
         respond(&mut sock, "502 Bad Gateway").await;
         return finish(rec, "error", "connect_error");
@@ -517,15 +840,15 @@ async fn serve_http(
         inner: ur,
         head: Vec::new(),
     };
-    let end = relay::relay_halves(
+    let relay = relay::relay_halves(
         (cr, cw),
         (&mut sniff, uw),
         HTTP_IDLE,
         WRITE_TIMEOUT,
         live,
         true,
-    )
-    .await;
+    );
+    let end = relay_watched(live, relay).await;
     ended(rec, end);
     if scope.upstream.is_some()
         && let Ok(407) = net::reply_status(&sniff.head)

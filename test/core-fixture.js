@@ -11,7 +11,7 @@ const { PassThrough } = require('node:stream');
  *   (hello and openScope succeed), null for no reply at all
  * @param {{ version?: number }} [options]
  */
-function fakeCore(answer, { version = 1 } = {}) {
+function fakeCore(answer, { version = 2 } = {}) {
   const child = /** @type {any} */ (new EventEmitter());
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();

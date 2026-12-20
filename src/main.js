@@ -314,10 +314,11 @@ const dataDir = app.getPath('userData');
 // ---- Outbound rules (docs/outbound.md) -------------------------------------------------------
 
 // Read before the first request, so a session never sends one under no rules. Monitor, which
-// blocks nothing, when there is no rules file.
+// blocks nothing, when there is no rules file. The core gets each change once it exists.
+let outboundRulesChanged = () => {};
 const outboundRules = createRulesStore({
   file: path.join(dataDir, 'outbound-rules.json'), trustedFile: path.join(dataDir, 'outbound-trusted.json'),
-  ask: (options) => messageBox(options), log: (line) => console.error(line),
+  ask: (options) => messageBox(options), log: (line) => console.error(line), changed: () => outboundRulesChanged(),
 });
 outboundRules.load();
 const outboundActivity = createActivity();
@@ -406,9 +407,27 @@ const config = loadConfig(path.join(__dirname, '..'), dataDir, app.isPackaged);
 const CORE_NAME = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
 const coreService = createCoreService({
   exe: app.isPackaged ? path.join(NATIVE_DIR, CORE_NAME) : path.join(__dirname, '..', 'native', 'core', 'target', 'release', CORE_NAME),
-  enabled: () => config.outboundRecording, activity: outboundActivity, rules: () => outboundRules.current().policy,
-  hostAddresses: hostAddressReader(), log: (line) => console.error(line),
+  enabled: () => config.outboundRecording, activity: outboundActivity, rulesText: () => outboundRules.current().text,
+  hostAddresses: hostAddressReader(), log: (line) => console.error(line), ask: askOutbound,
 });
+outboundRulesChanged = () => coreService.rulesChanged();
+
+// Asks whether a connection the core holds may go once (docs/outbound.md#approvals). Only the
+// app answers the core, so nothing a workload sends can approve a connection. The dialog cannot
+// be withdrawn: an answer after the question expired changes nothing.
+/** @param {import('./network/core-service').Question} question */
+async function askOutbound({ tabId, destination }) {
+  const tab = tabs.get(tabId);
+  const { response } = await messageBox({
+    type: 'question',
+    message: t('Allow this connection once?'),
+    detail: t('{name} wants to connect to {host} on port {port} ({protocol}). No outbound rule allows it.', {
+      name: tab ? path.basename(tab.folder) : tabId, host: destination.host, port: destination.port, protocol: destination.protocol,
+    }),
+    buttons: [t('Allow once'), t('Deny')], defaultId: 1, cancelId: 1,
+  });
+  return response === 0 ? 'allowOnce' : 'deny';
+}
 configureSsh(config);
 setGithubHosts(config.githubHosts);
 fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });

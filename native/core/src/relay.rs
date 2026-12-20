@@ -26,6 +26,8 @@ pub enum End {
     UpstreamReset,
     WriteTimeout,
     Error,
+    /// The rules changed and now deny the connection, so the core closed it.
+    Policy,
 }
 
 impl End {
@@ -39,6 +41,7 @@ impl End {
             End::UpstreamReset => ("closed", Some("upstream_reset")),
             End::WriteTimeout => ("error", Some("write_timeout")),
             End::Error => ("error", Some("relay_error")),
+            End::Policy => ("closed", Some("policy_changed")),
         }
     }
 }

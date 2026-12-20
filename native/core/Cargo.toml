@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-description = "Worktabs' native core: the recording proxy for the processes a local tab starts"
+description = "Worktabs' native core: the proxy that decides the connections of the processes a tab starts"
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros"] }

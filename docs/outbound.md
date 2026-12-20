@@ -2,7 +2,7 @@
 
 Outbound rules decide which destinations the app, a repository or a worktree may connect to. This page defines how they behave. The planned work is tracked in [#369](https://github.com/worktabs/worktabs/issues/369).
 
-**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). There is no view of the activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: it records where their proxy-aware tools connect and blocks nothing.
+**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). There is no view of the activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
 
 ## Modes
 
@@ -74,6 +74,8 @@ In Strict, a connection from a known source to a new destination asks the user. 
 - Approvals for a launch are dropped when it ends. An approval that expired or was dismissed grants nothing.
 - Only Worktabs' own UI grants approvals. Nothing a workload sends, prints or writes can create one.
 
+Where [the core](#where-the-core-enforces) enforces, it holds the connection while Worktabs asks, and refuses it if nobody answers in time.
+
 ## Coverage
 
 The mode you ask for is separate from what an environment can apply. Each way out of an environment (Electron's requests, or a terminal in a WSL worktree, for example) reports a level:
@@ -142,7 +144,9 @@ Each decision is kept in memory for the activity view ([#372](https://github.com
 
 ## The core
 
-The core (`worktabs-core`, in `native/core`) is a small Rust program that Worktabs runs as a proxy for the processes a tab starts. This first version records only: it blocks nothing, whatever mode the rules ask for. Blocking moves into it later ([#466](https://github.com/worktabs/worktabs/issues/466)).
+The core (`worktabs-core`, in `native/core`) is a small Rust program that Worktabs runs as a proxy for the processes a tab starts. It decides each connection with the rules before it connects, as this page describes. Each scope says whether its path can enforce. Local tabs' scopes cannot, since their workloads can go around the proxy, so the core records what the rules decide and blocks nothing there ([Coverage and limits](#coverage-and-limits)).
+
+Worktabs sends the core the rules it applies: the text of the rules file it trusts (see [Trust boundary](#trust-boundary)), or nothing when it has no policy it may apply, together with this machine's addresses. It sends them again whenever the rules change, and when this machine's addresses change. The core reads the file with the same checks as Worktabs. If it finds a problem Worktabs did not, it applies no policy, and the log says so. The app's own requests are still decided by Worktabs' copy of the rules until they ask the core too ([#468](https://github.com/worktabs/worktabs/issues/468)). The same test cases run against both while both exist.
 
 ### Turning it on
 
@@ -172,14 +176,27 @@ Each connection becomes an [activity](#activity) event on the path `core-local`,
 
 - the protocol (`http` for plain HTTP; for a tunnel, `https` on port 443, `http` on port 80 and `tcp` otherwise, since the core never looks inside it), the host and the port,
 - the kind of request (`connect`, `http` or `socks`),
-- the decision: `allow` with reason `monitor`, and in `matched` what your rules in their mode would have done. A connection refused for its token is recorded as `deny`,
-- the outcome: `ok`, `closed`, `rejected` or `error` with a reason code (such as `token_missing`, `connect_timeout`, `upstream_auth_unsupported`), the bytes each way, how long it lasted, whether it carried the token and whether it was challenged.
+- the decision. On a scope that only records, it is `allow` with reason `monitor`, and `matched` says what your rules in their mode decided. Strict's question counts as a denial there, since nothing asks. A connection refused for its token is recorded as `deny`,
+- the outcome: `ok`, `closed`, `rejected` or `error` with a reason code (such as `token_missing`, `policy_denied`, `connect_timeout`, `upstream_auth_unsupported`), the bytes each way, how long it lasted, whether it carried the token and whether it was challenged.
 
-The core never terminates or decrypts TLS. It records no URL path or query, headers, cookies or bodies. For plain HTTP it reads the request line and headers to forward them, removes the hop-by-hop headers and the token, and keeps only host and port. The core resolves a name once and connects to the address it got, so a range rule's `matched` applies to that address.
+The core never terminates or decrypts TLS. It records no URL path or query, headers, cookies or bodies. For plain HTTP it reads the request line and headers to forward them, removes the hop-by-hop headers and the token, and sends the host and port it decided as the `Host` header in place of the client's, so the request cannot go to another name on the same address. It keeps only host and port.
+
+The core resolves a name once and judges every address it got. It connects only to an address the rules allowed, never to a second lookup's answer, so a changed DNS answer cannot reach an address the rules deny. Where the core enforces, a name the rules deny whatever it resolves to (a `host` deny rule, Offline, or a source Strict cannot ask about) is refused before it is looked up, since the DNS query alone could carry data out. When the addresses could change the outcome, such as a `cidr` rule in the source's scopes, a local service endpoint, or an allowed name in Offline, the name is looked up first. Where the core only records, every name is looked up.
+
+### Where the core enforces
+
+On a scope that enforces, the core acts on the decision:
+
+- A denied connection is refused before anything is sent: an HTTP request or `CONNECT` gets `403 Forbidden`, a SOCKS5 request gets "not allowed by ruleset". The outcome is `rejected` with reason `policy_denied`.
+- In Strict, a connection that would ask is held while Worktabs asks you, for up to 60 seconds. **Allow once** grants a [one-time approval](#approvals) that this connection uses at once; the rules are checked again then, so a deny rule added meanwhile still wins. **Deny**, no answer in time, or the end of the launch refuses it (`approval_denied`, `approval_expired`, `scope_closed`). Only Worktabs answers: it is the only program that writes to the core's input.
+- At most 8 connections of a scope, and 64 in all, wait for an answer at once. Another connection that would ask is refused (`approval_busy`), so a workload that retries in a loop cannot bury you in prompts.
+- When the rules change, open connections are decided again, and those now denied are closed (`closed` with reason `policy_changed`). Each is decided for the address it actually reached: the destination's, or through your proxy the proxy's, with the target still unresolved. One opened with an approval stays unless a rule now denies it.
+
+No path enforces yet. Enforcement in WSL, on SSH hosts and by the OS comes in later stages ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)).
 
 ### Your own proxy
 
-If the tab would get an `http://` proxy in its variables (an office proxy or another app such as wslproxy), the core chains every connection through it, with the Basic login from its URL if it has one. Plain HTTP goes to that proxy as an ordinary proxied request, and HTTPS as a `CONNECT` tunnel. That proxy resolves the names, so these events are marked `via: upstream-proxy` and `unresolved`, and the coverage shows a handoff.
+If the tab would get an `http://` proxy in its variables (an office proxy or another app such as wslproxy), the core chains every connection through it, with the Basic login from its URL if it has one. Plain HTTP goes to that proxy as an ordinary proxied request, and HTTPS as a `CONNECT` tunnel. That proxy resolves the names, so these events are marked `via: upstream-proxy` and `unresolved`, and the coverage shows a handoff. The proxy counts as a [declared upstream proxy](#upstream-proxies) for the tab's connections through the core: the core sees each target before it asks the proxy for it, so the rules decide the target, and where the core enforces a denied target never reaches the proxy.
 
 The core cannot chain through these, and a tab that would use one starts without the core's variables, as it always did. Its coverage reason says which:
 
@@ -200,7 +217,7 @@ If another program took a scope's port meanwhile, the scope opens on a new port 
 
 ### Coverage and limits
 
-The core observes; it does not enforce. Its path (`core-local`) reports Monitor as covered and Standard, Strict and Offline as unavailable. Tabs still start in those modes, as they do today: no workload is blocked until enforcement comes ([#466](https://github.com/worktabs/worktabs/issues/466), [#374](https://github.com/worktabs/worktabs/issues/374), [#375](https://github.com/worktabs/worktabs/issues/375)).
+On local tabs the core observes; it does not enforce. Its path (`core-local`) reports Monitor as covered and Standard, Strict and Offline as unavailable. Tabs still start in those modes, as they do today: no workload is blocked until enforcement comes ([#374](https://github.com/worktabs/worktabs/issues/374), [#375](https://github.com/worktabs/worktabs/issues/375)).
 
 - Only tools that follow the proxy variables are recorded. curl, git over HTTPS, npm, pip, code-server, the Claude and Codex CLIs and Node with `NODE_USE_ENV_PROXY` do. ssh and git over SSH, programs that open sockets themselves, Java without proxy options and tools with their own proxy setting (such as git's `http.proxy`) go around it.
 - A process can remove the variables or connect directly. The core does not detect this yet ([#467](https://github.com/worktabs/worktabs/issues/467)).
@@ -222,8 +239,8 @@ The core observes; it does not enforce. Its path (`core-local`) reports Monitor 
 - `rules-store.js`: the rules file, the trusted copy and the confirmation dialog.
 - `core-process.js`: one run of the core: its process and the line protocol (versioned by `hello`).
 - `core-env.js`: the proxy variables of a scope, and reading your own proxy from the variables a tab would get.
-- `core-service.js`: starting the core when a tab needs it, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, and the core's events as activity.
-- `native/core`: the core itself (Rust). It speaks one JSON object per line on stdin and stdout and exits when its input closes, so it never outlives Worktabs.
+- `core-service.js`: starting the core when a tab needs it, sending it the rules, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, the core's questions to the user, and the core's events as activity.
+- `native/core`: the core itself (Rust). It speaks one JSON object per line on stdin and stdout and exits when its input closes, so it never outlives Worktabs. `src/policy/` has the same rules as `addresses.js`, `destinations.js`, `policy.js` and `coverage.js`; `test/fixtures/outbound-policy.json` holds the cases both must pass. Callers that connect by themselves can ask it for a decision without a connection (`query`).
 
 Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`, `upstream-proxy`, `proxy-target-unknown`) for the activity view's labels. The history records the outcome of each connection separately (ok, closed, rejected, error).
 

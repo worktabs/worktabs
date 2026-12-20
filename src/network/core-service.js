@@ -3,8 +3,11 @@
 
 // Outbound recording for local tabs (docs/outbound.md#the-core): runs the Rust core while a tab
 // needs it, gives each launch of a tab a scope (a loopback listener and a token) and the proxy
-// variables that point at it, restarts the core with the same ports and tokens if it exits, and
-// turns the connections it reports into activity events. It records and blocks nothing.
+// variables that point at it, sends the core the rules the app applies, restarts the core with the
+// same ports and tokens if it exits, and turns the connections it reports into activity events.
+// The core decides each connection with the rules; local tabs' scopes only record, since their
+// workloads can go around the proxy, so nothing here blocks. A scope that enforces would ask the
+// user through `ask` when the core holds a connection for an answer.
 // Off unless the user turns it on; with it off, open() returns null and nothing is started.
 // Testable without Electron: the process, timers and port holder are passed in.
 
@@ -15,10 +18,9 @@ const { CoreProcess } = require('./core-process');
 /** @typedef {InstanceType<typeof CoreProcess>} Core */
 const { proxyEnv, readUpstream, upstreamLabel } = require('./core-env');
 const { parseDestination } = require('./destinations');
-const { evaluate } = require('./policy');
 
 /** @typedef {import('./policy').Source} Source */
-/** @typedef {import('./policy').Policy} Policy */
+/** @typedef {import('./destinations').Destination} Destination */
 /** @typedef {import('./core-env').UpstreamProblem} UpstreamProblem */
 /** @typedef {import('./coverage').Capability} Capability */
 /**
@@ -28,6 +30,9 @@ const { evaluate } = require('./policy');
  * @typedef {{ from: number, to: number, reason: string, moved: number }} Gap
  * Why a tab started with or without the core's variables, for the coverage report.
  * @typedef {'recording' | 'off' | 'platform' | 'core-unavailable' | UpstreamProblem} TabReason
+ * A connection the core holds until the user answers. `signal` aborts when the question ended
+ * without the answer (it expired, or the tab closed).
+ * @typedef {{ tabId: string, source: Source, destination: Destination, timeoutMs: number, signal: AbortSignal }} Question
  */
 
 const PATH = 'core-local';
@@ -70,34 +75,19 @@ function protocolOf(method, port) {
 const KINDS = /** @type {Record<string, string>} */ ({ CONNECT: 'connect', HTTP: 'http', SOCKS5: 'socks' });
 
 /**
- * The decision on a path that only records: allowed (`monitor`), whatever mode the rules ask
- * for, with what the rules in that mode would have done in `matched`. Strict's prompt counts as
- * a denial there, since nothing could have asked. No approval is offered or used.
- * @param {Policy | null} policy
- * @param {import('./policy').Request} request
- * @param {string[]} hostAddresses
- * @returns {import('./policy').Decision}
- */
-function monitorDecision(policy, request, hostAddresses) {
-  const real = evaluate(policy, request, { hostAddresses });
-  if (!policy || real.reason === 'monitor' || real.reason === 'invalid-request') return real;
-  return {
-    ...real, action: 'allow', reason: 'monitor',
-    matched: { action: real.action === 'allow' ? 'allow' : 'deny', reason: real.reason, rule: real.rule },
-  };
-}
-
-/**
+ * `rulesText` is the rules file the app applies (rules-store.js), null when it has no policy it
+ * may apply. The core reads it with the same checks as the app.
  * @param {{
  *   exe: string, enabled: () => boolean, activity?: ReturnType<typeof import('./activity').createActivity>,
- *   rules?: () => Policy | null, hostAddresses?: () => string[], log?: (line: string) => void,
+ *   rulesText?: () => string | null, hostAddresses?: () => string[], log?: (line: string) => void,
+ *   ask?: (question: Question) => Promise<'allowOnce' | 'deny' | null>,
  *   spawn?: typeof import('child_process').spawn, hold?: typeof holdPort, token?: () => string,
  *   setTimer?: (fn: () => void, ms: number) => any, clearTimer?: (timer: any) => void, now?: () => number,
  *   platform?: NodeJS.Platform,
  * }} options
  */
 function createCoreService({
-  exe, enabled, activity, rules = () => null, hostAddresses = () => [], log = () => {}, spawn, hold = holdPort,
+  exe, enabled, activity, rulesText = () => null, hostAddresses = () => [], log = () => {}, ask, spawn, hold = holdPort,
   token = () => crypto.randomBytes(24).toString('hex'), setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now,
   platform = process.platform,
 }) {
@@ -131,6 +121,9 @@ function createCoreService({
   // without the core rather than fail every connection through it.
   /** @type {Set<string>} */
   const refusedUpstreams = new Set();
+  // Questions shown to the user, by the core's id, so one that ends unanswered can be withdrawn.
+  /** @type {Map<string, AbortController>} */
+  const questions = new Map();
 
   function ensureCore() {
     if (core && state === 'active') return Promise.resolve(core);
@@ -159,6 +152,8 @@ function createCoreService({
     core = proc;
     failures = 0;
     state = 'active';
+    // The rules go first, so no scope decides a connection without them.
+    await sendRules(proc);
     let moved = 0;
     // Back where the running tabs point, with the tokens they already have.
     for (const scope of scopes.values()) {
@@ -184,7 +179,7 @@ function createCoreService({
    * @returns {Promise<boolean>} whether it is on its old port
    */
   async function reopen(proc, scope) {
-    const fields = { scope: scope.name, token: scope.token, upstream: scope.upstream };
+    const fields = scopeFields(scope);
     try {
       await proc.request('openScope', { ...fields, port: scope.port });
       return true;
@@ -195,6 +190,48 @@ function createCoreService({
       } catch {}
       return false;
     }
+  }
+
+  /**
+   * What the core opens a scope with. Local tabs' scopes never enforce: their workloads can go
+   * around the proxy, so the core records what the rules decide and blocks nothing. Their local
+   * services stay direct through NO_PROXY.
+   * @param {Scope} scope
+   */
+  function scopeFields(scope) {
+    const { kind, repository, worktree } = scope.source;
+    return {
+      scope: scope.name, token: scope.token, upstream: scope.upstream, enforce: false,
+      source: { kind, ...(repository ? { repository } : {}), ...(worktree ? { worktree } : {}) },
+    };
+  }
+
+  // The addresses last sent, so a change of this machine's interfaces reaches the core too.
+  let sentAddresses = '';
+
+  /** @param {Core} proc */
+  async function sendRules(proc) {
+    const addresses = hostAddresses();
+    sentAddresses = addresses.join(',');
+    try {
+      await proc.request('setRules', { rules: rulesText(), hostAddresses: addresses });
+    } catch (error) {
+      // The core applies no policy then: where it enforces it denies, where it records it says so.
+      log(`outbound core: the rules were not applied (${/** @type {Error} */ (error).message})`);
+    }
+  }
+
+  // The rules or this machine's addresses changed: the core decides new connections with them at
+  // once, and closes the open ones they now deny where it enforces.
+  function rulesChanged() {
+    if (core && state === 'active') void sendRules(core);
+  }
+
+  // The core's periodic stats and finished connections are the ticks to look again: the reader
+  // keeps the addresses for a while, so this is cheap, and the rules then see a public address
+  // this machine gained as its own (internal) at once rather than at the next rules change.
+  function addressesChanged() {
+    if (hostAddresses().join(',') !== sentAddresses) rulesChanged();
   }
 
   /** @param {Core} proc */
@@ -230,8 +267,41 @@ function createCoreService({
     }, failures ? delay : FIRST_DELAY);
   }
 
+  /**
+   * Asks the user about a connection the core holds, and passes the answer on. Without a way to
+   * ask, or for a scope the app does not know, the answer is no.
+   * @param {any} event
+   */
+  async function question(event) {
+    const proc = core;
+    const scope = scopes.get(event.scope);
+    const destination = parseDestination({ protocol: event.protocol, host: event.host, port: event.port });
+    /** @type {'allowOnce' | 'deny'} */
+    let answer = 'deny';
+    if (proc && scope && destination && ask && typeof event.id === 'string') {
+      const controller = new AbortController();
+      questions.set(event.id, controller);
+      try {
+        const timeoutMs = Number.isSafeInteger(event.timeoutMs) ? event.timeoutMs : 0;
+        answer = (await ask({ tabId: scope.tabId, source: scope.source, destination, timeoutMs, signal: controller.signal })) === 'allowOnce' ? 'allowOnce' : 'deny';
+      } catch (error) {
+        log(`outbound core: could not ask about a connection (${/** @type {Error} */ (error).message})`);
+      } finally {
+        questions.delete(event.id);
+      }
+      if (controller.signal.aborted) return;
+    }
+    proc?.request('answer', { pending: event.id, answer }).catch(() => {});
+  }
+
   /** @param {any} event */
   function receive(event) {
+    if (event.event === 'pending') return void question(event);
+    if (event.event === 'pendingEnded') {
+      questions.get(event.id)?.abort();
+      return;
+    }
+    if (event.event === 'stats' || event.event === 'finished') addressesChanged();
     if (event.event !== 'finished' || !activity) return;
     const scope = scopes.get(event.scope) || ended.get(event.scope);
     if (!scope || typeof event.host !== 'string' || !Number.isInteger(event.port)) return;
@@ -240,14 +310,14 @@ function createCoreService({
       log(`outbound core: ${upstreamLabel(scope.upstream)} asks for a login the core cannot give; tabs started from now on are not recorded`);
     }
     const destination = parseDestination({ protocol: protocolOf(event.method, event.port), host: event.host, port: event.port });
-    if (!destination) return;
+    // The core decides every connection it was told the destination of; the decision comes with it.
+    const decision = event.decision && typeof event.decision === 'object' ? event.decision : null;
+    if (!destination || !decision) return;
     const upstream = event.via === 'upstream';
-    const addresses = !upstream && typeof event.ip === 'string' ? [event.ip] : [];
-    const decision = monitorDecision(rules(), { source: scope.source, destination, addresses }, hostAddresses());
     activity.record({
       path: PATH, source: scope.source, destination,
       decision: upstream ? { ...decision, via: 'upstream-proxy', unresolved: true } : decision,
-      // A connection without its token was never relayed.
+      // A connection refused for its token or by the rules was never relayed.
       action: event.outcome === 'rejected' ? 'deny' : 'allow',
       kind: KINDS[event.method] || null,
       outcome: {
@@ -290,7 +360,7 @@ function createCoreService({
     };
     try {
       const proc = await ensureCore();
-      scope.port = (await proc.request('openScope', { scope: scope.name, token: scope.token, upstream: scope.upstream })).port;
+      scope.port = (await proc.request('openScope', scopeFields(scope))).port;
     } catch (error) {
       tabReasons.set(tab.id, 'core-unavailable');
       log(`outbound core: ${tab.id} starts unrecorded (${/** @type {Error} */ (error).message})`);
@@ -312,6 +382,7 @@ function createCoreService({
   /** @param {Scope} scope */
   function closeScope(scope) {
     scopes.delete(scope.name);
+    // The core ends the scope's questions; the user is not asked about a launch that ended.
     ended.set(scope.name, scope);
     if (ended.size > ENDED_KEPT) ended.delete(/** @type {string} */ (ended.keys().next().value));
     void release(scope.port);
@@ -359,7 +430,7 @@ function createCoreService({
     stopping = false;
   }
 
-  return { open, coverage, status, stop };
+  return { open, coverage, status, stop, rulesChanged };
 }
 
-module.exports = { createCoreService, holdPort, monitorDecision, protocolOf };
+module.exports = { createCoreService, holdPort, protocolOf };

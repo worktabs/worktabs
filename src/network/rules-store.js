@@ -14,9 +14,10 @@ const { defaultPolicy, loadPolicy, parsePolicy } = require('./policy');
 /** @typedef {{ path: string, message: string }} PolicyError */
 /**
  * What the app applies now. `policy` is null when there is no policy it may apply: everything
- * but the tabs' local services is then denied. `pending` is a version of the file waiting for the
- * user (`changed`, including a removed file, or `invalid`).
- * @typedef {{ status: 'default' | 'trusted' | 'changed' | 'invalid', policy: Policy | null,
+ * but the tabs' local services is then denied. `text` is the rules file that policy was read from,
+ * for the core, which reads it again itself (null with no policy). `pending` is a version of the
+ * file waiting for the user (`changed`, including a removed file, or `invalid`).
+ * @typedef {{ status: 'default' | 'trusted' | 'changed' | 'invalid', policy: Policy | null, text: string | null,
  *   pending: { status: 'changed' | 'invalid', digest: string | null, errors: PolicyError[] } | null }} RulesState
  */
 /**
@@ -25,6 +26,8 @@ const { defaultPolicy, loadPolicy, parsePolicy } = require('./policy');
  */
 
 const TRUSTED_VERSION = 1;
+// The rules of a user who has no rules file, as the core reads them: Monitor.
+const DEFAULT_TEXT = '{"version":1}';
 const MAX_ERRORS_SHOWN = 5;
 const sha256 = (/** @type {string} */ text) => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -61,8 +64,10 @@ function readTrusted(file) {
 function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = () => {} }) {
   /** @type {Policy | null | undefined} undefined until the first load */
   let applied;
+  /** @type {string | null} the text `applied` was read from */
+  let appliedText = null;
   /** @type {RulesState} */
-  let state = { status: 'default', policy: defaultPolicy(), pending: null };
+  let state = { status: 'default', policy: defaultPolicy(), text: DEFAULT_TEXT, pending: null };
   /** The pending version the user was asked about, so a declined one is not asked again. */
   let asked = '';
   let asking = false;
@@ -81,13 +86,17 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     const result = loadPolicy(text, trusted ? trusted.digest : null);
     if (result.status === 'default' || result.status === 'trusted') {
       applied = result.policy;
-      state = { status: result.status, policy: applied, pending: null };
+      appliedText = result.status === 'default' ? DEFAULT_TEXT : text;
+      state = { status: result.status, policy: applied, text: appliedText, pending: null };
       // Nothing is pending any more: the same change made again is a new one to ask about.
       asked = '';
     } else {
       // Keep what was applied last; after a restart that is the trusted copy, if there is one.
-      if (applied === undefined) applied = trusted ? parsePolicy(trusted.text).policy : null;
-      state = { status: result.status, policy: applied, pending: { status: result.status, digest: result.digest, errors: result.errors } };
+      if (applied === undefined) {
+        applied = trusted ? parsePolicy(trusted.text).policy : null;
+        appliedText = applied ? /** @type {{ text: string }} */ (trusted).text : null;
+      }
+      state = { status: result.status, policy: applied, text: appliedText, pending: { status: result.status, digest: result.digest, errors: result.errors } };
     }
     changed(state);
     return state;

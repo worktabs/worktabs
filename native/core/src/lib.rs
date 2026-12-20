@@ -9,12 +9,14 @@
 //!
 //! The proxy is adapted from wslproxy and shares no code with it: CONNECT, plain HTTP/1.x and
 //! SOCKS5 CONNECT on one port, names resolved once and the same address connected, TLS never
-//! terminated, and records kept to `host:port`. It records and blocks nothing; the rules come
-//! here later (#466).
+//! terminated, and records kept to `host:port`. Each connection is decided with the outbound rules
+//! the app sends (`policy`, `gate`): blocked where its scope enforces, recorded where it does not.
 
 pub mod auth;
 pub mod core;
+pub mod gate;
 pub mod net;
+pub mod policy;
 pub mod protocol;
 pub mod proxy;
 pub mod relay;
