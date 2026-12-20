@@ -304,10 +304,6 @@ function add(parent, tagName, id = null) {
 function makeDocument() {
   const document = new Document();
   const body = document.body;
-  add(body, 'section', 'app-update');
-  add(body, 'section', 'update');
-  add(body, 'section', 'new-distro');
-  add(body, 'section', 'install-failures');
   add(body, 'button', 'explorer-view');
   add(body, 'button', 'sessions-view');
   const sessions = add(body, 'section', 'sessions');
@@ -329,7 +325,11 @@ function makeDocument() {
     add(section, 'div', `${name}-tree`);
   }
   add(body, 'div', 'gh-bar');
-  add(body, 'footer', 'usage');
+  // As in index.html: the cards float above the usage footer.
+  const foot = add(body, 'div', 'foot');
+  const notices = add(foot, 'div', 'notices');
+  for (const id of ['app-update', 'update', 'new-distro', 'install-failures']) add(notices, 'section', id);
+  add(foot, 'footer', 'usage');
   add(body, 'div', 'edge');
   return document;
 }

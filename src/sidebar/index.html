@@ -9,10 +9,6 @@
     <link rel="stylesheet" href="sidebar.css" />
   </head>
   <body>
-    <section id="app-update" class="update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
-    <section id="update" class="update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
-    <section id="new-distro" class="update" hidden aria-live="polite" data-i18n-aria-label="New WSL distributions"></section>
-    <section id="install-failures" class="update" hidden aria-live="polite" data-i18n-aria-label="Extensions that could not be installed"></section>
     <div id="sidebar-views">
       <button id="explorer-view" type="button" data-i18n="Explorer" aria-controls="repos" aria-pressed="true"></button>
       <button id="sessions-view" type="button" data-i18n="Sessions" aria-controls="sessions" aria-pressed="false"></button>
@@ -55,7 +51,17 @@
       <div id="session-list"></div>
     </section>
     <div id="gh-bar" role="toolbar" hidden></div>
-    <footer id="usage" hidden data-i18n-aria-label="Subscription usage"></footer>
+    <!-- The cards float on the top edge of the usage footer, over the bottom of the tree, so that
+         one appearing, growing or closing does not move the rows (sidebar.css, "Notices"). -->
+    <div id="foot">
+      <div id="notices">
+        <section id="app-update" class="update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
+        <section id="update" class="update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
+        <section id="new-distro" class="update" hidden aria-live="polite" data-i18n-aria-label="New WSL distributions"></section>
+        <section id="install-failures" class="update" hidden aria-live="polite" data-i18n-aria-label="Extensions that could not be installed"></section>
+      </div>
+      <footer id="usage" hidden data-i18n-aria-label="Subscription usage"></footer>
+    </div>
     <div id="edge" class="edge" role="separator" aria-orientation="vertical" data-i18n-aria-label="Sidebar width" data-i18n-title="Drag to change the width; double-click for the default width"></div>
     <script src="../i18n/translate.js"></script>
     <script src="../i18n/page.js"></script>

@@ -12,7 +12,7 @@ To use SSH for this distribution or one on another PC, see [SSH repositories](ss
   - In each distro, the app runs `ghq list` if ghq is installed there. ghq may also be one that the shell's startup files put on the PATH (such as `~/go/bin`).
   - Without ghq, the app finds the repositories under ghq's roots in that distro, as it does on Windows ([usage.md](usage.md#repositories)). The roots are `GHQ_ROOT`, otherwise every `ghq.root`, otherwise `~/ghq`, plus the `ghq.<url>.root` folders. They are read with the shell's environment.
   - Both run as one `sh` script that the app passes in each time. Nothing is installed or written in the distro, which needs only `sh`, `find` and `git`.
-- When a distro is installed that you have not chosen yet, a card at the top of the sidebar asks whether to scan it. The app lists the installed distros with `wsl.exe -l -q`, which does not start WSL. Docker Desktop's distros are left out. With several new distros, the card asks about one at a time and says how many more are waiting.
+- When a distro is installed that you have not chosen yet, a card at the bottom of the sidebar asks whether to scan it. The app lists the installed distros with `wsl.exe -l -q`, which does not start WSL. Docker Desktop's distros are left out. With several new distros, the card asks about one at a time and says how many more are waiting.
   - "Scan" adds `"wsl:<distro>"` to `repoSources` and reads the distro now.
   - "Don't scan" adds `"wsl:<distro>"` to the `ignoredRepoSources` setting, and the app does not ask again.
   - × closes the card until the next start.

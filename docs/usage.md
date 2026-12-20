@@ -10,6 +10,8 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
+Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
+
 **Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
@@ -69,7 +71,7 @@ Without ghq on Windows or macOS, the app finds the repositories under ghq's root
 - A folder counts as a repository when it has `.git`, `.svn`, `.hg`, `_darcs`, `.bzr`, `.fslckout`, or `_FOSSIL_`, as in ghq. The app does not look inside a repository, so GitLab subgroups (`<host>/<group>/<subgroup>/<name>`) are found too. It looks at most 6 folders deep under a root.
 - With ghq installed, the list still comes from `ghq list`, so nothing changes for ghq users.
 - Inside WSL and on SSH hosts, the same is done without ghq by a script the app passes to `sh` each time ([wsl.md](wsl.md), [ssh.md](ssh.md)).
-- When a WSL distro is installed that you have not chosen, a card at the top of the sidebar asks whether to scan it ([wsl.md](wsl.md#opening-them)).
+- When a WSL distro is installed that you have not chosen, a card at the bottom of the sidebar asks whether to scan it ([wsl.md](wsl.md#opening-them)).
 - Choose where the list comes from in **Settings > Locations** ([below](#choosing-the-sources)).
 
 
