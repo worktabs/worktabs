@@ -87,12 +87,18 @@ Download the file for your OS from [Releases](https://github.com/worktabs/workta
 - `Worktabs-<version>-win.zip`: Windows, no installation. Extract it anywhere and run `Worktabs.exe`.
 - `Worktabs-<version>-arm64-mac.zip`: macOS (Apple Silicon). Move the extracted `Worktabs.app` to Applications and start it.
 
-The Windows app is not signed. The macOS app uses an ad-hoc signature and is not notarized.
+**Before you run Worktabs**
 
-- Windows: SmartScreen warns on the first start. Click "More info" → "Run anyway".
-- macOS: before the first start, run `xattr -dr com.apple.quarantine /Applications/Worktabs.app`.
+Windows may show a SmartScreen warning because the app is unsigned. The macOS app has an ad-hoc signature and is not notarized, so Gatekeeper may block it.
 
-On the first start, Worktabs downloads code-server and the extensions (about 300 MB). Verifying downloads (`SHA256SUMS.txt`), updating, and building from source are covered in [docs/install.md](docs/install.md).
+I maintain Worktabs on my own as an open source project. I can't currently cover the recurring costs of Windows code signing and Apple Developer Program membership. As downloads grow, I plan to [sign both apps and notarize the Mac app](https://github.com/worktabs/worktabs/issues/473).
+
+**How to check a release**
+
+- Our [review process](docs/agents/pull-requests.md) calls for checking both the Codex code review and security review on each pull request, including [stable release PRs](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629). These reviews cover the changes in that PR.
+- [GitHub Actions](https://github.com/worktabs/worktabs/actions) runs tests on Windows and Ubuntu for each PR and on Windows and macOS for releases. It builds the downloads from the tagged commit. The [install guide](docs/install.md#downloading) shows how to check the SHA-256 checksums and verify the build with GitHub artifact attestations.
+
+See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or [macOS](docs/install.md#macos-zip), or [build from source](docs/install.md#building-from-source). On first launch, Worktabs downloads code-server and extensions (about 300 MB).
 
 ## Usage
 
