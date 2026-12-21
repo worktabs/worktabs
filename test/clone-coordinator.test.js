@@ -20,7 +20,7 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
   const calls = [];
   const opened = [];
   let current = null;
-  const config = { repoSources: ['ghq'], repos: [], hiddenGithubOwners: [], cloneRoot: '', ...configOverrides };
+  const config = { repoSources: ['ghq'], repos: [], hiddenGithubOwners: [], ...configOverrides };
   const repositories = {
     owned: [repo],
     ghqDistros: new Map(ghqDistros),
@@ -208,20 +208,14 @@ test('startClone without ghq or a root asks for the root once, from ~/ghq and th
   assert.equal(opened.length, 1);
 });
 
-test('the root dialog starts from cloneRoot when it is a ghq root, else ~/ghq', async () => {
+test('the root dialog starts from ~/ghq, and a leftover cloneRoot from earlier versions is ignored', async () => {
   const src = path.join(root, 'src');
   const list = [{ path: path.join(src, 'github.com', 'a', 'one'), git: true }];
-  const ghqRoot = setup({}, { list, config: { cloneRoot: src } });
-  await ghqRoot.coordinator.startClone(repo, { distro: null });
-  assert.equal(ghqRoot.opened[0].root, src);
-  const parent = setup({}, { list, config: { cloneRoot: path.join(root, 'work') } });
-  await parent.coordinator.startClone(repo, { distro: null });
-  assert.equal(parent.opened[0].root, ghqHome);
-  // cloneRoot in WSL is not a root here.
-  const elsewhere = setup({ platform: 'win32' }, { list, config: { cloneRoot: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src' } });
-  await elsewhere.coordinator.startClone(repo, { distro: null });
-  assert.equal(elsewhere.opened[0].root, ghqHome);
-  assert.equal(elsewhere.opened[0].place, 'Windows');
+  const leftover = setup({}, { list, config: { cloneRoot: src } });
+  await leftover.coordinator.startClone(repo, { distro: null });
+  assert.equal(leftover.opened[0].root, ghqHome);
+  // The listed root is still offered as a choice.
+  assert.deepEqual(leftover.opened[0].choices, [{ root: src, count: 1 }, { root: ghqHome, count: 0 }]);
 });
 
 test('startClone with a root set clones straight into ghq layout, and the scan lists it', async () => {
@@ -238,7 +232,7 @@ test('startClone with a root set clones straight into ghq layout, and the scan l
   assert.equal(calls.find((call) => call[0] === 'add')[1], dest);
   assert.equal(calls.find((call) => call[0] === 'add')[2], 'ghq');
   assert.deepEqual(config.repos, []);
-  assert.equal(config.cloneRoot, '');
+  assert.ok(!('cloneRoot' in config));
   assert.equal(cloning.size, 0);
 });
 
@@ -372,8 +366,8 @@ test('Save and clone makes the root, adds it to ghq.root, and clones under it on
     ['runAt', null, 'git', ['config', '--global', '--add', 'ghq.root', ghqHome]],
     ['add', dest, 'ghq', { provider: 'github', url: repo.url, visibility: 'private', current: null }],
   ]);
-  // cloneRoot is no longer written: ghq.root is where the root is kept.
-  assert.equal(config.cloneRoot, '');
+  // ghq.root is where the root is kept, not Worktabs' settings.
+  assert.ok(!('cloneRoot' in config));
   assert.ok(!calls.some((call) => call[0] === 'save'));
   assert.equal(cloning.size, 0);
 });

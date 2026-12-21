@@ -137,7 +137,8 @@ function failedLines(item, target, state, icon) {
 }
 
 // In the details of a held-back row: installing the shown release this once, and how to stop
-// waiting for this extension altogether.
+// waiting for this extension altogether: its own field in the Wait column, which saves at once,
+// so the settings file need not be opened.
 function heldDetails(item, target) {
   const missing = item.missing;
   const cell = extensionNode('td');
@@ -153,13 +154,7 @@ function heldDetails(item, target) {
   const days = Number.isFinite(published) ? Math.floor((Date.now() - published) / (24 * 60 * 60 * 1000)) : '?';
   now.append(install, extensionNode('span', t('Released {days} days ago · this time only. Settings stay unchanged.', { days }), 'extension-install-note'));
   const always = extensionNode('div', '', 'extension-release-age');
-  const [before, after] = t('To always install this extension without waiting, add {setting} to minimumReleaseAge in the settings file.', { setting: '\u0000' }).split('\u0000');
-  const file = /** @type {HTMLButtonElement} */ (extensionNode('button', t('Open settings file'), 'extension-link extension-settings-file'));
-  file.type = 'button';
-  file.addEventListener('click', () => window.host.settings.openFile().then((result) => {
-    if (result?.error) throw new Error(result.error);
-  }).catch(showExtensionError));
-  always.append(before, extensionNode('code', `"${item.id}": 0`), after, ' ', file);
+  always.textContent = t('To always install this extension without waiting, set its Wait to 0 days.');
   cell.append(now, always);
   const row = extensionNode('tr', '', 'extension-details');
   row.append(cell, extensionNode('td'));

@@ -183,19 +183,6 @@ function rootChoices(roots, home) {
   return choices;
 }
 
-// The root the dialog starts with: the folder cloned into last before roots were asked for
-// (`remembered`, cloneRoot in config.json, when it is at the same place), when it is a root in
-// ghq's layout (a listed repository there is in that layout, or it has a folder named as a host);
-// else `home`, that place's ~/ghq.
-function firstRoot(remembered, roots, home, readdir = fs.readdirSync) {
-  if (!remembered) return home;
-  if (roots.some((choice) => choice.ghq && rootKey(choice.root) === rootKey(remembered))) return remembered;
-  try {
-    if (readdir(remembered, { withFileTypes: true }).some((entry) => entry.isDirectory() && HOST_NAME.test(entry.name))) return remembered;
-  } catch {}
-  return home;
-}
-
 // Whether the root written in the dialog can take `repo`: { root (trimmed), dest: where the
 // repository goes under it, error: what is wrong, or null }. A destination that is a git
 // repository already is fine: it joins the list as it is, as `ghq get` says "exists" and goes on.
@@ -331,7 +318,6 @@ module.exports = {
   cloneRepo,
   cloneRoots,
   clonedKeys,
-  firstRoot,
   folderKey,
   hasGhq,
   hiddenOwnerName,

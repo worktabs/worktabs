@@ -76,6 +76,17 @@ test('saving through a linked config keeps the link', { skip: process.platform =
   assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')), { other: true, locale: 'ja' });
 });
 
+test('cloneRoot from earlier versions is not added by a save, and a leftover one is left alone', (t) => {
+  const fresh = configFrom(t);
+  assert.ok(!('cloneRoot' in fresh));
+  saveConfig(fresh);
+  assert.ok(!('cloneRoot' in JSON.parse(fs.readFileSync(fresh.file, 'utf8'))));
+  // Nothing reads the key any more, and existing files are not migrated.
+  const leftover = configFrom(t, { cloneRoot: 'C:\\src' });
+  saveConfig(leftover);
+  assert.equal(JSON.parse(fs.readFileSync(leftover.file, 'utf8')).cloneRoot, 'C:\\src');
+});
+
 test('turning off the Visualizer leaves Harness enabled', (t) => {
   assert.equal(configFrom(t).visualizer, true);
   const config = configFrom(t, { visualizer: false });

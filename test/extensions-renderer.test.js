@@ -410,11 +410,10 @@ test('a configured extension that is not installed says why, and a held-back one
   const published = new Date(Date.now() - 2.5 * 24 * 60 * 60 * 1000).toISOString();
   const eligibleAt = Date.parse('2026-12-24T00:00:00Z');
   ui.data.rows = [
-    { id: 'esbenp.prettier-vscode', name: 'Prettier', active: '', version: '', release: null, missing: { reason: 'held', days: 7, version: '3.6.1', published, eligibleAt } },
+    { id: 'esbenp.prettier-vscode', name: 'Prettier', active: '', version: '', release: null, missing: { reason: 'held', days: 7, version: '3.6.1', published, eligibleAt }, age: { days: 7, own: false, fallback: 7 } },
     { id: 'ms-python.vscode-pylance', name: 'Pylance', active: '', version: '', release: null, missing: { reason: 'unavailable', vscode: '1.104.2' } },
     { id: 'acme.other', name: 'Other', active: '', version: '', release: null, missing: null },
   ];
-  ui.context.window.host.settings = { openFile: async () => { ui.calls.push(['openFile']); return { error: 'no editor' }; } };
   ui.run('showExtensionManager()');
   await tick();
   const rows = ui.element('extension-installed').children;
@@ -434,12 +433,12 @@ test('a configured extension that is not installed says why, and a held-back one
   assert.equal(install.textContent, 'Install 3.6.1 without waiting');
   assert.ok(!install.className.includes('primary'));
   assert.equal(note.textContent, 'Released 2 days ago · this time only. Settings stay unchanged.');
-  assert.deepEqual(always.children.map((part) => part.textContent ?? part), [
-    'To always install this extension without waiting, add ', '"esbenp.prettier-vscode": 0', ' to minimumReleaseAge in the settings file.', ' ', 'Open settings file']);
-  await always.children[4].listeners.click();
-  await tick();
-  assert.deepEqual(ui.calls.pop(), ['openFile']);
-  assert.equal(ui.element('extension-status').textContent, 'no editor');
+  // It points to the row's own Wait field, which saves without opening the settings file.
+  assert.equal(always.textContent, 'To always install this extension without waiting, set its Wait to 0 days.');
+  assert.equal(always.children.length, 0);
+  const wait = rows[0].children[3];
+  assert.equal(wait.className, 'extension-wait');
+  assert.equal(wait.children[0].children[0].getAttribute('aria-label'), 'Days to wait after a release of Prettier');
   // Not on Open VSX: a grey state, no details, no button; any other missing row says "Not installed".
   const unavailable = rows[2];
   assert.equal(nameCell(unavailable)[1].className, 'extension-state unavailable');

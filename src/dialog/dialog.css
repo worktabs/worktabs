@@ -839,13 +839,6 @@ body {
 .extension-install-note { color: var(--text-muted); font-size: 11px; }
 .extension-details .extension-install-now + .extension-release-age { margin-top: 8px; }
 .extension-details .extension-release-age { color: var(--text-muted); font-size: 11px; line-height: 16px; user-select: text; }
-.extension-release-age code {
-  padding: 0 3px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--dialog-text) 8%, transparent);
-  font: 11px Consolas, "Cascadia Mono", Menlo, monospace;
-}
-.extension-table .extension-details button.extension-settings-file { font-size: 11px; color: var(--accent); }
 /* Days a release waits before it installs (#414): saved on change, so no Save button. */
 .release-age-box {
   display: flex;

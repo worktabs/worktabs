@@ -769,7 +769,7 @@
   "{version} is waiting": "{version} は待機中",
   "This time only. Settings stay unchanged.": "今回だけ。設定は変わりません。",
   "Released {days} days ago · this time only. Settings stay unchanged.": "{days} 日前に公開・今回だけ。設定は変わりません",
-  "To always install this extension without waiting, add {setting} to minimumReleaseAge in the settings file.": "この拡張を今後も待たずに入れるには、設定ファイルの minimumReleaseAge に {setting} を加えます。",
+  "To always install this extension without waiting, set its Wait to 0 days.": "この拡張を今後も待たずに入れるには、待機を 0 日にします。",
   "Installing…": "インストールしています…",
   "Open a WSL tab for {target} first, then try again.": "先に {target} の WSL タブを開いてから、もう一度試してください。",
   "Could not install": "インストールできませんでした",
