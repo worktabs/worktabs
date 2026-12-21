@@ -171,3 +171,47 @@ test('a root added before a ghq.root from an included file says which file keeps
   assert.match(state.warning, /included/);
   assert.match(state.warning, /comes after it/);
 });
+
+test('state carries the lists below the sources, and save writes them with the sources in one write', async () => {
+  const calls = [];
+  const config = { repoSources: ['ghq'], ignoredRepoSources: [], repos: ['C:\\a', 'C:\\b', 3], hiddenGithubOwners: ['big-org'], unclonedRepos: false, githubHosts: ['ghe.example.com'] };
+  const { pane } = setup({
+    config,
+    saveConfig: (next, keys) => calls.push(['save', keys, Object.fromEntries(keys.map((key) => [key, next[key]]))]),
+    changed: (keys) => calls.push(['changed', keys]),
+    platform: 'darwin',
+  });
+  const state = await pane.state();
+  assert.deepEqual([state.repos, state.hiddenOwners, state.uncloned, state.githubHosts], [['C:\\a', 'C:\\b'], ['big-org'], false, ['ghe.example.com']]);
+  pane.save({ ghq: false, wsl: {}, ssh: {} }, { removeRepos: ['C:\\b'], showOwners: ['big-org'], unclonedRepos: true, githubHosts: ['ghe.example.com', 'git.example.co.jp'] });
+  assert.deepEqual(calls, [
+    ['save', ['repoSources', 'ignoredRepoSources', 'repos', 'hiddenGithubOwners', 'unclonedRepos', 'githubHosts'], {
+      repoSources: [], ignoredRepoSources: [], repos: ['C:\\a', 3], hiddenGithubOwners: [], unclonedRepos: true, githubHosts: ['ghe.example.com', 'git.example.co.jp'],
+    }],
+    ['changed', ['repoSources', 'ignoredRepoSources', 'repos', 'hiddenGithubOwners', 'unclonedRepos', 'githubHosts']],
+  ]);
+  assert.deepEqual(config.repos, ['C:\\a', 3]);
+  assert.equal(config.unclonedRepos, true);
+  // Nothing that changes writes nothing.
+  calls.length = 0;
+  pane.save(null, { removeRepos: ['C:\\b'], unclonedRepos: true });
+  assert.deepEqual(calls, []);
+  // Only the owners: only that key.
+  config.hiddenGithubOwners = ['x'];
+  pane.save(null, { showOwners: ['X'] });
+  assert.deepEqual(calls, [['save', ['hiddenGithubOwners'], { hiddenGithubOwners: [] }], ['changed', ['hiddenGithubOwners']]]);
+});
+
+test('save writes nothing when a host is not a host name or the file cannot be written', async () => {
+  const calls = [];
+  const config = { repoSources: ['ghq'], ignoredRepoSources: [], repos: ['C:\\a'], githubHosts: [] };
+  const { pane } = setup({ config, saveConfig: () => calls.push('save'), changed: () => calls.push('changed'), platform: 'darwin' });
+  await pane.state();
+  assert.throws(() => pane.save(null, { removeRepos: ['C:\\a'], githubHosts: ['ghe example'] }), /ghe example/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(config.repos, ['C:\\a']);
+  const failing = setup({ config, saveConfig: () => { throw new Error('EACCES'); }, changed: () => calls.push('changed'), platform: 'darwin' });
+  assert.throws(() => failing.pane.save(null, { removeRepos: ['C:\\a'] }), /EACCES/);
+  assert.deepEqual(config.repos, ['C:\\a']);
+  assert.deepEqual(calls, []);
+});

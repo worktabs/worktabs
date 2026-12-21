@@ -240,7 +240,10 @@ test('the Locations page reads and adds a root only from Settings, with a folder
   assert.deepEqual(await page.call('sources:browse-root'), { root: 'r' });
   assert.deepEqual(await page.call('sources:add-root', 'C:\\src'), { added: 'C:\\src' });
   assert.match((await page.call('sources:add-root', ['C:\\src'])).error, /folder/);
-  const elsewhere = setup({ fromSettingsDialog: () => false, sources });
+  const added = setup({ sources, addRepositoryFromSettings: async () => ({ root: 'C:\\r', added: true }) });
+  assert.deepEqual(await added.call('sources:add-repo'), { root: 'C:\\r', added: true });
+  const elsewhere = setup({ fromSettingsDialog: () => false, sources, addRepositoryFromSettings: async () => ({ root: 'x' }) });
+  assert.ok((await elsewhere.call('sources:add-repo')).error);
   assert.ok((await elsewhere.call('sources:state')).error);
   assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
 });

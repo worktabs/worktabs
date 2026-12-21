@@ -13,6 +13,8 @@ declare const formKey: typeof import('./keys.js').formKey;
 declare const readAgentChoices: typeof import('./settings-choice.js').readAgentChoices;
 declare const mcpSetup: typeof import('./mcp-setup.js').mcpSetup;
 declare const changedSources: typeof import('./sources-choice.js').changedSources;
+declare const changedLocations: typeof import('./sources-choice.js').changedLocations;
+declare const githubHostEntry: typeof import('./sources-choice.js').githubHostEntry;
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {
@@ -65,6 +67,7 @@ interface DialogHost {
     state(): Promise<any>;
     browseRoot(): Promise<any>;
     addRoot(root: string): Promise<any>;
+    addRepo(): Promise<any>;
   };
   mcp: {
     state(): Promise<any>;

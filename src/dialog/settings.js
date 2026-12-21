@@ -253,6 +253,7 @@ async function saveSettings() {
       stalledDays: Number(settingsStalledDaysEl.value),
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
+      locations: repoLocationChanges(),
     }).catch((error) => ({ error: error.message }));
     if (settingsDialog !== dialog) return;
     if (result?.error) {

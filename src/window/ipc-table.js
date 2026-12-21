@@ -174,6 +174,8 @@ function appIpcRoutes(app) {
       // once, and only the folder picked with the picker.
       'sources:state': fromSettings(() => app.sources.state()),
       'sources:browse-root': fromSettings(() => app.sources.browseRoot()),
+      // "Add…" under "Repositories added by hand": saved at once, as "Add repository…" is.
+      'sources:add-repo': fromSettings(() => app.addRepositoryFromSettings()),
       'sources:add-root': fromSettings((root) => {
         if (typeof root !== 'string') throw new Error(t('Invalid folder.'));
         return app.sources.addRoot(root);

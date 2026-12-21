@@ -1,12 +1,17 @@
 // The Locations page in Settings (#367): where the side bar lists repositories from. Its
 // checkboxes are part of the draft that Save writes (repoSources and ignoredRepoSources in the
-// settings file); "Add root" changes git's ghq.root at once, after showing the command.
+// settings file); "Add root" changes git's ghq.root at once, after showing the command. Below
+// them (#484), the repositories added by hand, the GitHub owners hidden from "Repositories not
+// cloned", that section itself and the GitHub Enterprise Server hosts are part of the draft too
+// (repos, hiddenGithubOwners, unclonedRepos, githubHosts): what is taken out stays listed, struck
+// through with Undo, until Save. "Add…" adds a repository at once, as "Add repository…" does.
 
 /** @typedef {{ name: string, state: 'chosen' | 'ignored' | 'new', installed: boolean | null, count: number }} SourceDistro */
 /** @typedef {{ alias: string, chosen: boolean, inConfig: boolean, count: number }} SourceHost */
 /** @typedef {{ platform: string, ghq: boolean, wslError: string | null,
  *   roots: { from: 'env' | 'config' | 'default', rows: { path: string, primary: boolean, count: number }[] } | { error: string },
- *   view: { local: { chosen: boolean, count: number }, wsl: { known: boolean, distros: SourceDistro[] } | null, ssh: SourceHost[], unknown: string[] } }} SourcesState */
+ *   view: { local: { chosen: boolean, count: number }, wsl: { known: boolean, distros: SourceDistro[] } | null, ssh: SourceHost[], unknown: string[] },
+ * } & import('./sources-choice.js').LocationLists} SourcesState */
 
 const SOURCE_CHECK = 'M3.5 8.5 6.5 11.5 12.5 4.75';
 
@@ -27,6 +32,16 @@ const sourcesPage = {
   adding: null,
   /** @type {string | null} */
   addError: null,
+  /** The lists below the sources, as edited. */
+  /** @type {import('./sources-choice.js').LocationDraft} */
+  draft: { removedRepos: new Set(), shownOwners: new Set(), uncloned: null, githubHosts: null },
+  /** What "Add…" under "Repositories added by hand" could not do. */
+  /** @type {string | null} */
+  repoError: null,
+  /** The host being typed, and why "Add" did not take it. */
+  hostText: '',
+  /** @type {string | null} */
+  hostError: null,
   run: 0,
 };
 
@@ -38,6 +53,10 @@ function resetRepoSources(platform = '') {
   sourcesPage.checks.clear();
   sourcesPage.adding = null;
   sourcesPage.addError = null;
+  sourcesPage.draft = { removedRepos: new Set(), shownOwners: new Set(), uncloned: null, githubHosts: null };
+  sourcesPage.repoError = null;
+  sourcesPage.hostText = '';
+  sourcesPage.hostError = null;
   sourcesPage.run++;
   sourcesPage.root.replaceChildren();
 }
@@ -83,6 +102,12 @@ function repoSourceChoices() {
   return state ? changedSources(initialSourceChecks(state), currentSourceChecks(state)) : null;
 }
 
+// What Save sends for the lists below the sources, or null (changedLocations).
+function repoLocationChanges() {
+  const { state } = sourcesPage;
+  return state ? changedLocations(state, sourcesPage.draft) : null;
+}
+
 /**
  * @param {string} tag
  * @param {string} [className]
@@ -103,15 +128,20 @@ function srcButton(label, onClick, className = 'button') {
   return button;
 }
 
-/** @param {string} key @param {boolean} checked */
-function srcCheckbox(key, checked) {
+/**
+ * @param {string} key
+ * @param {boolean} checked
+ * @param {(checked: boolean) => void} [onChange] in place of keeping the check by `key`
+ */
+function srcCheckbox(key, checked, onChange) {
   const box = srcEl('span', 'checkbox');
   const input = /** @type {HTMLInputElement} */ (srcEl('input'));
   input.type = 'checkbox';
   input.checked = checked;
   input.dataset.source = key;
   input.addEventListener('change', () => {
-    sourcesPage.checks.set(key.toLowerCase(), input.checked);
+    if (onChange) onChange(input.checked);
+    else sourcesPage.checks.set(key.toLowerCase(), input.checked);
     input.closest('.src-row')?.classList.toggle('off', !input.checked);
   });
   box.innerHTML = `<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="${SOURCE_CHECK}" /></svg>`;
@@ -278,10 +308,132 @@ function srcSshSection(/** @type {SourcesState | null} */ state) {
   return nodes;
 }
 
+/**
+ * A row of one of the lists, with its button at the end. A row taken out stays, struck through,
+ * with Undo in place of the button.
+ * @param {{ text: string, className: string, removed: boolean, action: string, onToggle: () => void }} row
+ */
+function srcListRow({ text, className, removed, action, onToggle }) {
+  const row = srcEl('div', removed ? 'src-row removed' : 'src-row');
+  const button = srcButton(removed ? t('Undo') : action, onToggle);
+  button.setAttribute('aria-label', `${removed ? t('Undo') : action}: ${text}`);
+  row.append(srcEl('span', className, text), button);
+  return row;
+}
+
+/** @param {Set<string>} set @param {string} entry */
+function srcToggle(set, entry) {
+  if (set.has(entry)) set.delete(entry);
+  else set.add(entry);
+  renderRepoSources();
+}
+
+/** @param {HTMLButtonElement} button */
+async function addRepoFromSettings(button) {
+  const run = sourcesPage.run;
+  await runPending(button, t('Adding…'), async () => {
+    const reply = await window.host.sources.addRepo().catch((error) => ({ error: error.message }));
+    if (run !== sourcesPage.run || !sourcesPage.state) return;
+    sourcesPage.repoError = reply?.error || null;
+    if (typeof reply?.root === 'string') {
+      // Already listed: adding it again takes back a removal not saved yet.
+      sourcesPage.draft.removedRepos.delete(reply.root);
+      if (!sourcesPage.state.repos.includes(reply.root)) sourcesPage.state.repos = [...sourcesPage.state.repos, reply.root];
+    }
+  });
+  if (run === sourcesPage.run) renderRepoSources();
+}
+
+function srcReposSection(/** @type {SourcesState | null} */ state) {
+  const add = srcButton(t('Add…'), (event) => addRepoFromSettings(/** @type {HTMLButtonElement} */ (event.currentTarget)));
+  add.disabled = !state;
+  const nodes = [srcSection(t('Repositories added by hand'), add)];
+  if (!state) {
+    nodes.push(srcList([srcEmpty(t('Loading…'))]));
+    return nodes;
+  }
+  const { removedRepos } = sourcesPage.draft;
+  const rows = state.repos.map((repo) => srcListRow({
+    text: repo, className: 'path', removed: removedRepos.has(repo), action: t('Remove from list'),
+    onToggle: () => srcToggle(removedRepos, repo),
+  }));
+  nodes.push(srcList(rows.length ? rows : [srcEmpty(t('No repositories added by hand.'))]));
+  if (sourcesPage.repoError) nodes.push(srcEl('div', 'hint error', sourcesPage.repoError));
+  nodes.push(srcEl('div', 'hint src-note', t('Added with “+ > Add repository…”. Removing one from the list does not delete its folder.')));
+  return nodes;
+}
+
+/** @param {HTMLInputElement} input */
+function addGithubHost(input) {
+  const { state, draft } = sourcesPage;
+  if (!state) return;
+  const hosts = draft.githubHosts ?? state.githubHosts;
+  const entry = githubHostEntry(input.value, hosts);
+  if ('error' in entry) {
+    sourcesPage.hostError = entry.error === 'duplicate' ? t('{host} is already in the list.', { host: input.value.trim() })
+      : t('Enter a host name, such as git.example.co.jp.');
+  } else {
+    draft.githubHosts = [...hosts, entry.host];
+    sourcesPage.hostText = '';
+    sourcesPage.hostError = null;
+  }
+  renderRepoSources();
+  /** @type {HTMLInputElement | null} */ (sourcesPage.root.querySelector('.src-host-field'))?.focus();
+}
+
+function srcGithubSection(/** @type {SourcesState | null} */ state) {
+  const nodes = [srcSection(t('GitHub'))];
+  if (!state) {
+    nodes.push(srcList([srcEmpty(t('Loading…'))]));
+    return nodes;
+  }
+  const { draft } = sourcesPage;
+  const toggle = srcEl('label', 'src-check');
+  toggle.append(srcCheckbox('uncloned', draft.uncloned ?? state.uncloned, (on) => { draft.uncloned = on; }),
+    srcEl('span', '', t('Show repositories not cloned')));
+  nodes.push(toggle, srcEl('div', 'hint src-note', t('Lists the repositories of the accounts and organizations gh is signed in to under “Repositories not cloned” in the sidebar. When off, gh is not asked.')));
+
+  nodes.push(srcEl('div', 'label src-label', t('Hidden owners')));
+  const owners = state.hiddenOwners.map((owner) => srcListRow({
+    text: owner, className: 'name', removed: draft.shownOwners.has(owner), action: t('Show'),
+    onToggle: () => srcToggle(draft.shownOwners, owner),
+  }));
+  nodes.push(srcList(owners.length ? owners : [srcEmpty(t('No owners hidden. “Hide this owner” on an owner row adds one.'))]));
+
+  nodes.push(srcEl('div', 'label src-label', t('GitHub Enterprise Server hosts')));
+  const hosts = draft.githubHosts ?? state.githubHosts;
+  const rows = hosts.map((host) => srcListRow({
+    text: host, className: 'name', removed: false, action: t('Remove'),
+    onToggle: () => {
+      draft.githubHosts = hosts.filter((entry) => entry !== host);
+      renderRepoSources();
+    },
+  }));
+  nodes.push(srcList(rows.length ? rows : [srcEmpty(t('No hosts added.'))]));
+  const add = srcEl('div', 'field-row src-add');
+  const input = /** @type {HTMLInputElement} */ (srcEl('input', 'field src-host-field'));
+  input.type = 'text';
+  input.spellcheck = false;
+  input.placeholder = 'git.example.co.jp';
+  input.value = sourcesPage.hostText;
+  input.setAttribute('aria-label', t('GitHub Enterprise Server hosts'));
+  input.addEventListener('input', () => { sourcesPage.hostText = input.value; });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    addGithubHost(input);
+  });
+  add.append(input, srcButton(t('Add'), () => addGithubHost(input)));
+  nodes.push(add);
+  if (sourcesPage.hostError) nodes.push(srcEl('div', 'hint error', sourcesPage.hostError));
+  nodes.push(srcEl('div', 'hint src-note', t("Add only GitHub Enterprise Server hosts gh is not signed in to. github.com and gh's hosts need no entry.")));
+  return nodes;
+}
+
 function renderRepoSources() {
   const { state, error } = sourcesPage;
   const platform = state?.platform || sourcesPage.platform;
-  const nodes = [srcEl('div', 'note', t('Choose where the sidebar lists repositories from. Saved as repoSources in the settings file.'))];
+  const nodes = [srcEl('div', 'note', t('Choose where the sidebar lists repositories from.'))];
   if (error) nodes.push(srcEl('div', 'hint error', error));
   nodes.push(...srcLocalSection(state, platform));
   if (platform === 'win32') nodes.push(...srcWslSection(state));
@@ -291,6 +443,7 @@ function renderRepoSources() {
     for (const entry of state.view.unknown) strip.append(' ', srcEl('code', '', entry));
     nodes.push(strip);
   }
+  nodes.push(...srcReposSection(state), ...srcGithubSection(state));
   const scroll = sourcesPage.root.scrollTop;
   sourcesPage.root.replaceChildren(...nodes);
   sourcesPage.root.scrollTop = scroll;

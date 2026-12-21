@@ -123,7 +123,7 @@ Without ghq on Windows or macOS, the app finds the repositories under ghq's root
 
 #### Choosing the sources
 
-Open Settings with the gear and choose **Locations**. The page writes `repoSources` and `ignoredRepoSources` in the [settings file](config.md#settings-file) when you press **Save**, so what you choose there is also in the file, and entries you wrote by hand keep working.
+Open Settings with the gear and choose **Locations**. The page writes `repoSources`, `ignoredRepoSources` and the lists below them in the [settings file](config.md#settings-file) when you press **Save**, so what you choose there is also in the file, and entries you wrote by hand keep working. The sidebar shows the change without a restart.
 
 - **This PC** (Windows) or **This Mac** lists the roots read here, as found above, with how many listed repositories are under each. "New clones go here" marks the primary root. The checkbox turns the `"ghq"` source on or off.
   - **Add a root…** picks a folder, shows the command, and runs `git config --global --add ghq.root <folder>` when you choose **Add root**. The new root becomes the primary one, so new clones go there. The other roots are still read, and nothing is moved. When no `ghq.root` was set yet, ghq read `~/ghq`; if that folder exists, it is added to `ghq.root` first, so its repositories stay listed. git writes the new value into the `[ghq]` section of `~/.gitconfig`. If a file included after that section also sets `ghq.root`, that one stays primary, and the page names the file to change. A root already listed in git's global settings is taken out first (git 2.37 or later), so that it is not listed twice; with an older git it is added again, which ghq reads the same way.
@@ -131,6 +131,11 @@ Open Settings with the gear and choose **Locations**. The page writes `repoSourc
 - **WSL distributions** (Windows only) lists the installed distros and those named in the settings but no longer installed. A checked distro is read. Unchecking one adds it to `ignoredRepoSources`, so the sidebar card does not ask about it again; this is also how a "Don't scan" answer is undone. A new distro you leave alone stays unanswered, and the card still asks about it. The roots inside each distro are not shown, so that opening the page does not start WSL.
 - **SSH hosts** lists the `Host` entries of `~/.ssh/config` without wildcards, following `Include`, and the hosts already in `repoSources`. Only checked hosts are connected to ([ssh.md](ssh.md#add-repositories)). Opening the page does not connect to any host.
 - Entries of `repoSources` that Worktabs does not understand (a mistyped alias, say) are shown in a warning strip and kept in the file as they are.
+- **Repositories added by hand** lists the `repos` setting: what **＋ > Add repository…** added, and folders cloned outside the roots. **Add…** picks a folder and adds its repository at once, as **Add repository…** does. **Remove from list** takes one out of the list; it stays on the page, struck through, with **Undo** until you press **Save**. The folder is not touched, and a repository that is also under a root or another source stays in the sidebar.
+- **GitHub** holds the settings of [Repositories not cloned](#repositories-not-cloned):
+  - **Show repositories not cloned** turns the section on or off (`unclonedRepos`). When off, gh is not asked for the repositories of your accounts.
+  - **Hidden owners** lists the owners hidden with "Hide this owner" (`hiddenGithubOwners`). **Show** brings one back; like a removed repository, it can be undone until **Save**.
+  - **GitHub Enterprise Server hosts** lists the extra hosts treated as GitHub (`githubHosts`). Type a host name such as `git.example.co.jp` and choose **Add**, or **Remove** one. Only GitHub Enterprise Server hosts gh is not signed in to need an entry. After **Save**, the remotes of the listed repositories are read again.
 
 ### Repositories not cloned
 
@@ -144,7 +149,7 @@ This lists the repositories you own (including your forks) and the repositories 
 - Under each owner row, the rows of that owner's repositories are indented to the position of the owner's name.
   - Owner rows put your own account first, then orgs by name. Each shows a person or organization icon, the name, and the number of repositories not cloned. For owners on a host other than github.com, the host appears next to the name.
   - Your own account starts expanded and orgs start collapsed (a large org can have hundreds of repositories). The expanded state is remembered.
-  - Right-click an owner row for "Open on GitHub" and "Hide this owner". Hidden owners go into the `hiddenGithubOwners` setting (to show one again, remove it from the settings file; see [config.md](config.md)).
+  - Right-click an owner row for "Open on GitHub" and "Hide this owner". Hidden owners go into the `hiddenGithubOwners` setting. To show one again, choose **Show** under "Hidden owners" in [Settings > Locations](#choosing-the-sources).
 - A repository row shows the GitHub logo, the name, and the visibility icon (a lock for private, a building for internal). Rows are ordered by last push.
   - Hover to see the URL, the description, whether it is a fork, and the date of the last push.
   - Clone with the button that appears on hover (a down arrow), or "Clone" in the right-click menu. The right-click menu also has "Open on GitHub" and "Copy URL".

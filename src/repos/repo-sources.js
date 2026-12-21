@@ -223,4 +223,85 @@ function checkedSourceChoices(input) {
   return { ...(typeof ghq === 'boolean' ? { ghq } : {}), wsl: flags(wsl), ssh: flags(ssh) };
 }
 
-module.exports = { applySourceChoices, checkedSourceChoices, chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice, sourcesView };
+// ---- The lists below the sources on the Locations pane (#484) ----------------------------------
+
+// A host name as githubHosts takes it from the page: letters, digits and hyphens in labels
+// separated by dots, lowercase. The page checks the same (githubHostEntry in
+// src/dialog/sources-choice.js, which the page loads as a plain script).
+const HOST_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+// How setGithubHosts (github-client.js) reads an entry, to tell two spellings of one host apart.
+const hostKey = (entry) => entry.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+
+/**
+ * What a Save sent for those lists, as applyLocationChanges takes it, or null when it sent
+ * nothing. `removeRepos`: entries of `repos` to take out; `showOwners`: entries of
+ * hiddenGithubOwners to take out; `unclonedRepos`; `githubHosts`: the whole list. Anything else
+ * is left out.
+ * @param {unknown} input
+ * @returns {{ removeRepos?: string[], showOwners?: string[], unclonedRepos?: boolean, githubHosts?: string[] } | null}
+ */
+function checkedLocationChanges(input) {
+  if (!input || typeof input !== 'object') return null;
+  const { removeRepos, showOwners, unclonedRepos, githubHosts } = /** @type {Record<string, unknown>} */ (input);
+  const strings = (value, length) => (Array.isArray(value)
+    ? value.filter((entry) => typeof entry === 'string' && entry.length > 0 && entry.length <= length).slice(0, 1024)
+    : null);
+  const repos = strings(removeRepos, 4096);
+  const owners = strings(showOwners, 512);
+  const hosts = strings(githubHosts, 512);
+  const changes = {
+    ...(repos?.length ? { removeRepos: repos } : {}),
+    ...(owners?.length ? { showOwners: owners } : {}),
+    ...(typeof unclonedRepos === 'boolean' ? { unclonedRepos } : {}),
+    ...(hosts ? { githubHosts: hosts } : {}),
+  };
+  return Object.keys(changes).length ? changes : null;
+}
+
+/**
+ * The settings after Save with those changes, only the keys that change. A repository or owner
+ * leaves its list by the entry the page was shown (owners case-insensitively); one added since
+ * stays. A host already in githubHosts is kept as it is spelled there; a new one must be a host
+ * name (HOST_NAME) and is kept lowercase. Two spellings of one host keep the first. Throws on a
+ * host that is not a host name, so that Save says so rather than dropping it.
+ * @param {{ repos?: unknown[], hiddenGithubOwners?: string[], unclonedRepos?: boolean, githubHosts?: unknown[] }} config
+ * @param {NonNullable<ReturnType<typeof checkedLocationChanges>>} changes
+ * @param {(host: string) => Error} [invalid]
+ * @returns {{ repos?: unknown[], hiddenGithubOwners?: string[], unclonedRepos?: boolean, githubHosts?: string[] }}
+ */
+function applyLocationChanges(config, changes, invalid = (host) => new Error(`Not a host name: ${host}`)) {
+  const next = {};
+  const repos = config.repos || [];
+  if (changes.removeRepos) {
+    const remove = new Set(changes.removeRepos);
+    const kept = repos.filter((repo) => typeof repo !== 'string' || !remove.has(repo));
+    if (kept.length !== repos.length) next.repos = kept;
+  }
+  const owners = config.hiddenGithubOwners || [];
+  if (changes.showOwners) {
+    const show = new Set(changes.showOwners.map((owner) => owner.trim().toLowerCase()));
+    const kept = owners.filter((owner) => !show.has(owner.trim().toLowerCase()));
+    if (kept.length !== owners.length) next.hiddenGithubOwners = kept;
+  }
+  if (typeof changes.unclonedRepos === 'boolean' && changes.unclonedRepos !== (config.unclonedRepos !== false)) {
+    next.unclonedRepos = changes.unclonedRepos;
+  }
+  if (changes.githubHosts) {
+    const current = (config.githubHosts || []).filter((host) => typeof host === 'string');
+    const seen = new Set();
+    const hosts = [];
+    for (const entry of changes.githubHosts) {
+      const host = current.includes(entry) ? entry : entry.trim().toLowerCase();
+      if (!current.includes(entry) && !HOST_NAME.test(host)) throw invalid(entry.trim());
+      if (seen.has(hostKey(host))) continue;
+      seen.add(hostKey(host));
+      hosts.push(host);
+    }
+    const before = config.githubHosts || [];
+    if (hosts.length !== before.length || hosts.some((host, i) => host !== before[i])) next.githubHosts = hosts;
+  }
+  return next;
+}
+
+module.exports = { applyLocationChanges, applySourceChoices, checkedLocationChanges, checkedSourceChoices, chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice, sourcesView };
