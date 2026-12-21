@@ -436,6 +436,8 @@ function providerComparison(a) {
   ]) + totals + '<p>' + esc(notes.filter(Boolean).join(' ')) + '</p>';
 }
 
+// The excluded Claude Code days come from the old rebuild; drop their strings after
+// 2027-01-14 with reportData in harness-view-data.js. See #485.
 function recordingDetails(rows) {
   const notes = [];
   for (const row of rows) {

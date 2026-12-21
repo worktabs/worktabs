@@ -541,8 +541,6 @@ The viewers read existing local logs. These can include prompts, file contents a
 
 Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` in its data folder. In WSL it installs the Team reader and Rungraph under `~/.worktabs` as needed. Only Rungraph needs WSL localhost forwarding.
 
-Worktabs removes the old Zoetrope cache on startup and in each WSL distribution when it is next used. Graph replay is no longer available.
-
 When a viewer is ready, Worktabs removes unused versions of that tool from its local cache and, for a WSL tab, in that distribution. Running viewers keep their files. Cleanup is retried on a later launch.
 
 ## GitHub pages

@@ -75,6 +75,9 @@ async function recordedRepos(dataDir) {
 
 // Older versions mixed reconstructed and live Claude counts on the cutoff
 // day. Filter a copy once for the whole report, leaving disk and Codex alone.
+// Remove after 2027-01-14, with excludedDays in harness-view/model.js and its UI
+// strings: `rebuilt` is from v0.15.0-v0.18.0, every such day is before about
+// 2026-12-14, and harness.json and the views keep at most 30 days. See #485.
 function reportData(record) {
   const until = Date.parse(record.rebuilt?.until);
   if (!Number.isFinite(until)) return { record, excludedDays: [] };

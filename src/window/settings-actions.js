@@ -61,7 +61,8 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
     if (input?.editorSettings !== undefined) {
-      // The narrower dialog no longer edits an existing title bar preference.
+      // The narrower dialog no longer edits an existing title bar preference. Goes with LOCATION in
+      // editor-defaults.js, once Title bar is decided. See #485.
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));

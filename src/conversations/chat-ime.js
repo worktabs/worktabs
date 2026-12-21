@@ -6,7 +6,7 @@
 // type, and flags do not count as changes, so the browser does not hand the field to the IME again.
 // Typing works but the IME-on key does nothing, until the focus moves to another field and back.
 // Chromium fixed it in d4c2706438 and 0250f19391, which Electron 45 does not have and Electron 46
-// (Chromium 160) does; remove this once the app runs an Electron with both (issue #90).
+// (Chromium 160) does; remove this once the app runs an Electron with both (issue #90, #485).
 //
 // A moment after a chat's frame or one of its fields gets the focus, and when an IME key reaches the
 // page instead of the IME, the field's autocomplete attribute flips for one frame. Chromium sends

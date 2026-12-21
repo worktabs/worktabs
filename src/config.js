@@ -16,6 +16,8 @@ const DEFAULTS = {
   // distribution) and "ssh:<alias>" (the same on a trusted SSH host). "wsl" (every distribution,
   // as versions before read it) is replaced at start by the distributions the last list had
   // repositories from (migrateWslSource in repo-sources.js); left over, it reads nothing.
+  // Remove after 2027-01-20 (about v0.30): settings from v0.24 and earlier. Then make this
+  // ['ghq'] and treat a bare "wsl" as unknown. See #485.
   repoSources: ['ghq', 'wsl'],
   // WSL distributions answered "Don't scan" in the side bar ("wsl:<distribution>"): not read,
   // and not asked about again.

@@ -35,6 +35,8 @@ function createCodexGuidance(file) {
 
 // Inspect the assets in the actual frame, including remote and restored tabs.
 // An installed extension index can describe a different build during an update.
+// 26.1007.21434 and 26.1021.22027 are builds earlier Worktabs versions installed:
+// drop them the next time this list is updated. See #485.
 function guidanceVersion(document) {
   for (let i = 0; i < Math.min(document.scripts.length, 32); i++) {
     const script = document.scripts[i];

@@ -13,6 +13,8 @@ const lower = (list) => new Set(list.filter((source) => typeof source === 'strin
  * from, so that the same repositories show. null when there is no "wsl" to replace. A missing or
  * unreadable repos.json gives no distributions: each is then asked about as a new one. The order
  * of the other sources is kept, and a distribution already named is not named twice.
+ * Remove after 2027-01-20 (about v0.30): settings from v0.24 and earlier, with the "wsl" in the
+ * default repoSources (config.js). See #485.
  * @param {string[]} sources
  * @param {{ sources: string[] }[] | null} cached
  * @returns {string[] | null}
