@@ -103,6 +103,14 @@ On the first start, Worktabs downloads code-server and the extensions (about 300
 
 See [docs/usage.md](docs/usage.md) and [docs/worktrees.md](docs/worktrees.md) for details.
 
+### Ask your coding assistant
+
+Run `git clone https://github.com/worktabs/worktabs.git` and open the `worktabs` folder in any assistant that can read local files. You can ask questions without installing dependencies, building or running Worktabs.
+
+> I use Worktabs [version] on Windows with a repository in WSL. How do I create a worktree from a GitHub issue? Read the docs in this clone, show the steps and link to the relevant section. Flag any differences from my version. Leave the checkout unchanged.
+
+Replace the version and environment with yours. The default branch may be ahead of your release. Ask follow-up questions in your own language, including why something works that way. Leave private logs and credentials out of prompts.
+
 ## Configuration
 
 The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/Application Support/Worktabs/config.json` on macOS. Open it from **⋮ > Worktabs settings… > Open settings file**. Keys you leave out use the defaults. See [config.example.json](config.example.json) for an example.
