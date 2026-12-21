@@ -1216,8 +1216,6 @@
   "Daily average {tokens}": "1 日平均 {tokens}",
   "Claude Code {claude} · Codex {codex}": "Claude Code {claude} · Codex {codex}",
   "Share of input read from the cache": "入力のうちキャッシュから読んだ割合",
-  "Total {tokens}": "合計 {tokens}",
-  "Cache hit rate {rate}": "キャッシュヒット率 {rate}",
   "No token usage in this scope yet.": "この範囲のトークン使用量はまだありません。",
   "Could not read token usage. {error}": "トークン使用量を読めませんでした。{error}",
   "Tokens · {period}": "トークン · {period}",
