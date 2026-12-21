@@ -19,13 +19,13 @@
 // was read. Before any, the log's own folder and branch. The worktree followed is kept with the
 // file's read position, and the worktrees found (`worktrees`), so a removed one keeps its branch.
 //
-// Version 1 had no branches and version 2 put each call on the log's folder. An older file is
-// read again from the start once, and its counts are kept aside (`legacy`) meanwhile, so that the
-// days of logs the agents deleted since (Claude Code keeps transcripts for 30 days by default) are
-// not lost. The calls moved to other folders make the old and new counts of a folder differ, so
-// days() compares each day, agent and model across folders: where the old file counted more calls
-// (its logs are gone), it shows the old counts as they were, with the calls the old file cannot
-// have counted (`fresh`), else the new ones. A call is fresh when it lies past where the old file
+// Remove after about 2027-01-20 (v0.30): token-usage.json version 1 from v0.26.0. See #485.
+// Version 1 had no branches. A version 1 file is read again from the start once, and its counts
+// are kept aside (`legacy`) meanwhile, so that the days of logs the agents deleted since (Claude
+// Code keeps transcripts for 30 days by default) are not lost. The calls moved to other folders
+// make the old and new counts of a folder differ, so days() compares each day, agent and model
+// across folders: where the old file counted more calls (its logs are gone), it shows the old
+// counts as they were, with the calls the old file cannot have counted (`fresh`), else the new ones. A call is fresh when it lies past where the old file
 // had read its log file, or comes from a source the old file never read. A Codex rollout moved to
 // archived_sessions since keeps its name, which finds where the old file had read it before the
 // move. In a log file the old file had not read, or one replaced since (shorter than that read),
@@ -36,10 +36,13 @@
 //
 // Fix rounds (prompts the user sent after a turn ended, usage-logs.js) are counted beside the
 // tokens, in `rounds` by day, folder, branch and agent, placed as calls are and counted once by
-// their IDs. Only their number is kept. `rounds` came after version 3 without a version of its
-// own: a file without it is not read again, so rounds count from then on, and `roundsSince` says
-// when that was (0 when the logs were read from the start with it). A pull request whose tokens
-// start before that day has no known fix rounds (usage-view.js).
+// their IDs. Only their number is kept. `roundsSince` says when they started counting: 0 when the
+// logs were read from the start, or when a version 1 file was read again, since the days kept from
+// its deleted logs have none. A pull request whose tokens start before that day has no known fix
+// rounds (usage-view.js).
+//
+// Any other file, such as one in a format only development builds wrote, is read again from the
+// start like a missing one.
 //
 // Runs no Electron code, so the tests can load it.
 const crypto = require('node:crypto');
@@ -93,11 +96,10 @@ const KEEP_MONTHS = 13;
 /** @typedef {import('./worktree-paths').Worktree} Worktree */
 /**
  * `worktrees`: the worktrees calls were attributed to, by key (folderKey), with their branch then.
- * `legacy`: an older file's counts, by day, folder and branch, while its sources are read again,
+ * `legacy`: a version 1 file's counts, by day, folder and branch, while its sources are read again,
  * with when it last read each (`readAt`), how far it had read each log file (`offsets`, by source
- * and file; missing in a file rebuilt before they were kept) and the counts of the calls since
- * (`fresh`).
- * @typedef {{ sources: string[], readAt: Record<string, number>, offsets?: Record<string, Record<string, number>>,
+ * and file) and the counts of the calls since (`fresh`).
+ * @typedef {{ sources: string[], readAt: Record<string, number>, offsets: Record<string, Record<string, number>>,
  *   days: Days, fresh: Days }} Legacy
  * @typedef {{ version: number, sources: Record<string, { readAt?: number, files: Record<string, FileState> }>,
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
@@ -118,31 +120,7 @@ function emptyState() {
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-/**
- * Version 2's rule for version 1's counts: `days` with what `legacy` counted beyond them on branch
- * '', for each day, folder, agent and model. Changes `days` in place.
- * @param {Days} days @param {Version1Days} legacy
- */
-function addVersion1(days, legacy) {
-  for (const [day, folders] of Object.entries(legacy)) {
-    for (const [folder, agents] of Object.entries(folders)) {
-      for (const [agent, models] of Object.entries(agents)) {
-        for (const [model, old] of Object.entries(models)) {
-          const branches = Object.values(days[day]?.[folder] || {});
-          const rest = old.map((value, i) => Math.max(0, (Number(value) || 0)
-            - branches.reduce((sum, agents) => sum + (agents[agent]?.[model]?.[i] || 0), 0)));
-          if (!rest.some(Boolean)) continue;
-          const models = ((((days[day] ||= {})[folder] ||= {})[''] ||= {})[agent] ||= {});
-          const counts = (models[model] ||= [0, 0, 0, 0, 0]);
-          rest.forEach((value, i) => { counts[i] += value; });
-        }
-      }
-    }
-  }
-  return days;
-}
-
-// Version 1's counts on branch '', as later versions keep them.
+// Version 1's counts on branch '', as version 3 keeps them.
 /** @param {Version1Days} days @returns {Days} */
 function version1Days(days) {
   return Object.fromEntries(Object.entries(days).map(([day, folders]) => [day,
@@ -208,25 +186,6 @@ function addLegacy(days, legacy, fresh = {}) {
   return days;
 }
 
-/**
- * The branch of each worktree in an older file's counts, for the worktrees removed since: the
- * branch of the last day the worktree's own folder had tokens (as `cwd`) on a branch.
- * @param {Days} days @param {Record<string, { repo: string, worktree: string }>} folders
- */
-function oldBranches(days, folders) {
-  /** @type {Record<string, Worktree>} */
-  const worktrees = {};
-  for (const day of Object.keys(days).sort()) {
-    for (const [folder, branches] of Object.entries(days[day])) {
-      const key = folderKey(folder);
-      const place = folders[key];
-      const branch = Object.keys(branches).find(Boolean);
-      if (place && branch && folderKey(place.worktree) === key) worktrees[key] = { folder: place.worktree, branch };
-    }
-  }
-  return worktrees;
-}
-
 class TokenUsage {
   /**
    * @param {{ dataDir: string, sources: () => UsageSource[], now?: () => number,
@@ -277,22 +236,18 @@ class TokenUsage {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       const valid = ['sources', 'seen', 'folders', 'days'].every((key) => isObject(saved?.[key]));
-      if (valid && saved.version === VERSION) {
-        // A file from before fix rounds: its logs are not read again, so they count from now.
-        const counting = isObject(saved.rounds) && Number.isFinite(saved.roundsSince);
-        if (!counting) this.dirty = true;
-        return {
-          ...saved, worktrees: isObject(saved.worktrees) ? saved.worktrees : {},
-          rounds: counting ? saved.rounds : {}, roundsSince: counting ? saved.roundsSince : this.now(),
-        };
+      // Every release that wrote version 3 kept fix rounds, and `offsets` with `legacy`.
+      if (valid && saved.version === VERSION && isObject(saved.rounds) && Number.isFinite(saved.roundsSince)
+        && (saved.legacy === undefined || isObject(saved.legacy?.offsets))) {
+        return { ...saved, worktrees: isObject(saved.worktrees) ? saved.worktrees : {} };
       }
-      // Read the logs again for their branches (version 1) and worktrees, keeping the old counts
-      // and folder places.
-      if (valid && (saved.version === 1 || saved.version === 2)) {
+      // Remove after about 2027-01-20 (v0.30): token-usage.json version 1 from v0.26.0. See #485.
+      // Read the logs again for their branches and worktrees, keeping the old counts and folder
+      // places.
+      if (valid && saved.version === 1) {
         this.dirty = true;
-        const days = saved.version === 1 ? version1Days(saved.days)
-          : isObject(saved.legacy?.days) ? addVersion1(structuredClone(saved.days), saved.legacy.days) : saved.days;
-        const sources = [...new Set([...Object.keys(saved.sources), ...(Array.isArray(saved.legacy?.sources) ? saved.legacy.sources : [])])];
+        const days = version1Days(saved.days);
+        const sources = Object.keys(saved.sources);
         const readAt = Object.fromEntries(Object.entries(saved.sources).map(([id, item]) => [id, item?.readAt])
           .filter(([, time]) => Number.isFinite(time)));
         // A file read to 0 gave the old file nothing: it is left to readAt like an unread file, which
@@ -302,7 +257,7 @@ class TokenUsage {
             .filter(([, offset]) => Number.isFinite(offset) && offset > 0))]));
         // Logs the agents deleted since are in the old counts only, without their fix rounds.
         return {
-          ...emptyState(), folders: saved.folders, worktrees: oldBranches(days, saved.folders), roundsSince: this.now(),
+          ...emptyState(), folders: saved.folders, roundsSince: this.now(),
           legacy: { sources, readAt, offsets, days, fresh: {} },
         };
       }
@@ -586,7 +541,7 @@ class TokenUsage {
    * @param {UsageSource} source @param {LogFile} entry @returns {number | undefined}
    */
   oldOffset(source, entry) {
-    const offsets = this.state.legacy?.offsets?.[source.id];
+    const offsets = this.state.legacy?.offsets[source.id];
     if (!isObject(offsets)) return undefined;
     const own = offsets[entry.file];
     if (Number.isFinite(own) || entry.kind !== 'codex') return own;
