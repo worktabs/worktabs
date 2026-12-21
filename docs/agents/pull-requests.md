@@ -23,6 +23,8 @@ For a ready PR you are authorized to submit or update, use two separate top-leve
 | Code | `@codex review` |
 | Security | `@codex security review` |
 
+Post each trigger as a comment of its own and add nothing after the security trigger: when more text followed it, Codex ran a plain code review instead (#495). The [Codex documentation](https://learn.chatgpt.com/docs/third-party/github) shows a one-off focus only for code review, as `@codex review for <focus>` on one line. Put context for reviewers in the PR body and the commit messages instead.
+
 Confirm that Codex picked up each request. If one never starts, check access, configuration and the trigger before retrying. Keep links to the requests so another session can resume.
 
 ## Keep the PR's intent
