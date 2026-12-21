@@ -183,3 +183,19 @@ test('a period returns only its records', (t) => {
   for (const time of [100, 200, 300]) history.add({ ...base, time });
   assert.deepEqual(history.list({ since: 150, until: 250 }).map((item) => item.time), [200]);
 });
+
+test('a flood of records stays within the limit in memory, in what waits to be written and in the file', (t) => {
+  const dir = tempDir(t);
+  const history = createHistory({ dir, limit: 100, now: () => 1000, ...fakeTimers() });
+  history.load();
+  for (let i = 0; i < 1000; i++) history.add({ ...base, port: 1000 + i });
+  const kept = history.list();
+  assert.equal(kept.length, 100);
+  assert.deepEqual([kept[0].port, kept.at(-1)?.port], [1900, 1999]);
+  history.flush();
+  // At most the limit and its slack (a tenth) are written; the next read keeps the newest 100.
+  assert.ok(lines(history.file).length <= 110);
+  const again = createHistory({ dir, limit: 100, now: () => 1000 });
+  assert.equal(again.load(), 100);
+  assert.equal(again.list().at(-1)?.port, 1999);
+});

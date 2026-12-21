@@ -121,6 +121,8 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
   /** @type {Set<(change: { type: 'add', record: HistoryRecord } | { type: 'clear' }) => void>} */
   const listeners = new Set();
 
+  // How far past the limit the records go before the oldest are dropped together.
+  const slack = Math.max(1, Math.ceil(limit / 10));
   const fresh = (/** @type {HistoryRecord} */ record) => now() - record.time <= maxAge;
   const failed = (/** @type {unknown} */ error) => log(`outbound history: ${/** @type {Error} */ (error).message}`);
 
@@ -157,6 +159,7 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
 
   // Writes what is kept, in place of the file.
   function compact() {
+    records = records.slice(-limit);
     try {
       if (!records.length) {
         fs.rmSync(file, { force: true });
@@ -187,7 +190,7 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
       fs.mkdirSync(dir, { recursive: true });
       fs.appendFileSync(file, batch.map((record) => JSON.stringify(record) + '\n').join(''));
       lines += batch.length;
-      oldest = Math.min(oldest, ...batch.map((record) => record.time));
+      for (const record of batch) oldest = Math.min(oldest, record.time);
     } catch (error) {
       failed(error);
     }
@@ -220,8 +223,12 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
     if (!record) return null;
     nextId++;
     records.push(record);
-    if (records.length > limit) records = records.slice(-limit);
+    // Past the limit, the oldest leave in batches, not one copy of the list per record, so a
+    // flood of requests costs little per record. What waits to be written is bounded the same
+    // way: the file keeps no more than the limit either.
+    if (records.length > limit + slack) records = records.slice(-limit);
     queue.push(record);
+    if (queue.length > limit + slack) queue = queue.slice(-limit);
     if (!flushTimer) flushTimer = schedule(flush, FLUSH_DELAY);
     emit({ type: 'add', record });
     return record;
@@ -234,7 +241,7 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
   function list({ since = -Infinity, until = Infinity } = {}) {
     if (!loaded) load();
     prune();
-    return records.filter((record) => record.time >= since && record.time <= until);
+    return records.slice(-limit).filter((record) => record.time >= since && record.time <= until);
   }
 
   /** Forgets every record and removes the file. */
