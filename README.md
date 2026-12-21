@@ -180,6 +180,8 @@ For questions about Worktabs, Codex and Claude Code can use the `worktabs-help` 
 
 See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for branches, commits, and pull requests, and the [Code of Conduct](.github/CODE_OF_CONDUCT.md) for how we treat each other. Planned work is tracked in [issues](https://github.com/worktabs/worktabs/issues). Issues and pull requests are welcome in English or Japanese.
 
+To turn your experience into a draft issue or comment, use the `worktabs-feedback` skill in Codex or Claude Code, or give your assistant the [feedback guide](docs/agents/worktabs-feedback.md). You decide whether to post it.
+
 ## License
 
 [MIT](LICENSE). Third-party software in the installer and zips, and what Worktabs downloads at run time, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
