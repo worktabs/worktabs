@@ -44,6 +44,16 @@ function sessionOverview(active, tabs, conversations) {
         ...(row.timeline ? { timeline: row.timeline, children: [] } : {}),
         state: row.display?.state || state, since: row.display?.since ?? row.since, display: row.display, available, saved,
       };
+      // A Claude session's subagents are no conversations of their own (#486). Each is named by
+      // its task's description, with its type beside it, or by its type until one is known.
+      for (const child of row.timeline && row.subagents || []) {
+        card.children.push({
+          key: JSON.stringify([tab.id, row.id, 'agent', child.seq]), depth: 1,
+          name: (child.description || child.type || '').slice(0, 100),
+          ...(child.description && child.type ? { type: child.type.slice(0, 100) } : {}),
+          display: child.display, timeline: child.timeline,
+        });
+      }
       parent = card;
       // background: commands that outlive the turn, which keep the side bar from archiving it.
       entries.push({ card, tabId: tab.id, sessionId: row.id, background: Boolean(row.background) });
