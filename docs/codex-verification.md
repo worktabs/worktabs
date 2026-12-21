@@ -35,6 +35,10 @@ We used the development controls to drive the app and checked the visible Codex 
 
 **WSL resume failure ([#514](https://github.com/worktabs/worktabs/issues/514)).** In both configurations, suspending and immediately reactivating the tab changed its code-server port. VS Code showed Restricted Mode again. The helper did not register and the saved conversation did not open. After trusting only the disposable worktree and completing the Codex introduction again, we could reopen both replies. In a separate trial, waiting nine seconds between suspension and reactivation preserved the port and both conversations opened without those extra steps. We have not established a minimum delay. A full Worktabs restart also reused the port.
 
+**WSL retest on 2026-12-21.** We reproduced [#514](https://github.com/worktabs/worktabs/issues/514) on `653e99a`. In one run, Worktabs picked another port after 21 ms. The WSL agent finished stopping the server after 333 ms, and we could bind the previous port on Windows after about 960 ms.
+
+With the fix applied to that commit, we repeated both WSL configurations above using the same isolated setup. We opened two live Codex conversations in a linked worktree and immediately reactivated the tab after each suspension, three times per configuration. All six attempts reused the original port, registered the helper and displayed both replies when we switched rows. None returned to Restricted Mode. A port that stays busy can still cause a [fresh workbench](usage.md#suspend-and-restore).
+
 **Windows sign-in check.** With an empty, existing `CODEX_HOME`, Codex offered **Sign in with ChatGPT** and Worktabs showed **Signed out** without a quota value. When the configured directory did not exist, the panel showed “ChatGPT hit a snag” and Worktabs showed **Usage unavailable**. **Retry** returned to the same error. This test left the signed-in account untouched.
 
 ### Windows and WSL in daily use
@@ -63,7 +67,7 @@ These observations come from normal use over time. The exact versions for each i
 | Environment | Claude only | Codex only | Both agents |
 |---|---|---|---|
 | Windows native, official extensions | Pending | Live turns and restoration passed | Live Codex turns and restoration passed. Claude turns pending |
-| WSL, official extensions | Pending | Live checks above, immediate resume failed | Same Codex results. Claude turns pending |
+| WSL, official extensions | Pending | Live turns passed. Immediate resume passed on retest | Same Codex results. Claude turns pending |
 | macOS, official extensions | Signed-in Claude regression pending | Passed navigation and draft checks below; live turns pending | Passed Codex checks and provider panel switching; Claude authentication and live turns pending |
 | Windows, offline Codex fixture | Not covered | Passed navigation and lifecycle checks below | Not covered |
 | macOS, offline Codex fixture | Not covered | Passed routing, first-task drafts, persistence, suspension, archive marks | Not covered |
@@ -129,4 +133,4 @@ For each real failure test, record the displayed message and recovery outcome, w
 
 ## Release-note scope
 
-Codex integration includes provider settings, state badges, thread navigation metadata, usage, approval preferences, and editable first-task drafts. Claude and Codex can be enabled together. Codex requires a compatible extension and sign-in in each runtime. Navigation, composer, onboarding, and permission integrations depend on the installed extension version. Windows and WSL ran live Codex turns alone and with Claude enabled. Immediate WSL resume can require workspace trust and onboarding again. The macOS run covered navigation, restoration, task drafts, archive handling and panel switching without model turns. Keep release claims specific to the workflows and configurations recorded above.
+Codex integration includes provider settings, state badges, thread navigation metadata, usage, approval preferences, and editable first-task drafts. Claude and Codex can be enabled together. Codex requires a compatible extension and sign-in in each runtime. Navigation, composer, onboarding, and permission integrations depend on the installed extension version. Windows and WSL ran live Codex turns alone and with Claude enabled. Immediate WSL resume passed on retest with the fix for #514. The macOS run covered navigation, restoration, task drafts, archive handling and panel switching without model turns. Keep release claims specific to the workflows and configurations recorded above.

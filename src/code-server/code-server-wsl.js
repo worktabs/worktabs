@@ -27,6 +27,10 @@ const { t } = require('../i18n');
 const { countingStream, progressReporter } = require('../util');
 const { parseLinuxPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl');
 
+// The agent gives the process tree three seconds to exit. Windows can take longer
+// to release the localhost forward even after the agent has replied (#514).
+const PORT_RELEASE_MS = 4000;
+
 // `uname -m` -> the architecture in code-server's release names.
 const ARCHS = { x86_64: 'amd64', aarch64: 'arm64' };
 const AGENT_SOURCE = path.join(__dirname, '..', 'wsl', 'wsl-agent.js');
@@ -117,6 +121,8 @@ class WslCodeServerManager extends InstanceManager {
     this.links = new Map();
     this.runtime = { forward, ...launchRuntime(options.runtime) };
     this.wsl = options.wsl || wslDistro(this.distro);
+    /** @type {Map<number, number>} */
+    this.portReleaseDeadlines = new Map();
     this.seq = 0;
     this.home = null; // the distribution's $HOME, once read
     this.codeServerDir = null; // the code-server the tabs start on, once prepared
@@ -587,7 +593,16 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner) {
-    const port = await this.runtime.pickPort(preferredPort, avoid);
+    // Changing origin loses the workbench, including Workspace Trust. Only retry a
+    // port we just stopped. Cold starts and SSH tunnels keep their normal fallback.
+    const deadline = this.portReleaseDeadlines.get(preferredPort) ?? 0;
+    this.portReleaseDeadlines.delete(preferredPort);
+    let port = await this.runtime.pickPort(preferredPort, avoid);
+    while (port !== preferredPort && this.runtime.now() < deadline) {
+      await this.runtime.sleep(100);
+      if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
+      port = await this.runtime.pickPort(preferredPort, avoid);
+    }
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({
       files: this.files, extensionsDir: this.extensionsDir, userDataDir,
@@ -660,6 +675,13 @@ class WslCodeServerManager extends InstanceManager {
   // distribution, unless it has ended already.
   endInstance(instance) {
     instance.tunnel?.stop();
+    if (!this.host && instance.started && !this.shuttingDown) {
+      const now = this.runtime.now();
+      for (const [port, deadline] of this.portReleaseDeadlines) {
+        if (deadline <= now) this.portReleaseDeadlines.delete(port);
+      }
+      this.portReleaseDeadlines.set(instance.port, now + PORT_RELEASE_MS);
+    }
     if (instance.exit === undefined) this.wsl.request({ op: 'stop', name: instance.key }).catch(() => {});
   }
 

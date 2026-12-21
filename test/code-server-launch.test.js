@@ -43,7 +43,7 @@ function fixture(t, backend, mode = 'success') {
     : new WslCodeServerManager({ distro: 'Ubuntu', dataDir: dir, locale: 'ja', hooks: { token: 'hook-token' }, runtime, wsl });
   if (backend === 'wsl') { manager.home = '/home/me'; manager.codeServerDir = '/server'; manager.arch = 'amd64'; manager.prepare = async () => {}; manager.syncExtensions = async () => {}; manager.ready = () => true; }
   const folder = backend === 'local' ? path.join(dir, 'repo') : '\\\\wsl.localhost\\Ubuntu\\repo';
-  const start = () => manager.start('tab', folder, 4600, { owner, avoid });
+  const start = (port = 4600) => manager.start('tab', folder, port, { owner, avoid });
   const exit = (code) => backend === 'local' ? (proc.exitCode = code, proc.emit('exit', code)) : wsl.emit('instance-exit', manager.instances.get('tab')?.key || 'tab:1', code);
   return { manager, calls, ports, owner, avoid, start, exit, launched, health, stopped: () => stopped };
 }
@@ -270,6 +270,55 @@ test('authentication uses fresh per-start secrets and locale-free arguments omit
   assert.equal(first.cookie.value, first.sessionKey);
   const args = launchArgs({ baseArgs: ['server'], port: 4500, tabId: 'tab', folder: '/folder' });
   assert.equal(args.includes('--locale'), false); assert.equal(args.at(-1), '/folder');
+});
+
+test('immediate WSL resume waits for the previous Windows forward to release its port', async (t) => {
+  const f = fixture(t, 'wsl');
+  await f.start();
+  f.manager.stop('tab');
+  const runtime = f.manager.runtime;
+  const attempts = [];
+  runtime.pickPort = async (preferred, reserved) => {
+    assert.equal(preferred, 4600);
+    assert.equal(reserved, f.avoid);
+    attempts.push(runtime.now());
+    return runtime.now() < 950 ? 4500 : preferred;
+  };
+  assert.equal((await f.start()).port, 4600);
+  assert.equal(attempts[0], 0);
+  assert.ok(attempts.at(-1) < 1200);
+  assert.equal(f.calls.filter((call) => call.op === 'start').length, 2);
+  f.manager.stop('tab');
+});
+
+test('WSL bounds retries for a busy port and skips them on cold or delayed starts', async (t) => {
+  const f = fixture(t, 'wsl');
+  const runtime = f.manager.runtime;
+  runtime.pickPort = async (preferred, reserved) => {
+    assert.equal(reserved, f.avoid);
+    return preferred + 1;
+  };
+  assert.equal((await f.start()).port, 4601);
+  assert.equal(runtime.now(), 0);
+  f.manager.stop('tab');
+  await runtime.sleep(500);
+  assert.equal((await f.start(4601)).port, 4602);
+  assert.equal(runtime.now(), 4000, 'the deadline runs from stop, including preparation');
+  f.manager.stop('tab');
+  await runtime.sleep(5000);
+  assert.equal((await f.start(4602)).port, 4603);
+  assert.equal(runtime.now(), 9000);
+  f.manager.stop('tab');
+});
+
+test('WSL shutdown during port release prevents a second launch', async (t) => {
+  const f = fixture(t, 'wsl');
+  await f.start();
+  f.manager.stop('tab');
+  f.manager.runtime.pickPort = async () => 4500;
+  f.manager.runtime.sleep = async () => f.manager.shutdown();
+  await assert.rejects(f.start(), /stopped while starting/);
+  assert.equal(f.calls.filter((call) => call.op === 'start').length, 1);
 });
 
 test('WSL preferred-port fallback releases the old handle and keeps its owner and reserved ports', async (t) => {
