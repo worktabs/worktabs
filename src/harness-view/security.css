@@ -1,7 +1,8 @@
 /* The Security view, in the colors of the VS Code theme in front (harness-view.css sets them). The
    signal colors keep wslproxy's meaning, tuned for each scheme: OK green, CLOSED teal, REJECTED
    amber, ERROR red, from fine to worst; PENDING and HANDOFF apart; upload purple, download blue.
-   Each outcome is also spelled out on its badge, so color is never the only signal. */
+   Each outcome is also spelled out on its badge, so color is never the only signal. The Report's
+   charts use the same colors; the heatmap uses the theme's accent. */
 :root {
   --sec-ok: #13793a;
   --sec-closed: #0b7480;
@@ -29,6 +30,8 @@
 }
 
 #security-view { margin-left: var(--side); }
+/* The tabs' panels and the header's actions set their own display: hidden must still hide them. */
+#security-view [hidden] { display: none !important; }
 #security-view:not([hidden]) {
   display: flex;
   flex: 1;
@@ -184,6 +187,103 @@
 .sec-violation { color: var(--sec-rejected); }
 .sec-code { font-size: 11px; }
 
+/* Report header */
+.sec-stat { display: grid; gap: 1px; }
+.sec-stat small { color: var(--text-muted); font-size: 10.5px; letter-spacing: 0.06em; }
+.sec-stat b { font-family: Consolas, "Cascadia Mono", ui-monospace, monospace; font-size: 13px; font-weight: 600; white-space: nowrap; }
+
+/* Report: the tiles, the bar with the period, then the charts and the table */
+#sec-report:not([hidden]) { display: flex; flex-direction: column; gap: 10px; }
+.sec-rkpis { display: grid; grid-template-columns: 1.4fr 5fr 1fr 2fr; gap: 10px; }
+.sec-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 7px 12px; }
+.sec-bar .sec-chips { margin-left: 0; }
+.sec-bar-label { color: var(--text-muted); font-size: 12px; }
+.sec-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; font-size: 12px; }
+.sec-seg button { padding: 3px 11px; border: 0; background: transparent; color: var(--text); font: inherit; }
+.sec-seg button + button { border-left: 1px solid var(--border); }
+.sec-seg button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 20%, transparent); font-weight: 600; }
+.sec-bar .sec-search { margin-left: auto; }
+.sec-rgrid { display: grid; gap: 10px; align-items: start; }
+.sec-rgrid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.sec-rgrid.three { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr) minmax(0, 1fr); }
+.sec-chart { padding: 10px 14px 12px; min-width: 0; }
+.sec-ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.sec-ch-head h2 { margin: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
+.sec-ch-head em { font-style: normal; color: var(--text-muted); font-size: 11.5px; margin-left: auto; }
+.sec-ch-head.sub { margin-top: 14px; }
+.sec-plot { min-width: 0; overflow: hidden; }
+.sec-plot svg { display: block; }
+#security-view svg text { fill: var(--text-muted); font: 10px Consolas, "Cascadia Mono", ui-monospace, monospace; }
+#security-view svg line.sec-grid-line { stroke: var(--border); }
+#security-view svg g[tabindex]:focus-visible { outline: 2px solid var(--accent); }
+/* SVG classes carry the prefix: harness-view.css sizes .bar and overview.css .track, and a CSS
+   height would override a rect's own. */
+.sec-col.ok { fill: var(--sec-ok); } .sec-col.closed { fill: var(--sec-closed); } .sec-col.rejected { fill: var(--sec-rejected); } .sec-col.error { fill: var(--sec-error); }
+.sec-heat { fill: var(--accent); }
+.sec-key { display: flex; gap: 14px; font: 10.5px Consolas, "Cascadia Mono", ui-monospace, monospace; color: var(--text-muted); margin-top: 4px; }
+.sec-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.sec-key .ok::before { background: var(--sec-ok); } .sec-key .closed::before { background: var(--sec-closed); }
+.sec-key .rejected::before { background: var(--sec-rejected); } .sec-key .error::before { background: var(--sec-error); }
+
+/* The outcome donut: HANDOFF is listed apart, outside the shares */
+.sec-donut { display: flex; align-items: center; gap: 18px; }
+.sec-donut svg { flex: none; }
+.sec-donut .sec-ring { fill: none; stroke: color-mix(in srgb, var(--text) 8%, transparent); stroke-width: 14; }
+.sec-donut .sec-arc { fill: none; stroke-width: 14; }
+.sec-arc.ok { stroke: var(--sec-ok); } .sec-arc.closed { stroke: var(--sec-closed); } .sec-arc.rejected { stroke: var(--sec-rejected); } .sec-arc.error { stroke: var(--sec-error); }
+#security-view .sec-donut svg text.sec-total { fill: var(--text); font: 600 15px Consolas, "Cascadia Mono", ui-monospace, monospace; }
+#security-view .sec-donut svg text.sec-unit { font-size: 9.5px; }
+.sec-legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; font-size: 12px; }
+.sec-legend li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.sec-legend li span { font-family: Consolas, "Cascadia Mono", ui-monospace, monospace; font-size: 11px; }
+.sec-legend li span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; box-sizing: border-box; }
+.sec-legend .ok span { color: var(--sec-ok); } .sec-legend .closed span { color: var(--sec-closed); }
+.sec-legend .rejected span { color: var(--sec-rejected); } .sec-legend .error span { color: var(--sec-error); }
+.sec-legend .ok span::before { background: var(--sec-ok); } .sec-legend .closed span::before { background: var(--sec-closed); }
+.sec-legend .rejected span::before { background: var(--sec-rejected); } .sec-legend .error span::before { background: var(--sec-error); }
+.sec-legend .handoff span { color: var(--sec-handoff); }
+.sec-legend .handoff span::before { border: 1.5px dashed var(--sec-handoff); }
+.sec-legend li b { font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* Agents and environments */
+.sec-bars { list-style: none; margin: 0; padding: 0; }
+.sec-bars li { display: grid; grid-template-columns: minmax(80px, 140px) minmax(0, 1fr) 56px; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; }
+.sec-bars li.sec-empty { display: block; }
+.sec-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-bars i { height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; display: block; }
+.sec-bars s { display: block; height: 100%; border-radius: 4px; background: color-mix(in srgb, var(--text) 45%, transparent); }
+.sec-bars s.agent.claude { background: var(--claude-0, #dc6e41); }
+.sec-bars s.agent.codex { background: var(--codex-0, #7e74e1); }
+.sec-bars s.agent.unknown { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text) 45%, transparent) 0 3px, transparent 3px 6px); }
+.sec-bars b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Top destinations: a bar stacked by outcome, as long as its share of the busiest */
+#sec-top { list-style: none; margin: 0; padding: 0; }
+#sec-top li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 4px 0; }
+#sec-top li.sec-empty { display: block; padding-left: 0 !important; }
+#sec-top .sec-dest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+#sec-top .sec-dest em { font-family: "Segoe UI", "Yu Gothic UI", system-ui, -apple-system, sans-serif; font-style: normal; font-size: 11px; color: var(--text-muted); margin-left: 8px; }
+#sec-top .sec-stats { text-align: right; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; font-family: Consolas, "Cascadia Mono", ui-monospace, monospace; }
+.sec-stack { grid-column: 1 / -1; display: flex; height: 7px; border-radius: 4px; overflow: hidden; margin-top: 3px; min-width: 4px; }
+.sec-stack s { display: block; }
+.sec-stack .ok { background: var(--sec-ok); } .sec-stack .closed { background: var(--sec-closed); } .sec-stack .rejected { background: var(--sec-rejected); }
+.sec-stack .error { background: var(--sec-error); } .sec-stack .handoff { background: repeating-linear-gradient(135deg, var(--sec-handoff) 0 3px, transparent 3px 6px); }
+
+/* The detail table */
+.sec-pager { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-muted); }
+.sec-pager button:disabled { opacity: 0.45; }
+.sec-detail-card { padding-left: 0; padding-right: 0; }
+.sec-detail-card .sec-ch-head { padding: 0 14px; }
+.sec-detail th button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.sec-detail th[aria-sort='ascending'] button::after { content: " ▲"; font-size: 8px; }
+.sec-detail th[aria-sort='descending'] button::after { content: " ▼"; font-size: 8px; }
+.sec-detail th:first-child, .sec-detail td:first-child { padding-left: 14px; }
+.sec-detail th:last-child, .sec-detail td:last-child { padding-right: 14px; }
+.sec-detail td { padding: 5px 8px; font-size: 12px; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.sec-detail td.sec-why { white-space: normal; min-width: 180px; color: var(--text-muted); }
+.sec-detail td.sec-why code { color: var(--text); font-size: 11.5px; }
+.sec-detail td small { font-size: 10.5px; color: var(--text-muted); }
+
 @media (max-width: 1100px) {
-  .sec-kpis, .sec-panels { grid-template-columns: minmax(0, 1fr); }
+  .sec-kpis, .sec-panels, .sec-rkpis, .sec-rgrid.two, .sec-rgrid.three { grid-template-columns: minmax(0, 1fr); }
 }

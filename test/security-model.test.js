@@ -85,3 +85,50 @@ test('bytes, durations and destinations are written as the view shows them', () 
   assert.equal(model.destinationText({ protocol: 'mailto', host: null, port: null }), 'mailto:');
   assert.equal(model.destinationText({ protocol: 'https', host: 'a.example', port: 443 }), 'a.example:443');
 });
+
+test('the Report counts outcomes, destinations and transfer, and leaves HANDOFF out of the charts', () => {
+  const day = (/** @type {number} */ d, /** @type {number} */ h) => new Date(2026, 11, d, h, 30).getTime();
+  const rows = [
+    row({ time: day(14, 9), outcome: 'ok' }), // a Monday
+    row({ time: day(14, 9), outcome: 'rejected', host: 'pastebin.com', bytesUp: null, bytesDown: null }),
+    row({ time: day(15, 22), outcome: 'error', host: 'example.invalid', bytesUp: 0, bytesDown: 0 }),
+    row({ time: day(16, 3), outcome: 'handoff', host: 'github.com', bytesUp: null, bytesDown: null, source: { kind: 'app', repository: null, worktree: null } }),
+    row({ time: day(16, 3), outcome: 'ok', host: 'github.com', bytesUp: null, bytesDown: null, source: { kind: 'app', repository: null, worktree: null } }),
+    row({ time: day(20, 12), outcome: 'handoff', handoff: 'app', protocol: 'mailto', host: null, port: null, bytesUp: null, bytesDown: null }),
+  ];
+  const sum = model.reportTotals(rows);
+  assert.deepEqual([sum.total, sum.final, sum.hosts, sum.counts.handoff], [6, 4, 5, 2]);
+  // Electron rows are not measured; the refused one sent nothing and is not counted either way.
+  assert.deepEqual([sum.up, sum.down, sum.measured, sum.unmeasured], [100, 1000, 2, 3]);
+  const charts = model.charts(rows, { since: day(14, 0), until: day(20, 23) });
+  assert.deepEqual(charts.days.map((item) => [new Date(item.day).getDate(), item.total]), [[14, 2], [15, 1], [16, 1], [17, 0], [18, 0], [19, 0], [20, 0]]);
+  assert.deepEqual([charts.hours[9].ok, charts.hours[9].rejected, charts.hours[3].total], [1, 1, 1]);
+  assert.deepEqual(charts.weekdays.map((item) => item.total), [2, 1, 1, 0, 0, 0, 0]);
+  assert.deepEqual([charts.heat[0][9], charts.heatMax], [2, 2]);
+  const top = model.topDestinations(rows, 2);
+  assert.equal(top.count, 5);
+  assert.deepEqual(top.items.map((item) => [item.host, item.total, item.ok, item.handoff, item.measured]), [
+    ['github.com', 2, 1, 1, false], ['example.invalid', 1, 0, 0, true],
+  ]);
+  assert.deepEqual(top.items[0].sources, ['app']);
+  const { agents, environments } = model.breakdowns(rows);
+  assert.deepEqual([agents, environments], [[{ name: model.NONE, total: 6 }], [{ name: 'windows', total: 6 }]]);
+});
+
+test('the detail table sorts by a column and pages, with unmeasured bytes below 0 B', () => {
+  const rows = [
+    row({ time: 1, host: 'b.example', bytesUp: 0 }),
+    row({ time: 3, host: 'a.example', bytesUp: null, bytesDown: null }),
+    row({ time: 2, host: 'c.example', bytesUp: 50 }),
+  ];
+  const hosts = (/** @type {any} */ page) => page.rows.map((/** @type {any} */ item) => item.host);
+  assert.deepEqual(hosts(model.tablePage(rows, { key: 'time', descending: true }, 0, 10)), ['a.example', 'c.example', 'b.example']);
+  assert.deepEqual(hosts(model.tablePage(rows, { key: 'destination', descending: false }, 0, 10)), ['a.example', 'b.example', 'c.example']);
+  assert.deepEqual(hosts(model.tablePage(rows, { key: 'up', descending: true }, 0, 10)), ['c.example', 'b.example', 'a.example']);
+  const second = model.tablePage(rows, { key: 'time', descending: true }, 1, 2);
+  assert.deepEqual([hosts(second), second.page, second.pages, second.from, second.total], [['b.example'], 1, 2, 3, 3]);
+  // A page past the end shows the last one.
+  assert.equal(model.tablePage(rows, { key: 'time', descending: true }, 9, 2).page, 1);
+  assert.deepEqual(model.axis(4812), { top: 6000, ticks: [0, 2000, 4000, 6000] });
+  assert.deepEqual(model.axis(0), { top: 1, ticks: [0, 1] });
+});

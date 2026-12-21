@@ -1,10 +1,11 @@
 // @ts-check
 'use strict';
 
-// What the Security view's Live tab reads (docs/outbound.md#security-view): the decisions kept in
-// memory (activity.js) as rows with their outcome, and the connections the core relays that have
-// not ended (connections.js). The page gets a snapshot when it opens and then batches of what
-// changed. Rows carry the activity event's number, so a batch that overlaps a snapshot adds
+// What the Security view reads (docs/outbound.md#security-view): for the Live tab, the decisions
+// kept in memory (activity.js) as rows with their outcome, and the connections the core relays
+// that have not ended (connections.js); for the Report tab, the records added to the history
+// (history.js) and its clearing. The page gets a snapshot when it opens, reads the history of a
+// period when it asks, and then gets batches of what changed. Rows carry the activity event's number, so a batch that overlaps a snapshot adds
 // nothing twice, and open connections are sent whole each time, so nothing adds up across
 // reconnects.
 // Testable without Electron.
@@ -111,6 +112,7 @@ function feedRecord(event, where) {
  * @param {{
  *   activity: ReturnType<typeof import('./activity').createActivity>,
  *   connections: ReturnType<typeof import('./connections').createConnections>,
+ *   history?: ReturnType<typeof import('./history').createHistory>,
  *   environmentOf?: EnvironmentOf,
  *   recording: () => { state: string },
  *   send: (type: 'update', data: any) => void,
@@ -120,9 +122,12 @@ function feedRecord(event, where) {
  * not recorded. `send` reaches the page; it may drop what it gets while the view is closed, since
  * the page reads a snapshot when it opens.
  */
-function createSecurityFeed({ activity, connections, environmentOf: where = environmentOf, recording, send, schedule = setTimeout }) {
+function createSecurityFeed({ activity, connections, history, environmentOf: where = environmentOf, recording, send, schedule = setTimeout }) {
   /** @type {FeedRecord[]} */
   let queued = [];
+  /** @type {FeedRecord[]} records the history added, numbered by it */
+  let added = [];
+  let cleared = false;
   let openChanged = false;
   let timer = null;
   // The recording state last sent, so a change alone (the core exited or came back with no
@@ -135,8 +140,14 @@ function createSecurityFeed({ activity, connections, environmentOf: where = envi
     timer = null;
     const core = recording();
     sentState = core.state;
-    const data = { records: queued, core, ...(openChanged ? { open: openRows() } : {}) };
+    const data = {
+      records: queued, core, ...(openChanged ? { open: openRows() } : {}),
+      // A clearing comes before what was added after it, in the same batch.
+      ...(cleared ? { historyCleared: true } : {}), ...(added.length ? { history: added } : {}),
+    };
     queued = [];
+    added = [];
+    cleared = false;
     openChanged = false;
     send('update', data);
   }
@@ -153,6 +164,15 @@ function createSecurityFeed({ activity, connections, environmentOf: where = envi
   });
   connections.subscribe(() => {
     openChanged = true;
+    soon();
+  });
+  history?.subscribe((change) => {
+    if (change.type === 'clear') {
+      added = [];
+      cleared = true;
+    } else {
+      added.push(change.record);
+    }
     soon();
   });
 

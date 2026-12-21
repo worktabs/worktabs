@@ -55,6 +55,8 @@ interface HarnessHost {
   // The Security view (security.js), from the main frame's bridge only.
   securityOpen?(): Promise<void>;
   securityGet?(): Promise<any>;
+  securityHistory?(range: { since: number, until: number }): Promise<any[]>;
+  securityClearHistory?(): Promise<boolean>;
   onSecurity?(callback: (type: string, data: any) => void): void;
 }
 
