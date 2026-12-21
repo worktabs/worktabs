@@ -6,6 +6,16 @@ const { toolUrl } = require('../tool-credits');
 const { checkedTask } = require('../repos/task');
 const { stringList, stringOrNull, withEvent } = require('./ipc-routes');
 
+/**
+ * A period the page asks the history for, from its two times alone.
+ * @param {unknown} range
+ */
+function timeRange(range) {
+  const value = range && typeof range === 'object' ? /** @type {Record<string, unknown>} */ (range) : {};
+  const time = (/** @type {unknown} */ n) => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
+  return { since: time(value.since), until: time(value.until) };
+}
+
 function appIpcRoutes(app) {
   const worktreeReads = new Map();
   // The dialog that adds a worktree answers only for its repository while it is in front. Each
@@ -90,6 +100,9 @@ function appIpcRoutes(app) {
       // ---- The Security view (src/network/security-feed.js)
       'security:open': fromSecurity(() => app.openSecurity()),
       'security:get': fromSecurity(() => app.securitySnapshot()),
+      // The history of a period, for the Report tab: two times in milliseconds, nothing else.
+      'security:history': fromSecurity((range) => app.securityHistory(timeRange(range)), []),
+      'security:clear-history': fromSecurity(() => app.clearSecurityHistory(), false),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),
       'sidebar:resize-start': () => app.startSidebarResize(),

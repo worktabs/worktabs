@@ -5,7 +5,7 @@ const test = require('node:test');
 
 const { createActivity } = require('../src/network/activity');
 const { createConnections } = require('../src/network/connections');
-const { createSecurityFeed, environmentOf } = require('../src/network/security-feed');
+const { createSecurityFeed, environmentOf, feedRecord } = require('../src/network/security-feed');
 
 /** @param {Partial<import('../src/network/policy').Decision>} fields */
 const decision = (fields = {}) => /** @type {import('../src/network/policy').Decision} */ ({
@@ -107,4 +107,40 @@ test('a change of the recording state alone reaches the page', () => {
   feed.refresh();
   flush();
   assert.equal(sent.at(-1)[1].core.state, 'active');
+});
+
+test('records the history adds, and its clearing, reach the page in the next batch', (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { createHistory } = require('../src/network/history');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-feed-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const activity = createActivity({ now: () => 5000 });
+  const history = createHistory({ dir, now: () => 5000, schedule: () => 0, cancel() {} });
+  const where = (/** @type {any} */ source) => environmentOf(source, 'win32');
+  activity.subscribe((event) => history.add(feedRecord(event, where)));
+  /** @type {(() => void)[]} */
+  const timers = [];
+  /** @type {any[]} */
+  const sent = [];
+  createSecurityFeed({
+    activity, connections: createConnections(), history, environmentOf: where, recording: () => ({ state: 'off' }),
+    send: (type, data) => sent.push(data), schedule: (fn) => timers.push(fn),
+  });
+  const flush = () => { for (const fn of timers.splice(0)) fn(); };
+  activity.record({ path: 'electron-app', source: { kind: 'app' }, destination: npm, decision: decision() });
+  flush();
+  assert.deepEqual(sent[0].history.map((/** @type {any} */ row) => [row.id, row.host, row.outcome]), [[1, 'registry.npmjs.org', 'ok']]);
+  assert.equal(sent[0].records.length, 1);
+  // A clearing, then a new record: the page drops what it had, then adds the new one.
+  history.clear();
+  activity.record({ path: 'electron-app', source: { kind: 'app' }, destination: npm, decision: decision() });
+  flush();
+  assert.equal(sent[1].historyCleared, true);
+  assert.deepEqual(sent[1].history.map((/** @type {any} */ row) => row.id), [2]);
+  // A clearing alone sends no records.
+  history.clear();
+  flush();
+  assert.deepEqual([sent[2].historyCleared, 'history' in sent[2]], [true, false]);
 });

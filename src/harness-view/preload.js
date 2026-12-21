@@ -50,6 +50,8 @@ if (!process.isMainFrame) {
     // The Security view (src/harness-view/security.js): a snapshot when it opens, then batches.
     securityOpen: () => ipcRenderer.invoke('security:open'),
     securityGet: () => ipcRenderer.invoke('security:get'),
+    securityHistory: (range) => ipcRenderer.invoke('security:history', range),
+    securityClearHistory: () => ipcRenderer.invoke('security:clear-history'),
     onSecurity: (callback) => ipcRenderer.on('security:event', (_event, type, data) => callback(type, data)),
   });
 }

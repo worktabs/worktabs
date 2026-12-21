@@ -2,7 +2,7 @@
 
 Outbound rules decide which destinations the app, a repository or a worktree may connect to. This page defines how they behave. The planned work is tracked in [#369](https://github.com/worktabs/worktabs/issues/369).
 
-**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). The [Security view](#security-view) shows the activity live. There is no report of past activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
+**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). The [Security view](#security-view) shows the activity live and reports the [history](#history) kept on this machine. There is no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
 
 ## Modes
 
@@ -140,11 +140,11 @@ Limits:
 
 ### Activity
 
-Each decision is kept in memory for the [Security view](#security-view), the last 1,000 of them. An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. A connection the [core](#the-core) relayed also has its outcome: the result and its reason code, the bytes each way, how long it lasted and whether it carried its token. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
+Each decision is kept in memory for the [Security view](#security-view), the last 1,000 of them, and written to the [history](#history). An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. A connection the [core](#the-core) relayed also has its outcome: the result and its reason code, the bytes each way, how long it lasted and whether it carried its token. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
 
 ## Security view
 
-**Security** in the title bar opens the Security view in the tab area, like Dashboard. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. A report of past activity, approvals and rules made from a row come later ([#372](https://github.com/worktabs/worktabs/issues/372)).
+**Security** in the title bar opens the Security view in the tab area, like Dashboard. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. Its **Report** tab shows the [history](#history) of a period. Approvals and rules made from a row come later ([#372](https://github.com/worktabs/worktabs/issues/372)).
 
 - **Recording of tabs** says whether the core records the tabs' connections: on, on with no tab recorded yet, interrupted, or off. When it is off, only Worktabs' own requests appear.
 - **Tiles:** active connections with how many wait for an answer, the current upload and download rates, the count of each outcome, and the bytes sent and received.
@@ -154,8 +154,31 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 - **Monitored connections:** a connection that was only recorded (in Monitor, or on a path that cannot block) says so, and says what the rules would have done. A denial that would have applied is highlighted.
 - **Sources:** a tab's repository and worktree. Worktabs' own requests are labelled **Shared**, and a request Worktabs cannot attribute is labelled **Unknown source**. The agent and the process are not known yet.
 - **Not measured:** Electron does not report bytes, so its rows say "Not measured" instead of 0 B, and the transfer tiles count them apart. Rates need the core, and say "Not measured" without it.
-- **Filters:** repository, worktree, agent, environment (Windows, macOS, WSL or SSH, from the worktree's folder) and destination above the tabs, and the outcome toggles and a text search in the feed's heading. They apply to the tiles and the rows alike.
+- **Filters:** repository, worktree, agent, environment (Windows, macOS, WSL or SSH, from the worktree's folder) and destination above the tabs, and the outcome toggles and a text search in the feed's heading (in the Report, beside the period). Both tabs share them, and switching tabs keeps them. They apply to the tiles, the charts and the rows alike.
 - **Clear** empties the feed in the view (open connections stay), and **LIVE** pauses the feed until you click it again.
+
+### Report
+
+The **Report** tab reads the history of the last 24 hours, 7 days or 30 days, and adds what is recorded while it is open:
+
+- **Tiles:** the connections in the period, the count and share of each outcome, the destinations (hosts), and the bytes sent and received, with the connections that were not measured counted apart.
+- **Connections per day**, **by hour of the day** and **by weekday**, stacked by OK, CLOSED, REJECTED and ERROR, and a **weekday × hour** heatmap, in local time.
+- **Outcomes:** a donut of the shares of OK, CLOSED, REJECTED and ERROR. HANDOFF is counted beside it and left out of the shares, since how the other app's connection ended is not known.
+- **Agents** and **environments**, with the number of connections of each. The agent is "Not known" until the activity carries it.
+- **Top destinations:** the busiest hosts with their sources, a bar stacked by outcome, and their transfer, or "Not measured".
+- **Details:** every connection behind the totals, 100 to a page, sorted by any column with a button in its heading. Unmeasured bytes read "Not measured" (or "—" for a refusal), never 0 B.
+
+A connection the core holds for an answer is listed in the Live tab as PENDING. It reaches the history when it ends.
+
+## History
+
+Worktabs keeps every decision the [activity](#activity) records, and how its connection ended, in `outbound-history.jsonl` in the [data folder](config.md). Electron's requests and the core's `core-local` connections are both in it. It stays on this machine: Worktabs never sends it anywhere.
+
+- **What a record holds:** the time, the path, the source (its kind, repository and worktree folder, and the environment), the protocol, host and port, the outcome, the action and reason, the rule, the mode, what the rules would have done in Monitor, whether it went through your proxy or to another app, the kind of request, and for the core's connections its reason code, the bytes each way and how long it lasted.
+- **What it never holds:** a URL's path or query, user names or passwords, headers, cookies, request or response bodies, command arguments, a process's path, or the addresses a name resolved to. A link opened by another app keeps only its scheme. Each record is built from a fixed list of fields, each checked for its form, and the file is read back the same way, so a damaged or edited file adds no fields. A line that does not fit is dropped.
+- **Limits:** the newest 20,000 records, none older than 30 days. Older records leave the Report at once, and the file is rewritten without them at the next start, or once it holds a quarter more than the limit or a record a day past the age limit.
+- **Writing:** records are written within a second, and what waits is written when Worktabs quits.
+- **Clearing:** **Clear history…** in the Report asks first, then removes the file and every record. The Live tab keeps what it shows. To clear it by hand, quit Worktabs and delete the file.
 
 Open connections are counted per run of the core. When the core restarts, the connections it had are gone (they were reset with it), and the new run's connections are new ones, so nothing is counted twice. The core lists its open connections once a second; one it no longer lists, for example because its end was among the events the core dropped, leaves the list within a few seconds. When the core reports nothing for 3 seconds, its connections are hidden, and they come back if it lists them again. The view reads everything again each time it opens.
 
@@ -254,7 +277,8 @@ On local tabs the core observes; it does not enforce. Its path (`core-local`) re
 - `electron-outbound.js`: the check on each session, the opener for external links, and the coverage of Electron's paths (`electronCoverage`).
 - `activity.js`: the bounded history of decisions, and listeners for new ones.
 - `connections.js`: the connections the core relays that are still open, by run of the core, with their bytes and rates.
-- `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, and the open connections, sent in batches.
+- `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, the open connections, and what the history adds or clears, sent in batches.
+- `history.js`: the [history](#history): records built from a fixed list of fields, the file, its limits and clearing.
 - `rules-store.js`: the rules file, the trusted copy and the confirmation dialog.
 - `core-process.js`: one run of the core: its process and the line protocol (versioned by `hello`).
 - `core-env.js`: the proxy variables of a scope, and reading your own proxy from the variables a tab would get.

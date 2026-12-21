@@ -1,7 +1,8 @@
 // What the Security view shows, worked out from the rows and open connections the main process
-// sends (src/network/security-feed.js): the filters, the totals and the rows. One set of filters
-// applies to the tiles and the rows alike, so a total never counts what its rows leave out. The
-// filters belong to the view, not to a tab, so a later Report tab (#372) can share them.
+// sends (src/network/security-feed.js) and the history of a period (src/network/history.js): the
+// filters, the totals, the Report's charts and the rows. One set of filters applies to the tiles,
+// the charts and the rows alike, so a total never counts what its rows leave out. The filters
+// belong to the view, not to a tab, so the Live and Report tabs share them.
 // Shared by the page and the unit tests: no DOM here.
 const securityModel = (() => {
   // The final outcomes, in the order of the tiles and of the signal colors: from fine to worst.
@@ -126,6 +127,170 @@ const securityModel = (() => {
     return { counts, up, down, measured, unmeasured, upRate, downRate, active: open.length, pending };
   }
 
+  const DAY = 24 * 60 * 60 * 1000;
+  // The Report's periods, in days.
+  const PERIODS = /** @type {Record<string, number>} */ ({ '1d': 1, '7d': 7, '30d': 30 });
+
+  // A destination as the Report groups it: its host, whatever the port; a link handed to
+  // another app by its scheme alone.
+  /** @param {{ protocol: string, host: string | null }} row */
+  const hostKey = (row) => row.host === null ? `${row.protocol}:` : row.host;
+
+  /**
+   * The Report's tiles: the tiles' counts and bytes, the number of connections, the final ones
+   * (HANDOFF apart: what the other app does next is outside Worktabs) and the destinations.
+   * @param {Row[]} rows
+   */
+  function reportTotals(rows) {
+    const sum = totals(rows, []);
+    const final = OUTCOMES.reduce((total, outcome) => total + sum.counts[outcome], 0);
+    return { ...sum, total: rows.length, final, hosts: new Set(rows.map(hostKey)).size };
+  }
+
+  /** @param {number} time */
+  function startOfDay(time) {
+    const date = new Date(time);
+    date.setHours(0, 0, 0, 0);
+    return date.getTime();
+  }
+
+  /**
+   * Where a period starts: 24 hours back, or the start of the first of its calendar days (today
+   * included), so the daily chart has as many days as the period.
+   * @param {string} period
+   * @param {number} until
+   */
+  function periodStart(period, until) {
+    const days = PERIODS[period] || 7;
+    if (days === 1) return until - DAY;
+    const date = new Date(startOfDay(until));
+    date.setDate(date.getDate() - (days - 1));
+    return date.getTime();
+  }
+
+  const emptyCounts = () => ({ ok: 0, closed: 0, rejected: 0, error: 0, total: 0 });
+
+  /**
+   * Counts per day of the period (oldest first), per hour of the day, per weekday (Monday first)
+   * and per weekday and hour, each by final outcome. Handoffs are not in them, as in the donut.
+   * Days and hours are local time.
+   * @param {Row[]} rows
+   * @param {{ since: number, until: number }} period
+   */
+  function charts(rows, { since, until }) {
+    /** @type {Array<{ day: number } & ReturnType<typeof emptyCounts>>} */
+    const days = [];
+    // A day is not always 24 hours (daylight saving time), so step by the calendar.
+    for (const date = new Date(startOfDay(since)); date.getTime() <= until; date.setDate(date.getDate() + 1)) {
+      days.push({ day: date.getTime(), ...emptyCounts() });
+    }
+    const byDay = new Map(days.map((item) => [item.day, item]));
+    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, ...emptyCounts() }));
+    const weekdays = Array.from({ length: 7 }, (_, weekday) => ({ weekday, ...emptyCounts() }));
+    const heat = Array.from({ length: 7 }, () => /** @type {number[]} */ (Array(24).fill(0)));
+    for (const row of rows) {
+      const outcome = /** @type {typeof OUTCOMES[number]} */ (row.outcome);
+      if (!OUTCOMES.includes(outcome)) continue;
+      const date = new Date(row.time);
+      const weekday = (date.getDay() + 6) % 7;
+      for (const bucket of [byDay.get(startOfDay(row.time)), hours[date.getHours()], weekdays[weekday]]) {
+        if (!bucket) continue;
+        bucket[outcome]++;
+        bucket.total++;
+      }
+      heat[weekday][date.getHours()]++;
+    }
+    return { days, hours, weekdays, heat, heatMax: Math.max(0, ...heat.flat()) };
+  }
+
+  /**
+   * The destinations with the most connections: their outcomes, their transfer where it was
+   * measured, and the repositories (or Worktabs) that used them.
+   * @param {Row[]} rows
+   * @param {number} [limit]
+   */
+  function topDestinations(rows, limit = 8) {
+    /** @type {Map<string, any>} */
+    const byHost = new Map();
+    for (const row of rows) {
+      const key = hostKey(row);
+      const item = byHost.get(key) || { host: key, total: 0, ...emptyCounts(), handoff: 0, up: 0, down: 0, measured: false, sources: new Set() };
+      item.total++;
+      if (row.outcome in item) item[row.outcome]++;
+      if (row.bytesUp !== null || row.bytesDown !== null) {
+        item.measured = true;
+        item.up += row.bytesUp || 0;
+        item.down += row.bytesDown || 0;
+      }
+      item.sources.add(row.source.kind === 'workload' ? row.source.repository || row.source.worktree : row.source.kind);
+      byHost.set(key, item);
+    }
+    const all = [...byHost.values()].sort((a, b) => b.total - a.total || a.host.localeCompare(b.host));
+    return { count: all.length, items: all.slice(0, limit).map((item) => ({ ...item, sources: [...item.sources].filter(Boolean).slice(0, 3) })) };
+  }
+
+  /**
+   * Connections by agent and by environment, most first.
+   * @param {Row[]} rows
+   */
+  function breakdowns(rows) {
+    /** @param {'agent' | 'environment'} key */
+    const count = (key) => {
+      /** @type {Map<string, number>} */
+      const counts = new Map();
+      for (const row of rows) counts.set(valueOf(row, key), (counts.get(valueOf(row, key)) || 0) + 1);
+      return [...counts].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    };
+    return { agents: count('agent'), environments: count('environment') };
+  }
+
+  // What each sortable column of the detail table sorts by. Unmeasured bytes sort below 0 B.
+  /** @type {Record<string, (row: Row) => number | string>} */
+  const COLUMNS = {
+    time: (row) => row.time,
+    source: (row) => `${row.source.kind === 'workload' ? '' : row.source.kind} ${row.source.repository || ''} ${row.source.worktree || ''}`,
+    environment: (row) => row.source.environment,
+    destination: (row) => row.host === null ? destinationText(row) : `${row.host}:${String(row.port).padStart(5, '0')}`,
+    outcome: (row) => FEED_OUTCOMES.indexOf(/** @type {any} */ (row.outcome)),
+    reason: (row) => `${row.reason} ${row.rule || ''}`,
+    up: (row) => row.bytesUp ?? -1,
+    down: (row) => row.bytesDown ?? -1,
+  };
+
+  /**
+   * One page of the detail table, sorted by a column, newest first among equals.
+   * @param {Row[]} rows
+   * @param {{ key: string, descending: boolean }} sort
+   * @param {number} pageIndex
+   * @param {number} size
+   */
+  function tablePage(rows, sort, pageIndex, size) {
+    const value = COLUMNS[sort.key] || COLUMNS.time;
+    const sorted = rows.slice().sort((a, b) => {
+      const x = value(a), y = value(b);
+      const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+      return (sort.descending ? -order : order) || b.time - a.time || b.id - a.id;
+    });
+    const pages = Math.max(1, Math.ceil(sorted.length / size));
+    const index = Math.min(Math.max(0, pageIndex), pages - 1);
+    return { rows: sorted.slice(index * size, (index + 1) * size), page: index, pages, total: sorted.length, from: sorted.length ? index * size + 1 : 0 };
+  }
+
+  /**
+   * Round steps for a chart's axis: 1, 2, 2.5 or 5 times a power of ten, about four of them.
+   * @param {number} max
+   */
+  function axis(max) {
+    if (!(max > 0)) return { top: 1, ticks: [0, 1] };
+    const rough = max / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = Math.max(1, [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough) || 10 * power);
+    const top = Math.ceil(max / step) * step;
+    const ticks = [];
+    for (let i = 0; i * step <= top + step / 2; i++) ticks.push(i * step);
+    return { top, ticks };
+  }
+
   // "1.5 MB": binary steps, three significant digits at most, as wslproxy shows transfer.
   /** @param {number | null | undefined} n */
   function formatBytes(n) {
@@ -150,6 +315,9 @@ const securityModel = (() => {
     return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`;
   }
 
-  return { OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, NONE, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals, formatBytes, formatDuration };
+  return {
+    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
+    reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
+  };
 })();
 if (typeof module === 'object') module.exports = securityModel;

@@ -261,16 +261,22 @@
         <header id="sec-head">
           <h1 id="sec-title" data-i18n="Outbound connections"></h1>
           <div id="sec-tabs" class="sec-vtabs" role="tablist" data-i18n-aria-label="Security view">
-            <button id="sec-tab-live" type="button" role="tab" aria-selected="true" aria-controls="sec-live" data-i18n="Live"></button>
+            <button id="sec-tab-live" type="button" role="tab" value="live" aria-selected="true" aria-controls="sec-live" data-i18n="Live"></button>
+            <button id="sec-tab-report" type="button" role="tab" value="report" aria-selected="false" aria-controls="sec-report" tabindex="-1" data-i18n="Report"></button>
           </div>
           <div id="sec-recording" class="sec-cell" role="status">
             <small data-i18n="Recording of tabs"></small>
             <b id="sec-recording-state"></b>
             <em id="sec-recording-detail"></em>
           </div>
-          <div class="sec-head-right">
+          <div id="sec-live-actions" class="sec-head-right">
             <button id="sec-clear-feed" class="sec-ghost" type="button" data-i18n="Clear" data-i18n-title="Clear the feed. Open connections stay."></button>
             <button id="sec-beacon" class="sec-beacon" type="button" aria-pressed="false">LIVE</button>
+          </div>
+          <div id="sec-report-actions" class="sec-head-right" hidden>
+            <div class="sec-stat"><small data-i18n="Period"></small><b id="sec-report-range"></b></div>
+            <div class="sec-stat"><small data-i18n="Records"></small><b id="sec-report-records"></b></div>
+            <button id="sec-clear-history" class="sec-ghost" type="button" data-i18n="Clear history…" data-i18n-title="Remove the recorded connections from this machine"></button>
           </div>
         </header>
         <div id="sec-filters" role="group" data-i18n-aria-label="Filters">
@@ -280,7 +286,7 @@
           <label><span data-i18n="Environment"></span><select id="sec-filter-environment"></select></label>
           <label><span data-i18n="Destination"></span><input id="sec-filter-destination" type="search" spellcheck="false" data-i18n-placeholder="host or port" /></label>
           <button id="sec-filter-reset" class="sec-ghost" type="button" data-i18n="Reset"></button>
-          <span class="sec-note" data-i18n="Applies to the totals and the rows"></span>
+          <span class="sec-note" data-i18n="Applies to both tabs: totals, charts and rows"></span>
         </div>
         <div id="sec-live" role="tabpanel" aria-labelledby="sec-tab-live">
           <div class="sec-kpis">
@@ -317,6 +323,93 @@
               </div>
             </section>
           </div>
+        </div>
+        <div id="sec-report" role="tabpanel" aria-labelledby="sec-tab-report" hidden>
+          <div class="sec-rkpis">
+            <div id="sec-report-total" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Connections"></div>
+            <div id="sec-report-outcomes" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Outcomes"></div>
+            <div id="sec-report-hosts" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Destinations"></div>
+            <div id="sec-report-transfer" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Transfer"></div>
+          </div>
+          <div class="sec-card sec-bar">
+            <span class="sec-bar-label" data-i18n="Period"></span>
+            <div id="sec-period" class="sec-seg" role="group" data-i18n-aria-label="Period">
+              <button type="button" value="1d" aria-pressed="false" data-i18n="24 hours"></button>
+              <button type="button" value="7d" aria-pressed="true" data-i18n="7 days"></button>
+              <button type="button" value="30d" aria-pressed="false" data-i18n="30 days"></button>
+            </div>
+            <span class="sec-bar-label" data-i18n="Outcome"></span>
+            <div class="sec-chips" role="group" data-i18n-aria-label="Outcomes">
+              <button type="button" class="ok" value="ok" aria-pressed="true">OK</button>
+              <button type="button" class="closed" value="closed" aria-pressed="true">CLOSED</button>
+              <button type="button" class="rejected" value="rejected" aria-pressed="true">REJECTED</button>
+              <button type="button" class="error" value="error" aria-pressed="true">ERROR</button>
+              <button type="button" class="handoff" value="handoff" aria-pressed="true">HANDOFF</button>
+            </div>
+            <input id="sec-report-search" class="sec-search" type="search" spellcheck="false" data-i18n-placeholder="Filter by destination, source, reason or rule" data-i18n-aria-label="Filter by destination, source, reason or rule" />
+          </div>
+          <section class="sec-card sec-chart" aria-labelledby="sec-daily-title">
+            <div class="sec-ch-head"><h2 id="sec-daily-title" data-i18n="Connections per day"></h2><em id="sec-daily-note"></em></div>
+            <div id="sec-daily" class="sec-plot"></div>
+            <div class="sec-key"><span class="ok">OK</span><span class="closed">CLOSED</span><span class="rejected">REJECTED</span><span class="error">ERROR</span></div>
+          </section>
+          <div class="sec-rgrid two">
+            <section class="sec-card sec-chart" aria-labelledby="sec-hourly-title">
+              <div class="sec-ch-head"><h2 id="sec-hourly-title" data-i18n="By hour of the day"></h2></div>
+              <div id="sec-hourly" class="sec-plot"></div>
+            </section>
+            <section class="sec-card sec-chart" aria-labelledby="sec-weekly-title">
+              <div class="sec-ch-head"><h2 id="sec-weekly-title" data-i18n="By weekday"></h2></div>
+              <div id="sec-weekly" class="sec-plot"></div>
+            </section>
+          </div>
+          <div class="sec-rgrid three">
+            <section class="sec-card sec-chart" aria-labelledby="sec-heat-title">
+              <div class="sec-ch-head"><h2 id="sec-heat-title" data-i18n="Weekday × hour"></h2><em data-i18n="Connections"></em></div>
+              <div id="sec-heatmap" class="sec-plot"></div>
+            </section>
+            <section class="sec-card sec-chart" aria-labelledby="sec-donut-title">
+              <div class="sec-ch-head"><h2 id="sec-donut-title" data-i18n="Outcomes"></h2></div>
+              <div id="sec-donut" class="sec-donut"></div>
+            </section>
+            <section class="sec-card sec-chart" aria-labelledby="sec-agents-title">
+              <div class="sec-ch-head"><h2 id="sec-agents-title" data-i18n="Agents"></h2></div>
+              <div id="sec-agents"></div>
+              <div class="sec-ch-head sub"><h2 id="sec-environments-title" data-i18n="Environments"></h2></div>
+              <div id="sec-environments"></div>
+            </section>
+          </div>
+          <section class="sec-card sec-chart" aria-labelledby="sec-top-title">
+            <div class="sec-ch-head"><h2 id="sec-top-title" data-i18n="Top destinations"></h2><em id="sec-top-count"></em></div>
+            <ul id="sec-top"></ul>
+          </section>
+          <section class="sec-card sec-chart sec-detail-card" aria-labelledby="sec-table-title">
+            <div class="sec-ch-head">
+              <h2 id="sec-table-title" data-i18n="Details"></h2>
+              <div class="sec-pager">
+                <button id="sec-page-prev" class="sec-ghost" type="button" data-i18n="‹ Previous"></button>
+                <span id="sec-page-info"></span>
+                <button id="sec-page-next" class="sec-ghost" type="button" data-i18n="Next ›"></button>
+              </div>
+            </div>
+            <div class="sec-table-wrap">
+              <table id="sec-table" class="sec-detail">
+                <thead><tr>
+                  <th data-sort="time" aria-sort="descending"><button type="button" data-i18n="Time"></button></th>
+                  <th data-sort="source" aria-sort="none"><button type="button" data-i18n="Repository / worktree"></button></th>
+                  <th data-i18n="Agent"></th>
+                  <th data-sort="environment" aria-sort="none"><button type="button" data-i18n="Environment"></button></th>
+                  <th data-i18n="Process"></th>
+                  <th data-sort="destination" aria-sort="none"><button type="button" data-i18n="Destination"></button></th>
+                  <th data-sort="outcome" aria-sort="none"><button type="button" data-i18n="Outcome"></button></th>
+                  <th data-sort="reason" aria-sort="none"><button type="button" data-i18n="Reason / rule"></button></th>
+                  <th class="r" data-sort="up" aria-sort="none"><button type="button" data-i18n-aria-label="Sent">↑</button></th>
+                  <th class="r" data-sort="down" aria-sort="none"><button type="button" data-i18n-aria-label="Received">↓</button></th>
+                </tr></thead>
+                <tbody id="sec-table-body"></tbody>
+              </table>
+            </div>
+          </section>
         </div>
       </div>
     </section>

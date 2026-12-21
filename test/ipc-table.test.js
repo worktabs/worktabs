@@ -254,9 +254,17 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
   for (const event of others) {
     assert.equal(await handlers['security:get'](event), null);
     assert.equal(await handlers['security:open'](event), null);
+    assert.deepEqual(await handlers['security:history'](event, { since: 0, until: 1 }), []);
+    assert.equal(await handlers['security:clear-history'](event), false);
   }
   assert.deepEqual(calls, []);
   assert.equal(await handlers['security:get'](trusted), 'securitySnapshot done');
   await handlers['security:open'](trusted);
-  assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity']]);
+  // The history is asked for by two times alone; anything else in the request is dropped.
+  await handlers['security:history'](trusted, { since: 5, until: 9, path: 'C:/elsewhere', limit: 1e9 });
+  await handlers['security:history'](trusted, { since: '5', until: Infinity });
+  await handlers['security:history'](trusted, null);
+  await handlers['security:clear-history'](trusted);
+  assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity'], ['securityHistory', { since: 5, until: 9 }],
+    ['securityHistory', { since: undefined, until: undefined }], ['securityHistory', { since: undefined, until: undefined }], ['clearSecurityHistory']]);
 });

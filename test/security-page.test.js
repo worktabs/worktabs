@@ -88,8 +88,17 @@ function setup({ core = 'active' } = {}) {
     core: { state: core },
   };
   let gets = 0;
+  // The history behind the Report: a few days of connections, with the periods it was asked for.
+  const history = {
+    records: reportRecords(), /** @type {any[]} */ asked: [], clear: true, clears: 0,
+  };
   const host = {
     securityGet: async () => { gets++; return JSON.parse(JSON.stringify(data)); },
+    securityHistory: async (/** @type {{ since: number, until: number }} */ range) => {
+      history.asked.push(range);
+      return history.records.filter((/** @type {any} */ item) => item.time >= range.since && item.time <= range.until);
+    },
+    securityClearHistory: async () => { history.clears++; return history.clear; },
     onSecurity: (/** @type {any} */ fn) => listeners.push(fn),
   };
   /** @type {(() => void)[]} */
@@ -109,7 +118,34 @@ function setup({ core = 'active' } = {}) {
     for (const fn of timers.splice(0)) fn();
   };
   const $ = (/** @type {string} */ id) => document.getElementById(id);
-  return { document, view, emit, flush, $, data, gets: () => gets };
+  return { document, view, emit, flush, $, data, history, gets: () => gets };
+}
+
+const HOUR = 3600 * 1000;
+// Connections over the last days, newest last: OK, a refusal, a handoff from Worktabs itself and
+// an error, with bytes only where the core measured them.
+function reportRecords() {
+  /** @type {any[]} */
+  const list = [];
+  let id = 0;
+  for (let day = 6; day >= 0; day--) {
+    const time = NOW - day * 24 * HOUR - 2 * HOUR;
+    list.push(record(++id, { time }));
+    list.push(record(++id, { time: time + 60000, outcome: 'rejected', action: 'deny', host: 'pastebin.com', bytesUp: 0, bytesDown: 0, result: 'policy_denied',
+      matched: { action: 'deny', reason: 'rule-deny', rule: 'no-paste' } }));
+  }
+  list.push(record(++id, { time: NOW - 3 * HOUR, path: 'external-links', outcome: 'handoff', handoff: 'browser', reason: 'default-allow', matched: null,
+    host: 'github.com', bytesUp: null, bytesDown: null, duration: null, source: { kind: 'app', repository: null, worktree: null } }));
+  list.push(record(++id, { time: NOW - HOUR, outcome: 'error', host: 'example.invalid', result: 'dns_error', bytesUp: 0, bytesDown: 0,
+    source: { worktree: REPO, environment: 'wsl:Ubuntu' } }));
+  // Older than the shortest period, inside the longest.
+  list.push(record(id + 1, { time: NOW - 20 * 24 * HOUR, host: 'old.example' }));
+  return list;
+}
+
+/** @param {any} $ @param {string} tab */
+function selectTab($, tab) {
+  $(`sec-tab-${tab}`).click();
 }
 
 const texts = (/** @type {any[]} */ nodes) => nodes.map((node) => node.textContent);
@@ -257,4 +293,154 @@ test('new rows leave a filter select alone unless its choices change', async () 
   emit('update', { records: [record(7, { source: { worktree: 'C:\\repos\\api-new' } })], core: { state: 'active' } });
   await flush();
   assert.equal($('sec-filter-worktree').querySelectorAll('option').length, before.length + 1);
+});
+
+test('the Report reads the history of the period and shows its tiles, charts and rows', async () => {
+  const { view, flush, $, history } = setup();
+  view.show(true);
+  await flush();
+  assert.equal(history.asked.length, 0);
+  selectTab($, 'report');
+  await flush();
+  assert.equal($('sec-tab-report').getAttribute('aria-selected'), 'true');
+  assert.deepEqual([$('sec-live').hidden, $('sec-report').hidden, $('sec-live-actions').hidden, $('sec-report-actions').hidden], [true, false, true, false]);
+  // Seven calendar days up to now, today included.
+  const first = new Date(NOW);
+  first.setHours(0, 0, 0, 0);
+  first.setDate(first.getDate() - 6);
+  assert.deepEqual([history.asked[0].since, history.asked[0].until], [first.getTime(), NOW]);
+  assert.equal($('sec-daily').querySelectorAll('g').length, 7);
+  assert.equal($('sec-report-records').textContent, '16');
+  assert.deepEqual(tiles($, 'sec-report-total'), [`Connections16${$('sec-report-range').textContent}`]);
+  assert.deepEqual(tiles($, 'sec-report-outcomes'), ['OK743.8%', 'CLOSED00%', 'REJECTED743.8%', 'ERROR16.3%', 'HANDOFF16.3%']);
+  assert.deepEqual(tiles($, 'sec-report-hosts'), ['Destinations4hosts']);
+  // The handoff from Worktabs was not measured: it is counted apart, never as 0 B.
+  assert.deepEqual(tiles($, 'sec-report-transfer'), ['UP28.7 KB1 not measured', 'DOWN16 MB1 not measured']);
+  // A bar per day, stacked by final outcome; the donut's shares leave HANDOFF out.
+  const days = $('sec-daily').querySelectorAll('g');
+  assert.ok(days.length >= 7);
+  assert.match(days.at(-1).getAttribute('aria-label'), /OK 1, CLOSED 0, REJECTED 1, ERROR 1$/);
+  assert.equal($('sec-hourly').querySelectorAll('g').length, 24);
+  assert.equal($('sec-weekly').querySelectorAll('g').length, 7);
+  assert.equal($('sec-heatmap').querySelectorAll('rect').length, 7 * 24);
+  assert.deepEqual(texts($('sec-donut').querySelectorAll('li')), ['OK46.7%', 'CLOSED0%', 'REJECTED46.7%', 'ERROR6.7%', 'HANDOFF (apart)1']);
+  assert.equal($('sec-donut').querySelector('text').textContent, '15');
+  // Top destinations: stacked by outcome, and Worktabs' own handoff says it was not measured.
+  const top = $('sec-top').querySelectorAll('li');
+  assert.deepEqual(top.map((/** @type {any} */ item) => item.querySelector('.sec-dest').children[0].textContent),
+    ['pastebin.com', 'registry.npmjs.org', 'example.invalid', 'github.com']);
+  assert.match(top[3].textContent, /github\.comWorktabs1 · Not measured/);
+  assert.deepEqual(top[0].querySelectorAll('.sec-stack s').map((/** @type {any} */ part) => part.className), ['rejected']);
+  // The detail table, newest first, with Not known for the agent and the process.
+  const rows = $('sec-table-body').querySelectorAll('tr');
+  assert.equal(rows.length, 16);
+  assert.match(rows[0].textContent, /api.*Not known.*WSL · Ubuntu.*Not known.*example\.invalid:443ERRORrule-allow · npm · dns_error/);
+  assert.match(rows[1].textContent, /pastebin\.com:443REJECTEDrule-deny · no-paste · policy_denied0 B0 B$/);
+  assert.equal(rows[1].querySelector('.sec-violation').textContent, 'rule-deny · no-paste');
+  assert.ok(rows[1].classList.contains('t-rejected'));
+  assert.match(rows[3].textContent, /Worktabs.*github\.com:443HANDOFFdefault-allowNot measuredNot measured$/);
+  assert.equal($('sec-page-info').textContent, '1–16 of 16 · page 1 of 1');
+});
+
+test('the filters are shared by both tabs and apply to the Report’s totals, charts and rows', async () => {
+  const { view, flush, $ } = setup();
+  view.show(true);
+  await flush();
+  // Chosen on Live, kept on the Report.
+  const environment = $('sec-filter-environment');
+  environment.value = 'wsl:Ubuntu';
+  environment.dispatchEvent({ type: 'change', target: environment });
+  await flush();
+  selectTab($, 'report');
+  await flush();
+  assert.equal(environment.value, 'wsl:Ubuntu');
+  assert.deepEqual(tiles($, 'sec-report-outcomes').map((text) => text.replace(/%.*/, '')), ['OK00', 'CLOSED00', 'REJECTED00', 'ERROR1100', 'HANDOFF00']);
+  assert.equal($('sec-table-body').querySelectorAll('tr').length, 1);
+  assert.deepEqual(texts($('sec-donut').querySelectorAll('li')).at(-1), 'HANDOFF (apart)0');
+  $('sec-filter-reset').click();
+  await flush();
+  // An outcome toggle on the Report is the Live tab's too.
+  const chip = $('sec-report').querySelectorAll('.sec-chips button').find((/** @type {any} */ node) => node.value === 'rejected');
+  chip.click();
+  await flush();
+  assert.equal($('sec-table-body').querySelectorAll('tr').length, 9);
+  assert.equal(outcomeChip($, 'rejected').getAttribute('aria-pressed'), 'false');
+  assert.equal($('sec-hourly').querySelectorAll('rect.rejected').length, 0);
+  // The text search too: typed on the Report, shown on Live.
+  const search = $('sec-report-search');
+  search.value = 'github';
+  search.dispatchEvent({ type: 'input', target: search });
+  await flush();
+  assert.equal($('sec-search').value, 'github');
+  assert.deepEqual(tiles($, 'sec-report-total').map((text) => text.slice(0, 12)), ['Connections1']);
+  selectTab($, 'live');
+  await flush();
+  assert.deepEqual(texts(rows($).map((/** @type {any} */ node) => node.querySelector('.sec-dest'))), ['github.com:443https']);
+});
+
+test('the period, sorting and paging read and order the history; new records join the period', async () => {
+  const { view, flush, $, history, emit } = setup();
+  for (let i = 0; i < 150; i++) history.records.push(record(100 + i, { time: NOW - 30 * 60000 + i * 1000, host: `h${String(i).padStart(3, '0')}.example` }));
+  view.show(true);
+  selectTab($, 'report');
+  await flush();
+  assert.equal($('sec-page-info').textContent, '1–100 of 166 · page 1 of 2');
+  assert.equal($('sec-page-prev').disabled, true);
+  $('sec-page-next').click();
+  await flush();
+  assert.equal($('sec-page-info').textContent, '101–166 of 166 · page 2 of 2');
+  assert.equal($('sec-page-next').disabled, true);
+  // Sorting by destination starts from A and goes back to the first page.
+  const head = $('sec-table').querySelectorAll('th[data-sort]').find((/** @type {any} */ node) => node.dataset.sort === 'destination');
+  head.querySelector('button').click();
+  await flush();
+  assert.equal(head.getAttribute('aria-sort'), 'ascending');
+  assert.match($('sec-table-body').querySelector('tr').textContent, /example\.invalid:443/);
+  assert.match($('sec-page-info').textContent, /^1–100/);
+  head.querySelector('button').click();
+  await flush();
+  assert.equal(head.getAttribute('aria-sort'), 'descending');
+  // 30 days: the old record comes in; 24 hours: only today's.
+  const thirty = $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '30d');
+  thirty.click();
+  await flush();
+  assert.equal(thirty.getAttribute('aria-pressed'), 'true');
+  assert.ok(NOW - history.asked.at(-1).since > 29 * 24 * HOUR);
+  assert.equal($('sec-report-records').textContent, '167');
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '1d').click();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '154');
+  // What the history adds while the Report is open joins the period.
+  emit('update', { records: [], core: { state: 'active' }, history: [record(900, { time: NOW, host: 'new.example' })] });
+  await flush();
+  assert.equal($('sec-report-records').textContent, '155');
+});
+
+test('clearing the history asks the app, and empties the Report only when it was cleared', async () => {
+  const { view, flush, $, history, emit } = setup();
+  view.show(true);
+  selectTab($, 'report');
+  await flush();
+  history.clear = false;
+  $('sec-clear-history').click();
+  await flush();
+  assert.equal(history.clears, 1);
+  assert.equal($('sec-report-records').textContent, '16');
+  history.clear = true;
+  $('sec-clear-history').click();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '0');
+  assert.match($('sec-table-body').textContent, /No connections recorded in this period/);
+  assert.deepEqual(tiles($, 'sec-report-transfer'), ['UP0 BSent', 'DOWN0 BReceived']);
+  // A clearing from elsewhere reaches the page in a batch; the Live feed stays.
+  history.clear = false;
+  emit('update', { records: [], core: { state: 'active' }, history: [record(901, { time: NOW })] });
+  await flush();
+  assert.equal($('sec-report-records').textContent, '1');
+  emit('update', { records: [], core: { state: 'active' }, historyCleared: true });
+  await flush();
+  assert.equal($('sec-report-records').textContent, '0');
+  selectTab($, 'live');
+  await flush();
+  assert.equal(rows($).length, 5);
 });

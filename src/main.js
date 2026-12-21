@@ -27,7 +27,8 @@ const {
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
 const { createConnections } = require('./network/connections');
-const { createSecurityFeed } = require('./network/security-feed');
+const { createSecurityFeed, feedRecord, environmentOf } = require('./network/security-feed');
+const { createHistory } = require('./network/history');
 const { supportsEnvProxy } = require('./network/core-env');
 const { createCoreService } = require('./network/core-service');
 const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, hostAddressReader, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
@@ -324,6 +325,10 @@ const outboundRules = createRulesStore({
 });
 outboundRules.load();
 const outboundActivity = createActivity();
+// Every decision, kept on this machine for the Security view's Report (docs/outbound.md#history).
+const outboundHistory = createHistory({ dir: dataDir, log: (line) => console.error(line) });
+outboundHistory.load();
+outboundActivity.subscribe((event) => outboundHistory.add(feedRecord(event, environmentOf)));
 // The connections the core relays that have not ended yet, for the Security view.
 const outboundConnections = createConnections();
 // What the Security view reads (set up with the harness view below).
@@ -1521,7 +1526,7 @@ const harness = createHarnessView({
 // The Security view's Live tab (src/harness-view/security.js): what it shows is sent only while it
 // is open; it reads a snapshot each time it opens.
 securityFeed = createSecurityFeed({
-  activity: outboundActivity, connections: outboundConnections,
+  activity: outboundActivity, connections: outboundConnections, history: outboundHistory,
   recording: () => ({ state: coreService.status().state }),
   send: (type, data) => {
     const page = harnessView?.webContents;
@@ -1587,6 +1592,17 @@ registerIpc(ipcMain, appIpcRoutes({
   githubCommand: (sender, action) => sender === harnessView?.webContents && harness.githubCommand(action),
   isSecurityPage: (sender) => sender === harnessView?.webContents, openSecurity: () => harness.openSecurity(),
   securitySnapshot: () => securityFeed.snapshot(),
+  securityHistory: (range) => outboundHistory.list(range),
+  clearSecurityHistory: async () => {
+    const { response } = await messageBox({
+      type: 'warning', message: t('Clear the outbound history?'),
+      detail: t('This removes every recorded connection from this machine. The Live tab and the rules stay as they are.'),
+      buttons: [t('Clear history'), t('Cancel')], defaultId: 1, cancelId: 1,
+    });
+    if (response !== 0) return false;
+    outboundHistory.clear();
+    return true;
+  },
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
@@ -1694,6 +1710,7 @@ function finishQuit(event) {
   lifecycle.shutdown();
   for (const manager of codeServers.all()) manager.shutdown();
   coreService.stop();
+  outboundHistory.close();
   Promise.all([saved, userSettings.settled()]).catch(console.error).finally(() => {
     // Include worktree reads that finished while the session was being written.
     repositories.flush();
