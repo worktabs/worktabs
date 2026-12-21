@@ -13,6 +13,8 @@ This is the acceptance matrix for Codex support, including thread history and fi
 
 ## Recorded results
 
+**Windows and WSL.** The maintainer confirmed all seven [everyday workflows](#windows-and-wsl-in-daily-use) in both environments with both agents enabled. We also tested Codex alone and alongside Claude Code in disposable worktrees. After the fix for [#514](https://github.com/worktabs/worktabs/issues/514), all six immediate WSL resumes passed. The controlled runs used an Electron click event to test notification routing. Native notification clicks were confirmed in daily use.
+
 ### Windows and WSL with live Codex turns
 
 On 2026-12-21 we ran Worktabs from [`5b8ea2c`](https://github.com/worktabs/worktabs/commit/5b8ea2c2f99caa0b10398a4bd43115a233fe190b) on Windows 11 x64 with Electron 45.7.0, code-server 4.151.0 and helper 0.10.0. Each run used a fresh Worktabs profile, a disposable Git repository and a linked worktree. We used the official extensions and an existing ChatGPT sign-in in each environment. Codex was the default agent with **Ask for approval** selected in Worktabs. We staged the installed packages in private test directories and redirected the WSL manager's storage there, skipping extension sync. Installation, completing a new sign-in, automatic approval review and live Claude turns remain untested.
@@ -21,8 +23,8 @@ On 2026-12-21 we ran Worktabs from [`5b8ea2c`](https://github.com/worktabs/workt
 |---|---|---|---|---|
 | Windows local | Codex 26.1215.40051 | Passed | Passed | Passed |
 | Windows local | Codex 26.1215.40051 and Claude Code 2.1.353 | Passed | Passed | Passed |
-| WSL Ubuntu 24.04 x86_64, NAT | Codex 26.1215.22330 | Passed | Immediate resume failed, delayed resume passed | Passed |
-| WSL Ubuntu 24.04 x86_64, NAT | Codex 26.1215.22330 and Claude Code 2.1.352 | Passed | Immediate resume failed, delayed resume passed | Passed |
+| WSL Ubuntu 24.04 x86_64, NAT | Codex 26.1215.22330 | Passed | Passed on retest (3/3 immediate resumes) | Passed |
+| WSL Ubuntu 24.04 x86_64, NAT | Codex 26.1215.22330 and Claude Code 2.1.352 | Passed | Passed on retest (3/3 immediate resumes) | Passed |
 
 We used the development controls to drive the app and checked the visible Codex panel in all four runs.
 
@@ -33,25 +35,25 @@ We used the development controls to drive the app and checked the visible Codex 
 - We asked Codex to request command approval and switched tabs. The waiting count reached one and the stop risk check identified the pending approval. The test dispatched a click on the Electron notification that Worktabs created. It returned to the requesting conversation. Denying the request cleared the waiting count. In a separate turn, pressing **Stop** while Codex was working returned the row to idle. Native Windows notification delivery and clicking in Notification Center remain manual checks.
 - A row hidden in Worktabs stayed hidden after a restart. With a synthetic row for a nonexistent thread, the official extension triggered “The Codex conversation could not be restored.” Worktabs kept the row, suggested selecting an available conversation from history and could still reopen a valid thread.
 
-**WSL resume failure ([#514](https://github.com/worktabs/worktabs/issues/514)).** In both configurations, suspending and immediately reactivating the tab changed its code-server port. VS Code showed Restricted Mode again. The helper did not register and the saved conversation did not open. After trusting only the disposable worktree and completing the Codex introduction again, we could reopen both replies. In a separate trial, waiting nine seconds between suspension and reactivation preserved the port and both conversations opened without those extra steps. We have not established a minimum delay. A full Worktabs restart also reused the port.
+**Before the fix for [#514](https://github.com/worktabs/worktabs/issues/514).** In both WSL configurations, suspending and immediately reactivating the tab changed its code-server port. VS Code showed Restricted Mode again. The helper did not register and the saved conversation did not open. After trusting only the disposable worktree and completing the Codex introduction again, we could reopen both replies. In a separate trial, waiting nine seconds between suspension and reactivation preserved the port and both conversations opened without those extra steps. A full Worktabs restart also reused the port.
 
 **WSL retest on 2026-12-21.** We reproduced [#514](https://github.com/worktabs/worktabs/issues/514) on `653e99a`. In one run, Worktabs picked another port after 21 ms. The WSL agent finished stopping the server after 333 ms, and we could bind the previous port on Windows after about 960 ms.
 
-With the fix applied to that commit, we repeated both WSL configurations above using the same isolated setup. We opened two live Codex conversations in a linked worktree and immediately reactivated the tab after each suspension, three times per configuration. All six attempts reused the original port, registered the helper and displayed both replies when we switched rows. None returned to Restricted Mode. A port that stays busy can still cause a [fresh workbench](usage.md#suspend-and-restore).
+We retested immediate resume with the fix applied to `653e99a` in both WSL configurations using the same isolated setup. We opened two live Codex conversations in a linked worktree and immediately reactivated the tab after each suspension, three times per configuration. All six attempts reused the original port, registered the helper and displayed both replies when we switched rows. None returned to Restricted Mode. A port that stays busy can still cause a [fresh workbench](usage.md#suspend-and-restore).
 
 **Windows sign-in check.** With an empty, existing `CODEX_HOME`, Codex offered **Sign in with ChatGPT** and Worktabs showed **Signed out** without a quota value. When the configured directory did not exist, the panel showed “ChatGPT hit a snag” and Worktabs showed **Usage unavailable**. **Retry** returned to the same error. This test left the signed-in account untouched.
 
 ### Windows and WSL in daily use
 
-On 2026-12-21 the maintainer confirmed using the official Codex extension in both local Windows tabs and WSL tabs, signed in with ChatGPT in each environment. Claude Code and Codex were both enabled. In **each** environment the maintainer could:
+On 2026-12-21 the maintainer confirmed using the official Codex extension in both local Windows tabs and WSL tabs, signed in with ChatGPT in each environment. Claude Code and Codex were both enabled. Each check below applies to both Windows and WSL.
 
-- Send a task to Codex and receive a reply.
-- Click an approval notification and return to the conversation that requested it.
-- Switch between conversations.
-- Interrupt an active turn.
-- Resume a suspended tab.
-- Continue a conversation after restarting Worktabs.
-- Edit and send the first draft when creating a worktree.
+- [x] Send a task to Codex and receive a reply.
+- [x] Click an approval notification and return to the conversation that requested it.
+- [x] Switch between conversations.
+- [x] Interrupt an active turn.
+- [x] Resume a suspended tab.
+- [x] Continue a conversation after restarting Worktabs.
+- [x] Edit and send the first draft when creating a worktree.
 
 The table records the setup at the time of the report. Worktabs was running version [0.27.0](https://github.com/worktabs/worktabs/releases/tag/v0.27.0) (release commit `454f4a7`) with code-server 4.151.0 and helper 0.10.0.
 
@@ -106,7 +108,7 @@ The Japanese Electron settings screen was checked for 28 text/accessibility labe
 
 ## Official-extension acceptance
 
-Use this checklist for a full run in each configuration. The live runs, daily-use report and individual checks above cover only part of it. Run Claude-only cells as a regression check; Codex-specific steps apply to Codex-only and both-agent cells.
+This broader checklist covers all platforms, providers and failure cases. A box stays open until every step in it has been verified in each applicable configuration. See the [recorded results](#recorded-results) for the individual checks that passed. Run Claude-only cells as a regression check; Codex-specific steps apply to Codex-only and both-agent cells.
 
 - [ ] Open a primary and a linked worktree. Confirm provider selection, each shared guidance choice after a restart, final notice handling, and agent switching. In both-agent mode, keep separate rows and badges for each provider.
 - [ ] Open two Codex threads in one tab. Confirm titles, latest prompts, cwd, elapsed state, and distinct thread content when clicking each row. No conversation editor tab should open.
