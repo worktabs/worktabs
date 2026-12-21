@@ -13,6 +13,30 @@ This is the acceptance matrix for Codex support, including thread history and fi
 
 ## Recorded results
 
+### Windows and WSL with live Codex turns
+
+On 2026-12-21 we ran Worktabs from [`5b8ea2c`](https://github.com/worktabs/worktabs/commit/5b8ea2c2f99caa0b10398a4bd43115a233fe190b) on Windows 11 x64 with Electron 45.7.0, code-server 4.151.0 and helper 0.10.0. Each run used a fresh Worktabs profile, a disposable Git repository and a linked worktree. We used the official extensions and an existing ChatGPT sign-in in each environment. Codex was the default agent with **Ask for approval** selected in Worktabs. We staged the installed packages in private test directories and redirected the WSL manager's storage there, skipping extension sync. Installation, completing a new sign-in, automatic approval review and live Claude turns remain untested.
+
+| Tab | Enabled extensions | Live turns, approval and interruption | Suspend and resume | Worktabs restart |
+|---|---|---|---|---|
+| Windows local | Codex 26.1215.40051 | Passed | Passed | Passed |
+| Windows local | Codex 26.1215.40051 and Claude Code 2.1.353 | Passed | Passed | Passed |
+| WSL Ubuntu 24.04 x86_64, NAT | Codex 26.1215.22330 | Passed | Immediate resume failed, delayed resume passed | Passed |
+| WSL Ubuntu 24.04 x86_64, NAT | Codex 26.1215.22330 and Claude Code 2.1.352 | Passed | Immediate resume failed, delayed resume passed | Passed |
+
+We used the development controls to drive the app and checked the visible Codex panel in all four runs.
+
+- We edited a free-text draft, sent it and received the expected reply. In the Windows run with both agents enabled, the initial draft timed out during onboarding. We retried the draft after completing the introduction. In all four runs a new worktree opened with an editable issue draft. We cleared it and checked a PR review draft in the same tab. Both used synthetic task metadata without a GitHub checkout or model request.
+- When a new chat already contained a draft, Worktabs kept the text and displayed “The task could not be put in the new conversation.” The dialog included the second task and **Copy task**. We closed it without changing the clipboard.
+- We sent another prompt in a new conversation and checked the titles, prompts, working directories and working counter. Switching between the two rows showed only the expected reply each time, with no conversation editor tabs.
+- After a restart, both rows returned idle with titles and no prompt text in the restored rows. We opened each row, checked its reply and continued the conversation.
+- We asked Codex to request command approval and switched tabs. The waiting count reached one and the stop risk check identified the pending approval. The test dispatched a click on the Electron notification that Worktabs created. It returned to the requesting conversation. Denying the request cleared the waiting count. In a separate turn, pressing **Stop** while Codex was working returned the row to idle. Native Windows notification delivery and clicking in Notification Center remain manual checks.
+- A row hidden in Worktabs stayed hidden after a restart. With a synthetic row for a nonexistent thread, the official extension triggered “The Codex conversation could not be restored.” Worktabs kept the row, suggested selecting an available conversation from history and could still reopen a valid thread.
+
+**WSL resume failure ([#514](https://github.com/worktabs/worktabs/issues/514)).** In both configurations, suspending and immediately reactivating the tab changed its code-server port. VS Code showed Restricted Mode again. The helper did not register and the saved conversation did not open. After trusting only the disposable worktree and completing the Codex introduction again, we could reopen both replies. In a separate trial, waiting nine seconds between suspension and reactivation preserved the port and both conversations opened without those extra steps. We have not established a minimum delay. A full Worktabs restart also reused the port.
+
+**Windows sign-in check.** With an empty, existing `CODEX_HOME`, Codex offered **Sign in with ChatGPT** and Worktabs showed **Signed out** without a quota value. When the configured directory did not exist, the panel showed “ChatGPT hit a snag” and Worktabs showed **Usage unavailable**. **Retry** returned to the same error. This test left the signed-in account untouched.
+
 ### Windows and WSL in daily use
 
 On 2026-12-21 the maintainer confirmed using the official Codex extension in both local Windows tabs and WSL tabs, signed in with ChatGPT in each environment. Claude Code and Codex were both enabled. In **each** environment the maintainer could:
@@ -32,14 +56,14 @@ The table records the setup at the time of the report. Worktabs was running vers
 | Windows 11 x64, local repository | 26.1215.40051 | 2.1.353 |
 | WSL, Ubuntu 24.04 x86_64, NAT | 26.1215.22330 | 2.1.352 |
 
-These observations come from normal use over time. The exact versions for each interaction were not recorded. [#476](https://github.com/worktabs/worktabs/issues/476) tracks a repeatable run in a disposable repository, including the Codex-only configuration.
+These observations come from normal use over time. The exact versions for each interaction were not recorded. The [controlled runs](#windows-and-wsl-with-live-codex-turns) for [#476](https://github.com/worktabs/worktabs/issues/476) used separate disposable repositories.
 
 ### Coverage by configuration
 
 | Environment | Claude only | Codex only | Both agents |
 |---|---|---|---|
-| Windows native, official extensions | Pending | Pending | Seven Codex workflows confirmed in daily use |
-| WSL, official extensions | Pending | Pending | Seven Codex workflows confirmed in daily use |
+| Windows native, official extensions | Pending | Live turns and restoration passed | Live Codex turns and restoration passed. Claude turns pending |
+| WSL, official extensions | Pending | Live checks above, immediate resume failed | Same Codex results. Claude turns pending |
 | macOS, official extensions | Signed-in Claude regression pending | Passed navigation and draft checks below; live turns pending | Passed Codex checks and provider panel switching; Claude authentication and live turns pending |
 | Windows, offline Codex fixture | Not covered | Passed navigation and lifecycle checks below | Not covered |
 | macOS, offline Codex fixture | Not covered | Passed routing, first-task drafts, persistence, suspension, archive marks | Not covered |
@@ -78,7 +102,7 @@ The Japanese Electron settings screen was checked for 28 text/accessibility labe
 
 ## Official-extension acceptance
 
-Use this checklist for a full run in each configuration. The daily-use report and individual checks above cover only part of it. Run Claude-only cells as a regression check; Codex-specific steps apply to Codex-only and both-agent cells.
+Use this checklist for a full run in each configuration. The live runs, daily-use report and individual checks above cover only part of it. Run Claude-only cells as a regression check; Codex-specific steps apply to Codex-only and both-agent cells.
 
 - [ ] Open a primary and a linked worktree. Confirm provider selection, each shared guidance choice after a restart, final notice handling, and agent switching. In both-agent mode, keep separate rows and badges for each provider.
 - [ ] Open two Codex threads in one tab. Confirm titles, latest prompts, cwd, elapsed state, and distinct thread content when clicking each row. No conversation editor tab should open.
@@ -94,15 +118,15 @@ Use this checklist for a full run in each configuration. The daily-use report an
 
 | Condition | Expected result | Current evidence | Real-machine status |
 |---|---|---|---|
-| Not signed in or expired authentication | Panel offers sign-in; branch suggestion explains where to sign in; quota remains unavailable | CLI error classification and quota tests | macOS official sign-in panel and unavailable quota checked after app-server preinitialization; signed-in comparison and other platforms pending |
+| Not signed in or expired authentication | Panel offers sign-in; branch suggestion explains where to sign in; quota remains unavailable | CLI error classification and quota tests | Windows showed sign-in with an existing empty home and quota with a signed-in account. Missing home failed as described above. macOS showed sign-in after preinitialization. Expiry and WSL sign-out pending |
 | No separate CLI on PATH | Imported extension's bundled executable is used | Local/WSL executable-resolution tests | Pending signed-in end-to-end run |
 | Missing or incompatible bundled executable | Setup message names the computer or WSL distribution and how to import the matching extension | Binary/platform validation tests | Pending |
 | Extension install/import fails | Settings retains the error; partial imports restore prior versions when possible | Validation, import transaction, and Japanese IPC tests | Full transaction pending |
-| Thread or URI route cannot be restored | Warning explains the failure and offers the sidebar/history fallback | Helper, protocol, persistence and Windows offline navigation tests | macOS official missing-thread fallback checked. Windows and WSL official failure cases pending. |
-| Composer unavailable, changed, or already has a draft | Existing input is untouched; original task is available to copy | Input guard and recovery tests; offline Electron input run | macOS official issue, PR, free-text, and linked-worktree drafts checked; protected-input failures remain covered by automated tests |
+| Thread or URI route cannot be restored | Warning explains the failure and offers the sidebar/history fallback | Helper, protocol, persistence and Windows offline navigation tests | Windows and WSL verified the history warning for a synthetic missing ID with the official extension. macOS missing-thread fallback checked. |
+| Composer unavailable, changed, or already has a draft | Existing input is untouched; original task is available to copy | Input guard and recovery tests; offline Electron input run | Windows and WSL checked existing draft protection and recovery text. Clipboard action pending. macOS checked issue, PR, free-text and linked-worktree drafts. |
 
 For each real failure test, record the displayed message and recovery outcome, with secrets omitted. A failed check remains failed until its fix is retested. Deferred checks belong to later maintainer verification. Keep their pending status in this matrix when closing the implementation and documentation issues; do not label the full matrix passed.
 
 ## Release-note scope
 
-Codex integration includes provider settings, state badges, thread navigation metadata, usage, approval preferences, and editable first-task drafts. Claude and Codex can be enabled together. Codex requires a compatible extension and sign-in in each runtime. Navigation, composer, onboarding, and permission integrations depend on the installed extension version. The maintainer confirmed live Codex conversations on Windows and WSL with both agents enabled. The macOS run covered navigation, restoration, task drafts, archive handling and panel switching without model turns. Keep release claims specific to the workflows and configurations recorded above.
+Codex integration includes provider settings, state badges, thread navigation metadata, usage, approval preferences, and editable first-task drafts. Claude and Codex can be enabled together. Codex requires a compatible extension and sign-in in each runtime. Navigation, composer, onboarding, and permission integrations depend on the installed extension version. Windows and WSL ran live Codex turns alone and with Claude enabled. Immediate WSL resume can require workspace trust and onboarding again. The macOS run covered navigation, restoration, task drafts, archive handling and panel switching without model turns. Keep release claims specific to the workflows and configurations recorded above.
