@@ -271,3 +271,89 @@ test('"Add…" in Settings adds a repository once and tells the page what went w
   assert.deepEqual(failing.config.repos, []);
   assert.equal(failing.calls.some(([name]) => name === 'addRepo'), false);
 });
+
+test('Save takes the permission mode, idle minutes and language as sent, and keeps them when not sent', async () => {
+  const sent = [];
+  const { actions, calls, config, local } = setup({
+    applySettings: async (id, changes) => sent.push([id, changes]),
+    managedSettings: () => ({ mode: config.permissionMode }),
+  });
+  Object.assign(config, { codexApprovalMode: 'auto-review', permissionMode: '', idleSuspendMinutes: 0, locale: '' });
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', idleSuspendMinutes: 0 });
+  assert.deepEqual(calls.find(([name]) => name === 'save'), ['save', []]);
+  assert.equal(config.permissionMode, '');
+  assert.deepEqual(sent, []);
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', permissionMode: 'plan', idleSuspendMinutes: 30, locale: 'ja' });
+  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', ['permissionMode', 'idleSuspendMinutes', 'locale']]);
+  assert.deepEqual([config.permissionMode, config.idleSuspendMinutes, config.locale], ['plan', 30, 'ja']);
+  // The next start of every tab, and the open tabs' next conversation through their helpers.
+  assert.deepEqual(local.managedSettings, { mode: 'plan' });
+  assert.deepEqual(sent, [['t1', { 'claudeCode.initialPermissionMode': 'plan' }]]);
+  // What Settings does not offer is not taken.
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', permissionMode: 'bypassPermissions', idleSuspendMinutes: -5, locale: 'xx' });
+  assert.deepEqual([config.permissionMode, config.idleSuspendMinutes, config.locale], ['plan', 30, 'ja']);
+  assert.equal(sent.length, 1);
+});
+
+test('a new permission mode is not sent to the tabs while Claude Code is off', async () => {
+  const sent = [];
+  const { actions, config } = setup({ applySettings: async (id, changes) => sent.push([id, changes]) });
+  Object.assign(config, { agents: ['codex'], defaultAgent: 'codex', permissionMode: 'auto' });
+  await actions.saveSettings({ agents: ['codex'], defaultAgent: 'codex', permissionMode: 'manual' });
+  assert.equal(config.permissionMode, 'manual');
+  assert.deepEqual(sent, []);
+});
+
+test('the update check at start is saved at once and only as a boolean', () => {
+  const { actions, calls, config } = setup();
+  config.updateCheck = true;
+  assert.deepEqual(actions.setUpdateCheck(false), { updateCheck: false });
+  assert.deepEqual(calls, [['save', ['updateCheck']]]);
+  assert.equal(config.updateCheck, false);
+  assert.deepEqual(actions.setUpdateCheck(false), { updateCheck: false });
+  assert.equal(calls.length, 1);
+  assert.throws(() => actions.setUpdateCheck('on'), /Invalid setting/);
+  assert.equal(config.updateCheck, false);
+});
+
+test('an extra extension is saved without the agents, installed as at start, and removed without uninstalling', async () => {
+  const written = [];
+  const { actions, calls, config, wsl } = setup({
+    saveConfig: (next, keys) => written.push(Object.fromEntries(keys.map((key) => [key, next[key]]))),
+    refreshResolvedExtensions: () => { config.resolvedExtensions = [...config.extensions, 'MS-CEINTL.vscode-language-pack-ja']; },
+  });
+  config.extensions = ['Anthropic.claude-code', 'acme.tools'];
+  assert.deepEqual(await actions.addExtension(' esbenp.prettier-vscode '), { extensions: ['acme.tools', 'esbenp.prettier-vscode'] });
+  assert.deepEqual(written, [{ extensions: ['acme.tools', 'esbenp.prettier-vscode'] }]);
+  assert.deepEqual(config.extensions, ['Anthropic.claude-code', 'acme.tools', 'esbenp.prettier-vscode']);
+  assert.deepEqual(calls.map(([name]) => name), ['ensure', 'push']);
+  // WSL tabs install it at their next start.
+  assert.ok(wsl.extensions.includes('esbenp.prettier-vscode'));
+  await assert.rejects(actions.addExtension('ACME.tools'), /already in the list/);
+  await assert.rejects(actions.addExtension('anthropic.claude-code'), /managed by Worktabs/);
+  await assert.rejects(actions.addExtension('not an id'), /extension ID/);
+  assert.equal(written.length, 1);
+
+  assert.deepEqual(actions.removeExtension('acme.tools'), { extensions: ['esbenp.prettier-vscode'] });
+  assert.deepEqual(written.at(-1), { extensions: ['esbenp.prettier-vscode'] });
+  assert.deepEqual(config.extensions, ['Anthropic.claude-code', 'esbenp.prettier-vscode']);
+  assert.equal(calls.filter(([name]) => name === 'ensure').length, 1, 'nothing is uninstalled or installed');
+  // An entry not in the list (or an agent's) changes nothing.
+  assert.deepEqual(actions.removeExtension('anthropic.claude-code'), { extensions: ['esbenp.prettier-vscode'] });
+  assert.equal(written.length, 2);
+});
+
+test('an extra extension stays saved when the install stops, and without a server it waits for the start', async () => {
+  const failing = setup({ servers: () => ({ ensureExtensions: async () => { throw new Error('VSIX missing'); } }) });
+  failing.config.extensions = [];
+  assert.deepEqual(await failing.actions.addExtension('acme.tools'), { extensions: ['acme.tools'], error: 'VSIX missing' });
+  assert.deepEqual(failing.config.extensions, ['Anthropic.claude-code', 'acme.tools']);
+  const waiting = setup({ servers: () => null });
+  waiting.config.extensions = [];
+  assert.deepEqual(await waiting.actions.addExtension('acme.tools'), { extensions: ['acme.tools'] });
+  assert.deepEqual(waiting.calls.map(([name]) => name), ['save', 'refreshResolved']);
+  const unwritable = setup({ saveConfig: () => { throw new Error('EACCES'); } });
+  unwritable.config.extensions = [];
+  await assert.rejects(unwritable.actions.addExtension('acme.tools'), /EACCES/);
+  assert.deepEqual(unwritable.config.extensions, []);
+});

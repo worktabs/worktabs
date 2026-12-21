@@ -16,6 +16,7 @@ const { saveRepository } = require('../repos/save-repository');
 const { normalizeFolder } = require('../wsl/wsl');
 const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-sources');
 const { stalledDays } = require('../repos/stalled');
+const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode, extraExtensions } = require('./general-settings');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
@@ -62,6 +63,16 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
+    // Claude Code's initial permission mode and idle suspension (Agents page), and the display
+    // language (Appearance page). The page sends the first and the last only when they were
+    // changed, so that a value written by hand that it does not offer stays; one it does not
+    // offer is not taken.
+    const permissionMode = checkedPermissionMode(input?.permissionMode);
+    if (permissionMode !== null && permissionMode !== config.permissionMode) changes.permissionMode = permissionMode;
+    const idleMinutes = checkedIdleMinutes(input?.idleSuspendMinutes);
+    if (idleMinutes !== null && idleMinutes !== config.idleSuspendMinutes) changes.idleSuspendMinutes = idleMinutes;
+    const locale = checkedLocale(input?.locale);
+    if (locale !== null && locale !== config.locale) changes.locale = locale;
     if (input?.editorSettings !== undefined) {
       // The narrower dialog no longer edits an existing title bar preference. Goes with LOCATION in
       // editor-defaults.js, once Title bar is decided. See #485.
@@ -85,6 +96,12 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme', 'window.autoDetectColorScheme']) {
         editorChanges[key] = next[key];
       }
+    }
+    // A new initial permission mode reaches the open tabs' Claude Code through their helpers, so
+    // that their next new conversation starts in it; tabs without a ready helper get it from
+    // managedSettings at their next start. undefined removes it, as managedAgentSettings does.
+    if ('permissionMode' in changes && config.agents.includes('claude')) {
+      editorChanges['claudeCode.initialPermissionMode'] = config.permissionMode || undefined;
     }
     if (Object.keys(editorChanges).length) {
       await Promise.all([...tabs.keys()].map((id) => applySettings(id, editorChanges)));
@@ -151,6 +168,62 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { root, added: true };
   }
 
+  // "Check for updates at start" on the Extensions and updates page, saved at once. The periodic
+  // checks (main.js) read config.updateCheck each time, so a change applies without a restart.
+  function setUpdateCheck(on) {
+    if (typeof on !== 'boolean') throw new Error(t('Invalid setting.'));
+    if (on !== config.updateCheck) {
+      saveConfig({ ...config, updateCheck: on }, ['updateCheck']);
+      config.updateCheck = on;
+    }
+    return { updateCheck: config.updateCheck };
+  }
+
+  // The extra extensions on the Extensions and updates page, saved at once. The file keeps only
+  // them: Worktabs adds the agents' own when it loads the settings (extensionListForAgents).
+  function writeExtensions(extras) {
+    saveConfig({ ...config, extensions: extras }, ['extensions']);
+    config.extensions = extensionListForAgents(config.agents, extras);
+    refreshResolvedExtensions();
+    // WSL tabs install what they miss at their next start.
+    for (const manager of wslServers.values()) manager.extensions = [...config.resolvedExtensions, ...helperExtensions()];
+  }
+
+  // Adds an extension ID and installs it as a start installs a missing extension: from Open VSX,
+  // past the minimum release age, into the shared extensions folder. A gallery install that fails
+  // or waits is recorded for its row in the table. Resolves { extensions } (the extra ones), with
+  // `error` when the install stopped on something else; a bad ID or a write that fails throws.
+  async function addExtension(text) {
+    const extras = addedExtension(extraExtensions(config.extensions), text, {
+      invalid: () => new Error(t('Enter an extension ID such as publisher.name.')),
+      duplicate: (id) => new Error(t('{id} is already in the list.', { id })),
+      managed: (id) => new Error(t('{name} is managed by Worktabs.', { name: id })),
+    });
+    writeExtensions(extras);
+    const local = servers();
+    if (local) {
+      try { await local.ensureExtensions(extensionSpecs()); }
+      catch (error) {
+        log(`extensions: ${error.message}`);
+        return { extensions: extras, error: error.message };
+      }
+      finally { pushState(); }
+    }
+    return { extensions: extras };
+  }
+
+  // Takes an entry out of the list. The extension stays installed: other settings files or tabs
+  // may use the shared folder, and nothing else removes extensions by hand either.
+  function removeExtension(entry) {
+    const extras = extraExtensions(config.extensions);
+    const next = extras.filter((each) => each !== entry);
+    if (next.length === extras.length) return { extensions: extras };
+    writeExtensions(next);
+    // The side bar's card of failed installs leaves out what is no longer configured.
+    pushState();
+    return { extensions: next };
+  }
+
   async function openConfigFile() {
     if (!exists(config.file)) saveConfig(config);
     const error = await openPath(config.file);
@@ -192,7 +265,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { ok: true };
   }
 
-  return { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, openConfigFile, browseExtensionSource, openDesktopCode };
+  return { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode };
 }
 
 module.exports = { createSettingsActions };

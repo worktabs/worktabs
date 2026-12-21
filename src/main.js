@@ -49,6 +49,7 @@ const { createGithubPages } = require('./repos/github-pages');
 const { createGithubView } = require('./window/github-view');
 const { createMenus, groupName } = require('./window/menus');
 const { createSettingsActions } = require('./window/settings-actions');
+const { extraExtensions } = require('./window/general-settings');
 const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
 const { localHookInput, wireHooks } = require('./conversations/hook-events');
@@ -895,7 +896,8 @@ const selfUpdate = createSelfUpdate({
 });
 
 // Checks for a new version of Worktabs at start and then twice a day, as the app may stay open
-// for days.
+// for days. The timer runs either way and asks updateCheck each time, so that turning it on or
+// off in Settings applies without a restart.
 function startSelfUpdates() {
   if (!selfTarget.checkable) return;
   if (selfTarget.appPath) {
@@ -903,9 +905,10 @@ function startSelfUpdates() {
     catch (error) { logUpdate(`worktabs: could not remove the last update's folders: ${error.message}`); }
   }
   selfUpdate.showLastResult();
-  if (!config.updateCheck) return;
-  selfUpdate.check();
-  setInterval(() => selfUpdate.check(), 12 * 60 * 60 * 1000);
+  if (config.updateCheck) selfUpdate.check();
+  setInterval(() => {
+    if (config.updateCheck) selfUpdate.check();
+  }, 12 * 60 * 60 * 1000);
 }
 
 // ---- Repositories and settings -------------------------------------------------------------
@@ -988,7 +991,7 @@ const sourcesPane = createSourcesPane({
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
@@ -1068,7 +1071,13 @@ function restartApp() {
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
 function openSettingsDialog(section = 'general', focus = '') {
-  return appDialogs.openOnce(settingsDialog({ ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
+  return appDialogs.openOnce(settingsDialog({
+    ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
+    // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
+    extensions: extraExtensions(config.extensions),
+    // What "Follow the system" stands for, now (the app took it at start).
+    systemLanguage: resolveLanguage('', app.getPreferredSystemLanguages()),
+  }));
 }
 
 // Shows a folder in the file manager, or with `select` an item selected in its folder. On
@@ -1479,7 +1488,7 @@ registerIpc(ipcMain, appIpcRoutes({
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
-  addRepositoryFromSettings,
+  addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension,
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
@@ -1761,12 +1770,17 @@ function startBackgroundServices() {
   }
   prepareWsl();
   pushState();
-  if (config.idleSuspendMinutes > 0) setInterval(suspendIdleTabs, 60 * 1000);
+  // Every minute even while idleSuspendMinutes is 0, which suspends nothing, so that a change in
+  // Settings applies without a restart.
+  setInterval(suspendIdleTabs, 60 * 1000);
   // While the window stays in front, as it does all day for work in its tabs (see readApproved).
   setInterval(() => refreshApproved(), APPROVED_EVERY);
   // An install owns the update card. Check for other updates after it releases the card.
   setupAgents(config).then(() => {
     if (config.updateCheck) return checkForUpdates();
   }).catch((error) => logUpdate(`check failed: ${error.message}`));
-  if (config.updateCheck) setInterval(checkLocalExtensionUpdates, 60000);
+  // As for the app's own checks, the switch is read each time (Settings can change it).
+  setInterval(() => {
+    if (config.updateCheck) checkLocalExtensionUpdates();
+  }, 60000);
 }

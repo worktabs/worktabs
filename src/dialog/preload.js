@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('host', {
     checkApp: () => ipcRenderer.invoke('settings:check-app'),
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
+    setUpdateCheck: (on) => ipcRenderer.invoke('settings:update-check', on),
   },
   // The Local MCP page. Each change resolves with the new state, and a token only from the
   // change that issued it.
@@ -82,5 +83,7 @@ contextBridge.exposeInMainWorld('host', {
     page: (id) => ipcRenderer.invoke('extensions:page', id),
     check: (target) => ipcRenderer.invoke('extensions:check', target),
     update: () => ipcRenderer.invoke('extensions:update'),
+    addExtra: (id) => ipcRenderer.invoke('extensions:add-extra', id),
+    removeExtra: (entry) => ipcRenderer.invoke('extensions:remove-extra', entry),
   },
 });
