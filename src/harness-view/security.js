@@ -636,6 +636,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
         previewDialog();
       });
       node.setAttribute('aria-pressed', String(state.dialog.choice[key] === value));
+      node.dataset.choice = `${key}:${value}`;
       group.append(node);
     }
     return group;
@@ -649,6 +650,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       case 'overrides': return t('It is narrower than the rule {rule}, so it decides this connection instead.', { rule: note.rule || '' });
       case 'still-decided': return note.rule ? t('The rule {rule} still decides this connection, so this rule changes nothing here.', { rule: note.rule })
         : t('This rule does not decide this connection, so it changes nothing here.');
+      case 'address-dependent': return t('Whether it decides this connection depends on the addresses the name resolves to: it opens the internal ones.');
       case 'future-only': return t('It applies to connections from now on. Nothing is sent again: run what failed again yourself.');
       case 'public-only': return t('In Strict and Offline it opens public addresses only.');
       case 'internal-needed': return t('This name led to an internal address. Turn on “Internal addresses too” to allow that.');
@@ -670,6 +672,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function renderDialog() {
     const dialog = state.dialog;
     const body = $('sec-dialog-body');
+    // The controls are built again with each preview: the focus moves to the same choice in the
+    // new ones, so the keyboard stays in the dialog.
+    const active = /** @type {HTMLElement | null} */ (document.activeElement);
+    const focused = active && body.contains(active) ? active.dataset.choice || '' : null;
     body.replaceChildren();
     if (!dialog) return;
     const { from, options, choice, preview } = dialog;
@@ -702,6 +708,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const box = /** @type {HTMLInputElement} */ (el('input'));
       box.type = 'checkbox';
       box.checked = Boolean(choice.internal);
+      box.dataset.choice = 'internal';
       box.addEventListener('change', () => {
         state.dialog.choice = { ...state.dialog.choice, internal: box.checked };
         previewDialog();
@@ -725,6 +732,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       view.append(notes);
     }
     body.append(view);
+    if (focused !== null) {
+      const controls = /** @type {HTMLElement[]} */ ([...body.querySelectorAll('button'), ...body.querySelectorAll('input')]);
+      (controls.find((node) => node.dataset.choice === focused) || controls[0])?.focus();
+    }
     const save = /** @type {HTMLButtonElement} */ ($('sec-dialog-save'));
     save.disabled = !preview || Boolean(preview.error) || dialog.saving;
     save.textContent = !prompt ? t('Save the rule') : choice.action === 'allow' ? t('Save the rule and allow') : t('Save the rule and deny');

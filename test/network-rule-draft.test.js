@@ -72,3 +72,10 @@ test('a name Offline refused offers internal addresses, since the row does not k
   const notes = /** @type {any} */ (previewRule(null, { ...from, offline: true }, choice)).notes.map((/** @type {any} */ note) => note.code);
   assert.ok(notes.includes('public-only'));
 });
+
+test('a rule for a name’s internal addresses is not said to change nothing: that depends on the addresses', () => {
+  const offline = JSON.stringify({ version: 1, mode: 'offline' });
+  const notes = /** @type {any} */ (previewRule(offline, { ...from, offline: true }, { ...choice, internal: true })).notes.map((/** @type {any} */ note) => note.code);
+  assert.ok(notes.includes('address-dependent'));
+  assert.ok(!notes.includes('still-decided'));
+});

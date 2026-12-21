@@ -118,7 +118,10 @@ function previewRule(text, from, choice) {
   const now = decidingRule(after, from);
   /** @type {{ code: string, rule?: string | null, scope?: string | null }[]} */
   const notes = [];
-  if (now.rule !== id) notes.push({ code: 'still-decided', rule: now.rule, scope: now.scope });
+  // The preview has no addresses for a name. A rule for its internal addresses decides only once
+  // the name resolves to one, which the preview cannot tell: say so rather than "changes nothing".
+  if (now.rule === null && drafted.rule.internal) notes.push({ code: 'address-dependent' });
+  else if (now.rule !== id) notes.push({ code: 'still-decided', rule: now.rule, scope: now.scope });
   else if (was.rule) notes.push({ code: 'overrides', rule: was.rule, scope: was.scope });
   notes.push({ code: 'future-only' });
   const rule = drafted.rule;

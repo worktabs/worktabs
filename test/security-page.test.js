@@ -654,9 +654,13 @@ test('the rule dialog previews each choice, saves through the main process and s
   assert.match($('sec-dialog-body').textContent, /The rule to saveallow · https:\/\/pypi\.org:443 · worktree api-fix/);
   assert.match($('sec-dialog-body').textContent, /This name or address only/);
   assert.equal($('sec-dialog-save').textContent, 'Save the rule');
-  // Each choice asks for a preview again.
-  buttonNamed($('sec-dialog-body'), 'All').click();
+  // Each choice asks for a preview again; the focus stays on the same choice in the new controls.
+  const all = buttonNamed($('sec-dialog-body'), 'All');
+  all.focus();
+  all.click();
   await flush();
+  assert.notEqual(document.activeElement, all);
+  assert.equal(document.activeElement.dataset.choice, 'protocol:all');
   assert.deepEqual(actions.calls.at(-1)[2].protocol, 'all');
   assert.match($('sec-dialog-body').textContent, /allow · \*:\/\/pypi\.org:443/);
   buttonNamed($('sec-dialog-body'), 'Whole app').click();
