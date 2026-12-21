@@ -19,6 +19,16 @@ function configFrom(t, user = {}) {
   return loadConfig(appDir, userDataDir, false);
 }
 
+test('preview releases require a boolean opt-in and survive a save', (t) => {
+  assert.equal(configFrom(t).previewReleases, false);
+  assert.equal(configFrom(t, { previewReleases: 'true' }).previewReleases, false);
+  const config = configFrom(t, { previewReleases: true });
+  assert.equal(config.previewReleases, true);
+  config.previewReleases = false;
+  saveConfig(config);
+  assert.equal(JSON.parse(fs.readFileSync(config.file, 'utf8')).previewReleases, false);
+});
+
 test('a failed settings replacement keeps unrelated values and a retry uses the latest file', (t) => {
   const config = configFrom(t, { extra: { setting: 1 }, locale: 'en' });
   const original = fs.readFileSync(config.file, 'utf8');

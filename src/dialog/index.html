@@ -87,6 +87,17 @@
             <h2 id="settings-title" data-i18n="Worktabs settings"></h2>
             <span id="settings-version"></span>
             <button id="settings-check" class="button" type="button" data-i18n="Check for Worktabs updates" hidden></button>
+            <div id="settings-channel" hidden>
+              <label class="agent-row">
+                <span class="checkbox">
+                  <input id="settings-previews" type="checkbox" aria-describedby="settings-channel-hint" />
+                  <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
+                </span>
+                <span data-i18n="Receive preview releases"></span>
+              </label>
+              <span id="settings-channel-hint"></span>
+              <button id="settings-stable" class="button" type="button" data-i18n="Return to stable…" hidden></button>
+            </div>
           </div>
           <div id="settings-update-status" role="status" hidden></div>
           <section id="settings-app-update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>

@@ -46,7 +46,7 @@ interface DialogHost {
   settings: {
     updates(): Promise<any>;
     onUpdates(callback: (state: any) => void): void;
-    startAppUpdate(): Promise<any>;
+    startAppUpdate(confirmedStable?: string): Promise<any>;
     restartAppUpdate(): Promise<any>;
     installOnQuit(): Promise<any>;
     cancelAppUpdate(): Promise<any>;
@@ -55,6 +55,8 @@ interface DialogHost {
     openAppReleaseNotes(): Promise<any>;
     cancelUpdate(): Promise<any>;
     dismissUpdate(): Promise<any>;
+    setPreviewReleases(enabled: boolean): Promise<{ ok?: boolean, error?: string } | null>;
+    returnToStable(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;

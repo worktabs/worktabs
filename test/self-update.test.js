@@ -51,13 +51,50 @@ test('the newest release skips drafts, prereleases, older versions, and releases
   assert.equal(newestRelease([release('0.5.3'), release('0.6.0'), release('0.5.4')], '0.5.2', MAC).version, '0.6.0');
 });
 
+test('previews are opt-in and compete with stable by version on each platform', () => {
+  const releases = [
+    release('1.2.0-preview.2', { prerelease: true }),
+    release('1.3.0-preview.1', { prerelease: true, draft: true }),
+    release('1.3.0-preview.2', { prerelease: true, assets: ['SHA256SUMS.txt'] }),
+    release('1.3.0-preview.3'),
+    release('1.3.0', { prerelease: true }),
+    release('1.3.0-rc.1', { prerelease: true }),
+    release('1.2.0-preview.10', { prerelease: true }),
+    release('1.1.1'),
+  ];
+  for (const machine of [WIN, MAC]) {
+    const pick = (current, options) => newestRelease(releases, current, machine, options);
+    const previews = { previewReleases: true };
+    assert.equal(pick('1.1.0').version, '1.1.1');
+    const preview = pick('1.1.0', previews);
+    assert.equal(preview.version, '1.2.0-preview.10');
+    assert.equal(preview.asset.name, assetName(preview.version, machine));
+    assert.equal(pick('1.2.0-preview.2', previews).version, preview.version);
+    assert.equal(pick(preview.version, previews), null);
+    assert.equal(pick(preview.version), null);
+    assert.equal(pick('1.2.0', previews), null);
+    assert.equal(pick('1.2.0', { returnToStable: true }), null);
+    assert.equal(pick(preview.version, { returnToStable: true }).version, '1.1.1');
+    const final = [...releases, release('1.2.0')];
+    for (const previewReleases of [false, true]) {
+      assert.equal(newestRelease(final, preview.version, machine, { previewReleases }).version, '1.2.0');
+    }
+  }
+});
+
 test('releases come through gh when it answers, and from the API otherwise', async () => {
   const asked = [];
   const getJson = async (url) => { asked.push(url); return ['api']; };
-  assert.deepEqual(await fetchReleases({ runGh: async (args) => JSON.stringify([args.join(' ')]), getJson }), ['api repos/worktabs/worktabs/releases?per_page=10']);
+  assert.deepEqual(await fetchReleases({ runGh: async (args) => JSON.stringify([args.join(' ')]), getJson }), ['api repos/worktabs/worktabs/releases?per_page=50']);
   assert.deepEqual(asked, []);
   assert.deepEqual(await fetchReleases({ runGh: async () => { throw new Error('not signed in'); }, getJson }), ['api']);
-  assert.deepEqual(asked, ['https://api.github.com/repos/worktabs/worktabs/releases?per_page=10']);
+  assert.deepEqual(asked, ['https://api.github.com/repos/worktabs/worktabs/releases?per_page=50']);
+});
+
+test('a full page of previews cannot hide the latest stable release', async () => {
+  const releases = await fetchReleases({ runGh: null, getJson: async (url) => url.endsWith('&page=2')
+    ? [release('1.0.0')] : Array(50).fill(release('1.1.0-preview.1', { prerelease: true })) });
+  assert.equal(newestRelease(releases, '0.9.0', WIN).version, '1.0.0');
 });
 
 test('the checksum is read from sha256sum output', () => {
@@ -414,6 +451,96 @@ function service(overrides = {}) {
   };
   return { update: createSelfUpdate(deps), calls };
 }
+
+test('opting out drops stale checks, offers and a pending preview restart', async () => {
+  const saved = [];
+  const { update, calls } = service({
+    find: async (options) => newestRelease([release('0.6.0-preview.1', { prerelease: true })], '0.5.2', WIN, options),
+    savePreviewReleases: (enabled) => saved.push(enabled),
+    risks: async () => ({ busy: ['tab'], unobserved: false }),
+    sleep: async () => update.setPreviewReleases(false),
+  });
+  update.setPreviewReleases(true);
+  const stale = update.check();
+  update.setPreviewReleases(false);
+  await stale;
+  assert.equal(update.state.status, 'none');
+  update.setPreviewReleases(true);
+  await update.check();
+  assert.equal(update.state.status, 'available');
+  update.setPreviewReleases(false);
+  await update.start();
+  assert.equal(update.state.status, 'none');
+  update.setPreviewReleases(true);
+  await update.check();
+  await update.start();
+  await update.restart();
+  update.onQuit();
+  assert.equal(update.state.status, 'none');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(saved, [true, false, true, false, true, false]);
+});
+
+test('a failed settings write keeps the previous channel', async () => {
+  const { update } = service({
+    savePreviewReleases: () => { throw new Error('read only'); },
+    find: async ({ previewReleases }) => previewReleases ? { version: '0.6.0-preview.1' } : null,
+  });
+  assert.throws(() => update.setPreviewReleases(true), /read only/);
+  await update.check();
+  assert.equal(update.state.status, 'none');
+});
+
+test('only an explicit return and confirmation of that stable version allow a downgrade', async () => {
+  const currentVersion = '0.7.0-preview.1';
+  const releases = [release('0.7.0-preview.2', { prerelease: true }), release('0.5.0'), release('0.6.0')];
+  const { update, calls } = service({
+    currentVersion, previewReleases: true,
+    find: async (options) => newestRelease(releases, currentVersion, WIN, options),
+  });
+  const request = { manual: true, returnToStable: true };
+  await update.check(request);
+  assert.equal(update.state.status, 'none');
+  update.setPreviewReleases(false);
+  await update.check({ manual: true });
+  await update.check({ returnToStable: true });
+  assert.equal(update.state.status, 'none');
+  await update.check(request);
+  assert.equal(update.state.returnToStable, true);
+  assert.equal(update.state.version, '0.6.0');
+  await update.start();
+  await update.start('0.5.0');
+  update.onQuit();
+  assert.deepEqual(calls, []);
+  update.dismiss();
+  await update.start('0.6.0');
+  assert.equal(update.state.status, 'none');
+  await update.check(request);
+  await update.start('0.6.0');
+  update.onQuit();
+  assert.deepEqual(calls, [['swap', '/s', '0.6.0', false]]);
+});
+
+test('a failed return needs confirmation again and opting back in disarms a staged return', async () => {
+  let attempts = 0;
+  const { update, calls } = service({
+    currentVersion: '0.7.0-preview.1',
+    stage: async () => {
+      if (++attempts === 1) throw new Error('offline');
+      return { staged: '/s', container: '/c' };
+    },
+  });
+  await update.check({ manual: true, returnToStable: true });
+  await update.start('0.6.0');
+  await update.start();
+  assert.equal(update.state.status, 'failed');
+  assert.equal(attempts, 1);
+  await update.start('0.6.0');
+  assert.equal(update.state.status, 'ready');
+  update.setPreviewReleases(true);
+  update.onQuit();
+  assert.deepEqual(calls, []);
+});
 
 test('a found version is offered, downloaded on request, and swapped in when the app quits', async () => {
   const { update, calls } = service();

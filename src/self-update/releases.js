@@ -3,7 +3,8 @@
 const semver = require('semver');
 
 const REPO = 'worktabs/worktabs';
-const RELEASES = `repos/${REPO}/releases?per_page=10`;
+const PAGE_SIZE = 50;
+const RELEASES = `repos/${REPO}/releases?per_page=${PAGE_SIZE}`;
 const CHECKSUMS = 'SHA256SUMS.txt';
 
 // The zip the release workflow publishes for this machine, or null when it publishes none. The
@@ -14,15 +15,24 @@ function assetName(version, { platform = process.platform, arch = process.arch }
   return null;
 }
 
+function isPreview(version) {
+  return /^\d+\.\d+\.\d+-preview\.\d+$/.test(version);
+}
+
 // The newest release newer than `current`, as { version, notesUrl, asset: { name, url, size },
-// checksumsUrl }, or null. Drafts and prereleases are skipped, and so is a release without both
-// the zip for this machine and its checksums.
-function newestRelease(releases, current, machine = {}) {
+// checksumsUrl }, or null. Opting in adds preview builds to the stable candidates.
+function newestRelease(releases, current, machine = {}, { previewReleases = false, returnToStable = false } = {}) {
+  // Only an explicit return from a preview can lift the minimum version.
+  const allowOlder = returnToStable && isPreview(current);
   let best = null;
   for (const release of releases || []) {
-    if (release.draft || release.prerelease) continue;
-    const version = semver.valid(String(release.tag_name || '').replace(/^v/, ''));
-    if (!version || semver.prerelease(version) || !semver.gt(version, current)) continue;
+    if (release.draft) continue;
+    const version = semver.valid(release.tag_name);
+    if (!version || (!allowOlder && !semver.gt(version, current))) continue;
+    // Require both the preview tag and GitHub flag. Neither alone can opt a stable user in.
+    if (release.prerelease || semver.prerelease(version)) {
+      if (returnToStable || !previewReleases || !release.prerelease || !isPreview(version) || release.tag_name !== `v${version}`) continue;
+    }
     if (best && !semver.gt(version, best.version)) continue;
     const name = assetName(version, machine);
     const assets = release.assets || [];
@@ -42,11 +52,19 @@ function newestRelease(releases, current, machine = {}) {
 // The releases, through gh when it is signed in to github.com (the account's own rate limit),
 // else without signing in. `runGh(args)` resolves gh's output; `getJson(url)` fetches JSON.
 async function fetchReleases({ runGh, getJson }) {
-  if (runGh) {
-    try { return JSON.parse(await runGh(['api', RELEASES])); }
-    catch { /* gh is missing or not signed in to github.com: ask without signing in. */ }
+  // A run of previews can push the latest stable release off the first page, or vice versa.
+  const releases = [];
+  for (let page = 1; ; page++) {
+    const route = page === 1 ? RELEASES : `${RELEASES}&page=${page}`;
+    let batch;
+    if (runGh) {
+      try { batch = JSON.parse(await runGh(['api', route])); }
+      catch { runGh = null; }
+    }
+    batch ??= await getJson(`https://api.github.com/${route}`);
+    releases.push(...batch);
+    if (batch.length < PAGE_SIZE) return releases;
   }
-  return getJson(`https://api.github.com/${RELEASES}`);
 }
 
 // The SHA-256 of `name` in a SHA256SUMS.txt (sha256sum's format), lowercase, or null.
@@ -58,4 +76,4 @@ function checksumOf(text, name) {
   return null;
 }
 
-module.exports = { assetName, checksumOf, fetchReleases, newestRelease };
+module.exports = { assetName, checksumOf, fetchReleases, isPreview, newestRelease };

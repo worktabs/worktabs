@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a v* tag (`npm version`, docs/releasing.md) builds the Windows installer and zip and the
-# macOS zip from that commit and publishes them, with their SHA-256, as a GitHub release.
+# Stable (vX.Y.Z) and preview (vX.Y.Z-preview.N) tags use the same builds and checksums.
+# Only the publication step distinguishes prereleases (docs/releasing.md).
 on:
   push:
     tags: ['v*']
