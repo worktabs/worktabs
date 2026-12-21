@@ -1,5 +1,5 @@
 const path = require('path');
-const { nestConversations } = require('../sidebar/model');
+const { conversationName, nestConversations } = require('../sidebar/model');
 const { parseLinuxPath } = require('../wsl/wsl');
 
 // Use the sidebar's live rows. Looking at the overview must not start a sleeping
@@ -19,9 +19,12 @@ function sessionOverview(active, tabs, conversations) {
         // Unknown parents (including cycles) provide no navigation target.
         if (!depth) parent = null;
         if (parent?.children && row.timeline) {
+          // Name a child as the sidebar does. Newer Codex servers report a spawned child only by
+          // its agent path, with no nickname or role, so that is often the only name there is.
+          // An empty name leaves Activity its generic label.
           parent.children.push({
             key: JSON.stringify([tab.id, row.id]), depth,
-            name: (row.agentNickname || row.agentRole || '').slice(0, 100),
+            name: conversationName(row, '').slice(0, 100),
             display: row.display, timeline: row.timeline,
           });
         }
