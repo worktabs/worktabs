@@ -86,5 +86,12 @@ test('a connection whose end was lost goes when the core\'s stats leave it out o
   time = 5100;
   timers.shift()?.();
   assert.deepEqual(connections.list(), []);
-  assert.equal(timers.length, 0, 'nothing open, nothing to check');
+  // The stats were only lost: when they list the connections again, they are back.
+  time = 7000;
+  connections.bytes(1, [{ conn: 1, up: 50, down: 70 }, { conn: 3, up: 1, down: 1 }]);
+  assert.deepEqual(connections.list().map((item) => [item.key, item.up]), [['1:1', 50], ['1:3', 1]]);
+  // A long silence forgets them; then there is nothing left to check.
+  for (time = 10_000; time < 70_000 && timers.length; time += 3000) timers.shift()?.();
+  assert.deepEqual(connections.list(), []);
+  assert.equal(timers.length, 0, 'nothing kept, nothing to check');
 });

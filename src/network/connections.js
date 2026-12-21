@@ -9,9 +9,10 @@
 // numbers start again, never adds to or merges with the old ones; the old run's connections go
 // when its process exits, since they were reset with it.
 // The core drops events when Worktabs reads too slowly, a `finished` among them. Its stats list
-// every open connection once a second while any is open, so a connection missing from them, or
-// one of a run that stopped reporting, has ended and is dropped: a lost event never leaves a
-// connection open for good.
+// every open connection once a second while any is open, so a connection missing from them has
+// ended and is dropped. Stats can be dropped too: a run that stops reporting has most likely
+// nothing open, so its connections are hidden, shown again if its stats list them later, and
+// forgotten after a long silence. A lost event never leaves a connection open for good.
 // Testable without Electron.
 
 /** @typedef {import('./activity').ActivityEvent['source']} ActivitySource */
@@ -28,8 +29,10 @@
 // A connection the stats leave out is dropped once it is older than this: one opened just after
 // the core read its list is not in it yet.
 const SETTLED = 1500;
-// With nothing reported for this long, the run has nothing open.
+// With nothing reported for this long, the run's connections are hidden...
 const QUIET = 3000;
+// ...and with nothing for this long, forgotten.
+const FORGET = 60_000;
 
 const count = (/** @type {unknown} */ value) => Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? /** @type {number} */ (value) : 0;
 
@@ -37,7 +40,7 @@ const count = (/** @type {unknown} */ value) => Number.isSafeInteger(value) && /
  * @param {{ now?: () => number, schedule?: (fn: () => void, ms: number) => any }} [options]
  */
 function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
-  /** @type {Map<string, OpenConnection & { at: number, shown: boolean, run: number }>} */
+  /** @type {Map<string, OpenConnection & { at: number, shown: boolean, run: number, quiet: boolean }>} */
   const open = new Map();
   // When each run last reported its open connections.
   /** @type {Map<number, number>} */
@@ -75,7 +78,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
     const time = now();
     open.set(key, {
       key, run, since: time, at: time, source: who, protocol: '', host: '', port: 0, kind: null, upstream,
-      up: 0, down: 0, upRate: 0, downRate: 0, pending: false, shown: false,
+      up: 0, down: 0, upRate: 0, downRate: 0, pending: false, shown: false, quiet: false,
     });
     arm();
   }
@@ -119,7 +122,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
       // Counts only grow within a run; a smaller one would be a new count, not negative traffic.
       item.upRate = Math.round(Math.max(0, up - item.up) / seconds);
       item.downRate = Math.round(Math.max(0, down - item.down) / seconds);
-      Object.assign(item, { up: Math.max(up, item.up), down: Math.max(down, item.down), at: time });
+      Object.assign(item, { up: Math.max(up, item.up), down: Math.max(down, item.down), at: time, quiet: false });
       any = any || item.shown;
     }
     if (any) changed();
@@ -164,14 +167,18 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
     if (any) changed();
   }
 
-  // A run that stopped reporting has nothing open: the core reports every second while it has.
+  // A run that stopped reporting most likely has nothing open: the core reports every second while
+  // it has. Its stats may have been dropped too, so its connections are hidden, not deleted, until
+  // the silence is long.
   function sweep() {
     sweeping = null;
     const time = now();
     let any = false;
     for (const [key, item] of open) {
-      if (time - Math.max(reported.get(item.run) ?? 0, item.since) < QUIET) continue;
-      open.delete(key);
+      const silent = time - Math.max(reported.get(item.run) ?? 0, item.since);
+      if (silent >= FORGET) open.delete(key);
+      else if (silent >= QUIET && !item.quiet) item.quiet = true;
+      else continue;
       any = any || item.shown;
     }
     if (any) changed();
@@ -187,7 +194,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
    * @returns {OpenConnection[]}
    */
   function list() {
-    return [...open.values()].filter((item) => item.shown).map((item) => ({
+    return [...open.values()].filter((item) => item.shown && !item.quiet).map((item) => ({
       key: item.key, since: item.since, source: { ...item.source }, protocol: item.protocol, host: item.host, port: item.port,
       kind: item.kind, upstream: item.upstream, up: item.up, down: item.down, upRate: item.upRate, downRate: item.downRate, pending: item.pending,
     }));
