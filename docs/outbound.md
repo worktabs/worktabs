@@ -157,7 +157,7 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 - **Filters:** repository, worktree, agent, environment (Windows, macOS, WSL or SSH, from the worktree's folder) and destination above the tabs, and the outcome toggles and a text search in the feed's heading. They apply to the tiles and the rows alike.
 - **Clear** empties the feed in the view (open connections stay), and **LIVE** pauses the feed until you click it again.
 
-Open connections are counted per run of the core. When the core restarts, the connections it had are gone (they were reset with it), and the new run's connections are new ones, so nothing is counted twice. The view reads everything again each time it opens.
+Open connections are counted per run of the core. When the core restarts, the connections it had are gone (they were reset with it), and the new run's connections are new ones, so nothing is counted twice. The core lists its open connections once a second; one it no longer lists, for example because its end was among the events the core dropped, leaves the list within a few seconds. The view reads everything again each time it opens.
 
 ## The core
 

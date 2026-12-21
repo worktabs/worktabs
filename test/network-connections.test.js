@@ -60,3 +60,31 @@ test('a restarted core numbers its connections again without merging with or kee
   connections.destination(2, 'x', npm, null);
   assert.equal(connections.list().length, 1);
 });
+
+test('a connection whose end was lost goes when the core\'s stats leave it out or stop', () => {
+  let time = 0;
+  /** @type {(() => void)[]} */
+  const timers = [];
+  const connections = createConnections({ now: () => time, schedule: (fn) => timers.push(fn) });
+  const open = (/** @type {number} */ conn) => {
+    connections.opened(1, conn, source, false);
+    connections.destination(1, conn, npm, 'connect');
+  };
+  open(1);
+  open(2);
+  time = 1000;
+  // Just opened, a connection may be missing from a list the core read a moment before.
+  open(3);
+  time = 2000;
+  // The core lost the end of 2: its stats list only 1, and 3 is too new to judge.
+  connections.bytes(1, [{ conn: 1, up: 1, down: 1 }]);
+  assert.deepEqual(connections.list().map((item) => item.key), ['1:1', '1:3']);
+  // Then every end is lost and the core, with nothing open, stops reporting.
+  time = 4000;
+  timers.shift()?.();
+  assert.equal(connections.list().length, 2, 'reported 2 s ago');
+  time = 5100;
+  timers.shift()?.();
+  assert.deepEqual(connections.list(), []);
+  assert.equal(timers.length, 0, 'nothing open, nothing to check');
+});

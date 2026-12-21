@@ -8,6 +8,10 @@
 // Connections are keyed by the run of the core and its own number, so a restarted core, whose
 // numbers start again, never adds to or merges with the old ones; the old run's connections go
 // when its process exits, since they were reset with it.
+// The core drops events when Worktabs reads too slowly, a `finished` among them. Its stats list
+// every open connection once a second while any is open, so a connection missing from them, or
+// one of a run that stopped reporting, has ended and is dropped: a lost event never leaves a
+// connection open for good.
 // Testable without Electron.
 
 /** @typedef {import('./activity').ActivityEvent['source']} ActivitySource */
@@ -21,12 +25,24 @@
  * }} OpenConnection
  */
 
+// A connection the stats leave out is dropped once it is older than this: one opened just after
+// the core read its list is not in it yet.
+const SETTLED = 1500;
+// With nothing reported for this long, the run has nothing open.
+const QUIET = 3000;
+
 const count = (/** @type {unknown} */ value) => Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? /** @type {number} */ (value) : 0;
 
-/** @param {{ now?: () => number }} [options] */
-function createConnections({ now = Date.now } = {}) {
-  /** @type {Map<string, OpenConnection & { at: number, shown: boolean }>} */
+/**
+ * @param {{ now?: () => number, schedule?: (fn: () => void, ms: number) => any }} [options]
+ */
+function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
+  /** @type {Map<string, OpenConnection & { at: number, shown: boolean, run: number }>} */
   const open = new Map();
+  // When each run last reported its open connections.
+  /** @type {Map<number, number>} */
+  const reported = new Map();
+  let sweeping = null;
   /** @type {Set<() => void>} */
   const listeners = new Set();
 
@@ -58,9 +74,10 @@ function createConnections({ now = Date.now } = {}) {
     }
     const time = now();
     open.set(key, {
-      key, since: time, at: time, source: who, protocol: '', host: '', port: 0, kind: null, upstream,
+      key, run, since: time, at: time, source: who, protocol: '', host: '', port: 0, kind: null, upstream,
       up: 0, down: 0, upRate: 0, downRate: 0, pending: false, shown: false,
     });
+    arm();
   }
 
   /**
@@ -86,7 +103,14 @@ function createConnections({ now = Date.now } = {}) {
   function bytes(run, conns) {
     if (!Array.isArray(conns)) return;
     const time = now();
+    reported.set(run, time);
     let any = false;
+    const listed = new Set(conns.map((entry) => keyOf(run, entry && entry.conn)));
+    for (const [key, item] of open) {
+      if (item.run !== run || listed.has(key) || time - item.since < SETTLED) continue;
+      open.delete(key);
+      any = any || item.shown;
+    }
     for (const entry of conns) {
       const item = open.get(keyOf(run, entry && entry.conn) || '');
       if (!item) continue;
@@ -130,6 +154,7 @@ function createConnections({ now = Date.now } = {}) {
    * @param {number} run
    */
   function endRun(run) {
+    reported.delete(run);
     let any = false;
     for (const [key, item] of open) {
       if (!key.startsWith(`${run}:`)) continue;
@@ -137,6 +162,24 @@ function createConnections({ now = Date.now } = {}) {
       any = any || item.shown;
     }
     if (any) changed();
+  }
+
+  // A run that stopped reporting has nothing open: the core reports every second while it has.
+  function sweep() {
+    sweeping = null;
+    const time = now();
+    let any = false;
+    for (const [key, item] of open) {
+      if (time - Math.max(reported.get(item.run) ?? 0, item.since) < QUIET) continue;
+      open.delete(key);
+      any = any || item.shown;
+    }
+    if (any) changed();
+    arm();
+  }
+
+  function arm() {
+    if (!sweeping && open.size) sweeping = schedule(sweep, QUIET);
   }
 
   /**
@@ -160,6 +203,17 @@ function createConnections({ now = Date.now } = {}) {
   }
 
   return { opened, destination, bytes, pending, ended, endRun, list, subscribe };
+}
+
+/**
+ * A timer that does not keep the process alive.
+ * @param {() => void} fn
+ * @param {number} ms
+ */
+function unrefTimer(fn, ms) {
+  const timer = setTimeout(fn, ms);
+  timer.unref?.();
+  return timer;
 }
 
 module.exports = { createConnections };
