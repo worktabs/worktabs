@@ -87,12 +87,18 @@ Codex を使うには、「Worktabs の設定 > エージェント」で有効�
 - `Worktabs-<版>-win.zip`: Windows 版。好きなフォルダに展開して、`Worktabs.exe` を起動します。インストールは要りません。
 - `Worktabs-<版>-arm64-mac.zip`: macOS 版（Apple Silicon）。展開した `Worktabs.app` を「アプリケーション」に移して起動します。
 
-Windows 版は署名していません。macOS 版はアドホック署名で、公証（notarization）は受けていません。
+**起動する前に**
 
-- Windows: 初回の起動で SmartScreen の警告が出ます。「詳細情報」→「実行」で進めます。
-- macOS: 初回の起動の前に `xattr -dr com.apple.quarantine /Applications/Worktabs.app` を実行します。
+Windows 版は署名していないため、SmartScreen の警告が出ることがあります。macOS 版はアドホック署名のみで、公証を受けていないため、Gatekeeper が起動を止めることがあります。
 
-code-server と拡張は、初回の起動時に自動で取得します（約 300 MB）。ダウンロードしたものの確かめ方（`SHA256SUMS.txt`）、新しい版への更新、ソースからのビルドは [docs/ja/install.md](docs/ja/install.md) にあります。
+Worktabs は私が個人で開発・維持しているオープンソースのアプリです。今は Windows のコード署名と Apple Developer Program の費用を継続して負担するのが難しい状況です。ダウンロード数が増えてきた段階で、[両 OS でのコード署名と macOS 版の公証に対応する予定です](https://github.com/worktabs/worktabs/issues/473)。
+
+**レビューと配布ファイルの確認方法**
+
+- [正式リリース用の PR](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629) を含め、プルリクエスト（PR）ごとに Codex のコードレビューとセキュリティレビューの両方の結果を確認する[手順（英語）](docs/agents/pull-requests.md)を定めています。対象はその PR で変更した部分です。
+- [GitHub Actions](https://github.com/worktabs/worktabs/actions) で、PR ごとに Windows と Ubuntu で、リリース時には Windows と macOS でテストします。配布ファイルはリリースタグの付いたコミットからビルドします。[インストールガイド](docs/ja/install.md#ダウンロードする)に、SHA-256 の照合方法と、GitHub の証明を使ってビルド元を確かめる手順を載せています。
+
+インストール手順は [Windows 版](docs/ja/install.md#インストーラーと-zipwindows)と [macOS 版](docs/ja/install.md#macos-の-zip)に分かれています。[ソースからのビルド](docs/ja/install.md#ソースからビルドする)もできます。初回起動時に code-server と拡張を自動で取得します（約 300 MB）。
 
 ## 使い方
 
@@ -102,6 +108,14 @@ code-server と拡張は、初回の起動時に自動で取得します（約 3
 4. worktree は、リポジトリの行の「＋」で追加します。消すときは、worktree の行の右クリックか、行のゴミ箱のボタンを使います。
 
 詳しくは [docs/ja/usage.md](docs/ja/usage.md) と [docs/ja/worktrees.md](docs/ja/worktrees.md) にあります。
+
+### コーディングアシスタントに質問する
+
+`git clone https://github.com/worktabs/worktabs.git` を実行し、ローカルのファイルを読めるアシスタントで `worktabs` フォルダを開きます。依存パッケージのインストールや Worktabs のビルド、起動は不要です。
+
+> Windows で Worktabs [バージョン] を使っています。リポジトリは WSL にあります。GitHub の issue から worktree を作るにはどうすればいいですか？ このクローンのドキュメントを読んで、手順と該当箇所へのリンクを教えてください。使っている版と違うところがあれば、それも教えてください。クローンしたファイルは変更しないでください。
+
+バージョンと環境は自分のものに置き換えてください。既定のブランチには、使っている版より新しい変更が入っていることがあります。なぜそういう仕組みなのかなど、自分の言葉で続けて質問できます。非公開のログや認証情報は質問に含めないでください。
 
 ## 設定
 
@@ -166,9 +180,13 @@ Worktabs は独立したプロジェクトで、Anthropic や OpenAI とは関�
 | [docs/ja/releasing.md](docs/ja/releasing.md) | リリース（版の上げ方、CHANGELOG、GitHub Releases） |
 | [docs/research.md](docs/research.md) | 設計の根拠になった調査と検証の要約（英語） |
 
+Worktabs について質問するときは、Codex と Claude Code では `worktabs-help` スキルを使えます。ほかのアシスタントには[ヘルプガイド（英語）](docs/agents/worktabs-help.md)を直接読ませることができます。
+
 ## コントリビューション
 
 ブランチ・コミット・PR の決まりは [CONTRIBUTING.md](.github/CONTRIBUTING.md)（英語）に、互いの接し方は[行動規範](.github/CODE_OF_CONDUCT.md)（英語。[公式の日本語訳](https://www.contributor-covenant.org/ja/version/2/1/code_of_conduct/)）にあります。予定している作業は [issue](https://github.com/worktabs/worktabs/issues) にあります。issue と PR は、日本語でも英語でも構いません。
+
+会話で伝えた体験をもとに issue やコメントを下書きするには、Codex と Claude Code では `worktabs-feedback` スキルを使います。ほかのアシスタントには[フィードバックガイド（英語）](docs/agents/worktabs-feedback.md)を渡します。投稿するかどうかは自分で決められます。
 
 ## ライセンス
 
