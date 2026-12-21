@@ -5,7 +5,6 @@
   "hiddenGithubOwners": [],
   "agents": ["claude"],
   "defaultAgent": "claude",
-  "branchAgent": "claude",
   "locale": "",
   "permissionMode": "auto",
   "codexApprovalMode": "auto-review",

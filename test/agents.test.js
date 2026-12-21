@@ -27,13 +27,15 @@ test('managedAgentSettings clears managed optional values', () => {
   });
 });
 
-test('codexSetupWarnings checks setup only when Codex is selected for branch suggestions', async () => {
+test('codexSetupWarnings checks setup only when Codex is the default agent, which suggests branch names', async () => {
   let calls = 0;
   const resolve = async () => { calls++; throw Object.assign(new Error('missing'), { code: 'ENOENT' }); };
-  assert.deepEqual(await codexSetupWarnings({ agents: ['claude'], branchAgent: 'claude', resolve }), []);
-  assert.deepEqual(await codexSetupWarnings({ agents: ['claude', 'codex'], defaultAgent: 'claude', branchAgent: 'default', resolve }), []);
+  assert.deepEqual(await codexSetupWarnings({ agents: ['claude'], resolve }), []);
+  assert.deepEqual(await codexSetupWarnings({ agents: ['claude', 'codex'], defaultAgent: 'claude', resolve }), []);
+  // A branchAgent left from before #517 is not read.
+  assert.deepEqual(await codexSetupWarnings(/** @type {any} */ ({ agents: ['claude', 'codex'], defaultAgent: 'claude', branchAgent: 'codex', resolve })), []);
   assert.equal(calls, 0);
-  const warnings = await codexSetupWarnings({ agents: ['codex'], defaultAgent: 'codex', branchAgent: 'default', resolve });
+  const warnings = await codexSetupWarnings({ agents: ['codex'], defaultAgent: 'codex', resolve });
   assert.equal(calls, 1);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /install it from Open VSX.*Settings > Extensions/);
@@ -46,5 +48,5 @@ test('codexSetupWarnings stays quiet when the extension executable is available'
     assert.equal(options.extensionsDir, '/extensions');
     return '/extensions/codex';
   };
-  assert.deepEqual(await codexSetupWarnings({ agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex', extensionsDir: '/extensions', resolve }), []);
+  assert.deepEqual(await codexSetupWarnings({ agents: ['codex'], defaultAgent: 'codex', extensionsDir: '/extensions', resolve }), []);
 });

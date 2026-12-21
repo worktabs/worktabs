@@ -26,7 +26,6 @@
     "mcp-setup.js",
     "local-mcp.js",
     "repo-sources.js",
-    "advanced-settings.js",
     "settings.js",
     "dialog.js"
   ],

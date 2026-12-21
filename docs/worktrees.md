@@ -26,7 +26,7 @@ Enter creates the worktree. Esc cancels.
 
 ### Suggesting a branch name
 
-Pressing "Suggest a branch name" next to the top field makes Claude (`claude -p`, Sonnet) pick a branch name from the issue or task in the top field and put it into the bottom field. You can edit the name before creating.
+Pressing "Suggest a branch name" next to the top field makes the default agent for new tabs (**Worktabs settings > Agents**) pick a branch name from the issue or task in the top field and put it into the bottom field. You can edit the name before creating. The notes below are for Claude (`claude -p`, Sonnet); Codex runs `codex exec` in a read-only sandbox instead ([architecture.md](architecture.md#dialogs)).
 
 - If you fill in the top field and press Enter with the branch name empty, the app also suggests a name.
 - It takes about 5 to 10 seconds (about 3 seconds of that is starting claude). If you change the top field while it is working, the suggested name is not used.

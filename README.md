@@ -142,6 +142,10 @@ All keys, the data folder, and the logs are in [docs/config.md](docs/config.md).
 - **Claude Code hooks**: the extension starts `claude` through a small wrapper (`claudeCode.claudeProcessWrapper`), which adds `--settings` with HTTP hooks. Only conversations started by Worktabs get these hooks; `~/.claude/settings.json` and the repository's `.claude/` are not changed. The wrapper also passes the usage events from Claude's output to the app.
 - **Helper extension**: a small extension installed into each code-server. It brings a conversation to the front when you click it in the sidebar, passes the theme colors to the sidebar, and adds desktop commands that VS Code Web lacks (such as revealing a file in File Explorer or Finder).
 
+### The agents' record
+
+To show and steer the state of the agents (Dashboard, Harness), Worktabs keeps a record of their sessions on this computer. It holds counts, names and times only: the skills, subagents and hooks used, token usage, and work and waiting time. It holds no prompts, replies or tool contents, and Worktabs sends none of it out; only Dashboard's PR view asks GitHub, through `gh`, about the branches in it. Recording is always on. The files are listed in the [data folder table](docs/config.md#data-folder).
+
 ### Security assumptions
 
 - Everything listens on `127.0.0.1` only: code-server, the hook receiver, and the helper extension. Each uses a random port.

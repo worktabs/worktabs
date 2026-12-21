@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { replaceFileSync } = require('./replace-file');
 const { t } = require('./i18n');
-const { extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('./agents/agents');
+const { extensionListForAgents, normalizeAgent, normalizeAgents } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
 const { defaultReleaseAge, editReleaseAge, normalizeReleaseAge, releaseAgeOverrides } = require('./code-server/release-age');
@@ -43,10 +43,9 @@ const DEFAULTS = {
   editorSettings: {},
   // Agent providers to install and show in Worktabs. The default keeps the old behavior.
   agents: ['claude'],
-  // The provider new tabs open by default when both Claude Code and Codex are installed.
+  // The provider new tabs open by default when both Claude Code and Codex are installed. It also
+  // suggests branch names.
   defaultAgent: 'claude',
-  // Which provider suggests branch names. "default" follows defaultAgent.
-  branchAgent: 'claude',
   // The display language of the app (English or Japanese; English for any other) and of VS Code
   // (code-server --locale). '' follows the system's preferred languages (resolveLanguage in i18n).
   locale: '',
@@ -71,12 +70,6 @@ const DEFAULTS = {
   // Owners whose repositories that section leaves out: "<owner>" (on any host) or
   // "<host>/<owner>". "Hide this owner" on an owner's row adds one.
   hiddenGithubOwners: [],
-  // Count what each repository's Claude Code and Codex sessions use (skills, subagents, hooks, the
-  // instruction files loaded, and so on) in <userData>/repos/<id>/harness.json (harness-record.js).
-  // Counts and names only, on this machine. false: nothing is recorded.
-  harnessRecord: true,
-  // Hide the viewer and block launches without switching off Harness.
-  visualizer: true,
   // Development only: loopback port for scripted checks (0 = off).
   controlPort: 0,
 };
@@ -91,7 +84,6 @@ const SAVED_KEYS = [
   'hiddenGithubOwners',
   'agents',
   'defaultAgent',
-  'branchAgent',
   'locale',
   'permissionMode',
   'codexApprovalMode',
@@ -133,7 +125,6 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.ignoredRepoSources = Array.isArray(config.ignoredRepoSources) ? config.ignoredRepoSources.filter((source) => typeof source === 'string') : [];
   config.agents = normalizeAgents(config.agents);
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
-  config.branchAgent = normalizeBranchAgent(config.branchAgent, config.agents, config.defaultAgent);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
   config.minimumReleaseAge = normalizeReleaseAge(user.minimumReleaseAge);

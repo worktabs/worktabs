@@ -281,7 +281,7 @@ test('the Dashboard asks for the stalled list and sends it again after an action
 
 test('Settings saves the stalled period and refreshes the Dashboard', async () => {
   const calls = [];
-  const config = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'manual', stalledDays: 7, file: '/cfg/config.json' };
+  const config = { agents: ['claude'], defaultAgent: 'claude', codexApprovalMode: 'manual', stalledDays: 7, file: '/cfg/config.json' };
   const actions = createSettingsActions({
     config, saveConfig: (_c, keys) => calls.push(['save', keys]), tabs: new Map(), servers: () => null, wslServers: new Map(),
     managedSettings: () => ({}), extensionSpecs: () => [], helperExtensions: () => [], refreshResolvedExtensions: () => {},
@@ -290,7 +290,7 @@ test('Settings saves the stalled period and refreshes the Dashboard', async () =
     rememberCandidate: () => null, readVsix: () => null, localExtensions: () => [],
     dashboardChanged: () => calls.push(['dashboard']), schedule: () => {},
   });
-  const same = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'manual' };
+  const same = { agents: ['claude'], defaultAgent: 'claude', codexApprovalMode: 'manual' };
   await actions.saveSettings({ ...same, stalledDays: 14 });
   assert.equal(config.stalledDays, 14);
   assert.deepEqual(calls, [['save', ['stalledDays']], ['dashboard']]);

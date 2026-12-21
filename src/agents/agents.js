@@ -45,15 +45,6 @@ function normalizeAgent(value, agents, fallback = DEFAULT_AGENT) {
   return next && enabled.includes(next) ? next : enabled[0];
 }
 
-function normalizeBranchAgent(value, agents, defaultAgent) {
-  if (value === 'default') return 'default';
-  return normalizeAgent(value, agents, defaultAgent);
-}
-
-function effectiveBranchAgent(config) {
-  return config.branchAgent === 'default' ? config.defaultAgent : normalizeAgent(config.branchAgent, config.agents, config.defaultAgent);
-}
-
 function agentExtensions(agents) {
   return normalizeAgents(agents).map((id) => AGENTS[id].extension);
 }
@@ -115,16 +106,14 @@ function managedAgentSettings({ agents, wrapper, permissionMode, locale } = {}) 
 }
 
 /**
- * @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, extensionsDir?: string,
+ * Codex suggests branch names when it is the default agent (#517), which needs its CLI.
+ * @param {{ agents?: string[], defaultAgent?: string, extensionsDir?: string,
  *   resolve?: typeof import('./agent-cli').resolveAgentCli }} [options]
  * @returns {Promise<string[]>}
  */
-async function codexSetupWarnings({ agents, defaultAgent, branchAgent, extensionsDir, resolve } = {}) {
+async function codexSetupWarnings({ agents, defaultAgent, extensionsDir, resolve } = {}) {
   const enabled = normalizeAgents(agents);
-  if (!enabled.includes('codex')) return [];
-  const defaultProvider = normalizeAgent(defaultAgent, enabled);
-  const branchProvider = normalizeBranchAgent(branchAgent, enabled, defaultProvider);
-  if ((branchProvider === 'default' ? defaultProvider : branchProvider) !== 'codex') return [];
+  if (!enabled.includes('codex') || normalizeAgent(defaultAgent, enabled) !== 'codex') return [];
   // Authentication is checked by the suggestion itself, in the repository's environment.
   const { resolveAgentCli, cliFailureMessage } = require('./agent-cli');
   try {
@@ -143,12 +132,10 @@ module.exports = {
   extensionListForAgents,
   agentFor,
   codexSetupWarnings,
-  effectiveBranchAgent,
   extensionAgents,
   isAgentExtension,
   leftOutExtensions,
   managedAgentSettings,
   normalizeAgent,
   normalizeAgents,
-  normalizeBranchAgent,
 };

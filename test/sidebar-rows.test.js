@@ -247,11 +247,11 @@ test("the repository row stays marked in Harness without a separate button", () 
   const group = { key: 'c:\\repo', path: 'C:\\repo', name: 'repo', git: true, sources: ['config'], tabs: [] };
   const off = setup();
   assert.equal(off.rows.renderGroup(group, true, true).querySelector('button.harness'), null, 'not while the record is off');
-  const { rows } = setup({ state: { harness: { enabled: true, open: null } } });
+  const { rows } = setup({ state: { harness: { open: null } } });
   const row = rows.renderGroup(group, true, true);
   assert.equal(row.classList.contains('active'), false);
   assert.equal(row.querySelector('button.harness'), null);
-  const open = setup({ state: { harness: { enabled: true, open: 'c:\\REPO' } } });
+  const open = setup({ state: { harness: { open: 'c:\\REPO' } } });
   const shown = open.rows.renderGroup(group, true, true);
   assert.equal(shown.classList.contains('active'), true);
   assert.equal(shown.querySelector('button.harness'), null);
