@@ -90,12 +90,14 @@ function setup({ core = 'active' } = {}) {
   let gets = 0;
   // The history behind the Report: a few days of connections, with the periods it was asked for.
   const history = {
-    records: reportRecords(), /** @type {any[]} */ asked: [], clear: true, clears: 0,
+    records: reportRecords(), /** @type {any[]} */ asked: [], clear: true, clears: 0, /** @type {Promise<void> | null} */ gate: null,
   };
   const host = {
     securityGet: async () => { gets++; return JSON.parse(JSON.stringify(data)); },
     securityHistory: async (/** @type {{ since: number, until: number }} */ range) => {
       history.asked.push(range);
+      // A test can hold the answer to send batches while the read is on its way.
+      if (history.gate) await history.gate;
       return history.records.filter((/** @type {any} */ item) => item.time >= range.since && item.time <= range.until);
     },
     securityClearHistory: async () => { history.clears++; return history.clear; },
@@ -468,4 +470,37 @@ test('a record read with the period and sent again in a batch is counted once, a
   await flush();
   assert.equal($('sec-report-records').textContent, '1');
   assert.deepEqual(texts($('sec-table-body').querySelectorAll('.sec-dest')), ['new.example:443']);
+});
+
+test('what the history adds while the period is read joins it once; the Report keeps as many records as the history', async () => {
+  const { view, flush, $, history, emit } = setup();
+  /** @type {() => void} */
+  let open = () => {};
+  history.gate = new Promise((resolve) => { open = resolve; });
+  view.show(true);
+  selectTab($, 'report');
+  await flush();
+  // Two batches while the read is on its way: one the read has, one it does not.
+  emit('update', { records: [], core: { state: 'active' }, history: [history.records.at(-2)] });
+  emit('update', { records: [], core: { state: 'active' }, history: [record(600, { time: NOW, host: 'late.example' })] });
+  open();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '17');
+  assert.match($('sec-table-body').querySelector('tr').textContent, /late\.example:443/);
+  // A clearing while a read is on its way empties what the read brings.
+  history.gate = new Promise((resolve) => { open = resolve; });
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '30d').click();
+  await flush();
+  emit('update', { records: [], core: { state: 'active' }, historyCleared: true, history: [record(601, { time: NOW, host: 'after.example' })] });
+  open();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '1');
+  // Past the history's limit, the oldest leave the Report as they leave the history.
+  history.gate = null;
+  history.records = Array.from({ length: 19999 }, (_, i) => record(1000 + i, { time: NOW - HOUR + i }));
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '7d').click();
+  await flush();
+  emit('update', { records: [], core: { state: 'active' }, history: [record(30000, { time: NOW }), record(30001, { time: NOW })] });
+  await flush();
+  assert.equal($('sec-report-records').textContent, '20,000');
 });

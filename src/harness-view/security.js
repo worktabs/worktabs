@@ -17,6 +17,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   const DRAWN = 200;
   // The Report's detail table, a page at a time.
   const PAGE_SIZE = 100;
+  // As many records as the history keeps (src/network/history.js).
+  const HISTORY_LIMIT = 20000;
   const SVG = 'http://www.w3.org/2000/svg';
   const whole = new Intl.NumberFormat(pageLanguage, { maximumFractionDigits: 0 });
   const percent = new Intl.NumberFormat(pageLanguage, { style: 'percent', maximumFractionDigits: 1 });
@@ -51,6 +53,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   };
   // The newest read of the history: an older one that answers late is dropped.
   let reportRead = 0;
+  // What the history added or cleared while a read was on its way: the read may not have it.
+  /** @type {any[] | null} null when no read is on its way */
+  let arrived = null;
+  let clearedWhileReading = false;
   let renderTimer = null;
   let tickTimer = null;
 
@@ -251,13 +257,30 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // Reads the history of the period chosen, up to now.
   async function loadReport() {
     const read = ++reportRead;
+    arrived = [];
+    clearedWhileReading = false;
     const until = now();
     const since = model.periodStart(state.report.period, until);
     const records = host.securityHistory ? await host.securityHistory({ since, until }).catch(() => null) : null;
     if (read !== reportRead) return;
     const failed = !Array.isArray(records);
-    state.report = { ...state.report, records: failed ? [] : records, since, until, loaded: true, failed };
+    state.report = { ...state.report, records: failed || clearedWhileReading ? [] : records, since, until, loaded: true, failed };
     state.page = 0;
+    const later = arrived;
+    arrived = null;
+    if (!failed) addHistory(later);
+  }
+
+  /**
+   * Adds what the history recorded since the period was read. The history numbers records in
+   * order, so one the page already has is not added again; it keeps as many as the history does.
+   * @param {any[]} records
+   */
+  function addHistory(records) {
+    const last = state.report.records.reduce((max, row) => Math.max(max, row.id), 0);
+    const added = records.filter((row) => row.id > last);
+    if (added.length) state.report.records = [...state.report.records, ...added].slice(-HISTORY_LIMIT);
+    advanceReport();
   }
 
   /** @param {string} type @param {any} data */
@@ -272,15 +295,16 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     }
     if (data.open) state.open = data.open;
     if (data.core) state.core = data.core;
-    if (data.historyCleared) state.report.records = [];
-    if (data.history && state.report.loaded) {
-      // The period runs up to now: what the history adds joins it. The history numbers records
-      // in order, so one the page read with the period is not added again.
-      const last = state.report.records.reduce((max, row) => Math.max(max, row.id), 0);
-      const added = data.history.filter((/** @type {any} */ row) => row.id > last);
-      if (added.length) state.report.records = [...state.report.records, ...added];
-      advanceReport();
+    if (data.historyCleared) {
+      state.report.records = [];
+      if (arrived) {
+        arrived = [];
+        clearedWhileReading = true;
+      }
     }
+    // The period runs up to now: what the history adds joins it, also while it is being read.
+    if (data.history && arrived) arrived.push(...data.history);
+    else if (data.history && state.report.loaded) addHistory(data.history);
     soon();
   }
 
