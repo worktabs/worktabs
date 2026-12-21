@@ -11,6 +11,8 @@ declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPres
 declare const dialogKey: typeof import('./keys.js').dialogKey;
 declare const formKey: typeof import('./keys.js').formKey;
 declare const readAgentChoices: typeof import('./settings-choice.js').readAgentChoices;
+declare const shownChoice: typeof import('./settings-choice.js').shownChoice;
+declare const extensionIdEntry: typeof import('./settings-choice.js').extensionIdEntry;
 declare const mcpSetup: typeof import('./mcp-setup.js').mcpSetup;
 declare const changedSources: typeof import('./sources-choice.js').changedSources;
 declare const changedLocations: typeof import('./sources-choice.js').changedLocations;
@@ -62,6 +64,7 @@ interface DialogHost {
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
+    setUpdateCheck(on: boolean): Promise<{ updateCheck?: boolean, error?: string }>;
   };
   sources: {
     state(): Promise<any>;
@@ -98,6 +101,8 @@ interface DialogHost {
     page(id: string): Promise<any>;
     check(target?: string): Promise<any>;
     update(): Promise<any>;
+    addExtra(id: string): Promise<{ extensions?: string[], error?: string }>;
+    removeExtra(entry: string): Promise<{ extensions?: string[], error?: string }>;
   };
 }
 

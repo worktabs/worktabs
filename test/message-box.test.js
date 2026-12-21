@@ -66,6 +66,11 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   // The Dashboard's "Change period" opens Settings at its field.
   assert.deepEqual([settingsDialog({ section: 'general', focus: 'stalledDays', stalledDays: 14 })].map(({ focus, stalledDays }) => [focus, stalledDays]), [['stalledDays', 14]]);
   assert.equal(settingsDialog({ focus: 'elsewhere' }).focus, undefined);
+  // The general settings (#484), as the file has them; an empty permission mode stays empty.
+  const general = settingsDialog(settingsDialog({ permissionMode: '', idleSuspendMinutes: 30, locale: 'de', systemLanguage: 'ja', updateCheck: false, extensions: ['acme.tools', 7] }));
+  assert.deepEqual([general.permissionMode, general.idleSuspendMinutes, general.locale, general.systemLanguage, general.updateCheck, general.extensions],
+    ['', 30, 'de', 'ja', false, ['acme.tools']]);
+  assert.equal(settingsDialog({ idleSuspendMinutes: -1 }).idleSuspendMinutes, 0);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
@@ -79,6 +84,12 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     defaultAgent: 'codex',
     branchAgent: 'default',
     codexApprovalMode: 'auto-review',
+    permissionMode: 'auto',
+    idleSuspendMinutes: 0,
+    locale: '',
+    systemLanguage: 'en',
+    updateCheck: true,
+    extensions: [],
     buttons: ['Save', 'Cancel'],
     defaultId: 0,
     cancelId: 1,

@@ -12,7 +12,20 @@ const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getEle
 const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
+const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
+const settingsIdleMinutesEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-idle-minutes'));
+const settingsLocaleEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-locale'));
 const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
+// Each language by its own name, as language pickers show them.
+const LANGUAGE_NAMES = { en: 'English', ja: '日本語' };
+// What the permission mode and the language selects showed when Settings opened. Save sends each
+// only when it was changed, so that a value written in the file that they do not offer (such as
+// an empty permission mode, or "de" for VS Code's language) stays as it is.
+let shownPermissionMode = '';
+let shownLocale = '';
+// The same for the idle minutes: a number written by hand outside the field's range does not stop
+// Save while it is left alone.
+let shownIdleMinutes = '';
 
 let settingsDialog = null;
 let editorInputs = [];
@@ -43,6 +56,29 @@ function updateSettingsChoices(required) {
   const agents = readAgentChoices(inputs, required || inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, settingsDefaultAgentEl.value);
   fillBranchSelect(agents, settingsBranchAgentEl.value);
+  showClaudeChoices(agents);
+}
+
+// Claude Code's permission mode is shown only while Claude Code is checked. It keeps its value
+// while hidden, and Save keeps the setting as it is unless it was changed.
+function showClaudeChoices(agents) {
+  const hidden = !agents.includes('claude');
+  for (const id of ['settings-permission-label', 'settings-permission-mode', 'settings-permission-hint']) document.getElementById(id).hidden = hidden;
+}
+
+// Selects `value` in a select of fixed choices, adding it as a choice of its own when the select
+// does not offer it (shownChoice). Resolves what is shown.
+function selectShown(select, value, aliases = {}) {
+  for (const extra of select.querySelectorAll('option.extra')) extra.remove();
+  const offered = [...select.options].map((each) => each.value);
+  const shown = shownChoice(value, offered, aliases);
+  if (shown.extra) {
+    const extra = option(shown.value, shown.value);
+    extra.className = 'extra';
+    select.append(extra);
+  }
+  select.value = shown.value;
+  return shown.value;
 }
 
 function selectField({ key, label, choices, help }, value) {
@@ -184,7 +220,14 @@ function showSettingsForm(dialog) {
   fillAgentSelect(settingsDefaultAgentEl, agents, dialog.defaultAgent);
   fillBranchSelect(agents, dialog.branchAgent);
   settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
+  // An empty mode starts conversations in Manual, as does the extension's 'default'.
+  shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
+  showClaudeChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
+  settingsIdleMinutesEl.value = shownIdleMinutes = String(dialog.idleSuspendMinutes);
+  document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
+  shownLocale = selectShown(settingsLocaleEl, dialog.locale);
+  showExtraSettings(dialog);
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
@@ -241,6 +284,15 @@ async function saveSettings() {
     settingsErrorEl.hidden = false;
     return;
   }
+  // Nor are minutes for idle suspension.
+  const idleChanged = settingsIdleMinutesEl.value !== shownIdleMinutes;
+  if (idleChanged && !settingsIdleMinutesEl.checkValidity()) {
+    showSettingsSection('general');
+    settingsIdleMinutesEl.focus();
+    settingsErrorEl.textContent = t('Enter a whole number of minutes from 0 to {max}.', { max: settingsIdleMinutesEl.max });
+    settingsErrorEl.hidden = false;
+    return;
+  }
   // A host typed under "GitHub Enterprise Server hosts" but not added yet is saved too; one that
   // is not a host name stops Save on the Locations page.
   if (!takeTypedGithubHost()) {
@@ -258,6 +310,9 @@ async function saveSettings() {
       branchAgent: settingsBranchAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
       stalledDays: Number(settingsStalledDaysEl.value),
+      ...(idleChanged ? { idleSuspendMinutes: Number(settingsIdleMinutesEl.value) } : {}),
+      ...(settingsPermissionEl.value !== shownPermissionMode ? { permissionMode: settingsPermissionEl.value } : {}),
+      ...(settingsLocaleEl.value !== shownLocale ? { locale: settingsLocaleEl.value } : {}),
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
       locations: repoLocationChanges(),

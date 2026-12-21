@@ -247,3 +247,19 @@ test('the Locations page reads and adds a root only from Settings, with a folder
   assert.ok((await elsewhere.call('sources:state')).error);
   assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
 });
+
+test('the update check and the extra extensions change only from Settings, with an entry as text', async () => {
+  const page = setup({
+    setUpdateCheck: (on) => ({ updateCheck: on }),
+    addExtension: async (id) => ({ extensions: [id] }),
+    removeExtension: (entry) => ({ extensions: [], removed: entry }),
+  });
+  assert.deepEqual(await page.call('settings:update-check', false), { updateCheck: false });
+  assert.deepEqual(await page.call('extensions:add-extra', 'acme.tools'), { extensions: ['acme.tools'] });
+  assert.deepEqual(await page.call('extensions:remove-extra', 'acme.tools'), { extensions: [], removed: 'acme.tools' });
+  assert.match((await page.call('extensions:remove-extra', ['acme.tools'])).error, /extension/);
+  const elsewhere = setup({ fromSettingsDialog: () => false, setUpdateCheck: () => ({ updateCheck: true }), addExtension: async () => ({}), removeExtension: () => ({}) });
+  for (const [channel, value] of [['settings:update-check', true], ['extensions:add-extra', 'a.b'], ['extensions:remove-extra', 'a.b']]) {
+    assert.ok((await elsewhere.call(channel, value)).error, channel);
+  }
+});

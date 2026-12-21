@@ -19,6 +19,7 @@
     "settings-choice.js",
     "sources-choice.js",
     "extensions.js",
+    "extra-extensions.js",
     "../sidebar/update-card.js",
     "../sidebar/app-update-card.js",
     "settings-updates.js",

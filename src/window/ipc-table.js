@@ -170,6 +170,8 @@ function appIpcRoutes(app) {
       'settings:return-to-stable': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true, returnToStable: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
+      // "Check for updates at start" on the Extensions and updates page, saved at once.
+      'settings:update-check': fromSettings((on) => app.setUpdateCheck(on)),
       // The Locations page. Its rows are saved with Save (settings:save); a root is added at
       // once, and only the folder picked with the picker.
       'sources:state': fromSettings(() => app.sources.state()),
@@ -238,6 +240,13 @@ function appIpcRoutes(app) {
         return app.openExternal(`https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(id)}`);
       }),
       'extensions:check': fromSettings(async (target) => { await app.checkForUpdates({ compareTarget: target }); return app.extensionState(target); }),
+      // The extra extensions (`extensions`), saved at once. Adding checks the ID and installs it;
+      // removing takes an entry of the list out and uninstalls nothing.
+      'extensions:add-extra': fromSettings((id) => app.addExtension(id)),
+      'extensions:remove-extra': fromSettings((entry) => {
+        if (typeof entry !== 'string') throw new Error(t('Invalid extension selection.'));
+        return app.removeExtension(entry);
+      }),
       'extensions:update': fromSettings(async () => {
         if (!app.updateAvailable()) throw new Error(t('No updates are available.'));
         app.queueUpdate();

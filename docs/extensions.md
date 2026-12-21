@@ -4,6 +4,13 @@
 
 Click the gear in the title bar and choose **Extensions and updates**. When an update is offered or fails, **Extensions and updates** in the sidebar's update card opens it too. The table shows each extension's source and version. Worktabs uses the extension's own chat panel and bundled executable, not a terminal replacement or a separately updated CLI.
 
+## Settings on the page
+
+The page has no **Save** button: these are saved to the [settings file](config.md#settings-file) as you change them.
+
+- **Check for updates at start** (`updateCheck`) looks for new versions of Worktabs, code-server and the extensions when Worktabs starts. Turning it off also stops the checks while Worktabs runs (Worktabs twice a day, imported extensions every minute) without a restart; **Check for updates** here and **Check for Worktabs updates** still check when you choose them.
+- **Extra extensions to install (Open VSX)** lists the `extensions` setting. Type an ID such as `publisher.name` and choose **Add**: Worktabs saves it and installs it at once, as a start installs a missing extension, from Open VSX and after the [minimum release age](#minimum-release-age). The table then shows it, or why it is missing. WSL tabs install it at their next start. **Remove from list** takes an entry out of the setting; the extension stays installed. Claude Code, Codex and the language pack are not listed: Worktabs adds them itself for the agents in use and the display language.
+
 Settings and extension management follow the Worktabs UI language, including action labels, source status, file-picker titles, and import validation errors. Extension and product names, version numbers, paths, and target platform identifiers keep their original text.
 
 ## Sources and update responsibilities
