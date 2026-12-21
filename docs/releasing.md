@@ -114,6 +114,4 @@ The workflow runs only on tags. `scripts/release-notes.js` and `cliff.toml` are 
 
 ## Signing
 
-Before describing Codex support as complete in release notes, update the [verification matrix](codex-verification.md) with the shipped app and extension versions. State the checked environments and outstanding limits. Use its release-note scope while signed-in platform checks remain pending.
-
 The installer and `Worktabs.exe` are not signed, so a downloaded copy shows a SmartScreen warning on first launch. The macOS `Worktabs.app` has an ad-hoc signature so Electron can deliver notifications. It has no Developer ID signature and is not notarized, so Gatekeeper still blocks a downloaded copy. Before launching it, remove the download mark with `xattr` ([install.md](install.md#macos-zip)).

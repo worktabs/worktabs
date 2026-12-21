@@ -5,7 +5,7 @@
 ## What has been tested
 
 - Tested on Windows 11 and macOS 26.5 (Apple Silicon). Intel Macs and Linux are not tested.
-- WSL has been tested on Ubuntu 24.04 with mirrored networking. The [Codex daily-use report](codex-verification.md#recorded-results) also covers Ubuntu 24.04 with NAT.
+- WSL has been tested on Ubuntu 24.04 with both NAT and mirrored networking.
 - Not tested: approval in the VS Code diff editor. In Auto mode, edits go through as they are, so it rarely appears.
 
 ## Claude Code extension
@@ -23,7 +23,6 @@
 
 ## Codex extension
 
-- The maintainer uses Codex with Claude Code enabled in local Windows and WSL tabs. The [verification matrix](codex-verification.md#recorded-results) lists the workflows confirmed in daily use, the narrower macOS checks and the remaining tests for each configuration.
 - New-worktree tasks are editable drafts and are never sent automatically. Codex composer integration depends on the installed extension's input shape. Unsupported or busy inputs retain the task in a warning with **Copy task** ([worktrees.md](worktrees.md#after-creating)).
 
 - Codex guidance recognizes the ChatGPT walkthrough and app banner in builds 26.1007.21434, 26.1021.22027 and 26.1209.41427. Changed controls, unavailable version information or late rendering can leave the prompts visible ([worktrees.md](worktrees.md)). Worktabs cannot infer earlier choices from an existing extension profile. Claude's linked-tab guidance suppression uses the supported `claudeCode.hideOnboarding` user setting; workspace overrides can take precedence.
