@@ -26,6 +26,8 @@
     "time-model.js",
     "pull-model.js",
     "usage.js",
+    "security-model.js",
+    "security.js",
     "visualizer.js",
     "startup.js",
     "header.js",

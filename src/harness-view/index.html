@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="overview.css" />
     <link rel="stylesheet" href="usage.css" />
     <link rel="stylesheet" href="stalled.css" />
+    <link rel="stylesheet" href="security.css" />
   </head>
   <body>
     <nav data-i18n-aria-label="View">
@@ -28,6 +29,10 @@
         </button>
         <button id="github" hidden type="button" aria-pressed="false" data-i18n-aria-label="GitHub" data-i18n-title="Browse the active repository on GitHub">
           <span data-i18n="GitHub"></span>
+        </button>
+        <button id="security" hidden type="button" aria-pressed="false" data-i18n-aria-label="Security" data-i18n-title="Outbound connections">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 2.5 3.5v4c0 3.2 2.3 5.8 5.5 7 3.2-1.2 5.5-3.8 5.5-7v-4z" /></svg>
+          <span data-i18n="Security"></span>
         </button>
         <div id="summary" aria-live="polite">
           <button id="waiting" type="button" hidden><span data-i18n="Waiting for input"></span><b></b></button>
@@ -251,6 +256,70 @@
       </div>
     </section>
     <div id="loading" role="status" hidden></div>
+    <section id="security-view" hidden aria-labelledby="sec-title">
+      <div id="sec-scroll">
+        <header id="sec-head">
+          <h1 id="sec-title" data-i18n="Outbound connections"></h1>
+          <div id="sec-tabs" class="sec-vtabs" role="tablist" data-i18n-aria-label="Security view">
+            <button id="sec-tab-live" type="button" role="tab" aria-selected="true" aria-controls="sec-live" data-i18n="Live"></button>
+          </div>
+          <div id="sec-recording" class="sec-cell" role="status">
+            <small data-i18n="Recording of tabs"></small>
+            <b id="sec-recording-state"></b>
+            <em id="sec-recording-detail"></em>
+          </div>
+          <div class="sec-head-right">
+            <button id="sec-clear-feed" class="sec-ghost" type="button" data-i18n="Clear" data-i18n-title="Clear the feed. Open connections stay."></button>
+            <button id="sec-beacon" class="sec-beacon" type="button" aria-pressed="false">LIVE</button>
+          </div>
+        </header>
+        <div id="sec-filters" role="group" data-i18n-aria-label="Filters">
+          <label><span data-i18n="Repository"></span><select id="sec-filter-repository"></select></label>
+          <label><span data-i18n="Worktree"></span><select id="sec-filter-worktree"></select></label>
+          <label><span data-i18n="Agent"></span><select id="sec-filter-agent"></select></label>
+          <label><span data-i18n="Environment"></span><select id="sec-filter-environment"></select></label>
+          <label><span data-i18n="Destination"></span><input id="sec-filter-destination" type="search" spellcheck="false" data-i18n-placeholder="host or port" /></label>
+          <button id="sec-filter-reset" class="sec-ghost" type="button" data-i18n="Reset"></button>
+          <span class="sec-note" data-i18n="Applies to the totals and the rows"></span>
+        </div>
+        <div id="sec-live" role="tabpanel" aria-labelledby="sec-tab-live">
+          <div class="sec-kpis">
+            <div id="sec-live-active" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Active connections"></div>
+            <div id="sec-live-outcomes" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Outcomes"></div>
+            <div id="sec-live-transfer" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Transfer"></div>
+          </div>
+          <div class="sec-panels">
+            <section class="sec-card sec-panel" aria-labelledby="sec-active-title">
+              <div class="sec-ph"><h2 id="sec-active-title" data-i18n="Active connections"></h2></div>
+              <div class="sec-colhead"><span data-i18n="Destination / source"></span><span data-i18n="Elapsed"></span></div>
+              <ul id="sec-active-list"></ul>
+            </section>
+            <section class="sec-card sec-panel" aria-labelledby="sec-feed-title">
+              <div class="sec-ph">
+                <h2 id="sec-feed-title" data-i18n="Recent outcomes"></h2>
+                <div class="sec-chips" role="group" data-i18n-aria-label="Outcomes">
+                  <button type="button" class="ok" value="ok" aria-pressed="true">OK</button>
+                  <button type="button" class="closed" value="closed" aria-pressed="true">CLOSED</button>
+                  <button type="button" class="rejected" value="rejected" aria-pressed="true">REJECTED</button>
+                  <button type="button" class="error" value="error" aria-pressed="true">ERROR</button>
+                  <button type="button" class="handoff" value="handoff" aria-pressed="true">HANDOFF</button>
+                </div>
+                <input id="sec-search" class="sec-search" type="search" spellcheck="false" data-i18n-placeholder="Filter by destination, source, reason or rule" data-i18n-aria-label="Filter by destination, source, reason or rule" />
+              </div>
+              <div class="sec-table-wrap">
+                <table class="sec-feed">
+                  <thead><tr>
+                    <th data-i18n="Time"></th><th data-i18n="Source"></th><th data-i18n="Destination"></th><th data-i18n="Outcome"></th>
+                    <th class="r">↑ / ↓</th><th class="r" data-i18n="Duration"></th>
+                  </tr></thead>
+                  <tbody id="sec-feed-body"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
     <section id="report" hidden>
       <header>
         <h1 data-i18n="Harness"></h1>
@@ -333,6 +402,8 @@
     <script src="time-model.js"></script>
     <script src="pull-model.js"></script>
     <script src="usage.js"></script>
+    <script src="security-model.js"></script>
+    <script src="security.js"></script>
     <script src="visualizer.js"></script>
     <script src="startup.js"></script>
     <script src="header.js"></script>

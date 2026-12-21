@@ -4,7 +4,8 @@
 // Outbound recording for local tabs (docs/outbound.md#the-core): runs the Rust core while a tab
 // needs it, gives each launch of a tab a scope (a loopback listener and a token) and the proxy
 // variables that point at it, sends the core the rules the app applies, restarts the core with the
-// same ports and tokens if it exits, and turns the connections it reports into activity events.
+// same ports and tokens if it exits, and turns the connections it reports into activity events
+// and, while they are open, into the Security view's open connections (connections.js).
 // The core decides each connection with the rules; local tabs' scopes only record, since their
 // workloads can go around the proxy, so nothing here blocks. A scope that enforces would ask the
 // user through `ask` when the core holds a connection for an answer.
@@ -79,17 +80,20 @@ const KINDS = /** @type {Record<string, string>} */ ({ CONNECT: 'connect', HTTP:
  * may apply. The core reads it with the same checks as the app.
  * @param {{
  *   exe: string, enabled: () => boolean, activity?: ReturnType<typeof import('./activity').createActivity>,
+ *   connections?: ReturnType<typeof import('./connections').createConnections>,
  *   rulesText?: () => string | null, hostAddresses?: () => string[], log?: (line: string) => void,
  *   ask?: (question: Question) => Promise<'allowOnce' | 'deny' | null>,
  *   spawn?: typeof import('child_process').spawn, hold?: typeof holdPort, token?: () => string,
  *   setTimer?: (fn: () => void, ms: number) => any, clearTimer?: (timer: any) => void, now?: () => number,
- *   platform?: NodeJS.Platform,
+ *   platform?: NodeJS.Platform, statusChanged?: () => void,
  * }} options
+ * `statusChanged`: called when status() may say something else (the core started, exited or
+ * stopped, or a scope opened or closed), so a view of it need not wait for traffic.
  */
 function createCoreService({
-  exe, enabled, activity, rulesText = () => null, hostAddresses = () => [], log = () => {}, ask, spawn, hold = holdPort,
+  exe, enabled, activity, connections, rulesText = () => null, hostAddresses = () => [], log = () => {}, ask, spawn, hold = holdPort,
   token = () => crypto.randomBytes(24).toString('hex'), setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now,
-  platform = process.platform,
+  platform = process.platform, statusChanged = () => {},
 }) {
   /** @type {Core | null} */
   let core = null;
@@ -124,6 +128,12 @@ function createCoreService({
   // Questions shown to the user, by the core's id, so one that ends unanswered can be withdrawn.
   /** @type {Map<string, AbortController>} */
   const questions = new Map();
+  // Each start of the core is a run. Its connection numbers start again, so the open connections
+  // are told apart by run, and a run's connections end with its process.
+  let runs = 0;
+  // The connection each question holds, so its end clears the connection's PENDING.
+  /** @type {Map<string, { run: number, conn: unknown }>} */
+  const held = new Map();
 
   function ensureCore() {
     if (core && state === 'active') return Promise.resolve(core);
@@ -138,8 +148,13 @@ function createCoreService({
 
   async function startCore() {
     const proc = new CoreProcess({ exe, ...(spawn ? { spawn } : {}) });
-    proc.on('event', receive);
-    proc.on('exit', () => exited(proc));
+    const run = ++runs;
+    proc.on('event', (/** @type {any} */ event) => receive(event, run));
+    proc.on('exit', () => {
+      connections?.endRun(run);
+      for (const [id, item] of held) if (item.run === run) held.delete(id);
+      exited(proc);
+    });
     try {
       await proc.start();
     } catch (error) {
@@ -152,6 +167,7 @@ function createCoreService({
     core = proc;
     failures = 0;
     state = 'active';
+    statusChanged();
     // The rules go first, so no scope decides a connection without them.
     await sendRules(proc);
     let moved = 0;
@@ -240,9 +256,11 @@ function createCoreService({
     core = null;
     if (stopping) {
       state = 'idle';
+      statusChanged();
       return;
     }
     state = 'interrupted';
+    statusChanged();
     interruption = { since: now(), reason: 'exited' };
     log(`outbound core: exited; ${scopes.size} tab(s) cannot connect out until it is back`);
     for (const scope of scopes.values()) {
@@ -294,13 +312,36 @@ function createCoreService({
     proc?.request('answer', { pending: event.id, answer }).catch(() => {});
   }
 
-  /** @param {any} event */
-  function receive(event) {
-    if (event.event === 'pending') return void question(event);
+  /**
+   * @param {any} event
+   * @param {number} run the start of the core that sent it
+   */
+  function receive(event, run) {
+    if (event.event === 'opened') {
+      const scope = scopes.get(event.scope) || ended.get(event.scope);
+      if (scope) connections?.opened(run, event.conn, scope.source, Boolean(scope.upstream));
+      return;
+    }
+    if (event.event === 'dest') {
+      const destination = typeof event.method === 'string' && Number.isInteger(event.port)
+        ? parseDestination({ protocol: protocolOf(event.method, event.port), host: event.host, port: event.port }) : null;
+      if (destination) connections?.destination(run, event.conn, destination, KINDS[event.method] || null);
+      return;
+    }
+    if (event.event === 'pending') {
+      if (typeof event.id === 'string') held.set(event.id, { run, conn: event.conn });
+      connections?.pending(run, event.conn, true);
+      return void question(event);
+    }
     if (event.event === 'pendingEnded') {
+      const item = held.get(event.id);
+      held.delete(event.id);
+      if (item) connections?.pending(item.run, item.conn, false);
       questions.get(event.id)?.abort();
       return;
     }
+    if (event.event === 'stats') connections?.bytes(run, event.conns);
+    if (event.event === 'finished') connections?.ended(run, event.conn);
     if (event.event === 'stats' || event.event === 'finished') addressesChanged();
     if (event.event !== 'finished' || !activity) return;
     const scope = scopes.get(event.scope) || ended.get(event.scope);
@@ -368,6 +409,7 @@ function createCoreService({
     }
     scopes.set(scope.name, scope);
     tabReasons.set(tab.id, 'recording');
+    statusChanged();
     let closed = false;
     return {
       env: proxyEnv({ port: scope.port, token: scope.token, base, local, nodeEnvProxy }),
@@ -389,6 +431,7 @@ function createCoreService({
     core?.request('closeScope', { scope: scope.name }).catch(() => {});
     // Turned off meanwhile: the core goes with the last tab that used it.
     if (!scopes.size && !enabled()) stop();
+    statusChanged();
   }
 
   /**
@@ -428,6 +471,7 @@ function createCoreService({
     state = 'idle';
     proc?.stop();
     stopping = false;
+    statusChanged();
   }
 
   return { open, coverage, status, stop, rulesChanged };

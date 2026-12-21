@@ -244,3 +244,19 @@ test('the Locations page reads and adds a root only from Settings, with a folder
   assert.ok((await elsewhere.call('sources:state')).error);
   assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
 });
+
+test('only the Harness view’s own main frame reaches the Security view’s channels', async () => {
+  const page = { mainFrame: {} };
+  const { handlers, calls } = setup({ isSecurityPage: (sender) => sender === page });
+  const trusted = { sender: page, senderFrame: page.mainFrame };
+  // An embedded frame, another page, or the same page without its frame.
+  const others = [{ sender: page, senderFrame: {} }, { sender: { mainFrame: {} }, senderFrame: page.mainFrame }, { sender: page }];
+  for (const event of others) {
+    assert.equal(await handlers['security:get'](event), null);
+    assert.equal(await handlers['security:open'](event), null);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(await handlers['security:get'](trusted), 'securitySnapshot done');
+  await handlers['security:open'](trusted);
+  assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity']]);
+});

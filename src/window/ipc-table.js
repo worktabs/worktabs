@@ -23,6 +23,13 @@ function appIpcRoutes(app) {
     try { return await handler(...args); } catch (error) { return { error: error.message }; }
   });
 
+  // The Security view's channels answer only the Harness view's own page (its main frame), never an
+  // embedded viewer or another page. Each resolves `otherwise` when the sender may not ask.
+  const fromSecurity = (handler, otherwise = null) => withEvent((event, ...args) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !app.isSecurityPage(event.sender)) return otherwise;
+    return handler(...args);
+  });
+
   // Reuse the sidebar operations through Settings-only channels. The
   // dialog retains its sender check and cannot choose arbitrary URLs.
   const updateActions = {
@@ -80,6 +87,9 @@ function appIpcRoutes(app) {
       'harness:close': () => app.closeHarness(),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
+      // ---- The Security view (src/network/security-feed.js)
+      'security:open': fromSecurity(() => app.openSecurity()),
+      'security:get': fromSecurity(() => app.securitySnapshot()),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),
       'sidebar:resize-start': () => app.startSidebarResize(),
