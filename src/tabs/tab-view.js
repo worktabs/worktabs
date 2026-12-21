@@ -85,6 +85,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
       }
       const agent = frame && chatAgent(frame);
       if (agent) {
+        // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
         frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
         chatLoaded(tab, agent);
         input(tab);

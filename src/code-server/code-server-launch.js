@@ -271,7 +271,9 @@ function parseJson(text) {
 async function writeSettings({ files, userDataDir, userDir, managed, shareSettings }) {
   const settings = { ...APPEARANCE_DEFAULTS, ...managed };
   // A Machine copy redirects VS Code's global updates away from the
-  // watched User file. Remove any stale copy of these selectors.
+  // watched User file. Remove any stale copy of these selectors. The settings include the managed
+  // editorActionsLocation (LOCATION in editor-defaults.js). To retire it, clear it here and in User
+  // settings rather than stop writing it, or the last value stays in Machine. See #485.
   await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, {
     ...settings, 'worktabs.colorTheme': undefined, 'worktabs.colorScheme': undefined,
     'worktabs.darkTheme': undefined, 'worktabs.lightTheme': undefined,

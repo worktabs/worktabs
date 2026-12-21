@@ -80,7 +80,6 @@ const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
-const { removeLegacyViewer } = require('./harness/visualizer-cache');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
@@ -914,7 +913,8 @@ function startSelfUpdates() {
 const REPOS_FILE = path.join(dataDir, 'repos.json');
 const cachedRepos = readRepoCache(REPOS_FILE);
 // "wsl" (every distribution) becomes the distributions the last list had repositories from,
-// before that list is used, so that the same repositories show.
+// before that list is used, so that the same repositories show. Remove after 2027-01-20 (about
+// v0.30): settings from v0.24 and earlier. See #485.
 migrateRepoSources({ config, saveConfig, cached: cachedRepos?.repos ?? null, log: logRepos });
 // A removed source must not wake a WSL distribution from the previous run.
 if (cachedRepos) cachedRepos.repos = cachedRepos.repos.filter((repo) => {
@@ -1538,7 +1538,6 @@ function finishQuit(event) {
 app.on('will-quit', finishQuit);
 
 app.whenReady().then(async () => {
-  void removeLegacyViewer(dataDir);
   // The system's languages can be asked for only now, and every menu, dialog and page after this
   // is in the language picked here.
   setLanguage(resolveLanguage(config.locale, app.getPreferredSystemLanguages()));

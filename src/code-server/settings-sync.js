@@ -29,7 +29,8 @@ const SHARED_FOLDERS = { snippets: /\.(json|code-snippets)$/i, prompts: /\.md$/i
 const META = 'repo.json';
 const THEME_KEYS = ['workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme'];
 const THEME_CONTROLS = ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme', 'worktabs.themeBackup'];
-// The names of the Worktabs themes, and of those before v0.26.
+// The names of the Worktabs themes, and of those before v0.26. Drop the old names after
+// 2027-01-20 (about v0.30), with the mapping in editor-defaults.js. See #485.
 const PALETTE_THEME = /^Worktabs (Jade|Sapphire|Amethyst|Topaz|Rose Quartz|Midnight|Linen|Mint|Sky|Lilac|Honey|Blossom|(Carbon|Fjord|Paper) (Dark|Light))$/;
 
 // User settings can be observed between any two helper writes. A backup

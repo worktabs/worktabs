@@ -65,24 +65,4 @@ async function cleanVersions(dataDir, manager, tool, keep) {
   }
 }
 
-// Run locally at startup and inside WSL only through an already running agent.
-async function removeLegacyViewer(base) {
-  const fs = require('fs').promises;
-  const path = require('path');
-  if (!path.isAbsolute(base) || path.dirname(base) === base) return;
-  const dir = path.join(base, 'zoetrope');
-  try {
-    if (!(await fs.lstat(base)).isDirectory() || !(await fs.lstat(dir)).isDirectory()) return;
-    await fs.rm(dir, { recursive: true });
-  } catch {
-    // Nothing installed, or an old instance still holds a file open.
-  }
-}
-
-async function removeLegacyWslViewer(manager) {
-  if (!manager.wsl.agent) return;
-  const script = '(' + removeLegacyViewer.toString() + ')(process.argv[1])';
-  await manager.wsl.request({ op: 'exec', command: manager.nodeExe, args: ['-e', script, manager.base], timeout: 15000 }).catch(() => {});
-}
-
-module.exports = { cleanVersions, trackViewer, removeLegacyViewer, removeLegacyWslViewer };
+module.exports = { cleanVersions, trackViewer };
