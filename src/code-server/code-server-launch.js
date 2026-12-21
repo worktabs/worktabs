@@ -88,33 +88,37 @@ function sanitizedError(text) {
 // Resolves `preferred` when it can be bound, otherwise a free port chosen by the OS that is not
 // one of `avoid` (those other tabs keep, see tab-ports.js).
 async function pickPort(preferred = 0, avoid = new Set()) {
-  if (preferred) {
-    const server = await listen(preferred).catch(() => null);
-    if (server) {
-      await closeServer(server);
-      return preferred;
-    }
-  }
-  // Each port the OS gives stays bound until one to take turns up, so that it is not given again.
-  const held = [];
-  try {
-    for (;;) {
-      const server = await listen(0);
-      held.push(server);
-      const { port } = server.address();
-      if (!avoid.has(port)) return port;
-    }
-  } finally {
-    await Promise.all(held.map(closeServer));
-  }
+  const server = await reservePort(preferred, avoid);
+  const { port } = server.address();
+  await closeServer(server);
+  return port;
 }
 
-function listen(port) {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
+// Keep ownership for callers that serve the workbench themselves. Until a
+// candidate is selected, reject connections even on a port we must skip.
+/** @param {number} preferred @param {Set<number>} avoid @param {(socket: import('net').Socket) => void} [accept] */
+async function reservePort(preferred, avoid, accept) {
+  const held = [];
+  let selected;
+  const bind = (port) => new Promise((resolve, reject) => {
+    const server = net.createServer((socket) => {
+      if (server === selected && accept) accept(socket);
+      else socket.destroy();
+    });
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => resolve(server));
   });
+  if (preferred) selected = await bind(preferred).catch(() => null);
+  try {
+    while (!selected) {
+      const server = await bind(0);
+      if (avoid.has(server.address().port)) held.push(server);
+      else selected = server;
+    }
+    return selected;
+  } finally {
+    await Promise.all(held.map(closeServer));
+  }
 }
 
 /** @returns {Promise<void>} */
@@ -419,6 +423,6 @@ async function waitReady({ port, error, current, runtime }) {
   }
   throw new Error(t('code-server did not start within 60 seconds'));
 }
-module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, sanitizedError, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
+module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, sanitizedError, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort, reservePort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings, gallerySettings,
   launchAuthentication, launchArgs, prepareLaunch, launchRuntime, stopSettings, waitReady };

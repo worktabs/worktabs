@@ -14,7 +14,14 @@ function fixture(t, backend, mode = 'success') {
   const calls = []; const ports = []; let stopped = 0; let clock = 0; let proc;
   const owner = {}; const avoid = new Set([4400]);
   const runtime = {
-    pickPort: async (preferred, reserved) => { ports.push([preferred, reserved]); return preferred || 4500; },
+    bindWorkbench: async (preferred, reserved) => {
+      ports.push([preferred, reserved]);
+      return { port: preferred || 4500, connect: () => {}, stop: () => {} };
+    },
+    pickPort: async (preferred, reserved) => {
+      if (backend === 'local') ports.push([preferred, reserved]);
+      return preferred || 4700;
+    },
     prepare: async () => ({ stop: () => stopped++ }), now: () => clock, sleep: async (ms) => { clock += ms; }, timeout: 600,
     health: async () => mode === 'pending' ? health.promise : mode === 'timeout' ? 0 : mode === 'probe-error' ? Promise.reject(new Error('probe failed')) : 200,
     spawn: (command, args, options) => {
@@ -43,7 +50,7 @@ function fixture(t, backend, mode = 'success') {
     : new WslCodeServerManager({ distro: 'Ubuntu', dataDir: dir, locale: 'ja', hooks: { token: 'hook-token' }, runtime, wsl });
   if (backend === 'wsl') { manager.home = '/home/me'; manager.codeServerDir = '/server'; manager.arch = 'amd64'; manager.prepare = async () => {}; manager.syncExtensions = async () => {}; manager.ready = () => true; }
   const folder = backend === 'local' ? path.join(dir, 'repo') : '\\\\wsl.localhost\\Ubuntu\\repo';
-  const start = (port = 4600) => manager.start('tab', folder, port, { owner, avoid });
+  const start = () => manager.start('tab', folder, 4600, { owner, avoid });
   const exit = (code) => backend === 'local' ? (proc.exitCode = code, proc.emit('exit', code)) : wsl.emit('instance-exit', manager.instances.get('tab')?.key || 'tab:1', code);
   return { manager, calls, ports, owner, avoid, start, exit, launched, health, stopped: () => stopped };
 }
@@ -272,61 +279,49 @@ test('authentication uses fresh per-start secrets and locale-free arguments omit
   assert.equal(args.includes('--locale'), false); assert.equal(args.at(-1), '/folder');
 });
 
-test('immediate WSL resume waits for the previous Windows forward to release its port', async (t) => {
+test('immediate WSL resume keeps the browser port and chooses a fresh backend on each launch', async (t) => {
   const f = fixture(t, 'wsl');
-  await f.start();
-  f.manager.stop('tab');
+  const connections = [];
   const runtime = f.manager.runtime;
-  const attempts = [];
-  runtime.pickPort = async (preferred, reserved) => {
-    assert.equal(preferred, 4600);
-    assert.equal(reserved, f.avoid);
-    attempts.push(runtime.now());
-    return runtime.now() < 950 ? 4500 : preferred;
+  runtime.bindWorkbench = async (port) => ({
+    port, connect: (target) => connections.push(target), stop: () => connections.push('closed'),
+  });
+  let next = 4700;
+  runtime.pickPort = async (preferred, avoid) => {
+    assert.equal(preferred, 0);
+    assert.deepEqual(avoid, new Set([4400, 4600]));
+    return ++next;
   };
-  assert.equal((await f.start()).port, 4600);
-  assert.deepEqual(attempts, [1500], 'choose once after the forward has had time to close');
-  assert.equal(f.calls.filter((call) => call.op === 'start').length, 2);
-  f.manager.stop('tab');
-});
-
-test('WSL keeps the first fallback for a busy port and skips the pause on cold or delayed starts', async (t) => {
-  const f = fixture(t, 'wsl');
-  const runtime = f.manager.runtime;
-  runtime.pickPort = async (preferred, reserved) => {
-    assert.equal(reserved, f.avoid);
-    f.ports.push(preferred);
-    return preferred + 1;
+  runtime.health = async (url) => {
+    assert.equal(url, `http://127.0.0.1:${next}/healthz`);
+    assert.equal(connections.includes(next), false);
+    return 200;
   };
-  assert.equal((await f.start()).port, 4601);
-  assert.equal(runtime.now(), 0);
-  f.manager.stop('tab');
-  await runtime.sleep(500);
-  assert.equal((await f.start(4601)).port, 4602);
-  assert.equal(runtime.now(), 1500, 'the deadline runs from stop, including preparation');
-  assert.deepEqual(f.ports, [4600, 4601]);
-  f.manager.stop('tab');
-  await runtime.sleep(5000);
-  assert.equal((await f.start(4602)).port, 4603);
-  assert.equal(runtime.now(), 6500);
-  f.manager.stop('tab');
+  for (const target of [4701, 4702]) {
+    assert.equal((await f.start()).port, 4600);
+    const { args } = f.calls.at(-1);
+    assert.equal(args[args.indexOf('--bind-addr') + 1], '127.0.0.1:' + target);
+    assert.equal(connections.at(-1), target);
+    f.manager.stop('tab');
+    assert.equal(connections.at(-1), 'closed');
+  }
 });
 
-test('WSL shutdown during port release prevents a second launch', async (t) => {
-  const f = fixture(t, 'wsl');
-  await f.start();
-  f.manager.stop('tab');
-  f.manager.runtime.pickPort = async () => 4500;
-  f.manager.runtime.sleep = async () => f.manager.shutdown();
-  await assert.rejects(f.start(), /stopped while starting/);
-  assert.equal(f.calls.filter((call) => call.op === 'start').length, 1);
+test('WSL closes the browser listener when preparation or readiness fails', async (t) => {
+  for (const stage of ['prepare', 'health']) {
+    const f = fixture(t, 'wsl');
+    let closed = false;
+    f.manager.runtime.bindWorkbench = async () => ({ port: 4600, connect: assert.fail, stop: () => { closed = true; } });
+    f.manager.runtime[stage] = async () => { throw new Error(stage); };
+    await assert.rejects(f.start(), new RegExp(stage));
+    assert.ok(closed);
+  }
 });
 
-test('WSL preferred-port fallback releases the old handle and keeps its owner and reserved ports', async (t) => {
+test('WSL backend retry releases the old handle and keeps its owner and browser port', async (t) => {
   const f = fixture(t, 'wsl', 'port-retry'); const result = await f.start();
-  assert.equal(result.port, 4500); assert.equal(f.stopped(), 1);
-  assert.equal(f.ports.length, 2); assert.equal(f.ports[1][0], 0);
-  assert.deepEqual([...f.ports[1][1]], [4400, 4600]);
+  assert.equal(result.port, 4600); assert.equal(f.stopped(), 1);
+  assert.deepEqual(f.ports, [[4600, f.avoid], [4600, f.avoid]]);
   assert.equal(f.manager.instances.get('tab').owner, f.owner);
   assert.deepEqual(f.calls.filter((call) => call.op === 'start').map((call) => call.name), ['tab:1', 'tab:2']);
   f.manager.stop('tab'); assert.equal(f.stopped(), 2);

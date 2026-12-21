@@ -10,6 +10,7 @@
 // ~/.worktabs/bin and runs with code-server's node. The agent also takes the hooks, which cannot
 // reach the app's endpoint on Windows.
 const { forward, prepareSshState, sshHost } = require('../wsl/ssh');
+const { bindWorkbench } = require('./wsl-workbench');
 const { InstanceManager } = require('./code-server-instances');
 const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
 const fs = require('fs');
@@ -26,10 +27,6 @@ const { hookSettings } = require('../conversations/hooks');
 const { t } = require('../i18n');
 const { countingStream, progressReporter } = require('../util');
 const { parseLinuxPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl');
-
-// A WSL localhost forward can outlive its server by about a second (#514).
-// Let it settle before the normal one-shot choice of port on immediate resume.
-const PORT_RELEASE_MS = 1500;
 
 // `uname -m` -> the architecture in code-server's release names.
 const ARCHS = { x86_64: 'amd64', aarch64: 'arm64' };
@@ -116,10 +113,8 @@ class WslCodeServerManager extends InstanceManager {
     // number: what to run when one ends.
     /** @type {Map<number, () => void>} */
     this.links = new Map();
-    this.runtime = { forward, ...launchRuntime(options.runtime) };
+    this.runtime = { forward, bindWorkbench, ...launchRuntime(options.runtime) };
     this.wsl = options.wsl || wslDistro(this.distro);
-    /** @type {Map<number, number>} */
-    this.portReleaseDeadlines = new Map();
     this.seq = 0;
     this.home = null; // the distribution's $HOME, once read
     this.codeServerDir = null; // the code-server the tabs start on, once prepared
@@ -580,7 +575,10 @@ class WslCodeServerManager extends InstanceManager {
       try {
         return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner);
       } catch (error) {
-        if (!preferredPort || !error.portTaken) throw error;
+        if (!error.portTaken) throw error;
+        // A Linux bind conflict only needs another backend, not a new origin.
+        if (!this.host) return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner);
+        if (!preferredPort) throw error;
         return await this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner);
       }
     } finally {
@@ -589,24 +587,25 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner) {
-    const deadline = this.portReleaseDeadlines.get(preferredPort);
-    this.portReleaseDeadlines.delete(preferredPort);
-    if (deadline !== undefined) {
-      const remaining = deadline - this.runtime.now();
-      if (remaining > 0) await this.runtime.sleep(Math.min(remaining, PORT_RELEASE_MS));
-      if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
-    }
-    const port = await this.runtime.pickPort(preferredPort, avoid);
+    const relay = this.host ? null : await this.runtime.bindWorkbench(preferredPort, avoid);
+    const port = relay ? relay.port : await this.runtime.pickPort(preferredPort, avoid);
     const userDataDir = this.userDataDir(tabId);
-    const shared = await this.runtime.prepare({
-      files: this.files, extensionsDir: this.extensionsDir, userDataDir,
-      gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
-      userDir: (id) => `${this.userDataDir(id)}/User`,
-      managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
-      shareSettings,
-      wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
-    });
-    const instance = { key: `${tabId}:${++this.seq}`, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
+    let shared;
+    try {
+      shared = await this.runtime.prepare({
+        files: this.files, extensionsDir: this.extensionsDir, userDataDir,
+        gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
+        userDir: (id) => `${this.userDataDir(id)}/User`,
+        managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
+        shareSettings,
+        wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
+      });
+    } catch (error) {
+      relay?.stop();
+      throw error;
+    }
+    const instance = { key: `${tabId}:${++this.seq}`, port, started: false, stopping: false, output: '', shared, owner,
+      tunnel: /** @type {{ stop(): void } | null} */ (relay) };
     this.instances.set(tabId, instance);
     try {
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
@@ -626,9 +625,13 @@ class WslCodeServerManager extends InstanceManager {
         await tunnel.started;
         if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       }
+      // Never ask WSL to bind the browser's saved port. The old Linux
+      // forward can still be busy, even after the process has stopped.
+      const serverPort = relay ? await this.runtime.pickPort(0, new Set([...avoid, port])) : port;
+      if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
-          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port, socket, tabId, locale: this.locale, folder: linuxFolder }),
+          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port: serverPort, socket, tabId, locale: this.locale, folder: linuxFolder }),
         env: {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
@@ -643,12 +646,13 @@ class WslCodeServerManager extends InstanceManager {
         ...this.runtime,
         health: () => this.runtime.health(serverFolderUrl(port, linuxFolder), { Cookie: cookie.name + '=' + cookie.value }),
       } : this.runtime;
-      await waitReady({ port, runtime, current: () => this.isCurrent(tabId, instance),
+      await waitReady({ port: serverPort, runtime, current: () => this.isCurrent(tabId, instance),
         error: () => {
           if (instance.exit === undefined) return null;
           return Object.assign(new Error(t('code-server ended ({reason})', { reason: instance.exit })),
             { portTaken: /EADDRINUSE/.test(instance.output) });
         } });
+      relay?.connect(serverPort);
       instance.started = true;
       return { port, cookie };
     } catch (error) {
@@ -669,13 +673,6 @@ class WslCodeServerManager extends InstanceManager {
   // distribution, unless it has ended already.
   endInstance(instance) {
     instance.tunnel?.stop();
-    if (!this.host && instance.started && !this.shuttingDown) {
-      const now = this.runtime.now();
-      for (const [port, deadline] of this.portReleaseDeadlines) {
-        if (deadline <= now) this.portReleaseDeadlines.delete(port);
-      }
-      this.portReleaseDeadlines.set(instance.port, now + PORT_RELEASE_MS);
-    }
     if (instance.exit === undefined) this.wsl.request({ op: 'stop', name: instance.key }).catch(() => {});
   }
 

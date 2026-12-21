@@ -96,7 +96,8 @@ test('WSL start keeps the same owner when a taken port needs a retry', async () 
   assert.equal(result.port, 4300);
   assert.equal(calls[0][5], owner);
   assert.equal(calls[1][5], owner);
-  assert.deepEqual(calls[1][4], new Set([4200]));
+  assert.equal(calls[1][2], 4200);
+  assert.deepEqual(calls[1][4], new Set());
 });
 
 test('WSL readies the snapshots of its architecture after it is prepared and before the extensions sync', async () => {

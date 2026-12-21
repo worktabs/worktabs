@@ -1,0 +1,31 @@
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const net = require('node:net');
+const test = require('node:test');
+const { bindWorkbench } = require('../src/code-server/wsl-workbench');
+
+test('the Windows listener stays bound through readiness and releases active streams on suspension', { timeout: 5000 }, async (t) => {
+  const echo = net.createServer((socket) => socket.pipe(socket));
+  echo.listen(0, '127.0.0.1');
+  await once(echo, 'listening');
+  t.after(() => echo.close());
+  const backend = echo.address().port;
+  const relay = await bindWorkbench(backend, new Set());
+  t.after(() => relay.stop());
+  assert.notEqual(relay.port, backend, 'a busy browser port gets a fallback');
+  const other = await bindWorkbench(relay.port, new Set());
+  t.after(() => other.stop());
+  assert.notEqual(other.port, relay.port, 'the reservation is still held');
+  relay.connect(backend);
+  const client = net.connect(relay.port, '127.0.0.1');
+  t.after(() => client.destroy());
+  client.write('workbench');
+  const [data] = await once(client, 'data');
+  assert.equal(data.toString(), 'workbench');
+  const closed = once(client, 'close');
+  relay.stop();
+  await closed;
+  const resumed = await bindWorkbench(relay.port, new Set());
+  t.after(() => resumed.stop());
+  assert.equal(resumed.port, relay.port);
+});
