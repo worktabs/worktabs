@@ -116,7 +116,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     let vscode = '';
     let versionError = '';
     try {
-      if (getServers() && (unique.length || config.codeServerDir)) vscode = vscodeVersion();
+      if (getServers() && unique.length) vscode = vscodeVersion();
     } catch (error) {
       versionError = error.message;
     }
@@ -166,7 +166,6 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
         age: releaseAge(id),
       };
     });
-    const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscode || '?' }) : config.codeServerVersion;
     const errors = [
       ...(versionError ? [versionError] : []),
       ...interrupted.map((folder) => t('An interrupted install may have left {folder} in the extensions folder.', { folder })),
@@ -174,7 +173,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
       ...(checkError() ? [checkError()] : []),
     ];
     const releaseAges = { default: releaseAge('default'), 'code-server': releaseAge('code-server') };
-    return { releaseAges, target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion };
+    return { releaseAges, target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion: config.codeServerVersion };
   }
 
   // A gallery install can be repeated only if Worktabs knows the source and exact version.

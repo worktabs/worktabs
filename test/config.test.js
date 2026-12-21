@@ -87,6 +87,44 @@ test('cloneRoot from earlier versions is not added by a save, and a leftover one
   assert.equal(JSON.parse(fs.readFileSync(leftover.file, 'utf8')).cloneRoot, 'C:\\src');
 });
 
+// Removed in #517. Nothing reads them, and a save leaves them in the file as they are.
+const REMOVED = { restrictExtensionGallery: false, sidebarWidth: 400, extensionsDir: 'D:\\ext', codeServerDir: 'C:\\cs',
+  wslCodeServerDir: '/opt/cs', pasteFallback: true };
+
+// Sets (or, for undefined, clears) environment variables for one test.
+function withEnv(t, values) {
+  for (const [name, value] of Object.entries(values)) {
+    const previous = process.env[name];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+}
+
+test('settings removed in #517 left in the file have no effect and stay in it', (t) => {
+  withEnv(t, { WORKTABS_CODE_SERVER_DIR: undefined, WORKTABS_EXTENSIONS_DIR: undefined });
+  assert.ok(Object.keys(REMOVED).every((key) => !(key in configFrom(t))), 'no defaults are left');
+  const config = configFrom(t, { ...REMOVED, locale: 'en' });
+  // The downloaded, verified code-server and the data folder's extensions.
+  assert.equal(config.devCodeServerDir, '');
+  assert.equal(config.resolvedExtensionsDir, path.join(path.dirname(config.file), 'user', 'extensions'));
+  config.locale = 'ja';
+  saveConfig(config);
+  const saved = JSON.parse(fs.readFileSync(config.file, 'utf8'));
+  assert.equal(saved.locale, 'ja');
+  assert.deepEqual(Object.fromEntries(Object.keys(REMOVED).map((key) => [key, saved[key]])), REMOVED);
+});
+
+test('development checks bring their own code-server and extensions folder through the environment', (t) => {
+  const values = { WORKTABS_CODE_SERVER_DIR: path.join('stand', 'code-server'), WORKTABS_EXTENSIONS_DIR: path.join('stand', 'extensions') };
+  withEnv(t, values);
+  const config = configFrom(t, REMOVED);
+  assert.deepEqual([config.devCodeServerDir, config.resolvedExtensionsDir], [values.WORKTABS_CODE_SERVER_DIR, values.WORKTABS_EXTENSIONS_DIR]);
+});
+
 test('turning off the Visualizer leaves Harness enabled', (t) => {
   assert.equal(configFrom(t).visualizer, true);
   const config = configFrom(t, { visualizer: false });

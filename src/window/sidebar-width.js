@@ -6,7 +6,7 @@ const MIN_WIDTH = 180;
 const MAX_WIDTH = 600;
 // Room a narrow window keeps for the tab, down to the narrowest side bar.
 const MIN_TAB_WIDTH = 320;
-// When the configured width is not a number.
+// The width the side bar starts at, and goes back to with a double click on its edge.
 const DEFAULT_WIDTH = 260;
 
 // The widths the side bar may take in a window whose content is `windowWidth` wide. A window
@@ -19,7 +19,7 @@ function sidebarLimits(windowWidth) {
   };
 }
 
-// The width the side bar shows at: `width` (dragged, or configured) within the limits. What was
+// The width the side bar shows at: `width` (dragged, or the default) within the limits. What was
 // dragged is kept as it was, so the side bar gets it back as the window widens again.
 function fitSidebarWidth(width, windowWidth) {
   const { min, max } = sidebarLimits(windowWidth);
@@ -27,7 +27,7 @@ function fitSidebarWidth(width, windowWidth) {
   return Math.min(Math.max(wanted, min), max);
 }
 
-// A width saved in window.json, or null (the configured width then applies).
+// A width saved in window.json, or null (the default width then applies).
 function savedSidebarWidth(value) {
   return Number.isInteger(value) && value > 0 ? value : null;
 }

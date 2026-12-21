@@ -71,10 +71,10 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   assert.deepEqual([general.permissionMode, general.idleSuspendMinutes, general.locale, general.systemLanguage, general.updateCheck, general.extensions],
     ['', 30, 'de', 'ja', false, ['acme.tools']]);
   assert.equal(settingsDialog({ idleSuspendMinutes: -1 }).idleSuspendMinutes, 0);
-  // The Advanced page: the switches as the app reads them (visualizer only when true), the folders as written.
-  const advanced = settingsDialog(settingsDialog({ harnessRecord: 0, visualizer: 'yes', pasteFallback: 1, restrictExtensionGallery: false, codeServerDir: 'C:\\cs', wslCodeServerDir: 7, extensionsDir: 'D:\\ext' }));
-  assert.deepEqual(['harnessRecord', 'visualizer', 'pasteFallback', 'restrictExtensionGallery', 'codeServerDir', 'wslCodeServerDir', 'extensionsDir'].map((key) => advanced[key]),
-    [false, false, true, false, 'C:\\cs', '', 'D:\\ext']);
+  // The Advanced page: the switches as the app reads them (visualizer only when true). Settings
+  // removed in #517 are not passed on, whatever the file still has.
+  const advanced = settingsDialog(settingsDialog({ harnessRecord: 0, visualizer: 'yes', pasteFallback: true, codeServerDir: 'C:\\cs' }));
+  assert.deepEqual([advanced.harnessRecord, advanced.visualizer, 'pasteFallback' in advanced, 'codeServerDir' in advanced], [false, false, false, false]);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
@@ -96,11 +96,6 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     extensions: [],
     harnessRecord: true,
     visualizer: true,
-    pasteFallback: false,
-    restrictExtensionGallery: true,
-    codeServerDir: '',
-    wslCodeServerDir: '',
-    extensionsDir: '',
     buttons: ['Save', 'Cancel'],
     defaultId: 0,
     cancelId: 1,

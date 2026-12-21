@@ -290,7 +290,7 @@ Drag the right edge of the sidebar to change its width. Hover there for a moment
 - While you drag, the tab on the right follows the width.
 - The width is 180 to 600 pixels. When the window is narrow, the sidebar stops where 320 pixels are left for the tab on the right. When you widen the window, the sidebar goes back to the width you set by dragging.
 - The width you set is kept in `window.json` in the data folder and restored on the next start.
-- Double-click the right edge to go back to the default width (the `sidebarWidth` setting, 260 pixels by default; see [config.md](config.md)).
+- Double-click the right edge to go back to the default width of 260 pixels.
 
 ### Colors
 

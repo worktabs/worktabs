@@ -65,7 +65,6 @@ interface DialogHost {
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
     setUpdateCheck(on: boolean): Promise<{ updateCheck?: boolean, error?: string }>;
-    browseFolder(kind: 'codeServerDir' | 'extensionsDir'): Promise<{ path?: string, canceled?: boolean, error?: string }>;
   };
   sources: {
     state(): Promise<any>;

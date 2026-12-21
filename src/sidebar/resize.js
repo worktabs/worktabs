@@ -1,5 +1,5 @@
 // The right edge drags to change the side bar's width, and a double click on it goes back to the
-// configured width. While it is dragged, the page covers the workbench (see main.js): it draws
+// default width. While it is dragged, the page covers the workbench (see main.js): it draws
 // the side bar at the width dragged to, which the tab in front follows, and is transparent beyond.
 // The page gives it the edge and its host; it wires its own pointer events.
 

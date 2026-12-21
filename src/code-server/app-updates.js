@@ -79,7 +79,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     let errors;
     try {
       const found = await find({
-        codeServerVersion: config.codeServerDir ? null : config.codeServerVersion,
+        codeServerVersion: config.codeServerVersion,
         codeServerDir: servers().codeServerDir,
         extensionsDir: config.resolvedExtensionsDir,
         extensions: config.resolvedExtensions,

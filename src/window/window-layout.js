@@ -2,7 +2,7 @@
 // side by side, the side bar's width as its edge is dragged, and the window's place and size kept
 // in window.json for the next start. The window, its views and the displays are injected.
 const fs = require('fs');
-const { fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
+const { DEFAULT_WIDTH, fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
 
 const DEFAULT_WINDOW_SIZE = { width: 1500, height: 950 };
 // The header page uses the same height for its navigation row and native controls.
@@ -51,12 +51,11 @@ function restoredWindowState(saved, screen) {
   };
 }
 
-// `views()`: { win, sidebar, dialogView, harnessView }, once the window is made. `configured()`:
-// the side bar's width in the settings.
-function createWindowLayout({ file, screen, views, tabs, configured, header = () => ({ open: false, empty: null, startup: null, reveal: null }) }) {
+// `views()`: { win, sidebar, dialogView, harnessView }, once the window is made.
+function createWindowLayout({ file, screen, views, tabs, header = () => ({ open: false, empty: null, startup: null, reveal: null }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
-  // The width the side bar's edge was dragged to, or null for the configured one, which a double
+  // The width the side bar's edge was dragged to, or null for the default one, which a double
   // click on the edge goes back to.
   let sidebarWidth = null;
   // While the side bar's edge is dragged: the width it is dragged to.
@@ -86,7 +85,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
   }
 
   function shownWidth(windowWidth) {
-    return fitSidebarWidth(drag ?? sidebarWidth ?? configured(), windowWidth);
+    return fitSidebarWidth(drag ?? sidebarWidth ?? DEFAULT_WIDTH, windowWidth);
   }
 
   let content;
@@ -140,8 +139,8 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
   }
 
   // `width` is null when the edge was only clicked: the width stays as it was. Dragged back to
-  // the configured width, the side bar follows the setting again. Resolves the width it now shows
-  // at.
+  // the default width, the side bar keeps no width of its own again. Resolves the width it now
+  // shows at.
   function endResize(width) {
     const { win } = views();
     if (!win) return null;
@@ -149,7 +148,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
     if (drag === null) return shownWidth(windowWidth);
     if (Number.isFinite(width)) {
       const fitted = fitSidebarWidth(width, windowWidth);
-      sidebarWidth = fitted === fitSidebarWidth(configured(), windowWidth) ? null : fitted;
+      sidebarWidth = fitted === fitSidebarWidth(DEFAULT_WIDTH, windowWidth) ? null : fitted;
     }
     drag = null;
     layout();
@@ -194,7 +193,7 @@ function createWindowLayout({ file, screen, views, tabs, configured, header = ()
   // For the development control port.
   function snapshot() {
     const { win } = views();
-    return { sidebarWidth, configured: fitSidebarWidth(configured(), win.getContentBounds().width), dragging: drag !== null };
+    return { sidebarWidth, defaultWidth: fitSidebarWidth(DEFAULT_WIDTH, win.getContentBounds().width), dragging: drag !== null };
   }
 
   return { restore, save, layout, contentBounds: () => content, follow, startResize, resize, endResize, resetWidth, snapshot };

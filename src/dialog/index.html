@@ -241,7 +241,7 @@
           <div id="settings-repos" role="tabpanel" aria-labelledby="settings-repos-tab" hidden></div>
           <div id="settings-mcp" role="tabpanel" aria-labelledby="settings-mcp-tab" hidden></div>
           <div id="settings-advanced" role="tabpanel" aria-labelledby="settings-advanced-tab" hidden>
-            <div class="note" data-i18n="Changes on this page apply after Worktabs restarts. Only the Ctrl+V setting applies as soon as you save."></div>
+            <div class="note" data-i18n="Changes on this page apply after Worktabs restarts."></div>
             <fieldset class="setting-group">
               <legend data-i18n="Dashboard and Harness"></legend>
               <label class="agent-row">
@@ -260,47 +260,6 @@
                 <span data-i18n="Use the viewer"></span>
               </label>
               <div id="settings-visualizer-hint" class="hint" data-i18n="When off, only Harness is shown, and the viewer is neither downloaded nor started."></div>
-            </fieldset>
-            <fieldset class="setting-group">
-              <legend data-i18n="Input"></legend>
-              <label class="agent-row">
-                <span class="checkbox">
-                  <input id="settings-paste-fallback" type="checkbox" aria-describedby="settings-paste-fallback-hint" />
-                  <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
-                </span>
-                <span data-i18n="Paste Ctrl+V through Worktabs"></span>
-              </label>
-              <div id="settings-paste-fallback-hint" class="hint" data-i18n="A workaround for when Ctrl+V does not paste."></div>
-            </fieldset>
-            <fieldset class="setting-group">
-              <legend data-i18n="Extension gallery"></legend>
-              <label class="agent-row">
-                <span class="checkbox">
-                  <input id="settings-restrict-gallery" type="checkbox" aria-describedby="settings-restrict-gallery-hint" />
-                  <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
-                </span>
-                <span data-i18n="Pin the versions of extensions Worktabs manages"></span>
-              </label>
-              <div id="settings-restrict-gallery-hint" class="hint" data-i18n="Other extensions can still be installed freely from VS Code's Extensions view."></div>
-            </fieldset>
-            <fieldset class="setting-group">
-              <legend data-i18n="Folders"></legend>
-              <label class="label" for="settings-code-server-dir">code-server</label>
-              <div class="field-row">
-                <input id="settings-code-server-dir" class="field" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="Empty: use the one Worktabs downloads" />
-                <button id="settings-code-server-browse" class="button" type="button" data-i18n="Browse…" data-i18n-aria-label="Browse for the code-server folder"></button>
-              </div>
-              <div id="settings-wsl-code-server">
-                <label class="label" for="settings-wsl-code-server-dir" data-i18n="WSL code-server (Linux path)"></label>
-                <div class="field-row">
-                  <input id="settings-wsl-code-server-dir" class="field" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="Empty: ~/.worktabs/code-server" />
-                </div>
-              </div>
-              <label class="label" for="settings-extensions-dir" data-i18n="Extensions"></label>
-              <div class="field-row">
-                <input id="settings-extensions-dir" class="field" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="Empty: extensions in the data folder" />
-                <button id="settings-extensions-browse" class="button" type="button" data-i18n="Browse…" data-i18n-aria-label="Browse for the extensions folder"></button>
-              </div>
             </fieldset>
           </div>
           <div id="settings-credits" role="tabpanel" aria-labelledby="settings-credits-tab" hidden>
