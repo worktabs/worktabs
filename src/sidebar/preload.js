@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('host', {
   onReloadWorktrees: (callback) => ipcRenderer.on('worktrees:reload', (_event, repos) => callback(repos)),
   onWorktreeAdded: (callback) => ipcRenderer.on('worktrees:added', (_event, repo) => callback(repo)),
   onCloned: (callback) => ipcRenderer.on('repos:cloned', (_event, repo) => callback(repo)),
+  onForgetGithub: (callback) => ipcRenderer.on('repos:forget-github', () => callback()),
   addWorktree: (repo) => ipcRenderer.invoke('worktrees:add-dialog', repo),
   // A repository of the account not cloned, by its address on GitHub; an owner by host/owner.
   cloneRepo: (url) => ipcRenderer.invoke('uncloned:clone', url),

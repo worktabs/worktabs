@@ -48,6 +48,7 @@ interface SidebarHost {
   onReloadWorktrees(callback: (repos: any) => void): void;
   onWorktreeAdded(callback: (repo: any) => void): void;
   onCloned(callback: (repo: any) => void): void;
+  onForgetGithub(callback: () => void): void;
   addWorktree(repo: string): Promise<any>;
   cloneRepo(url: string): Promise<any>;
   showUnclonedMenu(url: string): Promise<any>;

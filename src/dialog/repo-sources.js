@@ -363,22 +363,40 @@ function srcReposSection(/** @type {SourcesState | null} */ state) {
   return nodes;
 }
 
-/** @param {HTMLInputElement} input */
-function addGithubHost(input) {
+// Takes the host typed in the field into the draft. Returns false, with the reason shown under
+// the field, when it is not a host name or is listed already.
+function takeGithubHost() {
   const { state, draft } = sourcesPage;
-  if (!state) return;
+  if (!state) return true;
   const hosts = draft.githubHosts ?? state.githubHosts;
-  const entry = githubHostEntry(input.value, hosts);
+  const entry = githubHostEntry(sourcesPage.hostText, hosts);
   if ('error' in entry) {
-    sourcesPage.hostError = entry.error === 'duplicate' ? t('{host} is already in the list.', { host: input.value.trim() })
+    sourcesPage.hostError = entry.error === 'duplicate' ? t('{host} is already in the list.', { host: sourcesPage.hostText.trim() })
       : t('Enter a host name, such as git.example.co.jp.');
-  } else {
-    draft.githubHosts = [...hosts, entry.host];
-    sourcesPage.hostText = '';
-    sourcesPage.hostError = null;
+    return false;
   }
+  draft.githubHosts = [...hosts, entry.host];
+  sourcesPage.hostText = '';
+  sourcesPage.hostError = null;
+  return true;
+}
+
+function addGithubHost() {
+  takeGithubHost();
   renderRepoSources();
   /** @type {HTMLInputElement | null} */ (sourcesPage.root.querySelector('.src-host-field'))?.focus();
+}
+
+// Save with a host typed but not added: it is added first, rather than lost. A host listed
+// already needs nothing more; one that is not a host name stops Save (false).
+function takeTypedGithubHost() {
+  const { state, draft } = sourcesPage;
+  if (!state || !sourcesPage.hostText.trim()) return true;
+  const entry = githubHostEntry(sourcesPage.hostText, draft.githubHosts ?? state.githubHosts);
+  if ('error' in entry && entry.error === 'duplicate') return true;
+  const taken = takeGithubHost();
+  renderRepoSources();
+  return taken;
 }
 
 function srcGithubSection(/** @type {SourcesState | null} */ state) {
@@ -421,9 +439,9 @@ function srcGithubSection(/** @type {SourcesState | null} */ state) {
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    addGithubHost(input);
+    addGithubHost();
   });
-  add.append(input, srcButton(t('Add'), () => addGithubHost(input)));
+  add.append(input, srcButton(t('Add'), () => addGithubHost()));
   nodes.push(add);
   if (sourcesPage.hostError) nodes.push(srcEl('div', 'hint error', sourcesPage.hostError));
   nodes.push(srcEl('div', 'hint src-note', t("Add only GitHub Enterprise Server hosts gh is not signed in to. github.com and gh's hosts need no entry.")));

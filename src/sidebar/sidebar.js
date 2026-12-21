@@ -875,6 +875,15 @@ function revealRepository(section, repo) {
 }
 
 window.host.onWorktreeAdded((repo) => revealRepository('open', repo));
+// githubHosts changed in Settings: a repository read as outside GitHub may be on it now (and the
+// other way round), so the expanded ones read their remotes and pull requests again, as Refresh
+// does.
+window.host.onForgetGithub(() => {
+  data.forgetGithub();
+  forgetPulls();
+  render();
+});
+
 window.host.onCloned(async (repo) => {
   await revealRepository('other', repo);
   renders.flush();

@@ -975,6 +975,8 @@ const sourcesPane = createSourcesPane({
     if (keys.includes('githubHosts')) {
       setGithubHosts(config.githubHosts);
       repositories.invalidateRemotes();
+      // The side bar keeps what it read of each expanded repository's remote.
+      if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('repos:forget-github');
     }
     if (keys.length && keys.every((key) => key === 'hiddenGithubOwners')) {
       sendRepos();
