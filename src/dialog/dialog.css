@@ -1078,6 +1078,13 @@ body {
 .src-confirm { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--input-border); border-left: 3px solid var(--info-icon); border-radius: 4px; overflow-wrap: anywhere; }
 .src-confirm .actions { display: flex; gap: 6px; margin-top: 6px; }
 .settings .src-confirm .button { margin: 0; }
+/* The lists below the sources (#484): each row's button at its end; a row taken out stays,
+   struck through, until Save. */
+.settings .src-row .button { margin: 0 0 0 auto; min-width: 0; padding-inline: 8px; flex: none; }
+.src-row.removed .path, .src-row.removed .name { text-decoration: line-through; color: var(--text-muted); }
+.src-label { margin-top: 10px; padding-bottom: 0; }
+.src-add { margin-top: 6px; }
+.settings .src-add .button { min-width: 0; padding-inline: 12px; }
 .src-empty, .src-error { padding: 7px 9px; color: var(--text-muted); font-size: 12px; }
 .src-error { color: var(--error-icon); overflow-wrap: anywhere; }
 .src-unknown {

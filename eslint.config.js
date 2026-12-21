@@ -16,7 +16,7 @@ const DIALOG_SHARED = [
   'answer', 'dialogKey', 'formKey', 'addFormKey', 'cloneFormKey', 'settingsFormKey', 'settingsDialog',
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
-  'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices',
+  'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices', 'repoLocationChanges', 'takeTypedGithubHost', 'changedLocations', 'githubHostEntry',
 ];
 const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));

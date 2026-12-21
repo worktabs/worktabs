@@ -825,6 +825,37 @@ test('a repository whose remote git failed to read keeps its GitHub icon, and is
   assert.ok(document.querySelector('.row.repo .gh-mark'));
 });
 
+test('new githubHosts make the expanded repositories read their remotes again', async (t) => {
+  const repo = path.join(path.parse(process.cwd()).root, 'repos', 'tool');
+  const key = repo.toLowerCase();
+  const folders = [{ path: repo, branch: 'main', main: true }];
+  const snapshot = { tabs: [{ id: 'tab', folder: repo, repo, branch: 'main', server: 'running', conversations: [] }], removing: [], repoUsed: {}, usage: [] };
+  let forget;
+  let onGithub = false;
+  let reads = 0;
+  const host = new Proxy({
+    getState: async () => snapshot,
+    getRepos: async () => ({ seq: 1, reading: false, repos: [{ path: repo, name: 'tool', owner: 'acme', git: true, sources: ['ghq'] }],
+      worktrees: { [key]: folders } }),
+    getWorktrees: async () => folders,
+    github: async () => { reads++; return onGithub ? { url: 'https://git.example.co.jp/acme/tool', slug: 'acme/tool', remote: 'origin' } : null; },
+    pullRequests: async () => ({ pulls: {}, heads: {} }),
+    onForgetGithub: (callback) => { forget = callback; },
+  }, { get: (target, property) => target[property] || (() => {}) });
+  const { document, window } = await loadSidebar({ host });
+  t.after(() => window.dispatchEvent({ type: 'beforeunload' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  assert.equal(document.querySelector('.row.repo .gh-mark'), null, 'read as outside GitHub');
+  // Settings saved the host: the answer kept from before is dropped and read again.
+  onGithub = true;
+  forget();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.ok(document.querySelector('.row.repo .gh-mark'), 'now on GitHub');
+});
+
 test('startup replies cannot replace newer open or closed tab state', async (t) => {
   for (const delayed of ['repos', 'tabs']) {
     for (const open of [true, false]) {
@@ -1038,6 +1069,7 @@ test('the open repositories section renders worktree and agent rows when unfolde
     startUpdate() {},
     cancelUpdate() {},
     onCloned() {},
+    onForgetGithub() {},
     onReloadWorktrees() {},
     onRepos() {},
     onUpdate(fn) { update = fn; },

@@ -963,19 +963,32 @@ async function runningDistros() {
 }
 
 // The Locations page in Settings. After a change, SSH trusts only the hosts now chosen, and
-// the list is read again (which also updates the side bar's card about new distributions).
+// the list is read again (which also updates the side bar's card about new distributions, the
+// repositories added by hand and, through the owned repositories, "Repositories not cloned").
+// New githubHosts make every remote be read again. Hidden owners alone need no read: the
+// section is worked out again as it is sent.
 const sourcesPane = createSourcesPane({
   config, saveConfig, repos: () => repositories.list || [], listDistros, sshHosts: () => readSshHosts(),
   hasGhq: () => hasGhq(null), run, log: logRepos,
   showOpenDialog: (options) => dialog.showOpenDialog(win, options),
-  changed: () => {
+  changed: (keys) => {
+    if (keys.includes('githubHosts')) {
+      setGithubHosts(config.githubHosts);
+      repositories.invalidateRemotes();
+      // The side bar keeps what it read of each expanded repository's remote.
+      if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('repos:forget-github');
+    }
+    if (keys.length && keys.every((key) => key === 'hiddenGithubOwners')) {
+      sendRepos();
+      return;
+    }
     configureSsh(config);
     refreshRepos({ again: true });
   },
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
@@ -1466,6 +1479,7 @@ registerIpc(ipcMain, appIpcRoutes({
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
+  addRepositoryFromSettings,
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),

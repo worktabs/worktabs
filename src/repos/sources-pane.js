@@ -1,5 +1,7 @@
 // What the Locations pane in Settings reads and changes (#367): the sources in repoSources
-// (this machine's ghq roots, WSL distributions, SSH hosts) and ghq's roots here. The settings
+// (this machine's ghq roots, WSL distributions, SSH hosts) and ghq's roots here, and below them
+// (#484) the repositories added by hand (repos), the owners hidden from "Repositories not
+// cloned" (hiddenGithubOwners), that section itself (unclonedRepos) and githubHosts. The settings
 // file stays the storage. The native folder picker, the commands and the reads are injected, so
 // the tests run it without Electron.
 const fs = require('fs');
@@ -8,21 +10,21 @@ const { t } = require('../i18n');
 const { run: runCommand } = require('../commands');
 const { oneLine } = require('../util');
 const { readGhqSettings, reposUnder, resolveGhqRoots } = require('./ghq-roots');
-const { applySourceChoices, sourcesView } = require('./repo-sources');
+const { applyLocationChanges, applySourceChoices, sourcesView } = require('./repo-sources');
 
 // git's exit code for an option it does not know: --fixed-value came with git 2.37.
 const UNKNOWN_OPTION = 129;
 
 /**
  * @param {{
- *   config: { repoSources: any[], ignoredRepoSources: string[] },
+ *   config: { repoSources: any[], ignoredRepoSources: string[], repos?: unknown[], hiddenGithubOwners?: string[], unclonedRepos?: boolean, githubHosts?: unknown[] },
  *   saveConfig: (config: any, keys: string[]) => void,
  *   repos: () => { path: string, sources: string[] }[],
  *   listDistros: () => Promise<{ names: string[] | null, error: any }>,
  *   sshHosts: () => string[],
  *   hasGhq: () => Promise<boolean>,
  *   showOpenDialog: (options: any) => Promise<{ canceled: boolean, filePaths: string[] }>,
- *   changed: () => void,
+ *   changed: (keys: string[]) => void,
  *   settings?: () => Promise<import('./ghq-roots').GhqSettings>,
  *   run?: typeof runCommand,
  *   log?: (line: string) => void,
@@ -83,25 +85,38 @@ function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, h
     const installed = distros ? distros.names : null;
     const view = sourcesView({ ...config, installed, sshHosts: hosts, repos: repos(), platform });
     offered = { distros: view.wsl ? view.wsl.distros.map(({ name }) => name) : [], hosts: view.ssh.map(({ alias }) => alias) };
+    const strings = (list) => (Array.isArray(list) ? list.filter((entry) => typeof entry === 'string') : []);
     return {
       platform,
       ghq,
       view,
       roots,
+      repos: strings(config.repos),
+      hiddenOwners: strings(config.hiddenGithubOwners),
+      uncloned: config.unclonedRepos !== false,
+      githubHosts: strings(config.githubHosts),
       wslError: distros && !distros.names ? oneLine(distros.error || t('wsl.exe did not answer.')) : null,
     };
   }
 
-  // Save in Settings, with only the rows the user changed. Writes only repoSources and
-  // ignoredRepoSources, and only when they change; then reads the list again.
-  function save(choices) {
-    if (!offered || !choices) return;
-    const next = applySourceChoices(config, choices, offered);
+  // Save in Settings, with only the rows the user changed (`choices`) and the changes to the
+  // lists below them (`lists`, checkedLocationChanges). Writes only the keys that change, in one
+  // write, then tells which (`changed`) so that the side bar shows them. A write that fails
+  // changes nothing and throws.
+  function save(choices, lists = null) {
+    /** @type {Record<string, unknown>} */
+    const next = {};
     const same = (a, b) => a.length === b.length && a.every((entry, i) => entry === b[i]);
-    if (same(next.repoSources, config.repoSources) && same(next.ignoredRepoSources, config.ignoredRepoSources)) return;
-    saveConfig({ ...config, ...next }, ['repoSources', 'ignoredRepoSources']);
+    if (offered && choices) {
+      const sources = applySourceChoices(config, choices, offered);
+      if (!same(sources.repoSources, config.repoSources) || !same(sources.ignoredRepoSources, config.ignoredRepoSources)) Object.assign(next, sources);
+    }
+    if (lists) Object.assign(next, applyLocationChanges(config, lists, (host) => new Error(t('{host} is not a host name.', { host }))));
+    const keys = Object.keys(next);
+    if (!keys.length) return;
+    saveConfig({ ...config, ...next }, keys);
     Object.assign(config, next);
-    changed();
+    changed(keys);
   }
 
   // "Add a root…": the folder picker, then the command "Add root" will run, for the pane to show
@@ -155,7 +170,7 @@ function createSourcesPane({ config, saveConfig, repos, listDistros, sshHosts, h
       log(`ghq.root: added ${root}`);
     }
     picked = null;
-    changed();
+    changed([]);
     const next = await state();
     const rows = 'rows' in next.roots ? next.roots.rows : [];
     if (!rows.length || key(rows[0].path) === key(root)) return next;

@@ -241,6 +241,13 @@ async function saveSettings() {
     settingsErrorEl.hidden = false;
     return;
   }
+  // A host typed under "GitHub Enterprise Server hosts" but not added yet is saved too; one that
+  // is not a host name stops Save on the Locations page.
+  if (!takeTypedGithubHost()) {
+    showSettingsSection('repos');
+    /** @type {HTMLInputElement | null} */ (document.querySelector('#settings-repos .src-host-field'))?.focus();
+    return;
+  }
   await runPending(settingsSaveEl, t('Saving…'), async () => {
     settingsErrorEl.hidden = true;
     const inputs = agentInputs();
@@ -253,6 +260,7 @@ async function saveSettings() {
       stalledDays: Number(settingsStalledDaysEl.value),
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
+      locations: repoLocationChanges(),
     }).catch((error) => ({ error: error.message }));
     if (settingsDialog !== dialog) return;
     if (result?.error) {

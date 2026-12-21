@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('host', {
     state: () => ipcRenderer.invoke('sources:state'),
     browseRoot: () => ipcRenderer.invoke('sources:browse-root'),
     addRoot: (root) => ipcRenderer.invoke('sources:add-root', root),
+    addRepo: () => ipcRenderer.invoke('sources:add-repo'),
   },
   mcp: {
     state: () => ipcRenderer.invoke('mcp:state'),

@@ -13,13 +13,14 @@ const { LOCATION, effectiveEditorSettings, editorOverrides } = require('../code-
 const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
-const { checkedSourceChoices } = require('../repos/repo-sources');
+const { normalizeFolder } = require('../wsl/wsl');
+const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-sources');
 const { stalledDays } = require('../repos/stalled');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, saveSources = (_choices) => {}, dashboardChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -44,10 +45,11 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   let agentSetupPending = false;
 
   async function saveSettings(input) {
-    // The Locations pane's rows, first: a settings file that cannot be written stops the
-    // whole Save, and the dialog shows why.
+    // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
+    // host that is not a host name) stops the whole Save, and the dialog shows why.
     const sources = checkedSourceChoices(input?.sources);
-    if (sources) saveSources(sources);
+    const lists = checkedLocationChanges(input?.locations);
+    if (sources || lists) saveSources(sources, lists);
     const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
     const branchAgent = normalizeBranchAgent(input?.branchAgent, agents, defaultAgent);
@@ -130,6 +132,25 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     refreshRepos();
   }
 
+  // "Add…" on the Locations page in Settings: the same as "Add repository…", but the page shows
+  // what went wrong (a message box would wait behind Settings). Resolves { root } (`added`: false
+  // when it was in the list already), { canceled: true } or { error }; a write that fails throws.
+  async function addRepositoryFromSettings() {
+    const result = await showOpenDialog({ title: t('Add repository'), properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return { canceled: true };
+    const root = await repoRoot(result.filePaths[0]);
+    if (!root) return { error: t('{path} is not a git repository.', { path: result.filePaths[0] }) };
+    const key = normalizeFolder(root).toLowerCase();
+    const listed = config.repos.find((repo) => typeof repo === 'string' && normalizeFolder(repo).toLowerCase() === key);
+    if (listed) return { root: listed, added: false };
+    const repos = [...config.repos, root];
+    saveConfig({ ...config, repos }, ['repos']);
+    config.repos = repos;
+    repositories.add(root, 'config');
+    refreshRepos();
+    return { root, added: true };
+  }
+
   async function openConfigFile() {
     if (!exists(config.file)) saveConfig(config);
     const error = await openPath(config.file);
@@ -171,7 +192,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { ok: true };
   }
 
-  return { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode };
+  return { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, openConfigFile, browseExtensionSource, openDesktopCode };
 }
 
 module.exports = { createSettingsActions };

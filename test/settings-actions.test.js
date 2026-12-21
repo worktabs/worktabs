@@ -244,3 +244,30 @@ test('saving settings passes the Repositories rows on, checked, and stops when t
   assert.equal(failing.calls.some((call) => call[0] === 'save'), false);
   assert.ok(calls);
 });
+
+test('saving settings passes the lists of the Locations page on, checked, with the rows', async () => {
+  const saved = [];
+  const { actions } = setup({ saveSources: (choices, lists) => saved.push([choices, lists]) });
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', sources: null, locations: { removeRepos: ['C:\\a', 5], unclonedRepos: 'off' } });
+  assert.deepEqual(saved, [[null, { removeRepos: ['C:\\a'] }]]);
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', sources: null, locations: null });
+  assert.equal(saved.length, 1);
+});
+
+test('"Add…" in Settings adds a repository once and tells the page what went wrong', async () => {
+  const { actions, calls, config } = setup();
+  assert.deepEqual(await actions.addRepositoryFromSettings(), { root: path.resolve('picked'), added: true });
+  assert.deepEqual(config.repos, [path.resolve('picked')]);
+  assert.deepEqual(calls.map(([name]) => name), ['save', 'addRepo', 'refreshRepos']);
+  assert.deepEqual(await actions.addRepositoryFromSettings(), { root: path.resolve('picked'), added: false });
+  assert.equal(calls.length, 3);
+  const outside = setup({ repoRoot: async () => null });
+  assert.match((await outside.actions.addRepositoryFromSettings()).error, /not a git repository/);
+  assert.deepEqual(outside.calls, []);
+  const canceled = setup({ showOpenDialog: async () => ({ canceled: true, filePaths: [] }) });
+  assert.deepEqual(await canceled.actions.addRepositoryFromSettings(), { canceled: true });
+  const failing = setup({ saveConfig: () => { throw new Error('EACCES'); } });
+  await assert.rejects(failing.actions.addRepositoryFromSettings(), /EACCES/);
+  assert.deepEqual(failing.config.repos, []);
+  assert.equal(failing.calls.some(([name]) => name === 'addRepo'), false);
+});
