@@ -1,15 +1,14 @@
-// Agents, Appearance, VS Code, Locations and Advanced share a draft until Save. Extensions has its own actions.
+// Agents, Appearance, VS Code and Locations share a draft until Save. Extensions has its own actions.
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const appearanceFieldsEl = document.getElementById('appearance-fields');
-const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'advanced', 'credits'];
+const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
-const settingsBranchAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-branch-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
 const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
@@ -46,16 +45,10 @@ function fillAgentSelect(select, agents, selected) {
   select.value = agents.includes(selected) ? selected : agents[0];
 }
 
-function fillBranchSelect(agents, selected) {
-  settingsBranchAgentEl.replaceChildren(option('default', t('Same as the default agent')), ...agents.map((agent) => option(agent, AGENT_LABELS[agent])));
-  settingsBranchAgentEl.value = selected === 'default' || agents.includes(selected) ? selected : 'default';
-}
-
 function updateSettingsChoices(required) {
   const inputs = agentInputs();
   const agents = readAgentChoices(inputs, required || inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, settingsDefaultAgentEl.value);
-  fillBranchSelect(agents, settingsBranchAgentEl.value);
   showClaudeChoices(agents);
 }
 
@@ -218,7 +211,6 @@ function showSettingsForm(dialog) {
   for (const input of inputs) input.checked = enabled.has(input.value);
   const agents = readAgentChoices(inputs, inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, dialog.defaultAgent);
-  fillBranchSelect(agents, dialog.branchAgent);
   settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
   // An empty mode starts conversations in Manual, as does the extension's 'default'.
   shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
@@ -228,7 +220,6 @@ function showSettingsForm(dialog) {
   document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
   shownLocale = selectShown(settingsLocaleEl, dialog.locale);
   showExtraSettings(dialog);
-  showAdvancedSettings(dialog);
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
@@ -261,7 +252,6 @@ function showSettingsSection(section) {
     if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
-    else if (section === 'advanced') document.getElementById('settings-harness-record').focus({ preventScroll: true });
     else if (section === 'appearance' || section === 'editor') {
       editorInputs.find(input => input.section === section).focus.focus({ preventScroll: true });
     }
@@ -309,7 +299,6 @@ async function saveSettings() {
     const result = await window.host.settings.save({
       agents,
       defaultAgent: settingsDefaultAgentEl.value,
-      branchAgent: settingsBranchAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
       stalledDays: Number(settingsStalledDaysEl.value),
       ...(idleChanged ? { idleSuspendMinutes: Number(settingsIdleMinutesEl.value) } : {}),
@@ -318,7 +307,6 @@ async function saveSettings() {
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
       locations: repoLocationChanges(),
-      advanced: advancedChanges(),
     }).catch((error) => ({ error: error.message }));
     if (settingsDialog !== dialog) return;
     if (result?.error) {

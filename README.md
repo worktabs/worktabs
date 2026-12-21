@@ -57,7 +57,7 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 - The sidebar shows a tree of owners → repositories → worktrees → conversations. Clicking a worktree opens its VS Code as a tab.
 - Each conversation has a badge for working, waiting for approval, or done, and how long it has been in that state. When a conversation in a background tab waits for approval or finishes, an OS notification appears.
 - Add and remove worktrees from the sidebar. Files listed in `.worktreeinclude` (such as `.env`) are copied.
-- Create a worktree from a GitHub issue or a short task: your selected agent suggests the branch name, and the instruction becomes an editable draft in a new conversation. From a PR number, it checks out the PR branch into a worktree for review. Worktabs does not send the task automatically.
+- Create a worktree from a GitHub issue or a short task: your default agent suggests the branch name, and the instruction becomes an editable draft in a new conversation. From a PR number, it checks out the PR branch into a worktree for review. Worktabs does not send the task automatically.
 - Each worktree row shows the state of the branch's PR (draft, open, merged, closed) and its CI result, plus the CI on main after the merge and the CI of the release tag. A red dot on a repository's icon marks your own PRs there that are approved but not merged yet, even those without a worktree.
 - Repository rows mark private and internal GitHub repositories with an icon.
 - The repositories of your GitHub account and your organizations that are not cloned yet are listed by owner, and clone with one click (with ghq if it is installed, else with git into ghq's layout under a root you choose once; on Windows, into Windows or WSL). Any other repository clones by its URL from the "＋" menu.
@@ -138,6 +138,10 @@ All keys, the data folder, and the logs are in [docs/config.md](docs/config.md).
 - **code-server**: one process per worktree, listening only on `127.0.0.1`. Each worktree has its own `user-data-dir`; extensions are shared, and VS Code settings are shared among the worktrees of a repository.
 - **Claude Code hooks**: the extension starts `claude` through a small wrapper (`claudeCode.claudeProcessWrapper`), which adds `--settings` with HTTP hooks. Only conversations started by Worktabs get these hooks; `~/.claude/settings.json` and the repository's `.claude/` are not changed. The wrapper also passes the usage events from Claude's output to the app.
 - **Helper extension**: a small extension installed into each code-server. It brings a conversation to the front when you click it in the sidebar, passes the theme colors to the sidebar, and adds desktop commands that VS Code Web lacks (such as revealing a file in File Explorer or Finder).
+
+### The agents' record
+
+To show and steer the state of the agents (Dashboard, Harness), Worktabs keeps a record of their sessions on this computer. It holds counts, names and times only: the skills, subagents and hooks used, token usage, and work and waiting time. It holds no prompts, replies or tool contents, and Worktabs sends none of it out; only Dashboard's PR view asks GitHub, through `gh`, about the branches in it. Recording is always on. The files are listed in the [data folder table](docs/config.md#data-folder).
 
 ### Security assumptions
 

@@ -98,7 +98,7 @@ const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
 const { installWrapper } = require('./agents/mac-claude-wrap');
-const { AGENTS, effectiveBranchAgent, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
+const { AGENTS, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
 const { createHarnessView } = require('./window/harness-view');
@@ -304,15 +304,17 @@ fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions).start();
-const harnessRecord = config.harnessRecord ? new HarnessRecord({ dataDir }) : null;
+// The agents' record: what their sessions use, their token usage and Activity's times, on this
+// computer only. Dashboard and Harness are built on it, so it is always kept (#517).
+const harnessRecord = new HarnessRecord({ dataDir });
 // What Activity observes, kept for Dashboard's Time view and for the timeline after a restart
-// (activity-log.js). It is part of what harnessRecord records. Rows take back their intervals
-// as the tabs are restored, so this is set up before them.
-const activityLog = harnessRecord ? new ActivityLog({ dataDir, timelines: () => sessions.timelines() }) : null;
-if (activityLog) sessions.recall = (id) => activityLog.recall(id);
+// (activity-log.js). Rows take back their intervals as the tabs are restored, so this is set up
+// before them.
+const activityLog = new ActivityLog({ dataDir, timelines: () => sessions.timelines() });
+sessions.recall = (id) => activityLog.recall(id);
 // The families' states after each change; a conversation without a known folder is the tab's.
 function syncActivity() {
-  activityLog?.sync(sessions.families().map((family) => ({
+  activityLog.sync(sessions.families().map((family) => ({
     id: family.id, state: family.state, folder: family.cwd || tabs.get(family.tabId)?.folder || '',
   })));
 }
@@ -354,19 +356,19 @@ const cloning = new Set();
 // The code-server manager of the tabs on Windows, and those of the WSL distributions in use.
 const codeServers = createServerRegistry({ createWsl: createWslServers });
 // Token usage from the agents' logs, here and in the connected WSL distributions, for the
-// Dashboard (src/usage/). It is part of what harnessRecord records.
+// Dashboard (src/usage/). It is part of the agents' record.
 // Its calls go to the worktree their tool calls worked in, among the listed repositories' worktrees
 // (`repositories` is created below; the list is read only when a read starts).
-const tokenUsage = harnessRecord ? new TokenUsage({
+const tokenUsage = new TokenUsage({
   dataDir, sources: () => usageSources(codeServers),
   worktrees: worktreeLister({
     repos: () => (repositories.list || []).map((repo) => repo.path),
     cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),
     read: (repo) => gitWorktrees(repo),
   }),
-}) : null;
+});
 // The merged pull requests those tokens went into, asked of GitHub with gh and kept for a while.
-const pullUsage = tokenUsage ? new PullUsage({ dataDir, remote: githubRemote, mergedPulls, pullRework }) : null;
+const pullUsage = new PullUsage({ dataDir, remote: githubRemote, mergedPulls, pullRework });
 let tokenUsageTimer;
 let win;
 let sidebar;
@@ -408,7 +410,7 @@ const stateView = createViewState({
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
-  harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
+  harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
 });
@@ -990,7 +992,7 @@ const sourcesPane = createSourcesPane({
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, savedSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
@@ -1071,8 +1073,7 @@ function restartApp() {
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
 function openSettingsDialog(section = 'general', focus = '') {
   return appDialogs.openOnce(settingsDialog({
-    // As saved: the Advanced page's settings that apply at the next start show as chosen.
-    ...savedSettings(), section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
+    ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
     // What "Follow the system" stands for, now (the app took it at start).
@@ -1341,18 +1342,18 @@ const visualizer = createVisualizer({
   dismissSubagent,
   revealSession,
   stalled,
-  usage: tokenUsage && pullUsage ? {
+  usage: {
     refresh: async () => {
       const counted = await tokenUsage.refresh();
       return (await pullUsage.refresh()) || counted;
     },
-    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog || undefined, pulls: pullUsage }),
+    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog, pulls: pullUsage }),
     refreshPulls: () => pullUsage.refresh({ force: true }),
     openPull: (key) => {
       const target = pullUsage.shown.get(key);
       if (target) void openNumbered(target.folder, 'pull', target.number);
     },
-  } : undefined,
+  },
   teamSources: () => teamSources(codeServers),
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),
     tool, ask, require('./self-update/net')),
@@ -1368,15 +1369,14 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  enabled: Boolean(harnessRecord), layout, callHelper,
-  visualizer: config.visualizer === true ? visualizer : undefined,
+  layout, callHelper, visualizer,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
     (id) => sessions.displayRows(id, { timeline: true })),
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
-    const record = harnessRecord ? harnessRecord.recordOf(repo) : { repo, days: {} };
+    const record = harnessRecord.recordOf(repo);
     const [data, recorded] = await Promise.all([
       harnessViewData({ repo, folder, record, home: os.homedir(), runGit }),
       recordedRepos(dataDir),
@@ -1415,7 +1415,7 @@ function controlHandlers() {
     addWorktreeTab, addWorktreeDialog, checkedTask,
     uncloned: () => ({ groups: unclonedView(), places: clonePlaces(), ghqDistros: [...repositories.ghqDistros.values()] }),
     ownedRepo, openCloneDialog, openUrlDialog, startClone, startFirstConversation, firstPrompt, describeTask,
-    suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
+    suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
     removalCheck, removeWorktreeNow, messageBox, callHelper,
     quit: () => {
       setTimeout(() => app.quit(), 100);
@@ -1482,7 +1482,7 @@ registerIpc(ipcMain, appIpcRoutes({
   },
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
-  suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
+  suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
@@ -1543,10 +1543,10 @@ function finishQuit(event) {
   if (savingSession) return;
   savingSession = true;
   claudeObserver.stop();
-  harnessRecord?.flush();
-  activityLog?.stop();
+  harnessRecord.flush();
+  activityLog.stop();
   clearInterval(tokenUsageTimer);
-  tokenUsage?.stop();
+  tokenUsage.stop();
   clearTimeout(tabSaveTimer);
   const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
@@ -1589,8 +1589,8 @@ app.whenReady().then(async () => {
     // transcript lines for the harness record, which will-quit writes.
     beforeClose: () => Promise.all([
       ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
-      harnessRecord ? claudeObserver.drain() : null,
-      harnessRecord?.settle(),
+      claudeObserver.drain(),
+      harnessRecord.settle(),
     ]),
     close: () => win.close(),
     canceled: () => {
@@ -1760,12 +1760,10 @@ function startBackgroundServices() {
   usageRefreshTimer = setInterval(() => usagePolling.refreshAll(), REFRESH_EVERY);
   // Read the agents' logs now and then while the Dashboard is closed too: Claude Code deletes
   // transcripts after 30 days by default. The first read waits until the tabs have started.
-  if (tokenUsage) {
-    tokenUsageTimer = setTimeout(() => {
-      void tokenUsage.scan();
-      tokenUsageTimer = setInterval(() => void tokenUsage.scan(), 30 * 60 * 1000);
-    }, 60 * 1000);
-  }
+  tokenUsageTimer = setTimeout(() => {
+    void tokenUsage.scan();
+    tokenUsageTimer = setInterval(() => void tokenUsage.scan(), 30 * 60 * 1000);
+  }, 60 * 1000);
   // Clicks on notifications from before the app (re)started, once their tabs are back; one that
   // started the app comes now. A toast without a tab is one from an older version. Windows
   // alone keeps them: elsewhere a click reaches the app that showed it, or nobody.

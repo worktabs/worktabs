@@ -19,16 +19,16 @@ function sourceFiles(design) {
 /**
  * @param {{ views: () => { win: any, sidebar: any, harnessView: any }, activeTab: () => any,
  *   load: (repo: string, folder: string) => Promise<any>, theme: () => any,
- *   enabled?: boolean, fallbackRepo?: () => string | null, layout?: (force: boolean) => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
+ *   fallbackRepo?: () => string | null, layout?: (force: boolean) => void, callHelper?: (id: string, route: string, body: any) => Promise<unknown>,
  *   overview?: (tab: any) => ReturnType<typeof import('./session-overview').sessionOverview>,
- *   visualizer?: ReturnType<typeof import('./visualizer').createVisualizer>,
+ *   visualizer: Pick<ReturnType<typeof import('./visualizer').createVisualizer>, 'sync' | 'command'>,
  *   github?: ReturnType<typeof import('./github-view').createGithubView>,
  *   remote?: (repo: string) => { url: string | null } | undefined,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote }) {
   // Only a report owns a repository. The other pages follow the active tab.
   /** @typedef {{ mode: 'code' | 'viewer' | 'github', repo: null } | { mode: 'harness', repo: string }} Page */
   /** @type {Page} */
@@ -63,8 +63,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
     const status = !isOpen() && (tab?.startup || tab?.revealStatus)
       ? { startup: tab.startup || null, reveal: tab.revealStatus || null, workspace: tab.name, environment: parseLinuxPath(tab.folder)?.distro || '' }
       : { startup: null, reveal: null };
-    return { ...status, visible: enabled && Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
-      graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
+    return { ...status, visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
+      canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 
@@ -87,7 +87,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
-    visualizer?.sync(activeTab(), page.mode === 'viewer', overview, force);
+    visualizer.sync(activeTab(), page.mode === 'viewer', overview, force);
     if (force) {
       sendTheme(theme());
       if (page.repo) harnessView.webContents.send('harness:show', page.repo);
@@ -103,7 +103,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   function show(next, mode) {
     const { win, harnessView } = views();
     if (!win || !harnessView || typeof next !== 'string' || !next) return;
-    if (mode === 'github' ? !home() : !enabled) return;
+    if (mode === 'github' && !home()) return;
     const wasOpen = isOpen();
     select(mode === 'harness' ? { mode, repo: next } : { mode, repo: null });
     if (!wasOpen) {
@@ -127,7 +127,6 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
   }
 
   function graphCommand(message) {
-    if (!visualizer) return;
     if (message?.type === 'show') return show(activeTab()?.repo, 'viewer');
     if (page.mode === 'viewer') return visualizer.command(message);
   }

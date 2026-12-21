@@ -139,7 +139,7 @@ Click the gear on the right of the title bar. The sections are listed down the l
 
 ![Worktabs settings with Appearance selected, showing the dark theme cards with Jade chosen](images/features/settings.png)
 
-- In **Agents**, choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs, the agent that suggests branch names, and how new Codex conversations handle approval.
+- In **Agents**, choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs (which also suggests branch names), and how new Codex conversations handle approval.
 - In **Appearance**, use the Worktabs themes in every tab. Pick one of six dark and six light themes, and whether to follow the system.
 - In **VS Code**, choose where to show the menu bar and the agent launch buttons for all tabs.
 - In **Extensions and updates**, see each extension's source and version, import extensions from desktop VS Code or VSIX files, check for updates and apply them, and go back to the previous version.

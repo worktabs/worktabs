@@ -108,7 +108,6 @@
             <button id="settings-repos-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-repos" data-i18n="Locations"></button>
             <button id="settings-extensions-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-extensions" data-i18n="Extensions and updates"></button>
             <button id="settings-mcp-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-mcp" data-i18n="Local MCP"></button>
-            <button id="settings-advanced-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-advanced" data-i18n="Advanced"></button>
             <button id="settings-credits-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-credits" data-i18n="Open source"></button>
           </div>
           <div id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
@@ -130,9 +129,8 @@
             </label>
           </fieldset>
           <label class="label" for="settings-default-agent" data-i18n="Default agent for new tabs"></label>
-          <select id="settings-default-agent" class="field"></select>
-          <label class="label" for="settings-branch-agent" data-i18n="Agent for branch name suggestions"></label>
-          <select id="settings-branch-agent" class="field"></select>
+          <select id="settings-default-agent" class="field" aria-describedby="settings-default-agent-hint"></select>
+          <div id="settings-default-agent-hint" class="hint" data-i18n="Branch name suggestions use this agent too."></div>
           <label class="label" for="settings-codex-approval" data-i18n="Codex approval for new conversations"></label>
           <select id="settings-codex-approval" class="field">
             <option value="auto-review" data-i18n="Approve for me when available"></option>
@@ -240,28 +238,6 @@
           </div>
           <div id="settings-repos" role="tabpanel" aria-labelledby="settings-repos-tab" hidden></div>
           <div id="settings-mcp" role="tabpanel" aria-labelledby="settings-mcp-tab" hidden></div>
-          <div id="settings-advanced" role="tabpanel" aria-labelledby="settings-advanced-tab" hidden>
-            <div class="note" data-i18n="Changes on this page apply after Worktabs restarts."></div>
-            <fieldset class="setting-group">
-              <legend data-i18n="Dashboard and Harness"></legend>
-              <label class="agent-row">
-                <span class="checkbox">
-                  <input id="settings-harness-record" type="checkbox" aria-describedby="settings-harness-record-hint" />
-                  <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
-                </span>
-                <span data-i18n="Record what each repository's sessions use"></span>
-              </label>
-              <div id="settings-harness-record-hint" class="hint" data-i18n="Saves only counts and names (skills, subagents, token usage and so on) on this computer. When off, the Agents section is hidden."></div>
-              <label class="agent-row">
-                <span class="checkbox">
-                  <input id="settings-visualizer" type="checkbox" aria-describedby="settings-visualizer-hint" />
-                  <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
-                </span>
-                <span data-i18n="Use the viewer"></span>
-              </label>
-              <div id="settings-visualizer-hint" class="hint" data-i18n="When off, only Harness is shown, and the viewer is neither downloaded nor started."></div>
-            </fieldset>
-          </div>
           <div id="settings-credits" role="tabpanel" aria-labelledby="settings-credits-tab" hidden>
             <div class="note" data-i18n="Thank the people behind these tools by starring their projects on GitHub."></div>
             <div id="project-list"></div>
@@ -292,7 +268,6 @@
     <script src="mcp-setup.js"></script>
     <script src="local-mcp.js"></script>
     <script src="repo-sources.js"></script>
-    <script src="advanced-settings.js"></script>
     <script src="settings.js"></script>
     <script src="dialog.js"></script>
   </body>

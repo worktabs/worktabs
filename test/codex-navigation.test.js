@@ -85,7 +85,7 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
     version: '1.0.0', relativeLocation: path.basename(extension), metadata: { source: 'vsix' },
     location: { $mid: 1, scheme: 'file', path: decodeURIComponent(location.pathname) } }]));
   fs.writeFileSync(configFile, JSON.stringify({ repos: [], repoSources: [], unclonedRepos: false,
-    agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
+    agents: ['codex'], defaultAgent: 'codex',
     locale: 'en', updateCheck: false, idleSuspendMinutes: 0 }));
   const navigation = () => JSON.parse(fs.readFileSync(path.join(extension, 'navigation.json'), 'utf8'));
   const click = async (id, threadId) => {

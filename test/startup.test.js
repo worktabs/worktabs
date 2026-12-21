@@ -54,7 +54,7 @@ for (const scenario of [{ locale: 'en' }, { locale: 'ja' }, { locale: 'en', fail
         { agent: 'codex', threadId: 'saved-thread', title: 'Saved history', archived: true },
       ] })) }));
     fs.writeFileSync(configFile, JSON.stringify({ repos: [], repoSources: [], unclonedRepos: false,
-      agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
+      agents: ['codex'], defaultAgent: 'codex',
       locale, updateCheck: false, idleSuspendMinutes: 0 }));
     const controlPort = await pickPort();
     const controlToken = crypto.randomBytes(24).toString('hex');

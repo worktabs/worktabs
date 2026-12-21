@@ -22,7 +22,7 @@ function configFrom(t, user = {}) {
 test('first launch asks only before the user has chosen an agent or saved a session', async (t) => {
   const { chooseFirstAgent } = require('../src/agents/first-agent');
   for (const user of [{ agents: ['claude'] }, { agents: 'codex' }, { defaultAgent: 'claude' },
-    { branchAgent: 'codex' }, { extensions: ['Anthropic.claude-code'] }]) {
+    { extensions: ['Anthropic.claude-code'] }]) {
     const config = configFrom(t, user);
     assert.equal(await chooseFirstAgent(config, assert.fail, assert.fail), true);
   }
@@ -30,6 +30,8 @@ test('first launch asks only before the user has chosen an agent or saved a sess
   fs.writeFileSync(path.join(root, 'tabs.json'), '{}');
   assert.equal(loadConfig(root, root, true).needsAgentChoice, false);
   assert.equal(configFrom(t, { agents: [] }).needsAgentChoice, true);
+  // branchAgent was removed in #517; left alone in a file, it is not an agent choice.
+  assert.equal(configFrom(t, { branchAgent: 'codex' }).needsAgentChoice, true);
 });
 
 test('first choice applies before installation and persists without changing unrelated settings', async (t) => {
@@ -50,7 +52,7 @@ test('first choice applies before installation and persists without changing unr
       assert.equal(settings.needsAgentChoice, false);
       assert.deepEqual(settings.agents, agents);
       assert.equal(settings.defaultAgent, selected);
-      assert.equal(settings.branchAgent, 'default');
+      assert.equal('branchAgent' in settings, false);
       assert.deepEqual(settings.extensions, [...agents.map((agent) => ids[agent]), 'extra.theme']);
       assert.equal(settings.locale, 'ja');
     }
@@ -142,7 +144,7 @@ test('cloneRoot from earlier versions is not added by a save, and a leftover one
 
 // Removed in #517. Nothing reads them, and a save leaves them in the file as they are.
 const REMOVED = { restrictExtensionGallery: false, sidebarWidth: 400, extensionsDir: 'D:\\ext', codeServerDir: 'C:\\cs',
-  wslCodeServerDir: '/opt/cs', pasteFallback: true };
+  wslCodeServerDir: '/opt/cs', pasteFallback: true, harnessRecord: false, visualizer: false, branchAgent: 'codex' };
 
 // Sets (or, for undefined, clears) environment variables for one test.
 function withEnv(t, values) {
@@ -178,13 +180,15 @@ test('development checks bring their own code-server and extensions folder throu
   assert.deepEqual([config.devCodeServerDir, config.resolvedExtensionsDir], [values.WORKTABS_CODE_SERVER_DIR, values.WORKTABS_EXTENSIONS_DIR]);
 });
 
-test('turning off the Visualizer leaves Harness enabled', (t) => {
-  assert.equal(configFrom(t).visualizer, true);
-  const config = configFrom(t, { visualizer: false });
-  assert.equal(config.harnessRecord, true);
-  assert.equal(config.visualizer, false);
-  saveConfig(config);
-  assert.equal(JSON.parse(fs.readFileSync(config.file, 'utf8')).visualizer, false);
+// The agents' record, the viewer and branch name suggestions no longer have switches of their own
+// (#517): no source reads the keys, so a harnessRecord or visualizer of false left in the file
+// stops nothing, and a leftover branchAgent does not take suggestions from the default agent.
+test('no source reads harnessRecord, visualizer or branchAgent from the settings', () => {
+  const root = path.join(__dirname, '..', 'src');
+  const sources = fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.js'));
+  const reads = sources.filter((file) => /\bconfig\??\.(harnessRecord|visualizer|branchAgent)\b|['"](harnessRecord|branchAgent)['"]/
+    .test(fs.readFileSync(path.join(root, file), 'utf8')));
+  assert.deepEqual(reads, []);
 });
 
 test('the VS Code dialog covers every default and accepts each choice with its original type', () => {
@@ -242,7 +246,6 @@ test('config defaults to Claude Code as the only agent', (t) => {
   const config = configFrom(t);
   assert.deepEqual(config.agents, ['claude']);
   assert.equal(config.defaultAgent, 'claude');
-  assert.equal(config.branchAgent, 'claude');
   assert.deepEqual(config.extensions, ['Anthropic.claude-code']);
 });
 
@@ -250,20 +253,17 @@ test('config normalizes Codex-only agent settings and installs only its extensio
   const config = configFrom(t, {
     agents: ['codex'],
     defaultAgent: 'claude',
-    branchAgent: 'default',
     extensions: ['Anthropic.claude-code', 'publisher.extra'],
   });
   assert.deepEqual(config.agents, ['codex']);
   assert.equal(config.defaultAgent, 'codex');
-  assert.equal(config.branchAgent, 'default');
   assert.deepEqual(config.extensions, ['OpenAI.chatgpt', 'publisher.extra']);
 });
 
-test('config can enable both agents and keep branch generation on one of them', (t) => {
-  const config = configFrom(t, { agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'claude' });
+test('config can enable both agents with either as the default', (t) => {
+  const config = configFrom(t, { agents: ['claude', 'codex'], defaultAgent: 'codex' });
   assert.deepEqual(config.agents, ['claude', 'codex']);
   assert.equal(config.defaultAgent, 'codex');
-  assert.equal(config.branchAgent, 'claude');
   assert.deepEqual(config.extensions, ['Anthropic.claude-code', 'OpenAI.chatgpt']);
 });
 

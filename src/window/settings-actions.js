@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { isDeepStrictEqual } = require('util');
 const { t } = require('../i18n');
-const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
+const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents } = require('../agents/agents');
 const { normalizeCodexApproval } = require('../codex/codex-approval');
 const { LOCATION, effectiveEditorSettings, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
@@ -17,19 +17,12 @@ const { normalizeFolder } = require('../wsl/wsl');
 const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-sources');
 const { stalledDays } = require('../repos/stalled');
 const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode, extraExtensions } = require('./general-settings');
-const { advancedShown, checkedAdvancedSettings } = require('./advanced-settings');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
-  // The Advanced page's settings that apply at the next start, as saved (#484). The running app
-  // keeps what it started with in `config`; Settings shows what was saved.
-  /** @type {Record<string, boolean>} */
-  const restartPending = {};
-  const savedSettings = () => ({ ...config, ...restartPending });
-
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
   async function setupAgents(settings) {
@@ -60,9 +53,8 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     if (sources || lists) saveSources(sources, lists);
     const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
-    const branchAgent = normalizeBranchAgent(input?.branchAgent, agents, defaultAgent);
     const codexApprovalMode = normalizeCodexApproval(input?.codexApprovalMode ?? config.codexApprovalMode);
-    const agentSettings = { agents, defaultAgent, branchAgent, codexApprovalMode };
+    const agentSettings = { agents, defaultAgent, codexApprovalMode };
     const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
     const changes = agentsChanged ? { ...agentSettings } : {};
     const previous = effectiveEditorSettings(config.editorSettings);
@@ -85,16 +77,8 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       // editor-defaults.js, once Title bar is decided. See #485.
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
-    // The Advanced page sends only what it changed; the switches are compared with what Settings
-    // showed, which may be saved but not applied yet.
-    const advanced = checkedAdvancedSettings(input?.advanced);
-    const shown = advancedShown(savedSettings());
-    /** @type {Record<string, boolean>} */
-    const restartChanges = {};
-    for (const [key, value] of Object.entries(advanced)) if (value !== shown[key]) restartChanges[key] = value;
-    saveConfig({ ...config, ...changes, ...restartChanges }, [...Object.keys(changes), ...Object.keys(restartChanges)]);
+    saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
-    Object.assign(restartPending, restartChanges);
     if ('stalledDays' in changes) dashboardChanged();
     if (agentsChanged) agentSetupPending = true;
     const local = servers();
@@ -143,7 +127,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     }
     for (const agent of config.agents) usagePolling.refresh(agent);
     pushState();
-    setupAgents({ agents, defaultAgent, branchAgent });
+    setupAgents({ agents, defaultAgent });
     agentSetupPending = false;
     return { ok: true };
   }
@@ -280,7 +264,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { ok: true };
   }
 
-  return { saveSettings, savedSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode };
+  return { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode };
 }
 
 module.exports = { createSettingsActions };

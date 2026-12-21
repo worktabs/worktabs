@@ -92,8 +92,7 @@
   "Enable both agents": "両方のエージェントを有効にする",
   "Could not save the agent choice.": "エージェントの選択を保存できませんでした。",
   "Default agent for new tabs": "新しいタブの既定エージェント",
-  "Agent for branch name suggestions": "ブランチ名を考えるエージェント",
-  "Same as the default agent": "既定のエージェントと同じ",
+  "Branch name suggestions use this agent too.": "ブランチ名の提案にも、このエージェントを使います。",
   "Codex setup needs attention": "Codex の設定を確認してください",
   "The Codex extension or its executable is missing or incompatible in WSL {distro}. Enable Codex in Settings and open a tab in that distribution to install it from Open VSX, or import a matching Linux Codex extension in Settings > Extensions and updates.": "WSL {distro} に Codex 拡張かその実行ファイルがないか、対応していません。設定で Codex を有効にしてそのディストリビューションのタブを開くと、Open VSX からインストールされます。または「設定 > 拡張と更新」で、対応する Linux 向けの Codex 拡張をインポートしてください。",
   "The Claude Code extension or its executable is missing or incompatible in WSL {distro}. Enable Claude in Settings and open a tab in that distribution to install it, or import a matching Linux extension in Settings > Extensions and updates.": "WSL の {distro} に Claude Code 拡張かその実行ファイルがないか、対応していません。設定で Claude を有効にし、そのディストリでタブを開いてインストールするか、「設定 > 拡張と更新」で対応する Linux 向けの拡張をインポートしてください。",
@@ -1353,12 +1352,5 @@
   "No extensions added.": "追加した拡張はありません。",
   "Enter an extension ID such as publisher.name.": "publisher.name の形の拡張 ID を入力してください。",
   "{id} is already in the list.": "{id} はすでにリストにあります。",
-  "Invalid setting.": "設定値が正しくありません。",
-  "Advanced": "詳細",
-  "Changes on this page apply after Worktabs restarts.": "このページの変更は Worktabs の再起動後に反映されます。",
-  "Dashboard and Harness": "ダッシュボードと Harness",
-  "Record what each repository's sessions use": "各リポジトリのセッションの利用状況を記録する",
-  "Saves only counts and names (skills, subagents, token usage and so on) on this computer. When off, the Agents section is hidden.": "スキル・サブエージェント・トークン量などの回数と名前だけを、この PC に保存します。オフにすると「エージェント」欄が隠れます。",
-  "Use the viewer": "ビューアーを使う",
-  "When off, only Harness is shown, and the viewer is neither downloaded nor started.": "オフにすると Harness だけを表示し、ビューアーのダウンロードと起動をしません。"
+  "Invalid setting.": "設定値が正しくありません。"
 }

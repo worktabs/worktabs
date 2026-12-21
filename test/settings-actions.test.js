@@ -10,7 +10,7 @@ const { APPEARANCE_DEFAULTS } = require('../src/code-server/editor-defaults');
 function setup(overrides = {}) {
   const calls = [];
   const record = (name) => (...args) => calls.push([name, ...args]);
-  const config = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'ask',
+  const config = { agents: ['claude'], defaultAgent: 'claude', codexApprovalMode: 'ask',
     repos: [], resolvedExtensions: ['a.b'], resolvedExtensionsDir: '/ext', file: '/cfg/config.json' };
   const frame = { executeJavaScript: async (script) => calls.push(['frame', script]) };
   const codexHost = { url: 'http://h/contrib/webview/browser/pre/index.html?extensionId=openai.chatgpt' };
@@ -42,7 +42,7 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(config.agents, ['claude', 'codex']);
   assert.equal(config.defaultAgent, 'codex');
   assert.deepEqual(config.extensions, ['Anthropic.claude-code', 'OpenAI.chatgpt']);
-  assert.deepEqual(calls.find((call) => call[0] === 'save'), ['save', ['agents', 'defaultAgent', 'branchAgent', 'codexApprovalMode']]);
+  assert.deepEqual(calls.find((call) => call[0] === 'save'), ['save', ['agents', 'defaultAgent', 'codexApprovalMode']]);
   const told = calls.filter((call) => call[0] === 'frame');
   assert.equal(told.length, 1);
   assert.match(told[0][1], new RegExp(`setPreference\\(${JSON.stringify(config.codexApprovalMode)}\\)`));
@@ -279,18 +279,18 @@ test('Save takes the permission mode, idle minutes and language as sent, and kee
     managedSettings: () => ({ mode: config.permissionMode }),
   });
   Object.assign(config, { codexApprovalMode: 'auto-review', permissionMode: '', idleSuspendMinutes: 0, locale: '' });
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', idleSuspendMinutes: 0 });
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', idleSuspendMinutes: 0 });
   assert.deepEqual(calls.find(([name]) => name === 'save'), ['save', []]);
   assert.equal(config.permissionMode, '');
   assert.deepEqual(sent, []);
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', permissionMode: 'plan', idleSuspendMinutes: 30, locale: 'ja' });
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', permissionMode: 'plan', idleSuspendMinutes: 30, locale: 'ja' });
   assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', ['permissionMode', 'idleSuspendMinutes', 'locale']]);
   assert.deepEqual([config.permissionMode, config.idleSuspendMinutes, config.locale], ['plan', 30, 'ja']);
   // The next start of every tab, and the open tabs' next conversation through their helpers.
   assert.deepEqual(local.managedSettings, { mode: 'plan' });
   assert.deepEqual(sent, [['t1', { 'claudeCode.initialPermissionMode': 'plan' }]]);
   // What Settings does not offer is not taken.
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', permissionMode: 'bypassPermissions', idleSuspendMinutes: -5, locale: 'xx' });
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', permissionMode: 'bypassPermissions', idleSuspendMinutes: -5, locale: 'xx' });
   assert.deepEqual([config.permissionMode, config.idleSuspendMinutes, config.locale], ['plan', 30, 'ja']);
   assert.equal(sent.length, 1);
 });
@@ -358,33 +358,13 @@ test('an extra extension stays saved when the install stops, and without a serve
   assert.deepEqual(unwritable.config.extensions, []);
 });
 
-// The Advanced page (#484).
-const advancedKeys = ['harnessRecord', 'visualizer'];
-const advancedDefaults = { codexApprovalMode: 'auto-review', harnessRecord: true, visualizer: true };
-
-test('Save keeps the Advanced settings for the next start', async () => {
+// Settings > Advanced and the branch-name select are gone (#517): a page from before, or a
+// hand-made request, that still sends their values writes nothing.
+test('Save takes none of the settings removed in #517', async () => {
   const { actions, calls, config } = setup();
-  Object.assign(config, advancedDefaults);
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', advanced: { harnessRecord: false, visualizer: false } });
-  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', ['harnessRecord', 'visualizer']]);
-  // The running app read them at start.
-  assert.deepEqual(advancedKeys.map((key) => config[key]), [true, true]);
-  // Settings shows what was saved.
-  const saved = actions.savedSettings();
-  assert.deepEqual(advancedKeys.map((key) => saved[key]), [false, false]);
-  // Sent again as saved, nothing is written; back to the running value, it is written again.
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', advanced: { harnessRecord: false } });
+  config.codexApprovalMode = 'auto-review';
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'codex',
+    advanced: { harnessRecord: false, visualizer: false, pasteFallback: true, restrictExtensionGallery: false, codeServerDir: 'C:\\cs', extensionsDir: 'D:\\ext' } });
   assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', []]);
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', advanced: { harnessRecord: true } });
-  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', ['harnessRecord']]);
-  assert.deepEqual([actions.savedSettings().harnessRecord, config.harnessRecord], [true, true]);
-});
-
-test('Save takes none of the settings removed in #517 from the page', async () => {
-  const { actions, calls, config } = setup();
-  Object.assign(config, advancedDefaults);
-  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default',
-    advanced: { pasteFallback: true, restrictExtensionGallery: false, codeServerDir: 'C:\\cs', wslCodeServerDir: '/opt/cs', extensionsDir: 'D:\\ext' } });
-  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', []]);
-  assert.equal('pasteFallback' in actions.savedSettings(), false);
+  for (const key of ['branchAgent', 'harnessRecord', 'visualizer', 'pasteFallback']) assert.equal(key in config, false, key);
 });

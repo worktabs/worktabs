@@ -161,38 +161,37 @@ test('switching repositories while sign-in help is open drops the answer', async
   assert.deepEqual(calls, ['create', url, 'remove', 'close', 'create', url + '-other']);
 });
 
-test('GitHub follows the active tab even if a different report is open or recording is off', () => {
-  for (const enabled of [true, false]) {
-    const { github, calls } = setup();
-    let remote;
-    const tab = { repo: '/active', view: { setVisible: (on) => calls.push(on), webContents: { focus: () => calls.push('code') } } };
-    const harnessView = { webContents: { isDestroyed: () => false, send: () => {}, focus: () => {} } };
-    const harness = createHarnessView({
-      views: () => ({ win: {}, harnessView }), activeTab: () => tab, enabled, github,
-      remote: (repo) => repo === tab.repo && remote, changed: () => {}, load: assert.fail,
-    });
-    harness.githubCommand('show');
-    assert.equal(harness.isOpen(), false);
-    remote = { url };
-    harness.sync();
-    assert.equal(harness.header().canBrowse, true);
-    harness.open('/elsewhere');
-    harness.githubCommand('show');
-    assert.equal(harness.current(), null);
-    assert.equal(harness.header().mode, 'github');
-    assert.equal(harness.isOpen(), true);
-    assert.deepEqual(calls, [false, 'create', url, 'focus']);
-    harness.close();
-    assert.deepEqual(calls.slice(-2), [true, 'code']);
-    assert.equal(github.view().getVisible(), false);
-    harness.githubCommand('show');
-    harness.tabActivated();
-    assert.equal(harness.header().mode, 'code');
-    harness.githubCommand('show');
-    remote = null;
-    harness.sync();
-    assert.equal(harness.isOpen(), false);
-    assert.equal(github.view(), null);
-    assert.ok(calls.includes(true));
-  }
+test('GitHub follows the active tab even if a different report is open', () => {
+  const { github, calls } = setup();
+  let remote;
+  const tab = { repo: '/active', view: { setVisible: (on) => calls.push(on), webContents: { focus: () => calls.push('code') } } };
+  const harnessView = { webContents: { isDestroyed: () => false, send: () => {}, focus: () => {} } };
+  const harness = createHarnessView({
+    views: () => ({ win: {}, harnessView }), activeTab: () => tab, github,
+    visualizer: { sync() {}, command() {} },
+    remote: (repo) => repo === tab.repo && remote, changed: () => {}, load: assert.fail,
+  });
+  harness.githubCommand('show');
+  assert.equal(harness.isOpen(), false);
+  remote = { url };
+  harness.sync();
+  assert.equal(harness.header().canBrowse, true);
+  harness.open('/elsewhere');
+  harness.githubCommand('show');
+  assert.equal(harness.current(), null);
+  assert.equal(harness.header().mode, 'github');
+  assert.equal(harness.isOpen(), true);
+  assert.deepEqual(calls, [false, 'create', url, 'focus']);
+  harness.close();
+  assert.deepEqual(calls.slice(-2), [true, 'code']);
+  assert.equal(github.view().getVisible(), false);
+  harness.githubCommand('show');
+  harness.tabActivated();
+  assert.equal(harness.header().mode, 'code');
+  harness.githubCommand('show');
+  remote = null;
+  harness.sync();
+  assert.equal(harness.isOpen(), false);
+  assert.equal(github.view(), null);
+  assert.ok(calls.includes(true));
 });

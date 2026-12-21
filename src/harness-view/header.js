@@ -72,7 +72,7 @@ function attachHeader(closeReport) {
   const showStartup = attachStartup();
   window.host.onHeader((header) => {
     showStartup(header);
-    const { empty, visible, mode, canBrowse, graphEnabled, canGraph } = header;
+    const { empty, visible, mode, canBrowse, canGraph } = header;
     const browsing = mode === 'github';
     const graph = mode === 'viewer';
     $('empty').hidden = !empty;
@@ -92,7 +92,7 @@ function attachHeader(closeReport) {
     $('code').setAttribute('aria-pressed', String(mode === 'code'));
     $('agents').setAttribute('aria-pressed', String(showing || graph));
     if (!showing) closeReport();
-    showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });
+    showAgents({ visible: graph, report: showing, available: canGraph });
   });
   window.host.onTheme((theme) => applyTheme(theme));
 }

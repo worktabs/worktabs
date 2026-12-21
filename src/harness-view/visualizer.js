@@ -154,7 +154,7 @@ const showAgents = (() => {
     }
   });
   select('overview');
-  return ({ visible, report, enabled, available }) => {
+  return ({ visible, report, available }) => {
     const entering = (visible && !viewing) || (report && !reporting);
     viewing = visible;
     reporting = report;
@@ -165,7 +165,6 @@ const showAgents = (() => {
     if (available && (visible || report)) preferReport = report;
     for (const tab of tabs) {
       if (tab.value === 'harness') continue;
-      tab.hidden = !enabled;
       tab.disabled = !available;
       if (!available) tab.title = t('Open a Git worktree to use this tab.');
       else if (tab.value !== 'office') tab.removeAttribute('title');

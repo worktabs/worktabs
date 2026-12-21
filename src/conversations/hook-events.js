@@ -29,9 +29,9 @@ const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
 
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
 // chat in view may show another one (SeenConversations reads it again). `harness`: the
-// HarnessRecord that counts what the sessions use, or null when it is turned off.
+// HarnessRecord that counts what the sessions use (always kept, #517).
 function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
-  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness = null }) {
+  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness }) {
   // The tab of each session the record counts for, kept past the tab's closing: a closing tab
   // leaves the list before its sessions' last transcript lines are read (release-claude).
   const tabOfSession = new WeakMap();
@@ -39,12 +39,12 @@ function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pus
     const tab = tabs.get(tabId);
     const local = localHookInput(tab?.folder, input);
     if (RECORD_ONLY_EVENTS.has(input.hook_event_name)) {
-      if (tab && harness) harness.takeHook(tab, local);
+      if (tab) harness.takeHook(tab, local);
       return;
     }
     sessions.handle(tabId, local, procId);
     onToolUsed(tabId, input);
-    if (tab && harness) {
+    if (tab) {
       // The paths the record keeps are compared with the session's own (Linux paths in WSL);
       // only the subagent transcript it reads has to be readable here.
       harness.takeHook(tab, { ...input, agent_transcript_path: local.agent_transcript_path });
@@ -53,16 +53,14 @@ function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pus
     }
     if (tab && STARTING_HOOKS.has(input.hook_event_name)) conversationStarted(tab);
   });
-  if (harness) {
-    hooks.on('codex-harness', (tabId, input) => {
-      const tab = tabs.get(tabId);
-      if (live(tab)) harness.takeCodex(tab, input);
-    });
-    sessions.on('transcript-attachments', (session, records) => {
-      const tab = tabs.get(session.tabId) || tabOfSession.get(session);
-      if (tab) harness.takeTranscript(tab, records);
-    });
-  }
+  hooks.on('codex-harness', (tabId, input) => {
+    const tab = tabs.get(tabId);
+    if (live(tab)) harness.takeCodex(tab, input);
+  });
+  sessions.on('transcript-attachments', (session, records) => {
+    const tab = tabs.get(session.tabId) || tabOfSession.get(session);
+    if (tab) harness.takeTranscript(tab, records);
+  });
   hooks.on('codex', (tabId, input, procId) => {
     const tab = tabs.get(tabId);
     if (!live(tab)) return;

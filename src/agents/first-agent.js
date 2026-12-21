@@ -20,9 +20,9 @@ async function chooseFirstAgent(config, ask, save) {
   if (response !== 0 && response !== 1) return false;
   const defaultAgent = response === 0 ? 'claude' : 'codex';
   const agents = checkboxChecked ? ['claude', 'codex'] : [defaultAgent];
-  const choice = { agents, defaultAgent, branchAgent: 'default' };
+  const choice = { agents, defaultAgent };
   try {
-    save({ ...config, ...choice }, ['agents', 'defaultAgent', 'branchAgent']);
+    save({ ...config, ...choice }, ['agents', 'defaultAgent']);
   } catch (error) {
     await ask({ type: 'error', message: t('Could not save the agent choice.'), detail: error.message, buttons: [t('Quit')] });
     return false;
