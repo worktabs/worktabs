@@ -15,7 +15,7 @@ Claude Code と Codex の会話をひとつの窓に集め、git worktree ごと
 
 [動いているところは 40 秒の動画で（YouTube）](https://youtu.be/mR1Rff7QtwY)
 
-git worktree ごとにブラウザ版 VS Code（code-server）を起動し、左のサイドバーで切り替えるアプリです。各タブでは、選んだエージェントの拡張とそのチャット欄をそのまま使います。Claude Code は既定で入り、Codex は有効にすると Open VSX から入ります。どの会話が作業中か、自分の返事を待っているかは、サイドバーのバッジと OS の通知でわかります。Windows と macOS で動きます。
+git worktree ごとにブラウザ版 VS Code（code-server）を起動し、左のサイドバーで切り替えるアプリです。各タブでは、選んだエージェントの拡張とそのチャット欄をそのまま使います。初回起動時に Claude Code と Codex のどちらか一方、または両方を選べます。どの会話が作業中か、自分の返事を待っているかは、サイドバーのバッジと OS の通知でわかります。Windows と macOS で動きます。
 
 ## 誰のためのものか
 
@@ -46,11 +46,11 @@ AI エージェントを使うようになって、いくつものリポジト�
 
 ### 割り切り
 
-- 独自のチャット欄やエディタは作りません。code-server と Claude Code 拡張をそのまま使います。
+- エディタは code-server、チャット欄は各エージェントの拡張をそのまま使います。
 - 各タブは code-server で、デスクトップ版の VS Code ではありません。設定と拡張はデスクトップ版とは別です。Claude と Codex は既定で Open VSX から入れます。対応していて利用が許されている拡張は、デスクトップ版の VS Code や VSIX からインポートすることもできます（[拡張の管理](docs/ja/extensions.md)）。
 - worktree は、`git worktree` や Orca など、ほかの方法で作ったものもそのまま開けます。
 - メモリは、タブ 1 つで約 0.8 GB 使います。その代わりに VS Code のフル機能が使えます。
-- Windows と macOS で動きます。Claude Code は既定で入ります。Codex は有効にすると Open VSX から入り、デスクトップ版の VS Code や VSIX からのインポートもできます。WSL のタブは Windows だけです。
+- Windows と macOS で動きます。WSL のタブは Windows で使えます。
 
 ## できること
 
@@ -96,12 +96,12 @@ Worktabs は私が個人で開発・維持しているオープンソースの�
 - [正式リリース用の PR](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629) を含め、プルリクエスト（PR）ごとに Codex のコードレビューとセキュリティレビューの両方の結果を確認する[手順（英語）](docs/agents/pull-requests.md)を定めています。対象はその PR で変更した部分です。
 - [GitHub Actions](https://github.com/worktabs/worktabs/actions) で、PR ごとに Windows と Ubuntu で、リリース時には Windows と macOS でテストします。配布ファイルはリリースタグの付いたコミットからビルドします。[インストールガイド](docs/ja/install.md#ダウンロードする)に、SHA-256 の照合方法と、GitHub の証明を使ってビルド元を確かめる手順を載せています。
 
-インストール手順は [Windows 版](docs/ja/install.md#インストーラーと-zipwindows)と [macOS 版](docs/ja/install.md#macos-の-zip)に分かれています。[ソースからのビルド](docs/ja/install.md#ソースからビルドする)もできます。初回起動時に code-server と拡張を自動で取得します（約 300 MB）。
+インストール手順は [Windows 版](docs/ja/install.md#インストーラーと-zipwindows)と [macOS 版](docs/ja/install.md#macos-の-zip)に分かれています。[ソースからのビルド](docs/ja/install.md#ソースからビルドする)もできます。初回起動時に code-server と選んだ拡張を自動で取得します。
 
 ## 使い方
 
-1. Worktabs を起動します。サイドバーに `ghq list` のリポジトリが並びます。ほかのリポジトリは、上端の「＋」の「リポジトリを追加…」で足します。
-2. worktree をクリックすると、その VS Code がタブで開きます。中の Claude Code のチャット欄は、いつもどおり使います。
+1. Worktabs を起動し、新しいタブで使うエージェントを選びます。後から「設定 > エージェント」で変更できます。サイドバーに `ghq list` のリポジトリが並びます。ほかのリポジトリは、上端の「＋」の「リポジトリを追加…」で足します。
+2. worktree をクリックすると、その VS Code がタブで開きます。サインインを求められたら、チャット欄からサインインします。
 3. サイドバーのバッジを見ます。会話の行か通知をクリックすると、そのタブのその会話に移ります。
 4. worktree は、リポジトリの行の「＋」で追加します。消すときは、worktree の行の右クリックか、行のゴミ箱のボタンを使います。
 
@@ -126,7 +126,8 @@ Worktabs は私が個人で開発・維持しているオープンソースの�
 | `codeServerDir` | 取得せず、既存の code-server を使うときのフォルダ |
 | `codeServerVersion` | 取得する code-server の版（既定は動作を確認した版） |
 | `updateCheck` | 起動時に code-server と拡張の新しい版を確認する（既定 `true`） |
-| `extensions` | Open VSX から入れる拡張（既定は Claude Code）。表示言語の言語パックは自動で加える |
+| `agents` | 初回起動時か「設定 > エージェント」で選んだエージェント |
+| `extensions` | Open VSX から入れる追加の拡張。表示言語の言語パックは自動で加える |
 | `locale` | アプリと VS Code の表示言語。空（既定）なら OS に従う |
 | `permissionMode` | 新しい会話の初期権限モード（`auto`・`manual`・`acceptEdits`・`plan`）。既定は `auto` |
 | `idleSuspendMinutes` | 使っていないタブを、この分数で休止する（`0` で無効） |
@@ -153,9 +154,9 @@ Worktabs は私が個人で開発・維持しているオープンソースの�
 初回の起動時に、次のものを取得して動かします。
 
 - [code-server](https://github.com/coder/code-server)（GitHub のリリースから）
-- [Claude Code 拡張](https://open-vsx.org/extension/Anthropic/claude-code)、Codex を有効にしたときは [Codex 拡張](https://open-vsx.org/extension/openai/chatgpt)と Codex Audio、VS Code を英語以外で表示するときはその言語パック（[Open VSX](https://open-vsx.org/) から）
+- 選んだ拡張（[Claude Code](https://open-vsx.org/extension/Anthropic/claude-code)、[Codex](https://open-vsx.org/extension/openai/chatgpt)、または両方）と、VS Code を英語以外で表示するときはその言語パック（[Open VSX](https://open-vsx.org/) から）
 
-Claude Code を使うには、自分の Claude のアカウントが要り、Anthropic の規約に従います。Codex を有効にすると、自分でインポートしていない限り、Worktabs が Open VSX から拡張を取得します（[拡張の管理](docs/ja/extensions.md)）。Codex を使うには、自分の OpenAI のアカウントが要り、OpenAI の規約に従います。
+Claude Code には Claude のアカウント、Codex には OpenAI のアカウントが必要です。それぞれ Anthropic と OpenAI の利用規約が適用されます。
 
 Worktabs は独立したプロジェクトで、Anthropic や OpenAI とは関係がなく、両社が認めたり支援したりしているものではありません。Claude と Claude Code は Anthropic の商標です。OpenAI と Codex は OpenAI の商標です。
 
@@ -190,6 +191,6 @@ Worktabs について質問するときは、Codex と Claude Code では `workt
 
 [MIT](LICENSE)。インストーラーと zip に入る第三者のソフトウェアと、Worktabs が実行時に取得するものは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（英語）にまとめています。
 
-Claude Code 拡張は Worktabs に同梱していません。Open VSX から取得し、Anthropic のライセンスに従います。使うには利用者自身の Claude のアカウントが要り、Anthropic の利用規約に従う必要があります。
+Claude Code 拡張は Worktabs に同梱していません。Claude Code を有効にすると Open VSX から取得し、Anthropic のライセンスに従います。使うには利用者自身の Claude のアカウントが要り、Anthropic の利用規約に従う必要があります。
 
 Codex 拡張も Worktabs に同梱していません。Codex を有効にすると、OpenAI が Open VSX に公開した拡張を取得します。そのライセンスは [OpenAI の利用規約](https://openai.com/policies/row-terms-of-use)を参照しています。

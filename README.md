@@ -15,7 +15,7 @@ One window for your Claude Code and Codex conversations, one tab per git worktre
 
 [Watch it in motion: a 40-second video on YouTube](https://youtu.be/DdB_f7G_cYw)
 
-Worktabs starts a browser-based VS Code (code-server) for each git worktree and lets you switch between them from a sidebar. Each tab runs the selected agent's own extension and chat panel. Claude Code is installed by default, and Codex is installed from Open VSX when you enable it. Badges in the sidebar and OS notifications tell you which conversations are working and which are waiting for you. It runs on Windows and macOS.
+Worktabs starts a browser-based VS Code (code-server) for each git worktree and lets you switch between them from a sidebar. Each tab runs the selected agent's own extension and chat panel. On first launch, choose Claude Code, Codex, or both. Badges in the sidebar and OS notifications tell you which conversations are working and which are waiting for you. It runs on Windows and macOS.
 
 ## Who it is for
 
@@ -46,11 +46,11 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 
 ### Trade-offs
 
-- No custom chat panel or editor. Worktabs uses code-server and the Claude Code extension as they are.
+- Worktabs uses the code-server editor and each agent’s own chat panel.
 - Each tab is code-server, not your desktop VS Code. Settings and extensions are kept apart. Claude and Codex come from Open VSX by default; compatible, licensed extensions can also be imported from desktop VS Code or VSIX ([extension management](docs/extensions.md)).
 - Worktrees made by other means (`git worktree`, Orca, and so on) open as they are.
 - Each tab uses about 0.8 GB of memory, in exchange for full VS Code.
-- Worktabs runs on Windows and macOS. Claude Code is installed by default; Codex is installed from Open VSX when enabled, and an import from desktop VS Code or a VSIX stays possible. WSL tabs are Windows only.
+- Worktabs runs on Windows and macOS. WSL tabs are available on Windows.
 
 ## Features
 
@@ -96,12 +96,12 @@ I maintain Worktabs on my own as an open source project. I can't currently cover
 - Our [review process](docs/agents/pull-requests.md) calls for checking both the Codex code review and security review on each pull request, including [stable release PRs](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629). These reviews cover the changes in that PR.
 - [GitHub Actions](https://github.com/worktabs/worktabs/actions) runs tests on Windows and Ubuntu for each PR and on Windows and macOS for releases. It builds the downloads from the tagged commit. The [install guide](docs/install.md#downloading) shows how to check the SHA-256 checksums and verify the build with GitHub artifact attestations.
 
-See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or [macOS](docs/install.md#macos-zip), or [build from source](docs/install.md#building-from-source). On first launch, Worktabs downloads code-server and extensions (about 300 MB).
+See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or [macOS](docs/install.md#macos-zip), or [build from source](docs/install.md#building-from-source). On first launch, Worktabs downloads code-server and the extensions you choose.
 
 ## Usage
 
-1. Start Worktabs. The sidebar lists your repositories from `ghq list`. Add others with "＋" → "Add repository…" at the top of the sidebar.
-2. Click a worktree to open its VS Code as a tab. Use the Claude Code chat panel in it as usual.
+1. Start Worktabs and choose the agent for new tabs. You can change it later in **Settings > Agents**. The sidebar lists your repositories from `ghq list`. Add others with "＋" → "Add repository…" at the top of the sidebar.
+2. Click a worktree to open its VS Code in a tab. Sign in from the chat panel if prompted.
 3. Watch the badges in the sidebar. Click a conversation, or its notification, to jump to that tab and conversation.
 4. Add a worktree from the "＋" on a repository row. Remove one from its right-click menu or the trash button on its row.
 
@@ -125,7 +125,8 @@ The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/
 | `repos` | Repositories added by hand |
 | `codeServerVersion` | The code-server version to download (default: the tested version) |
 | `updateCheck` | Check for new versions of Worktabs, code-server, and extensions at start (default `true`) |
-| `extensions` | Extensions to install from Open VSX (default: Claude Code). The language pack of the display language is added |
+| `agents` | Agents selected on first launch or in **Settings > Agents** |
+| `extensions` | Extra extensions to install from Open VSX. Worktabs adds the display language pack automatically |
 | `locale` | Display language of the app and of VS Code. Empty (the default) follows the system |
 | `permissionMode` | Initial permission mode of new conversations (`auto`, `manual`, `acceptEdits`, `plan`). Default `auto` |
 | `idleSuspendMinutes` | Suspend idle tabs after this many minutes (`0` disables) |
@@ -152,9 +153,9 @@ Details are in [docs/architecture.md](docs/architecture.md). To report a vulnera
 On the first start, Worktabs downloads and runs:
 
 - [code-server](https://github.com/coder/code-server) from its GitHub releases
-- The [Claude Code extension](https://open-vsx.org/extension/Anthropic/claude-code), the [Codex extension](https://open-vsx.org/extension/openai/chatgpt) with Codex Audio when Codex is enabled, and the language pack when VS Code is not in English, from [Open VSX](https://open-vsx.org/)
+- The extensions you select ([Claude Code](https://open-vsx.org/extension/Anthropic/claude-code), [Codex](https://open-vsx.org/extension/openai/chatgpt), or both) and the language pack for non-English displays, from [Open VSX](https://open-vsx.org/)
 
-Using Claude Code requires your own Claude account and is subject to Anthropic's terms. Worktabs downloads the Codex extension from Open VSX when Codex is enabled, unless you import it yourself ([extension management](docs/extensions.md)). Using Codex needs your own OpenAI account and is subject to OpenAI's terms.
+Claude Code requires a Claude account and is subject to Anthropic’s terms. Codex requires an OpenAI account and is subject to OpenAI’s terms.
 
 Worktabs is an independent project. It is not affiliated with, endorsed by, or sponsored by Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic. OpenAI and Codex are trademarks of OpenAI.
 
@@ -189,6 +190,6 @@ To turn your experience into a draft issue or comment, use the `worktabs-feedbac
 
 [MIT](LICENSE). Third-party software in the installer and zips, and what Worktabs downloads at run time, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Worktabs does not ship the Claude Code extension. It downloads the extension from Open VSX, under Anthropic's license. Using it needs your own Claude account and is subject to Anthropic's terms of service.
+Worktabs does not ship the Claude Code extension. When Claude Code is enabled, Worktabs downloads the extension from Open VSX, under Anthropic's license. Using it needs your own Claude account and is subject to Anthropic's terms of service.
 
 Worktabs does not ship the Codex extension either. When Codex is enabled, it downloads the extension from OpenAI's publication on Open VSX, whose license refers to [OpenAI's terms of use](https://openai.com/policies/row-terms-of-use).
