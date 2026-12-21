@@ -67,10 +67,6 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 
 The UI is in English or Japanese, following the system's language (`locale` in the settings).
 
-To use Codex, enable it in **Worktabs settings > Agents**: Worktabs installs its extension from Open VSX (the update card in the sidebar shows the download), and Codex tabs open once it is there. Then sign in through its chat panel. When Open VSX falls behind or a version does not start, import Codex from desktop VS Code or a VSIX in **Worktabs settings > Extensions and updates** instead. Both agents can be enabled together; the default agent selects new tabs, while existing conversations keep their provider. See [agent settings](docs/config.md) for details.
-
-We tested Codex on Windows and WSL, both on its own and alongside Claude Code. The [seven everyday workflows](docs/codex-verification.md#recorded-results) include switching conversations, returning to an approval request and resuming work after suspension or restart.
-
 A map of the window, with what you can do in each part, is in [docs/features.md](docs/features.md).
 
 ## Requirements

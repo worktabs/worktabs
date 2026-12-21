@@ -136,7 +136,7 @@ npm run smoke                           # -- --offline leaves out the clone; -- 
 
 ## Verify Codex conversation state
 
-Use the [Codex verification matrix](codex-verification.md) to record the platform, extension versions, provider choices, failures, and lifecycle results. An offline fixture passing does not complete the signed-in official-extension checks.
+Record the OS, extension versions, agent choices and results in the issue or PR. Distinguish offline tests from checks with a signed-in official extension.
 
 Run `npm run build:native` after changing the helper extension or a Windows launcher. Enable Codex in the app's agent settings and open a tab with the Codex extension signed in. The app manages the extension's CLI path in that tab. Branch suggestions also use the selected agent extension's bundled CLI, not a CLI on PATH.
 

@@ -27,9 +27,9 @@ const { t } = require('../i18n');
 const { countingStream, progressReporter } = require('../util');
 const { parseLinuxPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl');
 
-// The agent gives the process tree three seconds to exit. Windows can take longer
-// to release the localhost forward even after the agent has replied (#514).
-const PORT_RELEASE_MS = 4000;
+// A WSL localhost forward can outlive its server by about a second (#514).
+// Let it settle before the normal one-shot choice of port on immediate resume.
+const PORT_RELEASE_MS = 1500;
 
 // `uname -m` -> the architecture in code-server's release names.
 const ARCHS = { x86_64: 'amd64', aarch64: 'arm64' };
@@ -593,16 +593,14 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner) {
-    // Changing origin loses the workbench, including Workspace Trust. Only retry a
-    // port we just stopped. Cold starts and SSH tunnels keep their normal fallback.
-    const deadline = this.portReleaseDeadlines.get(preferredPort) ?? 0;
+    const deadline = this.portReleaseDeadlines.get(preferredPort);
     this.portReleaseDeadlines.delete(preferredPort);
-    let port = await this.runtime.pickPort(preferredPort, avoid);
-    while (port !== preferredPort && this.runtime.now() < deadline) {
-      await this.runtime.sleep(100);
+    if (deadline !== undefined) {
+      const remaining = deadline - this.runtime.now();
+      if (remaining > 0) await this.runtime.sleep(Math.min(remaining, PORT_RELEASE_MS));
       if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
-      port = await this.runtime.pickPort(preferredPort, avoid);
     }
+    const port = await this.runtime.pickPort(preferredPort, avoid);
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({
       files: this.files, extensionsDir: this.extensionsDir, userDataDir,

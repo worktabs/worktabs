@@ -285,17 +285,17 @@ test('immediate WSL resume waits for the previous Windows forward to release its
     return runtime.now() < 950 ? 4500 : preferred;
   };
   assert.equal((await f.start()).port, 4600);
-  assert.equal(attempts[0], 0);
-  assert.ok(attempts.at(-1) < 1200);
+  assert.deepEqual(attempts, [1500], 'choose once after the forward has had time to close');
   assert.equal(f.calls.filter((call) => call.op === 'start').length, 2);
   f.manager.stop('tab');
 });
 
-test('WSL bounds retries for a busy port and skips them on cold or delayed starts', async (t) => {
+test('WSL keeps the first fallback for a busy port and skips the pause on cold or delayed starts', async (t) => {
   const f = fixture(t, 'wsl');
   const runtime = f.manager.runtime;
   runtime.pickPort = async (preferred, reserved) => {
     assert.equal(reserved, f.avoid);
+    f.ports.push(preferred);
     return preferred + 1;
   };
   assert.equal((await f.start()).port, 4601);
@@ -303,11 +303,12 @@ test('WSL bounds retries for a busy port and skips them on cold or delayed start
   f.manager.stop('tab');
   await runtime.sleep(500);
   assert.equal((await f.start(4601)).port, 4602);
-  assert.equal(runtime.now(), 4000, 'the deadline runs from stop, including preparation');
+  assert.equal(runtime.now(), 1500, 'the deadline runs from stop, including preparation');
+  assert.deepEqual(f.ports, [4600, 4601]);
   f.manager.stop('tab');
   await runtime.sleep(5000);
   assert.equal((await f.start(4602)).port, 4603);
-  assert.equal(runtime.now(), 9000);
+  assert.equal(runtime.now(), 6500);
   f.manager.stop('tab');
 });
 

@@ -145,10 +145,6 @@ Worktabs は、起動時と 5 分ごとに、両方を読み直します。そ�
 
 詳しくは [config.md](config.md) と [extensions.md](extensions.md)。
 
-### Codex
-
-Codex を使うには、「拡張と更新」でその拡張をインポートし、「エージェント」で有効にして、チャット欄からサインインします。そのあとは、上のどの部分でも Claude Code と同じように動きます。ツリーの会話とサブエージェント、数と通知、使用量、チャット欄です。実際の拡張での確認がまだの環境もあります（[codex-verification.md](codex-verification.md)）。
-
 ### そのほか
 
 - Windows では、WSL の中のリポジトリも同じようにタブで開けます（[wsl.md](wsl.md)）。

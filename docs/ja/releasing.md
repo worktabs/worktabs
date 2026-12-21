@@ -82,6 +82,4 @@ node scripts/release-notes.js v0.2.0
 
 ## 署名
 
-リリースノートで Codex への対応を完了と書く前に、[検証の表](codex-verification.md)を、出すアプリと拡張の版で更新します。確かめた環境と、残っている制限を書きます。サインインしたプラットフォームでの確認が残っている間は、その表のリリースノートの範囲に沿って書きます。
-
 インストーラーと `Worktabs.exe` は署名していないので、ダウンロードしたものは初回の起動で SmartScreen の警告が出ます。macOS の `Worktabs.app` は、Electron が通知を出せるように、アドホック署名をしています。Developer ID の署名も公証もしていないので、ダウンロードしたものは、やはり Gatekeeper に止められます。起動する前に `xattr` でダウンロードの印を外します（[install.md](install.md#macos-の-zip)）。

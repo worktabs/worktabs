@@ -390,7 +390,7 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 ### Suspend and restore
 
 - Suspending a tab stops its code-server and claude to free memory. Click the tab and it comes back in about 3 seconds, with the open Claude conversation tabs restored along with their content.
-- When you resume a WSL tab immediately, Worktabs retries its previous port for up to four seconds after suspension. If the port stays busy, the tab opens on a new port and VS Code may show **Restricted Mode**. Check the folder before trusting it again. Complete any Codex introduction, then select your conversation in the sidebar.
+- When you resume a WSL tab immediately, Worktabs allows up to 1.5 seconds from suspension for Windows to release its previous port. If the port stays busy, the tab opens on a new port and VS Code may show **Restricted Mode**. Check the folder before trusting it again. Complete any Codex introduction, then select your conversation in the sidebar.
 - With the `idleSuspendMinutes` setting, unused tabs are suspended automatically ([config.md](config.md)).
 - The tabs open last time are restored on the next start. Only the active tab starts; other tabs start when you select them.
 - When you reopen a closed tab, it also returns to the screen it had before closing (open files, Claude conversations in editor tabs, the sidebar view, panel sizes). This holds after the app restarts too. Once the worktree is deleted, it can no longer be restored ([architecture.md](architecture.md#code-server)).

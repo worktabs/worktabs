@@ -48,7 +48,7 @@
 
 設定のダイアログでは、「使うエージェント」にエージェントごとのチェックボックスがあります。1 つ以上のエージェントを有効にでき、少なくとも 1 つは有効のまま残ります。「新しいタブの既定エージェント」と「ブランチ名を考えるエージェント」の選択肢には、有効にしたエージェントだけが出ます。
 
-Codex だけを使う例は [config.codex.example.json](../../config.codex.example.json) です。Codex を有効にして、Worktabs が Open VSX から入れるのを待ち（または対応する Codex 拡張をインポートし）、そのチャット欄でサインインします。両方のエージェントを使うには、`agents` を `["claude", "codex"]` にし、新しいタブで開くエージェントを `defaultAgent` で、ブランチ名を考えるエージェントを `branchAgent` で選びます。保存して起動し直しても、既存のタブと会話の行は、それぞれのエージェントのままです。WSL では、そのディストリのタブが起動するときに Open VSX から Linux 向けの拡張を別に取り、WSL の中でのサインインも別に要ります。[検証の表](codex-verification.md)は、自動テストで確かめた範囲と、実際の拡張で確かめた結果を分けて載せています。
+Codex だけを使う例は [config.codex.example.json](../../config.codex.example.json) です。Codex を有効にして、Worktabs が Open VSX から入れるのを待ち（または対応する Codex 拡張をインポートし）、そのチャット欄でサインインします。両方のエージェントを使うには、`agents` を `["claude", "codex"]` にし、新しいタブで開くエージェントを `defaultAgent` で、ブランチ名を考えるエージェントを `branchAgent` で選びます。保存して起動し直しても、既存のタブと会話の行は、それぞれのエージェントのままです。WSL では、そのディストリのタブが起動するときに Open VSX から Linux 向けの拡張を別に取り、WSL の中でのサインインも別に要ります。
 
 「Worktabs の設定 > 拡張と更新」では、拡張の入手元・版・インポート・更新を扱います。Claude の Open VSX からの更新は、Worktabs が管理します。デスクトップの VS Code と VSIX からインポートした拡張は、ときどき入手元で更新して、インポートし直す必要があります。Worktabs は、これらを Microsoft Marketplace から取得しません（[extensions.md](extensions.md)）。
 

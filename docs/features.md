@@ -146,10 +146,6 @@ Click the gear on the right of the title bar. The sections are listed down the l
 
 More: [config.md](config.md) and [extensions.md](extensions.md).
 
-### Codex
-
-To use Codex, import its extension in **Extensions and updates**, enable it in **Agents**, and sign in from its chat panel. It then works as Claude Code does in every part above: its conversations and subagents in the tree, the counts and notifications, its usage, and its chat panel. Some environments are still waiting for checks with the real extension ([codex-verification.md](codex-verification.md)).
-
 ### Other
 
 - Open repositories inside WSL as tabs in the same way, on Windows ([wsl.md](wsl.md)).
