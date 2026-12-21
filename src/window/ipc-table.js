@@ -103,6 +103,11 @@ function appIpcRoutes(app) {
       // The history of a period, for the Report tab: two times in milliseconds, nothing else.
       'security:history': fromSecurity((range) => app.securityHistory(timeRange(range)), []),
       'security:clear-history': fromSecurity(() => app.clearSecurityHistory(), false),
+      // Approvals and rules (src/network/security-actions.js): a card's id or a row's number, and
+      // the choices of the rule dialog. The main process reads the destination itself.
+      'security:answer': fromSecurity((id, answer) => app.securityAnswer(id, answer), { answered: 0 }),
+      'security:rule-preview': fromSecurity((ref, choice) => app.securityRulePreview(ref, choice), { error: t('The Security view is closed.') }),
+      'security:rule-save': fromSecurity((ref, choice) => app.securityRuleSave(ref, choice), { error: t('The Security view is closed.') }),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),
       'sidebar:resize-start': () => app.startSidebarResize(),

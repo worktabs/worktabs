@@ -244,6 +244,19 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
     return records.slice(-limit).filter((record) => record.time >= since && record.time <= until);
   }
 
+  /**
+   * One record by its number, while it is kept: a rule made from a Report row reads its
+   * destination and source here, not from the page.
+   * @param {number} id
+   * @returns {HistoryRecord | null}
+   */
+  function get(id) {
+    if (!loaded) load();
+    prune();
+    // As list() reads it: the slack beyond the limit is not kept.
+    return records.slice(-limit).find((record) => record.id === id) || null;
+  }
+
   /** Forgets every record and removes the file. */
   function clear() {
     loaded = true;
@@ -268,7 +281,7 @@ function createHistory({ dir, limit = LIMIT, maxAge = MAX_AGE, now = Date.now, s
   }
 
   // close: writes what waits, for a quit.
-  return { load, add, list, clear, flush, close: flush, subscribe, file };
+  return { load, add, list, get, clear, flush, close: flush, subscribe, file };
 }
 
 module.exports = { FILE, LIMIT, MAX_AGE, createHistory, historyRecord };

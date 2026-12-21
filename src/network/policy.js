@@ -606,5 +606,5 @@ function connectionsToClose(policy, connections, context = {}) {
 }
 
 module.exports = {
-  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, evaluateHandoff, loadPolicy, modeOf, parsePolicy, scopeChain, scopeKey,
+  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, evaluateHandoff, loadPolicy, modeFor, modeOf, parsePolicy, scopeChain, scopeKey,
 };

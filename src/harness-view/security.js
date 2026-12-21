@@ -3,8 +3,10 @@
 // (security.css). What it shows comes from the main process (src/network/security-feed.js): the
 // decisions kept in memory, the connections the core relays that have not ended, and the history
 // kept on this machine (src/network/history.js). The counting is in security-model.js. The two
-// tabs share one set of filters. Approvals and rules made from a row come later (#372); a
-// connection the core holds for an answer is only shown as PENDING here.
+// tabs share one set of filters. Above them: the status chips (mode, rules, what each environment
+// can apply) and, on the Live tab, the approval cards for connections the core holds. A rule can
+// be made from a card, a Live row or a Report row; the page only names which one, and the main
+// process reads the destination and saves (src/network/security-actions.js).
 
 /**
  * @param {{ host: any, schedule?: (fn: () => void, ms: number) => any, now?: () => number }} options
@@ -50,6 +52,12 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     report: { period: '7d', /** @type {any[]} */ records: [], since: 0, until: 0, loaded: false, failed: false },
     sort: { key: 'time', descending: true },
     page: 0,
+    /** @type {any[]} the approval cards (src/network/prompts.js), oldest first */
+    prompts: [],
+    /** @type {any} the status chips (src/network/security-status.js) */
+    status: null,
+    /** @type {any} the rule dialog while it is open */
+    dialog: null,
   };
   // The newest read of the history: an older one that answers late is dropped.
   let reportRead = 0;
@@ -81,6 +89,18 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function svg(tag, attributes = {}) {
     const node = /** @type {SVGElement} */ (document.createElementNS(SVG, tag));
     for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    return node;
+  }
+
+  /**
+   * @param {string} text
+   * @param {string} className
+   * @param {() => void} onClick
+   */
+  function button(text, className, onClick) {
+    const node = /** @type {HTMLButtonElement} */ (el('button', className, text));
+    node.type = 'button';
+    node.addEventListener('click', onClick);
     return node;
   }
 
@@ -163,6 +183,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       case 'dns_error': case 'dns_timeout': return t('The name could not be resolved');
       case 'connect_error': case 'connect_timeout': return t('Could not connect');
       case 'upstream_proxy_error': case 'upstream_auth_failed': case 'upstream_auth_unsupported': return t('Your upstream proxy refused it');
+      case 'approval_denied': return t('Not approved, so denied');
+      case 'approval_expired': return t('Denied when no answer came in time. Nothing is sent again by itself.');
+      case 'approval_busy': return t('Denied because too many connections were waiting for approval');
+      case 'scope_closed': return t('Denied because its tab closed');
       default: return '';
     }
   }
@@ -188,7 +212,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     } else {
       parts.push(reasonText(row.reason, row.rule));
     }
-    if (row.prompt === 'unavailable') parts.push(t('It would ask, but there is no place to answer yet, so it was denied'));
+    if (row.prompt === 'unavailable') parts.push(t('It would ask, but this path cannot hold a connection for an answer, so it was denied'));
     if (row.result) {
       const result = el('span');
       const text = resultText(row.result);
@@ -250,6 +274,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     addRows(data.records || []);
     state.open = data.open || [];
     state.core = data.core || { state: 'off' };
+    state.prompts = data.prompts || [];
+    state.status = data.status || null;
     if (state.tab === 'report') await loadReport();
     render();
   }
@@ -295,6 +321,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     }
     if (data.open) state.open = data.open;
     if (data.core) state.core = data.core;
+    if (data.prompts) state.prompts = data.prompts;
+    if (data.status) state.status = data.status;
     if (data.historyCleared) {
       state.report.records = [];
       if (arrived) {
@@ -334,6 +362,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       tab.tabIndex = selected ? 0 : -1;
     }
     $('sec-live').hidden = report;
+    // Seen from the Report, the Live tab counts the approvals waiting there.
+    const waiting = $('sec-live-pending');
+    waiting.hidden = !state.prompts.length;
+    waiting.textContent = state.prompts.length ? whole.format(state.prompts.length) : '';
+    $('sec-tab-live').setAttribute('aria-label', state.prompts.length ? t('Live, {count} waiting for approval', { count: whole.format(state.prompts.length) }) : t('Live'));
     $('sec-report').hidden = !report;
     $('sec-live-actions').hidden = report;
     $('sec-report-actions').hidden = !report;
@@ -390,6 +423,343 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     for (const period of /** @type {NodeListOf<HTMLButtonElement>} */ ($('sec-period').querySelectorAll('button'))) {
       period.setAttribute('aria-pressed', String(period.value === state.report.period));
     }
+  }
+
+  // ---- Status chips ------------------------------------------------------------------------------
+
+  /** @param {string} mode */
+  function modeName(mode) {
+    return { monitor: 'Monitor', standard: 'Standard', strict: 'Strict', offline: 'Offline' }[mode] || mode;
+  }
+
+  /**
+   * @param {string} className
+   * @param {(string | Node)[]} parts
+   * @param {string} [title]
+   */
+  function chip(className, parts, title) {
+    const node = el('span', `sec-chip ${className}`);
+    node.setAttribute('role', 'listitem');
+    node.append(...parts);
+    if (title) node.title = title;
+    return node;
+  }
+
+  // The mode the rules ask for, the state of the rules file, and what each environment can apply.
+  // An environment that cannot apply a mode its tabs ask for says which, never "Monitor".
+  function renderStatus() {
+    const box = $('sec-status');
+    const status = state.status;
+    box.hidden = !status;
+    if (!status) return;
+    const b = (/** @type {string} */ text) => el('b', null, text);
+    const i = (/** @type {string} */ text) => el('i', null, text);
+    const chips = [el('span', 'sec-label', t('Mode'))];
+    if (status.mode) {
+      const others = Object.entries(status.mode.scopes).filter(([, count]) => count);
+      const parts = [b(modeName(status.mode.app)), ' · ', others.length
+        ? others.map(([mode, count]) => t('{mode}: {count} scopes', { mode: modeName(mode), count: whole.format(Number(count)) })).join(' · ')
+        : t('no scope set apart')];
+      chips.push(chip('mode', parts, t('The whole app uses {mode}. Worktrees and repositories can each be set apart in the rules file.', { mode: modeName(status.mode.app) })));
+    } else {
+      chips.push(chip('mode quiet', [b(t('Not applied')), ' ', t('the rules wait for your review')],
+        t('No version of the rules file is trusted yet, so only local services are allowed.')));
+    }
+    const rules = status.rules;
+    const count = t('{count} rules', { count: whole.format(rules.count) });
+    const fallback = status.mode ? t('the previous rules apply') : t('only local services are allowed');
+    if (rules.status === 'default') chips.push(chip('rules default', [b(t('No rules')), ' ', t('default (Monitor)')]));
+    else if (rules.status === 'trusted') chips.push(chip('rules trusted', [b(count), ' ', t('applied')]));
+    else if (rules.status === 'changed') chips.push(chip('rules changed', [b(status.mode ? count : t('Rules')), ' ', i(t('change waiting for review · {fallback}', { fallback }))]));
+    else chips.push(chip('rules invalid', [b(t('Rules')), ' ', i(t('{count} problems · {fallback}', { count: whole.format(rules.problems), fallback }))]));
+    chips.push(el('span', 'sec-sep'), el('span', 'sec-label', t('Environments')));
+    for (const item of status.environments) {
+      const name = b(item.environment === 'app' ? t('Worktabs itself') : environmentLabel(item.environment));
+      const missing = item.unavailable.length ? i(t('{mode} unavailable', { mode: item.unavailable.map(modeName).join(', ') })) : null;
+      if (item.state === 'interrupted') {
+        chips.push(chip('interrupted', [name, ' ', i(t('interrupted'))], t('This path stopped working. Worktabs is starting it again.')));
+      } else if (item.level === 'enforce') {
+        const parts = [name, ' ', t('blocks')];
+        if (item.modes.includes('strict')) parts.push(' · ', t('Strict asks'));
+        if (item.state === 'unverified') parts.push(' · ', i(t('unverified')));
+        chips.push(chip(`enforce${item.state === 'unverified' ? ' unverified' : ''}`, parts, t('Worktabs decides each connection here before anything is sent.')));
+      } else if (item.level === 'observe') {
+        chips.push(chip(missing ? 'observe quiet' : 'observe', missing ? [name, ' ', t('records only'), ' · ', missing] : [name, ' ', t('records (Monitor)')],
+          t('Worktabs sees these connections but cannot stop them. A stricter mode is not applied here, and not treated as Monitor either.')));
+      } else {
+        chips.push(chip('quiet', missing ? [name, ' ', t('not covered'), ' · ', missing] : [name, ' ', t('not covered')],
+          t('Worktabs does not see or stop these connections yet.')));
+      }
+    }
+    box.replaceChildren(...chips);
+  }
+
+  // ---- Approvals ---------------------------------------------------------------------------------
+
+  // The cards as last built, and their countdowns: the cards are built again only when the
+  // approvals change, so new rows and the clock never replace a button under the focus.
+  let promptCards = { key: '', /** @type {{ node: HTMLElement, expiresAt: number }[]} */ timers: [] };
+
+  /** @param {number} expiresAt */
+  function timeLeft(expiresAt) {
+    const left = Math.max(0, expiresAt - now());
+    return t('{time} left', { time: `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` });
+  }
+
+  /** @param {any} prompt */
+  function scopeSentence(prompt) {
+    const mode = modeName(prompt.mode || 'strict');
+    if (prompt.scope === 'worktree') return t('This worktree is {mode}.', { mode });
+    if (prompt.scope === 'repository') return t('This repository is {mode}.', { mode });
+    return t('The whole app is {mode}.', { mode });
+  }
+
+  // The connections the core holds for an answer, one card per tab and destination, on the Live
+  // tab only. The core asks only where it can hold them, so each card sends nothing until answered.
+  function renderPrompts() {
+    const box = $('sec-prompts');
+    box.hidden = state.tab !== 'live' || !state.prompts.length;
+    const key = JSON.stringify(state.prompts.map((prompt) => [prompt.id, prompt.attempts, prompt.expiresAt]));
+    if (key === promptCards.key) {
+      for (const { node, expiresAt } of promptCards.timers) node.textContent = timeLeft(expiresAt);
+      return;
+    }
+    const focused = box.contains(document.activeElement);
+    promptCards = { key, timers: [] };
+    const list = $('sec-prompt-list');
+    list.replaceChildren();
+    for (const prompt of state.prompts) {
+      const card = el('section', 'sec-prompt');
+      card.setAttribute('aria-label', t('Waiting for approval: {destination}', { destination: `${prompt.host}:${prompt.port}` }));
+      const head = el('div', 'sec-prompt-head');
+      const timer = el('span', 'sec-timer', timeLeft(prompt.expiresAt));
+      promptCards.timers.push({ node: timer, expiresAt: prompt.expiresAt });
+      head.append(badge('pending'), el('h3', null, t('Waiting for approval')),
+        el('em', null, `${scopeSentence(prompt)} ${t('The connection is held until you answer.')}`), timer);
+      const main = el('div', 'sec-prompt-main');
+      main.append(el('span', 'sec-dest', `${prompt.host}:${prompt.port}`), el('span', 'sec-proto', prompt.protocol), sourceNode(prompt),
+        el('span', 'sec-repo', environmentLabel(prompt.source.environment)));
+      const why = [t('No rule allows it')];
+      if (prompt.attempts > 1) why.push(t('{count} connections to this destination are waiting', { count: whole.format(prompt.attempts) }));
+      why.push(t('If it runs out, it is denied and nothing is sent again by itself'));
+      main.append(el('span', 'sec-prompt-why', why.join(' · ')));
+      const actions = el('div', 'sec-prompt-actions');
+      const deny = button(t('Deny'), 'sec-ghost', () => answerPrompt(prompt.id, 'deny'));
+      deny.title = t('Deny it. If you need it later, run the command again.');
+      const once = button(t('Allow once'), 'sec-ghost', () => answerPrompt(prompt.id, 'allowOnce'));
+      once.title = t('Let the waiting connections through. The next one asks again.');
+      const scoped = button(t('Allow with a scope…'), 'sec-primary', () => openDialog({ prompt: prompt.id }, 'allow', t('Allow with a scope')));
+      scoped.title = t('Choose the destination and scope, save a rule, and let the waiting connections through');
+      actions.append(deny, once, scoped);
+      card.append(head, main, actions);
+      list.append(card);
+    }
+    // A card answered elsewhere took the focus with it: keep it on the cards.
+    if (focused && !box.contains(document.activeElement)) /** @type {HTMLElement | null} */ (list.querySelector('button'))?.focus();
+  }
+
+  /** @param {string} id @param {'allowOnce' | 'deny'} answer */
+  async function answerPrompt(id, answer) {
+    // Gone at once, so a second click cannot answer twice; the main process sends the cards again.
+    state.prompts = state.prompts.filter((prompt) => prompt.id !== id);
+    render();
+    const result = host.securityAnswer ? await host.securityAnswer(id, answer).catch(() => null) : null;
+    if (answer === 'allowOnce' && !(result && result.answered)) notice(t('The approval had already ended, so nothing was allowed. Run the command again to retry.'));
+  }
+
+  /** @param {string} text */
+  function notice(text) {
+    $('sec-notice').textContent = text;
+  }
+
+  // ---- Rules from cards and rows -----------------------------------------------------------------
+
+  /**
+   * The link that makes a rule from a row. Refused rows show it; others on hover or focus.
+   * @param {any} row
+   * @param {{ live: number } | { report: number }} ref
+   * @param {string} otherLabel
+   */
+  function ruleButton(row, ref, otherLabel) {
+    const refused = row.outcome === 'rejected';
+    const label = refused ? t('Allow with a scope…') : otherLabel;
+    // A refusal, or what the rules would have refused, is usually what to open; anything else to close.
+    const action = refused || (row.reason === 'monitor' && row.matched && row.matched.action === 'deny') ? 'allow' : 'deny';
+    const node = button(label, 'sec-make', () => openDialog(ref, action, refused ? t('Allow with a scope') : t('Make a rule')));
+    node.title = t('Make a rule for {destination}', { destination: model.destinationText(row) });
+    return node;
+  }
+
+  /**
+   * Opens the dialog: what the rule does, to which destination, protocol, port and scope, with the
+   * rule it saves and what it changes. The main process words the preview.
+   * @param {any} ref
+   * @param {'allow' | 'deny'} action
+   * @param {string} title
+   */
+  async function openDialog(ref, action, title) {
+    const opener = document.activeElement;
+    // The choices the connection offers come with the first preview.
+    const first = host.securityRulePreview ? await host.securityRulePreview(ref, null).catch(() => null) : null;
+    if (!first || !first.from) {
+      notice(first && first.error ? first.error : t('The rule could not be prepared.'));
+      return;
+    }
+    const choice = { action, host: 'exact', protocol: 'this', port: 'this', scope: first.options.scopes[0], internal: false };
+    state.dialog = { ref, title, from: first.from, options: first.options, choice, preview: null, saving: false, opener };
+    $('sec-dialog').hidden = false;
+    await previewDialog();
+    /** @type {HTMLElement | null} */ ($('sec-dialog').querySelector('button'))?.focus();
+  }
+
+  async function previewDialog() {
+    const dialog = state.dialog;
+    if (!dialog) return;
+    const preview = await host.securityRulePreview(dialog.ref, dialog.choice).catch(() => ({ error: t('The rule could not be prepared.') }));
+    if (state.dialog !== dialog) return;
+    dialog.preview = preview;
+    renderDialog();
+  }
+
+  /**
+   * @param {string} name
+   * @param {string} key
+   * @param {[string, string][]} options
+   */
+  function segment(name, key, options) {
+    const group = el('div', 'sec-seg');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', name);
+    for (const [value, label] of options) {
+      const node = button(label, '', () => {
+        state.dialog.choice = { ...state.dialog.choice, [key]: value };
+        previewDialog();
+      });
+      node.setAttribute('aria-pressed', String(state.dialog.choice[key] === value));
+      group.append(node);
+    }
+    return group;
+  }
+
+  /** @param {{ code: string, rule?: string | null }} note */
+  function noteText(note) {
+    switch (note.code) {
+      case 'held-allow': return t('When it is saved, the connections still waiting go through. Worktabs checks the rules again first, so a deny rule still wins.');
+      case 'held-deny': return t('When it is saved, the connections still waiting are denied.');
+      case 'overrides': return t('It is narrower than the rule {rule}, so it decides this connection instead.', { rule: note.rule || '' });
+      case 'still-decided': return note.rule ? t('The rule {rule} still decides this connection, so this rule changes nothing here.', { rule: note.rule })
+        : t('This rule does not decide this connection, so it changes nothing here.');
+      case 'future-only': return t('It applies to connections from now on. Nothing is sent again: run what failed again yourself.');
+      case 'public-only': return t('In Strict and Offline it opens public addresses only.');
+      case 'internal-needed': return t('This name led to an internal address. Turn on “Internal addresses too” to allow that.');
+      case 'offline-public': return t('Offline ignores allow rules for public destinations, so this rule opens nothing there.');
+      case 'monitor': return t('The mode here is Monitor, which blocks nothing. The rule takes effect in Standard, Strict and Offline.');
+      case 'records-only': return t('Where this connection came from, Worktabs only records. The rule shows what it would do there, but blocks nothing.');
+      default: return note.code;
+    }
+  }
+
+  /** @param {any} source */
+  function sourceText(source) {
+    if (source.kind === 'app') return 'Worktabs';
+    if (source.kind !== 'workload') return t('Unknown source');
+    const worktree = basename(source.worktree || source.repository);
+    return source.repository && source.repository !== source.worktree ? `${basename(source.repository)} / ${worktree}` : worktree;
+  }
+
+  function renderDialog() {
+    const dialog = state.dialog;
+    const body = $('sec-dialog-body');
+    body.replaceChildren();
+    if (!dialog) return;
+    const { from, options, choice, preview } = dialog;
+    const prompt = typeof dialog.ref.prompt === 'string';
+    $('sec-dialog-title').textContent = dialog.title;
+    const origin = prompt ? t('From the waiting connection:') : dialog.ref.live !== undefined ? t('From the Live row:') : t('From the Report row:');
+    $('sec-dialog-from').replaceChildren(`${origin} `, el('code', null, `${from.host}:${from.port}`), ` · ${from.protocol} · ${sourceText(from.source)}`);
+    const grid = el('div', 'sec-dialog-grid');
+    grid.append(el('span', null, t('Action')), segment(t('Action'), 'action', [['allow', t('Allow')], ['deny', t('Deny')]]));
+    grid.append(el('span', null, t('Destination')));
+    if (options.domain) {
+      grid.append(segment(t('Destination'), 'host', [['exact', from.host], ['domain', `*.${options.domain}`]]));
+    } else {
+      const fixed = el('span', 'sec-fixed', from.host);
+      fixed.append(el('small', null, t('This name or address only')));
+      grid.append(fixed);
+    }
+    grid.append(el('span', null, t('Protocol')), segment(t('Protocol'), 'protocol', [['this', from.protocol], ['all', t('All')]]));
+    grid.append(el('span', null, t('Port')), segment(t('Port'), 'port', [['this', String(from.port)], ['all', t('All')]]));
+    /** @type {[string, string][]} */
+    const scopes = options.scopes.map((/** @type {string} */ scope) => [scope, scope === 'worktree' ? t('Worktree: {name}', { name: basename(from.source.worktree) })
+      : scope === 'repository' ? t('Repository: {name}', { name: basename(from.source.repository) }) : t('Whole app')]);
+    grid.append(el('span', null, t('Scope')), segment(t('Scope'), 'scope', scopes));
+    grid.append(el('span', 'sec-scope-note', choice.scope === 'worktree' ? t('It applies to the programs in this worktree’s tabs: code-server, extensions, agents and terminals.')
+      : choice.scope === 'repository' ? t('It applies to the tabs of every worktree of this repository. A rule set on a worktree comes first.')
+        : t('It applies to every tab and to Worktabs’ own pages. A rule set on a worktree or a repository comes first.')));
+    if (options.internal && choice.action === 'allow') {
+      grid.append(el('span'));
+      const label = el('label', 'sec-check');
+      const box = /** @type {HTMLInputElement} */ (el('input'));
+      box.type = 'checkbox';
+      box.checked = Boolean(choice.internal);
+      box.addEventListener('change', () => {
+        state.dialog.choice = { ...state.dialog.choice, internal: box.checked };
+        previewDialog();
+      });
+      label.append(box, ` ${t('Internal addresses too')}`);
+      grid.append(label);
+    }
+    body.append(grid);
+    const view = el('div', 'sec-preview');
+    if (preview && preview.error) {
+      // The main process words its errors in the UI language.
+      view.append(el('p', 'sec-error', preview.error));
+    } else if (preview && preview.rule) {
+      view.append(el('small', null, t('The rule to save')));
+      const rule = preview.rule;
+      const scope = rule.worktree ? t('worktree {name}', { name: basename(rule.worktree) })
+        : rule.repository ? t('repository {name}', { name: basename(rule.repository) }) : t('whole app');
+      view.append(el('code', rule.action, `${rule.action} · ${(rule.protocols || ['*']).join(',')}://${rule.host || rule.cidr}:${(rule.ports || ['*']).join(',')} · ${scope}`));
+      const notes = el('ul');
+      for (const note of preview.notes) notes.append(el('li', note.code === 'future-only' ? 'retry' : null, noteText(note)));
+      view.append(notes);
+    }
+    body.append(view);
+    const save = /** @type {HTMLButtonElement} */ ($('sec-dialog-save'));
+    save.disabled = !preview || Boolean(preview.error) || dialog.saving;
+    save.textContent = !prompt ? t('Save the rule') : choice.action === 'allow' ? t('Save the rule and allow') : t('Save the rule and deny');
+  }
+
+  async function saveDialog() {
+    const dialog = state.dialog;
+    if (!dialog || dialog.saving || !dialog.preview || dialog.preview.error) return;
+    dialog.saving = true;
+    renderDialog();
+    const result = await host.securityRuleSave(dialog.ref, dialog.choice).catch(() => ({ error: t('The rule could not be saved.') }));
+    if (state.dialog !== dialog) return;
+    if (!result || result.error) {
+      dialog.saving = false;
+      dialog.preview = { error: result && result.error ? result.error : t('The rule could not be saved.') };
+      renderDialog();
+      return;
+    }
+    closeDialog();
+    if (typeof dialog.ref.prompt === 'string') {
+      state.prompts = state.prompts.filter((item) => item.id !== dialog.ref.prompt);
+      render();
+      notice(result.answered || dialog.choice.action === 'deny' ? t('Saved the rule {rule}.', { rule: result.rule })
+        : t('Saved the rule {rule}, but the waiting connections had already ended. Run the command again to retry.', { rule: result.rule }));
+    } else {
+      notice(t('Saved the rule {rule}. It applies to connections from now on; run what failed again yourself.', { rule: result.rule }));
+    }
+  }
+
+  function closeDialog() {
+    const dialog = state.dialog;
+    state.dialog = null;
+    $('sec-dialog').hidden = true;
+    $('sec-dialog-body').replaceChildren();
+    if (dialog && dialog.opener && document.documentElement.contains(dialog.opener) && typeof dialog.opener.focus === 'function') dialog.opener.focus();
   }
 
   // ---- Live --------------------------------------------------------------------------------------
@@ -512,6 +882,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const cell = /** @type {HTMLTableCellElement} */ (el('td'));
       cell.colSpan = 6;
       detailParts(record).forEach((part, index) => cell.append(index ? ' · ' : '', part));
+      // A link handed to another app keeps only its scheme, which no rule can name.
+      if (record.host !== null && record.port !== null) cell.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
       if (record.unresolved && !record.handoff) cell.title = t('The name was not resolved where it was decided, so address rules could not apply');
       meta.append(cell);
       body.append(top, meta);
@@ -787,12 +1159,15 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       line.append(el('td', 'sec-time', dayAndTime.format(row.time)), source, agent, el('td', null, environmentLabel(row.source.environment)),
         row.source.process ? el('td', null, row.source.process) : el('td', 'sec-na', t('Not known')),
         el('td', 'sec-dest', model.destinationText(row)), outcome, reasonCell(row), bytesCell(row, row.bytesUp), bytesCell(row, row.bytesDown));
+      const act = el('td', 'sec-act');
+      if (row.host !== null && row.port !== null) act.append(ruleButton(row, { report: row.id }, t('Rule…')));
+      line.append(act);
       body.append(line);
     }
     if (!page.rows.length) {
       const line = el('tr');
       const cell = /** @type {HTMLTableCellElement} */ (el('td', 'sec-empty', reportEmpty()));
-      cell.colSpan = 10;
+      cell.colSpan = 11;
       line.append(cell);
       body.append(line);
     }
@@ -803,6 +1178,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function render() {
     if (!state.visible) return;
     renderHeader();
+    renderStatus();
+    renderPrompts();
     if (state.tab === 'report') renderReport();
     else renderLive();
   }
@@ -916,6 +1293,25 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     state.page++;
     render();
   });
+  $('sec-dialog-cancel').addEventListener('click', closeDialog);
+  $('sec-dialog-save').addEventListener('click', saveDialog);
+  // The dialog keeps the focus: Escape closes it, and Tab goes round its controls.
+  $('sec-dialog').addEventListener('keydown', (event) => {
+    const key = /** @type {KeyboardEvent} */ (event);
+    if (key.key === 'Escape') {
+      event.preventDefault();
+      closeDialog();
+      return;
+    }
+    if (key.key !== 'Tab') return;
+    const controls = /** @type {HTMLElement[]} */ ([...$('sec-dialog').querySelectorAll('button, input')]).filter((node) => !(/** @type {HTMLButtonElement} */ (node)).disabled);
+    if (!controls.length) return;
+    const first = controls[0], last = controls[controls.length - 1];
+    if (key.shiftKey ? document.activeElement === first : document.activeElement === last) {
+      event.preventDefault();
+      (key.shiftKey ? last : first).focus();
+    }
+  });
   // The charts follow the width of their cards.
   if (typeof window === 'object') window.addEventListener('resize', () => state.tab === 'report' && soon());
   host.onSecurity?.(onEvent);
@@ -925,6 +1321,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     tickTimer = null;
     if (!state.visible) return;
     if (state.tab === 'live' && state.open.length) renderActive(model.filterOpen(state.open, state.filters));
+    if (state.prompts.length) renderPrompts();
     // A Report left open keeps its period up to now, also with no new records.
     if (state.tab === 'report' && state.report.loaded && now() - state.report.until >= 60000) {
       advanceReport();

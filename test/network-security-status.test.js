@@ -1,0 +1,54 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { electronPaths } = require('../src/network/electron-outbound');
+const { parsePolicy } = require('../src/network/policy');
+const { securityStatus } = require('../src/network/security-status');
+
+const POLICY = /** @type {any} */ (parsePolicy(JSON.stringify({
+  version: 1, mode: 'standard',
+  scopes: [{ worktree: 'C:/repos/api-fix', mode: 'strict' }, { repository: 'C:/repos/docs', mode: 'strict' }, { worktree: '/home/u/web', mode: 'offline' }],
+  rules: [{ id: 'npm', action: 'allow', host: 'registry.npmjs.org' }, { id: 'paste', action: 'deny', host: 'pastebin.com' }],
+})).policy);
+
+/** @param {string} worktree @param {string} environment @param {any} level @param {any} [state] */
+const tab = (worktree, environment, level, state = 'active') => ({
+  environment, source: /** @type {any} */ ({ kind: 'workload', worktree }), capability: { path: 'core-local', environment, level, state },
+});
+
+test('the mode chip counts the scopes set apart; the rules chip counts the rules', () => {
+  const status = securityStatus({ rules: { status: 'trusted', policy: POLICY, text: '', pending: null }, app: [], tabs: [] });
+  assert.deepEqual(status.mode, { app: 'standard', scopes: { strict: 2, offline: 1 } });
+  assert.deepEqual(status.rules, { status: 'trusted', count: 2, problems: 0 });
+  assert.deepEqual(status.environments, []);
+});
+
+test('Worktabs’ own chip comes from its Electron paths; each environment of the tabs has one, with the modes it cannot apply', () => {
+  const status = securityStatus({
+    rules: { status: 'trusted', policy: POLICY, text: '', pending: null }, app: /** @type {any} */ (electronPaths('win32')),
+    tabs: [
+      tab('C:/repos/api-fix', 'windows', 'enforce'), tab('C:/repos/other', 'windows', 'enforce', 'unverified'),
+      tab('/home/u/web', 'wsl:Ubuntu', 'observe'), tab('/home/u/site', 'wsl:Ubuntu', 'observe'),
+      tab('C:/repos/mac', 'macos', 'enforce', 'interrupted'),
+    ],
+  });
+  assert.deepEqual(status.environments, [
+    { environment: 'app', level: 'enforce', state: 'active', modes: ['standard'], unavailable: [], handoff: false },
+    { environment: 'windows', level: 'enforce', state: 'unverified', modes: ['standard', 'strict'], unavailable: [], handoff: false },
+    // Records only: Standard and Offline are asked for there, and neither applies.
+    { environment: 'wsl:Ubuntu', level: 'observe', state: 'active', modes: ['standard', 'offline'], unavailable: ['standard', 'offline'], handoff: false },
+    { environment: 'macos', level: 'enforce', state: 'interrupted', modes: ['standard'], unavailable: ['standard'], handoff: false },
+  ]);
+});
+
+test('with no trusted rules, no mode applies and the problems of the file are counted', () => {
+  const status = securityStatus({
+    rules: { status: 'invalid', policy: null, text: null, pending: { status: 'invalid', digest: 'x', errors: [{ path: 'a', message: 'b' }, { path: 'c', message: 'd' }] } },
+    app: [], tabs: [tab('C:/repos/api-fix', 'windows', 'none')],
+  });
+  assert.equal(status.mode, null);
+  assert.deepEqual(status.rules, { status: 'invalid', count: 0, problems: 2 });
+  assert.deepEqual(status.environments[0].modes, []);
+  assert.equal(status.environments[0].level, 'none');
+});

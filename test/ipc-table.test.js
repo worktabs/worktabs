@@ -256,6 +256,10 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
     assert.equal(await handlers['security:open'](event), null);
     assert.deepEqual(await handlers['security:history'](event, { since: 0, until: 1 }), []);
     assert.equal(await handlers['security:clear-history'](event), false);
+    // Nothing but the view's own page answers a card or saves a rule.
+    assert.deepEqual(await handlers['security:answer'](event, 'card', 'allowOnce'), { answered: 0 });
+    assert.ok((await handlers['security:rule-preview'](event, { live: 1 }, {})).error);
+    assert.ok((await handlers['security:rule-save'](event, { live: 1 }, {})).error);
   }
   assert.deepEqual(calls, []);
   assert.equal(await handlers['security:get'](trusted), 'securitySnapshot done');
@@ -267,4 +271,10 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
   await handlers['security:clear-history'](trusted);
   assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity'], ['securityHistory', { since: 5, until: 9 }],
     ['securityHistory', { since: undefined, until: undefined }], ['securityHistory', { since: undefined, until: undefined }], ['clearSecurityHistory']]);
+  calls.length = 0;
+  await handlers['security:answer'](trusted, 'card', 'allowOnce');
+  await handlers['security:rule-preview'](trusted, { prompt: 'card' }, { action: 'allow' });
+  await handlers['security:rule-save'](trusted, { live: 3 }, { action: 'deny' });
+  assert.deepEqual(calls, [['securityAnswer', 'card', 'allowOnce'], ['securityRulePreview', { prompt: 'card' }, { action: 'allow' }],
+    ['securityRuleSave', { live: 3 }, { action: 'deny' }]]);
 });

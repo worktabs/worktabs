@@ -144,3 +144,38 @@ test('records the history adds, and its clearing, reach the page in the next bat
   flush();
   assert.deepEqual([sent[2].historyCleared, 'history' in sent[2]], [true, false]);
 });
+
+test('the approval cards and the chips reach the page in the snapshot, then only when they change', () => {
+  const activity = createActivity({ now: () => 5000 });
+  const connections = createConnections({ now: () => 4000 });
+  /** @type {(() => void)[]} */
+  const timers = [];
+  /** @type {any[]} */
+  const sent = [];
+  /** @type {(() => void)[]} */
+  const listeners = [];
+  const cards = { list: [{ id: 'a' }] };
+  const chips = { value: { mode: null } };
+  const feed = createSecurityFeed({
+    activity, connections, recording: () => ({ state: 'active' }),
+    prompts: { list: () => /** @type {any} */ (cards.list), subscribe: (listener) => listeners.push(listener) },
+    status: () => chips.value,
+    send: (type, data) => sent.push([type, data]), schedule: (fn) => timers.push(fn),
+  });
+  const flush = () => { for (const fn of timers.splice(0)) fn(); };
+  const snapshot = feed.snapshot();
+  assert.deepEqual([snapshot.prompts, snapshot.status], [[{ id: 'a' }], { mode: null }]);
+  // Unchanged chips are not sent again.
+  feed.refresh();
+  assert.equal(timers.length, 0);
+  cards.list = [];
+  for (const listener of listeners) listener();
+  flush();
+  assert.deepEqual(sent.at(-1)[1].prompts, []);
+  assert.equal('status' in sent.at(-1)[1], false);
+  chips.value = { mode: 'strict' };
+  feed.refresh();
+  flush();
+  assert.deepEqual(sent.at(-1)[1].status, { mode: 'strict' });
+  assert.equal('prompts' in sent.at(-1)[1], false);
+});

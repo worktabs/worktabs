@@ -2,7 +2,7 @@
 
 Outbound rules decide which destinations the app, a repository or a worktree may connect to. This page defines how they behave. The planned work is tracked in [#369](https://github.com/worktabs/worktabs/issues/369).
 
-**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). The [Security view](#security-view) shows the activity live and reports the [history](#history) kept on this machine. There is no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
+**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). The [Security view](#security-view) shows the activity live, reports the [history](#history) kept on this machine, makes rules from its rows and is where you [approve](#approvals) a connection the core holds. No path holds one yet, since none enforces. Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
 
 ## Modes
 
@@ -74,7 +74,23 @@ In Strict, a connection from a known source to a new destination asks the user. 
 - Approvals for a launch are dropped when it ends. An approval that expired or was dismissed grants nothing.
 - Only Worktabs' own UI grants approvals. Nothing a workload sends, prints or writes can create one.
 
-Where [the core](#where-the-core-enforces) enforces, it holds the connection while Worktabs asks, and refuses it if nobody answers in time.
+Where [the core](#where-the-core-enforces) enforces, it holds the connection while Worktabs asks, and refuses it if nobody answers in time. Nowhere else can a connection wait for an answer, so the core asks only there.
+
+### Answering
+
+Worktabs asks in its own UI, never in a page a workload can draw:
+
+- A card on the Security view's **Live** tab, above the filters, which never hide it. It shows the destination and protocol, the repository and worktree, where its programs run, which mode asked and where that mode is set, and how long is left.
+- A count on the **Security** button in the title bar, and on the Live tab while the Report is shown. It counts cards, that is the answers needed, not connections.
+- A system notification for each new card while the Security view is not in front. Clicking it opens the view. It shows the destination and source, never anything from the connection's content.
+
+Connections from one launch of a tab to the same destination (protocol, host and port) share a card. Its answer applies to every one of them that still waits.
+
+- **Deny** refuses them.
+- **Allow once** lets them through. The next connection asks again.
+- **Allow with a scope…** opens the [rule dialog](#rules-from-a-row). Saving the rule answers the connections that still wait: allow for an allow rule, deny for a deny rule. The core checks the rules again before it lets one go, so a deny rule still wins.
+
+A card ends when it is answered, when its time runs out, when its launch ends, or when the core gives up on it. A connection that ran out, or whose card was dismissed, is refused and grants nothing. An answer that comes too late allows nothing, and the view says so. Nothing is sent again by itself: run the command again. The cards' numbers are known only to Worktabs' own page, and only the main process answers the core.
 
 ## Coverage
 
@@ -88,9 +104,19 @@ The level is reported with a state: `active`, `unverified` (works, but was not t
 
 - Monitor needs `observe`. Standard, Strict and Offline need `enforce`.
 - When a path cannot apply the mode, the mode is shown as **unavailable** on that path. It is never shown as Monitor: a protected session is never silently downgraded.
-- A protected launch starts only when every path it uses can apply its mode. An unverified path is shown before the launch starts. To run without protection, you change the mode of that scope in Worktabs. Worktabs never changes it for you.
+- A launch in Strict or Offline starts at once only when every path it uses can apply its mode. Otherwise Worktabs [asks first](#launching-unprotected). Worktabs never lowers the mode for you. A launch in Standard starts, and the [status chips](#status) show where Standard is unavailable.
 - A path that hands connections to another app, such as the system browser or an [upstream proxy](#upstream-proxies), is reported as a **handoff**. Its level covers the hop to that app. What the other app then connects to is outside Worktabs, even under enforcement by the OS that is scoped to Worktabs' workloads. The handoff says whether Worktabs saw the final destination before the hop (`target-visible`) or not (`target-unknown`). A handoff is shown as a gap but does not stop a launch.
-- If enforcement is interrupted, the affected paths become unavailable. New protected launches do not start, and Worktabs shows the interruption. It does not keep the workload running as if it were protected.
+- If enforcement is interrupted, the affected paths become unavailable. New protected launches ask first, and Worktabs shows the interruption. It does not keep the workload running as if it were protected.
+
+### Launching unprotected
+
+When a tab's worktree is set to Strict or Offline and its programs (code-server, extensions, agents, terminals) run where that mode cannot be applied, Worktabs asks before it starts them, in its own dialog over the window:
+
+- The dialog names the worktree, the mode, the environment and what it can do there (records only, not covered, or stopped working), and that Worktabs' own pages keep the mode.
+- **Don't start** is the default, and closing the dialog means the same. The tab stays stopped with the reason, and selecting it asks again.
+- **Start without protection** starts it as it is. Worktabs remembers this for that worktree and mode until it quits; a changed mode, or a path that stops working, asks again.
+- The mode of a repository is read once its lookup ends, so a repository's Strict is not missed.
+- While no version of the rules file is trusted, the mode is not known and the rules file's own dialog asks instead. Tabs in Monitor and Standard start without asking.
 
 When the policy changes, new connections use the new policy at once. Open connections are decided again, and those now denied are closed. A connection opened with a one-time approval stays open until it ends, unless a rule now denies it. Expired approvals affect only new connections.
 
@@ -115,7 +141,7 @@ This catches accidental and simple changes. It does not stop a determined proces
 The rules are in `outbound-rules.json` in the [data folder](config.md). Without the file, the mode is Monitor.
 
 - Worktabs reads the file at start and checks it again every 2 seconds while it runs.
-- Until the settings page for the rules exists ([#372](https://github.com/worktabs/worktabs/issues/372)), you write the file yourself. Worktabs then shows a dialog: **Apply** applies it, **Not now** keeps the rules applied before. A version you decline is not asked about again until the file changes again. A file you wrote but never applied is also asked about at the next start.
+- A rule you save in the Security view ([Rules from a row](#rules-from-a-row)) is written to the file and applied at once, as Worktabs' own change. Anything else you write in the file yourself. Worktabs then shows a dialog: **Apply** applies it, **Not now** keeps the rules applied before. A version you decline is not asked about again until the file changes again. A file you wrote but never applied is also asked about at the next start.
 - Worktabs keeps the version you applied in `outbound-trusted.json` beside it, so the rules applied last survive a restart. If you never applied a file, nothing but the tabs' local services goes out until you apply or remove it.
 - An invalid file is not applied. A dialog lists the problems (the first five, and how many more).
 - If you remove the file after applying one, Worktabs asks before it returns to the defaults.
@@ -128,7 +154,7 @@ Every session of the app is checked before its first request: the side bar and d
 - **Sources:** a request from a tab's workbench or its webviews has that tab's worktree and repository as they are listed in the side bar, also while the tab closes and its page stays a moment to save its state. The app's pages, the update probe and the main process are the app. A request no page owns, such as a service worker's, belongs to the code-server whose origin started it: Chromium gives that origin, and a page's script cannot change it. A webview's site (`<uuid>.localhost:<port>`) belongs to the worktree whose page loaded it first, even after its port goes to another tab, and its storage, service workers included, is deleted with the port's. No code-server takes a released port until that deletion is done, or for the rest of the run if it failed. Since that is known only while Worktabs runs, the service workers the tabs' sessions kept from an earlier run are deleted before the first workbench loads; webviews register theirs again as they load. Otherwise it is unknown, and in the tabs' sessions it goes out only if the app's rules and those of every tab open or closed since Worktabs started would let it, so a tab's script cannot leave its worktree's rules through a service worker, which may outlive its tab.
 - **Local services:** while a tab's code-server runs, the tab may reach its port on `127.0.0.1` and `localhost`, and its webviews' sites (`<hash>.localhost`) on that port. The update probe may reach its own code-server, and the title bar the visualizer it opened. Another tab's code-server, a stopped tab's old port and anything an unknown source asks for are not local services.
 - **External links:** every link Worktabs opens in the system browser is checked first, as a handoff to another app. A denied link never starts the browser. What the browser connects to after that is outside Worktabs. A link another app opens by its scheme (`mailto:`, `vscode:`, `file:` or a custom one) is checked as well, as a handoff to that app, and recorded with its scheme alone: no address, path or query. No rule can name such a link, so Standard and Monitor open it, and Strict and Offline deny it. A link with a destination the rules can read, such as `wss:`, is decided by that destination.
-- **Asking:** there is no place to approve a connection yet. In Strict, a connection that would ask is denied, and its activity says no prompt was available.
+- **Asking:** Electron cannot hold a request while you answer. In Strict, a request that would ask is denied, and its activity says it could not be held for an answer.
 - **Existing restrictions stay:** the rules run before the other request handlers of a session, and a request they allow still goes through those. The webview cookie, the visualizer's single origin and the GitHub view's limits keep working as before.
 
 Limits:
@@ -144,11 +170,11 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 
 ## Security view
 
-**Security** in the title bar opens the Security view in the tab area, like Dashboard. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. Its **Report** tab shows the [history](#history) of a period. Approvals and rules made from a row come later ([#372](https://github.com/worktabs/worktabs/issues/372)).
+**Security** in the title bar opens the Security view in the tab area, like Dashboard. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. Its **Report** tab shows the [history](#history) of a period. Above both, the [status chips](#status) show the mode, the rules and what each environment can apply, and the Live tab shows the [approvals](#answering) waiting.
 
 - **Recording of tabs** says whether the core records the tabs' connections: on, on with no tab recorded yet, interrupted, or off. When it is off, only Worktabs' own requests appear.
 - **Tiles:** active connections with how many wait for an answer, the current upload and download rates, the count of each outcome, and the bytes sent and received.
-- **Active connections:** each open connection relayed by the core, with its destination, source, how long it has been open and its bytes so far. One the core holds for an answer is marked PENDING and listed first. It is shown only; there is no place to answer yet.
+- **Active connections:** each open connection relayed by the core, with its destination, source, how long it has been open and its bytes so far. One the core holds for an answer is marked PENDING and listed first; its card above the filters is where you answer.
 - **Live feed:** the connections that ended, newest first, in two lines: time, source, destination and protocol, outcome, bytes each way and duration; then the environment, how the rules decided, and how the connection ended (with the core's reason code).
 - **Outcomes:** OK (completed), CLOSED (closed by either side), REJECTED (refused), ERROR (failed) and HANDOFF (handed to the system browser, another app or your own upstream proxy, whose next step is outside Worktabs). Each is written out on its badge as well as colored. Electron does not say how a request ended, so an allowed one is OK.
 - **Monitored connections:** a connection that was only recorded (in Monitor, or on a path that cannot block) says so, and says what the rules would have done. A denial that would have applied is highlighted.
@@ -156,6 +182,33 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 - **Not measured:** Electron does not report bytes, so its rows say "Not measured" instead of 0 B, and the transfer tiles count them apart. Rates need the core, and say "Not measured" without it.
 - **Filters:** repository, worktree, agent, environment (Windows, macOS, WSL or SSH, from the worktree's folder) and destination above the tabs, and the outcome toggles and a text search in the feed's heading (in the Report, beside the period). Both tabs share them, and switching tabs keeps them. They apply to the tiles, the charts and the rows alike.
 - **Clear** empties the feed in the view (open connections stay), and **LIVE** pauses the feed until you click it again.
+- **Results of asking:** a connection refused at an approval says why: not approved, no answer in time, too many waiting, or its tab closed.
+
+### Status
+
+The chips above the tabs:
+
+- **Mode:** the app's mode, and how many worktrees and repositories are set to another one. While no version of the rules file is trusted, no mode applies and only local services are allowed.
+- **Rules:** how many rules apply, or that there are none and the default (Monitor) applies. A changed or invalid file waiting for your review is shown with what applies meanwhile: the rules applied before, or only local services.
+- **Environments:** Worktabs itself (its Electron requests) and each environment of the open tabs, with what it can do: blocks, records only, or not covered, and whether it is unverified or interrupted. Where the tabs ask for a mode the environment cannot apply, the chip says which mode is unavailable. It is never shown as Monitor. Where a tab's mode is Strict and the environment blocks, the chip says Strict asks.
+
+The chips follow the rules file and the tabs as they change. The **Recording of tabs** cell stays beside them until the chips take it over ([#374](https://github.com/worktabs/worktabs/issues/374)).
+
+### Rules from a row
+
+A rule can be made from an approval card, from a row of the Live feed or from a row of the Report's details. A refused row always shows **Allow with a scope…**; other rows show **Make a rule…** (in the Report, **Rule…**) on hover or keyboard focus. A link handed to another app by its scheme has no destination a rule can name, so its row has none.
+
+The dialog shows the connection and lets you choose:
+
+- **Action:** allow or deny.
+- **Destination:** this host or address, or every name under its parent domain (`*.example.com`, which does not include `example.com` itself). An address has no parent domain.
+- **Protocol** and **port:** this one, or all.
+- **Scope:** this worktree, this repository, or the whole app, as far as the source has them. Worktabs' own requests and unknown sources offer the whole app only.
+- **Internal addresses too:** for an allow rule on a name that led to an internal address, which Strict and Offline need.
+
+Before you save, it shows the rule as it will be written and what it changes: the rule it takes over from, or the rule that still decides instead of it, that it applies only from now on, that it opens public addresses only, that Offline ignores it for public destinations, that the mode there is Monitor, and that the environment only records. The page names only the card or row; the main process reads the connection's destination and source from what it holds, words the preview, and writes the rule to the [rules file](#the-rules-file). A rule never replays a request: retry what failed yourself.
+
+While a changed or invalid rules file waits for your review, no rule can be added. A row the history or the feed no longer keeps cannot make one either.
 
 ### Report
 
@@ -166,7 +219,7 @@ The **Report** tab reads the history of the last 24 hours, 7 days or 30 days, an
 - **Outcomes:** a donut of the shares of OK, CLOSED, REJECTED and ERROR. HANDOFF is counted beside it and left out of the shares, since how the other app's connection ended is not known.
 - **Agents** and **environments**, with the number of connections of each. The agent is "Not known" until the activity carries it.
 - **Top destinations:** the busiest hosts with their sources, a bar stacked by outcome, and their transfer, or "Not measured".
-- **Details:** every connection behind the totals, 100 to a page, sorted by any column with a button in its heading. Unmeasured bytes read "Not measured" (or "—" for a refusal), never 0 B.
+- **Details:** every connection behind the totals, 100 to a page, sorted by any column with a button in its heading. Unmeasured bytes read "Not measured" (or "—" for a refusal), never 0 B. The last column makes a [rule](#rules-from-a-row) from the row.
 
 A connection the core holds for an answer is listed in the Live tab as PENDING. It reaches the history when it ends.
 
@@ -228,7 +281,7 @@ The core resolves a name once and judges every address it got. It connects only 
 On a scope that enforces, the core acts on the decision:
 
 - A denied connection is refused before anything is sent: an HTTP request or `CONNECT` gets `403 Forbidden`, a SOCKS5 request gets "not allowed by ruleset". The outcome is `rejected` with reason `policy_denied`.
-- In Strict, a connection that would ask is held while Worktabs asks you, for up to 60 seconds. **Allow once** grants a [one-time approval](#approvals) that this connection uses at once; the rules are checked again then, so a deny rule added meanwhile still wins. **Deny**, no answer in time, or the end of the launch refuses it (`approval_denied`, `approval_expired`, `scope_closed`). Only Worktabs answers: it is the only program that writes to the core's input.
+- In Strict, a connection that would ask is held while Worktabs [asks you](#answering), for up to 60 seconds. **Allow once** grants a [one-time approval](#approvals) that this connection uses at once; the rules are checked again then, so a deny rule added meanwhile still wins. **Deny**, no answer in time, or the end of the launch refuses it (`approval_denied`, `approval_expired`, `scope_closed`). Only Worktabs answers: it is the only program that writes to the core's input.
 - At most 8 connections of a scope, and 64 in all, wait for an answer at once. Another connection that would ask is refused (`approval_busy`), so a workload that retries in a loop cannot bury you in prompts.
 - When the rules change, open connections are decided again, and those now denied are closed (`closed` with reason `policy_changed`). Each is decided for the address it actually reached: the destination's, or through your proxy the proxy's, with the target still unresolved. One opened with an approval stays unless a rule now denies it.
 
@@ -257,7 +310,7 @@ If another program took a scope's port meanwhile, the scope opens on a new port 
 
 ### Coverage and limits
 
-On local tabs the core observes; it does not enforce. Its path (`core-local`) reports Monitor as covered and Standard, Strict and Offline as unavailable. Tabs still start in those modes, as they do today: no workload is blocked until enforcement comes ([#374](https://github.com/worktabs/worktabs/issues/374), [#375](https://github.com/worktabs/worktabs/issues/375)).
+On local tabs the core observes; it does not enforce. Its path (`core-local`) reports Monitor as covered and Standard, Strict and Offline as unavailable. A tab in Standard still starts, and the [status chips](#status) show Standard as unavailable there. A tab in Strict or Offline [asks first](#launching-unprotected). No workload is blocked until enforcement comes ([#374](https://github.com/worktabs/worktabs/issues/374), [#375](https://github.com/worktabs/worktabs/issues/375)).
 
 - Only tools that follow the proxy variables are recorded. curl, git over HTTPS, npm, pip, code-server, the Claude and Codex CLIs and Node with `NODE_USE_ENV_PROXY` do. ssh and git over SSH, programs that open sockets themselves, Java without proxy options and tools with their own proxy setting (such as git's `http.proxy`) go around it.
 - A process can remove the variables or connect directly. The core does not detect this yet ([#467](https://github.com/worktabs/worktabs/issues/467)).
@@ -277,9 +330,14 @@ On local tabs the core observes; it does not enforce. Its path (`core-local`) re
 - `electron-outbound.js`: the check on each session, the opener for external links, and the coverage of Electron's paths (`electronCoverage`).
 - `activity.js`: the bounded history of decisions, and listeners for new ones.
 - `connections.js`: the connections the core relays that are still open, by run of the core, with their bytes and rates.
-- `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, the open connections, and what the history adds or clears, sent in batches.
+- `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, the open connections, what the history adds or clears, the approval cards and the status chips, sent in batches.
 - `history.js`: the [history](#history): records built from a fixed list of fields, the file, its limits and clearing.
-- `rules-store.js`: the rules file, the trusted copy and the confirmation dialog.
+- `rules-store.js`: the rules file, the trusted copy and the confirmation dialog, and the rules Worktabs writes itself (`write`).
+- `prompts.js`: the approval cards: the core's questions grouped by launch and destination, their expiry, and the answers.
+- `rule-draft.js`: the rule a dialog's choices make, its preview against the rules file, and the file with it added.
+- `security-actions.js`: what the Security view's buttons do: answering a card, and previewing and saving a rule from a card or a row, read from what the main process holds.
+- `security-status.js`: the status chips: the mode, the rules and what each environment can apply.
+- `launch-guard.js`: the question before a tab in Strict or Offline starts where its mode cannot be applied.
 - `core-process.js`: one run of the core: its process and the line protocol (versioned by `hello`).
 - `core-env.js`: the proxy variables of a scope, and reading your own proxy from the variables a tab would get.
 - `core-service.js`: starting the core when a tab needs it, sending it the rules, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, the core's questions to the user, and the core's events as activity and open connections.

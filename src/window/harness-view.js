@@ -24,12 +24,13 @@ function sourceFiles(design) {
  *   visualizer?: ReturnType<typeof import('./visualizer').createVisualizer>,
  *   github?: ReturnType<typeof import('./github-view').createGithubView>,
  *   remote?: (repo: string) => { url: string | null } | undefined,
- *   security?: boolean, changed: () => void }} options
+ *   security?: boolean, securityPending?: () => number, changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  * `security`: the Security view (outbound connections) can open, whatever the Harness setting.
+ * `securityPending`: the approval cards waiting (src/network/prompts.js), for the count on its button.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, security = false }) {
+function createHarnessView({ views, activeTab, load, theme, changed, enabled = true, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, security = false, securityPending = () => 0 }) {
   // Only a report owns a repository. The other pages follow the active tab.
   /** @typedef {{ mode: 'code' | 'viewer' | 'github' | 'security', repo: null } | { mode: 'harness', repo: string }} Page */
   /** @type {Page} */
@@ -65,7 +66,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, enabled = t
       ? { startup: tab.startup || null, reveal: tab.revealStatus || null, workspace: tab.name, environment: parseLinuxPath(tab.folder)?.distro || '' }
       : { startup: null, reveal: null };
     return { ...status, visible: enabled && Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
-      canSecurity: security, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
+      canSecurity: security, securityPending: security ? securityPending() : 0, graphEnabled: Boolean(visualizer), canGraph: Boolean(tab?.repo && visualizer && !parseSshPath(tab.folder)),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 

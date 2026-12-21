@@ -199,3 +199,16 @@ test('a flood of records stays within the limit in memory, in what waits to be w
   assert.equal(again.load(), 100);
   assert.equal(again.list().at(-1)?.port, 1999);
 });
+
+test('one record is read by its number while it is kept, for a rule made from a Report row', (t) => {
+  const clock = { now: 400 };
+  const history = createHistory({ dir: tempDir(t), limit: 2, maxAge: 1000, now: () => clock.now, ...fakeTimers() });
+  for (const time of [100, 200, 300]) history.add({ ...base, time });
+  const [first, second] = history.list();
+  assert.deepEqual(history.get(second.id), second);
+  // Beyond the limit, or older than kept, it is gone.
+  assert.equal(history.get(first.id - 1), null);
+  clock.now = 1250;
+  assert.equal(history.get(first.id), null);
+  assert.equal(history.get(999), null);
+});

@@ -95,6 +95,12 @@ function attachHeader(closeReport) {
     $('code').setAttribute('aria-pressed', String(mode === 'code'));
     $('security').hidden = !security || !header.canSecurity;
     $('security').setAttribute('aria-pressed', String(mode === 'security'));
+    // The approvals waiting (src/network/prompts.js): one count per card, the answers needed.
+    const pending = security && header.canSecurity ? header.securityPending || 0 : 0;
+    const count = $('security-pending');
+    count.hidden = !pending;
+    count.textContent = String(pending);
+    $('security').setAttribute('aria-label', pending ? t('Security, {count} waiting for approval', { count: pending }) : t('Security'));
     security?.show(mode === 'security');
     $('agents').setAttribute('aria-pressed', String(showing || graph));
     if (!showing) closeReport();
