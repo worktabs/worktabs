@@ -440,7 +440,7 @@ async function main() {
 
   const configFile = path.join(WORK, 'config.json');
   fs.writeFileSync(configFile, JSON.stringify({
-    repos: [repo], repoSources: ['ghq'],
+    repos: [repo], repoSources: ['ghq'], agents: ['claude'],
     updateCheck: false, unclonedRepos: true, locale: 'en',
   }));
   const env = {

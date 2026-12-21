@@ -33,6 +33,7 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
+const { chooseFirstAgent } = require('./agents/first-agent');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
@@ -1570,6 +1571,7 @@ app.whenReady().then(async () => {
   setLanguage(resolveLanguage(config.locale, app.getPreferredSystemLanguages()));
   // VS Code's display language, and the extensions with the language pack it needs.
   config.resolvedLocale = displayLocale(config.locale, language());
+  // Showing the first dialog already publishes a view state with extension status.
   refreshResolvedExtensions();
   session.fromPartition(PARTITION).registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
   webviewSites.attach(session.fromPartition(PARTITION));
@@ -1579,6 +1581,43 @@ app.whenReady().then(async () => {
   // it only once it takes them (see handleActivation below).
   Notification.isSupported();
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
+  // Closing the window stops every code-server, so check all tabs first.
+  const closeGuard = createCloseGuard({
+    cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
+    installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
+    // The primaries' chat widths, for the worktrees opened after the next start, and the last
+    // transcript lines for the harness record, which will-quit writes.
+    beforeClose: () => Promise.all([
+      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
+      harnessRecord ? claudeObserver.drain() : null,
+      harnessRecord?.settle(),
+    ]),
+    close: () => win.close(),
+    canceled: () => {
+      relaunchRequested = false;
+      selfUpdate.quitCanceled();
+    },
+  });
+  followWindow(win, windowLayout, closeGuard);
+  win.on('closed', () => {
+    github.close();
+    visualizer.stop();
+    for (const tab of tabs.values()) tab.view.webContents.close();
+    sidebar.webContents.close();
+    dialogs.cancelAll();
+    harnessView.webContents.close();
+    win = null;
+    app.quit();
+  });
+
+  // Ask before loading the sidebar or restoring tabs so neither can save or
+  // start a tab with the compatibility default while the user is deciding.
+  if (primaryInstance && config.needsAgentChoice) {
+    const chosen = await chooseFirstAgent(config, messageBox, saveConfig);
+    if (!win) return;
+    if (!chosen) return win.close();
+    refreshResolvedExtensions();
+  }
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   tabsRestored = true;
   // Waits up to 90 seconds for a tab's helper extension, while the tab keeps the same server run
@@ -1646,35 +1685,6 @@ app.whenReady().then(async () => {
     if (Date.now() - repositories.approvedAt >= APPROVED_AGAIN) refreshApproved();
   });
   win.on('blur', () => seenConversations.refresh());
-
-  // Closing the window stops every code-server, so check all tabs first.
-  const closeGuard = createCloseGuard({
-    cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
-    installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
-    // The primaries' chat widths, for the worktrees opened after the next start, and the last
-    // transcript lines for the harness record, which will-quit writes.
-    beforeClose: () => Promise.all([
-      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
-      harnessRecord ? claudeObserver.drain() : null,
-      harnessRecord?.settle(),
-    ]),
-    close: () => win.close(),
-    canceled: () => {
-      relaunchRequested = false;
-      selfUpdate.quitCanceled();
-    },
-  });
-  followWindow(win, windowLayout, closeGuard);
-  win.on('closed', () => {
-    github.close();
-    visualizer.stop();
-    for (const tab of tabs.values()) tab.view.webContents.close();
-    sidebar.webContents.close();
-    dialogs.cancelAll();
-    harnessView.webContents.close();
-    win = null;
-    app.quit();
-  });
 
   await shellEnvReady;
   await hooks.listen();

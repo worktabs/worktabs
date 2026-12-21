@@ -19,6 +19,59 @@ function configFrom(t, user = {}) {
   return loadConfig(appDir, userDataDir, false);
 }
 
+test('first launch asks only before the user has chosen an agent or saved a session', async (t) => {
+  const { chooseFirstAgent } = require('../src/agents/first-agent');
+  for (const user of [{ agents: ['claude'] }, { agents: 'codex' }, { defaultAgent: 'claude' },
+    { branchAgent: 'codex' }, { extensions: ['Anthropic.claude-code'] }]) {
+    const config = configFrom(t, user);
+    assert.equal(await chooseFirstAgent(config, assert.fail, assert.fail), true);
+  }
+  const root = tempDir(t);
+  fs.writeFileSync(path.join(root, 'tabs.json'), '{}');
+  assert.equal(loadConfig(root, root, true).needsAgentChoice, false);
+  assert.equal(configFrom(t, { agents: [] }).needsAgentChoice, true);
+});
+
+test('first choice applies before installation and persists without changing unrelated settings', async (t) => {
+  const { chooseFirstAgent } = require('../src/agents/first-agent');
+  for (const response of [0, 1]) for (const checkboxChecked of [false, true]) {
+    const config = configFrom(t, { extensions: ['extra.theme'], locale: 'ja' });
+    const selected = response ? 'codex' : 'claude';
+    const agents = checkboxChecked ? ['claude', 'codex'] : [selected];
+    const ids = { claude: 'Anthropic.claude-code', codex: 'OpenAI.chatgpt' };
+    const ask = async (options) => {
+      assert.deepEqual(options.buttons.slice(0, 2), ['Claude Code', 'Codex']);
+      assert.equal(options.cancelId, 2);
+      return { response, checkboxChecked };
+    };
+    assert.equal(await chooseFirstAgent(config, ask, saveConfig), true);
+    const root = path.dirname(config.file);
+    for (const settings of [config, loadConfig(root, root, false)]) {
+      assert.equal(settings.needsAgentChoice, false);
+      assert.deepEqual(settings.agents, agents);
+      assert.equal(settings.defaultAgent, selected);
+      assert.equal(settings.branchAgent, 'default');
+      assert.deepEqual(settings.extensions, [...agents.map((agent) => ids[agent]), 'extra.theme']);
+      assert.equal(settings.locale, 'ja');
+    }
+  }
+});
+
+test('quitting or failing to save the first choice leaves the profile unconfigured', async (t) => {
+  const { chooseFirstAgent } = require('../src/agents/first-agent');
+  const config = configFrom(t);
+  assert.equal(await chooseFirstAgent(config, async () => ({ response: 2, checkboxChecked: true }), assert.fail), false);
+  let error;
+  assert.equal(await chooseFirstAgent(config, async (options) => {
+    if (options.type === 'error') error = options.detail;
+    return { response: 1, checkboxChecked: false };
+  }, () => { throw new Error('disk full'); }), false);
+  assert.equal(error, 'disk full');
+  assert.equal(config.needsAgentChoice, true);
+  assert.deepEqual(config.agents, ['claude']);
+  assert.ok(!fs.existsSync(config.file));
+});
+
 test('preview releases require a boolean opt-in and survive a save', (t) => {
   assert.equal(configFrom(t).previewReleases, false);
   assert.equal(configFrom(t, { previewReleases: 'true' }).previewReleases, false);

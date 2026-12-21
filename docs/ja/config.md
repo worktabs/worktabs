@@ -36,7 +36,7 @@
 | `extensions` | 拡張フォルダになければ Open VSX から入れる、追加の拡張の ID。インポートで入手元を固定した拡張は除く。言語パックは自動で加える（[extensions.md](extensions.md)） |
 | `restrictExtensionGallery` | 組み込みの Open VSX のギャラリーで、Worktabs が管理する拡張の版を固定する（既定 `true`）。ほかの拡張は自由に入れられる |
 | `editorSettings` | WSL を含む[すべてのタブの VS Code の設定](#すべてのタブの-vs-code-の設定)。既定と違う値だけを保存する |
-| `agents` | タブで開くエージェント。既定は `["claude"]`。Codex を使うなら、`["codex"]` か `["claude", "codex"]` にする。Claude と Codex は、既定で Open VSX から入れる |
+| `agents` | `["claude"]`、`["codex"]`、`["claude", "codex"]` のいずれか。初回起動時か「設定 > エージェント」で選ぶ |
 | `defaultAgent` | 複数のエージェントを有効にしているときに、新しいタブで開くエージェント（`"claude"` か `"codex"`） |
 | `branchAgent` | ブランチ名を考えるエージェント（`"claude"`・`"codex"`、または `defaultAgent` に従う `"default"`） |
 | `locale` | アプリと VS Code の表示言語（既定は空）。空なら OS の優先する言語に従う。そのうちアプリにある最初の言語（英語か日本語）、なければ英語で、VS Code も同じ言語になる。アプリ自身のメニュー・ダイアログ・メッセージは英語か日本語で、ほかの言語（`de`・`zh-cn` など）なら VS Code はその言語、アプリ自身は英語になる。VS Code に要る言語パックは自動で入れる |
@@ -48,9 +48,11 @@
 
 設定のダイアログでは、「使うエージェント」にエージェントごとのチェックボックスがあります。1 つ以上のエージェントを有効にでき、少なくとも 1 つは有効のまま残ります。「新しいタブの既定エージェント」と「ブランチ名を考えるエージェント」の選択肢には、有効にしたエージェントだけが出ます。
 
-Codex だけを使う例は [config.codex.example.json](../../config.codex.example.json) です。Codex を有効にして、Worktabs が Open VSX から入れるのを待ち（または対応する Codex 拡張をインポートし）、そのチャット欄でサインインします。両方のエージェントを使うには、`agents` を `["claude", "codex"]` にし、新しいタブで開くエージェントを `defaultAgent` で、ブランチ名を考えるエージェントを `branchAgent` で選びます。保存して起動し直しても、既存のタブと会話の行は、それぞれのエージェントのままです。WSL では、そのディストリのタブが起動するときに Open VSX から Linux 向けの拡張を別に取り、WSL の中でのサインインも別に要ります。[検証の表](codex-verification.md)は、自動テストで確かめた範囲と、実際の拡張で確かめた結果を分けて載せています。
+初回起動時に選んだエージェントを、新しいタブとブランチ名の提案に使います（`branchAgent` は `"default"`）。両方を使う場合は「両方のエージェントを有効にする」にチェックを入れてから、既定にする方を選びます。選ばずに終了すると、次回また選べます。エージェントの設定、`extensions` 内のエージェント拡張、保存済みの `tabs.json` のいずれかがあれば、選択画面は出ません。エージェント設定のない旧版のセッションでは、これまでどおり Claude Code を使います。
 
-「Worktabs の設定 > 拡張と更新」では、拡張の入手元・版・インポート・更新を扱います。Claude の Open VSX からの更新は、Worktabs が管理します。デスクトップの VS Code と VSIX からインポートした拡張は、ときどき入手元で更新して、インポートし直す必要があります。Worktabs は、これらを Microsoft Marketplace から取得しません（[extensions.md](extensions.md)）。
+保存して起動し直しても、既存のタブと会話の行は、それぞれのエージェントのままです。WSL では、そのディストリのタブが起動するときに Open VSX から Linux 向けの拡張を別に取り、WSL の中でのサインインも別に要ります。エージェントを一つだけ使う設定例は [config.codex.example.json](../../config.codex.example.json) です。
+
+「Worktabs の設定 > 拡張と更新」では、拡張の入手元・版・インポート・更新を扱います。Open VSX から入れた拡張は、どちらも Worktabs が更新を管理します。デスクトップの VS Code と VSIX からインポートした拡張は、ときどき入手元で更新して、インポートし直す必要があります。Worktabs は、これらを Microsoft Marketplace から取得しません（[extensions.md](extensions.md)）。
 
 `permissionMode` が要る理由は [limitations.md](limitations.md) にあります。この設定は Claude Code だけに効きます。Codex の承認とサンドボックスは Codex の別の設定なので、Worktabs は同じ選択肢としては出しません。
 
@@ -66,7 +68,7 @@ Codex を有効にすると、Worktabs は、各タブの VS Code で Codex の�
 
 Worktabs は、Codex の `config.toml` を書きません。Codex のモデル、承認のポリシー、サンドボックスのモード、MCP サーバー、パーソナライズ、ログインは、Codex の側にあります。こうして、Claude Code の権限モードと、Codex 自身の承認とサンドボックスのしくみを混ぜないようにしています。
 
-ブランチ名を考えるときは、選んだエージェントの、Worktabs で使っている拡張に付属する実行ファイルを使います。どちらのエージェントでも、`PATH` に別の `codex` や `claude` は要りません。Claude は、有効にしてタブを開くと、Open VSX の拡張が入ります。Codex は、「Worktabs の設定 > 拡張と更新」で、このコンピューター向けの拡張をインポートします。拡張の更新、インポートし直し、前の版に戻したときは、そのあとのブランチ名を考えるときに使う実行ファイルも入れ替わります（[extensions.md](extensions.md)）。
+ブランチ名を考えるときは、選んだエージェントの、Worktabs で使っている拡張に付属する実行ファイルを使います。どちらのエージェントでも、`PATH` に別の `codex` や `claude` は要りません。拡張の更新、インポートし直し、前の版に戻したときは、そのあとのブランチ名を考えるときに使う実行ファイルも入れ替わります（[extensions.md](extensions.md)）。
 
 WSL のリポジトリでは、そのリポジトリのディストリの `~/.worktabs/extensions` に入れた Linux 向けの拡張を使います。Codex は、そのディストリでタブを開くと Open VSX から入ります。先に、対応する Linux 向けの Codex 拡張をインポートしても構いません。Claude は、そこで Linux 向けの Open VSX の拡張を使います。WSL でブランチ名を考えるときは、Windows の実行ファイルも、Windows でログインした認証情報も使いません。
 
