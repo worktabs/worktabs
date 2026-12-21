@@ -74,9 +74,16 @@ function activityText(display, now) {
   const extra = [];
   let elapsed = elapsedText(state, since, now);
   const quiet = display.quietChildren || 0;
+  if (state === 'quiet') {
+    // A Claude subagent's own row in Activity (#486): silent for the stall window, or no longer
+    // counted as running, and no record confirmed its end.
+    const age = Number.isFinite(progress) ? elapsedText('working', progress, now) : '';
+    return { label: t('Not confirmed to end'), elapsed: age ? t('Last heard {age} ago', { age }) : '', detail: t('Whether they succeeded is unknown.') };
+  }
   if (display.settled) {
-    // The parent's turn ended while children it started were never heard to end (#457).
-    label = state === 'error' ? t('Error') : t('Done');
+    // The parent's turn ended while children it started were never heard to end (#457), or a
+    // subagent's row whose end a record confirmed (#486).
+    label = state === 'error' ? (display.subagent ? t('Failed') : t('Error')) : t('Done');
     if (quiet) {
       const age = Number.isFinite(progress) ? elapsedText('working', progress, now) : '';
       extra.push(age ? t('Subagents not confirmed to end: {count} (last heard {age} ago)', { count: quiet, age })

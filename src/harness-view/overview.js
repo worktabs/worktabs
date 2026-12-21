@@ -64,7 +64,7 @@ function createSessionList(reveal) {
 
   function plot(line, now) {
     const { track, data } = line;
-    const { bars, check } = activityAxis.layout(data.timeline, now, activityAxis.periods[period].duration, minWidth);
+    const { bars, check, unknown } = activityAxis.layout(data.timeline, now, activityAxis.periods[period].duration, minWidth);
     const labels = [];
     const marks = [];
     for (const bar of bars) {
@@ -84,6 +84,26 @@ function createSessionList(reveal) {
       mark.title = t('Completed at {time}', { time: activityAxis.time(data.timeline.completedAt, true) });
       labels.push(mark.title);
       marks.push(mark);
+    }
+    if (unknown) {
+      // A subagent not confirmed to end (#486): its bar stops where it was last heard from, and a
+      // dashed outline with a "?" covers the time whose state is not known.
+      const rest = document.createElement('span');
+      rest.className = 'interval unknown';
+      rest.style.left = unknown.left + '%';
+      rest.style.width = (100 - unknown.left) + '%';
+      const title = t('Last heard at {time} · end not confirmed', { time: activityAxis.time(data.timeline.unknownFrom, true) });
+      rest.title = title;
+      labels.push(title);
+      marks.push(rest);
+      if (unknown.heard) {
+        const mark = document.createElement('span');
+        mark.className = 'unknown-mark';
+        mark.style.left = unknown.left + '%';
+        mark.textContent = '?';
+        mark.title = title;
+        marks.push(mark);
+      }
     }
     track.replaceChildren(...marks);
     track.title = labels.join('\n') || t('No observed intervals');
@@ -176,6 +196,8 @@ function createSessionList(reveal) {
     const identity = field(node, 'identity');
     const subject = field(identity, 'subject-line');
     const title = field(subject, 'subject');
+    // A Claude subagent's type beside its task's description (#486).
+    const type = child ? field(subject, 'subagent-type') : null;
     const date = child ? null : field(subject, 'prompt-date');
     const location = field(identity, 'location');
     const agent = field(identity, 'agent');
@@ -192,7 +214,7 @@ function createSessionList(reveal) {
     const button = /** @type {HTMLButtonElement} */ (field(status, 'action', 'button'));
     button.type = 'button';
     button.addEventListener('click', () => reveal(family.key));
-    const line = { node, title, date, location, agent, track, status, state, elapsed, detail, button, data: null };
+    const line = { node, title, type, date, location, agent, track, status, state, elapsed, detail, button, data: null };
     family.lines.set(key, line);
     lines.set(node, line);
     observer.observe(node);
@@ -209,6 +231,11 @@ function createSessionList(reveal) {
     line.node.dataset.state = data.display?.state || data.state;
     line.node.toggleAttribute('data-stalled', line.node.dataset.state === 'working' && !!data.display?.possibleStall);
     line.title.title = line.title.textContent = child ? child.name || t('Subagent') : row.title || t('New conversation');
+    if (line.type) {
+      line.type.textContent = child.type || '';
+      line.type.title = child.type ? t('Subagent type: {type}', { type: child.type }) : '';
+      line.type.hidden = !child.type;
+    }
     if (line.date) line.date.textContent = dates.stamp(row.lastPromptAt, today);
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
     line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
@@ -220,7 +247,7 @@ function createSessionList(reveal) {
     line.button.disabled = !row.available || !row.saved;
     line.button.textContent = !row.available ? t('Tab failed to start') : !row.saved ? t('No saved session')
       : child ? t('Open parent') : t('Open conversation');
-    line.button.setAttribute('aria-label', [line.button.textContent, ...(child ? [line.title.textContent] : []), row.title || t('New conversation'),
+    line.button.setAttribute('aria-label', [line.button.textContent, ...(child ? [line.title.textContent, child.type || ''].filter(Boolean) : []), row.title || t('New conversation'),
       line.location.textContent, identity].join(' · '));
   }
 

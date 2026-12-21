@@ -29,7 +29,7 @@ test('Activity shares an axis, preserves real starts and leaves gaps blank', () 
     ['working', 5, 7, false], ['waiting', 12, 4, false], ['working', 16, 6, false], ['working', 27, 3, true],
   ]);
   assert.equal(layout.check, null);
-  assert.deepEqual(activityAxis.layout(null, 0, HALF_HOUR), { bars: [], check: null });
+  assert.deepEqual(activityAxis.layout(null, 0, HALF_HOUR), { bars: [], check: null, unknown: null });
   const clipped = activityAxis.layout({ spans: [
     span('working', -12, -5), span('working', -5, 15), { state: 'waiting', start: HALF_HOUR - 1, end: null },
   ], completedAt: 15 * minute }, HALF_HOUR, HALF_HOUR);
@@ -211,6 +211,38 @@ test('inspection, nested parent actions, scopes, disabled reasons and focus use 
   assert.equal(list.querySelectorAll('.family').length, 2);
   scope.children[2].click();
   assert.equal(list.querySelectorAll('.family').length, 1);
+});
+
+test('a Claude subagent shows its type beside its name, and an end not confirmed as a dashed "?"', () => {
+  const { view, list, show } = fixture();
+  const now = Date.now();
+  const heard = now - 20 * minute;
+  const quiet = {
+    key: 'quiet', depth: 1, name: 'Review the relay', type: 'general-purpose',
+    display: { state: 'quiet', since: now - 30 * minute, progress: heard, subagent: true },
+    timeline: { spans: [{ state: 'working', start: now - 30 * minute, end: heard }], completedAt: null, unknownFrom: heard },
+  };
+  const typed = { ...row('typed'), depth: 1, name: 'Explore' };
+  view.watch(true);
+  view.update([row('p', { provider: 'claude', children: [quiet, typed] })]);
+  show();
+  const [line, other] = list.querySelectorAll('.child');
+  assert.equal(line.dataset.state, 'quiet');
+  assert.equal(line.querySelector('.subject').textContent, 'Review the relay');
+  const tag = line.querySelector('.subagent-type');
+  assert.equal(tag.textContent, 'general-purpose');
+  assert.equal(tag.hidden, false);
+  assert.equal(other.querySelector('.subagent-type').hidden, true);
+  assert.equal(line.querySelector('.activity').textContent, 'Not confirmed to end');
+  assert.equal(line.querySelector('.elapsed').textContent, 'Last heard 20 min ago');
+  assert.equal(line.querySelector('.progress').textContent, 'Whether they succeeded is unknown.');
+  const rest = line.querySelector('.interval.unknown');
+  const mark = line.querySelector('.unknown-mark');
+  assert.equal(mark.textContent, '?');
+  assert.equal(mark.style.left, rest.style.left);
+  assert.ok(Math.abs(parseFloat(rest.style.left) + parseFloat(rest.style.width) - 100) < 1e-9);
+  assert.match(line.querySelector('.track').title, /Last heard at .* · end not confirmed/);
+  assert.match(line.querySelector('.action').getAttribute('aria-label'), /^Open parent · Review the relay · general-purpose · /);
 });
 
 test('a large list paints only observed lines and stops its clock and draws while hidden', () => {
