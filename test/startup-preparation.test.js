@@ -93,10 +93,16 @@ test('the page without tabs shows how far the download and the extracting of cod
   assert.deepEqual(shown[4], ['Worktabs', 'Checking the extensions…']);
 });
 
-test('a code-server folder in the settings is used as it is', async () => {
-  const { run, calls } = setup({ config: { codeServerDir: '/opt/code-server' } });
+test('a stand-in code-server from a development check is used as it is', async () => {
+  const { run, calls } = setup({ config: { devCodeServerDir: '/opt/code-server' } });
   await run();
   assert.deepEqual(calls[0], ['create', '/opt/code-server']);
+});
+
+test('a code-server folder left in the settings file is not used (#517)', async () => {
+  const { run, calls } = setup({ config: { devCodeServerDir: '', codeServerDir: '/opt/code-server' } });
+  await run();
+  assert.deepEqual(calls.slice(0, 2), [['ensure', '4.0.0'], ['create', '/data/code-server']]);
 });
 
 test('each step that fails shows why and fails the gate', async () => {

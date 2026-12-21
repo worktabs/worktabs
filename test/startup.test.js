@@ -36,12 +36,13 @@ for (const scenario of [{ locale: 'en' }, { locale: 'ja' }, { locale: 'en', fail
         { agent: 'codex', threadId: 'saved-thread', title: 'Saved history', archived: true },
       ] })) }));
     fs.writeFileSync(configFile, JSON.stringify({ repos: [], repoSources: [], unclonedRepos: false,
-      codeServerDir, extensionsDir, agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
+      agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
       locale, updateCheck: false, idleSuspendMinutes: 0 }));
     const controlPort = await pickPort();
     const controlToken = crypto.randomBytes(24).toString('hex');
     const env = { ...process.env, WORKTABS_DATA_DIR: data, WORKTABS_CONFIG: configFile,
       WORKTABS_HIDDEN: '1', WORKTABS_CONTROL_PORT: String(controlPort), WORKTABS_CONTROL_TOKEN: controlToken, WORKTABS_TEST_STARTUP_DIR: dir,
+      WORKTABS_CODE_SERVER_DIR: codeServerDir, WORKTABS_EXTENSIONS_DIR: extensionsDir,
       CODEX_HOME: path.join(dir, 'codex'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') };
     for (const name of ['ELECTRON_RUN_AS_NODE', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[name];
     // These checks install only the local helper, an offline chat fixture, and a cached language pack.

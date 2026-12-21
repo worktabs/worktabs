@@ -45,7 +45,6 @@ contextBridge.exposeInMainWorld('host', {
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
     setUpdateCheck: (on) => ipcRenderer.invoke('settings:update-check', on),
-    browseFolder: (kind) => ipcRenderer.invoke('settings:browse-folder', kind),
   },
   // The Local MCP page. Each change resolves with the new state, and a token only from the
   // change that issued it.

@@ -65,8 +65,7 @@ function firstError(error) {
 
 class WslCodeServerManager extends InstanceManager {
   // options: distro (its name), dataDir (the app's, on Windows: downloads and logs), version()
-  // (the code-server version the tabs run), customDir ('' or an extracted Linux release in the
-  // distribution, used instead of downloading one), download({ version, name, onProgress })
+  // (the code-server version the tabs run), download({ version, name, onProgress })
   // (resolves the archive's path on Windows), extensions (ids, and VSIX files on Windows),
   // windowsExtensionsDir (the extension versions to install: those the Windows tabs have),
   // hooks (the HookServer), locale, managedSettings (as for CodeServerManager, without the
@@ -75,13 +74,13 @@ class WslCodeServerManager extends InstanceManager {
   // wrappers ask for a token through the WSL agent, and not to SSH tabs), deliveryKey(tabId)
   // (the Codex wrapper's delivery key for a WSL tab, as CodeServerManager has it; SSH tabs get none)
   /**
-   * @param {{ distro: string, dataDir: string, version?: () => string, customDir?: string,
+   * @param {{ distro: string, dataDir: string, version?: () => string,
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
    *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
    *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>, galleryInstalled?: (id: string, target: string, distro: string) => void,
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
-   *   restrictExtensionGallery?: boolean, windowsExtensionsDir?: string, hooks: { token: string },
+   *   windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
    *   runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
    */
@@ -91,7 +90,6 @@ class WslCodeServerManager extends InstanceManager {
     this.host = sshHost(this.distro);
     this.dataDir = options.dataDir;
     this.version = options.version;
-    this.customDir = options.customDir;
     this.download = options.download;
     this.extensions = options.extensions;
     this.extensionSpecs = options.extensionSpecs;
@@ -107,7 +105,6 @@ class WslCodeServerManager extends InstanceManager {
     // Told of each gallery extension whose lookup or install failed: the sync goes on (#400).
     this.galleryFailed = options.galleryFailed;
     this.unpinnedExtensions = options.unpinnedExtensions;
-    this.restrictExtensionGallery = options.restrictExtensionGallery;
     this.windowsExtensionsDir = options.windowsExtensionsDir;
     this.hooks = options.hooks;
     this.locale = options.locale;
@@ -259,9 +256,9 @@ class WslCodeServerManager extends InstanceManager {
     return [...this.instances].find(([, instance]) => instance.key === key) || [];
   }
 
-  // The code-server the tabs are to start on: the configured one, else the app's release.
+  // The code-server the tabs are to start on: the app's release.
   wantedDir() {
-    return this.customDir || `${this.base}/code-server/code-server-${this.version()}-linux-${this.arch}`;
+    return `${this.base}/code-server/code-server-${this.version()}-linux-${this.arch}`;
   }
 
   // Whether the agent runs and the tabs can start on the wanted code-server.
@@ -310,7 +307,6 @@ class WslCodeServerManager extends InstanceManager {
     if (this.host) await prepareSshState(this.wsl, this.base);
     const dir = this.wantedDir();
     if (!(await this.exists(`${dir}/lib/node`))) {
-      if (this.customDir) throw new Error(t('code-server is not found in WSL {distro}: {dir} (wslCodeServerDir)', { distro: this.distro, dir }));
       if (!install) return false;
       await this.installCodeServer(onProgress);
     }
@@ -325,7 +321,7 @@ class WslCodeServerManager extends InstanceManager {
     const cli = `${dir}/lib/vscode/bin/remote-cli`;
     await this.wsl.exec('sh', ['-c', '[ -e "$1/code" ] || ln -s code-server "$1/code"', 'sh', cli]).catch(() => {});
     this.codeServerDir = dir;
-    if (!this.host && !this.customDir && this.wsl.agent.node === node) {
+    if (!this.host && this.wsl.agent.node === node) {
       const root = `${this.base}/code-server`;
       await this.wsl.exec('sh', ['-c', 'for d in "$1"/code-server-*-linux-*; do [ "$d" = "$2" ] || rm -rf "$d"; done', 'sh', root, dir]).catch(() => {});
     }
@@ -604,7 +600,7 @@ class WslCodeServerManager extends InstanceManager {
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({
       files: this.files, extensionsDir: this.extensionsDir, userDataDir,
-      gallerySpecs: this.restrictExtensionGallery ? () => this.extensionSpecs?.(this.target) || this.extensions || [] : undefined,
+      gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
       userDir: (id) => `${this.userDataDir(id)}/User`,
       managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
       shareSettings,
