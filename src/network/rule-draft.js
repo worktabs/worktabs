@@ -10,8 +10,10 @@ const { evaluate, parsePolicy } = require('./policy');
 
 /** @typedef {import('./policy').Policy} Policy */
 /**
- * The connection the rule is made from: where it went and who opened it.
- * @typedef {{ protocol: string, host: string, port: number, internal?: boolean,
+ * The connection the rule is made from: where it went and who opened it. `internal`: the name led
+ * to an internal address. `offline`: Offline refused it, which a name's internal address needs an
+ * `internal` rule to pass, and whose addresses the row does not keep.
+ * @typedef {{ protocol: string, host: string, port: number, internal?: boolean, offline?: boolean,
  *   source: { kind: string, repository?: string | null, worktree?: string | null } }} DraftFrom
  */
 /**
@@ -42,7 +44,7 @@ function draftOptions(from) {
   if (from.source.kind === 'workload' && from.source.worktree) scopes.push('worktree');
   if (from.source.kind === 'workload' && from.source.repository) scopes.push('repository');
   scopes.push('app');
-  return { scopes, domain: parentDomain(from.host), internal: Boolean(from.internal) && !parseIp(from.host) };
+  return { scopes, domain: parentDomain(from.host), internal: Boolean(from.internal || from.offline) && !parseIp(from.host) };
 }
 
 /**
@@ -121,7 +123,8 @@ function previewRule(text, from, choice) {
   notes.push({ code: 'future-only' });
   const rule = drafted.rule;
   if (rule.action === 'allow' && rule.host && !rule.internal) notes.push({ code: from.internal ? 'internal-needed' : 'public-only' });
-  if (rule.action === 'allow' && after.mode === 'offline' && !rule.internal && !rule.cidr) notes.push({ code: 'offline-public' });
+  // The mode of the connection's own scope, which may differ from the app's.
+  if (rule.action === 'allow' && now.mode === 'offline' && !rule.internal && !rule.cidr) notes.push({ code: 'offline-public' });
   if (now.mode === 'monitor') notes.push({ code: 'monitor' });
   return { rule, text: added.text, notes };
 }

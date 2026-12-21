@@ -52,8 +52,8 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
     if (!found) return { error: t('This row is no longer kept. Make the rule from a newer one.') };
     // A link handed to another app by its scheme has no destination a rule can name.
     if (found.host === null || found.port === null) return { error: t('This connection has no destination a rule can name.') };
-    const internal = found.reason === 'internal-address' || found.matched?.reason === 'internal-address';
-    return { protocol: found.protocol, host: found.host, port: found.port, internal, source: found.source };
+    const reason = (/** @type {string} */ code) => found.reason === code || found.matched?.reason === code;
+    return { protocol: found.protocol, host: found.host, port: found.port, internal: reason('internal-address'), offline: reason('offline'), source: found.source };
   }
 
   /**

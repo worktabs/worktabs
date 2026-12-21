@@ -56,3 +56,19 @@ test('a rules file with problems is not changed', () => {
   assert.match(previewRule('{', from, choice).error, /problems/);
   assert.match(previewRule(JSON.stringify({ version: 2 }), from, choice).error, /problems/);
 });
+
+test('the Offline note follows the mode of the connection’s own scope, not the app’s', () => {
+  const codes = (/** @type {any} */ text) => /** @type {any} */ (previewRule(text, from, choice)).notes.map((/** @type {any} */ note) => note.code);
+  const overridden = JSON.stringify({ version: 1, mode: 'offline', scopes: [{ worktree: from.source.worktree, mode: 'strict' }] });
+  assert.ok(!codes(overridden).includes('offline-public'));
+  const scoped = JSON.stringify({ version: 1, mode: 'standard', scopes: [{ worktree: from.source.worktree, mode: 'offline' }] });
+  assert.ok(codes(scoped).includes('offline-public'));
+});
+
+test('a name Offline refused offers internal addresses, since the row does not keep its addresses', () => {
+  assert.equal(draftOptions({ ...from, offline: true }).internal, true);
+  assert.equal(draftOptions({ ...from, host: '10.0.0.5', offline: true }).internal, false);
+  // Not said to have led to an internal address: it may have been a public one.
+  const notes = /** @type {any} */ (previewRule(null, { ...from, offline: true }, choice)).notes.map((/** @type {any} */ note) => note.code);
+  assert.ok(notes.includes('public-only'));
+});

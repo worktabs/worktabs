@@ -28,6 +28,7 @@ function setup({ text = STRICT, pending = null, enforced = true } = {}) {
   const rows = new Map([
     ['live:7', { protocol: 'https', host: 'pypi.org', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:3', { protocol: 'https', host: 'db.internal', port: 5432, reason: 'internal-address', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
+    ['report:5', { protocol: 'https', host: 'db.corp.example', port: 443, reason: 'monitor', matched: { action: 'deny', reason: 'offline' }, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:4', { protocol: 'mailto', host: null, port: null, reason: 'default-allow', matched: null, source: { kind: 'app', repository: null, worktree: null } }],
   ]);
   const actions = createSecurityActions({
@@ -89,6 +90,12 @@ test('an internal address offers "internal addresses too"; a records-only enviro
   assert.equal(shown.options.internal, true);
   assert.equal(shown.rule.internal, true);
   assert.equal(shown.notes.at(-1).code, 'records-only');
+});
+
+test('a name Offline refused, or would have, offers internal addresses too', () => {
+  const { actions } = setup();
+  assert.equal(/** @type {any} */ (actions.preview({ report: 5 }, choice)).options.internal, true);
+  assert.equal(/** @type {any} */ (actions.preview({ live: 7 }, choice)).options.internal, false);
 });
 
 test('while the rules file waits for review, nothing is added', () => {
