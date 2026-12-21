@@ -7,6 +7,7 @@ const { ConversationStore } = require('../src/conversations/conversation-store')
 const { ClaudeObserver } = require('../src/conversations/claude-observer');
 const { metaPath, parseMeta, toolNames, endStatus, MAX_RECORDS, META_TRIES } = require('../src/conversations/claude-subagents');
 const { sessionOverview } = require('../src/window/session-overview');
+const { createVisualizer } = require('../src/window/visualizer');
 const { activityText } = require('../src/sidebar/time');
 const activityAxis = require('../src/harness-view/timeline');
 
@@ -165,6 +166,98 @@ test('dismissed children stay hidden as in the side bar, and show again when hea
   assert.deepEqual(f.rows().map((row) => row.display.state), ['done']);
   f.child('PreToolUse', 'a1', { tool_name: 'Read', tool_use_id: 'r1' });
   assert.deepEqual(f.rows().map((row) => row.display.state), ['working', 'done']);
+});
+
+test('one row not confirmed to end is dismissed on its own, and shows again when heard from (#504)', () => {
+  const f = fixture();
+  f.start('a1');
+  f.start('a2');
+  f.start('a3');
+  f.child('SubagentStop', 'a3');
+  f.advance(2 * MINUTE);
+  // Interrupted while two children still ran: the side bar offers no dismissal.
+  f.store.interrupt('s', f.store.sessions.get('s'));
+  const [first, second, done] = f.rows();
+  assert.deepEqual(f.rows().map((row) => row.display.state), ['quiet', 'quiet', 'done']);
+  const counted = () => JSON.stringify([f.store.tabState('tab'), f.store.families(), f.store.timelines(),
+    f.store.displayRows('tab'), f.store.sessions.get('s').children, f.store.sessions.get('s').dismissedChildren]);
+  const before = counted();
+  // A done row, a wrong tab, a Codex-like miss or an unknown seq changes nothing.
+  assert.equal(f.store.dismissSubagent('tab', 's', done.seq), false);
+  assert.equal(f.store.dismissSubagent('other', 's', first.seq), false);
+  assert.equal(f.store.dismissSubagent('tab', 'missing', first.seq), false);
+  assert.equal(f.store.dismissSubagent('tab', 's', 999), false);
+  assert.equal(f.store.dismissSubagent('tab', 's', String(first.seq)), false);
+  let changes = 0;
+  f.store.on('change', () => changes++);
+  assert.equal(f.store.dismissSubagent('tab', 's', first.seq), true);
+  assert.equal(changes, 1);
+  assert.equal(f.store.dismissSubagent('tab', 's', first.seq), false);
+  // Only that row goes: its sibling and the done row stay.
+  assert.deepEqual(f.rows().map((row) => row.seq), [second.seq, done.seq]);
+  // It stops, settles and counts nothing differently.
+  assert.equal(counted(), before);
+  // Heard from again, it shows again.
+  f.child('PreToolUse', 'a1', { tool_name: 'Read', tool_use_id: 'r1' });
+  assert.deepEqual(f.rows().map((row) => row.seq), [first.seq, second.seq, done.seq]);
+});
+
+test('a running child is dismissed only once it is not confirmed to end', () => {
+  const f = fixture();
+  f.start('a1');
+  f.send('Stop');
+  const seq = f.row().seq;
+  assert.equal(f.row().display.state, 'working');
+  assert.equal(f.store.dismissSubagent('tab', 's', seq), false);
+  f.advance(11 * MINUTE);
+  assert.equal(f.row().display.state, 'quiet');
+  assert.equal(f.store.dismissSubagent('tab', 's', seq), true);
+  assert.equal(f.rows().length, 0);
+  // The side bar's own count of quiet children is not touched.
+  assert.equal(f.store.sessions.get('s').dismissedChildren?.size ?? 0, 0);
+});
+
+test('Activity\'s dismissal resolves a live row not confirmed to end and ignores other keys', async () => {
+  const f = fixture();
+  f.start('a1');
+  f.start('a2');
+  f.child('SubagentStop', 'a2');
+  f.store.interrupt('s', f.store.sessions.get('s'));
+  const tab = { id: 'tab', repo: '/repo', folder: '/repo', branch: 'main', server: 'running' };
+  const overview = () => sessionOverview(tab, [tab], (id) => f.store.displayRows(id, { timeline: true }));
+  const calls = [];
+  const graph = createVisualizer({
+    revealSession: () => {}, prepareWeb: async () => ({}), startWeb: () => ({}), send: () => {},
+    dismissSubagent: (...args) => {
+      calls.push(args);
+      f.store.dismissSubagent(...args);
+    },
+  });
+  graph.sync(tab, true, overview);
+  const [quiet, done] = overview()[0].card.children;
+  assert.deepEqual([quiet.display.state, done.display.state], ['quiet', 'done']);
+  const seq = JSON.parse(quiet.key)[3];
+  for (const key of [
+    undefined, 42, '', 'not json', '{}', '[]', JSON.stringify(['tab', 's', 'agent']),
+    JSON.stringify(['tab', 's', 'agent', String(seq)]), JSON.stringify(['tab', 's', 'agent', seq + 0.5]),
+    JSON.stringify(['tab', 's', 'agent', seq, 'x']), JSON.stringify(['tab', 's', 'other', seq]),
+    JSON.stringify(['tab', 'x', 'agent', seq]), JSON.stringify(['x', 's', 'agent', seq]),
+    JSON.stringify(['tab', 's', 'agent', 999]), JSON.stringify(['tab', 's']),
+    // A row whose end is confirmed offers nothing, and a key spelled differently names no row.
+    done.key, JSON.stringify(['tab', 's', 'agent', seq], null, 1), '__proto__', 'x'.repeat(5000),
+  ]) await graph.command({ type: 'dismiss', key });
+  assert.deepEqual(calls, []);
+  // Hidden from the page, nothing goes either.
+  graph.sync(tab, false, overview);
+  await graph.command({ type: 'dismiss', key: quiet.key });
+  assert.deepEqual(calls, []);
+  graph.sync(tab, true, overview);
+  await graph.command({ type: 'dismiss', key: quiet.key });
+  assert.deepEqual(calls, [['tab', 's', seq]]);
+  assert.deepEqual(overview()[0].card.children.map((child) => child.key), [done.key]);
+  // A stale click on the row that went does nothing more.
+  await graph.command({ type: 'dismiss', key: quiet.key });
+  assert.equal(calls.length, 1);
 });
 
 test('records stay in memory with the process: a rest or a new owner drops them, and they are bounded', () => {

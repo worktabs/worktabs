@@ -17,8 +17,11 @@ const { parseSshPath } = require('../wsl/ssh');
  * The Dashboard's stalled conversations and worktrees (createStalledFeed in src/repos/stalled.js).
  */
 
-/** @param {{ revealSession: any, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed, stalled?: StalledFeed }} options */
-function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSources = () => [], usage, stalled }) {
+/**
+ * dismissSubagent hides one Activity row of a Claude subagent not confirmed to end (#504).
+ * @param {{ revealSession: any, dismissSubagent?: (tabId: any, sessionId: any, seq: number) => void, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed, stalled?: StalledFeed }} options
+ */
+function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb, send, teamSources = () => [], usage, stalled }) {
   let lastScope = '';
   function scope() {
     const sources = run?.sources || teamSources();
@@ -218,6 +221,32 @@ function createVisualizer({ revealSession, prepareWeb, startWeb, send, teamSourc
       if (!entry?.card.available || !entry.card.saved) return send('stopped', t('This session is no longer available.'));
       return revealSession(entry.tabId, entry.sessionId);
     }
+    if (message.type === 'dismiss') {
+      const target = quietSubagent(message.key);
+      if (target) dismissSubagent?.(target.tabId, target.sessionId, target.seq);
+    }
+  }
+
+  // The Claude subagent row a dismissal names, resolved against live rows as `reveal` does. The
+  // key is page input: it must have the shape sessionOverview gives a subagent's row,
+  // [tabId, sessionId, 'agent', seq], name one shown now, and that row must still offer the
+  // action (not confirmed to end). Anything else is ignored.
+  /** @param {unknown} key */
+  function quietSubagent(key) {
+    if (typeof key !== 'string' || key.length > 2048) return null;
+    let parts;
+    try {
+      parts = JSON.parse(key);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(parts) || parts.length !== 4 || parts[2] !== 'agent' || !Number.isSafeInteger(parts[3]) || parts[3] < 1) return null;
+    const [tabId, sessionId, , seq] = parts;
+    const entry = overview?.(owner).find((item) => item.tabId === tabId && item.sessionId === sessionId);
+    if (!entry || entry.card.provider !== 'claude') return null;
+    const child = entry.card.children?.find((item) => item.key === key);
+    if (child?.display?.state !== 'quiet' || !child.display.subagent) return null;
+    return { tabId, sessionId, seq };
   }
 
   return { attach, command, sync, stop, refreshStalled: () => (stalledShown ? sendStalled() : undefined) };
