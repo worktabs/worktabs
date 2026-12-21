@@ -5,6 +5,7 @@ const { ConversationStore } = require('../src/conversations/conversation-store')
 const { HookServer } = require('../src/conversations/hooks');
 const { sessionRisks } = require('../src/conversations/session-risks');
 const { serverName } = require('../src/mcp/agent-tokens');
+const { sessionOverview } = require('../src/window/session-overview');
 
 function setup() {
   const tracker = new ConversationStore();
@@ -294,6 +295,32 @@ test('subagent activity in the parent labels a child whose own events carry no s
   assert.equal(tracker.conversations('tab').find((c) => c.threadId === 'parent').subagent, undefined);
   activity('started', 'unseen');
   assert.equal(tracker.conversations('tab').find((c) => c.threadId === 'unseen').state, 'working');
+});
+
+// #487: a newer server reports a spawned child only by its agent path. The nickname never reaches
+// the store, live or saved, so Activity must name the child from the path as the sidebar does.
+test('Activity names a child spawned by subagent activity, live and after a restart', (t) => {
+  const { send, tracker } = setup(t);
+  const tab = { id: 'tab', folder: 'repo', repo: 'repo', branch: 'main', server: 'running' };
+  const names = (store) => sessionOverview(tab, [tab], (id) => store.displayRows(id, { timeline: true }))
+    .flatMap(({ card }) => card.children.map((child) => child.name));
+  send('turn/started', { threadId: 'parent', turn: { id: 'parent-turn' } });
+  for (const [agentThreadId, agentPath] of [['one', '/root/first_look'], ['two', '/root/adoption']]) {
+    send('item/completed', { threadId: 'parent', turnId: 'parent-turn',
+      item: { id: `call-${agentThreadId}`, type: 'subAgentActivity', kind: 'started', agentThreadId, agentPath } });
+    send('turn/started', { threadId: agentThreadId, turn: { id: `${agentThreadId}-turn` } });
+  }
+  assert.deepEqual(names(tracker), ['first_look', 'adoption']);
+  const saved = tracker.history('tab');
+  assert.deepEqual(saved.filter((row) => row.subagent).map((row) => [row.agentNickname ?? null, row.agentPath]),
+    [[null, '/root/first_look'], [null, '/root/adoption']]);
+  const restored = new ConversationStore();
+  restored.restoreHistory('tab', saved);
+  assert.deepEqual(names(restored), ['first_look', 'adoption']);
+  // A nickname, when the child's own thread carries one, still comes first.
+  send('thread/started', { thread: { id: 'one', status: { type: 'active', activeFlags: [] }, source: { subAgent: { thread_spawn: {
+    parent_thread_id: 'parent', depth: 1, agent_path: '/root/first_look', agent_nickname: 'Laplace', agent_role: null } } } } });
+  assert.deepEqual(names(tracker), ['Laplace', 'adoption']);
 });
 
 test('a completed collaboration tool does not finish running, waiting or unknown targets', (t) => {
