@@ -582,6 +582,26 @@ class ConversationStore extends EventEmitter {
     return true;
   }
 
+  // Hides one Activity row of a Claude subagent not confirmed to end, by its record's `seq`
+  // (#504). After an interruption its parent offers no dismissal in the side bar. Like
+  // dismissQuietChildren it stops, settles and counts nothing, and a child heard from again
+  // shows again. Its siblings keep their rows. Returns true when the row was hidden.
+  dismissSubagent(tabId, sessionId, seq) {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.tabId !== tabId || session.provider === 'codex' || !Number.isSafeInteger(seq)) return false;
+    const now = this.now();
+    for (const [id, record] of session.subagents || []) {
+      if (record.seq !== seq) continue;
+      // Only a row that shows "not confirmed to end" (recordDisplay's quiet state).
+      if (record.end !== null || record.dismissed) return false;
+      if (session.children?.has(id) && now - this.heardFrom(session, id, record) < STALL_MS) return false;
+      record.dismissed = true;
+      this.emit('change', tabId);
+      return true;
+    }
+    return false;
+  }
+
   // The observer supplies complete title records; the store owns navigation metadata.
   updateTranscript(session, records) {
     for (const record of records) {

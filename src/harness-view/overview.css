@@ -338,6 +338,17 @@
   color: var(--text-muted);
 }
 
+/* A child's actions side by side (#504). */
+.timeline-line .actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  align-items: baseline;
+  min-width: 0;
+}
+#overview-list button.action[hidden] { display: none; }
+
 #overview-list button.action:enabled { color: var(--accent); }
 #overview-list button.action:enabled:hover { text-decoration: underline; }
 #overview-list :is(button, .track):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

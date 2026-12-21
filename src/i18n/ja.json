@@ -377,6 +377,7 @@
   "Subagents not confirmed to end: {count}": "終了を確認できないサブエージェント {count} 件",
   "Whether they succeeded is unknown.": "成功・失敗は不明です。",
   "Dismiss subagents not confirmed to end (stops nothing)": "終了を確認できないサブエージェントの表示を消す（何も止めません）",
+  "Dismiss": "表示を消す",
   "Not confirmed to end": "終了を確認できない",
   "Last heard {age} ago": "最終進捗 {age}前",
   "Last heard at {time} · end not confirmed": "最終進捗 {time}・終了を確認できない",

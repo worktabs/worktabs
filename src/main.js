@@ -1235,6 +1235,11 @@ function dismissQuietChildren(tabId, sessionId) {
   if (sessions.dismissQuietChildren(tabId, sessionId)) pushState();
 }
 
+// Hides one Activity row of a Claude subagent not confirmed to end (#504). Nothing stops.
+function dismissSubagent(tabId, sessionId, seq) {
+  if (sessions.dismissSubagent(tabId, sessionId, seq)) pushState();
+}
+
 // Takes a conversation off the side bar's list. Its claude goes on (see SessionTracker.archive).
 function archiveSession(tabId, sessionId) {
   if (sessions.archive(tabId, sessionId)) {
@@ -1312,6 +1317,7 @@ const stalled = createStalledFeed({
 });
 
 const visualizer = createVisualizer({
+  dismissSubagent,
   revealSession,
   stalled,
   usage: tokenUsage && pullUsage ? {
