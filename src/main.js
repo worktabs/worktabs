@@ -991,7 +991,7 @@ const sourcesPane = createSourcesPane({
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, savedSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, browseFolder, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
@@ -1072,7 +1072,8 @@ function restartApp() {
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
 function openSettingsDialog(section = 'general', focus = '') {
   return appDialogs.openOnce(settingsDialog({
-    ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
+    // As saved: the Advanced page's settings that apply at the next start show as chosen.
+    ...savedSettings(), section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
     // What "Follow the system" stands for, now (the app took it at start).
@@ -1488,7 +1489,7 @@ registerIpc(ipcMain, appIpcRoutes({
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
-  addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension,
+  addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, browseFolder,
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),

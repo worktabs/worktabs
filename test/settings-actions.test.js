@@ -357,3 +357,52 @@ test('an extra extension stays saved when the install stops, and without a serve
   await assert.rejects(unwritable.actions.addExtension('acme.tools'), /EACCES/);
   assert.deepEqual(unwritable.config.extensions, []);
 });
+
+// The Advanced page (#484): a code-server release in C:\cs, and an extensions folder in D:\ext.
+const advancedDisk = { platform: 'win32', folder: (file) => ['C:\\cs', 'D:\\ext'].includes(file), exists: (file) => file === 'C:\\cs\\lib\\node.exe' };
+const advancedKeys = ['harnessRecord', 'visualizer', 'pasteFallback', 'restrictExtensionGallery', 'codeServerDir', 'wslCodeServerDir', 'extensionsDir'];
+const advancedDefaults = { codexApprovalMode: 'auto-review', harnessRecord: true, visualizer: true, pasteFallback: false, restrictExtensionGallery: true, codeServerDir: '', wslCodeServerDir: '', extensionsDir: '' };
+
+test('Save applies the paste workaround at once and keeps the other Advanced settings for the next start', async () => {
+  const { actions, calls, config } = setup(advancedDisk);
+  Object.assign(config, advancedDefaults);
+  const advanced = { harnessRecord: false, visualizer: false, pasteFallback: true, restrictExtensionGallery: false, codeServerDir: ' C:\\cs ', wslCodeServerDir: '/opt/cs', extensionsDir: 'D:\\ext' };
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', advanced });
+  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1),
+    ['save', ['pasteFallback', 'harnessRecord', 'visualizer', 'restrictExtensionGallery', 'codeServerDir', 'wslCodeServerDir', 'extensionsDir']]);
+  // The running app reads pasteFallback at each key press; the rest it read at start.
+  assert.deepEqual(advancedKeys.map((key) => config[key]), [true, true, true, true, '', '', '']);
+  // Settings shows what was saved.
+  const saved = actions.savedSettings();
+  assert.deepEqual(advancedKeys.map((key) => saved[key]), [false, false, true, false, 'C:\\cs', '/opt/cs', 'D:\\ext']);
+  // Sent again as saved, nothing is written; back to the running value, it is written again.
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', advanced: { harnessRecord: false, codeServerDir: 'C:\\cs' } });
+  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', []]);
+  await actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', advanced: { harnessRecord: true, codeServerDir: '' } });
+  assert.deepEqual(calls.filter(([name]) => name === 'save').at(-1), ['save', ['harnessRecord', 'codeServerDir']]);
+  assert.deepEqual([actions.savedSettings().harnessRecord, actions.savedSettings().codeServerDir, config.harnessRecord], [true, '', true]);
+});
+
+test('a folder that is not there stops Save before anything is written', async () => {
+  const sources = [];
+  const { actions, calls, config } = setup({ ...advancedDisk, saveSources: (choices) => sources.push(choices) });
+  Object.assign(config, advancedDefaults);
+  await assert.rejects(actions.saveSettings({ agents: ['claude'], defaultAgent: 'claude', stalledDays: 9, sources: { ghq: false },
+    advanced: { pasteFallback: true, extensionsDir: 'D:\\missing' } }), /extensions folder must be the full path/);
+  assert.deepEqual([sources, calls.filter(([name]) => name === 'save'), config.pasteFallback], [[], [], false]);
+  await assert.rejects(actions.saveSettings({ agents: ['claude'], advanced: { codeServerDir: 'D:\\ext' } }), /has no lib\/node\.exe/);
+  await assert.rejects(actions.saveSettings({ agents: ['claude'], advanced: { wslCodeServerDir: '~/cs' } }), /Linux path/);
+  assert.equal(actions.savedSettings().codeServerDir, '');
+});
+
+test('"Browse…" on the Advanced page picks a folder for code-server or the extensions only', async () => {
+  const titles = [];
+  const { actions } = setup({ showOpenDialog: async (options) => { titles.push([options.title, options.properties]); return { canceled: false, filePaths: ['C:\\cs'] }; } });
+  assert.deepEqual(await actions.browseFolder('codeServerDir'), { path: 'C:\\cs' });
+  assert.deepEqual(await actions.browseFolder('extensionsDir'), { path: 'C:\\cs' });
+  assert.deepEqual(titles, [['Select the code-server folder', ['openDirectory']], ['Select the extensions folder', ['openDirectory']]]);
+  await assert.rejects(actions.browseFolder('wslCodeServerDir'), /Invalid setting/);
+  await assert.rejects(actions.browseFolder('constructor'), /Invalid setting/);
+  const canceled = setup({ showOpenDialog: async () => ({ canceled: true, filePaths: [] }) });
+  assert.deepEqual(await canceled.actions.browseFolder('codeServerDir'), { canceled: true });
+});
