@@ -174,6 +174,8 @@ Each page also has a Japanese version under [docs/ja/](docs/ja/), except [docs/r
 | [docs/releasing.md](docs/releasing.md) | Releasing (versioning, CHANGELOG, GitHub Releases) |
 | [docs/research.md](docs/research.md) | Summary of the research and verification behind the design (English) |
 
+For questions about Worktabs, Codex and Claude Code can use the `worktabs-help` skill. Other assistants can read the [help guide](docs/agents/worktabs-help.md) directly.
+
 ## Contributing
 
 See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for branches, commits, and pull requests, and the [Code of Conduct](.github/CODE_OF_CONDUCT.md) for how we treat each other. Planned work is tracked in [issues](https://github.com/worktabs/worktabs/issues). Issues and pull requests are welcome in English or Japanese.
