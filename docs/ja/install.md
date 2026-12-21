@@ -60,6 +60,13 @@ Git Bash などでは、`sha256sum -c SHA256SUMS.txt --ignore-missing` で、ダ
 - 設定ファイルは `~/Library/Application Support/Worktabs/config.json` です。code-server・拡張・開いていたタブも同じフォルダに置きます。
 - WSL のタブは使えません（Windows のみ）。
 
+## アンインストールする
+
+- Windows のインストーラー: Windows の設定の「インストールされているアプリ」から Worktabs をアンインストールします。zip のときは、そのフォルダを消します。
+- macOS: `Worktabs.app` を消します。
+- どちらも、設定とデータは消しません。要らなければ、データフォルダも消します。Windows では `%APPDATA%\Worktabs`、macOS では `~/Library/Application Support/Worktabs` です（[config.md](config.md)）。
+- タブを開いた WSL のディストリには、それぞれ `~/.worktabs` に Worktabs のファイルが残ります。何があり、どう消すかは [wsl.md](wsl.md#worktabs-をディストリから取り除く) にあります。
+
 ## アプリのアイコン
 
 Worktabs は、重なった 3 つのエディタのウィンドウを描いた、青と紫のマークを使います。アプリの起動中は、macOS の Dock のアイコンと Windows のウィンドウのアイコンが、VS Code のテーマとは関係なく、OS のライト／ダークに合わせて変わります。Windows では、別に設定できるアプリのモードではなく、システムの外観（Windows のモード）に従います。
