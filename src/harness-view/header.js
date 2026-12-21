@@ -45,6 +45,9 @@ function attachHeader(closeReport) {
     }
   });
   $('code').addEventListener('click', () => window.host.close());
+  // The Security view lives in this page; only the main frame's bridge has its calls.
+  const security = typeof createSecurityView === 'function' && window.host.securityGet ? createSecurityView({ host: window.host }) : null;
+  if (security) $('security').addEventListener('click', () => window.host.securityOpen?.());
 
   const icons = createIcons({ document });
   $('github').prepend(icons.logo('github'));
@@ -83,13 +86,16 @@ function attachHeader(closeReport) {
       bar.hidden = !Number.isFinite(empty.progress);
       if (!bar.hidden) bar.value = empty.progress;
     }
-    $('code').hidden = !visible && !canBrowse;
+    $('code').hidden = !visible && !canBrowse && !(security && header.canSecurity);
     $('agents').hidden = !visible;
     $('github').hidden = !canBrowse;
     $('github').setAttribute('aria-pressed', String(browsing));
     $('github-bar').hidden = !browsing;
     const showing = mode === 'harness';
     $('code').setAttribute('aria-pressed', String(mode === 'code'));
+    $('security').hidden = !security || !header.canSecurity;
+    $('security').setAttribute('aria-pressed', String(mode === 'security'));
+    security?.show(mode === 'security');
     $('agents').setAttribute('aria-pressed', String(showing || graph));
     if (!showing) closeReport();
     showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });

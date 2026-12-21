@@ -5,6 +5,7 @@ const net = require('node:net');
 const test = require('node:test');
 
 const { createActivity } = require('../src/network/activity');
+const { createConnections } = require('../src/network/connections');
 const { createCoreService, holdPort, protocolOf } = require('../src/network/core-service');
 const { fakeCore } = require('./core-fixture');
 
@@ -28,8 +29,9 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
   const logs = [];
   let tokens = 0;
   const activity = createActivity();
+  const connections = createConnections();
   const service = createCoreService({
-    exe: 'core', enabled: () => state.enabled, activity, rulesText: () => state.rules, hostAddresses: () => state.hosts, ask,
+    exe: 'core', enabled: () => state.enabled, activity, connections, rulesText: () => state.rules, hostAddresses: () => state.hosts, ask,
     log: (line) => logs.push(line), platform,
     token: () => `${String(++tokens).padStart(2, '0')}${'t'.repeat(46)}`,
     spawn: /** @type {any} */ (() => {
@@ -45,7 +47,7 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimer: () => {},
   });
-  return { service, children, timers, holds, logs, activity, state };
+  return { service, children, timers, holds, logs, activity, connections, state };
 }
 
 const tab = (/** @type {string} */ id) => ({ id, source: source(`C:/repo-${id}`) });
@@ -353,4 +355,49 @@ test('a held port resets connections at once and can be released for the core', 
   const again = net.createServer();
   await new Promise((resolve, reject) => { again.once('error', reject); again.listen(port, '127.0.0.1', () => resolve(undefined)); });
   await new Promise((resolve) => again.close(() => resolve(undefined)));
+});
+
+test('open connections follow the core\'s reports, and a restarted core neither duplicates nor keeps them', async () => {
+  const h = harness();
+  assert.ok(await h.service.open(tab('a'), {}));
+  const push = (/** @type {any} */ child, /** @type {object} */ event) => child.stdout.write(`${JSON.stringify(event)}\n`);
+  const [first] = h.children;
+  push(first, { event: 'opened', conn: 1, scope: 'a:1', client: '127.0.0.1:5000' });
+  push(first, { event: 'dest', conn: 1, method: 'CONNECT', host: 'registry.npmjs.org', port: 443, token: 'valid' });
+  push(first, { event: 'opened', conn: 2, scope: 'a:1', client: '127.0.0.1:5001' });
+  push(first, { event: 'dest', conn: 2, method: 'CONNECT', host: 'new.example', port: 443, token: 'valid' });
+  push(first, { event: 'pending', id: 'pending-1', conn: 2, scope: 'a:1', protocol: 'https', host: 'new.example', port: 443, timeoutMs: 60000 });
+  // One that never shows its token is not listed, and a scope the app does not know is not either.
+  push(first, { event: 'opened', conn: 3, scope: 'a:1', client: '127.0.0.1:5002' });
+  push(first, { event: 'opened', conn: 4, scope: 'nobody:1', client: '127.0.0.1:5003' });
+  push(first, { event: 'dest', conn: 4, method: 'CONNECT', host: 'x.example', port: 443, token: 'valid' });
+  push(first, { event: 'stats', conns: [{ conn: 1, up: 100, down: 2000 }, { conn: 2, up: 0, down: 0 }], dropped: 0 });
+  await tick();
+  assert.deepEqual(h.connections.list().map((item) => [item.key, item.host, item.protocol, item.kind, item.up, item.down, item.pending]), [
+    ['1:1', 'registry.npmjs.org', 'https', 'connect', 100, 2000, false],
+    ['1:2', 'new.example', 'https', 'connect', 0, 0, true],
+  ]);
+  assert.deepEqual(h.connections.list()[0].source, { kind: 'workload', worktree: 'C:/repo-a', repository: 'C:/repo' });
+  push(first, { event: 'pendingEnded', id: 'pending-1', result: 'expired' });
+  push(first, { event: 'finished', conn: 1, scope: 'a:1', method: 'CONNECT', host: 'registry.npmjs.org', port: 443, via: 'direct', outcome: 'ok',
+    reason: null, up: 100, down: 2000, ms: 50, token: 'valid', decision: { action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app',
+      addresses: [], unresolved: false, approval: null, via: null, matched: { action: 'allow', reason: 'default-allow', rule: null } } });
+  await tick();
+  assert.deepEqual(h.connections.list().map((item) => [item.key, item.pending]), [['1:2', false]]);
+  assert.equal(h.activity.recent().length, 1);
+  // The core exits with a connection open: it was reset, so it goes; the new core starts its
+  // numbers again, and its first connection is a new one.
+  first.emit('exit', 1);
+  await tick();
+  assert.deepEqual(h.connections.list(), []);
+  h.timers[0].fn();
+  await tick();
+  await tick();
+  const second = h.children[1];
+  push(second, { event: 'opened', conn: 1, scope: 'a:1', client: '127.0.0.1:5004' });
+  push(second, { event: 'dest', conn: 1, method: 'HTTP', host: 'example.com', port: 80, token: 'valid' });
+  // A late line from the old process changes nothing.
+  push(first, { event: 'stats', conns: [{ conn: 2, up: 9, down: 9 }], dropped: 0 });
+  await tick();
+  assert.deepEqual(h.connections.list().map((item) => [item.key, item.host, item.protocol, item.kind]), [['2:1', 'example.com', 'http', 'http']]);
 });

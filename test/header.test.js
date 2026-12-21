@@ -94,3 +94,46 @@ test('the header follows page changes and leaves report data alone while it is o
   keydown({ key: 'Escape' });
   assert.deepEqual(events, ['report', 'release', 'other', 'release', 'other', 'close']);
 });
+
+test('the Security button shows its view only where the main process offers it', () => {
+  const elements = new Map();
+  const get = (id) => {
+    if (!elements.has(id)) elements.set(id, {
+      dataset: {}, prepend() {}, addEventListener(type, fn) { this[type] = fn; }, querySelectorAll: () => [], querySelector() { return {}; },
+      style: { setProperty() {} }, setAttribute(name, value) { this[name] = value; }, closest() { return this; },
+      getAttribute(name) { return this[name] ?? null; }, removeAttribute(name) { delete this[name]; },
+    });
+    return elements.get(id);
+  };
+  let header;
+  const shown = [];
+  const opened = [];
+  const host = {
+    platform: 'win32', onWidth() {}, onCounts() {}, onTheme() {}, onHeader(fn) { header = fn; }, close() {},
+    securityGet() {}, securityOpen() { opened.push('security'); },
+  };
+  const context = vm.createContext({
+    window: { host, githubBrowser: { onState() {} } },
+    document: { body: get('body'), getElementById: get, addEventListener() {} },
+    attachStartup: () => () => {}, createPageTheme: () => () => {}, createIcons: () => ({ logo() {} }), runPending, showKeyPresses: () => {},
+    t: (text) => text, showAgents: () => {}, createSecurityView: ({ host: given }) => {
+      assert.equal(given, host);
+      return { show: (on) => shown.push(on) };
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/header.js'), 'utf8'), context);
+  context.attachHeader(() => {});
+  header({ mode: 'code', visible: false, canSecurity: false });
+  assert.equal(get('security').hidden, true);
+  header({ mode: 'code', visible: false, canSecurity: true });
+  assert.equal(get('security').hidden, false);
+  // With no repository tab, Code still leads back from the Security view.
+  assert.equal(get('code').hidden, false);
+  get('security').click();
+  assert.deepEqual(opened, ['security']);
+  header({ mode: 'security', visible: true, canSecurity: true });
+  assert.equal(get('security')['aria-pressed'], 'true');
+  assert.equal(get('code')['aria-pressed'], 'false');
+  header({ mode: 'harness', visible: true, canSecurity: true });
+  assert.deepEqual(shown, [false, false, true, false]);
+});

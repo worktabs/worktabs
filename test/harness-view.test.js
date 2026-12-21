@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, enabled = true, fallbackRepo, callHelper, visualizer, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, enabled = true, fallbackRepo, callHelper, visualizer, load = async (repo) => ({ repo, record: {} }), security } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    enabled, fallbackRepo, callHelper, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    enabled, fallbackRepo, security, callHelper, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -124,7 +124,7 @@ test('the header follows a late repository and host, and stays hidden when recor
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', graphEnabled: false, canGraph: false, canBrowse: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', graphEnabled: false, canGraph: false, canBrowse: false, canSecurity: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -222,7 +222,7 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', graphEnabled: true, canGraph: true, repo: '/repo', distro: '', canBrowse: false });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', graphEnabled: true, canGraph: true, repo: '/repo', distro: '', canBrowse: false, canSecurity: false });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
@@ -259,4 +259,21 @@ test('only the active workbench shows startup and dropping its last reveal clear
   harness.sync();
   assert.deepEqual(log, [['harness:send', 'harness:header', harness.header()]]);
   assert.equal(harness.header().reveal, null);
+});
+
+test('the Security view covers the whole app, also with the Harness setting off', async () => {
+  const off = setup();
+  off.harness.openSecurity();
+  assert.equal(off.harness.isOpen(), false);
+  const { harness, active, log } = setup({ security: true, enabled: false, load: assert.fail });
+  Object.assign(active, { repo: '/repo', folder: '/repo' });
+  assert.equal(harness.header().canSecurity, true);
+  harness.openSecurity();
+  assert.equal(harness.header().mode, 'security');
+  assert.equal(harness.current(), null);
+  assert.equal(await harness.get(), null);
+  assert.deepEqual(log.filter(([what]) => what === 'tab:visible'), [['tab:visible', false]]);
+  harness.close();
+  assert.equal(harness.header().mode, 'code');
+  assert.deepEqual(log.filter(([what]) => what === 'tab:visible'), [['tab:visible', false], ['tab:visible', true]]);
 });

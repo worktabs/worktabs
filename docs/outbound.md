@@ -2,7 +2,7 @@
 
 Outbound rules decide which destinations the app, a repository or a worktree may connect to. This page defines how they behave. The planned work is tracked in [#369](https://github.com/worktabs/worktabs/issues/369).
 
-**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). There is no view of the activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
+**Status:** the rules apply to the requests Electron sends and to the links Worktabs opens in the browser (see [Electron](#electron)). The [Security view](#security-view) shows the activity live. There is no report of past activity and no place to approve a connection yet ([#372](https://github.com/worktabs/worktabs/issues/372)). Workloads (code-server, extensions, agents, terminals) are not covered by the rules yet ([#373](https://github.com/worktabs/worktabs/issues/373) to [#377](https://github.com/worktabs/worktabs/issues/377)). As a preview you can turn on [outbound recording](#the-core) for local tabs: the core decides each connection of their proxy-aware tools with the rules, records the decision and blocks nothing.
 
 ## Modes
 
@@ -140,7 +140,24 @@ Limits:
 
 ### Activity
 
-Each decision is kept in memory for the activity view ([#372](https://github.com/worktabs/worktabs/issues/372)), the last 1,000 of them. An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. A connection the [core](#the-core) relayed also has its outcome: the result and its reason code, the bytes each way, how long it lasted and whether it carried its token. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
+Each decision is kept in memory for the [Security view](#security-view), the last 1,000 of them. An event has the time, the path, the source (kind, repository, worktree), the protocol, host and port, the action and reason, the rule, the mode and scope, whether it was a handoff, and the kind of request. A connection the [core](#the-core) relayed also has its outcome: the result and its reason code, the bytes each way, how long it lasted and whether it carried its token. It never has the URL's path or query, headers, cookies, bodies or command arguments. A tab's requests to its own local services are not recorded when they are allowed: they are most of its requests and say nothing about where data goes.
+
+## Security view
+
+**Security** in the title bar opens the Security view in the tab area, like Dashboard. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. A report of past activity, approvals and rules made from a row come later ([#372](https://github.com/worktabs/worktabs/issues/372)).
+
+- **Recording of tabs** says whether the core records the tabs' connections: on, on with no tab recorded yet, interrupted, or off. When it is off, only Worktabs' own requests appear.
+- **Tiles:** active connections with how many wait for an answer, the current upload and download rates, the count of each outcome, and the bytes sent and received.
+- **Active connections:** each open connection relayed by the core, with its destination, source, how long it has been open and its bytes so far. One the core holds for an answer is marked PENDING and listed first. It is shown only; there is no place to answer yet.
+- **Live feed:** the connections that ended, newest first, in two lines: time, source, destination and protocol, outcome, bytes each way and duration; then the environment, how the rules decided, and how the connection ended (with the core's reason code).
+- **Outcomes:** OK (completed), CLOSED (closed by either side), REJECTED (refused), ERROR (failed) and HANDOFF (handed to the system browser, another app or your own upstream proxy, whose next step is outside Worktabs). Each is written out on its badge as well as colored. Electron does not say how a request ended, so an allowed one is OK.
+- **Monitored connections:** a connection that was only recorded (in Monitor, or on a path that cannot block) says so, and says what the rules would have done. A denial that would have applied is highlighted.
+- **Sources:** a tab's repository and worktree. Worktabs' own requests are labelled **Shared**, and a request Worktabs cannot attribute is labelled **Unknown source**. The agent and the process are not known yet.
+- **Not measured:** Electron does not report bytes, so its rows say "Not measured" instead of 0 B, and the transfer tiles count them apart. Rates need the core, and say "Not measured" without it.
+- **Filters:** repository, worktree, agent, environment (Windows, macOS, WSL or SSH, from the worktree's folder) and destination above the tabs, and the outcome toggles and a text search in the feed's heading. They apply to the tiles and the rows alike.
+- **Clear** empties the feed in the view (open connections stay), and **LIVE** pauses the feed until you click it again.
+
+Open connections are counted per run of the core. When the core restarts, the connections it had are gone (they were reset with it), and the new run's connections are new ones, so nothing is counted twice. The view reads everything again each time it opens.
 
 ## The core
 
@@ -236,10 +253,12 @@ On local tabs the core observes; it does not enforce. Its path (`core-local`) re
 - `request-hooks.js`: Electron keeps one listener of each request event per session, and a second registration replaces the first. Every handler of a session registers here instead and shares that listener. The outbound check runs first.
 - `electron-outbound.js`: the check on each session, the opener for external links, and the coverage of Electron's paths (`electronCoverage`).
 - `activity.js`: the bounded history of decisions, and listeners for new ones.
+- `connections.js`: the connections the core relays that are still open, by run of the core, with their bytes and rates.
+- `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, and the open connections, sent in batches.
 - `rules-store.js`: the rules file, the trusted copy and the confirmation dialog.
 - `core-process.js`: one run of the core: its process and the line protocol (versioned by `hello`).
 - `core-env.js`: the proxy variables of a scope, and reading your own proxy from the variables a tab would get.
-- `core-service.js`: starting the core when a tab needs it, sending it the rules, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, the core's questions to the user, and the core's events as activity.
+- `core-service.js`: starting the core when a tab needs it, sending it the rules, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, the core's questions to the user, and the core's events as activity and open connections.
 - `native/core`: the core itself (Rust). It speaks one JSON object per line on stdin and stdout and exits when its input closes, so it never outlives Worktabs. `src/policy/` has the same rules as `addresses.js`, `destinations.js`, `policy.js` and `coverage.js`; `test/fixtures/outbound-policy.json` holds the cases both must pass. Callers that connect by themselves can ask it for a decision without a connection (`query`).
 
 Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`, `upstream-proxy`, `proxy-target-unknown`) for the activity view's labels. The history records the outcome of each connection separately (ok, closed, rejected, error).

@@ -26,6 +26,8 @@ const {
 
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
+const { createConnections } = require('./network/connections');
+const { createSecurityFeed } = require('./network/security-feed');
 const { supportsEnvProxy } = require('./network/core-env');
 const { createCoreService } = require('./network/core-service');
 const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, hostAddressReader, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
@@ -322,6 +324,8 @@ const outboundRules = createRulesStore({
 });
 outboundRules.load();
 const outboundActivity = createActivity();
+// The connections the core relays that have not ended yet, for the Security view.
+const outboundConnections = createConnections();
 // The port of the code-server serving each folder in the workbench sessions (connectInstance):
 // the tabs' local services. The update probe connects with no folder ('').
 const instancePorts = new Map();
@@ -407,7 +411,7 @@ const config = loadConfig(path.join(__dirname, '..'), dataDir, app.isPackaged);
 const CORE_NAME = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
 const coreService = createCoreService({
   exe: app.isPackaged ? path.join(NATIVE_DIR, CORE_NAME) : path.join(__dirname, '..', 'native', 'core', 'target', 'release', CORE_NAME),
-  enabled: () => config.outboundRecording, activity: outboundActivity, rulesText: () => outboundRules.current().text,
+  enabled: () => config.outboundRecording, activity: outboundActivity, connections: outboundConnections, rulesText: () => outboundRules.current().text,
   hostAddresses: hostAddressReader(), log: (line) => console.error(line), ask: askOutbound,
 });
 outboundRulesChanged = () => coreService.rulesChanged();
@@ -1487,7 +1491,7 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  enabled: Boolean(harnessRecord), layout, callHelper,
+  enabled: Boolean(harnessRecord), layout, callHelper, security: true,
   visualizer: config.visualizer === true ? visualizer : undefined,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
@@ -1509,6 +1513,18 @@ const harness = createHarnessView({
     pushState();
   },
 });
+
+// The Security view's Live tab (src/harness-view/security.js): what it shows is sent only while it
+// is open; it reads a snapshot each time it opens.
+const securityFeed = createSecurityFeed({
+  activity: outboundActivity, connections: outboundConnections,
+  recording: () => ({ state: coreService.status().state }),
+  send: (type, data) => {
+    const page = harnessView?.webContents;
+    if (page && !page.isDestroyed() && harness.header().mode === 'security') page.send('security:event', type, data);
+  },
+});
+
 
 // ---- Development control port --------------------------------------------------------------
 
@@ -1565,6 +1581,8 @@ registerIpc(ipcMain, appIpcRoutes({
     : appDialogs.fromSettingsDialog(sender),
   graphCommand: (sender, message) => sender === harnessView?.webContents && harness.graphCommand(message),
   githubCommand: (sender, action) => sender === harnessView?.webContents && harness.githubCommand(action),
+  isSecurityPage: (sender) => sender === harnessView?.webContents, openSecurity: () => harness.openSecurity(),
+  securitySnapshot: () => securityFeed.snapshot(),
   resizeSidebar: (width) => windowLayout.resize(width),
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
