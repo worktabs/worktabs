@@ -187,6 +187,20 @@ test('Settings disables Apply updates while another extension action runs, acros
   assert.deepEqual(calls, ['later', 'start']);
 });
 
+test('returning to stable warns about data and confirms the displayed version', () => {
+  const { document, el } = dom();
+  const element = document.createElement('section');
+  const calls = [];
+  const host = { startAppUpdate: (version) => calls.push(version) };
+  const card = createAppUpdateCard({ element, host, dom: { el }, t, listText: String });
+  card.render({ status: 'available', version: '0.6.0', from: '0.7.0-preview.1', returnToStable: true, canApply: true });
+  assert.match(element.textContent, /Back up your data/);
+  const buttons = element.querySelectorAll('.update-actions button');
+  assert.deepEqual(buttons.map((button) => button.textContent), ['Install stable v0.6.0', 'Release notes', 'Cancel']);
+  buttons[0].click();
+  assert.deepEqual(calls, ['0.6.0']);
+});
+
 test('the Worktabs update card offers what each state allows', () => {
   const { document, el } = dom();
   const element = document.createElement('section');

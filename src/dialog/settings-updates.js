@@ -1,6 +1,8 @@
 // The updater owns each operation. Opening Settings reads its current state
 // once and follows changes without triggering another check or installation.
 const settingsCheckEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-check'));
+const settingsPreviewsEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-previews'));
+const settingsStableEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-stable'));
 const settingsStatusEl = document.getElementById('settings-update-status');
 const settingsUpdateHost = window.host.settings;
 const settingsCardOptions = {
@@ -16,9 +18,9 @@ function showAppResult(message, error = false) {
 // Staging errors appear on the card. Failures before a state change (for
 // example, saving a skipped version) still need a visible response.
 function appAction(action) {
-  return async () => {
+  return async (...args) => {
     const dialog = settingsDialog;
-    const result = await action().catch((error) => ({ error: error.message }));
+    const result = await action(...args).catch((error) => ({ error: error.message }));
     if (settingsDialog === dialog && result?.error) showAppResult(result.error, true);
   };
 }
@@ -47,6 +49,18 @@ extensionBusyListeners.push(settingsExtensionCard.block);
 
 let settingsSnapshot = null;
 let checkingApp = false;
+let savingChannel = false;
+
+function updateChannelControls() {
+  const busy = checkingApp || savingChannel;
+  settingsPreviewsEl.disabled = busy || settingsSnapshot?.appUpdate.status === 'downloading';
+  settingsCheckEl.disabled = busy || appUpdateBusy();
+  settingsStableEl.disabled = settingsCheckEl.disabled || Boolean(settingsSnapshot?.appUpdate.returnToStable);
+  const preview = settingsDialog?.appVersion?.includes('-preview.');
+  settingsStableEl.hidden = !preview || settingsPreviewsEl.checked;
+  document.getElementById('settings-channel-hint').textContent = preview && settingsPreviewsEl.checked
+    ? t('Saved immediately. Turn off to return to stable.') : t('Saved immediately');
+}
 
 function appUpdateBusy() {
   return ['downloading', 'ready', 'waiting'].includes(settingsSnapshot?.appUpdate.status);
@@ -59,7 +73,7 @@ function renderSettingsUpdates(state) {
   // Keep the other card's focus intact while progress changes.
   if (JSON.stringify(previous?.appUpdate) !== JSON.stringify(appUpdate)) {
     settingsAppCard.render(appUpdate);
-    settingsCheckEl.disabled = checkingApp || appUpdateBusy();
+    updateChannelControls();
     if (appUpdate.status !== 'none') settingsStatusEl.hidden = true;
   }
   if (JSON.stringify(previous?.update) !== JSON.stringify(update)) {
@@ -71,10 +85,16 @@ function renderSettingsUpdates(state) {
 
 function followSettingsUpdates(dialog) {
   settingsCheckEl.hidden = !dialog.canCheckApp;
-  settingsCheckEl.disabled = false;
+  const version = dialog.appVersion;
+  document.getElementById('settings-version').textContent = !version ? '' : version.includes('-preview.')
+    ? t('Preview v{version}', { version }) : t('Stable v{version}', { version });
+  document.getElementById('settings-channel').hidden = !dialog.canCheckApp;
+  settingsPreviewsEl.checked = dialog.previewReleases === true;
+  savingChannel = false;
   settingsStatusEl.hidden = true;
   checkingApp = false;
   settingsSnapshot = null;
+  updateChannelControls();
   settingsAppCard.render(null);
   settingsExtensionCard.render(null);
   settingsUpdateHost.updates().catch((error) => ({ error: error.message })).then((state) => {
@@ -85,18 +105,37 @@ function followSettingsUpdates(dialog) {
   });
 }
 
-settingsCheckEl.addEventListener('click', async () => {
+settingsPreviewsEl.addEventListener('change', async () => {
+  const dialog = settingsDialog;
+  if (!dialog?.canCheckApp || settingsPreviewsEl.disabled) return;
+  savingChannel = true;
+  updateChannelControls();
+  showAppResult('');
+  const enabled = settingsPreviewsEl.checked;
+  const result = await settingsUpdateHost.setPreviewReleases(enabled).catch((error) => ({ ok: false, error: error.message }));
+  if (settingsDialog !== dialog) return;
+  savingChannel = false;
+  if (!result?.ok) {
+    settingsPreviewsEl.checked = !enabled;
+    showAppResult(result?.error || t('Could not save the release channel.'), true);
+  }
+  updateChannelControls();
+});
+
+async function checkWorktabs(action) {
   const dialog = settingsDialog;
   if (!dialog?.canCheckApp || settingsCheckEl.disabled) return;
   checkingApp = true;
-  settingsCheckEl.disabled = true;
+  updateChannelControls();
   showAppResult(t('Checking…'));
-  const result = await window.host.settings.checkApp().catch((error) => ({ error: error.message, message: '', offered: false }));
+  const result = await action().catch((error) => ({ error: error.message, message: '', offered: false }));
   if (settingsDialog !== dialog) return;
   checkingApp = false;
-  settingsCheckEl.disabled = appUpdateBusy();
+  updateChannelControls();
   showAppResult(result?.error || (result?.offered ? '' : result?.message) || '', Boolean(result?.error));
-});
+}
+settingsCheckEl.addEventListener('click', () => checkWorktabs(settingsUpdateHost.checkApp));
+settingsStableEl.addEventListener('click', () => checkWorktabs(settingsUpdateHost.returnToStable));
 
 settingsUpdateHost.onUpdates((state) => {
   if (settingsDialog) renderSettingsUpdates(state);
