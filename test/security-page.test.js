@@ -111,14 +111,15 @@ function setup({ core = 'active' } = {}) {
   for (const file of ['security-model.js', 'security.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
   }
-  const view = context.createSecurityView({ host, schedule: (/** @type {() => void} */ fn) => { timers.push(fn); return timers.length; }, now: () => NOW });
+  const clock = { now: NOW };
+  const view = context.createSecurityView({ host, schedule: (/** @type {() => void} */ fn) => { timers.push(fn); return timers.length; }, now: () => clock.now });
   const emit = (/** @type {string} */ type, /** @type {any} */ payload) => { for (const fn of listeners) fn(type, payload); };
   const flush = async () => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
     for (const fn of timers.splice(0)) fn();
   };
   const $ = (/** @type {string} */ id) => document.getElementById(id);
-  return { document, view, emit, flush, $, data, history, gets: () => gets };
+  return { document, view, emit, flush, $, data, history, clock, gets: () => gets };
 }
 
 const HOUR = 3600 * 1000;
@@ -443,4 +444,28 @@ test('clearing the history asks the app, and empties the Report only when it was
   selectTab($, 'live');
   await flush();
   assert.equal(rows($).length, 5);
+});
+
+test('a record read with the period and sent again in a batch is counted once, and an open Report keeps its period up to now', async () => {
+  const { view, flush, $, history, emit, clock } = setup();
+  view.show(true);
+  selectTab($, 'report');
+  await flush();
+  // The batch overlaps what the page read: only the new record joins.
+  const fresh = record(500, { time: NOW, host: 'new.example' });
+  emit('update', { records: [], core: { state: 'active' }, history: [history.records[history.records.length - 2], fresh] });
+  await flush();
+  assert.equal($('sec-report-records').textContent, '17');
+  emit('update', { records: [], core: { state: 'active' }, history: [fresh] });
+  await flush();
+  assert.equal($('sec-report-records').textContent, '17');
+  // 24 hours, then most of a day passes with the view open and nothing new: the old records leave.
+  history.records.push(fresh);
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '1d').click();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '5');
+  clock.now = NOW + 23.5 * HOUR;
+  await flush();
+  assert.equal($('sec-report-records').textContent, '1');
+  assert.deepEqual(texts($('sec-table-body').querySelectorAll('.sec-dest')), ['new.example:443']);
 });

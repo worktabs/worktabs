@@ -274,14 +274,22 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     if (data.core) state.core = data.core;
     if (data.historyCleared) state.report.records = [];
     if (data.history && state.report.loaded) {
-      // The period runs up to now: what the history adds joins it.
-      const added = data.history.filter((/** @type {any} */ row) => row.time >= state.report.since);
-      if (added.length) {
-        state.report.records = [...state.report.records, ...added];
-        state.report.until = Math.max(state.report.until, now());
-      }
+      // The period runs up to now: what the history adds joins it. The history numbers records
+      // in order, so one the page read with the period is not added again.
+      const last = state.report.records.reduce((max, row) => Math.max(max, row.id), 0);
+      const added = data.history.filter((/** @type {any} */ row) => row.id > last);
+      if (added.length) state.report.records = [...state.report.records, ...added];
+      advanceReport();
     }
     soon();
+  }
+
+  // Moves the period up to now: its start follows its end, and records before it leave.
+  function advanceReport() {
+    const until = now();
+    const since = model.periodStart(state.report.period, until);
+    if (since > state.report.since) state.report.records = state.report.records.filter((row) => row.time >= since);
+    state.report = { ...state.report, since: Math.max(since, state.report.since), until: Math.max(until, state.report.until) };
   }
 
   function soon() {
@@ -893,6 +901,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     tickTimer = null;
     if (!state.visible) return;
     if (state.tab === 'live' && state.open.length) renderActive(model.filterOpen(state.open, state.filters));
+    // A Report left open keeps its period up to now, also with no new records.
+    if (state.tab === 'report' && state.report.loaded && now() - state.report.until >= 60000) {
+      advanceReport();
+      render();
+    }
     tickTimer = schedule(tick, 1000);
   }
 
