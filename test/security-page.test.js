@@ -243,3 +243,18 @@ test('with recording off, the view says so and shows no rates', async () => {
   assert.deepEqual(tiles($, 'sec-live-active').slice(1), ['Upload rate—Not measured', 'Download rate—Not measured']);
   assert.match($('sec-active-list').textContent, /Recording is off/);
 });
+
+test('new rows leave a filter select alone unless its choices change', async () => {
+  const { view, flush, $, emit } = setup();
+  view.show(true);
+  await flush();
+  const before = $('sec-filter-worktree').querySelectorAll('option');
+  emit('update', { records: [record(6)], core: { state: 'active' } });
+  await flush();
+  const after = $('sec-filter-worktree').querySelectorAll('option');
+  assert.equal(after.length, before.length);
+  assert.ok(after.every((/** @type {any} */ option, /** @type {number} */ index) => option === before[index]));
+  emit('update', { records: [record(7, { source: { worktree: 'C:\\repos\\api-new' } })], core: { state: 'active' } });
+  await flush();
+  assert.equal($('sec-filter-worktree').querySelectorAll('option').length, before.length + 1);
+});

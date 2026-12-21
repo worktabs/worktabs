@@ -14,7 +14,7 @@ const decision = (fields = {}) => /** @type {import('../src/network/policy').Dec
 const tree = (/** @type {string} */ worktree) => /** @type {const} */ ({ kind: 'workload', worktree, repository: 'C:/repo', launch: 'x' });
 const npm = { protocol: 'https', host: 'registry.npmjs.org', port: 443 };
 
-function setup() {
+function setup(state = { value: 'active' }) {
   const activity = createActivity({ now: () => 5000 });
   const connections = createConnections({ now: () => 4000 });
   /** @type {(() => void)[]} */
@@ -22,7 +22,7 @@ function setup() {
   /** @type {any[]} */
   const sent = [];
   const feed = createSecurityFeed({
-    activity, connections, environmentOf: (source) => environmentOf(source, 'win32'), recording: () => ({ state: 'active' }),
+    activity, connections, environmentOf: (source) => environmentOf(source, 'win32'), recording: () => ({ state: state.value }),
     send: (type, data) => sent.push([type, data]), schedule: (fn) => timers.push(fn),
   });
   const flush = () => { for (const fn of timers.splice(0)) fn(); };
@@ -85,4 +85,26 @@ test('the environment is the worktree\'s: WSL, SSH or this machine', () => {
   assert.equal(environmentOf(tree('C:/repo'), 'win32'), 'windows');
   assert.equal(environmentOf({ kind: 'app' }, 'darwin'), 'macos');
   assert.equal(environmentOf({ kind: 'unknown' }, 'linux'), 'linux');
+});
+
+test('a change of the recording state alone reaches the page', () => {
+  const state = { value: 'active' };
+  const { feed, sent, flush } = setup(state);
+  assert.equal(feed.snapshot().core.state, 'active');
+  // Nothing changed: nothing to send.
+  feed.refresh();
+  flush();
+  assert.deepEqual(sent, []);
+  // The core exits with no connection open, then comes back.
+  state.value = 'interrupted';
+  feed.refresh();
+  flush();
+  assert.deepEqual(sent.map(([, data]) => [data.core.state, data.records.length, 'open' in data]), [['interrupted', 0, false]]);
+  feed.refresh();
+  flush();
+  assert.equal(sent.length, 1);
+  state.value = 'active';
+  feed.refresh();
+  flush();
+  assert.equal(sent.at(-1)[1].core.state, 'active');
 });

@@ -125,12 +125,17 @@ function createSecurityFeed({ activity, connections, environmentOf: where = envi
   let queued = [];
   let openChanged = false;
   let timer = null;
+  // The recording state last sent, so a change alone (the core exited or came back with no
+  // traffic) still reaches the page.
+  let sentState = '';
 
   const openRows = () => connections.list().map((item) => ({ ...item, source: feedSource(item.source, where) }));
 
   function flush() {
     timer = null;
-    const data = { records: queued, core: recording(), ...(openChanged ? { open: openRows() } : {}) };
+    const core = recording();
+    sentState = core.state;
+    const data = { records: queued, core, ...(openChanged ? { open: openRows() } : {}) };
     queued = [];
     openChanged = false;
     send('update', data);
@@ -153,10 +158,17 @@ function createSecurityFeed({ activity, connections, environmentOf: where = envi
 
   /** Everything the page shows, at once. */
   function snapshot() {
-    return { records: activity.recent().map((event) => feedRecord(event, where)), open: openRows(), core: recording() };
+    const core = recording();
+    sentState = core.state;
+    return { records: activity.recent().map((event) => feedRecord(event, where)), open: openRows(), core };
   }
 
-  return { snapshot };
+  // The recording state may have changed: send it if it did.
+  function refresh() {
+    if (recording().state !== sentState) soon();
+  }
+
+  return { snapshot, refresh };
 }
 
 module.exports = { createSecurityFeed, environmentOf, feedRecord, outcomeOf };

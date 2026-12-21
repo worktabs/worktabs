@@ -30,7 +30,10 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
   let tokens = 0;
   const activity = createActivity();
   const connections = createConnections();
+  /** @type {string[]} */
+  const statuses = [];
   const service = createCoreService({
+    statusChanged: () => statuses.push(service.status().state),
     exe: 'core', enabled: () => state.enabled, activity, connections, rulesText: () => state.rules, hostAddresses: () => state.hosts, ask,
     log: (line) => logs.push(line), platform,
     token: () => `${String(++tokens).padStart(2, '0')}${'t'.repeat(46)}`,
@@ -47,7 +50,7 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimer: () => {},
   });
-  return { service, children, timers, holds, logs, activity, connections, state };
+  return { service, children, timers, holds, logs, activity, connections, statuses, state };
 }
 
 const tab = (/** @type {string} */ id) => ({ id, source: source(`C:/repo-${id}`) });
@@ -387,12 +390,16 @@ test('open connections follow the core\'s reports, and a restarted core neither 
   assert.equal(h.activity.recent().length, 1);
   // The core exits with a connection open: it was reset, so it goes; the new core starts its
   // numbers again, and its first connection is a new one.
+  // Each change of the core's state is told, with or without traffic.
+  assert.deepEqual(h.statuses, ['active', 'active']);
   first.emit('exit', 1);
   await tick();
   assert.deepEqual(h.connections.list(), []);
+  assert.equal(h.statuses.at(-1), 'interrupted');
   h.timers[0].fn();
   await tick();
   await tick();
+  assert.equal(h.statuses.at(-1), 'active');
   const second = h.children[1];
   push(second, { event: 'opened', conn: 1, scope: 'a:1', client: '127.0.0.1:5004' });
   push(second, { event: 'dest', conn: 1, method: 'HTTP', host: 'example.com', port: 80, token: 'valid' });

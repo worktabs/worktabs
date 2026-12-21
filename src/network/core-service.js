@@ -85,13 +85,15 @@ const KINDS = /** @type {Record<string, string>} */ ({ CONNECT: 'connect', HTTP:
  *   ask?: (question: Question) => Promise<'allowOnce' | 'deny' | null>,
  *   spawn?: typeof import('child_process').spawn, hold?: typeof holdPort, token?: () => string,
  *   setTimer?: (fn: () => void, ms: number) => any, clearTimer?: (timer: any) => void, now?: () => number,
- *   platform?: NodeJS.Platform,
+ *   platform?: NodeJS.Platform, statusChanged?: () => void,
  * }} options
+ * `statusChanged`: called when status() may say something else (the core started, exited or
+ * stopped, or a scope opened or closed), so a view of it need not wait for traffic.
  */
 function createCoreService({
   exe, enabled, activity, connections, rulesText = () => null, hostAddresses = () => [], log = () => {}, ask, spawn, hold = holdPort,
   token = () => crypto.randomBytes(24).toString('hex'), setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now,
-  platform = process.platform,
+  platform = process.platform, statusChanged = () => {},
 }) {
   /** @type {Core | null} */
   let core = null;
@@ -165,6 +167,7 @@ function createCoreService({
     core = proc;
     failures = 0;
     state = 'active';
+    statusChanged();
     // The rules go first, so no scope decides a connection without them.
     await sendRules(proc);
     let moved = 0;
@@ -253,9 +256,11 @@ function createCoreService({
     core = null;
     if (stopping) {
       state = 'idle';
+      statusChanged();
       return;
     }
     state = 'interrupted';
+    statusChanged();
     interruption = { since: now(), reason: 'exited' };
     log(`outbound core: exited; ${scopes.size} tab(s) cannot connect out until it is back`);
     for (const scope of scopes.values()) {
@@ -404,6 +409,7 @@ function createCoreService({
     }
     scopes.set(scope.name, scope);
     tabReasons.set(tab.id, 'recording');
+    statusChanged();
     let closed = false;
     return {
       env: proxyEnv({ port: scope.port, token: scope.token, base, local, nodeEnvProxy }),
@@ -425,6 +431,7 @@ function createCoreService({
     core?.request('closeScope', { scope: scope.name }).catch(() => {});
     // Turned off meanwhile: the core goes with the last tab that used it.
     if (!scopes.size && !enabled()) stop();
+    statusChanged();
   }
 
   /**
@@ -464,6 +471,7 @@ function createCoreService({
     state = 'idle';
     proc?.stop();
     stopping = false;
+    statusChanged();
   }
 
   return { open, coverage, status, stop, rulesChanged };

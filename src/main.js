@@ -326,6 +326,8 @@ outboundRules.load();
 const outboundActivity = createActivity();
 // The connections the core relays that have not ended yet, for the Security view.
 const outboundConnections = createConnections();
+// What the Security view reads (set up with the harness view below).
+let securityFeed = null;
 // The port of the code-server serving each folder in the workbench sessions (connectInstance):
 // the tabs' local services. The update probe connects with no folder ('').
 const instancePorts = new Map();
@@ -413,6 +415,7 @@ const coreService = createCoreService({
   exe: app.isPackaged ? path.join(NATIVE_DIR, CORE_NAME) : path.join(__dirname, '..', 'native', 'core', 'target', 'release', CORE_NAME),
   enabled: () => config.outboundRecording, activity: outboundActivity, connections: outboundConnections, rulesText: () => outboundRules.current().text,
   hostAddresses: hostAddressReader(), log: (line) => console.error(line), ask: askOutbound,
+  statusChanged: () => securityFeed?.refresh(),
 });
 outboundRulesChanged = () => coreService.rulesChanged();
 
@@ -1133,6 +1136,7 @@ const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensio
   rememberCandidate, readVsix, localExtensions, saveSources: sourcesPane.save,
   // A new stalled period shows on the Dashboard at once.
   dashboardChanged: () => visualizer.refreshStalled(),
+  outboundChanged: () => securityFeed?.refresh(),
 });
 
 // The Local MCP page in Settings. The listener itself starts once, when the app does.
@@ -1516,7 +1520,7 @@ const harness = createHarnessView({
 
 // The Security view's Live tab (src/harness-view/security.js): what it shows is sent only while it
 // is open; it reads a snapshot each time it opens.
-const securityFeed = createSecurityFeed({
+securityFeed = createSecurityFeed({
   activity: outboundActivity, connections: outboundConnections,
   recording: () => ({ state: coreService.status().state }),
   send: (type, data) => {

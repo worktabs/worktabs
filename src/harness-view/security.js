@@ -260,12 +260,20 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
           : t('Only Worktabs’ own requests are shown. To see what tabs connect to, turn on Outbound recording (preview) in Worktabs settings > Network.');
   }
 
+  // The choices each select was last built with: a select is built again only when they change,
+  // so new rows never close or reset one a keyboard user has open.
+  /** @type {Record<string, string>} */
+  const built = {};
+
   // The source selects offer what the other filters leave, with "All" first.
   /** @param {any[]} items */
   function renderFilters(items) {
     const options = model.filterOptions(items, state.filters);
     for (const key of model.SOURCE_KEYS) {
       const select = /** @type {HTMLSelectElement} */ ($(`sec-filter-${key}`));
+      const choices = JSON.stringify(options[key]);
+      if (built[key] === choices && select.value === state.filters[key]) continue;
+      built[key] = choices;
       select.replaceChildren();
       const all = /** @type {HTMLOptionElement} */ (el('option', null, t('All')));
       all.value = '';

@@ -308,6 +308,7 @@ test('Settings saves outbound recording for the tabs started from then on', asyn
     usagePolling: { refresh: () => {} }, pushState: () => {}, messageBox: () => {}, showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
     openPath: async () => '', repositories: {}, refreshRepos: () => {}, repoRoot: async () => null,
     rememberCandidate: () => null, readVsix: () => null, localExtensions: () => [], schedule: () => {},
+    outboundChanged: () => calls.push('security view'),
   });
   const same = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'manual' };
   await actions.saveSettings({ ...same, outboundRecording: true });
@@ -317,5 +318,6 @@ test('Settings saves outbound recording for the tabs started from then on', asyn
   assert.equal(config.outboundRecording, true, 'only a boolean changes it');
   await actions.saveSettings({ ...same, outboundRecording: false });
   assert.equal(config.outboundRecording, false);
-  assert.deepEqual(calls, [['outboundRecording'], [], [], ['outboundRecording']]);
+  // The Security view is told each time, since it says whether tabs are recorded.
+  assert.deepEqual(calls, [['outboundRecording'], 'security view', [], [], ['outboundRecording'], 'security view']);
 });
