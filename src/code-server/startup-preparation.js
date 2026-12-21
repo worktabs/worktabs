@@ -23,7 +23,8 @@ function wrapperProblem({ agents, platform, wrapExe, exists, error }) {
 // `wrapper()`: wrapperProblem. `specs()`: the extensions to install. `changed()`: the side bar is
 // to show the failure.
 async function prepareCodeServer({ config, show, startup, ensureCodeServer, createServers, made, wrapper, specs, changed }) {
-  let codeServerDir = config.codeServerDir;
+  // A stand-in from a development check (WORKTABS_CODE_SERVER_DIR) is used as it is.
+  let codeServerDir = config.devCodeServerDir;
   if (!codeServerDir) {
     try {
       show('Worktabs', t('Preparing code-server {version}…', { version: config.codeServerVersion }));

@@ -458,7 +458,7 @@ function clearPortStorage(ports) {
 
 const windowLayout = createWindowLayout({
   header: () => ({ open: harness.isOpen(), ...harness.header() }),
-  file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
+  file: path.join(dataDir, 'window.json'), screen, tabs,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
@@ -631,7 +631,6 @@ function createWslServers(distro) {
     distro,
     dataDir,
     version: () => config.codeServerVersion,
-    customDir: host ? '' : config.wslCodeServerDir,
     download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
     extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
@@ -648,7 +647,6 @@ function createWslServers(distro) {
     galleryInstallSpec: (id, target) => galleryInstallSpec(id, target),
     galleryInstalled: (id, target, distro) => galleryInstalled(id, target, distro),
     galleryFailed: (id, target, version, error, distro) => galleryFailed(id, target, version, error, distro),
-    restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
     locale: config.resolvedLocale,
@@ -991,7 +989,7 @@ const sourcesPane = createSourcesPane({
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, savedSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, browseFolder, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, savedSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
@@ -1174,7 +1172,7 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
 function handleHostKeys(event, input, contents) {
   const tab = tabs.get(lifecycle.activeId);
   const startupVisible = !harness.isOpen() && Boolean(tab?.startup || tab?.pendingReveal);
-  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible, pasteFallback: config.pasteFallback });
+  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible });
   if (!action) return;
   event.preventDefault();
   if (action === 'startup') {
@@ -1184,8 +1182,7 @@ function handleHostKeys(event, input, contents) {
       header.focus();
       header.send('startup:focus');
     }
-  } else if (action === 'paste') contents.paste();
-  else cycleTab(action === 'next' ? 1 : -1);
+  } else cycleTab(action === 'next' ? 1 : -1);
 }
 
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({
@@ -1489,7 +1486,7 @@ registerIpc(ipcMain, appIpcRoutes({
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
-  addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, browseFolder,
+  addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension,
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
@@ -1723,7 +1720,7 @@ app.whenReady().then(async () => {
           [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
-        gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
+        gallerySpecs: () => extensionSpecs(localTarget()),
         galleryInstallSpec: (id) => galleryInstallSpec(id),
         galleryInstalled: (id) => galleryInstalled(id, localTarget()),
         galleryFailed: (id, version, error) => galleryFailed(id, localTarget(), version, error),

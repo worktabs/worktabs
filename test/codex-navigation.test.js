@@ -51,6 +51,7 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   const launch = () => {
     const env = { ...process.env, WORKTABS_DATA_DIR: data, WORKTABS_CONFIG: configFile, WORKTABS_HIDDEN: '1',
       WORKTABS_CONTROL_PORT: String(controlPort), WORKTABS_CONTROL_TOKEN: controlToken,
+      WORKTABS_CODE_SERVER_DIR: codeServerDir, WORKTABS_EXTENSIONS_DIR: extensionsDir,
       CODEX_HOME: path.join(dir, 'codex'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') };
     delete env.ELECTRON_RUN_AS_NODE;
     for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[name];
@@ -84,7 +85,7 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
     version: '1.0.0', relativeLocation: path.basename(extension), metadata: { source: 'vsix' },
     location: { $mid: 1, scheme: 'file', path: decodeURIComponent(location.pathname) } }]));
   fs.writeFileSync(configFile, JSON.stringify({ repos: [], repoSources: [], unclonedRepos: false,
-    codeServerDir, extensionsDir, agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
+    agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
     locale: 'en', updateCheck: false, idleSuspendMinutes: 0 }));
   const navigation = () => JSON.parse(fs.readFileSync(path.join(extension, 'navigation.json'), 'utf8'));
   const click = async (id, threadId) => {

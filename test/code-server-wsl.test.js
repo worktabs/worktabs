@@ -142,7 +142,9 @@ function snapshotManager(t) {
   const { manager } = f;
   const file = path.join(tempDir(t), 'acme.snapshot-1.2.3.vsix');
   fs.writeFileSync(file, 'verified');
-  manager.customDir = manager.codeServerDir;
+  // Ready: the tabs run on the release the app put there.
+  manager.version = () => '4.0.0';
+  manager.codeServerDir = manager.wantedDir();
   manager.wsl.agent = {};
   manager.extensionSpecs = () => [{ id: 'acme.snapshot', version: '1.2.3', resolve: async () => {
     f.events.push('verify');

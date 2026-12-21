@@ -46,7 +46,7 @@ function createControlHandlers({
     window: () => windowState(),
     setWindowBounds: ({ bounds }) => setWindowBounds(bounds),
     // Where the side bar and the tabs (and the page shown without one) are, the width the side
-    // bar's edge was dragged to (null: the configured one), and the configured one.
+    // bar's edge was dragged to (null: the default one), and the default one.
     layout: () => layout(),
     // Shows a repository's harness in the tab area, as its row's button does (its page is
     // 'harness'), and closes it.

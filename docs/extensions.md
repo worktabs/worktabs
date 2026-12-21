@@ -155,8 +155,8 @@ Worktabs prepares each enabled agent for the distribution's architecture when a 
 
 ## Embedded gallery
 
-`restrictExtensionGallery` defaults to `true`. The embedded Open VSX gallery is available for installing unrelated extensions. Worktabs-managed extensions (configured extensions, imported snapshots, agent extensions and their pack members, and the helper) are limited to their installed versions through VS Code's `extensions.allowed` setting. Missing managed agents cannot be installed through the editor; use Worktabs to install or repair them. Restart an existing tab after changing managed versions to refresh its allowed list.
+The embedded Open VSX gallery is available for installing unrelated extensions. Worktabs-managed extensions (configured extensions, imported snapshots, agent extensions and their pack members, and the helper) are limited to their installed versions through VS Code's `extensions.allowed` setting. Missing managed agents cannot be installed through the editor; use Worktabs to install or repair them. Restart an existing tab after changing managed versions to refresh its allowed list.
 
 Editor automatic updates remain disabled because the extensions directory is shared. Worktabs continues to offer updates. The version list does not distinguish sources of the same version.
 
-This is a management policy, not a security sandbox. Manual settings or filesystem edits can change shared extensions. Set `restrictExtensionGallery` to `false` (uncheck **Pin the versions of extensions Worktabs manages** in **Settings > Advanced**) and restart Worktabs to remove the managed version limits. The gallery is never redirected to Microsoft Marketplace.
+This is a management policy, not a security sandbox. Manual settings or filesystem edits can change shared extensions. The limits cannot be turned off. The gallery is never redirected to Microsoft Marketplace.
