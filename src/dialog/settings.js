@@ -1,11 +1,11 @@
-// Agents, Appearance, VS Code and Repositories share a draft until Save. Extensions has its own actions.
+// Agents, Appearance, VS Code, Locations and Advanced share a draft until Save. Extensions has its own actions.
 const settingsEl = document.getElementById('settings');
 const settingsSaveEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-save'));
 const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-cancel'));
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const appearanceFieldsEl = document.getElementById('appearance-fields');
-const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
+const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'advanced', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
@@ -228,6 +228,7 @@ function showSettingsForm(dialog) {
   document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
   shownLocale = selectShown(settingsLocaleEl, dialog.locale);
   showExtraSettings(dialog);
+  showAdvancedSettings(dialog);
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
@@ -260,6 +261,7 @@ function showSettingsSection(section) {
     if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
+    else if (section === 'advanced') document.getElementById('settings-harness-record').focus({ preventScroll: true });
     else if (section === 'appearance' || section === 'editor') {
       editorInputs.find(input => input.section === section).focus.focus({ preventScroll: true });
     }
@@ -316,6 +318,7 @@ async function saveSettings() {
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),
       locations: repoLocationChanges(),
+      advanced: advancedChanges(),
     }).catch((error) => ({ error: error.message }));
     if (settingsDialog !== dialog) return;
     if (result?.error) {

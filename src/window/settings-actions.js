@@ -17,12 +17,20 @@ const { normalizeFolder } = require('../wsl/wsl');
 const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-sources');
 const { stalledDays } = require('../repos/stalled');
 const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode, extraExtensions } = require('./general-settings');
+const { LIVE_ADVANCED, advancedShown, checkedAdvancedSettings } = require('./advanced-settings');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
-  exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
+  exists = fs.existsSync, folder = undefined, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
+  // The Advanced page's settings that apply at the next start, as saved (#484). The running app
+  // keeps what it started with in `config`, so that, say, the update checks do not take a
+  // code-server folder it does not run yet; Settings shows what was saved.
+  /** @type {Record<string, boolean | string>} */
+  const restartPending = {};
+  const savedSettings = () => ({ ...config, ...restartPending });
+
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
   async function setupAgents(settings) {
@@ -46,8 +54,11 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   let agentSetupPending = false;
 
   async function saveSettings(input) {
-    // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
-    // host that is not a host name) stops the whole Save, and the dialog shows why.
+    // The Advanced page's folders, first: one that is not there stops the whole Save before
+    // anything is written, and the dialog shows why.
+    const advanced = checkedAdvancedSettings(input?.advanced, { platform, exists, ...(folder ? { folder } : {}) });
+    // The Locations pane's rows and lists, next: a settings file that cannot be written (or a
+    // host that is not a host name) stops the rest of Save, and the dialog shows why.
     const sources = checkedSourceChoices(input?.sources);
     const lists = checkedLocationChanges(input?.locations);
     if (sources || lists) saveSources(sources, lists);
@@ -78,8 +89,19 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       // editor-defaults.js, once Title bar is decided. See #485.
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
-    saveConfig({ ...config, ...changes }, Object.keys(changes));
+    // The Advanced page sends only what it changed; the switches and folders are compared with
+    // what Settings showed, which may be saved but not applied yet.
+    const shown = advancedShown(savedSettings());
+    /** @type {Record<string, boolean | string>} */
+    const restartChanges = {};
+    for (const [key, value] of Object.entries(advanced)) {
+      if (value === shown[key]) continue;
+      if (LIVE_ADVANCED.includes(key)) changes[key] = value;
+      else restartChanges[key] = value;
+    }
+    saveConfig({ ...config, ...changes, ...restartChanges }, [...Object.keys(changes), ...Object.keys(restartChanges)]);
     Object.assign(config, changes);
+    Object.assign(restartPending, restartChanges);
     if ('stalledDays' in changes) dashboardChanged();
     if (agentsChanged) agentSetupPending = true;
     const local = servers();
@@ -224,6 +246,16 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { extensions: next };
   }
 
+  // "Browse…" beside a folder on the Advanced page: the folder picked, for the page to put in the
+  // field. Save checks it like a folder typed there.
+  async function browseFolder(kind) {
+    const titles = { codeServerDir: t('Select the code-server folder'), extensionsDir: t('Select the extensions folder') };
+    if (!Object.hasOwn(titles, kind)) throw new Error(t('Invalid setting.'));
+    const picked = await showOpenDialog({ title: titles[kind], properties: ['openDirectory'] });
+    if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+    return { path: picked.filePaths[0] };
+  }
+
   async function openConfigFile() {
     if (!exists(config.file)) saveConfig(config);
     const error = await openPath(config.file);
@@ -265,7 +297,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { ok: true };
   }
 
-  return { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode };
+  return { saveSettings, savedSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, browseFolder, openConfigFile, browseExtensionSource, openDesktopCode };
 }
 
 module.exports = { createSettingsActions };

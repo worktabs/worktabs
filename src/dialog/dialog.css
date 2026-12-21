@@ -904,6 +904,9 @@ body {
   color: var(--text-muted);
 }
 
+/* The Advanced page's folders: each label above its field. */
+.setting-group .label { display: block; }
+
 .agent-row {
   display: flex;
   align-items: center;

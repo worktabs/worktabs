@@ -159,4 +159,4 @@ Worktabs prepares each enabled agent for the distribution's architecture when a 
 
 Editor automatic updates remain disabled because the extensions directory is shared. Worktabs continues to offer updates. The version list does not distinguish sources of the same version.
 
-This is a management policy, not a security sandbox. Manual settings or filesystem edits can change shared extensions. Set `restrictExtensionGallery` to `false` to remove the managed version limits. The gallery is never redirected to Microsoft Marketplace.
+This is a management policy, not a security sandbox. Manual settings or filesystem edits can change shared extensions. Set `restrictExtensionGallery` to `false` (uncheck **Pin the versions of extensions Worktabs manages** in **Settings > Advanced**) and restart Worktabs to remove the managed version limits. The gallery is never redirected to Microsoft Marketplace.

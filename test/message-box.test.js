@@ -71,6 +71,10 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   assert.deepEqual([general.permissionMode, general.idleSuspendMinutes, general.locale, general.systemLanguage, general.updateCheck, general.extensions],
     ['', 30, 'de', 'ja', false, ['acme.tools']]);
   assert.equal(settingsDialog({ idleSuspendMinutes: -1 }).idleSuspendMinutes, 0);
+  // The Advanced page: the switches as the app reads them (visualizer only when true), the folders as written.
+  const advanced = settingsDialog(settingsDialog({ harnessRecord: 0, visualizer: 'yes', pasteFallback: 1, restrictExtensionGallery: false, codeServerDir: 'C:\\cs', wslCodeServerDir: 7, extensionsDir: 'D:\\ext' }));
+  assert.deepEqual(['harnessRecord', 'visualizer', 'pasteFallback', 'restrictExtensionGallery', 'codeServerDir', 'wslCodeServerDir', 'extensionsDir'].map((key) => advanced[key]),
+    [false, false, true, false, 'C:\\cs', '', 'D:\\ext']);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
@@ -90,6 +94,13 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     systemLanguage: 'en',
     updateCheck: true,
     extensions: [],
+    harnessRecord: true,
+    visualizer: true,
+    pasteFallback: false,
+    restrictExtensionGallery: true,
+    codeServerDir: '',
+    wslCodeServerDir: '',
+    extensionsDir: '',
     buttons: ['Save', 'Cancel'],
     defaultId: 0,
     cancelId: 1,

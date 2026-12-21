@@ -5,6 +5,7 @@ const path = require('path');
 const { t } = require('../i18n');
 const pins = require('../harness/visualizers.json');
 const { editorFields, editorOverrides } = require('../code-server/editor-defaults');
+const { advancedShown } = require('./advanced-settings');
 
 const TYPES = ['none', 'info', 'warning', 'error', 'question'];
 // Labels of a button that cancels, when cancelId does not say which does (as Electron does),
@@ -96,9 +97,11 @@ function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
 /** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, stalledDays?: number, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
- *   permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
+ *   permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[],
+ *   harnessRecord?: unknown, visualizer?: unknown, pasteFallback?: unknown, restrictExtensionGallery?: unknown, codeServerDir?: unknown, wslCodeServerDir?: unknown, extensionsDir?: unknown }} [options] */
 function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', stalledDays = 7, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
-  permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
+  permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [],
+  harnessRecord = true, visualizer = true, pasteFallback = false, restrictExtensionGallery = true, codeServerDir = '', wslCodeServerDir = '', extensionsDir = '' } = {}) {
   return {
     kind: 'settings',
     // The Locations page shows WSL only on Windows, before its own read answers.
@@ -123,6 +126,8 @@ function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode =
     systemLanguage: text(systemLanguage),
     updateCheck: updateCheck !== false,
     extensions: Array.isArray(extensions) ? extensions.filter((entry) => typeof entry === 'string') : [],
+    // The Advanced page: the switches as the app reads them, the folders as written.
+    ...advancedShown({ harnessRecord, visualizer, pasteFallback, restrictExtensionGallery, codeServerDir, wslCodeServerDir, extensionsDir }),
     editorSettings: editorOverrides(editorSettings),
     editorFields: editorFields(),
     buttons: [t('Save'), t('Cancel')],

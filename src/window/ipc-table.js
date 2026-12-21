@@ -172,6 +172,8 @@ function appIpcRoutes(app) {
       'settings:save': fromSettings(app.saveSettings),
       // "Check for updates at start" on the Extensions and updates page, saved at once.
       'settings:update-check': fromSettings((on) => app.setUpdateCheck(on)),
+      // "Browse…" beside a folder on the Advanced page: the folder picked, saved only with Save.
+      'settings:browse-folder': fromSettings((kind) => app.browseFolder(kind)),
       // The Locations page. Its rows are saved with Save (settings:save); a root is added at
       // once, and only the folder picked with the picker.
       'sources:state': fromSettings(() => app.sources.state()),

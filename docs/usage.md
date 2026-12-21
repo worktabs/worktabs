@@ -434,7 +434,7 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 Choose **Agents** in the title bar. The view opens on **Dashboard** in a Git worktree and remembers the last tab when you return from **Code**. The four tabs show their scope. **Harness** works without an open Git tab when a repository is listed. The other three tabs require an active Git worktree. Selecting an installed tool starts it immediately.
 
-To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
+To show only **Harness** and prevent viewer downloads and launches, uncheck **Use the viewer** in **Settings > Advanced**, save and restart Worktabs (it sets `visualizer` in the [settings file](config.md#settings-file)). Turning off **Record what each repository's sessions use** (`harnessRecord`) on the same page hides **Agents**.
 
 ### Dashboard
 
