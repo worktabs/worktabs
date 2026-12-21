@@ -114,7 +114,7 @@ The worktree you pick in the tree opens in a tab with VS Code itself (code-serve
 - Change a setting such as the theme or the font once: the tabs of one repository's worktrees share it.
 - Suspend the tabs you are not using to free memory, by hand or after a while (a setting). A suspended tab comes back when you select it, and the tabs open at exit come back on the next start.
 
-It is code-server rather than your desktop VS Code: its settings and extensions are kept apart from the desktop app's. Claude Code comes from Open VSX, and you import Codex from desktop VS Code or a VSIX file ([README, "Trade-offs"](../README.md#trade-offs)).
+It is code-server rather than your desktop VS Code: its settings and extensions are kept apart from the desktop app's. Worktabs installs your choice of Claude Code, Codex, or both from Open VSX ([README, "Trade-offs"](../README.md#trade-offs)).
 
 More: [usage.md, "Tabs"](usage.md#tabs).
 
@@ -145,10 +145,6 @@ Click the gear on the right of the title bar. The sections are listed down the l
 - In **Extensions and updates**, see each extension's source and version, import extensions from desktop VS Code or VSIX files, check for updates and apply them, and go back to the previous version.
 
 More: [config.md](config.md) and [extensions.md](extensions.md).
-
-### Codex
-
-To use Codex, import its extension in **Extensions and updates**, enable it in **Agents**, and sign in from its chat panel. It then works as Claude Code does in every part above: its conversations and subagents in the tree, the counts and notifications, its usage, and its chat panel. Some environments are still waiting for checks with the real extension ([codex-verification.md](codex-verification.md)).
 
 ### Other
 

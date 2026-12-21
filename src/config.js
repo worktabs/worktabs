@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { replaceFileSync } = require('./replace-file');
 const { t } = require('./i18n');
-const { extensionListForAgents, normalizeAgent, normalizeAgents } = require('./agents/agents');
+const { extensionAgents, extensionListForAgents, normalizeAgent, normalizeAgents } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
 const { defaultReleaseAge, editReleaseAge, normalizeReleaseAge, releaseAgeOverrides } = require('./code-server/release-age');
@@ -99,6 +99,7 @@ const SAVED_KEYS = [
 /**
  * @typedef {typeof DEFAULTS & {
  *   file: string,
+ *   needsAgentChoice: boolean,
  *   devCodeServerDir: string,
  *   resolvedExtensionsDir: string,
  *   resolvedLocale?: string,
@@ -123,6 +124,12 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.repos = [...config.repos];
   config.repoSources = [...config.repoSources];
   config.ignoredRepoSources = Array.isArray(config.ignoredRepoSources) ? config.ignoredRepoSources.filter((source) => typeof source === 'string') : [];
+  // Read the user's choices before filling in Claude for older profiles. A saved
+  // session predating the agent settings must still restore without a prompt. A branchAgent left
+  // from before #517 is ignored: Settings always saved it with agents and defaultAgent.
+  config.needsAgentChoice = !user.agents?.length && !user.defaultAgent
+    && !extensionAgents(Array.isArray(user.extensions) ? user.extensions : []).length
+    && !fs.existsSync(path.join(userDataDir, 'tabs.json'));
   config.agents = normalizeAgents(config.agents);
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
