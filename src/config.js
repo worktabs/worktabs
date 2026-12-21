@@ -81,9 +81,6 @@ const DEFAULTS = {
   // Owners whose repositories that section leaves out: "<owner>" (on any host) or
   // "<host>/<owner>". "Hide this owner" on an owner's row adds one.
   hiddenGithubOwners: [],
-  // The folder a repository was last cloned into without ghq (its ghq root, or its parent), which
-  // the dialog that asks where to starts from.
-  cloneRoot: '',
   // Count what each repository's Claude Code and Codex sessions use (skills, subagents, hooks, the
   // instruction files loaded, and so on) in <userData>/repos/<id>/harness.json (harness-record.js).
   // Counts and names only, on this machine. false: nothing is recorded.
@@ -103,7 +100,6 @@ const SAVED_KEYS = [
   'githubHosts',
   'unclonedRepos',
   'hiddenGithubOwners',
-  'cloneRoot',
   'codeServerDir',
   'wslCodeServerDir',
   'extensionsDir',

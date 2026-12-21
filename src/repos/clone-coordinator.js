@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { t } = require('../i18n');
-const { checkRoot, cloneDestination, cloneFailure, cloneKey, cloneRoots, firstRoot, hiddenOwnerName, isHiddenOwner, linuxPathOf, pathApi, placeOf, repoKey, repoSlug, rootChoices } = require('./clone');
+const { checkRoot, cloneDestination, cloneFailure, cloneKey, cloneRoots, hiddenOwnerName, isHiddenOwner, linuxPathOf, pathApi, placeOf, repoKey, repoSlug, rootChoices } = require('./clone');
 const { cloneUrlKey, parseCloneUrl } = require('./clone-url');
 const { gitMessage, runAt: runCommandAt } = require('../commands');
 const { SCAN_DEPTH, ghqRootsAt: readRootsAt } = require('./ghq-roots');
@@ -249,14 +249,13 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   let opened = null;
 
   // The root the root part starts with at `distro`'s place, and the roots offered under it: the
-  // folder cloned into last before roots were asked for when that is a root in ghq's layout
-  // (cloneRoot in config.json), else ~/ghq there; and the roots the listed repositories there are in.
+  // primary root there (~/ghq when none is chosen, ghq's default); and the roots the listed
+  // repositories there are in.
   function rootStart(distro, read) {
     const place = distro ? distro.toLowerCase() : '';
     const listed = cloneRoots(reposAt(place));
-    const remembered = config.cloneRoot && placeOf(config.cloneRoot) === place ? config.cloneRoot : null;
     return {
-      root: read.configured ? read.forUrl : firstRoot(remembered, listed, read.primary),
+      root: read.configured ? read.forUrl : read.primary,
       choices: rootChoices(listed, read.primary).slice(0, 10),
     };
   }

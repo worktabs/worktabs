@@ -167,7 +167,7 @@ This lists the repositories you own (including your forks) and the repositories 
 
 Without ghq, the first clone at a place (Windows, macOS, or a WSL distro) asks for the root to keep repositories under. It is asked only once per place.
 
-- The field holds the root. It starts with the folder you last cloned into with an earlier version (the `cloneRoot` setting) when that folder is a root in ghq's layout, otherwise with `~/ghq` of that place (ghq's default).
+- The field holds the root. It starts with `~/ghq` of that place (ghq's default).
 - Below the field, the line says where the repository will go (`<root>/<host>/<owner>/<name>`), and the next line shows the command that saves the root.
 - Below that, the roots of the repositories in the list that follow ghq's layout are shown, the root with the most repositories first, and `~/ghq` ("New" when it has none). Without such a root, there is no list. Press one to put it into the field. You can also pick a folder with "Browse…".
 - The root must be at the place you clone into. For a WSL distro, that is a folder in it (`\\wsl.localhost\<distro>\...`) or a folder on a Windows drive, which the distro sees under `/mnt` (`C:\repos` is saved as `/mnt/c/repos`). For Windows, it is a Windows folder.

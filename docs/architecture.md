@@ -369,9 +369,9 @@ In addition, `gitlab.com` and hosts starting with `gitlab.` are treated as GitLa
   - The dialog reads ghq and the roots at the chosen place once while it is up. With ghq or a root chosen, it says where the repository goes; otherwise it asks for the root in the same dialog (the root dialog's part), and the start saves it first (`saveRoot`). The start resolves once the clone has ended: the page then closes, and a failure (`cloneFailure`, whose GitHub hints show only for a repository on GitHub) comes up after it. Adding it to the list is not waited for, so a prompt to retry saving its location (`saveRepository`) also comes up after the page closes.
 - The root dialog (`openCloneDialog`, `src/dialog/clone.js`): only when no root is chosen at that place.
   - Candidates (`rootChoices`): the roots of the repositories in the list at that place that follow ghq's layout (`cloneRoots`: the last three names of the folder equal the remote's `<host>/<owner>/<name>`, or, without a remote read, the name three levels up looks like a host name), the most repositories first, then `~/ghq`. Without such a root, none are offered.
-  - It starts with `cloneRoot` (written by earlier versions) when that folder is at the same place and is such a root or has a folder named like a host, otherwise with `~/ghq` (`firstRoot`).
+  - It starts with `~/ghq` of that place (`rootStart`, the primary root ghq would use).
   - The root must be at the place the dialog is for (`checkCloneRoot`). For a distro, a folder on a Windows drive counts too, written as `C:\...` or `\\wsl.localhost\<distro>\mnt\c\...`; its `/mnt` path is what is saved and given to git there. "Save and clone" first makes the folder (`mkdir -p` inside WSL), then runs `git config --global --add ghq.root <root>` there, then clones. Making the folder first keeps a root that cannot be made out of git's settings. A failure is shown in the dialog and nothing is cloned.
-  - `cloneRoot` is no longer written.
+  - The root is not kept in Worktabs' settings. The `cloneRoot` setting of earlier versions is no longer read or written; a leftover entry in `config.json` is ignored.
 
 ## The claude wrapper
 
