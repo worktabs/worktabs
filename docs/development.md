@@ -39,6 +39,7 @@ For recurring tasks, keep the skill files short. Put the procedure in one shared
 |---|---|---|---|
 | Track CI and both reviews on a PR | [`$pr-follow-up`](../.agents/skills/pr-follow-up/SKILL.md) | [`/pr-follow-up`](../.claude/skills/pr-follow-up/SKILL.md) | [Follow a pull request](agents/pull-requests.md) |
 | Update Japanese documents or UI when requested | [`$sync-ja`](../.agents/skills/sync-ja/SKILL.md) | [`/sync-ja`](../.claude/skills/sync-ja/SKILL.md) | [Translations](translations.md) |
+| Hand an issue to a subagent | [`$delegate-issue`](../.agents/skills/delegate-issue/SKILL.md) | [`/delegate-issue`](../.claude/skills/delegate-issue/SKILL.md) | [Hand an issue to a subagent](agents/delegation.md) |
 
 Keep personal preferences and machine paths in local settings. When changing a shared rule, update its source and check that any hooks or workflows still agree with it.
 
