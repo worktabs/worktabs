@@ -42,11 +42,19 @@ topo_order = false
 sort_commits = "newest"
 
 commit_preprocessors = [
+  # Describe what shipped after the settings cleanup and the removal of the verification report.
+  { pattern = '^refactor: keep the agents. record always on and drop Settings > Advanced \(#521\)', replace = "refactor: record agent activity locally even when `harnessRecord: false` was set. The record contains counts, names and times only. Branch suggestions now use the default agent (#521)" },
+  { pattern = '^refactor: remove settings that have no use case \(#518\)', replace = "refactor: retire the custom code-server and extension paths, sidebar width, gallery restriction and paste fallback settings (#518)" },
+  { pattern = '^test: record Codex use on Windows and WSL and restore the navigation check \(#511\)', replace = "test: restore the Codex conversation navigation check (#511)" },
   # A squash merge ends the title with "(#12)": link it to the pull request.
   { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/worktabs/worktabs/pull/${1}))" },
 ]
 
 commit_parsers = [
+  # The Advanced page (#512) and the Codex verification report update (#515)
+  # were removed before release by #521 and #519 respectively.
+  { sha = "0ecc12cfc7e0cbdef67eb45e9e620182d13f6a1b", skip = true },
+  { sha = "653e99a32e6ba030ec5e00e44d927d49f366f92b", skip = true },
   # Reverted before the first release that could include them (#455, #461 and #470).
   { sha = "566159134b101cab32c00436656ab390e5c6c28e", skip = true },
   { sha = "6d56b8a7dd758160ca03a2466eaf1cda12f92b24", skip = true },
