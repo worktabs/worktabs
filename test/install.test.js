@@ -47,7 +47,7 @@ test('ensureCodeServer uses an extracted release and refuses a machine with no r
   const name = releaseName('4.139.1');
   if (!name) {
     // Linux, where the tests run in CI: there is no release to download for the app itself.
-    await assert.rejects(ensureCodeServer({ dataDir, version: '4.139.1' }), /codeServerDir/);
+    await assert.rejects(ensureCodeServer({ dataDir, version: '4.139.1' }), /Downloading code-server is not supported here/);
     return;
   }
   const dir = path.join(dataDir, 'code-server', name);
