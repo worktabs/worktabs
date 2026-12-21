@@ -40,7 +40,7 @@ function setup(t, { width = 1200, header } = {}) {
   };
   const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness'), githubView: view('github') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
-  const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, configured: () => 260, header });
+  const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, header });
   return { layout, bounds, file, widths };
 }
 
@@ -64,7 +64,7 @@ test('the header uses the area beside the sidebar when the last tab closes', (t)
   assert.equal(bounds.harness.height, 36);
 });
 
-test('the side bar takes the configured width, and the tabs the rest', (t) => {
+test('the side bar takes the default width, and the tabs the rest', (t) => {
   const { layout, bounds } = setup(t);
   layout.layout();
   assert.deepEqual(bounds.sidebar, { x: 0, y: 36, width: 260, height: 764 });
@@ -104,15 +104,15 @@ test('a drag covers the window, lays out only the tab in view, and is kept once 
   assert.equal(layout.endResize(400), 400);
   assert.equal(bounds.hidden.x, 400);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { x: 1, y: 2, width: 1200, height: 800, maximized: false, sidebarWidth: 400 });
-  assert.deepEqual(layout.snapshot(), { sidebarWidth: 400, configured: 260, dragging: false });
-  // A resize without a drag does nothing; a double click goes back to the configured width.
+  assert.deepEqual(layout.snapshot(), { sidebarWidth: 400, defaultWidth: 260, dragging: false });
+  // A resize without a drag does nothing; a double click goes back to the default width.
   layout.resize(500);
   assert.equal(bounds.shown.x, 400);
   assert.equal(layout.resetWidth(), 260);
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).sidebarWidth, undefined);
 });
 
-test('a drag back to the configured width follows the setting again, and a click keeps the width', (t) => {
+test('a drag back to the default width keeps no width of its own, and a click keeps the width', (t) => {
   const { layout } = setup(t);
   layout.startResize();
   layout.endResize(260);
@@ -134,7 +134,7 @@ test('the views follow the window when it resizes, its content is laid out, or a
   });
   const screen = new EventEmitter();
   const views = { win, sidebar: view('sidebar'), dialogView: view('dialog') };
-  const layout = createWindowLayout({ file: path.join(os.tmpdir(), 'unused.json'), screen, views: () => views, tabs: new Map(), configured: () => 260 });
+  const layout = createWindowLayout({ file: path.join(os.tmpdir(), 'unused.json'), screen, views: () => views, tabs: new Map() });
   // Fake timers: the passes after a display change run when the test says.
   let timers = [];
   const unfollow = layout.follow({

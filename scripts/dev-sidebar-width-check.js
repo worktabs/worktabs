@@ -1,7 +1,7 @@
 // Side bar width check: drags the side bar's right edge with mouse events sent to its page, as
 // the mouse would, and checks where the side bar and the tabs are: while dragged (the side bar
 // covers the window, the tab in front follows), after (the width is kept), past the limits, and
-// after a double click on the edge (the configured width again). Leaves the configured width.
+// after a double click on the edge (the default width again). Leaves the default width.
 // With WORKTABS_DATA_DIR, it also reads the width back from window.json.
 // usage: node scripts/dev-sidebar-width-check.js
 const fs = require('fs');
@@ -60,7 +60,7 @@ run(async () => {
   log('start:', JSON.stringify(start));
   const width = start.sidebar.width;
   const windowWidth = start.window.width;
-  check(start.sidebarWidth !== null || width === start.configured, 'the side bar starts at the configured width, or at the one dragged to', start);
+  check(start.sidebarWidth !== null || width === start.defaultWidth, 'the side bar starts at the default width, or at the one dragged to', start);
 
   // A drag 80 to the right: the side bar covers the window while the page draws it at the width
   // dragged to, and the tab in front follows.
@@ -92,20 +92,20 @@ run(async () => {
   await drag(max - 2, [-300]);
   check((await call('layout')).sidebar.width === 180, 'the narrowest side bar', await call('layout'));
 
-  // A double click on the edge: the configured width again.
+  // A double click on the edge: the default width again.
   await down(178, 1);
   await up(178, 1);
   await down(178, 2);
   await up(178, 2);
-  await until('the configured width', async () => {
+  await until('the default width', async () => {
     const layout = await call('layout');
-    return layout.sidebarWidth === null && layout.sidebar.width === layout.configured && !layout.dragging;
+    return layout.sidebarWidth === null && layout.sidebar.width === layout.defaultWidth && !layout.dragging;
   }, 5000, 100);
   await until('page to follow the side bar again', async () => !(await call('eval', { id: 'sidebar', js: PAGE })).resizing, 5000, 50);
   const reset = await call('layout');
   const resetPage = await call('eval', { id: 'sidebar', js: PAGE });
   log('after a double click:', JSON.stringify(reset), JSON.stringify(resetPage));
-  check((await front(reset)).x === reset.configured && resetPage.body === reset.configured, 'the tab in front and the page follow', { reset, resetPage });
+  check((await front(reset)).x === reset.defaultWidth && resetPage.body === reset.defaultWidth, 'the tab in front and the page follow', { reset, resetPage });
   if (saved !== undefined) check(savedWidth() === null, 'window.json no longer has a width', savedWidth());
 
   log('done');

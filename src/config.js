@@ -24,14 +24,10 @@ const DEFAULTS = {
   ignoredRepoSources: [],
   // Repositories added by hand, including ssh://alias/absolute/path entries.
   repos: [],
-  // Extracted code-server release directory (contains lib/node.exe). Empty: the app downloads
-  // codeServerVersion into <userData>/code-server on first start.
-  codeServerDir: '',
+  // The code-server release the tabs run. The app downloads it into <userData>/code-server, and
+  // puts its Linux release into ~/.worktabs/code-server in a WSL distribution on the first tab
+  // there, checking each against its SHA-256 (code-server-sha256.js).
   codeServerVersion: '4.139.1',
-  // For the tabs in WSL: an extracted Linux release of code-server in the distribution (its
-  // Linux path; contains lib/node). Empty: the app puts codeServerVersion's Linux release into
-  // ~/.worktabs/code-server there on the first such tab.
-  wslCodeServerDir: '',
   // Look for newer code-server and extension versions at start (GitHub and Open VSX) and offer
   // them in the side bar. Nothing is updated without asking.
   updateCheck: true,
@@ -41,13 +37,9 @@ const DEFAULTS = {
   // or { default, "code-server", <extension ID>: days } over these defaults. 0 takes new releases
   // at once, the way out for an urgent fix.
   minimumReleaseAge: defaultReleaseAge(),
-  // Extensions directory shared by every code-server; defaults to <userData>/extensions.
-  extensionsDir: '',
-  // Installed from Open VSX into extensionsDir when missing, with the language pack of VS Code's
-  // display language (withLanguagePack in i18n).
+  // Installed from Open VSX into <userData>/extensions, which every code-server shares, when
+  // missing, with the language pack of VS Code's display language (withLanguagePack in i18n).
   extensions: [],
-  // Pin Worktabs-managed versions in the embedded gallery; allow other extensions.
-  restrictExtensionGallery: true,
   editorSettings: {},
   // Agent providers to install and show in Worktabs. The default keeps the old behavior.
   agents: ['claude'],
@@ -63,16 +55,12 @@ const DEFAULTS = {
   permissionMode: 'auto',
   // Codex's own permission picker checks availability before selecting automatic review.
   codexApprovalMode: 'auto-review',
-  // Intercept Ctrl+V and paste through Electron (fallback if Ctrl+V does not paste).
-  pasteFallback: false,
   // Suspend a background tab after this many idle minutes (0 = never). Only tabs whose Claude
   // sessions are not working, waiting or unread are suspended; selecting the tab resumes it.
   idleSuspendMinutes: 0,
   // Days without a prompt, a commit or a file change after which the Dashboard lists a
   // conversation or worktree as stalled (src/repos/stalled.js).
   stalledDays: 7,
-  // Width of the side bar with the tabs and repositories, in pixels.
-  sidebarWidth: 260,
   // Hosts of GitHub Enterprise Server whose remotes are on GitHub, besides github.com, the hosts
   // named github.*, <tenant>.ghe.com and the hosts gh is signed in to (see readRemote in
   // github.js).
@@ -98,25 +86,19 @@ const SAVED_KEYS = [
   'repoSources',
   'ignoredRepoSources',
   'repos',
-  'sidebarWidth',
   'githubHosts',
   'unclonedRepos',
   'hiddenGithubOwners',
-  'codeServerDir',
-  'wslCodeServerDir',
-  'extensionsDir',
   'agents',
   'defaultAgent',
   'branchAgent',
   'locale',
   'permissionMode',
   'codexApprovalMode',
-  'pasteFallback',
   'idleSuspendMinutes',
   'stalledDays',
   'updateCheck',
   'previewReleases',
-  'restrictExtensionGallery',
   'editorSettings',
 ];
 
@@ -126,6 +108,7 @@ const SAVED_KEYS = [
  * @typedef {typeof DEFAULTS & {
  *   file: string,
  *   needsAgentChoice: boolean,
+ *   devCodeServerDir: string,
  *   resolvedExtensionsDir: string,
  *   resolvedLocale?: string,
  *   resolvedExtensions?: string[],
@@ -143,7 +126,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   const file = configFile(appDir, userDataDir, isPackaged);
   let user = {};
   if (fs.existsSync(file)) user = JSON.parse(fs.readFileSync(file, 'utf8'));
-  // resolvedExtensionsDir is filled in below.
+  // devCodeServerDir and resolvedExtensionsDir are filled in below.
   const config = /** @type {Config} */ ({ ...DEFAULTS, ...user, file });
   // Copies, so adding a repository never changes DEFAULTS.
   config.repos = [...config.repos];
@@ -167,7 +150,11 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.stalledDays = stalledDays(config.stalledDays);
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
-  config.resolvedExtensionsDir = config.extensionsDir || path.join(userDataDir, 'extensions');
+  // Development only (docs/development.md): a code-server and an extensions folder that scripted
+  // checks bring along, used as they are, without a download or a SHA-256 check. A settings file
+  // has no say in either.
+  config.devCodeServerDir = process.env.WORKTABS_CODE_SERVER_DIR || '';
+  config.resolvedExtensionsDir = process.env.WORKTABS_EXTENSIONS_DIR || path.join(userDataDir, 'extensions');
   if (process.env.WORKTABS_CONTROL_PORT) config.controlPort = Number(process.env.WORKTABS_CONTROL_PORT);
   return config;
 }

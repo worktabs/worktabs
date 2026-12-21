@@ -263,10 +263,3 @@ test('the update check and the extra extensions change only from Settings, with 
     assert.ok((await elsewhere.call(channel, value)).error, channel);
   }
 });
-
-test('a folder for the Advanced page is picked only from Settings', async () => {
-  const page = setup({ browseFolder: async (kind) => ({ path: `C:\\${kind}` }) });
-  assert.deepEqual(await page.call('settings:browse-folder', 'extensionsDir'), { path: 'C:\\extensionsDir' });
-  const elsewhere = setup({ fromSettingsDialog: () => false, browseFolder: async () => ({ path: 'C:\\x' }) });
-  assert.ok((await elsewhere.call('settings:browse-folder', 'codeServerDir')).error);
-});
