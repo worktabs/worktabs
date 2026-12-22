@@ -1,0 +1,6 @@
+[marketplaces.worktabs]
+source_type = "local"
+source = "."
+
+[plugins."pstack@worktabs"]
+enabled = true

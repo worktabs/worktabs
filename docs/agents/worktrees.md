@@ -1,57 +1,6 @@
-# Follow a Worktabs pull request
+# Protect local worktrees and branches
 
-The agent working on the PR follows it through CI, Codex code review and Codex security review. This applies whether the author uses Claude Code or Codex. For a status question, read and report the live state. Posting, pushing fixes and merging each need authorization for that action.
-
-## Start or resume
-
-Use the GitHub integration or run this command in the task worktree. Replace `<number>` with the PR number.
-
-```sh
-gh pr view <number> --json url,state,isDraft,headRepository,headRepositoryOwner,headRefName,headRefOid,statusCheckRollup,comments,reviews
-```
-
-Record the URL and `headRefOid`. For a status-only request, report the results and stop without changing anything locally or on GitHub. If the PR is `MERGED` or `CLOSED`, [clean up the task worktree](#clean-up-the-task-worktree) and stop.
-
-For an open PR, run `gh pr checks <number>` and check the conversation for previous requests and the Codex summary for that commit. For a draft, defer review requests until the author marks it ready.
-
-## Request missing reviews
-
-For a ready PR you are authorized to submit or update, use two separate top-level comments. Skip each review already requested, running or complete for the current commit, including [automatic reviews](https://learn.chatgpt.com/docs/third-party/github).
-
-| Review | Exact comment |
-|---|---|
-| Code | `@codex review` |
-| Security | `@codex security review` |
-
-Post each trigger as a comment of its own and add nothing after the security trigger: when more text followed it, Codex ran a plain code review instead (#495). The [Codex documentation](https://learn.chatgpt.com/docs/third-party/github) shows a one-off focus only for code review, as `@codex review for <focus>` on one line. Put context for reviewers in the PR body and the commit messages instead.
-
-Confirm that Codex picked up each request. If one never starts, check access, configuration and the trigger before retrying. Keep links to the requests so another session can resume.
-
-## Keep the PR's intent
-
-Review findings are opinions about the change. Judge them against what the change is for. Each fix can look reasonable on its own, yet several rounds of them can carry a PR far from its goal.
-
-- State the intent and the scope in each commit message and in the PR body. Say what the change must achieve, what it leaves out, and which issues cover the rest. Reviewers read these. Spikes and drafts get both reviews too, so say what they try out.
-- Judge each finding against that intent:
-  - If it is a defect in what the change claims to do, fix it.
-  - If it is outside the intent (a new feature, a design change, or hardening that belongs to a later stage), reply with the intent and the issue that covers the finding, and resolve the thread. Open that issue if none exists. Do not fix it in this PR.
-  - If it is not a real problem, reply with the reason and resolve the thread.
-- Ask the maintainer before an unplanned fix that changes the design or grows the PR by more than about 100 lines of non-test code.
-- Allow at most 5 review rounds per PR. A round is both reviews on one head commit. At the cap, stop: report the open findings with a recommendation for each, and let the maintainer decide.
-- Keep a short decision log in the PR body or in one comment you update each round. List the round, the finding, the decision and the reason, so later rounds and sessions do not reopen settled points.
-
-## Check the outcome
-
-1. Recheck at intervals while work is pending. If the PR is merged or closed, [clean up the task worktree](#clean-up-the-task-worktree) and stop. Check CI jobs and both review results separately. Read the Codex completion messages and inline threads under **Files changed**. A reaction may mean work has only started.
-2. Inspect failed job logs. Verify findings against the code and [the PR's intent](#keep-the-prs-intent). Explain disagreements and flag decisions that need the maintainer. For confirmed issues within the intent, fix them, rerun relevant checks and push when authorized.
-3. Recheck the head after each push and before reporting. If it changed, check CI and both reviews for the new commit. Request any missing reviews. Revisit unresolved threads from earlier commits.
-4. Report the PR URL, commit, CI results, both review outcomes and any unresolved findings. If blocked or interrupted, identify pending work and the next check. Resume from the live PR.
-
-## Ready to merge
-
-Report **Ready to merge** when CI is green and both Codex reviews have passed on the current head commit. Check the findings as well as the completion status. If a result is missing, pending or failed, or a finding still needs attention, report what remains. A finding you answered as outside the intent, with its covering issue and a resolved thread, does not block.
-
-Wait for explicit permission to merge that PR. Before merging, verify the head and all three results again. Use the verified head SHA as the expected commit so a later push cannot slip into the merge.
+For status requests, leave all worktrees and branches alone.
 
 ## Clean up the task worktree
 

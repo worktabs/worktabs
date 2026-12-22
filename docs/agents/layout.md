@@ -68,7 +68,8 @@ The main process's modules are grouped by what they deal with, one folder each u
 - `cliff.toml`, `scripts/changelog.js`, `scripts/release-notes.js`: Building `CHANGELOG.md` from the commit prefixes with git-cliff (from `npm version`), and taking the release notes out of it (from `release.yml`)
 - `scripts/translations.js`: Lists the Japanese documents that are behind their English originals, and the UI strings with no Japanese (`npm run translations`)
 - `docs/translations.md`: The shared workflow for bringing the Japanese documents and UI strings up to date
-- `.agents/skills/` and `.claude/skills/` provide shortcuts to [PR follow-up](pull-requests.md), [delegating an issue to a subagent](delegation.md) and [translation](../translations.md).
-- `.claude/hooks/checks.js`: Claude Code hooks (`.claude/settings.json`) that check two [shared rules](../../AGENTS.md) with a program: the helper's `version` when `helper-extension/` changed (Stop), and the prefix of a commit title (after `git commit`). Codex does not run them, so the rules still apply to every agent
+- [pstack](pstack.md) runs engineering workflows in both clients. The [review playbook](../../.agents/playbooks/codex-reviews.md) adds the two Codex reviews. See [worktree cleanup](worktrees.md) for branch safeguards.
+- `.agents/skills/` and `.claude/skills/` provide shortcuts for [translations](../translations.md), [help](worktabs-help.md) and [feedback](worktabs-feedback.md).
+- `scripts/check-pr.js` checks commit subjects and the helper version in CI.
 - `test/`: Unit tests (node:test)
 - `docs/`, `docs/ja/`: Documents for users and developers (usage, worktrees, WSL, settings, limitations, how it works, development, design background). The list is under "Documentation" in README.md

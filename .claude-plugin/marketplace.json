@@ -1,0 +1,19 @@
+{
+  "name": "worktabs",
+  "description": "Engineering workflows for Worktabs",
+  "owner": {
+    "name": "Worktabs"
+  },
+  "plugins": [
+    {
+      "name": "pstack",
+      "description": "Engineering workflows for Claude Code",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/michael-denyer/pstack-claude.git",
+        "path": "plugins/pstack",
+        "sha": "ec1c41085a344549d4f1f41e59aaea8a5b689787"
+      }
+    }
+  ]
+}

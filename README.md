@@ -93,7 +93,7 @@ I maintain Worktabs on my own as an open source project. I can't currently cover
 
 **How to check a release**
 
-- Our [review process](docs/agents/pull-requests.md) calls for checking both the Codex code review and security review on each pull request, including [stable release PRs](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629). These reviews cover the changes in that PR.
+- Our [review process](.agents/playbooks/codex-reviews.md) calls for checking both the Codex code review and security review on each pull request, including [stable release PRs](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629). These reviews cover the changes in that PR.
 - [GitHub Actions](https://github.com/worktabs/worktabs/actions) runs tests on Windows and Ubuntu for each PR and on Windows and macOS for releases. It builds the downloads from the tagged commit. The [install guide](docs/install.md#downloading) shows how to check the SHA-256 checksums and verify the build with GitHub artifact attestations.
 
 See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or [macOS](docs/install.md#macos-zip), or [build from source](docs/install.md#building-from-source). On first launch, Worktabs downloads code-server and the extensions you choose.
