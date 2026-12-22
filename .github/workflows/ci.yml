@@ -33,10 +33,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && runner.os == 'Linux' && '0' || '1' }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Check commit titles and helper version
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-pr.js "$BASE_SHA" "$HEAD_SHA"
       # Electron's binary, which npm ci downloads (its postinstall) unless this has it already.
       - if: runner.os == 'Linux'
         uses: actions/cache@v6

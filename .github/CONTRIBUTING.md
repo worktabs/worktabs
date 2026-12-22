@@ -83,7 +83,7 @@ GitHub settings (Settings → General → Pull Requests):
 
 Branch rules (Settings → Rules → Rulesets, "main"): main takes changes only through pull requests, and only when their `Test (ubuntu-latest)` and `Test (windows-latest)` checks passed. It cannot be deleted or force-pushed.
 
-After merging, remove the task worktree and delete the local and remote task branches when safe. Keep branches with unmerged work or an active worktree. Follow the [cleanup procedure](../docs/agents/pull-requests.md#delete-merged-task-branches), including exact head checks for squash merges. Closed PRs that were not merged keep their branches.
+After merging, remove the task worktree and delete the local and remote task branches when safe. Keep branches with unmerged work or an active worktree. Follow the [cleanup procedure](../docs/agents/worktrees.md#delete-merged-task-branches), including exact head checks for squash merges. Closed PRs that were not merged keep their branches.
 
 ## 5. Releases
 
@@ -98,6 +98,7 @@ The steps are in [docs/releasing.md](../docs/releasing.md).
 ```sh
 npm run check
 npm run lint
+npm run typecheck
 npm test
 ```
 

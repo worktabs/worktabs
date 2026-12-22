@@ -9,29 +9,17 @@
           }
         ]
       }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/checks.js stop",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "input=$(cat); case \"$input\" in *commit*) printf '%s' \"$input\" | node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/checks.js post-commit ;; esac",
-            "timeout": 30
-          }
-        ]
-      }
     ]
+  },
+  "enabledPlugins": {
+    "pstack@worktabs": true
+  },
+  "extraKnownMarketplaces": {
+    "worktabs": {
+      "source": {
+        "source": "directory",
+        "path": "./"
+      }
+    }
   }
 }
