@@ -2,6 +2,20 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.29.0] - 2026-12-23
+
+### Features
+- rename Explorer to Projects and start new chats from Sessions ([#532](https://github.com/worktabs/worktabs/pull/532))
+
+### Bug fixes
+- show subagent counts on parent conversations in Explorer ([#529](https://github.com/worktabs/worktabs/pull/529))
+
+### CI
+- verify plugin sources and report pstack updates for review ([#528](https://github.com/worktabs/worktabs/pull/528))
+
+### Chores
+- adopt pstack for Claude Code and Codex and keep both PR reviews ([#526](https://github.com/worktabs/worktabs/pull/526))
+
 ## [0.28.0] - 2026-12-21
 
 ### Features
