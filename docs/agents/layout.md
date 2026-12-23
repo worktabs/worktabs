@@ -70,6 +70,6 @@ The main process's modules are grouped by what they deal with, one folder each u
 - `docs/translations.md`: The shared workflow for bringing the Japanese documents and UI strings up to date
 - [pstack](pstack.md) runs engineering workflows in both clients. The [review playbook](../../.agents/playbooks/codex-reviews.md) adds the two Codex reviews. See [worktree cleanup](worktrees.md) for branch safeguards.
 - `.agents/skills/` and `.claude/skills/` provide shortcuts for [translations](../translations.md), [help](worktabs-help.md) and [feedback](worktabs-feedback.md).
-- `scripts/check-pr.js` checks commit subjects and the helper version in CI.
+- `scripts/check-pr.js` checks commit subjects and the helper version in CI. `scripts/check-plugins.js` verifies plugin sources and [reports upstream changes](pstack.md#review-plugin-changes).
 - `test/`: Unit tests (node:test)
 - `docs/`, `docs/ja/`: Documents for users and developers (usage, worktrees, WSL, settings, limitations, how it works, development, design background). The list is under "Documentation" in README.md
