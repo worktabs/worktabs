@@ -49,8 +49,6 @@ More: [usage.md, "Sidebar"](usage.md#sidebar).
 
 ### Conversation states
 
-![Conversation rows under two worktrees: a Claude Code conversation and a Codex conversation working, two Codex subagents marked "Sub", one working and one done, and a Codex conversation with "Waiting" for approval](images/features/conversations.png)
-
 - See whether the agent is working, waiting for you, or done in each conversation, and for how long.
 - Identify a conversation’s provider by the Claude starburst or the Codex app icon.
 - Tell at a glance where to look: a worktree row shows the most urgent state among its conversations.
@@ -60,11 +58,9 @@ More: [usage.md, "Conversations"](usage.md#conversations) and ["Badges and notif
 
 ### Codex subagents
 
-![A Codex conversation with two subagent rows one step in under it, each marked "Sub": unit_tests working and browser_tests done](images/features/subagents.png)
-
-- See the subagents a Codex conversation hands work to, each on a row one step in under that conversation, with a "Sub" label and its nickname, role, or agent path.
-- Click a subagent's row to open its own thread and see what it did.
-- Follow each subagent's working and waiting states on its row. When the subagents finish, the conversation that started them reports the result, so you get one notification rather than one for each.
+- In Explorer and Sessions, see the subagent count beside the parent title, such as **+2**.
+- In Sessions, search for a subagent by name to find its parent.
+- In Dashboard's Activity list, check which subagents are working or waiting. The parent reports the combined result in one notification.
 
 More: [usage.md, "Conversations"](usage.md#conversations).
 

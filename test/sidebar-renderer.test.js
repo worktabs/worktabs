@@ -60,41 +60,56 @@ async function loadSidebar({ localStorageValues = {}, host, frames = null, Resiz
 // repositories not cloned).
 const repoRows = (document, section) => document.querySelectorAll(`#${section}-tree .row.repo`).filter((row) => !row.classList.contains('owner'));
 
-test('subagent rows show names and roles, and completed children do not stay green', async () => {
+test('Explorer counts subagents without listing or searching them while Sessions keeps their details', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const store = new ConversationStore();
-  store.handleCodex('tab', { threadId: 'parent', state: 'working', title: 'Parent task', conversation: true }, '100');
+  store.handleCodex('tab', { threadId: 'parent', state: 'working', title: 'Parent task', conversation: true, submitted: true }, '100');
   const metadata = { threadId: 'child', subagent: true, parentThreadId: 'parent', agentNickname: 'Locke', agentRole: 'reviewer' };
   store.handleCodex('tab', { ...metadata, state: 'working', conversation: true }, '100');
   let update;
   const revealed = [];
-  const snapshot = () => ({ tabs: [{ id: 'tab', folder, repo: null, server: 'running', provider: 'codex',
-    agent: store.tabState('tab'), unread: store.hasUnread('tab'), conversations: store.conversations('tab') }],
+  const snapshot = () => ({ tabs: [{ id: 'tab', folder, repo: null, server: 'running', provider: 'codex', active: true,
+    agent: store.tabState('tab'), unread: store.hasUnread('tab'), conversations: store.displayRows('tab').map((row) => ({ ...row, shown: row.threadId === 'child' })) }],
   removing: [], repoUsed: {}, usage: [] });
   const host = new Proxy({ getState: async () => snapshot(), getRepos: async () => ({ seq: 1, repos: [], reading: false }),
     onUpdate: (callback) => { update = callback; }, revealSession: (...args) => revealed.push(args),
   }, { get: (target, key) => target[key] || (() => {}) });
   const { document } = await loadSidebar({ host });
-  const child = () => document.querySelectorAll('.row.conversation')[1];
-  assert.equal(child().querySelector('.name').textContent, 'Locke');
-  assert.equal(child().style.values['--depth'], '1');
-  assert.equal(document.querySelectorAll('.row.conversation')[0].style.values['--depth'], undefined);
-  assert.equal(child().querySelector('.tag').textContent, 'Sub');
-  assert.match(child().title, /Subagent/);
-  assert.match(child().title, /Role: reviewer/);
-  assert.equal(child().querySelector('.dot').className, 'dot working');
-  child().click();
-  assert.deepEqual(revealed, [['tab', 'codex:tab:child']]);
+  const names = () => document.querySelectorAll('.row.conversation .name').map((el) => el.textContent);
+  const counts = () => document.querySelectorAll('.row.conversation .session-children').map((el) => el.textContent);
+  assert.deepEqual(names(), ['Parent task']);
+  assert.deepEqual(counts(), ['+1']);
+  assert.match(document.querySelector('.row.conversation').getAttribute('aria-label'), /Subagents \(1\)/);
+  assert.equal(document.querySelector('.row.worktree').classList.contains('holds-shown'), false);
+  const filter = document.getElementById('filter');
+  function search(value) {
+    filter.value = value;
+    filter.dispatchEvent({ type: 'input' });
+  }
+  search('Parent task');
+  assert.deepEqual(counts(), ['+1']);
+  search('Locke');
+  assert.equal(document.querySelector('.row.worktree'), null);
+  document.getElementById('sessions-view').click();
+  const card = document.querySelector('.session-card');
+  assert.equal(card.querySelector('.session-name').textContent, 'Parent task');
+  assert.equal(card.querySelector('.session-children').textContent, '+1');
+  assert.match(card.querySelector('.activity-detail').textContent, /Active subagents: 1/);
+  assert.match(card.title, /Locke/);
+  search('Locke');
+  document.querySelector('.session-card').click();
+  assert.deepEqual(revealed, [['tab', 'codex:tab:parent']]);
+
+  document.getElementById('explorer-view').click();
+  search('');
   store.handleCodex('tab', { ...metadata, state: 'done' }, '100');
   store.markUnread('codex:tab:child');
+  store.handleCodex('tab', { threadId: 'orphan', subagent: true, state: 'working', conversation: true }, '100');
+  store.handleCodex('tab', { threadId: 'solo', title: 'Solo', state: 'working', conversation: true }, '100');
   update(snapshot());
-  assert.equal(child().querySelector('.dot').className, 'dot idle');
   assert.equal(store.hasUnread('tab'), false);
-  store.handleCodex('tab', { threadId: 'unnamed', parentThreadId: 'parent', subagent: true, state: 'working' }, '100');
-  update(snapshot());
-  const unnamed = document.querySelectorAll('.row.conversation')[2];
-  assert.equal(unnamed.querySelector('.name').textContent, 'Subagent');
-  assert.doesNotMatch(unnamed.textContent, /New conversation/);
+  assert.deepEqual(names(), ['Parent task', 'Solo']);
+  assert.deepEqual(counts(), ['+1']);
 });
 
 test('the footer distinguishes Claude, Codex and both, with used percentages and warning/full/unknown states', async () => {

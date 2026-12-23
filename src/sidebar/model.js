@@ -163,11 +163,25 @@ const sidebarModel = (() => {
     return shown;
   }
 
+  // Count the whole family before filtering so a parent keeps its count when only its title matches.
+  function explorerConversations(tab) {
+    if (!tab?.conversations?.length) return [];
+    const rows = [];
+    let parent;
+    for (const { conversation, depth } of nestConversations(tab.conversations)) {
+      if (!depth) {
+        parent = conversation.subagent ? null : { conversation, childCount: 0 };
+        if (parent) rows.push(parent);
+      } else if (parent) parent.childCount++;
+    }
+    return rows;
+  }
+
   function shownFolder(state, folder, groupMatches, newName = 'New conversation') {
-    const conversations = folder.tab ? folder.tab.conversations : [];
+    const conversations = explorerConversations(folder.tab);
     const numbered = [folder.issue, folder.pull].filter(Boolean).flatMap(({ number, title }) => [`#${number}`, title]);
     if (groupMatches || matches(state, folderName(folder), basename(folder.path), branchOf(folder), ...numbered)) return { folder, conversations };
-    const hits = conversations.filter((c) => matches(state, conversationName(c, newName), c.prompt || ''));
+    const hits = conversations.filter(({ conversation }) => matches(state, conversationName(conversation, newName), conversation.prompt || ''));
     return hits.length ? { folder, conversations: hits } : null;
   }
 
