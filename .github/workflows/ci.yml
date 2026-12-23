@@ -39,6 +39,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Review agent configuration and plugin sources
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-plugins.js "$BASE_SHA" "$HEAD_SHA"
       - name: Check commit titles and helper version
         if: github.event_name == 'pull_request' && runner.os == 'Linux'
         env:

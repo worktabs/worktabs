@@ -15,9 +15,19 @@ The [shared playbook](../../.agents/playbooks/codex-reviews.md) applies even if 
 
 Optionally enable [automatic code review](https://learn.chatgpt.com/docs/third-party/github) for each push in the repository's Codex settings. For [Security Review](https://learn.chatgpt.com/docs/security/security-review), select the same PR audience, **Whenever code review runs** and a **Medium** minimum severity to match manual reviews. This requires repository permissions and access to Security Review. Check for missing reviews even with automation enabled.
 
+## Review plugin changes
+
+Run `node scripts/check-plugins.js` at the worktree root to check the working files offline. The [source policy](../../scripts/check-plugins.js) allows only `pstack@worktabs` from `plugins/pstack` in `michael-denyer/pstack-claude`. Both catalogs must name the same full commit SHA. The check compares the small Codex configuration as text. Review any change to those settings alongside the policy.
+
+On a PR, open the **Summary** of the CI run. Changes to agent configuration, instructions, hooks, skills, or CI get an **Agent configuration review** checklist. In the PR, record what changed, why any new permissions are needed, and what you verified. Keep both Codex reviews on the current head. The checklist adds no GitHub approval requirement.
+
+When the pin changes, Ubuntu CI fetches the two upstream commits into a temporary bare Git repository. It lists changes under `plugins/pstack` without checking out or running the proposed plugin. Follow the comparison link to read the actual edits. Start with startup hooks, executable scripts, dependencies, and permissions. Read changes to Markdown too. A skill or playbook can ask an agent to run a command.
+
+To reproduce the summary after committing, fetch the base branch and run `node scripts/check-plugins.js origin/main HEAD`. Only a pin change needs upstream access. If the comparison fails, check that both commits contain the plugin directory and retry before granting trust.
+
 ## Upgrade and verify
 
-Update the full `sha` in both catalogs together. Review changes to plugin code, session hooks and playbook steps. Refresh both clients and verify the installed files against the pinned checkout, since the plugin version can stay unchanged across revisions. From the Worktabs root, run the following for each installed plugin directory, replacing `<plugin>` with the actual path from the client.
+Update the full `sha` in both catalogs together. Read the [plugin change report](#review-plugin-changes) before installing the update. Refresh both clients and verify the installed files against the pinned checkout, since the plugin version can stay unchanged across revisions. From the Worktabs root, run the following for each installed plugin directory, replacing `<plugin>` with the actual path from the client.
 
 ```sh
 node "<plugin>/skills/poteto-mode/scripts/check-playbooks.mjs"
