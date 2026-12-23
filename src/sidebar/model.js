@@ -135,10 +135,10 @@ const sidebarModel = (() => {
     return groups(state).filter((group) => group.git && state.expanded.has(group.key) && (!paths || paths.some((p) => keyOf(p) === group.key)));
   }
 
-  function foldersOf(state, group) {
+  function foldersOf(state, group, worktrees = null) {
     const repo = group.git ? group.path : null;
     let listed = [];
-    if (group.git) listed = state.worktrees.get(group.key)?.items || state.savedWorktrees.get(group.key) || [];
+    if (group.git) listed = worktrees || state.worktrees.get(group.key)?.items || state.savedWorktrees.get(group.key) || [];
     else if (!group.other) listed = [{ path: group.path, branch: null, main: false }];
     const folders = listed.map((folder) => ({ ...folder, repo, tab: state.tabsByFolder.get(keyOf(folder.path)) }));
     for (const tab of group.tabs) {

@@ -146,7 +146,7 @@ For the Codex approval preference, unit tests cover both inspected picker shapes
 
 The preference uses an internal extension UI integration point. Repeat these checks after changing the imported Codex version. A failed or unknown picker leaves the extension's mode intact; it never changes global Codex configuration.
 
-An optional integration test starts an isolated Electron app and code-server with an offline extension fixture. It checks sidebar routing without new editor tabs, two threads, metadata after restart, queued startup clicks, suspension, and archive marks. It also checks direct child-thread navigation, subagent visibility in Explorer, and recovering a missing child completion from its parent's collaboration status without leaving a green unread badge or a spinner. Build the helper first, then set `WORKTABS_TEST_CODE_SERVER_DIR` to a locally extracted code-server release and run `node --test test/codex-navigation.test.js`. For example, on PowerShell:
+An optional integration test starts an isolated Electron app and code-server with an offline extension fixture. It checks sidebar routing without new editor tabs, two threads, metadata after restart, queued startup clicks, suspension, and archive marks. It also checks direct child-thread navigation, subagent counts in Projects, and recovering a missing child completion from its parent's collaboration status without leaving a green unread badge or a spinner. Build the helper first, then set `WORKTABS_TEST_CODE_SERVER_DIR` to a locally extracted code-server release and run `node --test test/codex-navigation.test.js`. For example, on PowerShell:
 
 ```powershell
 npm run build:native

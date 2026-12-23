@@ -25,6 +25,8 @@ function setup(overrides = {}) {
   service = createConversationOpening({
     tabs, helpers, sessions: { conversations: () => conversations, markSeen: (...args) => { seen.push(args); return true; } },
     activeId: () => selected, runFor: (id) => runs.get(id),
+    openTab: (folder, options) => { calls.push(['open', folder, options]); return 'tab'; },
+    tabAgent: (tab) => tab.provider || 'claude',
     activateTab: (id) => {
       if (selected !== id) service.cancelPending(tabs.get(selected));
       selected = id;
@@ -40,6 +42,81 @@ function setup(overrides = {}) {
   });
   return { service, tabs, runs, helpers, calls, seen, warnings, timers, select: (id) => { selected = id; } };
 }
+
+test('New chat activates the project and requests a fresh blank chat for its agent', async () => {
+  for (const agent of ['claude', 'codex']) {
+    const h = setup();
+    h.select('other');
+    h.tabs.get('tab').provider = agent;
+    assert.equal(await h.service.newChat('/folder'), true);
+    assert.deepEqual(h.calls, [
+      ['open', '/folder', { activate: false }],
+      ['helper', 'tab', '/new-conversation', { agent, fresh: true }, { result: agent === 'codex' }],
+    ]);
+    assert.deepEqual(h.seen, []);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
+test('New chat and history supersede each other while the helper starts', async () => {
+  for (const fresh of [true, false]) {
+    const h = startup();
+    h.tab.server = 'starting';
+    const open = () => h.service.newChat('/repo');
+    const reveal = () => h.service.revealSession('tab', 'one');
+    await (fresh ? reveal() : open());
+    await (fresh ? open() : reveal());
+    h.tab.server = 'running';
+    await h.service.helperRegistered('tab', { port: 1 });
+    assert.deepEqual(h.calls.filter(([name]) => name === 'helper').map((call) => call[2]),
+      [fresh ? '/new-conversation' : '/reveal']);
+    assert.equal(h.tab.revealStatus, null);
+  }
+});
+
+test('choosing a fresh chat during worktree startup supersedes its queued first draft', async () => {
+  const h = startup();
+  h.tab.newConversation = { prompt: 'Initial task' };
+  await h.service.newChat('/repo');
+  await h.service.helperRegistered('tab', { port: 1 });
+  await h.service.helperRegistered('tab', { port: 2 });
+  assert.equal(h.calls.some(([action]) => action === 'first'), false);
+  assert.equal(h.calls.filter((call) => call[2] === '/new-conversation').length, 1);
+});
+
+test('a stalled new chat can retry and ignores a cancelled or replaced run', async () => {
+  for (const action of ['retry', 'cancel', 'replace']) {
+    const h = startup({ reload: async () => true });
+    await h.service.newChat('/repo');
+    h.advance(90000);
+    if (action === 'replace') h.runs.set('tab', {});
+    else await h.service.respond(h.tab.revealStatus.id, action);
+    await h.service.helperRegistered('tab', { port: 1 });
+    assert.equal(h.calls.filter((call) => call[2] === '/new-conversation').length, action === 'retry' ? 1 : 0);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
+test('New chat ignores duplicate clicks and a late failure after changing tabs', async () => {
+  const response = deferred();
+  let calls = 0;
+  const h = setup({ callHelper: () => { calls++; return response.promise; } });
+  const pending = h.service.newChat('/repo');
+  await h.service.newChat('/repo');
+  assert.equal(calls, 1);
+  h.select('other');
+  response.resolve(false);
+  assert.equal(await pending, false);
+  assert.deepEqual(h.warnings, []);
+});
+
+test('New chat reports helper failure including an explicit Codex refusal', async () => {
+  for (const agent of ['claude', 'codex']) {
+    const h = setup({ tabAgent: () => agent, callHelper: async () => agent === 'codex' ? { opened: false } : false });
+    assert.equal(await h.service.newChat('/repo'), false);
+    assert.equal(h.warnings.length, 1);
+  }
+});
 
 test('only the latest startup click is dispatched when the running helper registers', async () => {
   const read = [];

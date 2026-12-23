@@ -88,6 +88,11 @@ function appIpcRoutes(app) {
       'sessions:next': (state) => {
         if (state === 'waiting' || state === 'working') app.revealNext(state);
       },
+      'sessions:new-chat': async (folder) => {
+        const target = folder === null ? await app.chooseFolder() : folder;
+        if (typeof target !== 'string' || !target.trim()) return false;
+        return app.newChat(target);
+      },
       'sessions:reveal': (tabId, sessionId) => app.revealSession(tabId, sessionId),
       'sessions:respond': (id, action) => app.respondToReveal(id, action),
       'sessions:review-message': (tabId, sessionId) => app.reviewMessage(tabId, sessionId),

@@ -6,7 +6,11 @@ const { confirmCodexThread } = require('./conversation-navigation');
 const STALL_MS = 90000;
 const LIMIT_MS = 600000;
 
-function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, activateTab,
+// A fresh composer has no session ID yet. Give it a private target so it shares
+// history navigation's startup wait, cancellation and retry without adding a row.
+const NEW_CHAT = { id: Symbol('new chat') };
+
+function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, activateTab, openTab, tabAgent,
   callHelper, readTheme, startFirstConversation, showAgentChat, read, focused, messageBox,
   pushState, refreshSeen, reload, log = (_record) => {}, now = () => performance.now(),
   schedule = setTimeout, cancel = clearTimeout,
@@ -76,7 +80,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     if (!tab?.pendingReveal || request.id !== id || !current(tab, request)) return;
     if (action === 'cancel') return cancelPending(tab);
     if (action !== 'retry' || !request.stalled || request.retrying) return;
-    if (!sessions.conversations(tab.id).some((c) => c.id === tab.pendingReveal)) return cancelPending(tab, 'removed');
+    if (!target(tab.id, tab.pendingReveal)) return cancelPending(tab, 'removed');
     request.retrying = true;
     const stillWaiting = () => current(tab, request) && tab.pendingReveal && request.stalled && !helpers.has(tab.id);
     if (tab.server === 'running' && !helpers.has(tab.id)) {
@@ -93,11 +97,20 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     return revealSession(tab.id, sessionId);
   }
 
+  function target(tabId, sessionId) {
+    if (sessionId === NEW_CHAT.id) return NEW_CHAT;
+    return sessions.conversations(tabId).find((c) => c.id === sessionId);
+  }
+
+  function newChat(folder) {
+    return revealSession(openTab(folder, { activate: false }), NEW_CHAT.id);
+  }
+
   async function revealSession(tabId, sessionId) {
     const tab = tabs.get(tabId);
-    const conversation = tab && sessions.conversations(tabId).find((c) => c.id === sessionId);
-    if (!conversation) return;
-    if (tab.revealRequest && tab.revealRequest.opening === sessionId && current(tab, tab.revealRequest)) return;
+    const conversation = tab && target(tabId, sessionId);
+    if (!conversation) return false;
+    if (tab.revealRequest && tab.revealRequest.opening === sessionId && current(tab, tab.revealRequest)) return true;
     activateTab(tabId);
     cancelPending(tab, 'superseded');
     const start = now();
@@ -111,14 +124,14 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       trace('unavailable');
       await messageBox({ type: 'warning', message: t('The conversation could not be opened.'),
         detail: t('Start the tab and select the conversation again.') });
-      return;
+      return false;
     }
     trace(tab.server);
     if (!helpers.has(tabId)) {
       tab.pendingReveal = sessionId;
       watch(tab, request);
       publish(tab, request);
-      return;
+      return true;
     }
     return open(tab, request, conversation);
   }
@@ -141,6 +154,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       tab.revealTimer = schedule(show, 400);
     }
     try {
+      if (conversation === NEW_CHAT) return await startChat(tab, request);
       await dispatch(tab, request, conversation);
     } finally {
       request.opening = null;
@@ -150,6 +164,18 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
         if (tab.revealStatus) clearWait(tab);
       }
     }
+  }
+
+  async function startChat(tab, request) {
+    // A worktree added just before this choice must not open its initial draft on a later reload.
+    tab.newConversation = null;
+    const agent = tabAgent(tab);
+    const codex = agent === 'codex';
+    const answer = await callHelper(tab.id, '/new-conversation', { agent, fresh: true }, { result: codex });
+    if (!current(tab, request) || tab.server !== 'running') return false;
+    if (codex ? answer?.opened : answer) return true;
+    await messageBox({ type: 'warning', message: t('The new chat could not be opened.') });
+    return false;
   }
 
   async function dispatch(tab, request, conversation) {
@@ -207,7 +233,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       if (!current(tab, request)) return cancelPending(tab);
       request.trace('registered');
       if (request.paused) return publish(tab, request);
-      const conversation = sessions.conversations(tabId).find((c) => c.id === tab.pendingReveal);
+      const conversation = target(tabId, tab.pendingReveal);
       if (!conversation) return cancelPending(tab, 'removed');
       return open(tab, request, conversation);
     }
@@ -233,7 +259,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
       detail: t('The saved thread may have been archived, deleted, or moved to another Codex home. Select an available conversation from the Codex chat history.') });
   }
 
-  return { progress, respond, revealSession, helperRegistered, restoreFailed, cancelPending };
+  return { progress, respond, newChat, revealSession, helperRegistered, restoreFailed, cancelPending };
 }
 
 module.exports = { createConversationOpening };

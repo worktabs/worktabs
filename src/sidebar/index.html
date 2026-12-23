@@ -19,7 +19,18 @@
         <button id="refresh" class="icon-button" type="button" data-i18n-title="Refresh the repository list" data-i18n-aria-label="Refresh the repository list"></button>
         <button id="add" class="icon-button" type="button" data-i18n-title="Add or clone a repository, or open a folder" data-i18n-aria-label="Add or clone a repository, or open a folder"></button>
       </div>
+      <button id="new-chat" type="button" hidden aria-haspopup="dialog" aria-controls="project-picker" data-i18n="New chat"></button>
     </div>
+    <dialog id="project-picker" aria-labelledby="project-title" class="box">
+      <h2 id="project-title"></h2>
+      <input id="project-filter" type="search" data-i18n-placeholder="Filter" data-i18n-aria-label="Filter" autocomplete="off" autofocus />
+      <div id="project-list"></div>
+      <div class="project-actions">
+        <button type="button" class="button" id="project-browse" data-i18n="Open folder…"></button>
+        <button type="button" class="button" id="project-back" data-i18n="Back" hidden></button>
+        <button type="button" class="button" id="project-cancel" data-i18n="Cancel"></button>
+      </div>
+    </dialog>
     <main id="repos">
       <section id="open-section">
         <h2 id="open-head" class="section-head">
@@ -85,6 +96,7 @@
     <script src="usage-footer.js"></script>
     <script src="resize.js"></script>
     <script src="page-theme.js"></script>
+    <script src="project-picker.js"></script>
     <script src="sessions.js"></script>
     <script src="sidebar.js"></script>
   </body>

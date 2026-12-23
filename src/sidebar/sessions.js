@@ -10,6 +10,8 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, a
   const repos = document.getElementById('repos');
   // Refresh and add act on the repository list, which only Projects shows.
   const repoActions = document.getElementById('repo-actions');
+  const newChat = /** @type {HTMLButtonElement} */ (document.getElementById('new-chat'));
+  const updatePicker = attachProjectPicker({ newChat, state, el, icon });
   const attentionTitle = el('h2', 'session-title', t('Needs attention'));
   const dates = createSessionDates(pageLanguage, loadStored('sessionFolds', []));
   let today;
@@ -89,6 +91,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, a
   }
 
   function update(force = false) {
+    updatePicker();
     if (panel.hidden) return;
     const day = dates.day(new Date());
     if (!force && state.tabs === lastTabs && today === day) return;
@@ -180,6 +183,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, a
     panel.hidden = !show;
     repos.hidden = show;
     repoActions.hidden = show;
+    newChat.hidden = !show;
     sessions.setAttribute('aria-pressed', String(show));
     explorer.setAttribute('aria-pressed', String(!show));
     filterEl.value = show ? query : state.filter;

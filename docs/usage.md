@@ -10,6 +10,10 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
+To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, search for a repository or folder, or choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
+
+The picker has its own filter. Press Escape to cancel without changing the current conversation or your session filters.
+
 Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
 **Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
@@ -213,7 +217,7 @@ A row shows the folder name and, next to it, the branch name.
 
 ### Conversations
 
-Explorer lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Explorer and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
+Projects lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
 
 Code, Agents and GitHub start at the sidebar divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
 

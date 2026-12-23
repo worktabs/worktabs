@@ -60,7 +60,121 @@ async function loadSidebar({ localStorageValues = {}, host, frames = null, Resiz
 // repositories not cloned).
 const repoRows = (document, section) => document.querySelectorAll(`#${section}-tree .row.repo`).filter((row) => !row.classList.contains('owner'));
 
-test('Explorer counts subagents without listing or searching them while Sessions keeps their details', async () => {
+test('New chat keeps the empty Sessions view and its filters while choosing a worktree', async () => {
+  const project = path.join('src', 'sample');
+  const feature = path.join('src', 'sample-feature');
+  const folder = path.join('notes', 'sample');
+  const opened = [];
+  const host = new Proxy({
+    getState: async () => ({ tabs: [{ id: 'notes', folder, repo: null, conversations: [] }], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos: [{ name: 'sample', path: project, git: true, sources: ['ghq'] }], reading: false }),
+    getWorktrees: async () => [{ path: project, main: true, branch: 'main' }, { path: feature, branch: 'fix/retry' }],
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const byId = (id) => document.getElementById(id);
+  const trigger = byId('new-chat');
+  const picker = byId('project-picker');
+  const search = byId('project-filter');
+  const rows = () => byId('project-list').querySelectorAll('button');
+  assert.equal(trigger.hidden, true);
+  byId('sessions-view').click();
+  assert.equal(trigger.hidden, false);
+  byId('filter').value = 'original';
+  byId('filter').dispatchEvent({ type: 'input' });
+  byId('session-counts').querySelector('button').click();
+  trigger.click();
+  assert.equal(picker.open, true);
+  assert.deepEqual(rows().map((button) => button.title), [folder, project]);
+  search.value = 'SRC';
+  search.dispatchEvent({ type: 'input' });
+  assert.deepEqual(rows().map((button) => button.title), [project]);
+  search.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rows().map((button) => button.title), [project, feature]);
+  assert.match(rows()[1].textContent, /fix\/retry/);
+  byId('project-back').click();
+  assert.equal(search.value, 'SRC');
+  rows()[0].click();
+  await new Promise((resolve) => setImmediate(resolve));
+  rows()[1].click();
+  assert.equal(picker.open, false);
+  assert.deepEqual(opened, [feature]);
+  assert.equal(byId('filter').value, 'original');
+  assert.equal(byId('session-counts').querySelector('button').getAttribute('aria-pressed'), 'true');
+  assert.equal(byId('sessions').hidden, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  trigger.click();
+  rows()[0].click();
+  assert.deepEqual(opened, [feature, folder]);
+});
+
+test('New chat ignores stale reads after cancellation or Back and starts once for a single worktree', async () => {
+  const project = path.join('home', 'sample');
+  const pending = [];
+  const opened = [];
+  const host = new Proxy({
+    getState: async () => ({ tabs: [], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos: [{ name: 'sample', path: project, git: true, sources: ['ghq'] }] }),
+    getWorktrees: () => new Promise((resolve) => pending.push(resolve)),
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const byId = (id) => document.getElementById(id);
+  const select = () => byId('project-list').querySelector('button').click();
+  byId('new-chat').click();
+  select();
+  byId('project-cancel').click();
+  byId('new-chat').click();
+  select();
+  byId('project-back').click();
+  select();
+  pending.shift()([{ path: project }]);
+  pending.shift()([{ path: project }]);
+  pending.shift()({ error: 'Worktree read failed' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, []);
+  assert.match(byId('project-list').textContent, /Worktree read failed/);
+  byId('project-back').click();
+  select();
+  pending.shift()([{ path: project }]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, [project]);
+  byId('new-chat').click();
+  byId('project-browse').click();
+  byId('project-browse').click();
+  assert.deepEqual(opened, [project, null]);
+});
+
+test('New chat can browse without any projects and picks up a late repository list', async () => {
+  const folder = path.join('home', 'imported');
+  const opened = [];
+  let publish;
+  const host = new Proxy({
+    getState: async () => ({ tabs: [], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos: [], reading: true }),
+    onRepos: (callback) => { publish = callback; },
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const byId = (id) => document.getElementById(id);
+  byId('new-chat').click();
+  assert.equal(byId('project-browse').hidden, false);
+  byId('project-filter').value = 'import';
+  publish({ seq: 2, repos: [{ path: folder, git: false, sources: ['ghq'] }], reading: false });
+  assert.equal(byId('project-list').querySelector('button')?.title, folder);
+  assert.equal(byId('project-filter').value, 'import');
+  byId('project-filter').dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(byId('project-picker').open, false);
+  assert.deepEqual(opened, []);
+  byId('new-chat').click();
+  byId('project-filter').dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  assert.equal(document.activeElement.title, folder);
+  document.activeElement.click();
+  assert.deepEqual(opened, [folder]);
+});
+
+test('Projects counts subagents without listing or searching them while Sessions keeps their details', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const store = new ConversationStore();
   store.handleCodex('tab', { threadId: 'parent', state: 'working', title: 'Parent task', conversation: true, submitted: true }, '100');

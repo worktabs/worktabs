@@ -22,6 +22,17 @@ function setup(overrides = {}) {
   return { call, calls, handlers };
 }
 
+test('New chat asks for a folder only on explicit request and respects cancellation', async () => {
+  const choices = [null, '/picked'];
+  const { call, calls } = setup({ chooseFolder: async () => choices.shift() });
+  for (const invalid of [undefined, [], 1, '']) assert.equal(await call('sessions:new-chat', invalid), false);
+  assert.equal(await call('sessions:new-chat', null), false);
+  assert.deepEqual(calls, []);
+  await call('sessions:new-chat', null);
+  await call('sessions:new-chat', '/repo');
+  assert.deepEqual(calls, [['newChat', '/picked'], ['newChat', '/repo']]);
+});
+
 test('what a page sends is taken only with the expected types', () => {
   const { call, calls } = setup();
   call('repos:menu', 42, ['t1', 3, 't2']);

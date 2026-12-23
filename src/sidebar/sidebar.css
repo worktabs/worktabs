@@ -386,7 +386,7 @@ body {
   padding: 7px 6px 7px 8px;
 }
 
-#filter {
+#filter, #project-filter {
   min-width: 0;
   flex: 1;
   height: 26px;
@@ -399,13 +399,121 @@ body {
   outline: none;
 }
 
-#filter::placeholder {
+#filter::placeholder, #project-filter::placeholder {
   color: var(--placeholder);
 }
 
-#filter:focus {
+#filter:focus, #project-filter:focus {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
+}
+
+#new-chat {
+  flex: none;
+  height: 26px;
+  padding: 0 7px;
+  color: var(--button-text);
+  background: var(--button-bg);
+  border: 1px solid var(--button-border);
+  border-radius: var(--control-radius);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#new-chat::before { content: "+ "; }
+#new-chat:hover { background: var(--button-hover); }
+
+#project-picker {
+  width: calc(100% - 12px);
+  max-width: none;
+  max-height: calc(100% - 24px);
+  margin: 12px auto auto;
+  padding: 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 15px #0003;
+}
+
+#project-picker[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#project-picker::backdrop { background: #0004; }
+
+#project-title {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#project-filter { flex: none; }
+
+#project-list {
+  overflow-y: auto;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+#project-list button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+  text-align: left;
+  padding: 5px 4px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--control-radius);
+}
+
+#project-list button:hover { background: var(--row-hover); }
+
+#project-list button:focus-visible, #new-chat:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#project-list small {
+  grid-column: 2;
+  color: var(--text-muted);
+}
+
+#project-list span, #project-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#project-list button:focus-visible small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 210px) {
+  #new-chat { font-size: 11px; padding: 0 4px; }
+  #new-chat::before { content: none; }
+  #project-picker { padding: 6px; }
+  .project-actions button { padding-inline: 4px; }
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+
+.project-actions button {
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 main {
