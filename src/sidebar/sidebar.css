@@ -139,7 +139,7 @@ body {
   animation: spin 0.9s linear infinite;
 }
 
-/* Sessions shares only the filter input with Explorer. Keep its counts
+/* Sessions shares only the filter input with Projects. Keep its counts
    reachable while the list scrolls, even at the narrowest width. */
 #sidebar-views, #session-counts {
   display: flex;

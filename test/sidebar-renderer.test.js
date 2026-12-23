@@ -359,7 +359,7 @@ test('conversation providers and labels stay separate from state badges across u
   checkRows(conversations.map(() => 'working'));
 });
 
-test('Explorer shows the time next to the status mark while Sessions keeps activity details', async () => {
+test('Projects shows the time next to the status mark while Sessions keeps activity details', async () => {
   const since = Date.now() - 120000;
   const conversations = ['working', 'waiting', 'done', 'error', 'idle'].map((state) => ({
     id: state, state, agent: 'codex', title: 'Review', since, lastPromptAt: since,

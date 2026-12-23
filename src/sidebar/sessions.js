@@ -1,4 +1,4 @@
-// Sessions uses the same tab snapshots and reveal action as Explorer. Its
+// Sessions uses the same tab snapshots and reveal action as Projects. Its
 // filter and disclosure choices are independent of the repository tree.
 function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName, text }) {
   const { LABELS, WSL_PATH, AGENT_LABELS } = text;
@@ -8,7 +8,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, a
   const explorer = document.getElementById('explorer-view');
   const sessions = document.getElementById('sessions-view');
   const repos = document.getElementById('repos');
-  // Refresh and add act on the repository list, which only Explorer shows.
+  // Refresh and add act on the repository list, which only Projects shows.
   const repoActions = document.getElementById('repo-actions');
   const attentionTitle = el('h2', 'session-title', t('Needs attention'));
   const dates = createSessionDates(pageLanguage, loadStored('sessionFolds', []));
