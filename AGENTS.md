@@ -8,6 +8,7 @@ Use [pstack](docs/agents/pstack.md) for engineering work in Codex and Claude Cod
 
 - Check `git status --short --branch` and `git worktree list`. Reuse the task's worktree or run `git fetch origin main` and `git worktree add --no-track -b <type>/<name> <sibling-path> origin/main`. Switch there and verify the branch before installing or editing. Leave main and unrelated work alone.
 - Follow [CONTRIBUTING](.github/CONTRIBUTING.md) for branches and English commits, issues and PRs. State intent, use imperative Conventional Commit titles and link issues with `Closes #number`. After a PR merges or closes, follow the [worktree safeguards](docs/agents/worktrees.md).
+- Use the GitHub CLI (`gh`) first for issues, pull requests, reviews and CI. Check Actions logs with `gh run view <run-id> --log` and use `gh api` for details. Use a browser only when the task requires the UI or `gh` cannot provide the evidence you need.
 
 ## Code and verification
 
