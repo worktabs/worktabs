@@ -484,7 +484,6 @@ main [role='tree'] {
   --indent-worktree: calc(var(--indent-repo) + 21px);
   /* A worktree's dot (10px) and the row's gap. */
   --indent-conversation: calc(var(--indent-worktree) + 17px);
-  --indent-subagent: 17px;
 }
 
 /* The open and the other repositories are under their owners' rows: an owner's icon (14px) and
@@ -547,7 +546,7 @@ main [role='tree'] {
 
 .row.conversation {
   min-height: 24px;
-  --inset: calc(var(--indent-conversation) + min(3, var(--depth, 0)) * var(--indent-subagent));
+  --inset: var(--indent-conversation);
   padding-left: var(--inset);
   font-size: 12px;
 }
@@ -570,6 +569,8 @@ main [role='tree'] {
 .row.worktree .pull { margin-left: auto; }
 .row.worktree .pull ~ .close { margin-left: 0; }
 .row.conversation .name { flex: 1; }
+.row.conversation .name:has(+ .session-children) { flex: 0 1 auto; }
+.row.conversation .session-children { flex: none; margin-right: auto; }
 .row.conversation .dot + .gh { margin-left: 0; }
 .row.conversation .dot:last-child { margin-right: 27px; }
 
@@ -597,13 +598,6 @@ main [role='tree'] {
   padding: 2px 5px;
   font: inherit;
   cursor: pointer;
-}
-
-.row.conversation .tag {
-  padding: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-weight: 400;
 }
 
 /* Background commands that outlive the turn. Outlined in the working color, so the row reads as
@@ -657,12 +651,11 @@ main [role='tree'] {
   main [role='tree'] {
     --indent-worktree: calc(var(--indent-repo) + 14px);
     --indent-conversation: calc(var(--indent-worktree) + 14px);
-    --indent-subagent: 12px;
   }
   .row { gap: 5px; }
   .row.worktree:has(.pull) .state { display: none; }
   .row.conversation .dot:last-child { margin-right: 25px; }
-  .row.conversation .tag, .row.conversation .destination,
+  .row.conversation .destination,
   .row.conversation:has(.handoff) .elapsed { display: none; }
 }
 
@@ -671,7 +664,6 @@ main [role='tree'] {
   main [role='tree'] {
     --indent-worktree: calc(var(--indent-repo) + 10px);
     --indent-conversation: calc(var(--indent-worktree) + 10px);
-    --indent-subagent: 9px;
   }
   .row { gap: 4px; padding-right: 4px; }
   .row.worktree:has(.pull, .issue) .branch,

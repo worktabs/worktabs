@@ -150,14 +150,13 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   assert.equal(completed.state, 'done');
   assert.equal(completed.unread, false);
   assert.equal((await call('state')).counts.working, 0);
-  const row = await until('subagent row', () => call('eval', { id: 'sidebar', js: `(() => {
+  const names = await until('completed subagent in sidebar state', () => call('eval', { id: 'sidebar', js: `(() => {
     // The hidden window may not receive animation frames for a queued sidebar update.
     renders.flush();
-    const row = [...document.querySelectorAll('.row.conversation')].find((row) => row.querySelector('.name').textContent === 'Locke');
-    return row?.querySelector('.dot').className === 'dot idle'
-      && { tag: row.querySelector('.tag')?.textContent, badge: row.querySelector('.dot').className };
+    const child = state.tabs[0]?.conversations.find((c) => c.threadId === 'child');
+    return child?.state === 'done' && [...document.querySelectorAll('.row.conversation .name')].map((el) => el.textContent);
   })()` }));
-  assert.deepEqual(row, { tag: 'Sub', badge: 'dot idle' });
+  assert.deepEqual(names.sort(), ['one', 'two']);
   await click(id, 'child');
   await call('archive', { id, session: `codex:${id}:child` });
   await call('archive', { id, session: `codex:${id}:two` });

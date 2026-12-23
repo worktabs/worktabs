@@ -160,10 +160,9 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const badge = tab ? badgeOf(tab) : 'closed';
     const name = folderName(folder);
     const branch = branchOf(folder);
-    // While a chat in view shows one of its conversations, that row is the one marked, and the
-    // worktree's row keeps only the line at its left.
+    // Keep the worktree highlighted when the chat shows a subagent with no row in Explorer.
     // While the Harness view covers the tab, its repository's row is the one marked.
-    const active = tab && tab.active && !state.harness?.open ? ((tab.conversations || []).some((c) => c.shown) ? ' active holds-shown' : ' active') : '';
+    const active = tab && tab.active && !state.harness?.open ? ((tab.conversations || []).some((c) => c.shown && !c.subagent) ? ' active holds-shown' : ' active') : '';
     const row = el('div', `row worktree${tab ? ' open' : ''}${active}${badge === 'waiting' ? ' attention' : ''}`);
     row.setAttribute('role', 'treeitem');
     row.dataset.folder = folder.path;
@@ -376,8 +375,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   }
 
   // Clicking a conversation switches to its tab and brings the conversation to the front.
-  // A subagent sits `depth` steps in under its parent.
-  function renderConversation(tab, conversation, depth = 0) {
+  function renderConversation(tab, conversation, childCount = 0) {
     const badge = conversationBadge(conversation);
     const name = conversationName(conversation);
     const moved = movedTo(tab, conversation);
@@ -386,12 +384,10 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     row.dataset.focusId = JSON.stringify([tab.id, conversation.id]);
     const provider = AGENT_LABELS[conversation.agent === 'codex' ? 'codex' : 'claude'];
     row.setAttribute('role', 'treeitem');
-    if (depth) row.style.setProperty('--depth', String(depth));
     const description = [
       name,
       t('Agent: {agent}', { agent: provider }),
-      conversation.subagent ? t('Subagent') : '',
-      conversation.agentRole ? t('Role: {role}', { role: conversation.agentRole }) : '',
+      childCount ? `${t('Subagents')} (${childCount})` : '',
       conversation.title && conversation.prompt ? t('Last prompt: {prompt}', { prompt: conversation.prompt }) : '',
       moved ? t('Working in: {folder}', { folder: conversation.cwd }) : '',
     ].filter(Boolean).join('\n');
@@ -418,9 +414,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     // The conversation a chat in view shows (SeenConversations in the main process).
     row.setAttribute('aria-selected', String(Boolean(conversation.shown)));
     row.append(agentIcon(conversation.agent));
-    // A short tag, so the name keeps the room; the tooltip spells it out.
-    if (conversation.subagent && name !== t('Subagent')) row.append(el('span', 'tag', t('Sub')));
     row.append(el('span', 'name', name));
+    if (childCount) row.append(el('span', 'session-children', '+' + childCount));
     if (moved) {
       const destination = el('span', 'detail moved');
       destination.append('→', el('span', 'destination', ` ${moved}`));

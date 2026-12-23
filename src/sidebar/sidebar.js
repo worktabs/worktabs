@@ -408,7 +408,7 @@ function tickElapsed() {
 
 // ---- Tree -------------------------------------------------------------------------------
 
-// A group's rows. Each conversation gets a row under its worktree, even when it is the only
+// A group's rows. Each top-level conversation gets a row under its worktree, even when it is the only
 // one, so the rows look the same however many there are, and one that finished is not hidden
 // behind another that works. A repository's icon brings up its GitHub buttons, unless it is known
 // to be outside GitHub: by loadGithub once expanded, else by the main process (also while a read
@@ -426,8 +426,8 @@ function groupRows({ group, entries, expanded }) {
     loadPulls(group);
   }
   for (const { folder, conversations } of entries) {
-    rows.push(renderFolder(folder, group.other), ...sidebarModel.nestConversations(conversations)
-      .map(({ conversation, depth }) => renderConversation(folder.tab, conversation, depth)));
+    rows.push(renderFolder(folder, group.other));
+    for (const { conversation, childCount } of conversations) rows.push(renderConversation(folder.tab, conversation, childCount));
   }
   if (!group.git) return rows;
   const loaded = state.worktrees.get(group.key);
