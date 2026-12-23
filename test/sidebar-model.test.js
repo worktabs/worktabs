@@ -219,7 +219,7 @@ test('subagents follow their parent one level in, and orphans stay at the top', 
     ['a:0', 'a1:1', 'a1x:2', 'b:0', 'orphan:0', 'p:0', 'q:1']);
   assert.equal(model.conversationName({ subagent: true, agentPath: '/root/review_docs' }), 'review_docs');
 
-  // Count descendants for their root only. Orphaned and cyclic families have no Explorer row.
+  // Count descendants for their root only. Orphaned and cyclic families have no Projects row.
   const folder = { path: '/repo', tab: { conversations: rows } };
   assert.deepEqual(model.shownFolder(state(), folder, false).conversations, [
     { conversation: rows[0], childCount: 2 }, { conversation: rows[1], childCount: 0 },

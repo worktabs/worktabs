@@ -54,7 +54,7 @@ function setup({ select = {}, state = {} } = {}) {
   return { rows, calls, activityClocks };
 }
 
-test('Explorer updates the inline time and keeps progress in the tooltip and accessible label', () => {
+test('Projects updates the inline time and keeps progress in the tooltip and accessible label', () => {
   const { rows, activityClocks } = setup({ select: { movedTo: () => 'feature' } });
   const row = rows.renderConversation({ id: 'tab' }, {
     id: 'thread', agent: 'codex', title: 'Review', state: 'working', cwd: '/repo-feature',
@@ -73,7 +73,7 @@ test('Explorer updates the inline time and keeps progress in the tooltip and acc
   assert.equal(row.textContent, 'Review→ feature2 min');
 });
 
-test('idle Explorer rows use the last result, then the saved prompt, never the restore time', () => {
+test('idle Projects rows use the last result, then the saved prompt, never the restore time', () => {
   const { rows, activityClocks } = setup();
   const render = (lastPromptAt, outcome) => rows.renderConversation({ id: 'tab' }, {
     id: 'thread', state: 'idle', title: 'Saved', since: 1000, lastPromptAt,

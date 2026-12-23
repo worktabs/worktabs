@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('host', {
   closeTabs: (repo, ids) => ipcRenderer.invoke('tabs:close-together', repo, ids),
   showWorktreeMenu: (folder, repo) => ipcRenderer.invoke('worktrees:menu', folder, repo),
   removeWorktree: (folder, repo) => ipcRenderer.invoke('worktrees:remove', folder, repo),
+  newChat: (folder) => ipcRenderer.invoke('sessions:new-chat', folder),
   open: (folder) => ipcRenderer.invoke('tabs:open', folder),
   activate: (id) => ipcRenderer.invoke('tabs:activate', id),
   close: (id) => ipcRenderer.invoke('tabs:close', id),

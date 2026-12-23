@@ -315,6 +315,14 @@ function makeDocument() {
   const actions = add(filterBox, 'div', 'repo-actions');
   add(actions, 'button', 'refresh');
   add(actions, 'button', 'add');
+  add(filterBox, 'button', 'new-chat').hidden = true;
+  const picker = add(body, 'dialog', 'project-picker');
+  picker.showModal = () => { picker.open = true; };
+  picker.close = () => { picker.open = false; };
+  add(picker, 'h2', 'project-title');
+  add(picker, 'input', 'project-filter');
+  add(picker, 'div', 'project-list');
+  for (const name of ['browse', 'back', 'cancel']) add(picker, 'button', 'project-' + name);
   const repos = add(body, 'main', 'repos');
   for (const name of ['open', 'other', 'uncloned']) {
     const section = add(repos, 'section', `${name}-section`);

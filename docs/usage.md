@@ -8,7 +8,11 @@ Pick a worktree in the sidebar on the left, and its VS Code (code-server) opens 
 
 Claude Code and Codex conversations share the state badges and the working and waiting counters. Codex approval, permission, and user-input requests count as waiting. Clicking a Codex conversation row, a notification, or the next-waiting control switches the Codex chat sidebar to that thread, without opening an editor tab. Background completion and errors send notifications and leave an unread result. Closing, suspending, or restarting a tab warns when either agent is working or waiting.
 
-Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
+Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
+
+To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, search for a repository or folder, or choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
+
+The picker has its own filter. Press Escape to cancel without changing the current conversation or your session filters.
 
 Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
@@ -16,17 +20,17 @@ Cards about updates, new WSL distros and extensions that could not be installed 
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 
-To archive an idle, done or failed conversation, hover over its card or focus it with the keyboard and choose **Archive (take off the list)**. Archiving in either **Sessions** or **Explorer** removes the conversation from both views and **Activity**. The change stays in Worktabs. Sending another prompt from the extension brings the conversation back.
+To archive an idle, done or failed conversation, hover over its card or focus it with the keyboard and choose **Archive (take off the list)**. Archiving in either **Sessions** or **Projects** removes the conversation from both views and **Activity**. The change stays in Worktabs. Sending another prompt from the extension brings the conversation back.
 
 **Today** and **Past 7 days** (yesterday through seven days ago) start expanded. Expand **Past 30 days** for days 8–30 or a month for earlier conversations. **Date unknown** comes last for conversations saved without a prompt time. Collapsed headings show the conversation count and any waiting, working or unread counts.
 
 Click state counts above the list to show only those states. You can pick several, and clicking a count again takes it off. **Clear the state filters** (×) at the end of the row turns them all off and leaves the search text. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
 
-The refresh and add buttons next to the filter act on the repository list, so only **Explorer** shows them.
+The refresh and add buttons next to the filter act on the repository list, so only **Projects** shows them.
 
-Explorer, Sessions and Activity use the same conversation state and timing. In Explorer, hover over a conversation for details. Sessions and Activity show those details beside the conversation. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The elapsed time measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The working ring stops and turns into a dashed ring in the warning color, and it turns again when work resumes. The conversation still counts as working. The details tell a parent's subagents apart: active ones, ones not responding for ten minutes, and ones whose failure Claude reported. When the parent's turn has ended and only subagents nobody has heard from are left, the row shows the parent's result with a dashed "?" chip and their number, and says their success or failure is unknown. Hover over the row and click × to dismiss them. This stops nothing and changes no history, and closing or suspending the tab still warns that they may stop. A subagent that is heard from again shows again. Opening a result clears the unread mark and keeps the last outcome.
+Projects, Sessions and Activity use the same conversation state and timing. In Projects, hover over a conversation for details. Sessions and Activity show those details beside the conversation. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The elapsed time measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The working ring stops and turns into a dashed ring in the warning color, and it turns again when work resumes. The conversation still counts as working. The details tell a parent's subagents apart: active ones, ones not responding for ten minutes, and ones whose failure Claude reported. When the parent's turn has ended and only subagents nobody has heard from are left, the row shows the parent's result with a dashed "?" chip and their number, and says their success or failure is unknown. Hover over the row and click × to dismiss them. This stops nothing and changes no history, and closing or suspending the tab still warns that they may stop. A subagent that is heard from again shows again. Opening a result clears the unread mark and keeps the last outcome.
 
-**Explorer** shows a tree of owners → repositories → worktrees → conversations.
+**Projects** shows a tree of owners → repositories → worktrees → conversations.
 
 When another window is in front, one click on a row brings the Worktabs window to the front and also does what the row does (such as switching tabs). The same holds on macOS, and one click also works in the VS Code of a tab ([architecture.md](architecture.md#rebuilding-the-sidebar)).
 
@@ -213,7 +217,7 @@ A row shows the folder name and, next to it, the branch name.
 
 ### Conversations
 
-Explorer lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Explorer and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
+Projects lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
 
 Code, Agents and GitHub start at the sidebar divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
 
@@ -239,7 +243,7 @@ Clicking a restored row waits for the tab's helper extension to register, then s
 
 Worktabs also waits up to five seconds for the requested thread to appear in the visible Codex composer. URI dispatch alone is not treated as a successful reveal and does not clear an unread result. A blank or unsupported composer gets the same warning and history fallback. Switching tabs, restarting, or selecting another thread cancels the old confirmation.
 
-- Each Explorer conversation fits on one line. The elapsed time appears next to its state icon when there is room. Hover for the activity, timing and recent progress. Screen readers get the same details.
+- In Projects, each conversation fits on one line. The elapsed time appears next to its state icon when there is room. Hover for the activity, timing and recent progress. Screen readers get the same details.
   - For working and waiting, elapsed time shows how long the state has lasted ("12 min", "1 h", "2 d"). For done and error, it shows how long ago the turn ended ("5 min ago").
   - The count starts again from 0 each time the state changes. When you approve and Claude goes back to work, the working time counts from the approval.
   - After a restart, an idle conversation without a recorded result shows how long ago you sent the last prompt, if known. The tooltip identifies this time. Opening a conversation leaves it unchanged.

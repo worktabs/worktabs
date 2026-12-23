@@ -160,7 +160,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const badge = tab ? badgeOf(tab) : 'closed';
     const name = folderName(folder);
     const branch = branchOf(folder);
-    // Keep the worktree highlighted when the chat shows a subagent with no row in Explorer.
+    // Keep the worktree highlighted when the chat shows a subagent with no row in Projects.
     // While the Harness view covers the tab, its repository's row is the one marked.
     const active = tab && tab.active && !state.harness?.open ? ((tab.conversations || []).some((c) => c.shown && !c.subagent) ? ' active holds-shown' : ' active') : '';
     const row = el('div', `row worktree${tab ? ' open' : ''}${active}${badge === 'waiting' ? ' attention' : ''}`);

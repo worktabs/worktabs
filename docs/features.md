@@ -23,7 +23,8 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 - See how many conversations wait for you (magenta exclamation mark) and how many are working (blue ring), across all tabs and both agents. Codex's requests for approval, permission, or your input count as waiting.
 - Press a count to jump to the next conversation in that state.
 - Type in the filter field to narrow the tree to a repository, worktree, branch, issue, or conversation title.
-- In Explorer, reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.
+- In Projects, reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.
+- In Sessions, choose **New chat** to start a conversation in a repository or folder without leaving the list.
 
 More: [usage.md, "Top bar"](usage.md#top-bar) and ["Filter"](usage.md#filter).
 
@@ -58,7 +59,7 @@ More: [usage.md, "Conversations"](usage.md#conversations) and ["Badges and notif
 
 ### Codex subagents
 
-- In Explorer and Sessions, see the subagent count beside the parent title, such as **+2**.
+- In Projects and Sessions, see the subagent count beside the parent title, such as **+2**.
 - In Sessions, search for a subagent by name to find its parent.
 - In Dashboard's Activity list, check which subagents are working or waiting. The parent reports the combined result in one notification.
 

@@ -1152,14 +1152,15 @@ const { openGithub, openNumbered, openChecks, branchPage, repoInfo, pullRequests
   log: logRepos,
 });
 
+async function chooseFolder() {
+  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  return result.canceled ? null : result.filePaths[0] || null;
+}
+
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
-  chooseFolder: async () => {
-    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
-    return result.canceled ? null : result.filePaths[0] || null;
-  },
-  addRepository, openTab,
+  chooseFolder, addRepository, openTab,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: (url) => shell.openExternal(url), openGithub, branchPage,
@@ -1225,7 +1226,7 @@ const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatP
 // extension in the tab's VS Code does the latter once it registers.
 const conversationOpening = createConversationOpening({
   tabs, helpers, sessions, activeId: () => lifecycle.activeId, runFor: (id) => lifecycle.runs.get(id),
-  activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
+  openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
   reload: (tab, needed) => lifecycle.reload(tab, needed),
   log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),
   focused: () => Boolean(win?.isFocused()), messageBox, pushState, refreshSeen: () => seenConversations.refresh(),
@@ -1433,6 +1434,7 @@ function controlHandlers() {
 registerIpc(ipcMain, appIpcRoutes({
   uiLanguage: () => ({ language: language(), messages: messages() }),
   respondToReveal: conversationOpening.respond,
+  chooseFolder, newChat: conversationOpening.newChat,
   reviewMessage: (tabId, sessionId) => hooks.delivery?.review(tabId, sessionId),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   dismissQuietChildren, showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
