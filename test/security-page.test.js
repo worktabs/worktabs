@@ -729,3 +729,94 @@ test('the rule dialog previews each choice, saves through the main process and s
   assert.equal($('sec-dialog').hidden, true);
   assert.equal($('sec-notice').textContent, 'This connection has no destination a rule can name.');
 });
+
+/** @param {any} document */
+const connected = (document) => document.documentElement.contains(document.activeElement);
+// A row's rule button by the destination it names, and a card's button by its host and label.
+/** @param {any} body @param {string} destination */
+const ruleFor = (body, destination) => body.querySelectorAll('.sec-make').find((/** @type {any} */ node) => node.title === `Make a rule for ${destination}`);
+/** @param {any} $ @param {string} host @param {string} label */
+const answerOn = ($, host, label) => {
+  const card = $('sec-prompt-list').querySelectorAll('section').find((/** @type {any} */ node) => node.getAttribute('aria-label') === `Waiting for approval: ${host}:443`);
+  return card && buttonNamed(card, label);
+};
+/** @param {any} document */
+const cardOf = (document) => document.activeElement.closest('section')?.getAttribute('aria-label') || null;
+
+test('a focused rule button in a Live row keeps the focus when new connections rebuild the feed', async () => {
+  const { view, flush, $, emit, document } = setup();
+  view.show(true);
+  await flush();
+  const link = ruleFor($('sec-feed-body'), 'pastebin.com:443');
+  link.focus();
+  emit('update', { records: [record(6, { host: 'pypi.org' })] });
+  await flush();
+  assert.notEqual(document.activeElement, link);
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, ruleFor($('sec-feed-body'), 'pastebin.com:443'));
+  // Focus elsewhere on the page is left where it is.
+  $('sec-search').focus();
+  emit('update', { records: [record(7)] });
+  await flush();
+  assert.equal(document.activeElement, $('sec-search'));
+});
+
+test('a focused rule button in a Report row keeps the focus when the history adds a record', async () => {
+  const { view, flush, $, emit, document, clock } = setup();
+  view.show(true);
+  await flush();
+  selectTab($, 'report');
+  await flush();
+  const button = ruleFor($('sec-table-body'), 'example.invalid:443');
+  button.focus();
+  emit('update', { history: [record(100, { time: clock.now - 1000, host: 'new.example' })] });
+  await flush();
+  assert.notEqual(document.activeElement, button);
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, ruleFor($('sec-table-body'), 'example.invalid:443'));
+});
+
+test('a focused answer stays on its own card when a card is added before it or its count changes', async () => {
+  const { view, flush, $, data, emit, document } = setup();
+  data.prompts = [approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example' })];
+  view.show(true);
+  await flush();
+  answerOn($, 'cdn.example', 'Allow once').focus();
+  emit('update', { prompts: [approval({ id: 'c', host: 'new.example' }), approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example' })] });
+  await flush();
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, answerOn($, 'cdn.example', 'Allow once'));
+  emit('update', { prompts: [approval({ id: 'c', host: 'new.example' }), approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example', attempts: 3 })] });
+  await flush();
+  assert.equal(cardOf(document), 'Waiting for approval: cdn.example:443');
+  assert.equal(document.activeElement.textContent, 'Allow once');
+});
+
+test('when the focused card is gone, the focus goes to the cards’ region, not to another card’s answer', async () => {
+  const { view, flush, $, data, emit, document } = setup();
+  data.prompts = [approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example' })];
+  view.show(true);
+  await flush();
+  answerOn($, 'cdn.example', 'Allow once').focus();
+  emit('update', { prompts: [approval({ id: 'a' })] });
+  await flush();
+  assert.equal(document.activeElement, $('sec-prompts'));
+  assert.notEqual(document.activeElement.tagName.toLowerCase(), 'button');
+});
+
+test('closing the dialog after its row was rebuilt gives the focus to that row’s new button', async () => {
+  const { view, flush, $, emit, document } = setup();
+  view.show(true);
+  await flush();
+  const link = ruleFor($('sec-feed-body'), 'pastebin.com:443');
+  link.focus();
+  link.click();
+  await flush();
+  assert.equal($('sec-dialog').hidden, false);
+  emit('update', { records: [record(6)] });
+  await flush();
+  $('sec-dialog').dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.notEqual(document.activeElement, link);
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, ruleFor($('sec-feed-body'), 'pastebin.com:443'));
+});

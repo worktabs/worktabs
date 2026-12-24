@@ -104,6 +104,45 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     return node;
   }
 
+  // The rows and cards are built again as connections come and go. Each button that acts on one
+  // carries a name for it (`live:<id>`, `report:<id>`, `prompt:<id>:<action>`), so the focus can
+  // follow it to the new button, and never lands on another row's or card's.
+  /** @param {Element | null} node */
+  const controlName = (node) => (node && /** @type {HTMLElement} */ (node).dataset && /** @type {HTMLElement} */ (node).dataset.control) || null;
+
+  /** @param {ParentNode} root @param {string | null} name */
+  function findControl(root, name) {
+    if (!name) return null;
+    return /** @type {HTMLElement[]} */ ([...root.querySelectorAll('button')]).find((node) => controlName(node) === name) || null;
+  }
+
+  /**
+   * Rebuilds `area` and keeps the focus that was in it: on the same control if it is still there,
+   * otherwise on `rest`, which answers nothing. Focus elsewhere on the page is left alone.
+   * @param {HTMLElement} area
+   * @param {() => void} build
+   * @param {() => HTMLElement} rest
+   */
+  function keepFocus(area, build, rest) {
+    const active = document.activeElement;
+    const inside = Boolean(active) && area.contains(active);
+    const name = inside ? controlName(active) : null;
+    build();
+    if (!inside || area.contains(document.activeElement)) return;
+    (findControl(area, name) || rest()).focus();
+  }
+
+  /**
+   * A heading or region that can take the focus without acting, for when the control that had it
+   * is gone.
+   * @param {string} id
+   */
+  function resting(id) {
+    const node = $(id);
+    node.tabIndex = -1;
+    return node;
+  }
+
   const basename = (/** @type {unknown} */ value) => String(value || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(value || '');
 
   /** @param {string} environment */
@@ -524,9 +563,15 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       for (const { node, expiresAt } of promptCards.timers) node.textContent = timeLeft(expiresAt);
       return;
     }
-    const focused = box.contains(document.activeElement);
     promptCards = { key, timers: [] };
     const list = $('sec-prompt-list');
+    // A card that is gone gives the focus to the cards' region, or the view's title once none is
+    // left: never to another card's answer.
+    keepFocus(list, () => buildPrompts(list), () => resting(box.hidden ? 'sec-title' : 'sec-prompts'));
+  }
+
+  /** @param {HTMLElement} list */
+  function buildPrompts(list) {
     list.replaceChildren();
     for (const prompt of state.prompts) {
       const card = el('section', 'sec-prompt');
@@ -550,12 +595,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       once.title = t('Let the waiting connections through. The next one asks again.');
       const scoped = button(t('Allow with a scope…'), 'sec-primary', () => openDialog({ prompt: prompt.id }, 'allow', t('Allow with a scope')));
       scoped.title = t('Choose the destination and scope, save a rule, and let the waiting connections through');
+      deny.dataset.control = `prompt:${prompt.id}:deny`;
+      once.dataset.control = `prompt:${prompt.id}:allowOnce`;
+      scoped.dataset.control = `prompt:${prompt.id}:scope`;
       actions.append(deny, once, scoped);
       card.append(head, main, actions);
       list.append(card);
     }
-    // A card answered elsewhere took the focus with it: keep it on the cards.
-    if (focused && !box.contains(document.activeElement)) /** @type {HTMLElement | null} */ (list.querySelector('button'))?.focus();
   }
 
   /** @param {string} id @param {'allowOnce' | 'deny'} answer */
@@ -586,6 +632,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     // A refusal, or what the rules would have refused, is usually what to open; anything else to close.
     const action = refused || (row.reason === 'monitor' && row.matched && row.matched.action === 'deny') ? 'allow' : 'deny';
     const node = button(label, 'sec-make', () => openDialog(ref, action, refused ? t('Allow with a scope') : t('Make a rule')));
+    node.dataset.control = 'live' in ref ? `live:${ref.live}` : `report:${ref.report}`;
     node.title = t('Make a rule for {destination}', { destination: model.destinationText(row) });
     return node;
   }
@@ -598,7 +645,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
    * @param {string} title
    */
   async function openDialog(ref, action, title) {
-    const opener = document.activeElement;
+    // The opener is named as well: the rows may be built again while the dialog is open.
+    const opener = { node: document.activeElement, name: controlName(document.activeElement) };
     // The choices the connection offers come with the first preview.
     const first = host.securityRulePreview ? await host.securityRulePreview(ref, null).catch(() => null) : null;
     if (!first || !first.from) {
@@ -773,7 +821,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     state.dialog = null;
     $('sec-dialog').hidden = true;
     $('sec-dialog-body').replaceChildren();
-    if (dialog && dialog.opener && document.documentElement.contains(dialog.opener) && typeof dialog.opener.focus === 'function') dialog.opener.focus();
+    if (!dialog) return;
+    const { node, name } = dialog.opener;
+    const again = node && document.documentElement.contains(node) ? /** @type {HTMLElement} */ (node) : findControl(document, name);
+    // The same row or card if it is still shown; otherwise the view's title, which answers nothing.
+    (again || resting('sec-title')).focus();
   }
 
   // ---- Live --------------------------------------------------------------------------------------
@@ -869,6 +921,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   /** @param {any[]} rows newest first */
   function renderFeed(rows) {
     const body = $('sec-feed-body');
+    keepFocus(body, () => buildFeed(body, rows), () => resting('sec-feed-title'));
+  }
+
+  /** @param {HTMLElement} body @param {any[]} rows newest first */
+  function buildFeed(body, rows) {
     body.replaceChildren();
     if (!rows.length) {
       const row = el('tr');
@@ -1161,8 +1218,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       head.setAttribute('aria-sort', head.dataset.sort === state.sort.key ? (state.sort.descending ? 'descending' : 'ascending') : 'none');
     }
     const body = $('sec-table-body');
+    keepFocus(body, () => buildTable(body, page.rows), () => resting('sec-table-title'));
+  }
+
+  /** @param {HTMLElement} body @param {any[]} rows the page's */
+  function buildTable(body, rows) {
     body.replaceChildren();
-    for (const row of page.rows) {
+    for (const row of rows) {
       const line = el('tr', row.outcome === 'rejected' || row.outcome === 'error' ? `t-${row.outcome}` : null);
       const source = el('td');
       source.append(sourceNode(row));
@@ -1178,7 +1240,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       line.append(act);
       body.append(line);
     }
-    if (!page.rows.length) {
+    if (!rows.length) {
       const line = el('tr');
       const cell = /** @type {HTMLTableCellElement} */ (el('td', 'sec-empty', reportEmpty()));
       cell.colSpan = 11;
