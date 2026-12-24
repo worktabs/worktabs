@@ -11,7 +11,7 @@ const CODEX = AGENTS.codex.extension.toLowerCase();
 
 function createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions,
   vscodeVersion, checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate,
-  extensionCandidates, releasesByTarget, missingByTarget = new Map(), waitingByTarget = new Map() }) {
+  extensionCandidates, releasesByTarget, wslServers = new Map(), missingByTarget = new Map(), waitingByTarget = new Map() }) {
   // The days `key` waits, whether the settings file sets them itself, and what it waits without
   // that: the built-in days of an agent, else the default (#414).
   function releaseAge(key) {
@@ -181,14 +181,17 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
       ...(checkError() ? [checkError()] : []),
     ];
     const releaseAges = { default: releaseAge('default'), 'code-server': releaseAge('code-server') };
-    const targets = [localTarget()];
+    const linux = platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [];
+    const targets = [localTarget(), ...linux];
+    const relevant = new Set();
     if (platform === 'win32') {
-      // The first WSL choice opens in Compare. Prefer the architecture already in use.
-      const linux = ['linux-x64', 'linux-arm64'];
-      if (!extensionImports.records(linux[0]).length && extensionImports.records(linux[1]).length) linux.reverse();
-      targets.push(...linux);
+      for (const manager of wslServers.values()) {
+        if (manager.host || manager.shuttingDown || !manager.arch) continue;
+        if (linux.includes(manager.target)) relevant.add(manager.target);
+      }
+      for (const arch of linux) if (extensionImports.records(arch).length) relevant.add(arch);
     }
-    return { releaseAges, target, targets, rows, candidates, errors, update: updateCoordinator.state, codeServerVersion: config.codeServerVersion };
+    return { releaseAges, target, targets, wslTargets: [...relevant], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion: config.codeServerVersion };
   }
 
   // A gallery install can be repeated only if Worktabs knows the source and exact version.

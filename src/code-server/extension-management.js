@@ -40,7 +40,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   let failures = 0;
   let dismissedFailures = 0;
   const { extensionState, extensionSpecs, offered, leftOutIds, configuredIds, packMembers, bundledIds, galleryAgent, canRepair } =
-    createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions, vscodeVersion,
+    createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, wslServers, helperExtensions, vscodeVersion,
       checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget, missingByTarget, waitingByTarget });
   // Snapshots that no record keeps: those replaced twice, and those of a batch that failed. Only
   // while no batch stages or applies, as a staged snapshot has no record yet.

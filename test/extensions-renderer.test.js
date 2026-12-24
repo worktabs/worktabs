@@ -76,10 +76,57 @@ function comparison(overrides = {}) {
     }, ...overrides,
   });
   ui.data.targets.push('linux-x64', 'linux-arm64');
+  ui.data.wslTargets = ['linux-x64', 'linux-arm64'];
   Object.assign(ui.data.rows[0], { active: 'openvsx', version: '1.5.0', desktopNewer: false, age: { days: 2, fallback: 2 } });
   const rows = () => ui.element('extension-installed').children;
   return { ...ui, rows, reads, linux };
 }
+
+test('hide WSL views until a target is known or selected for import', async () => {
+  const ui = comparison();
+  ui.data.wslTargets = [];
+  ui.run('showExtensionManager()');
+  await tick();
+  assert.deepEqual(ui.reads, ['win32-x64']);
+  assert.equal(ui.element('extension-views').hidden, true);
+  assert.equal(ui.element('extension-arch').hidden, true);
+  assert.equal(ui.element('extension-second').textContent, 'Open VSX');
+  const target = ui.element('extension-target');
+  assert.deepEqual(target.children.map((entry) => entry.value), ['win32-x64', 'linux-x64', 'linux-arm64']);
+  target.value = 'linux-arm64';
+  await target.listeners.change();
+  assert.equal(ui.element('extension-views').hidden, false);
+  assert.equal(ui.element('extension-arch').hidden, true);
+  assert.equal(ui.element('extension-second').textContent, 'WSL (linux-arm64)');
+  assert.equal(ui.rows()[0].children[2].children[0].textContent, '—');
+  await ui.element('extension-wsl').listeners.click();
+  assert.equal(ui.element('extension-wsl').textContent, 'WSL (linux-arm64)');
+  assert.equal(target.value, 'linux-arm64');
+  target.value = 'linux-x64';
+  await target.listeners.change();
+  assert.equal(target.value, 'linux-x64');
+  assert.equal(ui.element('extension-wsl').textContent, 'WSL (linux-x64)');
+});
+
+test('the only relevant architecture needs no picker, but imports can still select the other architecture', async () => {
+  const ui = comparison();
+  ui.data.wslTargets = ['linux-arm64'];
+  ui.run('showExtensionManager()');
+  await tick();
+  assert.deepEqual(ui.reads, ['win32-x64', 'linux-arm64']);
+  assert.equal(ui.element('extension-arch').hidden, true);
+  const target = ui.element('extension-target');
+  target.value = 'linux-x64';
+  await target.listeners.change();
+  assert.equal(ui.element('extension-arch').hidden, false);
+  assert.equal(ui.element('extension-second').textContent, 'WSL (linux-x64)');
+  await ui.rows()[0].children[2].children[2].listeners.click();
+  assert.deepEqual(ui.calls[0], ['openVsx', 'acme.agent', 'linux-x64', '1.5.0']);
+  ui.element('extension-arch').value = 'linux-arm64';
+  await ui.element('extension-arch').listeners.change();
+  assert.equal(target.value, 'linux-arm64');
+  assert.equal(ui.element('extension-arch').hidden, true);
+});
 
 test('compare matches by ID across Windows and WSL, shares Wait, and binds actions to the displayed target', async () => {
   const ui = comparison();

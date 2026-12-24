@@ -37,7 +37,9 @@ For desktop imports, periodically open VS Code and update there. **Open VS Code*
 
 ## Comparing versions
 
-On Windows, **Compare** shows the version in use on Windows beside the package prepared for the selected WSL architecture. **Prepared** means the package will be used when a matching WSL tab next starts. A running distribution may still use an older version. Expand a row to compare sources, restore a version or install a waiting release for one target. **Open all details** expands every row.
+On Windows, Worktabs shows WSL controls when it knows the architecture of a WSL tab or has a saved Linux package. Opening Settings does not start a distribution. With no known WSL target, the table shows the sources for Windows. **Import into** still lets you choose either Linux architecture to prepare a package.
+
+Worktabs prefers an architecture it has seen in a WSL tab over one known only from a saved package. If both architectures are relevant, use the architecture picker to switch between them. **Compare** shows the version in use on Windows beside the package prepared for the selected WSL architecture. **Prepared** means the package will be used when a matching WSL tab next starts. A running distribution may still use an older version. Expand a row to compare sources, restore a version or install a waiting release for one target. **Open all details** expands every row.
 
 Choose **Windows** or **WSL** to compare the two sources for one target. On macOS the table always shows sources for this computer. A filled circle marks the selected source. Select an extension's name to open its public page in your browser.
 

@@ -538,25 +538,25 @@ function waitingSummary(version) {
   return state;
 }
 
-function renderViews(data, comparing) {
-  const windows = data.targets.length > 1;
-  document.getElementById('extension-views').hidden = !windows;
-  extensionArchEl.hidden = !windows || extensionView === 'windows';
-  document.getElementById('extension-prepared-hint').hidden = !windows || extensionView === 'windows';
+function renderViews(choices, comparing) {
+  document.getElementById('extension-views').hidden = !choices.length;
+  extensionArchEl.hidden = choices.length < 2 || extensionView === 'windows';
+  extensionViews.get('wsl').textContent = choices.length === 1 ? t('WSL ({target})', { target: choices[0] }) : t('WSL');
+  document.getElementById('extension-prepared-hint').hidden = !choices.length || extensionView === 'windows';
   for (const [view, button] of extensionViews) button.setAttribute('aria-pressed', String(view === extensionView));
   document.getElementById('extension-first').textContent = comparing ? t('Windows') : t('VS Code');
   document.getElementById('extension-second').textContent = comparing ? t('WSL ({target})', { target: extensionArchEl.value }) : t('Open VSX');
 }
 
-function renderExtensionState(data, other, arch) {
+function renderExtensionState(data, other, choices, arch) {
   extensionLocalTarget = data.targets[0];
-  extensionArchEl.replaceChildren(...data.targets.slice(1).map((target) => {
+  extensionArchEl.replaceChildren(...choices.map((target) => {
     const option = extensionNode('option', t('WSL ({target})', { target }));
     option.value = target;
     return option;
   }));
   extensionArchEl.value = arch || '';
-  renderViews(data, Boolean(other));
+  renderViews(choices, Boolean(other));
   extensionTargetEl.replaceChildren(...data.targets.map((target) => {
     const option = extensionNode('option', target === data.targets[0] ? t('This computer ({target})', { target }) : t('WSL ({target})', { target }));
     option.value = target;
@@ -603,14 +603,17 @@ async function refreshExtensions(check = false) {
       : await window.host.extensions.list(target);
     if (!extensionVisible || read !== extensionRead) return;
     if (result.error) throw new Error(result.error);
-    const [local, firstLinux] = result.targets;
-    const arch = result.target === local ? extensionArchEl.value || firstLinux : result.target;
+    const [local, ...linux] = result.targets;
+    const choices = [...(result.wslTargets || [])];
+    const wslImport = linux.includes(result.target) ? result.target : null;
+    if (wslImport && !choices.includes(wslImport)) choices.push(wslImport);
+    const arch = wslImport || (choices.includes(extensionArchEl.value) ? extensionArchEl.value : choices[0]);
     // One check populates both inventories. Loading the second side is a local read.
-    const other = compare && firstLinux
+    const other = compare && arch
       ? await window.host.extensions.list(result.target === local ? arch : local) : null;
     if (!extensionVisible || read !== extensionRead) return;
     if (other?.error) throw new Error(other.error);
-    renderExtensionState(result, other, arch);
+    renderExtensionState(result, other, choices, arch);
     if (check && !result.errors.length && !other?.errors.length && (!result.update || ['none', 'done', 'failed'].includes(result.update.status)) &&
         ![...result.rows, ...(other?.rows || [])].some((item) => item.desktopNewer || item.releaseNewer)) extensionStatusEl.textContent = t('No updates found in the configured sources.');
   } catch (error) {
@@ -675,24 +678,28 @@ function hideExtensionManager() {
   extensionRead++;
 }
 
-function selectExtensionView(view) {
+function selectExtensionView(view, target) {
   return extensionAction(() => {
     extensionView = view;
-    if (view === 'windows') extensionTargetEl.value = extensionLocalTarget;
-    if (view === 'wsl') extensionTargetEl.value = extensionArchEl.value;
+    extensionTargetEl.value = target;
     return refreshExtensions();
   });
 }
 
-for (const [view, button] of extensionViews) button.addEventListener('click', () => selectExtensionView(view));
+for (const [view, button] of extensionViews) {
+  button.addEventListener('click', () => {
+    if (view === 'windows') return selectExtensionView(view, extensionLocalTarget);
+    if (view === 'wsl') return selectExtensionView(view, extensionArchEl.value);
+    return selectExtensionView(view, extensionTargetEl.value);
+  });
+}
 extensionArchEl.addEventListener('change', () => {
-  if (extensionTargetEl.value !== extensionLocalTarget) extensionTargetEl.value = extensionArchEl.value;
-  return selectExtensionView(extensionView);
+  const local = extensionTargetEl.value === extensionLocalTarget;
+  return selectExtensionView(extensionView, local ? extensionLocalTarget : extensionArchEl.value);
 });
 extensionTargetEl.addEventListener('change', () => {
-  const local = extensionTargetEl.value === extensionLocalTarget;
-  if (!local) extensionArchEl.value = extensionTargetEl.value;
-  return selectExtensionView(extensionView === 'compare' ? 'compare' : local ? 'windows' : 'wsl');
+  const view = extensionTargetEl.value === extensionLocalTarget ? 'windows' : 'wsl';
+  return selectExtensionView(extensionView === 'compare' ? 'compare' : view, extensionTargetEl.value);
 });
 extensionCandidatesEl.addEventListener('change', extensionControls);
 extensionPermissionEl.addEventListener('change', extensionControls);
