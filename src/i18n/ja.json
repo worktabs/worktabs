@@ -1357,5 +1357,8 @@
   "No extensions added.": "追加した拡張はありません。",
   "Enter an extension ID such as publisher.name.": "publisher.name の形の拡張 ID を入力してください。",
   "{id} is already in the list.": "{id} はすでにリストにあります。",
-  "Invalid setting.": "設定値が正しくありません。"
+  "Invalid setting.": "設定値が正しくありません。",
+  "Chat": "チャット",
+  "Chat is available once VS Code has started and the folder is trusted": "チャットは、VS Code が起動してフォルダーを信頼すると使えます",
+  "Could not show the chat on its own. The full workbench is shown.": "チャットだけの表示にできませんでした。ワークベンチ全体を表示しています。"
 }

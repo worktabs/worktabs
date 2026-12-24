@@ -116,8 +116,16 @@ function createWindowLayout({ file, screen, views, tabs, header = () => ({ open:
       harnessView.webContents.send('header:width', side);
     }
     // The hidden tabs follow once the drag ends: each is a VS Code to lay out again.
-    for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(content);
+    for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(tabBounds(tab));
     dialogView?.setBounds({ x: 0, y: 0, width, height });
+  }
+
+  // An immersive chat (immersive-chat.js) makes its view larger than its place: the header and
+  // the side bar are in front of the tabs, and the window clips the rest.
+  function tabBounds({ immersive }) {
+    if (!immersive) return content;
+    const { left, top, right, bottom } = immersive.insets;
+    return { x: content.x - left, y: content.y - top, width: content.width + left + right, height: content.height + top + bottom };
   }
 
   // The side bar's right edge drags (sidebar.js). The side bar and the tabs are separate views,

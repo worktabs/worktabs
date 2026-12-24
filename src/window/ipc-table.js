@@ -78,6 +78,7 @@ function appIpcRoutes(app) {
       'harness:current': () => app.openCurrentHarness(),
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
       'harness:close': () => app.closeHarness(),
+      'header:chat': (shown) => app.showChat(shown === true),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
       'sidebar:add-menu': () => app.showAddMenu(),

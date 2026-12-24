@@ -41,7 +41,7 @@ function setup(t, { width = 1200, header } = {}) {
   const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness'), githubView: view('github') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, header });
-  return { layout, bounds, file, widths };
+  return { layout, bounds, file, widths, tabs };
 }
 
 test('the title bar keeps native controls on each platform and follows the tab theme', () => {
@@ -201,4 +201,19 @@ test('startup fills the work area and the helper strip leaves the editor and sid
   layout.layout();
   assert.equal(bounds.shown.y, 36);
   assert.deepEqual(bounds.sidebar, sidebar);
+});
+
+test('an immersive chat grows only its own view past its place, by its insets', (t) => {
+  const { layout, bounds, tabs } = setup(t);
+  tabs.get('shown').immersive = { insets: { left: 52, top: 35, right: 4, bottom: 32 } };
+  layout.layout();
+  assert.deepEqual(bounds.shown, { x: 208, y: 1, width: 996, height: 831 });
+  assert.deepEqual(bounds.hidden, { x: 260, y: 36, width: 940, height: 764 });
+  assert.deepEqual(layout.contentBounds(), bounds.hidden);
+  assert.deepEqual(bounds.sidebar, { x: 0, y: 36, width: 260, height: 764 });
+  assert.equal(bounds.harness.height, 36);
+  assert.equal(bounds.github.x, 260);
+  delete tabs.get('shown').immersive;
+  layout.layout();
+  assert.deepEqual(bounds.shown, bounds.hidden);
 });

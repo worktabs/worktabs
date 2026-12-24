@@ -11,7 +11,7 @@ function createControlHandlers({
   addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, openUrlDialog = async () => {}, startClone,
   startFirstConversation, firstPrompt, describeTask, suggestBranch, removalCheck, removeWorktreeNow,
   messageBox, callHelper, quit, closeWindow, screenshotDir, writeFile, webviewFrame,
-  openHarness = (_repo) => {}, closeHarness = () => {},
+  openHarness = (_repo) => {}, closeHarness = () => {}, chatView = async (_tab, _shown) => {},
 }) {
   // The page `id` names: 'sidebar', 'dialog', 'harness', or a tab's id.
   const contentsOf = (id) => {
@@ -113,6 +113,12 @@ function createControlHandlers({
     // with the button held has modifiers ['leftButtonDown']).
     mouse: ({ id, event }) => {
       contentsOf(id).sendInputEvent(event);
+    },
+    // As Chat (`shown`) and Code in the header do for a tab.
+    chatView: ({ id, shown = true }) => {
+      const tab = tabs.get(id);
+      if (!tab) throw new Error(`no tab ${id}`);
+      return chatView(tab, shown);
     },
     quit: () => quit(),
     // As the window's close button does: the app may ask first.

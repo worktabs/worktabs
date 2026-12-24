@@ -274,3 +274,10 @@ test('the update check and the extra extensions change only from Settings, with 
     assert.ok((await elsewhere.call(channel, value)).error, channel);
   }
 });
+
+test('Chat and Code in the header ask for one or the other view of the tab', () => {
+  const { call, calls } = setup();
+  call('header:chat', true);
+  call('header:chat', 'yes');
+  assert.deepEqual(calls, [['showChat', true], ['showChat', false]]);
+});
