@@ -43,6 +43,9 @@ function setup({ text = STRICT, pending = null, enforced = true } = {}) {
 
 const choice = { action: 'allow', host: 'exact', protocol: 'this', port: 'this', scope: 'worktree' };
 
+/** The rule the dialog showed for these choices, which the page sends along with a save. @param {any} actions @param {any} ref @param {any} picked */
+const shownRule = (actions, ref, picked) => actions.preview(ref, picked).rule;
+
 /** @param {ReturnType<typeof createPrompts>} prompts @param {number} [timeoutMs] */
 function hold(prompts, timeoutMs = 60000) {
   const answer = prompts.ask({
@@ -62,7 +65,7 @@ test('a rule from a Live row: the main process reads the row, previews the rule 
   assert.deepEqual(shown.rule, { id: 'allow-pypi.org', action: 'allow', host: 'pypi.org', protocols: ['https'], ports: [443], worktree: FIX });
   // An Electron row's name is resolved by Chromium: the preview does not promise public addresses only.
   assert.deepEqual(shown.notes.map((/** @type {any} */ note) => note.code), ['future-only', 'unresolved-name']);
-  assert.deepEqual(actions.save({ live: 7 }, choice), { saved: true, rule: 'allow-pypi.org' });
+  assert.deepEqual(actions.save({ live: 7 }, choice, shownRule(actions, { live: 7 }, choice)), { saved: true, rule: 'allow-pypi.org' });
   assert.equal(store.written.length, 1);
   assert.match(store.written[0], /"id": "allow-pypi.org"/);
 });
@@ -79,7 +82,7 @@ test('choices other than those offered are refused, never read as "all"', () => 
   const { actions, store } = setup();
   for (const bad of [{ ...choice, action: 'allowOnce' }, { ...choice, port: '*' }, { ...choice, scope: 'everything' }, { ...choice, host: 'any' }, 'allow']) {
     assert.equal(/** @type {any} */ (actions.preview({ live: 7 }, bad)).error, 'Choose what the rule does.');
-    assert.equal(/** @type {any} */ (actions.save({ live: 7 }, bad)).error, 'Choose what the rule does.');
+    assert.equal(/** @type {any} */ (actions.save({ live: 7 }, bad, shownRule(actions, { live: 7 }, bad))).error, 'Choose what the rule does.');
   }
   assert.equal(store.written.length, 0);
 });
@@ -113,7 +116,7 @@ test('a name Offline refused, or would have, offers internal addresses too', () 
 test('while the rules file waits for review, nothing is added', () => {
   const { actions, store } = setup({ pending: { status: 'changed', digest: 'x', errors: [] } });
   assert.match(/** @type {any} */ (actions.preview({ live: 7 }, choice)).error, /changed outside Worktabs/);
-  assert.match(/** @type {any} */ (actions.save({ live: 7 }, choice)).error, /changed outside Worktabs/);
+  assert.match(/** @type {any} */ (actions.save({ live: 7 }, choice, shownRule(actions, { live: 7 }, choice))).error, /changed outside Worktabs/);
   assert.equal(store.written.length, 0);
 });
 
@@ -121,16 +124,16 @@ test('an allow draft for a parent domain is refused, whatever the page sends', (
   const { actions, store } = setup();
   const named = { live: 8 };
   assert.match(/** @type {any} */ (actions.preview(named, { ...choice, host: 'domain' })).error, /exact host only/);
-  assert.match(/** @type {any} */ (actions.save(named, { ...choice, host: 'domain' })).error, /exact host only/);
+  assert.match(/** @type {any} */ (actions.save(named, { ...choice, host: 'domain' }, shownRule(actions, named, { ...choice, host: 'domain' }))).error, /exact host only/);
   assert.equal(store.written.length, 0);
-  assert.deepEqual(actions.save(named, { ...choice, action: 'deny', host: 'domain' }), { saved: true, rule: 'deny-github.io' });
+  assert.deepEqual(actions.save(named, { ...choice, action: 'deny', host: 'domain' }, shownRule(actions, named, { ...choice, action: 'deny', host: 'domain' })), { saved: true, rule: 'deny-github.io' });
   assert.match(store.written[0], /"host": "\*\.github\.io"/);
 });
 
 test('a refused write is passed on', () => {
   const { actions, store } = setup({ text: null });
   store.refuse = { error: 'refused' };
-  assert.deepEqual(actions.save({ live: 7 }, choice), { error: 'refused' });
+  assert.deepEqual(actions.save({ live: 7 }, choice, shownRule(actions, { live: 7 }, choice)), { error: 'refused' });
 });
 
 test('saving from a card answers the connections it holds: allow for an allow rule, deny for a deny rule', async () => {
@@ -138,14 +141,14 @@ test('saving from a card answers the connections it holds: allow for an allow ru
   const held = hold(allowed.prompts);
   const shown = /** @type {any} */ (allowed.actions.preview({ prompt: held.id }, choice));
   assert.equal(shown.notes[0].code, 'held-allow');
-  assert.deepEqual(allowed.actions.save({ prompt: held.id }, choice), { saved: true, rule: 'allow-pypi.org', answered: 1 });
+  assert.deepEqual(allowed.actions.save({ prompt: held.id }, choice, shownRule(allowed.actions, { prompt: held.id }, choice)), { saved: true, rule: 'allow-pypi.org', answered: 1 });
   assert.equal(await held.answer, 'allowOnce');
 
   const denied = setup();
   const other = hold(denied.prompts);
   const deny = { ...choice, action: 'deny' };
   assert.equal(/** @type {any} */ (denied.actions.preview({ prompt: other.id }, deny)).notes[0].code, 'held-deny');
-  assert.deepEqual(denied.actions.save({ prompt: other.id }, deny), { saved: true, rule: 'deny-pypi.org', answered: 1 });
+  assert.deepEqual(denied.actions.save({ prompt: other.id }, deny, shownRule(denied.actions, { prompt: other.id }, deny)), { saved: true, rule: 'deny-pypi.org', answered: 1 });
   assert.equal(await other.answer, 'deny');
 });
 
@@ -156,4 +159,15 @@ test('answers from the page go to the card; anything else answers nothing', asyn
   assert.deepEqual(actions.answer(held.id, 'allowOnce'), { answered: 1 });
   assert.equal(await held.answer, 'allowOnce');
   assert.deepEqual(actions.answer(held.id, 'allowOnce'), { answered: 0 });
+});
+
+test('a rule is saved only while it is the one the dialog showed', () => {
+  const { actions, store } = setup();
+  const shown = /** @type {any} */ (actions.preview({ live: 7 }, choice)).rule;
+  // The page showed the worktree rule, then sent the choices for the whole app.
+  assert.match(/** @type {any} */ (actions.save({ live: 7 }, { ...choice, scope: 'app' }, shown)).error, /no longer the one shown/);
+  assert.match(/** @type {any} */ (actions.save({ live: 7 }, choice, null)).error, /no longer the one shown/);
+  assert.equal(store.written.length, 0);
+  // Only the id may differ: it names the rule and does not change what it does.
+  assert.deepEqual(actions.save({ live: 7 }, choice, { ...shown, id: 'other' }), { saved: true, rule: 'allow-pypi.org' });
 });

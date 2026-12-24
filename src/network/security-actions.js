@@ -101,15 +101,18 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
    * Saves the rule. From a card, the connections it still holds then get the matching answer:
    * the core checks the rules again before it lets one go, so a deny rule still wins. Those that
    * ran out meanwhile were refused, and only a retry by hand sends them again.
+   * `shown` is the rule the dialog showed: a rule that differs from it is not saved.
    * @param {unknown} ref
    * @param {unknown} choice
+   * @param {unknown} shown
    */
-  function save(ref, choice) {
-    const shown = preview(ref, choice);
-    if ('error' in shown) return { error: shown.error };
-    const from = /** @type {DraftFrom} */ (shown.from);
+  function save(ref, choice, shown) {
+    const previewed = preview(ref, choice);
+    if ('error' in previewed) return { error: previewed.error };
+    const from = /** @type {DraftFrom} */ (previewed.from);
     const result = previewRule(rules.text(), from, /** @type {DraftChoice} */ (checked(choice)));
     if ('error' in result) return { error: result.error };
+    if (ruleKey(shown) !== ruleKey(result.rule)) return { error: t('The rule is no longer the one shown. Check the preview again before you save.') };
     const written = rules.write(result.text);
     if (written !== true) return written;
     if (!isPrompt(ref)) return { saved: true, rule: result.rule.id };
@@ -128,6 +131,16 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
   }
 
   return { preview, save, answer };
+}
+
+/**
+ * What a rule does, as the dialog shows it; the id is left out, since it only names the rule.
+ * @param {unknown} rule
+ */
+function ruleKey(rule) {
+  if (!rule || typeof rule !== 'object') return null;
+  const value = /** @type {Record<string, unknown>} */ (rule);
+  return JSON.stringify(['action', 'host', 'cidr', 'protocols', 'ports', 'internal', 'worktree', 'repository'].map((key) => value[key] ?? null));
 }
 
 /** @param {unknown} ref */

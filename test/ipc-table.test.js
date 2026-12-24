@@ -274,7 +274,7 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
   calls.length = 0;
   await handlers['security:answer'](trusted, 'card', 'allowOnce');
   await handlers['security:rule-preview'](trusted, { prompt: 'card' }, { action: 'allow' });
-  await handlers['security:rule-save'](trusted, { live: 3 }, { action: 'deny' });
+  await handlers['security:rule-save'](trusted, { live: 3 }, { action: 'deny' }, { action: 'deny', host: 'x' });
   assert.deepEqual(calls, [['securityAnswer', 'card', 'allowOnce'], ['securityRulePreview', { prompt: 'card' }, { action: 'allow' }],
-    ['securityRuleSave', { live: 3 }, { action: 'deny' }]]);
+    ['securityRuleSave', { live: 3 }, { action: 'deny' }, { action: 'deny', host: 'x' }]]);
 });

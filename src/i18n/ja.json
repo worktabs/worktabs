@@ -1525,6 +1525,7 @@
   "Save the rule and allow": "ルールを保存して許可",
   "Save the rule and deny": "ルールを保存して拒否",
   "The rule could not be saved.": "ルールを保存できませんでした。",
+  "The rule is no longer the one shown. Check the preview again before you save.": "表示中のルールと内容が変わりました。保存する前にプレビューを確認し直してください。",
   "Saved the rule {rule}.": "ルール {rule} を保存しました。",
   "Saved the rule {rule}, but the waiting connections had already ended. Run the command again to retry.": "ルール {rule} を保存しましたが、待っていた接続はすでに終わっていました。もう一度実行してください。",
   "Saved the rule {rule}. It applies to connections from now on; run what failed again yourself.": "ルール {rule} を保存しました。これからの接続に効きます。失敗したコマンドはもう一度実行してください。",

@@ -67,6 +67,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   let clearedWhileReading = false;
   let renderTimer = null;
   let tickTimer = null;
+  // Counts the rule dialogs asked for, so that only the last one opens.
+  let opening = 0;
 
   // ---- Small DOM helpers -----------------------------------------------------------------------
 
@@ -647,14 +649,18 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   async function openDialog(ref, action, title) {
     // The opener is named as well: the rows may be built again while the dialog is open.
     const opener = { node: document.activeElement, name: controlName(document.activeElement) };
+    // Of two rule buttons pressed in quick succession, the last one opens, whichever answers first.
+    const ticket = ++opening;
     // The choices the connection offers come with the first preview.
     const first = host.securityRulePreview ? await host.securityRulePreview(ref, null).catch(() => null) : null;
+    if (ticket !== opening) return;
     if (!first || !first.from) {
       notice(first && first.error ? first.error : t('The rule could not be prepared.'));
       return;
     }
     const choice = { action, host: 'exact', protocol: 'this', port: 'this', scope: first.options.scopes[0], internal: false };
-    state.dialog = { ref, title, from: first.from, options: first.options, choice, preview: null, saving: false, opener };
+    // `previewed` is the choice the preview was made for: Save saves only that one.
+    state.dialog = { ref, title, from: first.from, options: first.options, choice, preview: null, previewed: null, saving: false, opener };
     $('sec-dialog').hidden = false;
     await previewDialog();
     /** @type {HTMLElement | null} */ ($('sec-dialog').querySelector('button'))?.focus();
@@ -663,10 +669,33 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   async function previewDialog() {
     const dialog = state.dialog;
     if (!dialog) return;
-    const preview = await host.securityRulePreview(dialog.ref, dialog.choice).catch(() => ({ error: t('The rule could not be prepared.') }));
-    if (state.dialog !== dialog) return;
+    const choice = dialog.choice;
+    const preview = await host.securityRulePreview(dialog.ref, choice).catch(() => ({ error: t('The rule could not be prepared.') }));
+    // A preview for choices that have changed since is dropped, even when it comes after a newer one.
+    if (state.dialog !== dialog || dialog.choice !== choice) return;
     dialog.preview = preview;
+    dialog.previewed = choice;
     renderDialog();
+  }
+
+  /**
+   * A changed choice: the preview on screen no longer describes it, so Save waits for the new one.
+   * Nothing changes while a rule is being saved.
+   * @param {Record<string, unknown>} change
+   */
+  function choose(change) {
+    const dialog = state.dialog;
+    if (!dialog || dialog.saving) return;
+    dialog.choice = { ...dialog.choice, ...change };
+    // Only a deny rule may cover the parent domain: an allow goes back to the exact host.
+    if (dialog.choice.action === 'allow') dialog.choice.host = 'exact';
+    renderDialog();
+    previewDialog();
+  }
+
+  /** Whether Save saves the rule the preview on screen shows. @param {any} dialog */
+  function saveable(dialog) {
+    return Boolean(dialog && dialog.preview && !dialog.preview.error && dialog.previewed === dialog.choice && !dialog.saving);
   }
 
   /**
@@ -679,13 +708,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', name);
     for (const [value, label] of options) {
-      const node = button(label, '', () => {
-        state.dialog.choice = { ...state.dialog.choice, [key]: value };
-        // Only a deny rule may cover the parent domain: an allow goes back to the exact host.
-        if (key === 'action' && value === 'allow') state.dialog.choice.host = 'exact';
-        previewDialog();
-      });
+      const node = button(label, '', () => choose({ [key]: value }));
       node.setAttribute('aria-pressed', String(state.dialog.choice[key] === value));
+      if (state.dialog.saving) node.setAttribute('aria-disabled', 'true');
       node.dataset.choice = `${key}:${value}`;
       group.append(node);
     }
@@ -760,15 +785,14 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       box.type = 'checkbox';
       box.checked = Boolean(choice.internal);
       box.dataset.choice = 'internal';
-      box.addEventListener('change', () => {
-        state.dialog.choice = { ...state.dialog.choice, internal: box.checked };
-        previewDialog();
-      });
+      box.disabled = dialog.saving;
+      box.addEventListener('change', () => choose({ internal: box.checked }));
       label.append(box, ` ${t('Internal addresses too')}`);
       grid.append(label);
     }
     body.append(grid);
-    const view = el('div', 'sec-preview');
+    // Until the preview for the current choices comes, the one shown is greyed out.
+    const view = el('div', dialog.previewed === choice ? 'sec-preview' : 'sec-preview sec-stale');
     if (preview && preview.error) {
       // The main process words its errors in the UI language.
       view.append(el('p', 'sec-error', preview.error));
@@ -788,16 +812,18 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       (controls.find((node) => node.dataset.choice === focused) || controls[0])?.focus();
     }
     const save = /** @type {HTMLButtonElement} */ ($('sec-dialog-save'));
-    save.disabled = !preview || Boolean(preview.error) || dialog.saving;
+    // aria-disabled rather than disabled: a disabled button loses the focus, and Save often has it.
+    save.setAttribute('aria-disabled', String(!saveable(dialog)));
     save.textContent = !prompt ? t('Save the rule') : choice.action === 'allow' ? t('Save the rule and allow') : t('Save the rule and deny');
   }
 
   async function saveDialog() {
     const dialog = state.dialog;
-    if (!dialog || dialog.saving || !dialog.preview || dialog.preview.error) return;
+    if (!saveable(dialog)) return;
     dialog.saving = true;
     renderDialog();
-    const result = await host.securityRuleSave(dialog.ref, dialog.choice).catch(() => ({ error: t('The rule could not be saved.') }));
+    // The rule shown goes along: the main process saves it only if the choices still make it.
+    const result = await host.securityRuleSave(dialog.ref, dialog.choice, dialog.preview.rule).catch(() => ({ error: t('The rule could not be saved.') }));
     if (state.dialog !== dialog) return;
     if (!result || result.error) {
       dialog.saving = false;

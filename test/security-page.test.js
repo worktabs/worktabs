@@ -108,7 +108,7 @@ function setup({ core = 'active' } = {}) {
     securityClearHistory: async () => { history.clears++; return history.clear; },
     securityAnswer: async (/** @type {string} */ id, /** @type {string} */ answer) => { actions.calls.push(['answer', id, answer]); return { answered: actions.answered }; },
     securityRulePreview: async (/** @type {any} */ ref, /** @type {any} */ choice) => { actions.calls.push(['preview', ref, choice]); return actions.preview(ref, choice); },
-    securityRuleSave: async (/** @type {any} */ ref, /** @type {any} */ choice) => { actions.calls.push(['save', ref, choice]); return actions.save; },
+    securityRuleSave: async (/** @type {any} */ ref, /** @type {any} */ choice, /** @type {any} */ shown) => { actions.calls.push(['save', ref, choice, shown]); return actions.save; },
     onSecurity: (/** @type {any} */ fn) => listeners.push(fn),
   };
   /** @type {(() => void)[]} */
@@ -819,4 +819,121 @@ test('closing the dialog after its row was rebuilt gives the focus to that row�
   assert.notEqual(document.activeElement, link);
   assert.ok(connected(document));
   assert.equal(document.activeElement, ruleFor($('sec-feed-body'), 'pastebin.com:443'));
+});
+
+/** Previews that answer only when a test says so, in any order. @param {any} actions */
+function heldPreviews(actions) {
+  /** @type {{ choice: any, answer: () => void }[]} */
+  const waiting = [];
+  actions.preview = (/** @type {any} */ _ref, /** @type {any} */ choice) => new Promise((resolve) => {
+    waiting.push({ choice, answer: () => resolve(previewFor(choice)) });
+  });
+  return waiting;
+}
+/** @param {any} actions */
+const saves = (actions) => actions.calls.filter((/** @type {any} */ call) => call[0] === 'save');
+
+test('Save waits for the preview of the current choices and saves the rule that preview shows', async () => {
+  const { view, flush, $, actions } = setup();
+  view.show(true);
+  await flush();
+  ruleFor($('sec-feed-body'), 'pastebin.com:443').click();
+  await flush();
+  const save = $('sec-dialog-save');
+  assert.equal(save.getAttribute('aria-disabled'), 'false');
+  const waiting = heldPreviews(actions);
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  // The worktree rule is still on screen, greyed out; Save is off until the app-wide one comes.
+  assert.equal(save.getAttribute('aria-disabled'), 'true');
+  assert.equal($('sec-dialog-body').querySelectorAll('.sec-stale').length, 1);
+  save.click();
+  await flush();
+  assert.deepEqual(saves(actions), []);
+  waiting[0].answer();
+  await flush();
+  assert.equal(save.getAttribute('aria-disabled'), 'false');
+  assert.equal($('sec-dialog-body').querySelectorAll('.sec-stale').length, 0);
+  assert.match($('sec-dialog-body').textContent, /· whole app/);
+  save.click();
+  await flush();
+  const [call] = saves(actions);
+  assert.equal(call[2].scope, 'app');
+  // The rule shown goes with the save, for the main process to check.
+  assert.equal(call[3].worktree, undefined);
+  assert.equal(call[3].action, 'allow');
+});
+
+test('previews that answer out of order: the one for the last choice is shown and saved', async () => {
+  const { view, flush, $, actions } = setup();
+  view.show(true);
+  await flush();
+  ruleFor($('sec-feed-body'), 'pastebin.com:443').click();
+  await flush();
+  const waiting = heldPreviews(actions);
+  buttonNamed($('sec-dialog-body'), 'Repository: api').click();
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  waiting[1].answer();
+  await flush();
+  waiting[0].answer();
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /· whole app/);
+  assert.doesNotMatch($('sec-dialog-body').textContent, /repository api/);
+  $('sec-dialog-save').click();
+  await flush();
+  const [call] = saves(actions);
+  assert.equal(call[2].scope, 'app');
+  assert.equal(call[3].repository, undefined);
+});
+
+test('while a rule is saved the choices stay put, and Save keeps the focus when it is turned off', async () => {
+  const { view, flush, $, actions, document } = setup();
+  view.show(true);
+  await flush();
+  ruleFor($('sec-feed-body'), 'pastebin.com:443').click();
+  await flush();
+  /** @type {(value: any) => void} */
+  let finish = () => {};
+  actions.save = new Promise((resolve) => { finish = resolve; });
+  const save = $('sec-dialog-save');
+  save.focus();
+  save.click();
+  await flush();
+  assert.equal(save.getAttribute('aria-disabled'), 'true');
+  assert.equal(document.activeElement, save);
+  const previews = actions.calls.length;
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  assert.equal(actions.calls.length, previews);
+  finish({ error: 'The rules file changed outside Worktabs. Review it before you add a rule.' });
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /changed outside Worktabs/);
+  assert.equal(document.activeElement, save);
+  assert.equal(saves(actions)[0][2].scope, 'worktree');
+});
+
+test('of two rule buttons pressed in quick succession, the last one opens', async () => {
+  const { view, flush, $, actions } = setup();
+  view.show(true);
+  await flush();
+  /** @type {{ ref: any, answer: () => void }[]} */
+  const waiting = [];
+  actions.preview = (/** @type {any} */ ref, /** @type {any} */ choice) => (choice ? previewFor(choice)
+    : new Promise((resolve) => { waiting.push({ ref, answer: () => resolve(previewFor(null)) }); }));
+  const [first, second] = $('sec-feed-body').querySelectorAll('.sec-make');
+  first.click();
+  second.click();
+  await flush();
+  waiting[1].answer();
+  await flush();
+  waiting[0].answer();
+  await flush();
+  assert.equal($('sec-dialog').hidden, false);
+  $('sec-dialog-save').click();
+  await flush();
+  // The rule is made from the second row, though the first row's preview answered last.
+  const json = (/** @type {any} */ value) => JSON.stringify(value);
+  assert.notEqual(json(waiting[0].ref), json(waiting[1].ref));
+  assert.equal(json(saves(actions)[0][1]), json(waiting[1].ref));
 });

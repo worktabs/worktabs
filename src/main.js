@@ -1668,7 +1668,7 @@ registerIpc(ipcMain, appIpcRoutes({
   securityHistory: (range) => outboundHistory.list(range),
   securityAnswer: (id, answer) => securityActions.answer(id, answer),
   securityRulePreview: (ref, choice) => securityActions.preview(ref, choice),
-  securityRuleSave: (ref, choice) => securityActions.save(ref, choice),
+  securityRuleSave: (ref, choice, shown) => securityActions.save(ref, choice, shown),
   clearSecurityHistory: async () => {
     const { response } = await messageBox({
       type: 'warning', message: t('Clear the outbound history?'),

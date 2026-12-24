@@ -59,7 +59,7 @@ interface HarnessHost {
   securityClearHistory?(): Promise<boolean>;
   securityAnswer?(id: string, answer: 'allowOnce' | 'deny'): Promise<{ answered: number }>;
   securityRulePreview?(ref: any, choice: any): Promise<any>;
-  securityRuleSave?(ref: any, choice: any): Promise<any>;
+  securityRuleSave?(ref: any, choice: any, shown: any): Promise<any>;
   onSecurity?(callback: (type: string, data: any) => void): void;
 }
 
