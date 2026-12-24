@@ -519,7 +519,10 @@ const createTabView = createTabViews({
   openTab, openExternal: (url) => shell.openExternal(url), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),
-  pageGone: (tab) => { if (immersiveChat.forget(tab)) pushState(); },
+  pageGone: (tab, { replaced = false } = {}) => {
+    if (immersiveChat.forget(tab)) pushState();
+    if (replaced && lifecycle.current(tab)) lifecycle.reloaded(tab);
+  },
 });
 
 // An agent chat that does not start in a tab is told once for each version of its extension,
@@ -589,6 +592,7 @@ function tabDependencies() {
     cleanup: clearTabRuntime,
     cancelReveal: (tab, reason) => conversationOpening.cancelPending(tab, reason),
     startupChanged: () => harness.sync(),
+    holdCover: (tab) => immersiveChat.hold(tab),
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
@@ -1234,13 +1238,13 @@ const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatP
 const immersiveChat = createImmersiveChat({
   tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent, rememberChatWidth,
   layout: () => layout(), changed: pushState, messageBox,
+  chosen: tabStore.chatChosen, keep: tabStore.chooseChat, inFront: (tab) => tab.id === lifecycle.activeId,
 });
 
 // Chat or Code in the header.
 function showChat(shown) {
-  const tab = tabs.get(lifecycle.activeId);
   harness.close();
-  if (tab) return shown ? immersiveChat.enter(tab) : immersiveChat.leave(tab);
+  return immersiveChat.choose(shown);
 }
 
 // Switches to the tab and brings one of its conversations to the front. The helper
@@ -1248,6 +1252,7 @@ function showChat(shown) {
 const conversationOpening = createConversationOpening({
   tabs, helpers, sessions, activeId: () => lifecycle.activeId, runFor: (id) => lifecycle.runs.get(id),
   openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
+  follow: immersiveChat.follow,
   reload: (tab, needed) => lifecycle.reload(tab, needed),
   log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),
   focused: () => Boolean(win?.isFocused()), messageBox, pushState, refreshSeen: () => seenConversations.refresh(),
@@ -1391,7 +1396,7 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab),
+  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), chatChosen: tabStore.chatChosen,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
     (id) => sessions.displayRows(id, { timeline: true })),
@@ -1447,7 +1452,7 @@ function controlHandlers() {
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
     openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
-    chatView: (tab, shown) => (shown ? immersiveChat.enter(tab) : immersiveChat.leave(tab)),
+    chatView: immersiveChat.choose,
   });
 }
 
@@ -1729,11 +1734,7 @@ app.whenReady().then(async () => {
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
   });
   // Chat in the header waits for the helper extension.
-  hooks.on('helper', (tabId) => {
-    harness.sync();
-    const tab = tabs.get(tabId);
-    if (tab) immersiveChat.resume(tab);
-  });
+  hooks.on('helper', () => harness.sync());
   // Time labels, reset expiry and stale Codex snapshots must update even without a response.
   setInterval(() => {
     const expired = usage.expire();

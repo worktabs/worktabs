@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, fallbackRepo, callHelper, canChat, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, fallbackRepo, callHelper, canChat, chatChosen, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    fallbackRepo, callHelper, canChat, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    fallbackRepo, callHelper, canChat, chatChosen, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -256,4 +256,14 @@ test('the header says whether the tab in front can show its chat alone, and does
   assert.deepEqual(log.map(([, , { chat, canChat, immersive }]) => [chat, canChat, immersive]),
     [[true, false, false], [true, true, false], [true, true, true]]);
   assert.equal(setup({ tab: false }).harness.header().chat, false);
+});
+
+test('Chat shows as pressed while a tab that starts in Chat is covered', () => {
+  for (const chosen of [true, false]) {
+    const { harness, active } = setup({ chatChosen: () => chosen });
+    active.startup = { since: 1, step: 1, stage: { phase: 'chat' }, history: [] };
+    assert.equal(harness.header().immersive, chosen);
+    active.startup = null;
+    assert.equal(harness.header().immersive, false);
+  }
 });

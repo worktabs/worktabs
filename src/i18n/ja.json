@@ -511,6 +511,7 @@
   "Startup is taking longer than usual.": "起動に通常より時間がかかっています。",
   "Starting the tab…": "タブを起動しています…",
   "Waiting for the helper extension…": "補助拡張の起動を待っています…",
+  "Opening the chat…": "チャットを開いています…",
   "Retry": "再試行",
   "The repository was cloned, but its location could not be saved.": "クローンは完了しましたが、リポジトリの場所を保存できませんでした。",
   "The repository location could not be saved.": "リポジトリの場所を保存できませんでした。",

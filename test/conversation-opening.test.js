@@ -406,3 +406,11 @@ test('running reveals delay the strip and discard its timer when a new session w
   assert.equal(h.warnings.length, 1);
   assert.deepEqual(h.seen, []);
 });
+
+test('what a registering tab shows is followed by Chat or Code, once it shows', async () => {
+  const followed = [];
+  const h = startup({ follow: (tab, start) => { followed.push(tab.id); return start(() => {}); } });
+  await h.service.helperRegistered('tab', { port: 1 });
+  assert.deepEqual(followed, ['tab']);
+  assert.ok(h.calls.some(([name]) => name === 'chat'));
+});
