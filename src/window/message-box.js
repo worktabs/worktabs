@@ -95,8 +95,10 @@ function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
 }
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, branchAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string }} [options] */
-function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform } = {}) {
+/** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
+ *   permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
+function settingsDialog({ agents, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
+  permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
   return {
     kind: 'settings',
     // The Locations page shows WSL only on Windows, before its own read answers.
@@ -113,8 +115,14 @@ function settingsDialog({ agents, defaultAgent, branchAgent, codexApprovalMode =
     outboundRecording: outboundRecording === true,
     agents: Array.isArray(agents) ? agents.map(text) : [],
     defaultAgent: text(defaultAgent),
-    branchAgent: text(branchAgent),
     codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
+    // As the settings file has them: the page shows a value it does not offer as it is.
+    permissionMode: text(permissionMode),
+    idleSuspendMinutes: Number.isFinite(idleSuspendMinutes) && idleSuspendMinutes >= 0 ? idleSuspendMinutes : 0,
+    locale: text(locale),
+    systemLanguage: text(systemLanguage),
+    updateCheck: updateCheck !== false,
+    extensions: Array.isArray(extensions) ? extensions.filter((entry) => typeof entry === 'string') : [],
     editorSettings: editorOverrides(editorSettings),
     editorFields: editorFields(),
     buttons: [t('Save'), t('Cancel')],

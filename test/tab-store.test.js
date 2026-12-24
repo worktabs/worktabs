@@ -11,22 +11,22 @@ function setup(t, options = {}) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'tabs.json');
   const restored = [];
-  let at = 0;
   const lifecycle = {
     snapshot: () => ({ tabs: [{ folder: '/src/app' }], ports: { t1: 4000 } }),
     restore: (saved, present) => restored.push({ saved, present }),
   };
   const chatWidths = new ChatWidths();
-  const store = createTabStore({ file, lifecycle, chatWidths, present: () => true, now: () => ++at, ...options });
+  const store = createTabStore({ file, lifecycle, chatWidths, present: () => true, ...options });
   return { store, file, restored, chatWidths };
 }
 
 test('the tabs, the repositories used, and the chat widths are saved together', async (t) => {
   const { store, file, chatWidths } = setup(t);
-  store.markTabUsed({ repo: '/src/App', folder: '/src/App' });
-  store.markTabUsed({ repo: null, folder: '/notes' });
-  // Still being looked up: nothing.
-  store.markTabUsed({ repo: undefined, folder: '/src/other' });
+  store.markTabUsed({ repo: '/src/App', folder: '/src/App', usedAt: 1 });
+  store.markTabUsed({ repo: null, folder: '/notes', usedAt: 2 });
+  // Still being looked up, or not used by the user: nothing.
+  store.markTabUsed({ repo: undefined, folder: '/src/other', usedAt: 3 });
+  store.markTabUsed({ repo: '/src/restored', folder: '/src/restored' });
   chatWidths.set('/src/app', 420);
   await store.save();
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -37,11 +37,38 @@ test('the tabs, the repositories used, and the chat widths are saved together', 
 
 test('only the repositories used last are kept', async (t) => {
   const { store, file } = setup(t);
-  for (let i = 0; i < REPO_USED_LIMIT + 3; i++) store.markTabUsed({ repo: `/src/r${i}`, folder: `/src/r${i}` });
+  for (let i = 0; i < REPO_USED_LIMIT + 3; i++) {
+    const tab = { repo: `/src/r${i}`, folder: `/src/r${i}`, usedAt: i + 1 };
+    store.markTabUsed(tab);
+    store.markTabPrompted(tab, i + 1);
+  }
   await store.save();
-  const kept = Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).repoUsed);
-  assert.equal(kept.length, REPO_USED_LIMIT);
-  assert.equal(kept.includes('/src/r0'), false);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const times of [saved.repoUsed, saved.repoPrompted]) {
+    assert.equal(Object.keys(times).length, REPO_USED_LIMIT);
+    assert.equal('/src/r0' in times, false);
+  }
+});
+
+test('a project keeps its latest times after its tab is gone and across a restart', async (t) => {
+  const { store, file } = setup(t);
+  const worktree = { repo: '/src/App', folder: '/src/app-fix', usedAt: 20 };
+  store.markTabPrompted(worktree, 30);
+  store.markTabUsed(worktree);
+  // An older time from another worktree of the project changes nothing; nor does no prompt.
+  const primary = { repo: '/src/app', folder: '/src/app', usedAt: 10 };
+  store.markTabPrompted(primary, 5);
+  store.markTabPrompted(primary, 0);
+  store.markTabUsed(primary);
+  // A restored WSL tab is grouped by its saved repository until Git answers.
+  store.markTabPrompted({ sidebarRepo: '/src/wsl', repo: null, folder: '/src/wsl-fix' }, 7);
+  store.markTabPrompted({ repo: null, folder: '/notes' }, 8);
+  store.markTabPrompted({ folder: '/src/pending' }, 9);
+  await store.save();
+  const restarted = setup(t, { file }).store;
+  restarted.restore();
+  assert.deepEqual(restarted.repoUsed(), { '/src/app': 20 });
+  assert.deepEqual(restarted.repoPrompted(), { '/src/app': 30, '/notes': 8, '/src/wsl': 7 });
 });
 
 test('restoring takes back what was saved, and a missing or broken file changes nothing', (t) => {
@@ -50,10 +77,11 @@ test('restoring takes back what was saved, and a missing or broken file changes 
   fs.writeFileSync(file, '{ broken');
   store.restore();
   assert.equal(restored.length, 0);
-  fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, chatWidths: { '/src/app': 300 } }));
+  fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, repoPrompted: { '/src/app': 4, '/bad': null }, chatWidths: { '/src/app': 300 } }));
   store.restore();
   assert.equal(restored.length, 1);
   assert.deepEqual(store.repoUsed(), { '/src/app': 5 });
+  assert.deepEqual(store.repoPrompted(), { '/src/app': 4 });
   assert.equal(chatWidths.get('/src/app'), 300);
 });
 
@@ -71,11 +99,11 @@ test('the last save waits for a slow write, survives a failed save and restores 
     },
     onError: (error) => errors.push(error.message),
   });
-  store.markTabUsed({ repo: '/one' });
+  store.markTabUsed({ repo: '/one', usedAt: 1 });
   store.save();
-  store.markTabUsed({ repo: '/two' });
+  store.markTabUsed({ repo: '/two', usedAt: 2 });
   store.save();
-  store.markTabUsed({ repo: '/three' });
+  store.markTabUsed({ repo: '/three', usedAt: 3 });
   const closing = store.save();
   await Promise.resolve();
   assert.deepEqual(calls, [{ '/one': 1 }]);
@@ -97,4 +125,22 @@ test('a failed replacement cleans up its temporary file and the next save retrie
   fs.rmdirSync(file);
   await store.save();
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tabs.length, 1);
+});
+
+test('Chat or Code is saved, and read before the tabs are restored', async (t) => {
+  const { store, file, restored } = setup(t);
+  assert.equal(store.chatChosen(), false);
+  await store.chooseChat(true);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).view, 'chat');
+  let atRestore;
+  const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.chatChosen(); } },
+    chatWidths: new ChatWidths(), present: () => true });
+  next.restore();
+  assert.equal(atRestore, true);
+  assert.equal(restored.length, 0);
+  for (const view of ['code', 'nonsense', 3, undefined]) {
+    fs.writeFileSync(file, JSON.stringify({ view }));
+    next.restore();
+    assert.equal(next.chatChosen(), false, String(view));
+  }
 });

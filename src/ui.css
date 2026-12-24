@@ -87,6 +87,19 @@
   animation: none;
 }
 
+/* A Claude subagent in Activity whose end no record confirmed (#486): the same still, dashed
+   ring in the warning color. */
+#overview-list [data-state="quiet"] {
+  --status: var(--quota-warning);
+}
+
+#overview-list [data-state="quiet"] .activity::before {
+  clip-path: none;
+  background: transparent;
+  border: 2px dashed var(--ink);
+  border-radius: 50%;
+}
+
 :is(#repos, #sessions, #overview-list) .dot.waiting, #summary #waiting, #overview-list [data-state="waiting"] {
   --status: var(--state-waiting);
   --shape: polygon(35% 0, 65% 0, 60% 60%, 40% 60%, 40% 80%, 65% 80%, 65% 100%, 35% 100%, 35% 80%, 40% 80%, 40% 60%);

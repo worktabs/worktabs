@@ -139,7 +139,7 @@ body {
   animation: spin 0.9s linear infinite;
 }
 
-/* Sessions shares only the filter input with Explorer. Keep its counts
+/* Sessions shares only the filter input with Projects. Keep its counts
    reachable while the list scrolls, even at the narrowest width. */
 #sidebar-views, #session-counts {
   display: flex;
@@ -386,7 +386,7 @@ body {
   padding: 7px 6px 7px 8px;
 }
 
-#filter {
+#filter, #project-filter {
   min-width: 0;
   flex: 1;
   height: 26px;
@@ -399,13 +399,123 @@ body {
   outline: none;
 }
 
-#filter::placeholder {
+#filter::placeholder, #project-filter::placeholder {
   color: var(--placeholder);
 }
 
-#filter:focus {
+#filter:focus, #project-filter:focus {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
+}
+
+#new-chat {
+  flex: none;
+  height: 26px;
+  padding: 0 7px;
+  color: var(--button-text);
+  background: var(--button-bg);
+  border: 1px solid var(--button-border);
+  border-radius: var(--control-radius);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#new-chat::before { content: "+ "; }
+#new-chat:hover { background: var(--button-hover); }
+
+#project-picker {
+  width: calc(100% - 12px);
+  max-width: none;
+  max-height: calc(100% - 24px);
+  margin: 12px auto auto;
+  padding: 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 15px #0003;
+}
+
+#project-picker[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#project-picker::backdrop { background: #0004; }
+
+#project-title {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#project-filter { flex: none; }
+
+#project-list {
+  overflow-y: auto;
+  /* A focused row scrolls into view below the section heading that stays at the top. */
+  scroll-padding-top: 27px;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+#project-list .project {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+  text-align: left;
+  padding: 5px 4px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--control-radius);
+}
+
+#project-list button:hover { background: var(--row-hover); }
+
+#project-list button:focus-visible, #new-chat:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#project-list small {
+  grid-column: 2;
+  color: var(--text-muted);
+}
+
+#project-list span, #project-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#project-list button:focus-visible small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 210px) {
+  #new-chat { font-size: 11px; padding: 0 4px; }
+  #new-chat::before { content: none; }
+  #project-picker { padding: 6px; }
+  .project-actions button { padding-inline: 4px; }
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+
+.project-actions button {
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 main {
@@ -484,7 +594,6 @@ main [role='tree'] {
   --indent-worktree: calc(var(--indent-repo) + 21px);
   /* A worktree's dot (10px) and the row's gap. */
   --indent-conversation: calc(var(--indent-worktree) + 17px);
-  --indent-subagent: 17px;
 }
 
 /* The open and the other repositories are under their owners' rows: an owner's icon (14px) and
@@ -547,7 +656,7 @@ main [role='tree'] {
 
 .row.conversation {
   min-height: 24px;
-  --inset: calc(var(--indent-conversation) + min(3, var(--depth, 0)) * var(--indent-subagent));
+  --inset: var(--indent-conversation);
   padding-left: var(--inset);
   font-size: 12px;
 }
@@ -570,6 +679,8 @@ main [role='tree'] {
 .row.worktree .pull { margin-left: auto; }
 .row.worktree .pull ~ .close { margin-left: 0; }
 .row.conversation .name { flex: 1; }
+.row.conversation .name:has(+ .session-children) { flex: 0 1 auto; }
+.row.conversation .session-children { flex: none; margin-right: auto; }
 .row.conversation .dot + .gh { margin-left: 0; }
 .row.conversation .dot:last-child { margin-right: 27px; }
 
@@ -597,13 +708,6 @@ main [role='tree'] {
   padding: 2px 5px;
   font: inherit;
   cursor: pointer;
-}
-
-.row.conversation .tag {
-  padding: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-weight: 400;
 }
 
 /* Background commands that outlive the turn. Outlined in the working color, so the row reads as
@@ -657,12 +761,11 @@ main [role='tree'] {
   main [role='tree'] {
     --indent-worktree: calc(var(--indent-repo) + 14px);
     --indent-conversation: calc(var(--indent-worktree) + 14px);
-    --indent-subagent: 12px;
   }
   .row { gap: 5px; }
   .row.worktree:has(.pull) .state { display: none; }
   .row.conversation .dot:last-child { margin-right: 25px; }
-  .row.conversation .tag, .row.conversation .destination,
+  .row.conversation .destination,
   .row.conversation:has(.handoff) .elapsed { display: none; }
 }
 
@@ -671,7 +774,6 @@ main [role='tree'] {
   main [role='tree'] {
     --indent-worktree: calc(var(--indent-repo) + 10px);
     --indent-conversation: calc(var(--indent-worktree) + 10px);
-    --indent-subagent: 9px;
   }
   .row { gap: 4px; padding-right: 4px; }
   .row.worktree:has(.pull, .issue) .branch,

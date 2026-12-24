@@ -19,7 +19,7 @@ const electron = process.platform === 'darwin'
 const skip = !codeServerDir || !fs.existsSync(electron) || !fs.existsSync(helper)
   ? 'needs a local Electron install, built helper, and WORKTABS_TEST_CODE_SERVER_DIR' : false;
 
-test('Codex row navigation stays in the sidebar across restart and suspension', { skip, timeout: 120000 }, async (t) => {
+test('Codex row navigation stays in the sidebar across restart and suspension', { skip, timeout: 180000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-codex-nav-'));
   const extensionsDir = path.join(dir, 'extensions');
   const extension = path.join(extensionsDir, 'openai.chatgpt-1.0.0');
@@ -30,8 +30,11 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   const controlToken = crypto.randomBytes(24).toString('hex');
   let app;
   const call = async (action, body = {}) => {
+    // Drafts can wait a minute for the composer. A failed reveal also waits for
+    // the test to read and dismiss the warning after the navigation deadline.
+    const timeout = { firstConversation: 65000, reveal: 45000 }[action] || 10000;
     const response = await fetch(`http://127.0.0.1:${controlPort}/${action}`, {
-      method: 'POST', headers: { 'x-worktabs-control-token': controlToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(action === 'reveal' ? 25000 : 10000),
+      method: 'POST', headers: { 'x-worktabs-control-token': controlToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),
     });
     const answer = await response.json();
     if (!answer.ok) throw new Error(answer.error);
@@ -48,6 +51,7 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   const launch = () => {
     const env = { ...process.env, WORKTABS_DATA_DIR: data, WORKTABS_CONFIG: configFile, WORKTABS_HIDDEN: '1',
       WORKTABS_CONTROL_PORT: String(controlPort), WORKTABS_CONTROL_TOKEN: controlToken,
+      WORKTABS_CODE_SERVER_DIR: codeServerDir, WORKTABS_EXTENSIONS_DIR: extensionsDir,
       CODEX_HOME: path.join(dir, 'codex'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') };
     delete env.ELECTRON_RUN_AS_NODE;
     for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[name];
@@ -81,7 +85,7 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
     version: '1.0.0', relativeLocation: path.basename(extension), metadata: { source: 'vsix' },
     location: { $mid: 1, scheme: 'file', path: decodeURIComponent(location.pathname) } }]));
   fs.writeFileSync(configFile, JSON.stringify({ repos: [], repoSources: [], unclonedRepos: false,
-    codeServerDir, extensionsDir, agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
+    agents: ['codex'], defaultAgent: 'codex',
     locale: 'en', updateCheck: false, idleSuspendMinutes: 0 }));
   const navigation = () => JSON.parse(fs.readFileSync(path.join(extension, 'navigation.json'), 'utf8'));
   const click = async (id, threadId) => {
@@ -98,7 +102,23 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   launch();
   await until('control port', () => call('state'));
   const id = await call('open', { folder });
-  await until('helper registration', () => call('helper', { id, route: '/settings' }));
+  // A fresh code-server profile can open our empty test folder in Restricted Mode.
+  // Grant trust only to that folder so the helper can register in this disposable profile.
+  const page = (js) => call('eval', { id, js });
+  const restricted = "Array.from(document.querySelectorAll('.statusbar-item a')).find(a => a.innerText.includes('Restricted Mode'))";
+  const mode = await until('helper or Restricted Mode', async () => {
+    if (await call('helper', { id, route: '/settings' })) return 'ready';
+    return await page(`Boolean(${restricted})`) && 'restricted';
+  });
+  if (mode === 'restricted') {
+    const opened = await page("new URL(location.href).searchParams.get('folder')");
+    assert.equal(path.relative(folder, opened.replace(/^\/([a-zA-Z]:)/, '$1')), '');
+    await page(`${restricted}.click()`);
+    const trust = "Array.from(document.querySelectorAll('.monaco-button')).find(a => a.innerText.trim() === 'Trust')";
+    await until('Workspace Trust', () => page(`Boolean(${trust})`));
+    await page(`${trust}.click()`);
+    await until('helper registration', () => call('helper', { id, route: '/settings' }));
+  }
   for (const task of [{ kind: 'issue', number: 20, title: 'Make worktrees' },
     { kind: 'pull', number: 71, title: 'Review changes' }, { kind: 'text', text: '日本語 task' }]) {
     const prompt = require('../src/repos/task').firstPrompt(task);
@@ -130,12 +150,13 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   assert.equal(completed.state, 'done');
   assert.equal(completed.unread, false);
   assert.equal((await call('state')).counts.working, 0);
-  const row = await until('subagent row', () => call('eval', { id: 'sidebar', js: `(() => {
-    const row = [...document.querySelectorAll('.row.conversation')].find((row) => row.querySelector('.name').textContent === 'Locke');
-    return row?.querySelector('.dot').className === 'dot idle'
-      && { tag: row.querySelector('.tag')?.textContent, badge: row.querySelector('.dot').className };
+  const names = await until('completed subagent in sidebar state', () => call('eval', { id: 'sidebar', js: `(() => {
+    // The hidden window may not receive animation frames for a queued sidebar update.
+    renders.flush();
+    const child = state.tabs[0]?.conversations.find((c) => c.threadId === 'child');
+    return child?.state === 'done' && [...document.querySelectorAll('.row.conversation .name')].map((el) => el.textContent);
   })()` }));
-  assert.deepEqual(row, { tag: 'Subagent', badge: 'dot idle' });
+  assert.deepEqual(names.sort(), ['one', 'two']);
   await click(id, 'child');
   await call('archive', { id, session: `codex:${id}:child` });
   await call('archive', { id, session: `codex:${id}:two` });
@@ -151,7 +172,9 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
     return state.tabs[0]?.conversations.length === 1 ? state : null;
   });
   assert.equal(restored.tabs[0].conversations[0].threadId, 'one');
-  assert.equal(restored.tabs[0].conversations[0].prompt, 'Prompt one');
+  assert.equal(restored.tabs[0].conversations[0].title, 'one');
+  assert.equal(restored.tabs[0].conversations[0].prompt, null);
+  assert.doesNotMatch(JSON.stringify(saved), /Prompt one|Prompt two/);
   assert.equal(restored.tabs[0].conversations[0].state, 'idle');
   await click(id, 'one');
   await call('suspend', { id });
@@ -159,16 +182,24 @@ test('Codex row navigation stays in the sidebar across restart and suspension', 
   await click(id, 'one');
   await call('codex', { id, input: { threadId: 'one', ended: true, reason: 'archived' } });
   assert.equal((await call('state')).tabs[0].conversations.length, 0);
-  // The offline fixture deliberately has no bundled CLI. Its startup setup warning
-  // must not queue ahead of the navigation warning this integration check exercises.
-  await call('eval', { id: 'dialog', js: "window.host.ready().then(({ dialog }) => dialog?.message === 'Codex setup needs attention' ? window.host.answer(dialog.id, 0, false) : null)" });
+  // The hidden dialog may never get an animation frame to forward a button click.
+  // Answer only the expected message. Closing the frame can race the IPC reply.
+  const dismiss = async (message) => {
+    const js = `window.host.ready().then(({ dialog }) => dialog?.message === ${JSON.stringify(message)}
+      ? window.host.answer(dialog.id, 0, false) : null)`;
+    try { await call('eval', { id: 'dialog', js }); } catch (error) {
+      if (!error.message.includes('Render frame was disposed')) throw error;
+    }
+  };
+  // The offline fixture has no CLI, so its setup warning can precede the navigation warning.
+  await dismiss('Codex setup needs attention');
   await call('codex', { id, input: { threadId: 'unavailable', conversation: true, state: 'idle', title: 'Unavailable' } });
   const failedReveal = call('reveal', { id, session: `codex:${id}:unavailable` }).then(() => null, (error) => error);
   const warning = await until('unconfirmed thread warning', () => call('eval', { id: 'dialog',
     js: "window.host.ready().then(({ dialog }) => dialog?.message)" }));
   assert.equal(warning, 'The Codex conversation could not be opened.');
   assert.match(await call('eval', { id: 'dialog', js: "document.getElementById('detail').textContent" }), /Select the conversation from its history/);
-  await call('eval', { id: 'dialog', js: "document.querySelector('#buttons button').click()" });
+  await dismiss(warning);
   assert.equal(await failedReveal, null);
   assert.equal((await call('state')).tabs[0].conversations[0].threadId, 'unavailable', 'A failed reveal keeps the saved row');
   await stop();

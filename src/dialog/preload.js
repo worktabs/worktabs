@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('host', {
     checkApp: () => ipcRenderer.invoke('settings:check-app'),
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
+    setUpdateCheck: (on) => ipcRenderer.invoke('settings:update-check', on),
   },
   // The Local MCP page. Each change resolves with the new state, and a token only from the
   // change that issued it.
@@ -51,6 +52,7 @@ contextBridge.exposeInMainWorld('host', {
     state: () => ipcRenderer.invoke('sources:state'),
     browseRoot: () => ipcRenderer.invoke('sources:browse-root'),
     addRoot: (root) => ipcRenderer.invoke('sources:add-root', root),
+    addRepo: () => ipcRenderer.invoke('sources:add-repo'),
   },
   mcp: {
     state: () => ipcRenderer.invoke('mcp:state'),
@@ -79,7 +81,10 @@ contextBridge.exposeInMainWorld('host', {
     rollback: (id, target, version) => ipcRenderer.invoke('extensions:rollback', id, target, version),
     openCode: () => ipcRenderer.invoke('extensions:open-code'),
     page: (id) => ipcRenderer.invoke('extensions:page', id),
-    check: (target) => ipcRenderer.invoke('extensions:check', target),
+    check: (target, otherTarget) => ipcRenderer.invoke('extensions:check', target, otherTarget),
     update: () => ipcRenderer.invoke('extensions:update'),
+    retryUpdate: () => ipcRenderer.invoke('extensions:retry-update'),
+    addExtra: (id) => ipcRenderer.invoke('extensions:add-extra', id),
+    removeExtra: (entry) => ipcRenderer.invoke('extensions:remove-extra', entry),
   },
 });

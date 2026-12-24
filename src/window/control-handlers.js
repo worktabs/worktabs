@@ -11,7 +11,7 @@ function createControlHandlers({
   addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, openUrlDialog = async () => {}, startClone,
   startFirstConversation, firstPrompt, describeTask, suggestBranch, removalCheck, removeWorktreeNow,
   messageBox, callHelper, quit, closeWindow, screenshotDir, writeFile, webviewFrame,
-  openHarness = (_repo) => {}, closeHarness = () => {},
+  openHarness = (_repo) => {}, closeHarness = () => {}, chatView = async (_shown) => {},
 }) {
   // The page `id` names: 'sidebar', 'dialog', 'harness', or a tab's id.
   const contentsOf = (id) => {
@@ -46,7 +46,7 @@ function createControlHandlers({
     window: () => windowState(),
     setWindowBounds: ({ bounds }) => setWindowBounds(bounds),
     // Where the side bar and the tabs (and the page shown without one) are, the width the side
-    // bar's edge was dragged to (null: the configured one), and the configured one.
+    // bar's edge was dragged to (null: the default one), and the default one.
     layout: () => layout(),
     // Shows a repository's harness in the tab area, as its row's button does (its page is
     // 'harness'), and closes it.
@@ -114,6 +114,8 @@ function createControlHandlers({
     mouse: ({ id, event }) => {
       contentsOf(id).sendInputEvent(event);
     },
+    // As Chat (`shown`) and Code in the header do, for all tabs.
+    chatView: ({ shown = true } = {}) => chatView(shown),
     quit: () => quit(),
     // As the window's close button does: the app may ask first.
     closeWindow: () => {

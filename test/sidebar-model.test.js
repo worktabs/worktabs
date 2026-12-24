@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const model = require('../src/sidebar/model');
-const state = (extra = {}) => ({ repos: [], filter: '', repoUsed: {}, worktrees: new Map(), savedWorktrees: new Map(), expanded: new Set(), uncloned: [], ownersToggled: new Set(), ...extra, ...model.tabSnapshot(extra.tabs || []) });
+const state = (extra = {}) => ({ repos: [], filter: '', repoUsed: {}, repoPrompted: {}, worktrees: new Map(), savedWorktrees: new Map(), expanded: new Set(), uncloned: [], ownersToggled: new Set(), ...extra, ...model.tabSnapshot(extra.tabs || []) });
 
 test('groups wait for repository lookup and place non-git tabs in the nearest listed folder', () => {
   const view = state({ repos: [{ path: '/a', name: 'A', git: false }, { path: '/a/b', name: 'B', git: false }], tabs: [
@@ -218,4 +218,21 @@ test('subagents follow their parent one level in, and orphans stay at the top', 
   assert.deepEqual(model.nestConversations(rows).map(({ conversation, depth }) => `${conversation.id}:${depth}`),
     ['a:0', 'a1:1', 'a1x:2', 'b:0', 'orphan:0', 'p:0', 'q:1']);
   assert.equal(model.conversationName({ subagent: true, agentPath: '/root/review_docs' }), 'review_docs');
+
+  // Count descendants for their root only. Orphaned and cyclic families have no Projects row.
+  const folder = { path: '/repo', tab: { conversations: rows } };
+  assert.deepEqual(model.shownFolder(state(), folder, false).conversations, [
+    { conversation: rows[0], childCount: 2 }, { conversation: rows[1], childCount: 0 },
+  ]);
+});
+
+test('the picker lists prompted projects newest first, then only used ones, then the rest by name', () => {
+  const repos = ['zeta', 'beta', 'alpha', 'old', 'new', 'opened', 'closed'].map((name) => ({ name, path: `/R/${name}`, git: true }));
+  const view = state({ repos, tabs: [{ id: 'z', folder: '/R/zeta', repo: '/R/zeta' }, { id: 'n', folder: '/notes', repo: null }],
+    repoPrompted: { '/r/old': 10, '/r/new': 20 }, repoUsed: { '/r/old': 900, '/r/closed': 100, '/r/opened': 200, '/notes': 150 } });
+  const { recent, other } = model.projectChoices(view);
+  assert.deepEqual(recent.map((p) => p.name), ['new', 'old', 'opened', 'notes', 'closed']);
+  assert.deepEqual(recent[3], { name: 'notes', path: '/notes', kind: 'folder' });
+  // An open tab alone does not put a project above the others.
+  assert.deepEqual(other.map((p) => [p.name, p.kind]), [['alpha', 'repo'], ['beta', 'repo'], ['zeta', 'repo']]);
 });

@@ -19,6 +19,7 @@ declare const sidebarModel: typeof import('./model.js');
 declare const SidebarData: typeof import('./data.js').SidebarData;
 declare const createIcons: typeof import('./icons.js').createIcons;
 declare const createPullSelectors: typeof import('./pulls.js').createPullSelectors;
+declare const attachProjectPicker: typeof import('./project-picker.js').attachProjectPicker;
 declare const createSidebarSessions: typeof import('./sessions.js').createSidebarSessions;
 declare const createSidebarRows: typeof import('./rows.js').createSidebarRows;
 declare const createUnclonedSection: typeof import('./uncloned.js').createUnclonedSection;
@@ -48,6 +49,7 @@ interface SidebarHost {
   onReloadWorktrees(callback: (repos: any) => void): void;
   onWorktreeAdded(callback: (repo: any) => void): void;
   onCloned(callback: (repo: any) => void): void;
+  onForgetGithub(callback: () => void): void;
   addWorktree(repo: string): Promise<any>;
   cloneRepo(url: string): Promise<any>;
   showUnclonedMenu(url: string): Promise<any>;
@@ -56,6 +58,7 @@ interface SidebarHost {
   closeTabs(repo: string | null, ids: string[]): Promise<any>;
   showWorktreeMenu(folder: string, repo: string | null): Promise<any>;
   removeWorktree(folder: string, repo: string | null): Promise<any>;
+  newChat(folder: string | null): Promise<boolean>;
   open(folder: string): Promise<any>;
   activate(id: string): Promise<any>;
   close(id: string): Promise<any>;

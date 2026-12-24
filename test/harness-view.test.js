@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, enabled = true, fallbackRepo, callHelper, visualizer, load = async (repo) => ({ repo, record: {} }), security, securityPending } = {}) {
+function setup({ tab = true, fallbackRepo, callHelper, canChat, chatChosen, security, securityPending, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    enabled, fallbackRepo, security, securityPending, callHelper, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    fallbackRepo, callHelper, canChat, chatChosen, security, securityPending, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -118,13 +118,13 @@ test('the empty window keeps the latest startup message across reports and reloa
   assert.equal(active.header().empty, null);
 });
 
-test('the header follows a late repository and host, and stays hidden when recording is off', () => {
+test('the header follows a late repository and host', () => {
   const { harness, active, log } = setup();
   assert.equal(harness.header().visible, false);
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', graphEnabled: false, canGraph: false, canBrowse: false, canSecurity: false, securityPending: 0 });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', canGraph: true, chat: true, canChat: false, immersive: false, canBrowse: false, canSecurity: false, securityPending: 0 });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -138,11 +138,6 @@ test('the header follows a late repository and host, and stays hidden when recor
   harness.open('/other');
   harness.sync(true);
   assert.deepEqual(log.at(-1), ['harness:send', 'harness:show', '/other']);
-  const off = setup({ enabled: false });
-  off.active.repo = '/repo';
-  off.harness.open('/repo');
-  assert.equal(off.harness.header().visible, false);
-  assert.equal(off.harness.isOpen(), false);
 });
 
 test('open only a file of the current design in the worktree it came from', async () => {
@@ -192,17 +187,6 @@ test('an editor reply cannot dismiss a newer report', async () => {
   assert.equal(harness.current(), '/other');
 });
 
-test('without a visualizer, graph commands cannot replace Harness or start a download', () => {
-  const { harness, active } = setup();
-  Object.assign(active, { repo: '/repo', folder: '/repo' });
-  harness.openCurrent();
-  for (const type of ['show', 'web', 'download', 'reveal']) harness.graphCommand({ type, tool: 'office' });
-  assert.equal(harness.current(), '/repo');
-  assert.equal(harness.header().visible, true);
-  assert.equal(harness.header().graphEnabled, false);
-  assert.equal(harness.header().mode, 'harness');
-});
-
 test('losing the viewer repository returns to Code and rejects late viewer commands', () => {
   const { harness, active, log } = setup({ visualizer: { sync() {}, command: assert.fail } });
   active.repo = '/repo';
@@ -222,7 +206,7 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', graphEnabled: true, canGraph: true, repo: '/repo', distro: '', canBrowse: false, canSecurity: false, securityPending: 0 });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', canGraph: true, chat: true, canChat: false, immersive: false, repo: '/repo', distro: '', canBrowse: false, canSecurity: false, securityPending: 0 });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
@@ -261,11 +245,11 @@ test('only the active workbench shows startup and dropping its last reveal clear
   assert.equal(harness.header().reveal, null);
 });
 
-test('the Security view covers the whole app, also with the Harness setting off', async () => {
+test('the Security view covers the whole app', async () => {
   const off = setup();
   off.harness.openSecurity();
   assert.equal(off.harness.isOpen(), false);
-  const { harness, active, log } = setup({ security: true, enabled: false, load: assert.fail });
+  const { harness, active, log } = setup({ security: true, load: assert.fail });
   Object.assign(active, { repo: '/repo', folder: '/repo' });
   assert.equal(harness.header().canSecurity, true);
   harness.openSecurity();
@@ -285,4 +269,27 @@ test('the Security button counts the approvals waiting, only where the view exis
   waiting.count = 0;
   assert.equal(harness.header().securityPending, 0);
   assert.equal(setup({ securityPending: () => 3 }).harness.header().securityPending, 0);
+});
+
+test('the header says whether the tab in front can show its chat alone, and does', () => {
+  let ready = false;
+  const { harness, active, log } = setup({ canChat: () => ready });
+  harness.sync();
+  ready = true;
+  harness.sync();
+  active.immersive = { insets: {} };
+  harness.sync();
+  assert.deepEqual(log.map(([, , { chat, canChat, immersive }]) => [chat, canChat, immersive]),
+    [[true, false, false], [true, true, false], [true, true, true]]);
+  assert.equal(setup({ tab: false }).harness.header().chat, false);
+});
+
+test('Chat shows as pressed while a tab that starts in Chat is covered', () => {
+  for (const chosen of [true, false]) {
+    const { harness, active } = setup({ chatChosen: () => chosen });
+    active.startup = { since: 1, step: 1, stage: { phase: 'chat' }, history: [] };
+    assert.equal(harness.header().immersive, chosen);
+    active.startup = null;
+    assert.equal(harness.header().immersive, false);
+  }
 });

@@ -41,6 +41,8 @@ if (!process.isMainFrame) {
     // Shows another repository's harness in the view.
     open: (repo) => ipcRenderer.invoke('harness:open', repo),
     close: () => ipcRenderer.invoke('harness:close'),
+    // Chat or Code in the header: closes the page open over the tab, then switches the tab.
+    showChat: (shown) => ipcRenderer.invoke('header:chat', shown),
     openFile: (revision, file) => ipcRenderer.invoke('harness:file', revision, file),
     graph: (message) => ipcRenderer.send('visualizer:command', message),
     onGraph: (callback) => ipcRenderer.on('visualizer:event', (_event, type, data) => callback(type, data)),

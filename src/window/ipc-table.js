@@ -95,6 +95,7 @@ function appIpcRoutes(app) {
       'harness:current': () => app.openCurrentHarness(),
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
       'harness:close': () => app.closeHarness(),
+      'header:chat': (shown) => app.showChat(shown === true),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
       // ---- The Security view (src/network/security-feed.js)
@@ -115,6 +116,11 @@ function appIpcRoutes(app) {
       'sidebar:reset-width': () => app.resetSidebarWidth(),
       'sessions:next': (state) => {
         if (state === 'waiting' || state === 'working') app.revealNext(state);
+      },
+      'sessions:new-chat': async (folder) => {
+        const target = folder === null ? await app.chooseFolder() : folder;
+        if (typeof target !== 'string' || !target.trim()) return false;
+        return app.newChat(target);
       },
       'sessions:reveal': (tabId, sessionId) => app.revealSession(tabId, sessionId),
       'sessions:respond': (id, action) => app.respondToReveal(id, action),
@@ -198,10 +204,14 @@ function appIpcRoutes(app) {
       'settings:return-to-stable': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true, returnToStable: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
+      // "Check for updates at start" on the Extensions and updates page, saved at once.
+      'settings:update-check': fromSettings((on) => app.setUpdateCheck(on)),
       // The Locations page. Its rows are saved with Save (settings:save); a root is added at
       // once, and only the folder picked with the picker.
       'sources:state': fromSettings(() => app.sources.state()),
       'sources:browse-root': fromSettings(() => app.sources.browseRoot()),
+      // "Add…" under "Repositories added by hand": saved at once, as "Add repository…" is.
+      'sources:add-repo': fromSettings(() => app.addRepositoryFromSettings()),
       'sources:add-root': fromSettings((root) => {
         if (typeof root !== 'string') throw new Error(t('Invalid folder.'));
         return app.sources.addRoot(root);
@@ -263,7 +273,18 @@ function appIpcRoutes(app) {
         if (!/^[a-z0-9-]+\.[a-z0-9-]+$/i.test(id)) throw new Error(t('Invalid extension ID.'));
         return app.openExternal(`https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(id)}`);
       }),
-      'extensions:check': fromSettings(async (target) => { await app.checkForUpdates({ compareTarget: target }); return app.extensionState(target); }),
+      'extensions:check': fromSettings(async (target, otherTarget) => {
+        await app.checkForUpdates({ compareTargets: [target, otherTarget].filter(Boolean) });
+        return app.extensionState(target);
+      }),
+      // The extra extensions (`extensions`), saved at once. Adding checks the ID and installs it;
+      // removing takes an entry of the list out and uninstalls nothing.
+      'extensions:add-extra': fromSettings((id) => app.addExtension(id)),
+      'extensions:remove-extra': fromSettings((entry) => {
+        if (typeof entry !== 'string') throw new Error(t('Invalid extension selection.'));
+        return app.removeExtension(entry);
+      }),
+      'extensions:retry-update': fromSettings(() => app.retryUpdate()),
       'extensions:update': fromSettings(async () => {
         if (!app.updateAvailable()) throw new Error(t('No updates are available.'));
         app.queueUpdate();

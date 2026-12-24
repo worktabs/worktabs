@@ -19,6 +19,8 @@ const LOGOS = {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
   add: [['path', { d: 'M8 3.5v9M3.5 8h9' }]],
+  // A section's fold mark, as in index.html.
+  chevron: [['path', { d: 'M4.5 6.25 8 9.75l3.5-3.5' }]],
   terminal: [['path', { d: 'M3 4.5 6.5 8 3 11.5M8.5 12h4.5' }]],
   refresh: [['path', { d: 'M12.7 9.7A5 5 0 1 1 12.35 5.5M12.6 2.6v3.1H9.5' }]],
   repo: [['path', { d: 'M3.5 12.5V3a1 1 0 0 1 1-1h8v9.5h-8a1 1 0 0 0 0 2h8' }]],

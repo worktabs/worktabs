@@ -12,9 +12,9 @@ Get the installer or the zip for Windows, or the zip for macOS, from [Releases](
 - (Optional) WSL2. Repositories inside WSL can be opened too ([wsl.md](wsl.md)). git is also needed inside WSL
 - To build from source, you also need Node.js and npm
 
-The app downloads code-server and the extensions (Claude Code, and the language pack when VS Code is not in English) by itself on the first start. code-server is about 200 MB from the GitHub releases, and the Claude Code extension is about 110 MB from Open VSX.
+On first launch, choose Claude Code or Codex for new tabs. To use both, check **Enable both agents** before choosing the default. You can change either setting in **Settings > Agents**.
 
-Claude does not require desktop VS Code. For Codex, import a compatible official extension from desktop VS Code or a VSIX through **Worktabs settings > Extensions and updates**. Keep that source updated and re-import periodically. Extensions absent from Open VSX still require compatibility and publisher permission ([extensions.md](extensions.md)).
+Worktabs downloads code-server from GitHub and the selected extensions from Open VSX. It also installs a language pack if needed. Desktop VS Code is optional. You can [import a compatible extension](extensions.md) from desktop VS Code or a VSIX if the publisher allows it.
 
 ## Downloading
 

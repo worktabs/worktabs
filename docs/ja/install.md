@@ -12,9 +12,9 @@
 - （任意）WSL2。WSL の中のリポジトリも開けます（[wsl.md](wsl.md)）。WSL の中にも git が要ります
 - ソースからビルドするときは、Node.js と npm も要ります
 
-code-server と拡張（Claude Code と、VS Code を英語以外で表示するときはその言語パック）は、初回起動時にアプリが自動で取得します。code-server は GitHub のリリースから約 200 MB、Claude Code 拡張は Open VSX から約 110 MB です。
+初回起動時に、新しいタブで使う Claude Code か Codex を選びます。両方を使う場合は「両方のエージェントを有効にする」にチェックを入れてから、既定にする方を選びます。どちらの設定も「設定 > エージェント」で変更できます。
 
-Claude には、デスクトップの VS Code は要りません。Codex は、「Worktabs の設定 > 拡張と更新」から、デスクトップの VS Code か VSIX ファイルで、対応する公式の拡張をインポートします。インポート元は最新に保ち、ときどきインポートし直します。Open VSX にない拡張は、互換性があることと、発行元の許可が要ります（[extensions.md](extensions.md)）。
+Worktabs は GitHub から code-server を、Open VSX から選んだ拡張と必要な言語パックを取得します。デスクトップ版の VS Code は不要です。互換性があり、発行元が許可している拡張は、デスクトップ版の VS Code や VSIX ファイルから[インポート](extensions.md)することもできます。
 
 ## ダウンロードする
 
@@ -59,6 +59,13 @@ Git Bash などでは、`sha256sum -c SHA256SUMS.txt --ignore-missing` で、ダ
 - Apple Silicon 向けです。Intel Mac では、ソースからビルドします（下記「ソースからビルドする」）。
 - 設定ファイルは `~/Library/Application Support/Worktabs/config.json` です。code-server・拡張・開いていたタブも同じフォルダに置きます。
 - WSL のタブは使えません（Windows のみ）。
+
+## アンインストールする
+
+- Windows のインストーラー: Windows の設定の「インストールされているアプリ」から Worktabs をアンインストールします。zip のときは、そのフォルダを消します。
+- macOS: `Worktabs.app` を消します。
+- どちらも、設定とデータは消しません。要らなければ、データフォルダも消します。Windows では `%APPDATA%\Worktabs`、macOS では `~/Library/Application Support/Worktabs` です（[config.md](config.md)）。
+- タブを開いた WSL のディストリには、それぞれ `~/.worktabs` に Worktabs のファイルが残ります。何があり、どう消すかは [wsl.md](wsl.md#worktabs-をディストリから取り除く) にあります。
 
 ## アプリのアイコン
 

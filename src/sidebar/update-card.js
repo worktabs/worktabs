@@ -40,7 +40,24 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
     failed: t('Could not update'),
   };
 
-  // Settings blocks "Apply updates" while one of its own extension actions runs.
+  function targetName(target) {
+    if (target.startsWith('win32-')) return t('Windows');
+    if (target.startsWith('darwin-')) return 'macOS';
+    return target.startsWith('linux-') ? `WSL ${target.slice(6)}` : target;
+  }
+
+  function itemRow(item, done) {
+    const row = el('li', item.target ? 'target-update' : '');
+    const name = item.target ? `${targetName(item.target)} · ${item.name}` : item.name;
+    let version = item.from ? `${item.from} → ${item.to}` : item.to;
+    if (done) {
+      version = !item.target ? item.to : item.target.startsWith('linux-')
+        ? t('Prepared: {version}', { version: item.to }) : t('Updated to {version}', { version: item.to });
+    }
+    row.append(el('span', 'name', name), el('span', done ? 'detail completed' : 'detail', version));
+    return row;
+  }
+
   let blocked = false;
   /** @type {HTMLButtonElement | null} */
   let apply = null;
@@ -59,25 +76,27 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
       element.replaceChildren();
       return;
     }
-    const { status, items = [] } = update;
+    const { status, items = [], completed = [] } = update;
+    const retry = status === 'failed' && update.retryTarget ? targetName(update.retryTarget) : '';
     const head = el('div', 'update-head');
-    head.append(el('span', 'update-title', titles[status]));
+    head.append(el('span', 'update-title', retry ? t('Could not update {target}', { target: retry }) : titles[status]));
     if (['available', 'done', 'failed'].includes(status)) {
       const close = textButton('×', 'close', () => host.dismissUpdate());
       close.title = t('Close');
       head.append(close);
     }
     const list = el('ul', 'update-items');
-    for (const item of items) {
-      const row = el('li');
-      row.append(el('span', 'name', item.name), el('span', 'detail', status === 'done' ? item.to : `${item.from} → ${item.to}`));
-      list.append(row);
-    }
+    for (const item of completed) list.append(itemRow(item, true));
+    for (const item of items) list.append(itemRow(item, status === 'done'));
     const parts = [head];
     if (['preparing', 'applying'].includes(status)) parts.push(updateProgressBar({ el, t, progress: update.progress, clock }));
     parts.push(list);
     const detail = status === 'waiting' ? [t('Waiting for: {tabs}', { tabs: listText(update.busy) }), update.detail].filter(Boolean).join('\n') : update.detail;
-    if (detail) parts.push(el('p', 'update-detail', detail));
+    if (retry && detail && settings) {
+      const details = el('details', 'update-error');
+      details.append(el('summary', '', t('Error details')), el('p', 'update-detail', detail));
+      parts.push(details);
+    } else if (detail) parts.push(el('p', 'update-detail', detail));
     // Link to extension management when an update needs attention.
     // Stays pressed until Settings shows.
     const extensions = () => {
@@ -94,6 +113,12 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
     } else if (status === 'waiting') {
       const actions = el('div', 'update-actions');
       actions.append(textButton(t('Cancel the update'), 'text-button', () => host.cancelUpdate()));
+      parts.push(actions);
+    } else if (retry && settings) {
+      const actions = el('div', 'update-actions');
+      apply = textButton(t('Retry {target} only', { target: retry }), 'text-button primary', () => host.retryUpdate());
+      apply.disabled = blocked;
+      actions.append(apply);
       parts.push(actions);
     } else if (status === 'failed' && !settings) {
       const actions = el('div', 'update-actions');

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { applySourceChoices, checkedSourceChoices, chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice, sourcesView } = require('../src/repos/repo-sources');
+const { applyLocationChanges, applySourceChoices, checkedLocationChanges, checkedSourceChoices, chooseSource, migrateRepoSources, migrateWslSource, newDistros, saveSourceChoice, sourcesView } = require('../src/repos/repo-sources');
 
 const repo = (...sources) => ({ path: 'x', name: 'x', owner: 'o', git: true, sources });
 
@@ -116,4 +116,30 @@ test('checkedSourceChoices keeps only yes or no by name', () => {
   assert.equal(checkedSourceChoices('ghq'), null);
   assert.deepEqual(checkedSourceChoices({ ghq: 'yes', wsl: { Ubuntu: true, Debian: 'no', '': true }, ssh: ['box'] }), { wsl: { Ubuntu: true }, ssh: {} });
   assert.deepEqual(checkedSourceChoices({ ghq: false, ssh: { box: false } }), { ghq: false, wsl: {}, ssh: { box: false } });
+});
+
+test('checkedLocationChanges keeps only lists of strings and a boolean, and null when nothing is left', () => {
+  assert.equal(checkedLocationChanges(null), null);
+  assert.equal(checkedLocationChanges('x'), null);
+  assert.equal(checkedLocationChanges({ removeRepos: [], showOwners: 'big-org', unclonedRepos: 'no' }), null);
+  assert.deepEqual(checkedLocationChanges({ removeRepos: ['C:\\a', 7, '', 'x'.repeat(5000)], showOwners: ['big-org', null], unclonedRepos: false, githubHosts: [] }),
+    { removeRepos: ['C:\\a'], showOwners: ['big-org'], unclonedRepos: false, githubHosts: [] });
+  assert.equal(checkedLocationChanges({ githubHosts: Array.from({ length: 2000 }, (_, i) => `h${i}`) }).githubHosts.length, 1024);
+});
+
+test('applyLocationChanges takes out the entries shown and returns only the keys that change', () => {
+  const config = { repos: ['C:\\a', 'C:\\b', 42], hiddenGithubOwners: ['Big-Org', 'ghe.example.com/team'], unclonedRepos: true, githubHosts: ['https://GHE.example.com/', 'git.example.co.jp'] };
+  assert.deepEqual(applyLocationChanges(config, { removeRepos: ['C:\\b', 'C:\\not-listed'] }), { repos: ['C:\\a', 42] });
+  // An owner as "Hide this owner" wrote it, in any case.
+  assert.deepEqual(applyLocationChanges(config, { showOwners: ['big-org'] }), { hiddenGithubOwners: ['ghe.example.com/team'] });
+  assert.deepEqual(applyLocationChanges(config, { unclonedRepos: true, removeRepos: ['C:\\gone'] }), {});
+  assert.deepEqual(applyLocationChanges(config, { unclonedRepos: false }), { unclonedRepos: false });
+  assert.deepEqual(applyLocationChanges({ ...config, unclonedRepos: undefined }, { unclonedRepos: true }), {});
+  // Hosts already listed keep their spelling; a new one is trimmed and lowercase; a second
+  // spelling of one host is dropped.
+  assert.deepEqual(applyLocationChanges(config, { githubHosts: ['https://GHE.example.com/', ' New.Example.com ', 'ghe.example.com'] }),
+    { githubHosts: ['https://GHE.example.com/', 'new.example.com'] });
+  assert.deepEqual(applyLocationChanges(config, { githubHosts: ['https://GHE.example.com/', 'git.example.co.jp'] }), {});
+  assert.deepEqual(applyLocationChanges(config, { githubHosts: [] }), { githubHosts: [] });
+  assert.throws(() => applyLocationChanges(config, { githubHosts: ['https://new.example.com'] }), /Not a host name: https:\/\/new.example.com/);
 });

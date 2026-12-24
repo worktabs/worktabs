@@ -13,6 +13,10 @@
 // script, loads fake.html in it, and writes the page into it a moment after fake.html's
 // DOMContentLoaded (document.write, which keeps the frame's window). So the host frame changes
 // each such frame's window at that DOMContentLoaded, before the page's scripts run.
+//
+// Keep for now. No exit condition is recorded yet: check whether the Codex build Worktabs
+// installs now still adds thousands of modulepreload links, and write down when this can go.
+// See #485.
 
 const EXTENSION = 'openai.chatgpt';
 const WEBVIEW_PATH = '/out/vs/workbench/contrib/webview/browser/pre/';

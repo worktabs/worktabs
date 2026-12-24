@@ -4,16 +4,16 @@ const { codeServerProgress, createAppUpdates } = require('../src/code-server/app
 
 const update = { kind: 'extension', id: 'a.b', from: '1.0.0', to: '1.1.0' };
 
-function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], ensure = undefined } = {}) {
+function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], store = {}, ensure = undefined } = {}) {
   const calls = [];
   const logged = [];
   const config = { agents, codeServerVersion: '4.0.0', resolvedExtensions: [], resolvedExtensionsDir: '/ext' };
   const updates = createAppUpdates({
     config, saveConfig: () => {}, dataDir: '/data', tabs: new Map(tabs.map((tab) => [tab.id, tab])),
-    servers: () => ({ codeServerDir }), wslServers: new Map(), openVsx,
+    servers: () => ({ codeServerDir, installExtension: async () => {} }), wslServers: new Map(), openVsx,
     // `records`: this target's, or a function of the target.
     extensionImports: { localUpdates: () => [...local], records: (each = target) => (typeof records === 'function' ? records(each) : each === target ? records : []), prune: () => [],
-      stageChecked: async () => { throw new Error('offline'); } },
+      stageChecked: async () => { throw new Error('offline'); }, ...store },
     pause: () => {}, start: () => {}, stopRisks: async (tab) => tab.risks || [],
     callHelper: async () => (codexActive === null ? false : { active: codexActive }),
     helperExtensions: () => [], refreshResolvedExtensions: () => {}, probe: async () => {},
@@ -48,7 +48,7 @@ test('newer Open VSX releases of snapshots join the gallery updates, and are app
   await updates.checkForUpdates();
   const fromOpenVsx = { kind: 'openvsx', id: 'openai.chatgpt', name: 'Codex', from: '26.1021.22027', to: '26.1106.51428', target: 'win32-x64' };
   assert.deepEqual(updates.coordinator.state, { status: 'available', items: [update, fromOpenVsx] });
-  assert.deepEqual(logged, ['check: a.b 1.0.0 -> 1.1.0, openai.chatgpt 26.1021.22027 -> 26.1106.51428']);
+  assert.deepEqual(logged, ['check: a.b 1.0.0 -> 1.1.0, openai.chatgpt (win32-x64) 26.1021.22027 -> 26.1106.51428']);
   await updates.startUpdate();
   assert.equal(updates.coordinator.state.status, 'preparing');
   assert.deepEqual(updates.coordinator.state.items.map((item) => `${item.id} ${item.to}`), ['openai.chatgpt 26.1106.51428']);
@@ -64,6 +64,91 @@ test('newer Open VSX releases of snapshots join the gallery updates, and are app
   assert.deepEqual(both.updates.coordinator.state.items.map((item) => `${item.id} ${item.target}`), ['openai.chatgpt win32-x64', 'openai.chatgpt linux-x64']);
   await both.updates.startUpdate();
   assert.deepEqual(both.updates.coordinator.state.items.map((item) => `${item.id} ${item.target}`), ['openai.chatgpt win32-x64']);
+});
+
+test('only the failed Open VSX target is retried, preserving completed targets and excluding pending work', async (t) => {
+  const win = 'win32-x64';
+  const linux = 'linux-x64';
+  const id = 'anthropic.claude-code';
+  const entry = (version) => ({ id, version, name: 'Claude', source: { kind: 'openvsx' } });
+  const records = new Map([[win, [entry('2.1.354')]], [linux, [entry('2.1.353')]]]);
+  const downloads = [];
+  const commits = [];
+  let offline = true;
+  const openVsx = { latestRelease: async (_id, target) => ({
+    ...entry('2.1.355'), targetPlatform: target, bundled: [], manifest: {}, dependencies: [], engine: '*',
+  }) };
+  const store = {
+    package: (record) => record.version,
+    stageChecked: async (record, target) => {
+      downloads.push(target);
+      if (target === linux && offline) throw new Error('net::ERR_QUIC_PROTOCOL_ERROR');
+      return { record, checked: record };
+    },
+    commit: (target, next) => { commits.push(target); records.set(target, next); },
+  };
+  const { updates, logged } = setup({ codeServerDir: testServer(t), openVsx, target: win, store,
+    records: (target) => records.get(target) || [], installed: records.get(win), found: { updates: [update], errors: [] } });
+  const coordinator = updates.coordinator;
+  await updates.checkForUpdates();
+  await updates.applyOfferedUpdate();
+  await t.waitFor(() => assert.equal(coordinator.state.status, 'failed'));
+  const { items, completed, retryTarget } = coordinator.state;
+  assert.deepEqual(items.map((item) => item.target), [linux]);
+  assert.equal(retryTarget, linux);
+  assert.deepEqual(completed, [{ kind: 'import', id, name: 'Claude', target: win, from: '2.1.354', to: '2.1.355' }]);
+  assert.ok(logged.includes('linux-x64: net::ERR_QUIC_PROTOCOL_ERROR'));
+  assert.deepEqual(commits, [win]);
+  offline = false;
+  assert.deepEqual(await updates.retryUpdate(), { queued: true });
+  await assert.rejects(updates.retryUpdate(), /extension changed/);
+  await t.waitFor(() => assert.equal(coordinator.state.status, 'done'));
+  assert.deepEqual(coordinator.state.completed, completed);
+  assert.deepEqual(coordinator.state.items.map((item) => item.target), [linux]);
+  assert.deepEqual(downloads, [win, linux, linux]);
+  assert.deepEqual(commits, [win, linux]);
+  await assert.rejects(updates.retryUpdate(), /extension changed/);
+});
+
+test('a failed Open VSX lookup cannot retry over a changed source, version or selection', async (t) => {
+  const id = 'anthropic.claude-code';
+  const target = 'linux-x64';
+  const record = { id, name: 'Claude', version: '1.0.0', source: { kind: 'openvsx' } };
+  let release = '2.0.0';
+  const openVsx = { latestRelease: async () => {
+    if (!release) throw new Error('offline');
+    return { id, version: release, bundled: [] };
+  } };
+  const { updates, config } = setup({ codeServerDir: testServer(t), target: 'win32-x64', openVsx,
+    records: (each) => each === target ? [record] : [], found: { updates: [update], errors: [] } });
+  await updates.checkForUpdates();
+  release = '';
+  await updates.applyOfferedUpdate();
+  const failed = updates.coordinator.state;
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.retryTarget, target);
+  assert.deepEqual(failed.items.map((item) => item.id), [id]);
+  release = '3.0.0';
+  await assert.rejects(updates.retryUpdate(), /release changed/);
+  assert.equal(updates.coordinator.state.retryTarget, undefined);
+  updates.setUpdate(failed);
+  release = '2.0.0';
+  record.source.kind = 'vsix';
+  await assert.rejects(updates.retryUpdate(), /extension changed/);
+  assert.equal(updates.coordinator.state.retryTarget, undefined);
+  updates.setUpdate(failed);
+  record.source.kind = 'openvsx';
+  record.version = '1.1.0';
+  await assert.rejects(updates.retryUpdate(), /extension changed/);
+  assert.equal(updates.coordinator.state.retryTarget, undefined);
+  updates.setUpdate(failed);
+  record.version = '1.0.0';
+  config.agents = ['codex'];
+  await assert.rejects(updates.retryUpdate(), /extension changed/);
+  config.agents = ['claude'];
+  updates.dismissUpdate();
+  await assert.rejects(updates.retryUpdate(), /extension changed/);
+  assert.equal(updates.coordinator.busy, false);
 });
 
 test('only unrelated extensions stay on the gallery path during an agent migration', async (t) => {
@@ -121,8 +206,10 @@ test('a manual comparison includes the selected WSL target before its first snap
   config.resolvedExtensions = ['openai.chatgpt'];
   await updates.checkForUpdates();
   assert.deepEqual(asked, []);
-  await updates.checkForUpdates({ compareTarget: 'linux-arm64' });
-  assert.deepEqual(asked, [['openai.chatgpt', 'linux-arm64']]);
+  await updates.checkForUpdates({ compareTargets: ['linux-arm64'] });
+  assert.deepEqual(asked.splice(0), [['openai.chatgpt', 'linux-arm64']]);
+  await updates.checkForUpdates({ compareTargets: ['win32-x64', 'linux-x64'] });
+  assert.deepEqual(asked, [['openai.chatgpt', 'win32-x64'], ['openai.chatgpt', 'linux-x64']]);
   assert.notEqual(updates.coordinator.state.status, 'available');
 });
 
@@ -163,7 +250,7 @@ test('newer imports of Codex and Codex Audio are not offered while agents leaves
   const left = setup({ agents: ['claude'], local: [codex, audio, tool] });
   await left.updates.checkForUpdates();
   assert.deepEqual(left.updates.coordinator.state, { status: 'available', items: [tool] });
-  assert.deepEqual(left.logged, ['check: acme.tool 1.0.0 -> 1.1.0']);
+  assert.deepEqual(left.logged, ['check: acme.tool (local) 1.0.0 -> 1.1.0']);
   const quiet = setup({ agents: ['claude'], local: [codex, audio] });
   quiet.updates.checkLocalExtensionUpdates();
   assert.deepEqual(quiet.updates.coordinator.state, { status: 'none' });

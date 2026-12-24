@@ -8,7 +8,11 @@ Pick a worktree in the sidebar on the left, and its VS Code (code-server) opens 
 
 Claude Code and Codex conversations share the state badges and the working and waiting counters. Codex approval, permission, and user-input requests count as waiting. Clicking a Codex conversation row, a notification, or the next-waiting control switches the Codex chat sidebar to that thread, without opening an editor tab. Background completion and errors send notifications and leave an unread result. Closing, suspending, or restarting a tab warns when either agent is working or waiting.
 
-Choose **Explorer** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
+Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
+
+To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. **Recent projects** lists those you prompted in, newest first, then those whose tabs you only used. **Other projects** holds the rest by name and starts collapsed, unless there are no recent projects. Typing searches both. You can also choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
+
+The picker has its own filter. Press Escape to cancel without changing the current conversation or your session filters.
 
 Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
@@ -16,17 +20,17 @@ Cards about updates, new WSL distros and extensions that could not be installed 
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 
-To archive an idle, done or failed conversation, hover over its card or focus it with the keyboard and choose **Archive (take off the list)**. Archiving in either **Sessions** or **Explorer** removes the conversation from both views and **Activity**. The change stays in Worktabs. Sending another prompt from the extension brings the conversation back.
+To archive an idle, done or failed conversation, hover over its card or focus it with the keyboard and choose **Archive (take off the list)**. Archiving in either **Sessions** or **Projects** removes the conversation from both views and **Activity**. The change stays in Worktabs. Sending another prompt from the extension brings the conversation back.
 
 **Today** and **Past 7 days** (yesterday through seven days ago) start expanded. Expand **Past 30 days** for days 8–30 or a month for earlier conversations. **Date unknown** comes last for conversations saved without a prompt time. Collapsed headings show the conversation count and any waiting, working or unread counts.
 
 Click state counts above the list to show only those states. You can pick several, and clicking a count again takes it off. **Clear the state filters** (×) at the end of the row turns them all off and leaves the search text. Search and filters reveal matches in collapsed groups. Clearing them restores your groups.
 
-The refresh and add buttons next to the filter act on the repository list, so only **Explorer** shows them.
+The refresh and add buttons next to the filter act on the repository list, so only **Projects** shows them.
 
-Explorer, Sessions and Activity use the same conversation state and timing. In Explorer, hover over a conversation for details. Sessions and Activity show those details beside the conversation. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The elapsed time measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The working ring stops and turns into a dashed ring in the warning color, and it turns again when work resumes. The conversation still counts as working. The details tell a parent's subagents apart: active ones, ones not responding for ten minutes, and ones whose failure Claude reported. When the parent's turn has ended and only subagents nobody has heard from are left, the row shows the parent's result with a dashed "?" chip and their number, and says their success or failure is unknown. Hover over the row and click × to dismiss them. This stops nothing and changes no history, and closing or suspending the tab still warns that they may stop. A subagent that is heard from again shows again. Opening a result clears the unread mark and keeps the last outcome.
+Projects, Sessions and Activity use the same conversation state and timing. In Projects, hover over a conversation for details. Sessions and Activity show those details beside the conversation. A question or approval comes first, even when a tool is running. A parent shows its active subagents. The elapsed time measures time in the state. The progress line shows when work was last observed. After ten quiet minutes, **Possible stall** is a hint to check the chat. The working ring stops and turns into a dashed ring in the warning color, and it turns again when work resumes. The conversation still counts as working. The details tell a parent's subagents apart: active ones, ones not responding for ten minutes, and ones whose failure Claude reported. When the parent's turn has ended and only subagents nobody has heard from are left, the row shows the parent's result with a dashed "?" chip and their number, and says their success or failure is unknown. Hover over the row and click × to dismiss them. This stops nothing and changes no history, and closing or suspending the tab still warns that they may stop. A subagent that is heard from again shows again. Opening a result clears the unread mark and keeps the last outcome.
 
-**Explorer** shows a tree of owners → repositories → worktrees → conversations.
+**Projects** shows a tree of owners → repositories → worktrees → conversations.
 
 When another window is in front, one click on a row brings the Worktabs window to the front and also does what the row does (such as switching tabs). The same holds on macOS, and one click also works in the VS Code of a tab ([architecture.md](architecture.md#rebuilding-the-sidebar)).
 
@@ -43,7 +47,7 @@ Section headings work like this.
 - Click a heading to collapse its section. A collapsed "Open repositories" heading shows the badge of the most urgent state among the open tabs. Opening a worktree from the sidebar expands "Open repositories". While you type in the filter, matches are shown even in a collapsed section.
 - "Repositories not cloned" starts collapsed, because with many entries it would make the list of repositories you use every day long. Its heading shows the number of repositories.
 - When you scroll, a section heading stays at the top of its section.
-- The time each repository last had an open tab is recorded in `tabs.json` in the data folder. The sections do not use it for their order.
+- When you last used a tab of each repository, and when you last sent a prompt in it, are recorded in `tabs.json` in the data folder. The sections do not use these times for their order.
 
 ### Owners
 
@@ -123,7 +127,7 @@ Without ghq on Windows or macOS, the app finds the repositories under ghq's root
 
 #### Choosing the sources
 
-Open Settings with the gear and choose **Locations**. The page writes `repoSources` and `ignoredRepoSources` in the [settings file](config.md#settings-file) when you press **Save**, so what you choose there is also in the file, and entries you wrote by hand keep working.
+Open Settings with the gear and choose **Locations**. The page writes `repoSources`, `ignoredRepoSources` and the lists below them in the [settings file](config.md#settings-file) when you press **Save**, so what you choose there is also in the file, and entries you wrote by hand keep working. The sidebar shows the change without a restart.
 
 - **This PC** (Windows) or **This Mac** lists the roots read here, as found above, with how many listed repositories are under each. "New clones go here" marks the primary root. The checkbox turns the `"ghq"` source on or off.
   - **Add a root…** picks a folder, shows the command, and runs `git config --global --add ghq.root <folder>` when you choose **Add root**. The new root becomes the primary one, so new clones go there. The other roots are still read, and nothing is moved. When no `ghq.root` was set yet, ghq read `~/ghq`; if that folder exists, it is added to `ghq.root` first, so its repositories stay listed. git writes the new value into the `[ghq]` section of `~/.gitconfig`. If a file included after that section also sets `ghq.root`, that one stays primary, and the page names the file to change. A root already listed in git's global settings is taken out first (git 2.37 or later), so that it is not listed twice; with an older git it is added again, which ghq reads the same way.
@@ -131,6 +135,11 @@ Open Settings with the gear and choose **Locations**. The page writes `repoSourc
 - **WSL distributions** (Windows only) lists the installed distros and those named in the settings but no longer installed. A checked distro is read. Unchecking one adds it to `ignoredRepoSources`, so the sidebar card does not ask about it again; this is also how a "Don't scan" answer is undone. A new distro you leave alone stays unanswered, and the card still asks about it. The roots inside each distro are not shown, so that opening the page does not start WSL.
 - **SSH hosts** lists the `Host` entries of `~/.ssh/config` without wildcards, following `Include`, and the hosts already in `repoSources`. Only checked hosts are connected to ([ssh.md](ssh.md#add-repositories)). Opening the page does not connect to any host.
 - Entries of `repoSources` that Worktabs does not understand (a mistyped alias, say) are shown in a warning strip and kept in the file as they are.
+- **Repositories added by hand** lists the `repos` setting: what **＋ > Add repository…** added, and folders cloned outside the roots. **Add…** picks a folder and adds its repository at once, as **Add repository…** does. **Remove from list** takes one out of the list; it stays on the page, struck through, with **Undo** until you press **Save**. The folder is not touched, and a repository that is also under a root or another source stays in the sidebar.
+- **GitHub** holds the settings of [Repositories not cloned](#repositories-not-cloned):
+  - **Show repositories not cloned** turns the section on or off (`unclonedRepos`). When off, gh is not asked for the repositories of your accounts.
+  - **Hidden owners** lists the owners hidden with "Hide this owner" (`hiddenGithubOwners`). **Show** brings one back; like a removed repository, it can be undone until **Save**.
+  - **GitHub Enterprise Server hosts** lists the extra hosts treated as GitHub (`githubHosts`). Type a host name such as `git.example.co.jp` and choose **Add**, or **Remove** one. Only GitHub Enterprise Server hosts gh is not signed in to need an entry. After **Save**, the remotes of the listed repositories are read again.
 
 ### Repositories not cloned
 
@@ -144,7 +153,7 @@ This lists the repositories you own (including your forks) and the repositories 
 - Under each owner row, the rows of that owner's repositories are indented to the position of the owner's name.
   - Owner rows put your own account first, then orgs by name. Each shows a person or organization icon, the name, and the number of repositories not cloned. For owners on a host other than github.com, the host appears next to the name.
   - Your own account starts expanded and orgs start collapsed (a large org can have hundreds of repositories). The expanded state is remembered.
-  - Right-click an owner row for "Open on GitHub" and "Hide this owner". Hidden owners go into the `hiddenGithubOwners` setting (to show one again, remove it from the settings file; see [config.md](config.md)).
+  - Right-click an owner row for "Open on GitHub" and "Hide this owner". Hidden owners go into the `hiddenGithubOwners` setting. To show one again, choose **Show** under "Hidden owners" in [Settings > Locations](#choosing-the-sources).
 - A repository row shows the GitHub logo, the name, and the visibility icon (a lock for private, a building for internal). Rows are ordered by last push.
   - Hover to see the URL, the description, whether it is a fork, and the date of the last push.
   - Clone with the button that appears on hover (a down arrow), or "Clone" in the right-click menu. The right-click menu also has "Open on GitHub" and "Copy URL".
@@ -167,7 +176,7 @@ This lists the repositories you own (including your forks) and the repositories 
 
 Without ghq, the first clone at a place (Windows, macOS, or a WSL distro) asks for the root to keep repositories under. It is asked only once per place.
 
-- The field holds the root. It starts with the folder you last cloned into with an earlier version (the `cloneRoot` setting) when that folder is a root in ghq's layout, otherwise with `~/ghq` of that place (ghq's default).
+- The field holds the root. It starts with `~/ghq` of that place (ghq's default).
 - Below the field, the line says where the repository will go (`<root>/<host>/<owner>/<name>`), and the next line shows the command that saves the root.
 - Below that, the roots of the repositories in the list that follow ghq's layout are shown, the root with the most repositories first, and `~/ghq` ("New" when it has none). Without such a root, there is no list. Press one to put it into the field. You can also pick a folder with "Browse…".
 - The root must be at the place you clone into. For a WSL distro, that is a folder in it (`\\wsl.localhost\<distro>\...`) or a folder on a Windows drive, which the distro sees under `/mnt` (`C:\repos` is saved as `/mnt/c/repos`). For Windows, it is a Windows folder.
@@ -208,11 +217,11 @@ A row shows the folder name and, next to it, the branch name.
 
 ### Conversations
 
-When an open worktree has Claude Code or Codex conversations, a row for each conversation appears under it (even when there is only one). The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
+Projects lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
 
 Code, Agents and GitHub start at the sidebar divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
 
-The provider icon leads each conversation. Its state sits on the right. Guides connect worktrees, conversations and child agents. Narrow sidebars keep the name, status shape and PR controls in view. Hover for details that no longer fit. Until it has a title, it shows the last prompt you sent. Hover to read the provider name, state, and, for a named conversation, the last prompt. The row's accessible label includes the same information. The filter searches both the title and prompt. Worktabs keeps the last prompt in memory. The next save omits prompts from older tab files too. After a restart, an untitled row shows the provider and the last eight characters of its ID until the provider supplies a title or prompt.
+The provider icon leads each conversation. Its state sits on the right. Guides connect worktrees to their conversations. Narrow sidebars keep the name, status shape and PR controls in view. Hover for details that no longer fit. Until it has a title, it shows the last prompt you sent. Hover to read the provider name, state, and, for a named conversation, the last prompt. The row's accessible label includes the same information. The filter searches both the title and prompt. Worktabs keeps the last prompt in memory. The next save omits prompts from older tab files too. After a restart, an untitled row shows the provider and the last eight characters of its ID until the provider supplies a title or prompt.
 
 Claude rows keep the session ID, titles and working folder. A Claude row stays when its claude ends (its editor tab closed, or `/clear` in its panel), as an idle row. After a restart, and after a tab is suspended or restarted for an update, the rows of the open tabs come back idle, and no claude runs until you click one. Clicking it resumes the conversation in the tab's chat. Only conversations that get a row while they run are kept (a prompt was sent, or one was resumed from history); the conversation contents remain in Claude Code's own storage.
 
@@ -226,13 +235,15 @@ Claude background agents share the parent conversation’s row. If the parent fi
 
 Claude background commands (Bash commands run in the background and Monitor watches) can keep running after the turn ends. The row then keeps the turn's result, done or read, and shows a chip with a terminal icon and the number of commands before the elapsed time. In Sessions the chip follows the title, and the details add "Background commands: 1". These rows do not count as working and cannot be archived until the commands end. Closing, suspending or restarting the tab warns that the commands will stop, idle tabs are not suspended automatically, and updates that restart the tab wait for the commands, as they do for unsaved files. When a command ends and Claude starts a turn to report it, the row goes back to working. The chip goes away when the last command ends, when Claude stops it, or when the conversation's claude exits.
 
-Delegated Codex agents have a **Sub** label (**Subagent** in the tooltip) and show their nickname, role, or agent path when available. Each sits one step in under the conversation that started it; one whose parent is hidden by the filter stays at the top level. Clicking one opens that subagent's own thread, so its work can be inspected. While the Codex chat shows a subagent in its subagents panel, the subagent's row is the one highlighted, not its parent's. Archiving a conversation also archives its subagents, even one still shown as working; a subagent that starts working again comes back to the list. Children keep working and waiting badges, but their completion does not create a separate green unread result or completion notification; the parent reports the combined result. Worktabs also uses the parent's reported child statuses to recover a missing child completion event. A completed spawn or wait tool alone does not mean the child has finished. Names, roles, and parent IDs survive an app restart once observed. Older saved rows gain these labels when the extension next reports their metadata. Internal guardian, review, and compaction threads stay hidden.
+In **Sessions**, hover over a Codex card for the names of its subagents or search for a name to find the parent. Open **Dashboard** and look under **Activity** to see each subagent's state.
+
+Archiving a Codex conversation also archives its subagents, even one still shown as working; a subagent that starts working again comes back to the list. Children keep working and waiting badges, but their completion does not create a separate green unread result or completion notification; the parent reports the combined result. Worktabs also uses the parent's reported child statuses to recover a missing child completion event. A completed spawn or wait tool alone does not mean the child has finished. Names, roles, and parent IDs survive an app restart once observed. Older saved rows gain these labels when the extension next reports their metadata. Internal guardian, review, and compaction threads stay hidden.
 
 Clicking a restored row waits for the tab's helper extension to register, then switches the chat sidebar to the saved thread. If the extension or route is unavailable, Worktabs explains the failure and tries to show the Codex sidebar. A rejected thread resume also shows a warning. Threads deleted, archived, or moved to a different Codex home may no longer be restorable.
 
 Worktabs also waits up to five seconds for the requested thread to appear in the visible Codex composer. URI dispatch alone is not treated as a successful reveal and does not clear an unread result. A blank or unsupported composer gets the same warning and history fallback. Switching tabs, restarting, or selecting another thread cancels the old confirmation.
 
-- Each Explorer conversation fits on one line. The elapsed time appears next to its state icon when there is room. Hover for the activity, timing and recent progress. Screen readers get the same details.
+- In Projects, each conversation fits on one line. The elapsed time appears next to its state icon when there is room. Hover for the activity, timing and recent progress. Screen readers get the same details.
   - For working and waiting, elapsed time shows how long the state has lasted ("12 min", "1 h", "2 d"). For done and error, it shows how long ago the turn ended ("5 min ago").
   - The count starts again from 0 each time the state changes. When you approve and Claude goes back to work, the working time counts from the approval.
   - After a restart, an idle conversation without a recorded result shows how long ago you sent the last prompt, if known. The tooltip identifies this time. Opening a conversation leaves it unchanged.
@@ -268,13 +279,27 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for input (magenta exclamation mark) and working (blue ring). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Code** to return to the editor. [**GitHub**](#github-pages) opens the active repository in Worktabs. **Security** shows the app's outbound connections as they happen and reports them over a period ([Security view](outbound.md#security-view)).
+- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Chat** to show only the agent chat in every tab, and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs. **Security** shows the app's outbound connections as they happen and reports them over a period ([Security view](outbound.md#security-view)).
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version and whether it is a stable release or a preview. In release builds, click **Check for Worktabs updates** to see the result in settings.
-- In **Worktabs settings**, **Agents**, **Appearance** and **VS Code** share the **Save** button. **Extensions and updates** has its own actions. **Open settings file** opens the file in your default editor.
+- In **Worktabs settings**, **Agents**, **Appearance**, **VS Code** and **Locations** share the **Save** button. **Extensions and updates** has its own actions and saves each change at once. **Open settings file** opens the file in your default editor.
+  - **Agents** also sets the permission mode new Claude Code conversations start in (shown while Claude Code is enabled; open tabs use it for their next new conversation) and **Suspend unused tabs after (minutes)** (`0` never suspends; a new value applies at once). See [config.md](config.md) for `permissionMode` and `idleSuspendMinutes`.
+  - **Appearance** starts with **Display language**: follow the system, English or Japanese, for Worktabs and VS Code. It applies after Worktabs restarts.
 - **Worktabs settings > Open source** lists code-server and the two optional visualizers with their repositories, versions and licenses. The code-server version is the one configured for downloads. A custom installation may differ.
 - The buttons beside the sidebar filter work on repositories.
   - Circular arrow (reload the repository list): reloads the repositories from ghq (including inside WSL) and from the settings, the worktrees of expanded repositories, and the remotes (for every repository, for the row icons and visibility icons; it also asks again about SSH aliases and the gh sign-in). The icon spins until loading is done. Then it also asks GitHub again for repositories not cloned (the icon does not spin for this).
   - "＋": "Add repository…" (adds the git repository of the picked folder to the settings), "Clone repository…" (clones any repository by its URL; see "[Clone by URL](#clone-by-url)" below), and "Open folder…" (also opens folders not under git).
+
+### Immersive chat
+
+**Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
+
+- Chat or Code is one choice for all tabs. Only pressing one of the two buttons changes it, and it is kept across restarts of Worktabs. It starts as Code. Switching tabs, or opening a conversation or a new chat, keeps the view.
+- A tab that you open, resume or restart in Chat stays covered by its startup screen until the chat is ready, so the editor does not show first. The cover comes off early if the folder is not trusted yet, and after 15 seconds at the latest. Press **Code** meanwhile to start in Code.
+- **Chat** can be pressed once VS Code has started and you trust the folder. A folder you have not trusted shows the whole workbench, and follows the choice once you trust it.
+- Opening a file, or anything else that shows the editor, brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs and your choice do not change.
+- If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
+- If the right sidebar is closed or shows something else, **Chat** shows the tab's agent first.
+- Escape closes the Agents or GitHub page over a tab and returns to whichever view the tab was in.
 
 ### Width
 
@@ -283,7 +308,7 @@ Drag the right edge of the sidebar to change its width. Hover there for a moment
 - While you drag, the tab on the right follows the width.
 - The width is 180 to 600 pixels. When the window is narrow, the sidebar stops where 320 pixels are left for the tab on the right. When you widen the window, the sidebar goes back to the width you set by dragging.
 - The width you set is kept in `window.json` in the data folder and restored on the next start.
-- Double-click the right edge to go back to the default width (the `sidebarWidth` setting, 260 pixels by default; see [config.md](config.md)).
+- Double-click the right edge to go back to the default width of 260 pixels.
 
 ### Colors
 
@@ -383,6 +408,7 @@ On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Fi
 ### Suspend and restore
 
 - Suspending a tab stops its code-server and claude to free memory. Click the tab and it comes back in about 3 seconds, with the open Claude conversation tabs restored along with their content.
+- A WSL tab keeps its address while it is suspended, so you can resume it right away. If another program is using that address, the tab opens on a new port and VS Code may show **Restricted Mode**. Check the folder before trusting it again.
 - With the `idleSuspendMinutes` setting, unused tabs are suspended automatically ([config.md](config.md)).
 - The tabs open last time are restored on the next start. Only the active tab starts; other tabs start when you select them.
 - When you reopen a closed tab, it also returns to the screen it had before closing (open files, Claude conversations in editor tabs, the sidebar view, panel sizes). This holds after the app restarts too. Once the worktree is deleted, it can no longer be restored ([architecture.md](architecture.md#code-server)).
@@ -398,7 +424,7 @@ Open **Skill evidence** to see calls by name and confirmed reads by file for the
 
 The inventory shows the files of the current worktree and the user's settings. When the tab has the worktree root open, you can open its instruction files, skills, commands, agents and settings from the details. User files and files outside the worktree stay read-only here.
 
-Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The **Agents** button is hidden when recording is off or no repository is available.
+Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The **Agents** button is hidden when no repository is available.
 
 - Choose a repository, agent and the last 7 or 30 days. A recorded day has any observation. An active day has a turn or tool call. A session start alone counts only as a record. The combined report counts each local date once, even if both agents worked that day. A missing date gives no evidence of inactivity. A dash means no measurement. A zero means no matching events in the available record.
 - Compare each agent's own turns and tool calls. Claude Code counts tool starts and Codex counts completed tool items. Tool calls include MCP calls. A provider with turns and no calls shows 0.0 calls per turn. Without turns, the ratio is unavailable. Combined totals count all recorded events across the selected dates.
@@ -421,21 +447,23 @@ Choose a different repository in the report to inspect it without opening a tab.
   - Hooks are grouped by event and command. Potential matches count starts, turns or tool calls covered by the matcher. A script can filter these further. Stop summaries confirm runs even without output. Other events report only the results seen in the transcript, such as output or a block. Silence alone says nothing about execution or success. Only recorded blocks and errors create hook findings.
 - Choose **Details** on a finding or select an inventory card to compare the current files with observations. Details appear alongside the inventory or below the selected row in a narrow window. **Close details** returns focus to that row. Press Esc to return to Code. Selecting a skill compares 7 and 30 days. Refresh keeps the selected item while it exists. Only eligible files in the open worktree offer an action to open them in Code. A file may be loaded and still read again, a hook may leave no trace, or an instruction file may be linked without being imported.
 - The report uses live observations. It skips days containing older transcript estimates, including mixed days. Repeat reads require a load followed by a Read in the same session while Worktabs is running.
-- The files are read each time the view opens or "Read again" is pressed. The view needs the harness record (`harnessRecord`, on by default; [config.md](config.md)).
+- The files are read each time the view opens or "Read again" is pressed. The counts come from the agents' record, which Worktabs always keeps on this computer ([config.md](config.md#data-folder)).
 
 ## Visualizer
 
 Choose **Agents** in the title bar. The view opens on **Dashboard** in a Git worktree and remembers the last tab when you return from **Code**. The four tabs show their scope. **Harness** works without an open Git tab when a repository is listed. The other three tabs require an active Git worktree. Selecting an installed tool starts it immediately.
 
-To show only **Harness** and prevent viewer downloads and launches, set `"visualizer": false` in the [settings file](config.md#settings-file) and restart. Turning off `harnessRecord` hides **Agents**.
+Team and Rungraph are third-party tools. Worktabs downloads one only after you choose **Download and start** on its card; until then, nothing of it is downloaded or run, and Dashboard and Harness work without them.
 
 ### Dashboard
 
 **Dashboard** shows **Activity** and **Usage** side by side. The scope buttons above them filter both columns: **All**, **Current repository** or **Current worktree**. Each column scrolls on its own. In a narrow window the columns stack, with Activity first.
 
-**Activity** uses the same date groups as **Sessions** across the open tabs, including folders outside Git. Completed and inactive conversations stay in the list. **All** lists every open tab. Each row shows the agent, host, worktree and time in the current state. Indented subagents share their parent’s open action and count once as a family.
+**Activity** uses the same date groups as **Sessions** across the open tabs, including folders outside Git. Completed and inactive conversations stay in the list. **All** lists every open tab. Each row shows the agent, host, worktree and time in the current state. Indented Codex subagents carry the name shown in Sessions (nickname, title, role, or agent path), share their parent’s open action and count once as a family.
 
-The timeline aligns the same period across conversations. Choose **30 minutes**, **2 hours**, **8 hours** or **24 hours** at the top right of the column. It starts at 2 hours and keeps your choice until Worktabs quits. The times under the axis fall on round times, every 5 minutes, 30 minutes, 2 hours or 4 hours. Labels that would not fit are left out. Very short intervals stay at least 2 pixels wide, and hovering over them shows their real times. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab clears its history. After a restart, the conversations of the restored tabs get back their intervals of the last 24 hours, with a gap for the time Worktabs was not running (this needs `harnessRecord`, on by default).
+Claude Code subagents also get their own indented rows, like Codex subagents. A row is named after the task the parent gave the subagent (the Agent tool's description), with the subagent's type, such as `Explore` or `general-purpose`, in a small tag beside it. Until the description is known, the type is the name. Each row has its own state, time and bar: working or waiting while Worktabs hears from it, **Done** with a check at the end of its bar when its end is confirmed, **Failed** when Claude reported a failure, and **Interrupted** when it was stopped. A subagent that nobody has heard from for ten minutes, or that was still running when its parent was interrupted, shows **Not confirmed to end** with a dashed ring in the warning color. Its bar stops where it was last heard from, and a dashed outline with a "?" covers the time since. Dismissing those subagents in the sidebar hides their rows here too, until they are heard from again. Each of these rows also has **Dismiss** beside **Open parent**, which hides only that row. It is the way to clear them after the parent was interrupted, when the sidebar offers no ×. Like the sidebar's ×, it stops nothing, leaves the counts, stop warnings and Time view as they were, and the row shows again if the subagent is heard from. Rows with a confirmed end and Codex subagents have no **Dismiss**. These rows live only in memory: they go when the parent's Claude process ends or Worktabs restarts, and their names are never saved.
+
+The timeline aligns the same period across conversations. Choose **30 minutes**, **2 hours**, **8 hours** or **24 hours** at the top right of the column. It starts at 2 hours and keeps your choice until Worktabs quits. The times under the axis fall on round times, every 5 minutes, 30 minutes, 2 hours or 4 hours. Labels that would not fit are left out. Very short intervals stay at least 2 pixels wide, and hovering over them shows their real times. Solid bars show observed work. Striped bars show waits. A check marks a confirmed completion. Blank space means Worktabs recorded no interval there. Switching views keeps the history. A disconnect leaves a gap. Closing the tab clears its history. After a restart, the conversations of the restored tabs get back their intervals of the last 24 hours, with a gap for the time Worktabs was not running.
 
 Hover over a bar for its times and duration. Keyboard users can focus the timeline for a screen reader description. Inspecting a bar leaves the conversation closed. Narrow windows keep the text and actions in view and hide the chart.
 
@@ -475,7 +503,7 @@ Each call belongs to the worktree its conversation works in, and to that worktre
 
 A worktree counts toward its repository, including worktrees removed later. A folder outside any repository Worktabs knows appears as **Unknown folder**. Worktabs guesses the repository of a removed worktree that it never saw from its name, such as `<repository>-<task>` next to the repository.
 
-Worktabs reads the logs of this computer and of the WSL distributions it is connected to, about every 30 minutes and each minute while Dashboard is open. A distribution's new usage is read the next time Worktabs connects to it. Usage on SSH hosts, on other computers and in logs that were deleted before Worktabs read them is not counted. Claude Code deletes transcripts after 30 days by default. The counts stay on this computer in `token-usage.json` in the data folder for 13 months ([config.md](config.md#data-folder)). Turning off `harnessRecord` stops reading them.
+Worktabs reads the logs of this computer and of the WSL distributions it is connected to, about every 30 minutes and each minute while Dashboard is open. A distribution's new usage is read the next time Worktabs connects to it. Usage on SSH hosts, on other computers and in logs that were deleted before Worktabs read them is not counted. Claude Code deletes transcripts after 30 days by default. The counts stay on this computer in `token-usage.json` in the data folder for 13 months ([config.md](config.md#data-folder)).
 
 **Time** shows how long conversations worked and how long they waited for you, from what Activity observed. It shows whether the bottleneck is on your side.
 
@@ -491,7 +519,7 @@ What counts:
 - A parent and its subagents count once, in the state Activity shows for them: the family waits while any member waits, and works while any member works.
 - Time belongs to the repository and worktree of the conversation's working folder (or its tab's folder), placed as token usage is.
 
-The times stay on this computer in `activity-time.json` in the data folder for 13 months ([config.md](config.md#data-folder)). They hold no titles, prompts or replies. Turning off `harnessRecord` stops recording them.
+The times stay on this computer in `activity-time.json` in the data folder for 13 months ([config.md](config.md#data-folder)). They hold no titles, prompts or replies.
 
 **PRs** relates tokens to the pull requests they went into, as a measure of effort per change rather than raw volume.
 
@@ -516,7 +544,7 @@ Rework ([#424](https://github.com/worktabs/worktabs/issues/424)) shows where wor
 - A chip turns amber at 3 or more fix rounds or 5 or more pushes, and red with ✗ at 1 or more CI failures. Otherwise it is quiet. A count that is not known has no chip rather than a 0.
 - Fix rounds are counted from the update that added them. Worktabs does not read the logs again for them, so a PR whose tokens started before that day has no fix round chip. The **Fix rounds** tile averages the PRs whose fix rounds are known and says how many those are. On a new computer, the logs are read from the start, and fix rounds count for every log that is still there.
 
-Worktabs keeps GitHub's answers in `pull-requests.json` in the data folder ([config.md](config.md#data-folder)) and asks again after 30 minutes, only for branches with tokens since their last merged PR. A PR's CI failures and pushes are asked once its tokens point to it, and kept for good once asked an hour after its merge, as a merged PR's history no longer changes. Asked sooner, or without an answer, they are asked again after 30 minutes. Opening Dashboard does not call GitHub each time. Choose **Refresh** next to the status line to ask again now. `gh` runs where the repository is: in WSL for a repository in WSL, signed in there. When `gh` is missing or not signed in, or GitHub is out of reach, the status line says so and the tokens count as not in a merged PR. A failed attempt is retried after 30 minutes or on **Refresh**. Turning off `harnessRecord` turns this view off with token usage.
+Worktabs keeps GitHub's answers in `pull-requests.json` in the data folder ([config.md](config.md#data-folder)) and asks again after 30 minutes, only for branches with tokens since their last merged PR. A PR's CI failures and pushes are asked once its tokens point to it, and kept for good once asked an hour after its merge, as a merged PR's history no longer changes. Asked sooner, or without an answer, they are asked again after 30 minutes. Opening Dashboard does not call GitHub each time. Choose **Refresh** next to the status line to ask again now. `gh` runs where the repository is: in WSL for a repository in WSL, signed in there. When `gh` is missing or not signed in, or GitHub is out of reach, the status line says so and the tokens count as not in a merged PR. A failed attempt is retried after 30 minutes or on **Refresh**.
 
 The toolbar credits the project's GitHub owner. Choose **☆ Star on GitHub ↗** to open the repository in your browser. You decide whether to star it on GitHub. A **Sponsor** link appears only for projects with a verified funding link.
 
@@ -539,13 +567,11 @@ The viewers read existing local logs. These can include prompts, file contents a
 
 Worktabs adds no hooks for these viewers and writes nothing to the worktree or the agents’ settings. It stores the web tools under `visualizers` in its data folder. In WSL it installs the Team reader and Rungraph under `~/.worktabs` as needed. Only Rungraph needs WSL localhost forwarding.
 
-Worktabs removes the old Zoetrope cache on startup and in each WSL distribution when it is next used. Graph replay is no longer available.
-
 When a viewer is ready, Worktabs removes unused versions of that tool from its local cache and, for a WSL tab, in that distribution. Running viewers keep their files. Cleanup is retried on a later launch.
 
 ## GitHub pages
 
-Choose **GitHub** at the end of the view buttons in the title bar to browse the active worktree’s repository in Worktabs. The button appears when Worktabs finds a github.com remote, even with Harness recording off. Sign in separately in this view. Worktabs remembers the sign-in across restarts.
+Choose **GitHub** at the end of the view buttons in the title bar to browse the active worktree’s repository in Worktabs. The button appears when Worktabs finds a github.com remote. Sign in separately in this view. Worktabs remembers the sign-in across restarts.
 
 Use the toolbar to go back or forward, reload, return to the repository, copy the address or open the page in your default browser. Choose **Code** to return to the editor. Worktabs keeps your page while you switch views within the same repository. Changing repositories clears the page and its history.
 

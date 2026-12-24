@@ -23,7 +23,8 @@ Some of what this page lists shows only when you hover over a row, in a dialog, 
 - See how many conversations wait for you (magenta exclamation mark) and how many are working (blue ring), across all tabs and both agents. Codex's requests for approval, permission, or your input count as waiting.
 - Press a count to jump to the next conversation in that state.
 - Type in the filter field to narrow the tree to a repository, worktree, branch, issue, or conversation title.
-- In Explorer, reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.
+- In Projects, reload the repository list or add a repository or folder with the buttons beside the filter. Click the gear in the title bar for app settings and updates.
+- In Sessions, choose **New chat** to start a conversation in a repository or folder without leaving the list.
 
 More: [usage.md, "Top bar"](usage.md#top-bar) and ["Filter"](usage.md#filter).
 
@@ -49,8 +50,6 @@ More: [usage.md, "Sidebar"](usage.md#sidebar).
 
 ### Conversation states
 
-![Conversation rows under two worktrees: a Claude Code conversation and a Codex conversation working, two Codex subagents marked "Sub", one working and one done, and a Codex conversation with "Waiting" for approval](images/features/conversations.png)
-
 - See whether the agent is working, waiting for you, or done in each conversation, and for how long.
 - Identify a conversation’s provider by the Claude starburst or the Codex app icon.
 - Tell at a glance where to look: a worktree row shows the most urgent state among its conversations.
@@ -60,11 +59,9 @@ More: [usage.md, "Conversations"](usage.md#conversations) and ["Badges and notif
 
 ### Codex subagents
 
-![A Codex conversation with two subagent rows one step in under it, each marked "Sub": unit_tests working and browser_tests done](images/features/subagents.png)
-
-- See the subagents a Codex conversation hands work to, each on a row one step in under that conversation, with a "Sub" label and its nickname, role, or agent path.
-- Click a subagent's row to open its own thread and see what it did.
-- Follow each subagent's working and waiting states on its row. When the subagents finish, the conversation that started them reports the result, so you get one notification rather than one for each.
+- In Projects and Sessions, see the subagent count beside the parent title, such as **+2**.
+- In Sessions, search for a subagent by name to find its parent.
+- In Dashboard's Activity list, check which subagents are working or waiting. The parent reports the combined result in one notification.
 
 More: [usage.md, "Conversations"](usage.md#conversations).
 
@@ -110,11 +107,12 @@ More: [usage.md, "Claude usage"](usage.md#claude-usage), ["Codex usage"](usage.m
 The worktree you pick in the tree opens in a tab with VS Code itself (code-server runs VS Code in the browser). It is not an editor made to look like VS Code, so you work in it as you do in VS Code.
 
 - Edit, search, and use the terminal, git, and extensions as in VS Code. The agent chat panel (5) is part of it too.
+- Press **Chat** in the title bar to show only the agent chat, and **Code** to bring the whole VS Code back ([usage.md, "Immersive chat"](usage.md#immersive-chat)).
 - Switch between worktrees from the tree, or with Ctrl+Alt+PageUp and PageDown. Each worktree keeps its own VS Code, with its open files and layout.
 - Change a setting such as the theme or the font once: the tabs of one repository's worktrees share it.
 - Suspend the tabs you are not using to free memory, by hand or after a while (a setting). A suspended tab comes back when you select it, and the tabs open at exit come back on the next start.
 
-It is code-server rather than your desktop VS Code: its settings and extensions are kept apart from the desktop app's. Claude Code comes from Open VSX, and you import Codex from desktop VS Code or a VSIX file ([README, "Trade-offs"](../README.md#trade-offs)).
+It is code-server rather than your desktop VS Code: its settings and extensions are kept apart from the desktop app's. Worktabs installs your choice of Claude Code, Codex, or both from Open VSX ([README, "Trade-offs"](../README.md#trade-offs)).
 
 More: [usage.md, "Tabs"](usage.md#tabs).
 
@@ -139,16 +137,12 @@ Click the gear on the right of the title bar. The sections are listed down the l
 
 ![Worktabs settings with Appearance selected, showing the dark theme cards with Jade chosen](images/features/settings.png)
 
-- In **Agents**, choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs, the agent that suggests branch names, and how new Codex conversations handle approval.
+- In **Agents**, choose the agents to use (Claude Code, Codex, or both), the default agent for new tabs (which also suggests branch names), and how new Codex conversations handle approval.
 - In **Appearance**, use the Worktabs themes in every tab. Pick one of six dark and six light themes, and whether to follow the system.
 - In **VS Code**, choose where to show the menu bar and the agent launch buttons for all tabs.
 - In **Extensions and updates**, see each extension's source and version, import extensions from desktop VS Code or VSIX files, check for updates and apply them, and go back to the previous version.
 
 More: [config.md](config.md) and [extensions.md](extensions.md).
-
-### Codex
-
-To use Codex, import its extension in **Extensions and updates**, enable it in **Agents**, and sign in from its chat panel. It then works as Claude Code does in every part above: its conversations and subagents in the tree, the counts and notifications, its usage, and its chat panel. Some environments are still waiting for checks with the real extension ([codex-verification.md](codex-verification.md)).
 
 ### Other
 

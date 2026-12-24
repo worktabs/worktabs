@@ -15,6 +15,13 @@ let extensionRowButtons = [];
 // Others that wait for these actions, such as "Apply updates" on the update card (settings-updates.js).
 /** @type {((busy: boolean) => void)[]} */
 const extensionBusyListeners = [];
+const extensionArchEl = /** @type {HTMLSelectElement} */ (document.getElementById('extension-arch'));
+const extensionViews = new Map(['compare', 'windows', 'wsl'].map((view) =>
+  [view, /** @type {HTMLButtonElement} */ (document.getElementById('extension-' + view))]));
+const extensionExpandEl = document.getElementById('extension-expand');
+const extensionDisclosures = new Map();
+let extensionView = 'compare';
+let extensionLocalTarget = '';
 let extensionVisible = false;
 let extensionBusy = false;
 // A code-server or extension update is being prepared or applied.
@@ -47,6 +54,8 @@ function extensionControls() {
   extensionProgressEl.classList.toggle('busy', extensionBusy);
   extensionProgressEl.setAttribute('aria-hidden', String(!extensionBusy));
   extensionTargetEl.disabled = extensionBusy;
+  extensionArchEl.disabled = extensionBusy;
+  for (const button of extensionViews.values()) button.disabled = extensionBusy;
   extensionImportEl.disabled = extensionBusy || !extensionPermissionEl.checked || !extensionSelection().length;
   // A button pending its own result keeps the focus (runPending); the others are disabled.
   for (const button of [...extensionToolButtons, ...extensionRowButtons]) button.disabled = extensionBusy && button.getAttribute('aria-busy') !== 'true';
@@ -137,11 +146,19 @@ function failedLines(item, target, state, icon) {
 }
 
 // In the details of a held-back row: installing the shown release this once, and how to stop
-// waiting for this extension altogether.
+// waiting for this extension altogether: its own field in the Wait column, which saves at once,
+// so the settings file need not be opened.
 function heldDetails(item, target) {
-  const missing = item.missing;
   const cell = extensionNode('td');
   cell.colSpan = 4;
+  appendHeldDetails(item, target, cell);
+  const row = extensionNode('tr', '', 'extension-details');
+  row.append(cell, extensionNode('td'));
+  return row;
+}
+
+function appendHeldDetails(item, target, cell) {
+  const missing = item.missing;
   const now = extensionNode('div', '', 'extension-install-now');
   const install = extensionButton(t('Install {version} without waiting', { version: missing.version }),
     () => window.host.extensions.installHeld(item.id, target, missing.version).then(async (result) => {
@@ -153,17 +170,8 @@ function heldDetails(item, target) {
   const days = Number.isFinite(published) ? Math.floor((Date.now() - published) / (24 * 60 * 60 * 1000)) : '?';
   now.append(install, extensionNode('span', t('Released {days} days ago · this time only. Settings stay unchanged.', { days }), 'extension-install-note'));
   const always = extensionNode('div', '', 'extension-release-age');
-  const [before, after] = t('To always install this extension without waiting, add {setting} to minimumReleaseAge in the settings file.', { setting: '\u0000' }).split('\u0000');
-  const file = /** @type {HTMLButtonElement} */ (extensionNode('button', t('Open settings file'), 'extension-link extension-settings-file'));
-  file.type = 'button';
-  file.addEventListener('click', () => window.host.settings.openFile().then((result) => {
-    if (result?.error) throw new Error(result.error);
-  }).catch(showExtensionError));
-  always.append(before, extensionNode('code', `"${item.id}": 0`), after, ' ', file);
+  always.textContent = t('To always install this extension without waiting, set its Wait to 0 days.');
   cell.append(now, always);
-  const row = extensionNode('tr', '', 'extension-details');
-  row.append(cell, extensionNode('td'));
-  return row;
 }
 
 // The days a release waits for `key` ("default", "code-server" or an extension ID), as a field
@@ -212,10 +220,16 @@ function waitingUntil(item) {
 // A newer release of an extension in use that the last check found waiting (#414): when it was
 // published, when it becomes an ordinary update, and installing it now, this once.
 function waitingRow(item, target) {
-  const waiting = item.waiting;
   const row = extensionNode('tr', '', 'extension-waiting');
   const cell = extensionNode('td');
   cell.colSpan = 5;
+  cell.append(waitingLine(item, target));
+  row.append(cell);
+  return row;
+}
+
+function waitingLine(item, target) {
+  const waiting = item.waiting;
   const line = extensionNode('div', '', 'extension-waiting-line');
   const state = extensionNode('span', '', 'extension-state held');
   const published = Date.parse(waiting.published);
@@ -234,19 +248,18 @@ function waitingRow(item, target) {
     }));
   install.classList.add('extension-install-now-button');
   line.append(state, install, extensionNode('span', t('This time only. Settings stay unchanged.'), 'extension-install-note'));
-  cell.append(line);
-  row.append(cell);
-  return row;
+  return line;
 }
 
 // The target and the version belong to the same read as the button. A target
 // selection can change before the new list reaches the dialog.
-function extensionSourceCell(item, target, desktop, actions) {
-  const cell = extensionNode('td', '', 'extension-source');
+function extensionSourceCell(item, target, desktop, actions, showSource = false) {
+  const cell = extensionNode(showSource ? 'div' : 'td', '', 'extension-source');
   const active = item.active === (desktop ? 'vscode' : 'openvsx');
   const offered = desktop ? item.desktop?.version : item.release;
   const newer = desktop ? item.desktopNewer : item.releaseNewer;
   const source = desktop ? t('VS Code') : t('Open VSX');
+  if (showSource) cell.append(extensionNode('span', source));
   if (active) {
     const current = extensionNode('div', item.version, 'extension-current');
     current.title = item.location;
@@ -297,10 +310,7 @@ function extensionSourceCell(item, target, desktop, actions) {
   return cell;
 }
 
-function extensionRows(item, target, members = []) {
-  const row = extensionNode('tr');
-  const name = extensionNode('td');
-  const actions = extensionNode('td', '', 'extension-row-actions');
+function extensionPageLink(item) {
   // Opening the official page does not wait for the other actions.
   const link = /** @type {HTMLButtonElement} */ (extensionNode('button', item.name, 'extension-link extension-name'));
   link.type = 'button';
@@ -309,8 +319,10 @@ function extensionRows(item, target, members = []) {
     if (result?.error) throw new Error(result.error);
   }).catch(showExtensionError));
   link.title = t('Open the official page for {name}', { name: item.name });
-  name.append(link);
-  row.append(name);
+  return link;
+}
+
+function appendRepair(item, target, name) {
   if (item.broken) name.append(extensionNode('div', item.repairable ? t('Broken') : t('Broken. Reinstall this extension.'), 'hint error'));
   if (item.broken && item.repairable) {
     const repair = extensionButton(t('Repair'), () => window.host.extensions.repair(item.id, target, item.version));
@@ -318,6 +330,24 @@ function extensionRows(item, target, members = []) {
     repair.title = t('Reinstall {version} from the same source.', { version: item.version });
     name.append(repair);
   }
+}
+
+function restoreButton(item, target) {
+  let label = t('Restore {version}', { version: item.previous });
+  if (item.previousSource === 'vsix') label = t('Restore {version} from a VSIX file', { version: item.previous });
+  if (item.previousSource === 'existing') label = t('Restore existing install {version}', { version: item.previous });
+  const restore = extensionButton(label, () => window.host.extensions.rollback(item.id, target, item.previous));
+  restore.className = 'extension-link extension-restore';
+  return restore;
+}
+
+function extensionRows(item, target, members = []) {
+  const row = extensionNode('tr');
+  const name = extensionNode('td');
+  const actions = extensionNode('td', '', 'extension-row-actions');
+  name.append(extensionPageLink(item));
+  row.append(name);
+  appendRepair(item, target, name);
   if (item.pack) {
     const member = extensionNode('td', t('Comes with {name} ({version})', item.pack), 'extension-muted');
     member.colSpan = 2;
@@ -341,11 +371,7 @@ function extensionRows(item, target, members = []) {
   if (item.age) wait.append(releaseAgeField(item.id, item.age, item.name));
   row.append(extensionSourceCell(item, target, true, desktop), extensionSourceCell(item, target, false, openVsx), wait, actions);
   if (item.previous) {
-    let label = t('Restore {version}', { version: item.previous });
-    if (item.previousSource === 'vsix') label = t('Restore {version} from a VSIX file', { version: item.previous });
-    if (item.previousSource === 'existing') label = t('Restore existing install {version}', { version: item.previous });
-    const restore = extensionButton(label, () => window.host.extensions.rollback(item.id, target, item.previous));
-    restore.className = 'extension-link extension-restore';
+    const restore = restoreButton(item, target);
     const source = item.previousSource === 'vscode' ? desktop : item.previousSource === 'openvsx' ? openVsx : other;
     source.append(restore);
   }
@@ -360,9 +386,14 @@ function extensionRows(item, target, members = []) {
   for (const member of members) extra.push(...extensionRows(member, target));
   // Always in view: it is the reason to look at the row. Days lowered since the check can make
   // it old enough: it is then no longer waiting, and the next check offers it.
-  const shown = item.waiting && !(waitingUntil(item) <= Date.now()) ? [waitingRow(item, target)] : [];
+  const shown = waitingVersion(item) ? [waitingRow(item, target)] : [];
   if (!extra.length) return [row, ...shown];
 
+  extensionDisclosure(item, row, actions, extra);
+  return [row, ...extra, ...shown];
+}
+
+function extensionDisclosure(item, row, actions, extra) {
   const toggle = extensionNode('button', '', 'extension-toggle');
   toggle.type = 'button';
   toggle.title = t('Version details for {name}', { name: item.name });
@@ -372,25 +403,160 @@ function extensionRows(item, target, members = []) {
     row.classList.toggle('expanded', open);
     for (const detail of extra) detail.hidden = !open;
   }
+  extensionDisclosures.set(toggle, expand);
   expand(false);
-  toggle.addEventListener('click', () => expand(extra[0].hidden));
+  toggle.addEventListener('click', () => {
+    expand(extra[0].hidden);
+    extensionExpandLabel();
+  });
   actions.append(toggle);
-  return [row, ...extra, ...shown];
+}
+
+function extensionExpandLabel() {
+  extensionExpandEl.hidden = !extensionDisclosures.size;
+  const open = [...extensionDisclosures.keys()].every((toggle) => toggle.getAttribute('aria-expanded') === 'true');
+  extensionExpandEl.textContent = open ? t('Close all details') : t('Open all details');
+  return open;
+}
+
+extensionExpandEl.addEventListener('click', () => {
+  const open = !extensionExpandLabel();
+  for (const expand of extensionDisclosures.values()) expand(open);
+  extensionExpandLabel();
+});
+
+function extensionGroups(items) {
+  // A broken member must stay visible so its Repair action can be found.
+  const groups = new Map(items.filter((item) => !item.pack).map((item) => [item.id, { item, members: [] }]));
+  for (const item of items) {
+    if (!item.pack) continue;
+    const parent = groups.get(item.pack.id);
+    if (parent && !item.broken) parent.members.push(item);
+    else groups.set(item.id, { item, members: [] });
+  }
+  return groups;
 }
 
 function extensionTableRows(items, target) {
-  // A broken member must stay visible so its Repair action can be found.
-  const groups = new Map(items.filter((item) => !item.pack).map((item) => [item.id, []]));
-  const top = [];
-  for (const item of items) {
-    const parent = item.pack && groups.get(item.pack.id);
-    if (parent && !item.broken) parent.push(item);
-    else top.push(item);
-  }
-  return top.flatMap((item) => extensionRows(item, target, groups.get(item.id)));
+  return [...extensionGroups(items).values()].flatMap(({ item, members }) => extensionRows(item, target, members));
 }
 
-function renderExtensionState(data) {
+// Compare the union of IDs. An extension can be installed on just one target,
+// and the same ID can be a pack member on one target but stand alone on the other.
+function comparedExtensionRows(local, linux) {
+  const sides = [local, linux].map((data) => ({
+    target: data.target, groups: extensionGroups(data.rows), byId: new Map(data.rows.map((item) => [item.id, item])),
+    label: data === local ? t('Windows') : t('WSL ({target})', { target: data.target }),
+  }));
+  const ids = new Set(sides.flatMap(({ groups }) => [...groups.keys()]));
+  const update = local.update;
+  const failed = update?.status === 'failed' ? update.items || [] : [];
+  return [...ids].flatMap((id) => {
+    const item = sides.map(({ groups }) => groups.get(id)?.item).find(Boolean);
+    const row = extensionNode('tr', '', 'extension-comparison');
+    const name = extensionNode('td');
+    name.append(extensionPageLink(item));
+    row.append(name);
+    const panels = extensionNode('div', '', 'extension-targets');
+    const waiting = sides.map((side) => waitingVersion(side.byId.get(id)));
+    const shared = waiting[0] && waiting[0] === waiting[1];
+    if (shared) name.append(waitingSummary(waiting[0]));
+    for (const [index, side] of sides.entries()) {
+      const cell = extensionNode('td');
+      cell.dataset.label = side.label;
+      const panel = extensionNode('div', '', 'extension-target');
+      panel.append(extensionNode('strong', side.label));
+      panels.append(panel);
+      row.append(cell);
+      const record = side.byId.get(id);
+      if (!record) {
+        cell.append(extensionNode('span', '—', 'extension-muted'));
+        panel.append(extensionNode('span', '—', 'extension-muted'));
+        continue;
+      }
+      const failure = failed.find((entry) => entry.target === side.target && entry.id === id && entry.from === record.version);
+      appendTargetVersion(record, side.groups.get(id)?.members || [], side.target, cell, panel, failure);
+      if (waiting[index]) {
+        if (!shared) cell.append(waitingSummary(waiting[index]));
+        panel.append(waitingLine(record, side.target));
+      }
+    }
+    const wait = extensionNode('td', '', 'extension-wait');
+    if (item.age) {
+      wait.dataset.label = t('Wait');
+      wait.append(releaseAgeField(item.id, item.age, item.name));
+    }
+    const actions = extensionNode('td', '', 'extension-row-actions');
+    row.append(wait, actions);
+    const details = extensionNode('tr', '', 'extension-details');
+    const content = extensionNode('td');
+    content.colSpan = 5;
+    content.append(panels);
+    details.append(content);
+    extensionDisclosure(item, row, actions, [details]);
+    return [row, details];
+  });
+}
+
+function appendTargetVersion(item, members, target, cell, panel, failure) {
+  if (item.version) {
+    cell.append(extensionNode('span', item.version));
+    if (!item.broken) {
+      const source = item.active === 'vscode' ? t('VS Code') : item.active === 'openvsx' ? t('Open VSX')
+        : item.active === 'vsix' ? t('VSIX file') : t('Existing install');
+      const status = item.prepared ? t('Prepared') : t('In use');
+      cell.append(extensionNode('span', t('{status} · {source}', { status, source }), 'extension-muted'));
+    }
+  } else if (!item.pack) cell.append(...missingLines(item, target));
+  appendRepair(item, target, cell);
+  if (item.pack) {
+    panel.append(extensionNode('span', t('Comes with {name} ({version})', item.pack), 'extension-muted'));
+    return;
+  }
+  const actions = failure ? extensionNode('div', '', 'extension-row-actions') : cell;
+  for (const desktop of [true, false]) {
+    panel.append(extensionSourceCell(item, target, desktop, actions, true));
+  }
+  if (failure) {
+    if (actions.children.length) panel.append(actions);
+    const label = extensionNode('div', '', 'extension-state failed');
+    label.append(stateIcon('failed'), extensionNode('span', t('Could not update to {version}', { version: failure.to })));
+    cell.append(label);
+  }
+  if (item.previous) panel.append(restoreButton(item, target));
+  if (!item.version && item.missing?.reason === 'held') appendHeldDetails(item, target, panel);
+  for (const member of members) panel.append(extensionPageLink(member));
+}
+
+function waitingVersion(item) {
+  return item?.waiting && !(waitingUntil(item) <= Date.now()) ? item.waiting.version : '';
+}
+
+function waitingSummary(version) {
+  const state = extensionNode('div', '', 'extension-state held');
+  state.append(stateIcon('held'), extensionNode('span', t('{version} is waiting', { version })));
+  return state;
+}
+
+function renderViews(data, comparing) {
+  const windows = data.targets.length > 1;
+  document.getElementById('extension-views').hidden = !windows;
+  extensionArchEl.hidden = !windows || extensionView === 'windows';
+  document.getElementById('extension-prepared-hint').hidden = !windows || extensionView === 'windows';
+  for (const [view, button] of extensionViews) button.setAttribute('aria-pressed', String(view === extensionView));
+  document.getElementById('extension-first').textContent = comparing ? t('Windows') : t('VS Code');
+  document.getElementById('extension-second').textContent = comparing ? t('WSL ({target})', { target: extensionArchEl.value }) : t('Open VSX');
+}
+
+function renderExtensionState(data, other, arch) {
+  extensionLocalTarget = data.targets[0];
+  extensionArchEl.replaceChildren(...data.targets.slice(1).map((target) => {
+    const option = extensionNode('option', t('WSL ({target})', { target }));
+    option.value = target;
+    return option;
+  }));
+  extensionArchEl.value = arch || '';
+  renderViews(data, Boolean(other));
   extensionTargetEl.replaceChildren(...data.targets.map((target) => {
     const option = extensionNode('option', target === data.targets[0] ? t('This computer ({target})', { target }) : t('WSL ({target})', { target }));
     option.value = target;
@@ -399,18 +565,29 @@ function renderExtensionState(data) {
   extensionTargetEl.value = data.target;
   document.getElementById('extension-code-server').textContent = `code-server ${data.codeServerVersion}`;
   extensionInstalledEl.dataset.target = data.target;
+  extensionInstalledEl.dataset.arch = extensionArchEl.value;
+  extensionInstalledEl.dataset.view = extensionView;
   extensionRowButtons = [];
   document.getElementById('extension-code-server-age').replaceChildren(releaseAgeField('code-server', data.releaseAges['code-server'], 'code-server'));
   document.getElementById('extension-default-age').replaceChildren(extensionNode('span', t('Default')), releaseAgeField('default', data.releaseAges.default, t('other extensions')));
-  extensionInstalledEl.replaceChildren(...extensionTableRows(data.rows, data.target));
+  extensionDisclosures.clear();
+  const local = data.target === extensionLocalTarget;
+  extensionInstalledEl.replaceChildren(...(other ? comparedExtensionRows(local ? data : other, local ? other : data)
+    : extensionTableRows(data.rows, data.target)));
+  extensionExpandLabel();
   renderImports(data.candidates);
-  extensionStatusEl.textContent = data.errors.join('\n');
-  extensionStatusEl.classList.toggle('error', Boolean(data.errors.length));
+  const errors = new Set([...data.errors, ...(other?.errors || [])]);
+  extensionStatusEl.textContent = [...errors].join('\n');
+  extensionStatusEl.classList.toggle('error', Boolean(errors.size));
 }
 
 async function refreshExtensions(check = false) {
   const read = ++extensionRead;
-  if (extensionTargetEl.value !== extensionInstalledEl.dataset.target) {
+  const displayed = extensionInstalledEl.dataset;
+  const target = extensionTargetEl.value || undefined;
+  if (extensionTargetEl.value !== displayed.target || extensionArchEl.value !== displayed.arch || extensionView !== displayed.view) {
+    extensionDisclosures.clear();
+    extensionExpandLabel();
     extensionRowButtons = [];
     extensionInstalledEl.replaceChildren();
     availableImports = [];
@@ -419,18 +596,27 @@ async function refreshExtensions(check = false) {
     extensionControls();
   }
   extensionStatusEl.textContent = t('Checking extensions');
-  let result;
   try {
-    result = check ? await window.host.extensions.check(extensionTargetEl.value || undefined) : await window.host.extensions.list(extensionTargetEl.value || undefined);
+    const compare = extensionView === 'compare';
+    const second = target === extensionLocalTarget ? extensionArchEl.value : extensionLocalTarget;
+    const result = check ? await window.host.extensions.check(target, compare ? second || undefined : undefined)
+      : await window.host.extensions.list(target);
+    if (!extensionVisible || read !== extensionRead) return;
+    if (result.error) throw new Error(result.error);
+    const [local, firstLinux] = result.targets;
+    const arch = result.target === local ? extensionArchEl.value || firstLinux : result.target;
+    // One check populates both inventories. Loading the second side is a local read.
+    const other = compare && firstLinux
+      ? await window.host.extensions.list(result.target === local ? arch : local) : null;
+    if (!extensionVisible || read !== extensionRead) return;
+    if (other?.error) throw new Error(other.error);
+    renderExtensionState(result, other, arch);
+    if (check && !result.errors.length && !other?.errors.length && (!result.update || ['none', 'done', 'failed'].includes(result.update.status)) &&
+        ![...result.rows, ...(other?.rows || [])].some((item) => item.desktopNewer || item.releaseNewer)) extensionStatusEl.textContent = t('No updates found in the configured sources.');
   } catch (error) {
     if (!extensionVisible || read !== extensionRead) return;
     throw error;
   }
-  if (!extensionVisible || read !== extensionRead) return;
-  if (result.error) throw new Error(result.error);
-  renderExtensionState(result);
-  if (check && !result.errors.length && (!result.update || ['none', 'done', 'failed'].includes(result.update.status)) &&
-      !result.rows.some((item) => item.desktopNewer || item.releaseNewer)) extensionStatusEl.textContent = t('No updates found in the configured sources.');
 }
 
 async function extensionAction(action) {
@@ -466,7 +652,9 @@ function extensionUpdateChanged(status, previous) {
   if (busy || (status === 'available' && !extensionStatusEl.classList.contains('error'))) extensionStatusEl.textContent = '';
   // Refresh installed versions once the switch finishes. The list is local
   // and uses the selected target, including WSL.
-  if (extensionVisible && previous && status === 'done' && previous !== 'done') {
+  const finished = ['done', 'failed'].includes(status);
+  const dismissed = previous === 'failed' && status === 'none';
+  if (extensionVisible && previous && previous !== status && (finished || dismissed)) {
     loadInstalledExtensions();
   }
 }
@@ -487,7 +675,25 @@ function hideExtensionManager() {
   extensionRead++;
 }
 
-extensionTargetEl.addEventListener('change', () => extensionAction(() => refreshExtensions()));
+function selectExtensionView(view) {
+  return extensionAction(() => {
+    extensionView = view;
+    if (view === 'windows') extensionTargetEl.value = extensionLocalTarget;
+    if (view === 'wsl') extensionTargetEl.value = extensionArchEl.value;
+    return refreshExtensions();
+  });
+}
+
+for (const [view, button] of extensionViews) button.addEventListener('click', () => selectExtensionView(view));
+extensionArchEl.addEventListener('change', () => {
+  if (extensionTargetEl.value !== extensionLocalTarget) extensionTargetEl.value = extensionArchEl.value;
+  return selectExtensionView(extensionView);
+});
+extensionTargetEl.addEventListener('change', () => {
+  const local = extensionTargetEl.value === extensionLocalTarget;
+  if (!local) extensionArchEl.value = extensionTargetEl.value;
+  return selectExtensionView(extensionView === 'compare' ? 'compare' : local ? 'windows' : 'wsl');
+});
 extensionCandidatesEl.addEventListener('change', extensionControls);
 extensionPermissionEl.addEventListener('change', extensionControls);
 document.getElementById('extension-refresh').addEventListener('click', () => extensionAction(() => refreshExtensions()));

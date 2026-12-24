@@ -29,6 +29,7 @@
     "usage-footer.js",
     "resize.js",
     "page-theme.js",
+    "project-picker.js",
     "sessions.js",
     "sidebar.js"
   ],

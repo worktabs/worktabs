@@ -55,7 +55,7 @@ test('the queue preserves the configured code-server version', async () => {
 
 test('settingsDialog carries agent choices and editor defaults through the queue', () => {
   const editorSettings = { 'window.menuBarVisibility': 'compact' };
-  const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', branchAgent: 'default', editorSettings });
+  const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', editorSettings });
   const { editorFields, visualizerVersions, ...options } = settingsDialog(dialog);
   assert.equal(visualizerVersions.office, require('../src/harness/visualizers.json').office.version);
   const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true, previewReleases: true }));
@@ -68,6 +68,14 @@ test('settingsDialog carries agent choices and editor defaults through the queue
   assert.equal(settingsDialog({ focus: 'elsewhere' }).focus, undefined);
   assert.equal(settingsDialog({ outboundRecording: true }).outboundRecording, true);
   assert.equal(settingsDialog(/** @type {any} */ ({ outboundRecording: 'yes' })).outboundRecording, false);
+  // The general settings (#484), as the file has them; an empty permission mode stays empty.
+  const general = settingsDialog(settingsDialog({ permissionMode: '', idleSuspendMinutes: 30, locale: 'de', systemLanguage: 'ja', updateCheck: false, extensions: ['acme.tools', 7] }));
+  assert.deepEqual([general.permissionMode, general.idleSuspendMinutes, general.locale, general.systemLanguage, general.updateCheck, general.extensions],
+    ['', 30, 'de', 'ja', false, ['acme.tools']]);
+  assert.equal(settingsDialog({ idleSuspendMinutes: -1 }).idleSuspendMinutes, 0);
+  // Settings removed in #517 are not passed on, whatever the file still has.
+  const removed = settingsDialog(settingsDialog({ branchAgent: 'codex', harnessRecord: false, visualizer: false, pasteFallback: true, codeServerDir: 'C:\\cs' }));
+  assert.deepEqual(['branchAgent', 'harnessRecord', 'visualizer', 'pasteFallback', 'codeServerDir'].filter((key) => key in removed), []);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
@@ -80,8 +88,13 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     editorSettings,
     agents: ['claude', 'codex'],
     defaultAgent: 'codex',
-    branchAgent: 'default',
     codexApprovalMode: 'auto-review',
+    permissionMode: 'auto',
+    idleSuspendMinutes: 0,
+    locale: '',
+    systemLanguage: 'en',
+    updateCheck: true,
+    extensions: [],
     buttons: ['Save', 'Cancel'],
     defaultId: 0,
     cancelId: 1,

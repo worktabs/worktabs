@@ -22,6 +22,17 @@ function setup(overrides = {}) {
   return { call, calls, handlers };
 }
 
+test('New chat asks for a folder only on explicit request and respects cancellation', async () => {
+  const choices = [null, '/picked'];
+  const { call, calls } = setup({ chooseFolder: async () => choices.shift() });
+  for (const invalid of [undefined, [], 1, '']) assert.equal(await call('sessions:new-chat', invalid), false);
+  assert.equal(await call('sessions:new-chat', null), false);
+  assert.deepEqual(calls, []);
+  await call('sessions:new-chat', null);
+  await call('sessions:new-chat', '/repo');
+  assert.deepEqual(calls, [['newChat', '/picked'], ['newChat', '/repo']]);
+});
+
 test('what a page sends is taken only with the expected types', () => {
   const { call, calls } = setup();
   call('repos:menu', 42, ['t1', 3, 't2']);
@@ -153,7 +164,9 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(await elsewhere.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0'), { error: 'Open Settings first.' });
   const settings = setup({ updateAvailable: () => false });
   await settings.call('extensions:check', 'linux-x64');
-  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTarget: 'linux-x64' }], ['extensionState', 'linux-x64']]);
+  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTargets: ['linux-x64'] }], ['extensionState', 'linux-x64']]);
+  await settings.call('extensions:check', 'win32-x64', 'linux-arm64');
+  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTargets: ['win32-x64', 'linux-arm64'] }], ['extensionState', 'win32-x64']]);
   await settings.call('extensions:open-vsx', 'acme.demo', 'linux-x64', '1.0.0');
   assert.deepEqual(settings.calls.pop(), ['useOpenVsx', ['acme.demo'], 'linux-x64', [], '1.0.0']);
   await settings.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0');
@@ -168,6 +181,9 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(await refused.call('extensions:retry', 'golang.go', 'win32-x64'), { error: 'The extension changed. Refresh the list and try again.' });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });
   assert.deepEqual(await settings.call('extensions:update'), { error: 'No updates are available.' });
+  await settings.call('extensions:retry-update', 'ignored');
+  assert.deepEqual(settings.calls.pop(), ['retryUpdate']);
+  assert.deepEqual(await elsewhere.call('extensions:retry-update'), { error: 'Open Settings first.' });
   await settings.call('settings:open-file');
   assert.deepEqual(settings.calls.pop(), ['openConfigFile']);
   await settings.call('extensions:page', 'openai.chatgpt');
@@ -240,7 +256,10 @@ test('the Locations page reads and adds a root only from Settings, with a folder
   assert.deepEqual(await page.call('sources:browse-root'), { root: 'r' });
   assert.deepEqual(await page.call('sources:add-root', 'C:\\src'), { added: 'C:\\src' });
   assert.match((await page.call('sources:add-root', ['C:\\src'])).error, /folder/);
-  const elsewhere = setup({ fromSettingsDialog: () => false, sources });
+  const added = setup({ sources, addRepositoryFromSettings: async () => ({ root: 'C:\\r', added: true }) });
+  assert.deepEqual(await added.call('sources:add-repo'), { root: 'C:\\r', added: true });
+  const elsewhere = setup({ fromSettingsDialog: () => false, sources, addRepositoryFromSettings: async () => ({ root: 'x' }) });
+  assert.ok((await elsewhere.call('sources:add-repo')).error);
   assert.ok((await elsewhere.call('sources:state')).error);
   assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
 });
@@ -277,4 +296,27 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
   await handlers['security:rule-save'](trusted, { live: 3 }, { action: 'deny' }, { action: 'deny', host: 'x' });
   assert.deepEqual(calls, [['securityAnswer', 'card', 'allowOnce'], ['securityRulePreview', { prompt: 'card' }, { action: 'allow' }],
     ['securityRuleSave', { live: 3 }, { action: 'deny' }, { action: 'deny', host: 'x' }]]);
+});
+
+test('the update check and the extra extensions change only from Settings, with an entry as text', async () => {
+  const page = setup({
+    setUpdateCheck: (on) => ({ updateCheck: on }),
+    addExtension: async (id) => ({ extensions: [id] }),
+    removeExtension: (entry) => ({ extensions: [], removed: entry }),
+  });
+  assert.deepEqual(await page.call('settings:update-check', false), { updateCheck: false });
+  assert.deepEqual(await page.call('extensions:add-extra', 'acme.tools'), { extensions: ['acme.tools'] });
+  assert.deepEqual(await page.call('extensions:remove-extra', 'acme.tools'), { extensions: [], removed: 'acme.tools' });
+  assert.match((await page.call('extensions:remove-extra', ['acme.tools'])).error, /extension/);
+  const elsewhere = setup({ fromSettingsDialog: () => false, setUpdateCheck: () => ({ updateCheck: true }), addExtension: async () => ({}), removeExtension: () => ({}) });
+  for (const [channel, value] of [['settings:update-check', true], ['extensions:add-extra', 'a.b'], ['extensions:remove-extra', 'a.b']]) {
+    assert.ok((await elsewhere.call(channel, value)).error, channel);
+  }
+});
+
+test('Chat and Code in the header ask for one or the other view of the tab', () => {
+  const { call, calls } = setup();
+  call('header:chat', true);
+  call('header:chat', 'yes');
+  assert.deepEqual(calls, [['showChat', true], ['showChat', false]]);
 });

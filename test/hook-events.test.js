@@ -25,11 +25,13 @@ function setup() {
   ]);
   wireHooks({
     hooks, tabs,
-    sessions: { handle: record('handle'), handleCodex: record('codex') },
+    sessions: { handle: record('handle'), handleCodex: record('codex'), on: () => {} },
     usage: { take: () => true }, codexUsage: { take: () => false },
     usagePolling: { refresh: record('poll') }, pushState: record('push'), onToolUsed: record('tool'),
     conversationStarted: (tab) => calls.push(['started', tab.id]), helperRegistered: record('helper'), readTheme: (tab) => calls.push(['theme', tab.id]),
     reveal: record('reveal'), exists: (target) => target !== '/gone',
+    // The agents' record is always kept (#517); these tests look at the rest.
+    harness: { takeHook: () => {}, takeCodex: () => {}, takeTranscript: () => {} },
   });
   return { hooks, calls, tabs };
 }

@@ -50,6 +50,38 @@ main は PR を通した変更しか受け付けないので、リリースの�
 - リポジトリは公開のときに 1 つのコミットから始め直したので、CHANGELOG とタグもそこから始まります。0.4.0 までの版は公開していません。
 - `CHANGELOG.md` は、リリースのたびにすべての履歴から作り直すので、手で直しても次のリリースで消えます。直すのは、コミットのメッセージ（squash merge では PR のタイトル）の方です。
 
+## プレビュー版のリリース
+
+`outbound` のようなブランチの変更を試すときは、プレビュー版を使います。先に、利用者がオプトインできるように、チャンネルの設定を安定版のリリースで出しておきます。機能のブランチに、同じ更新のしくみとリリースのワークフローが入っていることを確かめます。目標の版は、最新の安定版より上にします。プレビュー版ごとに新しい番号を使います。たとえば `v0.27.0-preview.1` の次は `v0.27.0-preview.2` です。
+
+プレビュー版は、毎回、機能のブランチの先端から、新しく変更のないリリースのブランチを作って切り出します。こうすると、版の上げと作り直した CHANGELOG が、機能のブランチに入りません。
+
+```sh
+git fetch origin --tags
+git switch --no-track -c chore/preview-0-27-0-1 origin/outbound
+npm ci
+npm version 0.27.0-preview.1
+node scripts/release-notes.js v0.27.0-preview.1
+git diff HEAD -- package.json package-lock.json CHANGELOG.md
+npm run check
+npm run lint
+npm run typecheck
+npm test
+```
+
+出す前に、リリースノートを読み、版を確かめます。リリースノートは、そのブランチの履歴にある最後の安定版のタグからの変更です。git-cliff は、コミットをまとめるときに、すでにあるプレビュー版のタグを無視します。`npm version` に版をはっきり渡すので、このプレビュー版は、リリースのブランチで自分の見出しを持ちます。
+
+```sh
+git add package.json package-lock.json CHANGELOG.md
+git commit -m "chore(release): v0.27.0-preview.1"
+git tag v0.27.0-preview.1
+git push origin v0.27.0-preview.1
+```
+
+タグは、安定版と同じインストーラー・zip・チェックサムで、GitHub のプレリリースを出します。同じ前の安定版のビルドを 2 つ用意し、片方で[プレビュー版を有効にして](usage.md#プレビュー版)、両方で更新を確認します。プレビュー版を勧めるのは、オプトインした方だけのはずです。インストールしたら版を確かめ、安定版に戻すことも試します。
+
+作業は `outbound` で続けます。準備ができたら、`outbound` から `main` への PR を作り、レビューした変更を squash merge します。プレビュー版のリリースのコミットは、それぞれのタグに残しておきます。main で、ふつうの安定版のリリースの手順に従います。版は、少なくともプレビュー版の目標と同じにします。たとえば `0.27.0` は、すべての `0.27.0-preview.N` より新しい版です。その CHANGELOG には、マージした作業が 1 回だけ入ります。
+
 ## Release のワークフローがすること
 
 `v` で始まるタグの push で動きます。
@@ -81,7 +113,5 @@ node scripts/release-notes.js v0.2.0
 - 出したあとで問題が見つかったときは、直して次の patch を出します。出した版のタグは付け直しません。配ったものと、タグのコードが食い違うためです。
 
 ## 署名
-
-リリースノートで Codex への対応を完了と書く前に、[検証の表](codex-verification.md)を、出すアプリと拡張の版で更新します。確かめた環境と、残っている制限を書きます。サインインしたプラットフォームでの確認が残っている間は、その表のリリースノートの範囲に沿って書きます。
 
 インストーラーと `Worktabs.exe` は署名していないので、ダウンロードしたものは初回の起動で SmartScreen の警告が出ます。macOS の `Worktabs.app` は、Electron が通知を出せるように、アドホック署名をしています。Developer ID の署名も公証もしていないので、ダウンロードしたものは、やはり Gatekeeper に止められます。起動する前に `xattr` でダウンロードの印を外します（[install.md](install.md#macos-の-zip)）。

@@ -73,6 +73,39 @@ test('the update card hides without an update, and offers what each state allows
   assert.equal(element.querySelectorAll('button').length, 0);
 });
 
+test('a failed second target keeps the first result on both cards and retries only in Settings', () => {
+  const item = { name: 'Claude Code', from: '2.1.353', to: '2.1.355', target: 'linux-x64' };
+  const update = { status: 'failed', items: [item], detail: 'offline', retryTarget: item.target,
+    completed: [{ ...item, from: '2.1.354', target: 'win32-x64' }] };
+  for (const settings of [false, true]) {
+    const { document, el } = dom();
+    const element = document.createElement('section');
+    const calls = [];
+    const host = { retryUpdate: () => calls.push('retry'), showExtensions: () => calls.push('settings') };
+    const card = createUpdateCard({ element, settings, host, dom: { el }, t, listText: String });
+    card.render(update);
+    assert.match(element.querySelector('.update-title').textContent, /WSL/);
+    const rows = element.querySelectorAll('.update-items li');
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].textContent, /Windows.*Claude Code.*Updated to 2.1.355/);
+    assert.match(rows[1].textContent, /WSL.*x64.*Claude Code.*2.1.353 → 2.1.355/);
+    const button = element.querySelector('.update-actions button');
+    if (settings) {
+      assert.match(button.textContent, /Retry.*WSL/);
+      card.block(true);
+      assert.equal(button.disabled, true);
+      card.block(false);
+    }
+    button.click();
+    assert.deepEqual(calls, [settings ? 'retry' : 'settings']);
+    card.render({ status: 'failed', items: [item] });
+    if (settings) assert.equal(element.querySelector('.update-actions'), null);
+    card.render({ ...update, status: 'done', retryTarget: undefined });
+    assert.match(element.textContent, /Prepared: 2.1.355/);
+    assert.doesNotMatch(element.textContent, /Retry/);
+  }
+});
+
 test('the update card fills its bar by the part of a download done, and sweeps without one', () => {
   const { document, el } = dom();
   const element = document.createElement('section');

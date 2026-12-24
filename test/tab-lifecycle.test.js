@@ -714,6 +714,32 @@ test('extension switching blocks starts until the caller resumes them', async ()
   assert.equal(starts.length, 2);
 });
 
+test('opening, switching to and closing a tab use it; a restore and a repository lookup do not', async () => {
+  const used = [];
+  const f = setup({ used: (tab) => { if (tab.usedAt) used.push(path.basename(tab.folder)); } });
+  f.lifecycle.restore({ tabs: [{ folder: folder('a') }, { folder: folder('b') }], active: folder('a') }, () => true);
+  await flush();
+  const [a, b] = f.lifecycle.order.map((id) => f.lifecycle.tabs.get(id));
+  assert.ok(a.usedAt, 'the tab restored in front');
+  assert.equal(b.usedAt, undefined);
+  assert.equal(used.includes('b'), false);
+  await f.lifecycle.lookupRepo(b);
+  assert.equal(b.usedAt, undefined);
+  assert.equal(used.includes('b'), false);
+
+  const seen = () => used.splice(0);
+  seen();
+  f.lifecycle.activate(b.id);
+  assert.deepEqual(seen(), ['b']);
+  const background = f.lifecycle.open(folder('c'), { activate: false });
+  assert.deepEqual(seen(), ['c']);
+  assert.ok(f.lifecycle.tabs.get(background).usedAt);
+  await flush();
+  seen();
+  await f.lifecycle.close(background, { force: true });
+  assert.deepEqual(seen(), ['c']);
+});
+
 function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-restore-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -899,4 +925,65 @@ test('a helper that registers during reload confirmation prevents the reload', a
   await lifecycle.start(tab);
   assert.equal(await lifecycle.reload(tab, () => false), false);
   assert.equal(events.some(([event]) => event === 'reload'), false);
+});
+
+test('the cover stays after the load while the tab is not yet ready to show', async () => {
+  for (const ending of ['ready', 'stop']) {
+    const shown = deferred();
+    let startups = 0;
+    const f = setup({ holdCover: () => shown.promise, startupChanged: () => startups++ });
+    const tab = f.open('a', { start: true, activate: true });
+    await f.lifecycle.start(tab);
+    await flush();
+    assert.equal(tab.startup.stage.phase, 'chat');
+    const before = startups;
+    if (ending === 'stop') f.lifecycle.stop(tab);
+    else shown.resolve();
+    await flush();
+    if (ending === 'stop') shown.resolve();
+    await flush();
+    assert.equal(tab.startup, null);
+    assert.ok(ending === 'stop' || startups > before);
+  }
+});
+
+test('an aborted load takes the cover off without waiting', async () => {
+  const f = setup({ holdCover: () => assert.fail('not held'), navigate: () => Promise.reject(new Error('aborted')) });
+  const tab = f.open('a', { start: true, activate: true });
+  await f.lifecycle.start(tab);
+  await flush();
+  assert.equal(tab.startup, null);
+});
+
+test('a page loaded again is covered until its chat shows, and only the last load ends the cover', async () => {
+  const holds = [];
+  const f = setup({ holdCover: () => { const hold = deferred(); holds.push(hold); return hold.promise; } });
+  const tab = f.open('a', { start: true, activate: true });
+  await f.lifecycle.start(tab);
+  await flush();
+  f.lifecycle.reloaded(tab);
+  assert.equal(holds.length, 2, 'the first page is replaced while still covered');
+  holds[0].resolve();
+  await flush();
+  assert.equal(tab.startup.stage.phase, 'chat');
+  holds[1].resolve();
+  await flush();
+  assert.equal(tab.startup, null);
+  f.lifecycle.reloaded(tab);
+  assert.equal(tab.startup.stage.phase, 'chat');
+  f.lifecycle.stop(tab);
+  f.lifecycle.reloaded(tab);
+  assert.equal(tab.startup, null, 'the page shown for a stopped tab needs no cover');
+});
+
+test('the first load of a page and a reload in Code get no cover of their own', async () => {
+  let startup;
+  const f = setup({ navigate: (tab) => { f.lifecycle.reloaded(tab); startup = tab.startup; } });
+  const tab = f.open('a', { start: true, activate: true });
+  await f.lifecycle.start(tab);
+  assert.equal(startup.stage.phase, 'connecting', 'the startup cover is left as it is');
+  await flush();
+  assert.equal(tab.startup, null);
+  f.lifecycle.reloaded(tab);
+  assert.equal(tab.startup, null);
 });

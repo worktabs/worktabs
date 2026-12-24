@@ -89,3 +89,19 @@ test('unavailable, stale and hidden cards cannot activate a tab', async () => {
   await graph.command(reveal(cards()[0].key));
   assert.deepEqual(opened, []);
 });
+
+test('Activity names a subagent as the sidebar does: nickname, title, role, then agent path', () => {
+  const tab = { id: 'a', repo: '/repo', folder: '/repo', branch: 'main', server: 'running' };
+  const timeline = { spans: [], completedAt: null };
+  const child = (threadId, extra) => ({ id: threadId, agent: 'codex', threadId, subagent: true, parentThreadId: 'parent',
+    state: 'working', timeline, prompt: 'private', ...extra });
+  const rows = [{ id: 'parent', agent: 'codex', threadId: 'parent', state: 'working', timeline },
+    child('nick', { agentNickname: 'Laplace', title: 'Title', agentRole: 'explorer', agentPath: '/root/first_look' }),
+    child('title', { title: 'Title', agentRole: 'explorer', agentPath: '/root/first_look' }),
+    child('role', { agentRole: 'explorer', agentPath: '/root/first_look' }),
+    child('path', { agentPath: '/root/first_look' }),
+    child('none', {})];
+  const [{ card }] = sessionOverview(tab, [tab], () => rows);
+  // An empty name leaves Activity its generic label; the prompt is never shown.
+  assert.deepEqual(card.children.map((c) => c.name), ['Laplace', 'Title', 'explorer', 'first_look', '']);
+});

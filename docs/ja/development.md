@@ -39,6 +39,7 @@ Codex は [AGENTS.md](../../AGENTS.md) を直接読みます。Claude Code は�
 |---|---|---|---|
 | PR の CI と 2 つのレビューを追う | [`$pr-follow-up`](../../.agents/skills/pr-follow-up/SKILL.md) | [`/pr-follow-up`](../../.claude/skills/pr-follow-up/SKILL.md) | [PR を追う](../agents/pull-requests.md)（英語） |
 | 頼まれたときに日本語の文書や UI を更新する | [`$sync-ja`](../../.agents/skills/sync-ja/SKILL.md) | [`/sync-ja`](../../.claude/skills/sync-ja/SKILL.md) | [翻訳](translations.md) |
+| issue をサブエージェントに任せる | [`$delegate-issue`](../../.agents/skills/delegate-issue/SKILL.md) | [`/delegate-issue`](../../.claude/skills/delegate-issue/SKILL.md) | [issue をサブエージェントに任せる](../agents/delegation.md)（英語） |
 
 個人の好みやマシンのパスは、手元の設定に置きます。共有の決まりを変えるときは、その元を直し、フックやワークフローがそれと食い違わないことを確かめます。
 
@@ -135,7 +136,7 @@ npm run smoke                           # -- --offline でクローンを省く�
 
 ## Codex の会話の状態を確かめる
 
-プラットフォーム、拡張の版、プロバイダーの選択、失敗、ライフサイクルの結果は、[Codex の検証の表](codex-verification.md)に記録します。オフラインの材料でのテストが通っても、サインインした公式の拡張での確認が済んだことにはなりません。
+実機テストの結果は、対象の issue または PR に、OS、拡張の版、エージェントの設定とともに記録します。オフラインのテストと、サインインした公式拡張での確認を区別します。
 
 補助拡張か Windows のランチャーを変えたら、`npm run build:native` を実行します。アプリのエージェントの設定で Codex を有効にし、Codex 拡張にサインインしたタブを開きます。そのタブでは、拡張の CLI のパスをアプリが管理します。ブランチ名を考えるときも、PATH にある CLI ではなく、選んだエージェントの拡張に付属する CLI を使います。
 
@@ -213,6 +214,7 @@ node --test test/codex-navigation.test.js
   - ポートは、Web のページからの要求（`Origin` ヘッダーのあるもの）と、`127.0.0.1` と `localhost` 以外のホスト名での要求を断ります。
   - 使えないポートを指定したときは、アプリは止まらずに制御ポートなしで動きます（標準エラーに `control port <番号>: listen EADDRINUSE ...` と出ます）。何かのソフトが予約しているポートの範囲は、`netstat` にも `netsh int ipv4 show excludedportrange` にも出ないことがあります（開発機では 44620〜48715 が使えず、47821 もこの範囲でした）。
 - インストール版の Worktabs を使いながら開発する場合は、`WORKTABS_DATA_DIR` で別のデータフォルダを指定します。データフォルダが同じだと二重起動の防止で終了してしまいます。
+- `WORKTABS_CODE_SERVER_DIR` と `WORKTABS_EXTENSIONS_DIR` は、開発での確認のためだけのものです。前者は、展開した code-server（`lib/node.exe`、ほかでは `lib/node` があるところ）を指し、アプリはそれを、code-server をダウンロードせず、SHA-256 も確かめずに、そのまま使います。後者は、データフォルダの `extensions` の代わりになります。スモークチェックは、代わりの code-server と拡張に、これらを使います。設定ではなく、ふだんは設定しません。
 - `WORKTABS_HIDDEN=1` を付けると、ウィンドウを出さずに起動します（制御ポートからの確認用。画面の撮影はできません）。
   - 隠したウィンドウでは、マウスの移動が画面に届くのが大きく遅れます（Chromium はマウスの移動を画面の描画に合わせて送り、隠れた画面は描画しないため）。マウスを動かすチェック（`dev-sidebar-width-check.js`・`dev-close-all-check.js`）は、ウィンドウを出して動かします。
   - 隠したウィンドウでは、ダイアログの答えもアプリに届きません。ダイアログの画面は、ボタンを押した次の描画で答えを送るためです（`src/dialog/dialog.js` の `answer`）。答えるチェック（`dev-close-all-check.js` など）は、ウィンドウを出して動かします。

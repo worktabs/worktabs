@@ -135,10 +135,10 @@ const sidebarModel = (() => {
     return groups(state).filter((group) => group.git && state.expanded.has(group.key) && (!paths || paths.some((p) => keyOf(p) === group.key)));
   }
 
-  function foldersOf(state, group) {
+  function foldersOf(state, group, worktrees = null) {
     const repo = group.git ? group.path : null;
     let listed = [];
-    if (group.git) listed = state.worktrees.get(group.key)?.items || state.savedWorktrees.get(group.key) || [];
+    if (group.git) listed = worktrees || state.worktrees.get(group.key)?.items || state.savedWorktrees.get(group.key) || [];
     else if (!group.other) listed = [{ path: group.path, branch: null, main: false }];
     const folders = listed.map((folder) => ({ ...folder, repo, tab: state.tabsByFolder.get(keyOf(folder.path)) }));
     for (const tab of group.tabs) {
@@ -163,11 +163,25 @@ const sidebarModel = (() => {
     return shown;
   }
 
+  // Count the whole family before filtering so a parent keeps its count when only its title matches.
+  function explorerConversations(tab) {
+    if (!tab?.conversations?.length) return [];
+    const rows = [];
+    let parent;
+    for (const { conversation, depth } of nestConversations(tab.conversations)) {
+      if (!depth) {
+        parent = conversation.subagent ? null : { conversation, childCount: 0 };
+        if (parent) rows.push(parent);
+      } else if (parent) parent.childCount++;
+    }
+    return rows;
+  }
+
   function shownFolder(state, folder, groupMatches, newName = 'New conversation') {
-    const conversations = folder.tab ? folder.tab.conversations : [];
+    const conversations = explorerConversations(folder.tab);
     const numbered = [folder.issue, folder.pull].filter(Boolean).flatMap(({ number, title }) => [`#${number}`, title]);
     if (groupMatches || matches(state, folderName(folder), basename(folder.path), branchOf(folder), ...numbered)) return { folder, conversations };
-    const hits = conversations.filter((c) => matches(state, conversationName(c, newName), c.prompt || ''));
+    const hits = conversations.filter(({ conversation }) => matches(state, conversationName(conversation, newName), conversation.prompt || ''));
     return hits.length ? { folder, conversations: hits } : null;
   }
 
@@ -302,6 +316,25 @@ const sidebarModel = (() => {
     }
     return cards;
   }
-  return { sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  // The New chat picker's projects: the recent ones, prompted before only used, newest first;
+  // the rest by name.
+  function projectChoices(state) {
+    /** @type {{ name: string, path: string, kind: 'repo' | 'folder' }[]} */
+    const projects = [];
+    for (const group of groups(state)) {
+      if (group.git) projects.push({ name: group.name, path: group.path, kind: 'repo' });
+      else for (const { path } of foldersOf(state, group)) projects.push({ name: basename(path), path, kind: 'folder' });
+    }
+    const prompted = ({ path }) => state.repoPrompted[keyOf(path)] || 0;
+    const used = ({ path }) => state.repoUsed[keyOf(path)] || 0;
+    const byName = (a, b) => NAMES.compare(a.name, b.name) || NAMES.compare(a.path, b.path);
+    return {
+      recent: projects.filter((project) => prompted(project) || used(project))
+        .sort((a, b) => prompted(b) - prompted(a) || used(b) - used(a) || byName(a, b)),
+      other: projects.filter((project) => !prompted(project) && !used(project)).sort(byName),
+    };
+  }
+
+  return { projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

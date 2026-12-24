@@ -240,6 +240,21 @@ test('ending a session discards child state and late completions cannot revive i
   }
 });
 
+test('a tab\'s latest prompt counts its archived conversations too', () => {
+  let now = 1000;
+  const store = new ConversationStore({ now: () => now });
+  const submit = (tab, id) => store.handle(tab, { session_id: id, hook_event_name: 'UserPromptSubmit', prompt: 'Go' });
+  assert.equal(store.tabPromptAt('tab1'), 0);
+  submit('tab1', 'first');
+  now = 2000;
+  submit('tab1', 'second');
+  now = 3000;
+  submit('tab2', 'elsewhere');
+  store.handle('tab1', { session_id: 'second', hook_event_name: 'Stop' });
+  assert.ok(store.archive('tab1', 'second'));
+  assert.equal(store.tabPromptAt('tab1'), 2000);
+});
+
 test('inState lists the conversations in a state, tab by tab in the given order', (t) => {
   const tracker = makeTracker(t);
   tracker.handle('tab1', hook('PermissionRequest', { session_id: 'a' }));

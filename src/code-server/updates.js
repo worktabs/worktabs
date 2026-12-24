@@ -163,9 +163,9 @@ async function latestExtension(id, targetPlatform, vscode, minimumDays = 0, now 
 
 // Updates available now, { updates: [{ kind: 'code-server' | 'extension', id, name, from, to }],
 // errors: [message] }. Each source fails on its own, so a GitHub limit does not hide the Open VSX
-// updates. codeServerVersion is null when code-server is not managed by the app (codeServerDir is
-// set). Extensions are compared against the running code-server's VS Code, so one that needs a
-// newer VS Code shows up after code-server is updated. runGh(args) runs gh and resolves its output.
+// updates. codeServerVersion null leaves code-server out of the check. Extensions are compared
+// against the running code-server's VS Code, so one that needs a newer VS Code shows up after
+// code-server is updated. runGh(args) runs gh and resolves its output.
 // releaseAge(id): the days "code-server" or an extension must have been public (release-age.js).
 // A code-server update carries the SHA-256 of its build, which the download is checked against.
 async function findUpdates({ codeServerVersion, codeServerDir, extensionsDir, extensions, lockedExtensions = [], runGh = null,

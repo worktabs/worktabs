@@ -212,4 +212,4 @@ function resetBackground(session) {
   session.endedTasks = null;
 }
 
-module.exports = { nextState, claudeState, claudeChildren, settleChildren, resetClaudeWork, taskEnds, endedTasks, endBackground, claudeBackground, resetBackground };
+module.exports = { nextState, claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, taskEnds, endedTasks, endBackground, claudeBackground, resetBackground };
