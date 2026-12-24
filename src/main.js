@@ -110,6 +110,7 @@ const { parseLaunchArgs } = require('./conversations/notifications');
 const { ChatWidths } = require('./conversations/secondary-sidebar');
 const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleCodexFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
+const { createImmersiveChat } = require('./conversations/immersive-chat');
 const { createHelperClient, helperAgent } = require('./tabs/helper-client');
 const { hostKeyAction } = require('./window/host-keys');
 const { createSessionNotices } = require('./conversations/session-notices');
@@ -518,6 +519,7 @@ const createTabView = createTabViews({
   openTab, openExternal: (url) => shell.openExternal(url), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),
+  pageGone: (tab) => { if (immersiveChat.forget(tab)) pushState(); },
 });
 
 // An agent chat that does not start in a tab is told once for each version of its extension,
@@ -753,6 +755,7 @@ function clearTabRuntime(tab, { keepRows }) {
   sessions.clearTab(tab.id, { keepRows });
   codexUsage.clearTab(tab.id);
   helpers.delete(tab.id);
+  immersiveChat.forget(tab);
 }
 
 function closeTab(id, options) {
@@ -1228,6 +1231,17 @@ const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatP
   tabs, runs: (id) => lifecycle.runs.get(id), tabIdFor, tabAgent, chatWidths, saveTabs, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
+const immersiveChat = createImmersiveChat({
+  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent, rememberChatWidth,
+  layout: () => layout(), changed: pushState, messageBox,
+});
+
+// Chat or Code in the header.
+function showChat(shown) {
+  const tab = tabs.get(lifecycle.activeId);
+  harness.close();
+  if (tab) return shown ? immersiveChat.enter(tab) : immersiveChat.leave(tab);
+}
 
 // Switches to the tab and brings one of its conversations to the front. The helper
 // extension in the tab's VS Code does the latter once it registers.
@@ -1377,7 +1391,7 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  layout, callHelper, visualizer,
+  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab),
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
     (id) => sessions.displayRows(id, { timeline: true })),
@@ -1433,6 +1447,7 @@ function controlHandlers() {
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
     openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
+    chatView: (tab, shown) => (shown ? immersiveChat.enter(tab) : immersiveChat.leave(tab)),
   });
 }
 
@@ -1449,6 +1464,7 @@ registerIpc(ipcMain, appIpcRoutes({
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
+  showChat,
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().mode === 'viewer'
@@ -1711,6 +1727,12 @@ app.whenReady().then(async () => {
     hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
+  });
+  // Chat in the header waits for the helper extension.
+  hooks.on('helper', (tabId) => {
+    harness.sync();
+    const tab = tabs.get(tabId);
+    if (tab) immersiveChat.resume(tab);
   });
   // Time labels, reset expiry and stale Codex snapshots must update even without a response.
   setInterval(() => {

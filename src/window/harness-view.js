@@ -24,11 +24,12 @@ function sourceFiles(design) {
  *   visualizer: Pick<ReturnType<typeof import('./visualizer').createVisualizer>, 'sync' | 'command'>,
  *   github?: ReturnType<typeof import('./github-view').createGithubView>,
  *   remote?: (repo: string) => { url: string | null } | undefined,
+ *   canChat?: (tab: any) => boolean,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false }) {
   // Only a report owns a repository. The other pages follow the active tab.
   /** @typedef {{ mode: 'code' | 'viewer' | 'github', repo: null } | { mode: 'harness', repo: string }} Page */
   /** @type {Page} */
@@ -65,6 +66,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
       : { startup: null, reveal: null };
     return { ...status, visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
       canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
+      chat: Boolean(tab), canChat: canChat(tab), immersive: Boolean(tab?.immersive),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 

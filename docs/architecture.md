@@ -166,6 +166,19 @@ Every button shows when it is pressed. A pointer press or a keyboard activation 
 | Worktabs light and dark colors | Usage, warning, limit and elapsed time | Solid fill, stripes, bold percentage and thin pace line |
 | Provider, WSL and GitHub | Identity, pull requests and checks | Separate icons, tags and check results |
 
+## Immersive chat
+
+**Chat** in the header (`src/conversations/immersive-chat.js`) combines two things:
+
+- VS Code's own maximize of the right side bar, run by the helper extension (`/chat-layout`: `workbench.action.maximizeAuxiliaryBar` and `focusAuxiliaryBar`, or `restoreAuxiliaryBar`). It hides the editor, the primary side bar and the panel, and restore puts every size back. The chat's iframe stays the same element, so nothing reloads and a draft survives.
+- The tab's view made larger than its place (`window-layout.js`). The title, activity and status bars and the margins around the chat stay after maximizing, and no command hides them without also changing settings. The header and the side bar are in front of the tabs and the window clips the rest, so the app measures how far the chat is from each edge of the page and grows the view by that, in DIPs (page pixels times the zoom factor). VS Code lays itself out for the larger page, so nothing is stretched.
+
+The app also inserts CSS while immersive: the title, activity and status bars and the maximize and close buttons are `visibility: hidden`, which keeps the layout and takes them out of the tab order, the chat loses its border and corners, and the command palette moves down out from under the header.
+
+A script in the page resolves when what it reads changes (the insets, or whether the chat is still all that shows), without polling. VS Code leaves its maximized state by itself when something shows the editor or the side bar; the app then undoes its own changes. A restart, suspend, crash or reload forgets the state, and the tab starts in the full workbench. VS Code saves the maximized layout, and restoring that one brings the primary side bar back at its narrowest. So the helper extension keeps in the workspace state that the app maximized and how wide the side bar was. When it registers after the next start, the app has it restore and drags the side bar back to that width. In Restricted Mode the banner, which carries the way to trust the folder, keeps the full workbench.
+
+When code-server goes up, run `scripts/dev-immersive-check.js`: the commands, the part class names (`.part.titlebar`, `.activitybar`, `.statusbar`, `.auxiliarybar > .title > .global-actions`, `.banner`, `.editor.modal-editor-*`) and `.quick-input-widget` are VS Code internals.
+
 ## Width of the right chat panel
 
 On a new port, VS Code shows the right side bar at 300 pixels. That is narrow for chat, so in a tab opened for the first time, the app sets the width of the chat panel (`src/conversations/secondary-sidebar.js`).
