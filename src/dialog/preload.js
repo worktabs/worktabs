@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('host', {
     page: (id) => ipcRenderer.invoke('extensions:page', id),
     check: (target) => ipcRenderer.invoke('extensions:check', target),
     update: () => ipcRenderer.invoke('extensions:update'),
+    retryUpdate: () => ipcRenderer.invoke('extensions:retry-update'),
     addExtra: (id) => ipcRenderer.invoke('extensions:add-extra', id),
     removeExtra: (entry) => ipcRenderer.invoke('extensions:remove-extra', entry),
   },

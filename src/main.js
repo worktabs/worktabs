@@ -810,7 +810,7 @@ const probeInstance = createUpdateProbe({
 // status: 'none' | 'available' | 'preparing' (download) | 'waiting' (for the busy tabs named in
 // `busy`) | 'applying' | 'done' | 'failed'. items: the updates, [{ kind, id, name, from, to }].
 const {
-  coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate, releaseAgesChanged,
+  coordinator: updateCoordinator, applyOfferedUpdate, retryUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate, releaseAgesChanged,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
   ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, installEarly,
 } = createAppUpdates({
@@ -1523,7 +1523,7 @@ registerIpc(ipcMain, appIpcRoutes({
   }, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: (url) => shell.openExternal(url), checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
-  queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
+  queueUpdate: () => setTimeout(applyOfferedUpdate, 0), retryUpdate,
   repoInfo, openGithub, openNumbered, openChecks,
   pullRequests: async (folder, branches, numbers, heads) => {
     const found = await pullRequests(folder, branches, numbers, heads);

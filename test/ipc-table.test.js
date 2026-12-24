@@ -179,6 +179,9 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(await refused.call('extensions:retry', 'golang.go', 'win32-x64'), { error: 'The extension changed. Refresh the list and try again.' });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });
   assert.deepEqual(await settings.call('extensions:update'), { error: 'No updates are available.' });
+  await settings.call('extensions:retry-update', 'ignored');
+  assert.deepEqual(settings.calls.pop(), ['retryUpdate']);
+  assert.deepEqual(await elsewhere.call('extensions:retry-update'), { error: 'Open Settings first.' });
   await settings.call('settings:open-file');
   assert.deepEqual(settings.calls.pop(), ['openConfigFile']);
   await settings.call('extensions:page', 'openai.chatgpt');

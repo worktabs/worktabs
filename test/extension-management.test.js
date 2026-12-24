@@ -223,7 +223,9 @@ test('a later batch that fails before starting leaves its own error on the card'
   const items = [{ kind: 'openvsx', id: 'a.b' }];
   await service.queueExtensionImports([service.rememberCandidate(candidate()).key], 'win32-x64', items);
   await scheduled.shift()();
-  assert.deepEqual(coordinator.state, { status: 'failed', items, detail: 'release changed' });
+  assert.deepEqual(coordinator.state, { status: 'failed', items, detail: 'release changed', completed: [
+    { kind: 'import', id: 'openai.chatgpt', name: 'Codex', from: '', to: '2.0.0', target: 'win32-x64' },
+  ] });
   assert.equal(coordinator.busy, false);
 });
 
@@ -634,6 +636,7 @@ test('a download that fails in the preparation changes nothing and leaves no sna
   await service.useOpenVsx(['openai.chatgpt']);
   await scheduled.shift()();
   assert.equal(coordinator.state.status, 'failed');
+  assert.equal(coordinator.state.retryTarget, undefined);
   assert.equal(coordinator.state.detail, 'connection reset. The previous versions stay.');
   assert.equal(calls.some(([kind]) => ['install', 'commit'].includes(kind)), false);
   assert.deepEqual(prunes, [false]);

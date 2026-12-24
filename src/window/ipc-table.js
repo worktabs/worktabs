@@ -252,6 +252,7 @@ function appIpcRoutes(app) {
         if (typeof entry !== 'string') throw new Error(t('Invalid extension selection.'));
         return app.removeExtension(entry);
       }),
+      'extensions:retry-update': fromSettings(() => app.retryUpdate()),
       'extensions:update': fromSettings(async () => {
         if (!app.updateAvailable()) throw new Error(t('No updates are available.'));
         app.queueUpdate();

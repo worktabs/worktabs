@@ -136,6 +136,17 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
 
   const applyOfferedUpdate = () => coordinator.applyOffer(startUpdate);
 
+  // The renderer supplies neither a target nor versions. Re-resolve the exact batch
+  // from the current failure, including useOpenVsx's source and release checks.
+  async function retryUpdate() {
+    const { status, items, retryTarget } = coordinator.state;
+    if (coordinator.busy || status !== 'failed' || !retryTarget ||
+        !items?.length || !items.every((item) => item.kind === 'openvsx' && item.target === retryTarget && item.from && management.offered(item))) {
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    return management.useOpenVsx(items.map((item) => item.id), retryTarget, [], items);
+  }
+
   // Applies the offered updates. The download comes first; the switch waits until no running tab
   // is busy, because the extensions folder is shared: installing a version marks the old one
   // obsolete, and the next code-server that serves a page deletes it, even while another tab
@@ -164,7 +175,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     const extensions = items.filter((item) => item.kind === 'extension');
     const local = servers();
     const previous = { dir: local.codeServerDir, version: config.codeServerVersion };
-    const run = coordinator.begin(items, t('Installing the new versions…'));
+    const run = coordinator.begin(items, t('Installing the new versions…'), { completed: update.completed });
     return coordinator.execute(run, {
       applying: t('Installing the new versions…'),
       failure: (error, phase) => phase === 'prepare'
@@ -259,7 +270,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
 
   return {
     coordinator, ...management,
-    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, startUpdate, cancelUpdate, dismissUpdate, releaseAgesChanged, updateRisks,
+    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, retryUpdate, startUpdate, cancelUpdate, dismissUpdate, releaseAgesChanged, updateRisks,
   };
 }
 

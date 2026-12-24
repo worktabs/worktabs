@@ -101,6 +101,7 @@ interface DialogHost {
     page(id: string): Promise<any>;
     check(target?: string): Promise<any>;
     update(): Promise<any>;
+    retryUpdate(): Promise<{ queued?: boolean, error?: string }>;
     addExtra(id: string): Promise<{ extensions?: string[], error?: string }>;
     removeExtra(entry: string): Promise<{ extensions?: string[], error?: string }>;
   };
