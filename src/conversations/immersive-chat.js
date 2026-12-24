@@ -96,7 +96,7 @@ function blockedScript(limit) {
 // `chosen()` reads the choice (true for Chat) and `keep(chat)` saves it; `inFront(tab)`: whether
 // it is the tab the person sees.
 function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememberChatWidth, layout, changed, messageBox,
-  chosen, keep, inFront, coverLimit = COVER_LIMIT_MS }) {
+  chosen, keep, switchWidth = (_chat) => () => {}, inFront, coverLimit = COVER_LIMIT_MS }) {
   // Per tab, for one server start and page: the last request's number, the queue the requests run
   // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
   // is Chat, until the next press), `ready` (what has to happen before the editor may be hidden)
@@ -282,8 +282,12 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
 
   // Chat or Code pressed: every tab follows, the hidden ones now, so that switching tabs shows no
   // change of view.
+  let choice = 0;
   function choose(chat) {
+    const press = ++choice;
+    const resize = switchWidth(chat);
     keep(chat);
+    if (!chat) resize();
     const done = [...tabs.values()].map((tab) => {
       const state = stateOf(tab);
       state.aside = false;
@@ -292,7 +296,10 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
       return leave(tab);
     });
     changed();
-    return Promise.all(done).then(() => {});
+    return Promise.all(done).then(() => {
+      // VS Code saves panel sizes when it maximizes chat. Narrowing earlier can shrink them.
+      if (chat && press === choice) resize();
+    });
   }
 
   // What TabLifecycle awaits before it takes the cover off a tab whose page has loaded, so that a

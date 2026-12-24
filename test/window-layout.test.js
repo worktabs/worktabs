@@ -35,7 +35,7 @@ function setup(t, { width = 1200, header } = {}) {
     setBounds: (b) => { bounds[name] = b; }, getVisible: () => visible, setVisible: (on) => { visible = on; },
   });
   const win = {
-    isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false,
+    isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false, isFullScreen: () => false,
     getContentBounds: () => ({ width, height: 800 }), getNormalBounds: () => ({ x: 1, y: 2, width, height: 800 }),
   };
   const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness'), githubView: view('github') };
@@ -43,6 +43,148 @@ function setup(t, { width = 1200, header } = {}) {
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, header });
   return { layout, bounds, file, widths, tabs };
 }
+
+function changingWindow(t, initial = {}, chat = false) {
+  const { file, tabs, bounds } = setup(t);
+  const saved = { x: 40, y: 30, width: 1200, height: 740, ...initial };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const screens = [display(0, 0, 1920, 1080), display(-1600, 0, 1600, 900)];
+  const changes = [];
+  let frame;
+  const win = {
+    isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false,
+    isSnapped: () => false, isFullScreen: () => false,
+    getNormalBounds: () => ({ ...frame }), getContentBounds: () => ({ ...frame }),
+    setBounds: (next) => { changes.push(next); Object.assign(frame, next); },
+  };
+  const { EventEmitter } = require('node:events');
+  const screen = Object.assign(new EventEmitter(), screenOf(screens));
+  Object.assign(win, { on() {}, contentView: new EventEmitter() });
+  const views = () => ({ win, sidebar: { setBounds() {} } });
+  const restart = () => {
+    const layout = createWindowLayout({ file, screen, views, tabs, chatChosen: () => chat });
+    frame = layout.restore().bounds;
+    return layout;
+  };
+  const layout = restart();
+  function press(value) {
+    const resize = layout.switchWidth(value);
+    chat = value;
+    return resize;
+  }
+  return { layout, press, restart, win, changes, screens, screen, bounds, frame, saved: () => JSON.parse(fs.readFileSync(file)) };
+}
+
+test('the first switch inherits the live width, then each choice keeps its own across saves and restarts', (t) => {
+  const { layout, frame, press, changes, bounds, restart, win, saved } = changingWindow(t);
+  frame.width = 1300;
+  press(true)();
+  assert.deepEqual(changes, []);
+  Object.assign(frame, { x: 100, width: 770, height: 700 });
+  press(false)();
+  layout.save();
+  assert.deepEqual(frame, { x: 100, y: 30, width: 1300, height: 700 });
+  assert.deepEqual(bounds.hidden, bounds.shown);
+  assert.equal(bounds.hidden.width, 1300 - 260);
+  frame.width = 1260;
+  press(true);
+  layout.save();
+  assert.equal(saved().codeWidth, 1260);
+  assert.equal(saved().chatWidth, 770);
+  const resumed = restart();
+  assert.equal(win.getNormalBounds().width, 770, 'the saved choice sets startup width even during a switch');
+  resumed.switchWidth(false)();
+  assert.equal(win.getNormalBounds().width, 1260);
+});
+
+test('fractional display scaling never accumulates a size change across switches', (t) => {
+  const { win, layout, frame, press, saved } = changingWindow(t, { chatWidth: 780, codeWidth: 1340 });
+  win.setBounds = ({ x, y, width, height }) => Object.assign(frame, { x, y, width: width + 1, height: height + 1 });
+  for (let i = 0; i < 6; i++) {
+    press(true)();
+    layout.save();
+    assert.deepEqual(frame, { x: 40, y: 30, width: 780, height: 740 });
+    press(false)();
+    layout.save();
+    assert.deepEqual(frame, { x: 40, y: 30, width: 1340, height: 740 });
+  }
+  assert.equal(saved().chatWidth, 780);
+  assert.equal(saved().codeWidth, 1340);
+});
+
+test('the initial frame and a smaller display fit the current view without losing its saved width', (t) => {
+  const { win, frame, screens, screen, layout, saved } = changingWindow(t, { codeWidth: 1300, chatWidth: 790 });
+  const timers = [];
+  Object.assign(frame, { width: 1303, height: 744 });
+  const stop = layout.follow({ setTimeout: (callback) => timers.push(callback), clearTimeout() {} });
+  assert.deepEqual(win.getNormalBounds(), { x: 40, y: 30, width: 1300, height: 740 });
+  screens[0] = display(0, 0, 1024, 768);
+  screen.emit('display-metrics-changed');
+  timers.forEach((callback) => callback());
+  assert.deepEqual(win.getNormalBounds(), { x: 0, y: 30, width: 1024, height: 740 });
+  layout.save();
+  assert.equal(saved().codeWidth, 1300);
+  stop();
+});
+
+test('a display that already shrank the window does not replace the preferred width', (t) => {
+  const { frame, screens, layout, saved, press } = changingWindow(t, { codeWidth: 1300, chatWidth: 760 });
+  screens[0] = display(0, 0, 1024, 768);
+  Object.assign(frame, { width: 1024, x: 0 });
+  layout.save();
+  assert.equal(saved().codeWidth, 1300);
+  press(true)();
+  screens[0] = display(0, 0, 1920, 1080);
+  press(false)();
+  assert.equal(frame.width, 1300);
+});
+
+test('a wider view stays on the current display and remembers its width across a temporary limit', (t) => {
+  const { layout, press, frame, screens, saved } = changingWindow(t,
+    { x: -900, codeWidth: 1450, chatWidth: 760 }, true);
+  press(false)();
+  assert.deepEqual(frame, { x: -1450, y: 30, width: 1450, height: 740 });
+  press(true)();
+  assert.equal(frame.x, -1450);
+  screens[1] = display(-1200, 0, 1200, 900);
+  frame.x = -1100;
+  press(false)();
+  assert.deepEqual(frame, { x: -1200, y: 30, width: 1200, height: 740 });
+  layout.save();
+  assert.equal(saved().codeWidth, 1450);
+  press(true)();
+  screens[1] = display(-1600, 0, 1600, 900);
+  press(false)();
+  assert.equal(frame.width, 1450);
+});
+
+test('manual resizing during entry wins and malformed view widths are ignored', (t) => {
+  const { frame, press, layout, saved } = changingWindow(t, { chatWidth: '500', codeWidth: -5 });
+  assert.equal(frame.width, 1200);
+  const apply = press(true);
+  frame.width = 830;
+  apply();
+  assert.equal(frame.width, 830);
+  press(false)();
+  assert.equal(frame.width, 1200);
+  layout.save();
+  assert.equal(saved().chatWidth, 830);
+});
+
+test('a window managed by the OS is never resized or mistaken for the normal view width', (t) => {
+  for (const state of ['isMaximized', 'isFullScreen', 'isSnapped', 'isMinimized']) {
+    const { layout, win, press, changes, frame, saved } = changingWindow(t, { codeWidth: 1200, chatWidth: 800 });
+    const enter = press(true);
+    win[state] = () => true;
+    frame.width = 960;
+    enter();
+    press(false)();
+    layout.save();
+    assert.deepEqual(changes, [], state);
+    assert.equal(saved().codeWidth, 1200, state);
+    assert.equal(saved().chatWidth, 800, state);
+  }
+});
 
 test('the title bar keeps native controls on each platform and follows the tab theme', () => {
   const win = titleBarOptions('win32', null, false);
