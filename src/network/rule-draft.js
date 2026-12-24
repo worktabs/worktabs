@@ -12,8 +12,9 @@ const { evaluate, parsePolicy } = require('./policy');
 /**
  * The connection the rule is made from: where it went and who opened it. `internal`: the name led
  * to an internal address. `offline`: Offline refused it, which a name's internal address needs an
- * `internal` rule to pass, and whose addresses the row does not keep.
- * @typedef {{ protocol: string, host: string, port: number, internal?: boolean, offline?: boolean,
+ * `internal` rule to pass, and whose addresses the row does not keep. `unresolved`: the name was
+ * not resolved where it was decided (Chromium resolves it itself), so no address check applies.
+ * @typedef {{ protocol: string, host: string, port: number, internal?: boolean, offline?: boolean, unresolved?: boolean,
  *   source: { kind: string, repository?: string | null, worktree?: string | null } }} DraftFrom
  */
 /**
@@ -130,7 +131,11 @@ function previewRule(text, from, choice) {
   else if (was.rule) notes.push({ code: 'overrides', rule: was.rule, scope: was.scope });
   notes.push({ code: 'future-only' });
   const rule = drafted.rule;
-  if (rule.action === 'allow' && rule.host && !rule.internal) notes.push({ code: from.internal ? 'internal-needed' : 'public-only' });
+  // Where the name is not resolved before it is decided, nothing keeps it off internal addresses:
+  // say so rather than promise public addresses only.
+  if (rule.action === 'allow' && rule.host && !rule.internal) {
+    notes.push({ code: from.internal ? 'internal-needed' : from.unresolved ? 'unresolved-name' : 'public-only' });
+  }
   // The mode of the connection's own scope, which may differ from the app's.
   if (rule.action === 'allow' && now.mode === 'offline' && !rule.internal && !rule.cidr) notes.push({ code: 'offline-public' });
   if (now.mode === 'monitor') notes.push({ code: 'monitor' });

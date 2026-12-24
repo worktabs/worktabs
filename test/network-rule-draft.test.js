@@ -100,3 +100,10 @@ test('an allow for a parent domain written in the file by hand stays valid, and 
   assert.equal(result.rule.host, 'registry.npmjs.org');
   assert.match(result.text, /"\*\.npmjs\.org"/);
 });
+
+test('an allow for a name Chromium resolves itself says no address check applies, instead of public only', () => {
+  const codes = (/** @type {any} */ source) => /** @type {any} */ (previewRule(null, source, choice)).notes.map((/** @type {any} */ note) => note.code);
+  assert.ok(codes({ ...from, unresolved: true }).includes('unresolved-name'));
+  assert.ok(!codes({ ...from, unresolved: true }).includes('public-only'));
+  assert.ok(codes(from).includes('public-only'));
+});

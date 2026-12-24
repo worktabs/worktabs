@@ -654,6 +654,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
         : t('This rule does not decide this connection, so it changes nothing here.');
       case 'address-dependent': return t('Whether it decides this connection depends on the addresses the name resolves to: it opens the internal ones.');
       case 'future-only': return t('It applies to connections from now on. Nothing is sent again: run what failed again yourself.');
+      case 'unresolved-name': return t('This connection’s name is resolved by Chromium after the rules decide, so Worktabs cannot check its addresses: the rule also opens it if the name points at an internal address.');
       case 'public-only': return t('In Strict and Offline it opens public addresses only.');
       case 'internal-needed': return t('This name led to an internal address. Turn on “Internal addresses too” to allow that.');
       case 'offline-public': return t('Offline ignores allow rules for public destinations, so this rule opens nothing there.');

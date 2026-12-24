@@ -26,7 +26,7 @@ function setup({ text = STRICT, pending = null, enforced = true } = {}) {
   const prompts = createPrompts({ schedule: () => 0, cancel: () => {} });
   /** @type {Map<string, any>} */
   const rows = new Map([
-    ['live:7', { path: 'electron-tabs', protocol: 'https', host: 'pypi.org', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
+    ['live:7', { path: 'electron-tabs', unresolved: true, protocol: 'https', host: 'pypi.org', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:3', { protocol: 'https', host: 'db.internal', port: 5432, reason: 'internal-address', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['live:8', { protocol: 'https', host: 'user.github.io', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:5', { protocol: 'https', host: 'db.corp.example', port: 443, reason: 'monitor', matched: { action: 'deny', reason: 'offline' }, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
@@ -60,7 +60,8 @@ test('a rule from a Live row: the main process reads the row, previews the rule 
   assert.equal(first.error, 'Choose what the rule does.');
   const shown = /** @type {any} */ (actions.preview({ live: 7 }, choice));
   assert.deepEqual(shown.rule, { id: 'allow-pypi.org', action: 'allow', host: 'pypi.org', protocols: ['https'], ports: [443], worktree: FIX });
-  assert.deepEqual(shown.notes.map((/** @type {any} */ note) => note.code), ['future-only', 'public-only']);
+  // An Electron row's name is resolved by Chromium: the preview does not promise public addresses only.
+  assert.deepEqual(shown.notes.map((/** @type {any} */ note) => note.code), ['future-only', 'unresolved-name']);
   assert.deepEqual(actions.save({ live: 7 }, choice), { saved: true, rule: 'allow-pypi.org' });
   assert.equal(store.written.length, 1);
   assert.match(store.written[0], /"id": "allow-pypi.org"/);

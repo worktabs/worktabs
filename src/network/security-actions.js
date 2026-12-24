@@ -19,7 +19,7 @@ const { draftOptions, previewRule } = require('./rule-draft');
  */
 /**
  * A row as the feed and the history keep it (security-feed.js FeedRecord, history.js).
- * @typedef {{ path: string, protocol: string, host: string | null, port: number | null, reason: string,
+ * @typedef {{ path: string, protocol: string, host: string | null, port: number | null, reason: string, unresolved?: boolean,
  *   matched?: { reason: string } | null, source: { kind: string, repository: string | null, worktree: string | null } }} Row
  */
 
@@ -56,7 +56,7 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
     const reason = (/** @type {string} */ code) => found.reason === code || found.matched?.reason === code;
     return {
       path: found.path, protocol: found.protocol, host: found.host, port: found.port,
-      internal: reason('internal-address'), offline: reason('offline'), source: found.source,
+      internal: reason('internal-address'), offline: reason('offline'), unresolved: found.unresolved === true, source: found.source,
     };
   }
 
