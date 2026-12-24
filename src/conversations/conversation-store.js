@@ -749,6 +749,15 @@ class ConversationStore extends EventEmitter {
       .filter((row) => row.spans.length || row.completedAt !== null);
   }
 
+  // When the user last prompted in any of the tab's conversations, archived ones too; 0 if never.
+  tabPromptAt(tabId) {
+    let latest = 0;
+    for (const session of this.sessions.values()) {
+      if (session.tabId === tabId) latest = Math.max(latest, session.lastPromptAt || 0);
+    }
+    return latest;
+  }
+
   // The tab's rows for tabs.json, in the order they started. Store only navigation metadata,
   // never process IDs, live state, unread marks, transcripts, or credentials. A Claude row keeps
   // its two titles apart, so that a title given by hand still beats a newer AI one.

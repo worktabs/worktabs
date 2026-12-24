@@ -81,8 +81,10 @@ const state = {
   providers: {},
   // repo key -> the pull requests of its worktrees' branches (see loadPulls).
   pulls: new Map(),
-  // repo key -> when the repository last had a tab open (ms), from the main process.
+  // repo key -> when the user last used a tab of the repository, and last prompted in it (ms),
+  // from the main process.
   repoUsed: {},
+  repoPrompted: {},
   // repo key -> whose the repository is on its remote's host ({ host, owner }), from the main
   // process (remoteOwner in repository-service.js); absent while its remote is not read, or when
   // the address gives no owner. The ghq folder is the fallback (ownerOf in model.js).
@@ -754,7 +756,7 @@ function changedInputs(part, inputs) {
 }
 
 function takeTabState(tabState) {
-  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, installFailures, theme } = tabState;
+  const { tabs, removing, cloning, repoUsed, repoPrompted, harness, usage, codexUsage, claudeUsage, update, appUpdate, installFailures, theme } = tabState;
   if (changedInputs('layout', [theme])) {
     applyTheme(theme || null);
   }
@@ -766,12 +768,13 @@ function takeTabState(tabState) {
     state.codexUsage = codexUsage || null;
     state.claudeUsage = claudeUsage || null;
   }
-  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, harness])) {
+  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, repoPrompted, harness])) {
     state.tabsKnown = true;
     Object.assign(state, sidebarModel.tabSnapshot(tabs));
     state.removing = new Set(removing);
     state.cloning = new Set(cloning || []);
     state.repoUsed = repoUsed;
+    state.repoPrompted = repoPrompted || {};
     state.harness = harness || { open: null };
     followOpenTabs();
   }

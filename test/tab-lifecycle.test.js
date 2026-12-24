@@ -714,6 +714,32 @@ test('extension switching blocks starts until the caller resumes them', async ()
   assert.equal(starts.length, 2);
 });
 
+test('opening, switching to and closing a tab use it; a restore and a repository lookup do not', async () => {
+  const used = [];
+  const f = setup({ used: (tab) => { if (tab.usedAt) used.push(path.basename(tab.folder)); } });
+  f.lifecycle.restore({ tabs: [{ folder: folder('a') }, { folder: folder('b') }], active: folder('a') }, () => true);
+  await flush();
+  const [a, b] = f.lifecycle.order.map((id) => f.lifecycle.tabs.get(id));
+  assert.ok(a.usedAt, 'the tab restored in front');
+  assert.equal(b.usedAt, undefined);
+  assert.equal(used.includes('b'), false);
+  await f.lifecycle.lookupRepo(b);
+  assert.equal(b.usedAt, undefined);
+  assert.equal(used.includes('b'), false);
+
+  const seen = () => used.splice(0);
+  seen();
+  f.lifecycle.activate(b.id);
+  assert.deepEqual(seen(), ['b']);
+  const background = f.lifecycle.open(folder('c'), { activate: false });
+  assert.deepEqual(seen(), ['c']);
+  assert.ok(f.lifecycle.tabs.get(background).usedAt);
+  await flush();
+  seen();
+  await f.lifecycle.close(background, { force: true });
+  assert.deepEqual(seen(), ['c']);
+});
+
 function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-restore-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

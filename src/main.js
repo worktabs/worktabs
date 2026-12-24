@@ -409,7 +409,7 @@ const stateView = createViewState({
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
-  repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
+  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage,
   harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
@@ -570,7 +570,11 @@ function tabDependencies() {
       return { repo, root, linkedWorktree: isOtherWorktree(root, repo), outsideGit: outside };
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
-    used: (tab) => tabStore.markTabUsed(tab),
+    // Also runs once the repository lookup is done, which records the prompts from before it.
+    used: (tab) => {
+      tabStore.markTabUsed(tab);
+      tabStore.markTabPrompted(tab, sessions.tabPromptAt(tab.id));
+    },
     prepare: (tab) => startup.wait().then(() => agentReady(tab)),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
@@ -1212,7 +1216,10 @@ const seenConversations = new SeenConversations({
 
 function onSessionsChange(tabId) {
   const tab = tabs.get(tabId);
-  if (tab) tab.lastUsed = Date.now();
+  if (tab) {
+    tab.lastUsed = Date.now();
+    tabStore.markTabPrompted(tab, sessions.tabPromptAt(tabId));
+  }
   pushState();
   scheduleTabSave();
 }

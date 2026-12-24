@@ -76,7 +76,7 @@ test('New chat keeps the empty Sessions view and its filters while choosing a wo
   const trigger = byId('new-chat');
   const picker = byId('project-picker');
   const search = byId('project-filter');
-  const rows = () => byId('project-list').querySelectorAll('button');
+  const rows = () => byId('project-list').querySelectorAll('.project');
   assert.equal(trigger.hidden, true);
   byId('sessions-view').click();
   assert.equal(trigger.hidden, false);
@@ -121,7 +121,7 @@ test('New chat ignores stale reads after cancellation or Back and starts once fo
   }, { get: (target, key) => target[key] || (() => {}) });
   const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
   const byId = (id) => document.getElementById(id);
-  const select = () => byId('project-list').querySelector('button').click();
+  const select = () => byId('project-list').querySelector('.project').click();
   byId('new-chat').click();
   select();
   byId('project-cancel').click();
@@ -162,7 +162,7 @@ test('New chat can browse without any projects and picks up a late repository li
   assert.equal(byId('project-browse').hidden, false);
   byId('project-filter').value = 'import';
   publish({ seq: 2, repos: [{ path: folder, git: false, sources: ['ghq'] }], reading: false });
-  assert.equal(byId('project-list').querySelector('button')?.title, folder);
+  assert.equal(byId('project-list').querySelector('.project')?.title, folder);
   assert.equal(byId('project-filter').value, 'import');
   byId('project-filter').dispatchEvent({ type: 'keydown', key: 'Escape' });
   assert.equal(byId('project-picker').open, false);
@@ -172,6 +172,89 @@ test('New chat can browse without any projects and picks up a late repository li
   assert.equal(document.activeElement.title, folder);
   document.activeElement.click();
   assert.deepEqual(opened, [folder]);
+});
+
+test('New chat lists recent projects, folds the others away and still finds them by typing', async () => {
+  const repo = (name) => path.join('src', name);
+  const state = { tabs: [], removing: [], repoUsed: { [repo('used')]: 900 }, repoPrompted: { [repo('prompted')]: 100 }, usage: [] };
+  const opened = [];
+  let update;
+  const host = new Proxy({
+    getState: async () => state,
+    getRepos: async () => ({ seq: 1, reading: false, repos: ['beta', 'used', 'alpha', 'prompted'].map((name) => ({ name, path: repo(name), git: true })) }),
+    onUpdate: (callback) => { update = callback; },
+    getWorktrees: async (target) => [{ path: target, main: true, branch: 'main' }],
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const byId = (id) => document.getElementById(id);
+  const list = byId('project-list');
+  const search = byId('project-filter');
+  const headings = () => list.querySelectorAll('.section-label');
+  const listed = () => list.querySelectorAll('.project').filter((row) => !row.parentNode.hidden).map((row) => path.basename(row.title));
+  const press = (key) => document.activeElement.dispatchEvent({ type: 'keydown', key });
+  const type = (value) => { search.value = value; search.dispatchEvent({ type: 'input' }); };
+  const focused = () => document.activeElement.title ? path.basename(document.activeElement.title) : document.activeElement.textContent;
+
+  byId('new-chat').click();
+  assert.equal(document.activeElement, search);
+  assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]),
+    [['Recent projects', 'true'], ['Other projects2', 'false']]);
+  assert.deepEqual(listed(), ['prompted', 'used']);
+
+  type('alp');
+  assert.equal(headings().length, 0);
+  assert.deepEqual(listed(), ['alpha']);
+  type('');
+  assert.equal(headings()[1].getAttribute('aria-expanded'), 'false');
+
+  press('ArrowDown');
+  assert.equal(focused(), 'prompted');
+  press('ArrowUp');
+  assert.equal(focused(), 'Recent projects');
+  press('ArrowUp');
+  assert.equal(document.activeElement, search);
+  press('ArrowDown');
+  press('ArrowDown');
+  press('ArrowDown');
+  assert.equal(focused(), 'Other projects2');
+  press('ArrowDown');
+  assert.equal(focused(), 'Other projects2', 'the folded rows are skipped');
+  list.scrollTop = 40;
+  document.activeElement.click();
+  assert.equal(focused(), 'Other projects2');
+  assert.equal(list.scrollTop, 40);
+  press('ArrowDown');
+  assert.equal(focused(), 'alpha');
+  headings()[0].click();
+  assert.deepEqual(listed(), ['alpha', 'beta']);
+
+  // A search and the worktree step leave the sections as the user had them.
+  type('src');
+  assert.deepEqual(listed(), ['prompted', 'used', 'alpha', 'beta']);
+  type('');
+  assert.deepEqual(listed(), ['alpha', 'beta']);
+  search.focus();
+  press('ArrowDown');
+  assert.equal(focused(), 'alpha');
+  search.focus();
+  press('Enter');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, [repo('alpha')], 'the first listed project, not a heading or a folded row');
+
+  // Opening the picker again starts from the defaults.
+  await new Promise((resolve) => setImmediate(resolve));
+  byId('new-chat').click();
+  assert.deepEqual(listed(), ['prompted', 'used']);
+  byId('project-cancel').click();
+
+  // Without recent projects, the others are open and there is no empty heading.
+  update({ tabs: [], removing: [], repoUsed: {}, usage: [] });
+  byId('new-chat').click();
+  assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]), [['Other projects4', 'true']]);
+  search.focus();
+  press('ArrowDown');
+  assert.equal(focused(), 'alpha');
 });
 
 test('Projects counts subagents without listing or searching them while Sessions keeps their details', async () => {
