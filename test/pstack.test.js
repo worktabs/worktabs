@@ -66,11 +66,12 @@ function pin(repo, sha) {
   }
 }
 
-function fixture(t, initial) {
+function fixture(t, initial, missing = []) {
   const root = tempDir(t);
   const repo = makeRepo(root);
   pin(repo, initial);
   for (const file of [CLAUDE, CODEX]) write(repo, file, read(file));
+  for (const file of missing) fs.rmSync(path.join(repo, file));
   const base = commit(repo);
   const summary = path.join(root, 'summary.md');
   function run(upstream, expectSuccess = true) {
@@ -147,4 +148,28 @@ test('missing upstream evidence blocks a changed pin', (t) => {
   pin(repo, commit(upstream));
   commit(repo);
   assert.match(run(upstream, false), /Blocked/);
+});
+
+test('a base from before pstack was adopted has no pin to compare, but the new pin must be approved', (t) => {
+  const sha = approvedPin(read);
+  const { repo, run } = fixture(t, sha, CATALOGS);
+  pin(repo, sha);
+  commit(repo);
+  const summary = run();
+  assert.match(summary, /Agent configuration review/);
+  assert.match(summary, /pstack adoption/);
+  assert.ok(summary.includes(`/tree/${sha}/plugins/pstack`));
+  pin(repo, 'main');
+  commit(repo);
+  run(undefined, false);
+});
+
+test('a base with only one of the two catalogs is refused', (t) => {
+  for (const file of CATALOGS) {
+    const sha = approvedPin(read);
+    const { repo, run } = fixture(t, sha, [file]);
+    pin(repo, sha);
+    commit(repo);
+    assert.doesNotMatch(run(undefined, false), /pstack adoption/);
+  }
 });

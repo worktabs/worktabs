@@ -115,6 +115,15 @@ function review(base, head) {
   }
   const after = approvedPin((file) => git(['show', `${head}:${file}`]));
   if (!files.some((file) => CATALOGS.includes(file))) return;
+  // A base with neither catalog has no earlier pin: a branch taken from before pstack was adopted.
+  // With only one of them it is broken, and approvedPin fails on the missing one.
+  if (!git(['ls-tree', '--full-tree', '--name-only', start, '--', ...CATALOGS]).trim()) {
+    report(`## pstack adoption
+
+The base has no plugin catalog, so there is no earlier pin to compare with. Review all of [\`${DIRECTORY}\` at \`${after}\`](${UPSTREAM}/tree/${after}/${DIRECTORY}), unless another branch already approved this commit.
+`);
+    return;
+  }
   const before = approvedPin((file) => git(['show', `${start}:${file}`]));
   if (before === after) return;
 
