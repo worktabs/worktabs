@@ -201,7 +201,7 @@ A rule can be made from an approval card, from a row of the Live feed or from a 
 The dialog shows the connection and lets you choose:
 
 - **Action:** allow or deny.
-- **Destination:** this host or address, or every name under its parent domain (`*.example.com`, which does not include `example.com` itself). An address has no parent domain.
+- **Destination:** this host or address. A deny rule can instead cover every name under its parent domain (`*.example.com`, which does not include `example.com` itself). An allow rule names the exact host only: without a list of public suffixes, a parent such as `co.uk` or `github.io` would open other people's names. Switching to allow goes back to the exact host, and Worktabs refuses an allow rule for a parent domain whatever the page sends. An address has no parent domain. A rule you write in the file yourself, such as an allow for `*.npmjs.org`, is not affected.
 - **Protocol** and **port:** this one, or all.
 - **Scope:** this worktree, this repository, or the whole app, as far as the source has them. Worktabs' own requests and unknown sources offer the whole app only.
 - **Internal addresses too:** for an allow rule on a name that led to an internal address, or that Offline refused, since a row does not keep the addresses. Strict and Offline open a name's internal addresses only with it.

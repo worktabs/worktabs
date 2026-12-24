@@ -1552,5 +1552,7 @@
   "The rules file is not valid JSON. Fix or remove it first.": "ルールファイルが正しい JSON ではありません。先に直すか削除してください。",
   "The rules file is not valid. Fix or remove it first.": "ルールファイルが正しくありません。先に直すか削除してください。",
   "Could not save the rules file: {message}": "ルールファイルを保存できませんでした: {message}",
-  "Whether it decides this connection depends on the addresses the name resolves to: it opens the internal ones.": "この接続に効くかどうかは、名前が指すアドレスによります。内部アドレスなら通します。"
+  "Whether it decides this connection depends on the addresses the name resolves to: it opens the internal ones.": "この接続に効くかどうかは、名前が指すアドレスによります。内部アドレスなら通します。",
+  "An allow rule names the exact host only.": "許可ルールで指定できるのは、このホスト名だけです。",
+  "An allow rule names this host only": "許可ルールはこのホストだけ"
 }

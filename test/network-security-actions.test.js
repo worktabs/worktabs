@@ -28,6 +28,7 @@ function setup({ text = STRICT, pending = null, enforced = true } = {}) {
   const rows = new Map([
     ['live:7', { protocol: 'https', host: 'pypi.org', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:3', { protocol: 'https', host: 'db.internal', port: 5432, reason: 'internal-address', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
+    ['live:8', { protocol: 'https', host: 'user.github.io', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:5', { protocol: 'https', host: 'db.corp.example', port: 443, reason: 'monitor', matched: { action: 'deny', reason: 'offline' }, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:4', { protocol: 'mailto', host: null, port: null, reason: 'default-allow', matched: null, source: { kind: 'app', repository: null, worktree: null } }],
   ]);
@@ -103,6 +104,16 @@ test('while the rules file waits for review, nothing is added', () => {
   assert.match(/** @type {any} */ (actions.preview({ live: 7 }, choice)).error, /changed outside Worktabs/);
   assert.match(/** @type {any} */ (actions.save({ live: 7 }, choice)).error, /changed outside Worktabs/);
   assert.equal(store.written.length, 0);
+});
+
+test('an allow draft for a parent domain is refused, whatever the page sends', () => {
+  const { actions, store } = setup();
+  const named = { live: 8 };
+  assert.match(/** @type {any} */ (actions.preview(named, { ...choice, host: 'domain' })).error, /exact host only/);
+  assert.match(/** @type {any} */ (actions.save(named, { ...choice, host: 'domain' })).error, /exact host only/);
+  assert.equal(store.written.length, 0);
+  assert.deepEqual(actions.save(named, { ...choice, action: 'deny', host: 'domain' }), { saved: true, rule: 'deny-github.io' });
+  assert.match(store.written[0], /"host": "\*\.github\.io"/);
 });
 
 test('a refused write is passed on', () => {

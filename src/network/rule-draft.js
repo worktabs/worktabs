@@ -17,7 +17,8 @@ const { evaluate, parsePolicy } = require('./policy');
  *   source: { kind: string, repository?: string | null, worktree?: string | null } }} DraftFrom
  */
 /**
- * What the user chose. `host`: the exact name, or the names under its parent domain. `internal`
+ * What the user chose. `host`: the exact name, or, for a deny rule, the names under its parent
+ * domain. `internal`
  * opens a name's internal addresses too, for an allow rule (Strict and Offline need it).
  * @typedef {{ action: 'allow' | 'deny', host: 'exact' | 'domain', protocol: 'this' | 'all',
  *   port: 'this' | 'all', scope: 'worktree' | 'repository' | 'app', internal?: boolean }} DraftChoice
@@ -25,7 +26,9 @@ const { evaluate, parsePolicy } = require('./policy');
 
 /**
  * The parent domain whose names `*.` would cover, or null for an address or a name too short to
- * have one that is not a public suffix guess (`*.com`). Two labels at least remain.
+ * have one that is not a public suffix guess (`*.com`). Two labels at least remain. Without a
+ * public suffix list that can still be one (`co.uk`, `github.io`), so only a deny rule may use it:
+ * a deny that reaches too far blocks more, an allow would open other people's names.
  * @param {string} host
  */
 function parentDomain(host) {
@@ -36,7 +39,7 @@ function parentDomain(host) {
 
 /**
  * The choices this connection allows: scopes need the source's worktree or repository, and only
- * a name has a parent domain.
+ * a name has a parent domain, which only a deny rule may cover.
  * @param {DraftFrom} from
  */
 function draftOptions(from) {
@@ -61,6 +64,8 @@ function draftRule(from, choice, ids = []) {
   const options = draftOptions({ ...from, host });
   if (!options.scopes.includes(choice.scope)) return { error: t('This connection has no such scope.') };
   if (choice.host === 'domain' && !options.domain) return { error: t('This destination has no parent domain to cover.') };
+  // Checked here, not only in the page: what the page sends is not trusted to shape a rule.
+  if (choice.host === 'domain' && choice.action === 'allow') return { error: t('An allow rule names the exact host only.') };
   const ip = parseIp(host);
   /** @type {Record<string, unknown>} */
   const rule = { id: '', action: choice.action };

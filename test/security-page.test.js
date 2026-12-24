@@ -700,6 +700,28 @@ test('the rule dialog previews each choice, saves through the main process and s
   assert.match($('sec-dialog-body').textContent, /changed outside Worktabs/);
   $('sec-dialog-cancel').click();
   assert.equal($('sec-dialog').hidden, true);
+  // Only a deny rule offers the parent domain; switching to allow goes back to the exact host.
+  actions.preview = (/** @type {any} */ _ref, /** @type {any} */ choice) => {
+    const shown = previewFor(choice);
+    shown.options.domain = 'npmjs.org';
+    if (choice && choice.host === 'domain' && choice.action === 'allow') return { ...shown, rule: undefined, error: 'An allow rule names the exact host only.' };
+    if (shown.rule && choice.host === 'domain') shown.rule.host = '*.npmjs.org';
+    return shown;
+  };
+  $('sec-feed-body').querySelectorAll('.sec-make')[0].click();
+  await flush();
+  assert.equal(buttonNamed($('sec-dialog-body'), '*.npmjs.org').textContent, '*.npmjs.org');
+  buttonNamed($('sec-dialog-body'), '*.npmjs.org').click();
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /deny · https:\/\/\*\.npmjs\.org:443/);
+  buttonNamed($('sec-dialog-body'), 'Allow').click();
+  await flush();
+  assert.equal(actions.calls.at(-1)[2].action, 'allow');
+  assert.equal(actions.calls.at(-1)[2].host, 'exact');
+  assert.equal(buttonNamed($('sec-dialog-body'), '*.npmjs.org'), undefined);
+  assert.match($('sec-dialog-body').textContent, /An allow rule names this host only/);
+  assert.match($('sec-dialog-body').textContent, /allow · https:\/\/pypi\.org:443/);
+  $('sec-dialog-cancel').click();
   // A row the main process no longer has opens nothing and says why.
   actions.preview = () => ({ error: 'This connection has no destination a rule can name.' });
   $('sec-feed-body').querySelectorAll('.sec-make')[0].click();

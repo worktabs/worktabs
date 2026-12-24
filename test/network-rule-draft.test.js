@@ -21,8 +21,8 @@ test('a rule names the destination, protocol, port and scope chosen, with a uniq
   assert.deepEqual(draftRule(from, choice).rule, {
     id: 'allow-registry.npmjs.org', action: 'allow', host: 'registry.npmjs.org', protocols: ['https'], ports: [443], worktree: 'C:/repos/api-rate',
   });
-  const wide = draftRule(from, { ...choice, host: 'domain', protocol: 'all', port: 'all', scope: 'repository' }, ['allow-npmjs.org']).rule;
-  assert.deepEqual(wide, { id: 'allow-npmjs.org-2', action: 'allow', host: '*.npmjs.org', repository: 'C:/repos/api' });
+  const wide = draftRule(from, { ...choice, action: 'deny', host: 'domain', protocol: 'all', port: 'all', scope: 'repository' }, ['deny-npmjs.org']).rule;
+  assert.deepEqual(wide, { id: 'deny-npmjs.org-2', action: 'deny', host: '*.npmjs.org', repository: 'C:/repos/api' });
   // An address is named as a range of one, so an internal one is covered by what it says.
   const internal = draftRule({ ...from, host: '10.0.0.5', port: 5432, internal: true }, { ...choice, internal: true }).rule;
   assert.equal(internal.cidr, '10.0.0.5');
@@ -78,4 +78,25 @@ test('a rule for a name’s internal addresses is not said to change nothing: th
   const notes = /** @type {any} */ (previewRule(offline, { ...from, offline: true }, { ...choice, internal: true })).notes.map((/** @type {any} */ note) => note.code);
   assert.ok(notes.includes('address-dependent'));
   assert.ok(!notes.includes('still-decided'));
+});
+
+test('only a deny rule covers the parent domain, which may be a public suffix', () => {
+  for (const [host, parent] of [['foo.co.uk', 'co.uk'], ['user.github.io', 'github.io'], ['registry.npmjs.org', 'npmjs.org']]) {
+    const named = { ...from, host };
+    assert.equal(draftOptions(named).domain, parent);
+    // Allow: the exact host, or nothing at all.
+    assert.equal(draftRule(named, choice).rule.host, host);
+    assert.match(draftRule(named, { ...choice, host: 'domain' }).error, /exact host only/);
+    assert.match(previewRule(null, named, { ...choice, host: 'domain' }).error, /exact host only/);
+    // Deny: the wildcard, which blocks more rather than opening other people's names.
+    assert.equal(draftRule(named, { ...choice, action: 'deny', host: 'domain' }).rule.host, `*.${parent}`);
+  }
+});
+
+test('an allow for a parent domain written in the file by hand stays valid, and rules can still be added to it', () => {
+  const text = JSON.stringify({ version: 1, mode: 'strict', rules: [{ id: 'npm-all', action: 'allow', host: '*.npmjs.org' }] });
+  assert.ok(parsePolicy(text).policy);
+  const result = /** @type {any} */ (previewRule(text, from, choice));
+  assert.equal(result.rule.host, 'registry.npmjs.org');
+  assert.match(result.text, /"\*\.npmjs\.org"/);
 });

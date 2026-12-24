@@ -633,6 +633,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     for (const [value, label] of options) {
       const node = button(label, '', () => {
         state.dialog.choice = { ...state.dialog.choice, [key]: value };
+        // Only a deny rule may cover the parent domain: an allow goes back to the exact host.
+        if (key === 'action' && value === 'allow') state.dialog.choice.host = 'exact';
         previewDialog();
       });
       node.setAttribute('aria-pressed', String(state.dialog.choice[key] === value));
@@ -686,11 +688,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const grid = el('div', 'sec-dialog-grid');
     grid.append(el('span', null, t('Action')), segment(t('Action'), 'action', [['allow', t('Allow')], ['deny', t('Deny')]]));
     grid.append(el('span', null, t('Destination')));
-    if (options.domain) {
+    if (options.domain && choice.action === 'deny') {
       grid.append(segment(t('Destination'), 'host', [['exact', from.host], ['domain', `*.${options.domain}`]]));
     } else {
       const fixed = el('span', 'sec-fixed', from.host);
-      fixed.append(el('small', null, t('This name or address only')));
+      fixed.append(el('small', null, options.domain ? t('An allow rule names this host only') : t('This name or address only')));
       grid.append(fixed);
     }
     grid.append(el('span', null, t('Protocol')), segment(t('Protocol'), 'protocol', [['this', from.protocol], ['all', t('All')]]));
