@@ -926,3 +926,64 @@ test('a helper that registers during reload confirmation prevents the reload', a
   assert.equal(await lifecycle.reload(tab, () => false), false);
   assert.equal(events.some(([event]) => event === 'reload'), false);
 });
+
+test('the cover stays after the load while the tab is not yet ready to show', async () => {
+  for (const ending of ['ready', 'stop']) {
+    const shown = deferred();
+    let startups = 0;
+    const f = setup({ holdCover: () => shown.promise, startupChanged: () => startups++ });
+    const tab = f.open('a', { start: true, activate: true });
+    await f.lifecycle.start(tab);
+    await flush();
+    assert.equal(tab.startup.stage.phase, 'chat');
+    const before = startups;
+    if (ending === 'stop') f.lifecycle.stop(tab);
+    else shown.resolve();
+    await flush();
+    if (ending === 'stop') shown.resolve();
+    await flush();
+    assert.equal(tab.startup, null);
+    assert.ok(ending === 'stop' || startups > before);
+  }
+});
+
+test('an aborted load takes the cover off without waiting', async () => {
+  const f = setup({ holdCover: () => assert.fail('not held'), navigate: () => Promise.reject(new Error('aborted')) });
+  const tab = f.open('a', { start: true, activate: true });
+  await f.lifecycle.start(tab);
+  await flush();
+  assert.equal(tab.startup, null);
+});
+
+test('a page loaded again is covered until its chat shows, and only the last load ends the cover', async () => {
+  const holds = [];
+  const f = setup({ holdCover: () => { const hold = deferred(); holds.push(hold); return hold.promise; } });
+  const tab = f.open('a', { start: true, activate: true });
+  await f.lifecycle.start(tab);
+  await flush();
+  f.lifecycle.reloaded(tab);
+  assert.equal(holds.length, 2, 'the first page is replaced while still covered');
+  holds[0].resolve();
+  await flush();
+  assert.equal(tab.startup.stage.phase, 'chat');
+  holds[1].resolve();
+  await flush();
+  assert.equal(tab.startup, null);
+  f.lifecycle.reloaded(tab);
+  assert.equal(tab.startup.stage.phase, 'chat');
+  f.lifecycle.stop(tab);
+  f.lifecycle.reloaded(tab);
+  assert.equal(tab.startup, null, 'the page shown for a stopped tab needs no cover');
+});
+
+test('the first load of a page and a reload in Code get no cover of their own', async () => {
+  let startup;
+  const f = setup({ navigate: (tab) => { f.lifecycle.reloaded(tab); startup = tab.startup; } });
+  const tab = f.open('a', { start: true, activate: true });
+  await f.lifecycle.start(tab);
+  assert.equal(startup.stage.phase, 'connecting', 'the startup cover is left as it is');
+  await flush();
+  assert.equal(tab.startup, null);
+  f.lifecycle.reloaded(tab);
+  assert.equal(tab.startup, null);
+});

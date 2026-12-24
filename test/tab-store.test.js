@@ -126,3 +126,21 @@ test('a failed replacement cleans up its temporary file and the next save retrie
   await store.save();
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tabs.length, 1);
 });
+
+test('Chat or Code is saved, and read before the tabs are restored', async (t) => {
+  const { store, file, restored } = setup(t);
+  assert.equal(store.chatChosen(), false);
+  await store.chooseChat(true);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).view, 'chat');
+  let atRestore;
+  const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.chatChosen(); } },
+    chatWidths: new ChatWidths(), present: () => true });
+  next.restore();
+  assert.equal(atRestore, true);
+  assert.equal(restored.length, 0);
+  for (const view of ['code', 'nonsense', 3, undefined]) {
+    fs.writeFileSync(file, JSON.stringify({ view }));
+    next.restore();
+    assert.equal(next.chatChosen(), false, String(view));
+  }
+});
