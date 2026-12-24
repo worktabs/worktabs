@@ -28,15 +28,17 @@ function fixture(t, backend, mode = 'success') {
   };
   const wsl = new EventEmitter();
   wsl.stopAgent = () => {};
+  let sockets = 0;
   wsl.request = async (request) => {
     calls.push(request);
+    if (request.op === 'editorSocket') return { socket: `/tmp/worktabs-test/${++sockets}.sock` };
+    if (request.op === 'openPort' && mode === 'port-retry' && request.port === 4600) {
+      throw Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' });
+    }
     if (request.op !== 'start') return;
     if (mode === 'transport-error') throw new Error('transport failed');
     launched.resolve();
     if (mode === 'early-exit') queueMicrotask(() => wsl.emit('instance-exit', request.name, 7));
-    if (mode === 'port-retry' && calls.filter((call) => call.op === 'start').length === 1) {
-      queueMicrotask(() => { wsl.emit('output', request.name, 'EADDRINUSE'); wsl.emit('instance-exit', request.name, 1); });
-    }
   };
   const manager = backend === 'local'
     ? new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions'), codeServerDir: path.join(dir, 'server'), locale: 'ja', runtime })
@@ -52,7 +54,7 @@ for (const backend of ['local', 'wsl']) {
   test(`${backend} launch returns matching authentication and common arguments, then emits one owned exit`, async (t) => {
     const f = fixture(t, backend); const exits = []; f.manager.on('exit', (...args) => exits.push(args));
     const result = await f.start();
-    const request = f.calls[0];
+    const request = f.calls.find((call) => call.args);
     assert.equal(result.port, 4600); assert.equal(result.cookie.name, 'code-server-session-tab'); assert.equal(result.cookie.value, request.env.HASHED_PASSWORD);
     assert.equal(request.env.WORKTABS_TAB_ID, 'tab');
     if (process.env.NODE_USE_SYSTEM_CA === undefined) assert.equal(request.env.NODE_USE_SYSTEM_CA, '1');
@@ -278,8 +280,64 @@ test('WSL preferred-port fallback releases the old handle and keeps its owner an
   assert.equal(f.ports.length, 2); assert.equal(f.ports[1][0], 0);
   assert.deepEqual([...f.ports[1][1]], [4400, 4600]);
   assert.equal(f.manager.instances.get('tab').owner, f.owner);
-  assert.deepEqual(f.calls.filter((call) => call.op === 'start').map((call) => call.name), ['tab:1', 'tab:2']);
+  assert.deepEqual(f.calls.filter((call) => call.op === 'openPort').map((call) => call.port), [4600, 4500]);
+  assert.deepEqual(f.calls.filter((call) => call.op === 'start').map((call) => call.name), ['tab:2']);
   f.manager.stop('tab'); assert.equal(f.stopped(), 2);
+});
+
+// The ports the agent was asked to open and close, in order.
+const portCalls = (f) => f.calls.filter((call) => /Port$/.test(call.op)).map((call) => `${call.op} ${call.port || call.tab}`);
+
+test('a WSL tab that resumes at once keeps its port without probing it, on a new private socket', async (t) => {
+  const f = fixture(t, 'wsl');
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await f.start()).port, 4600);
+    f.manager.stop('tab');
+  }
+  assert.equal(f.ports.length, 1, 'only the first start picks a port');
+  assert.deepEqual(portCalls(f), ['openPort 4600', 'openPort 4600', 'openPort 4600']);
+  const opened = f.calls.filter((call) => call.op === 'openPort').map((call) => call.socket);
+  assert.equal(new Set(opened).size, 3);
+  const starts = f.calls.filter((call) => call.op === 'start').map((call) => call.args);
+  assert.deepEqual(starts.map((args) => args[args.indexOf('--socket') + 1]), opened);
+  assert.ok(starts.every((args) => !args.includes('--bind-addr') && args[args.indexOf('--socket-mode') + 1] === '0600'));
+});
+
+test('a WSL start that nothing answers gives its port up, so that the next one picks again', async (t) => {
+  for (const mode of ['timeout', 'probe-error']) {
+    const f = fixture(t, 'wsl', mode);
+    await assert.rejects(f.start());
+    assert.deepEqual(portCalls(f), ['openPort 4600', 'closePort tab']);
+    await assert.rejects(f.start());
+    assert.equal(f.ports.length, 2);
+  }
+});
+
+test('a WSL start that was canceled, or whose code-server ended, keeps the port', async (t) => {
+  const ended = fixture(t, 'wsl', 'early-exit');
+  await assert.rejects(ended.start(), /ended/);
+  assert.deepEqual(portCalls(ended), ['openPort 4600']);
+
+  const canceled = fixture(t, 'wsl', 'pending');
+  const start = canceled.start();
+  await canceled.launched.promise;
+  canceled.manager.stop('tab');
+  canceled.health.resolve(200);
+  await assert.rejects(start, /stopped while starting/);
+  assert.deepEqual(portCalls(canceled), ['openPort 4600']);
+});
+
+test('a WSL port is probed again once the agent has ended, and closed when the worktree is removed', async (t) => {
+  const f = fixture(t, 'wsl');
+  f.manager.wsl.exec = async () => '';
+  await f.start();
+  f.manager.wsl.emit('agent-exit');
+  await f.start();
+  assert.equal(f.ports.length, 2);
+  f.manager.stop('tab');
+  f.manager.removeInstanceData('tab');
+  f.manager.removeInstanceData('tab');
+  assert.deepEqual(portCalls(f), ['openPort 4600', 'openPort 4600', 'closePort tab']);
 });
 
 test('the local manager still resolves a folder URL through the neutral helper', () => {

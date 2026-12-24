@@ -112,6 +112,10 @@ class WslCodeServerManager extends InstanceManager {
     // number: what to run when one ends.
     /** @type {Map<number, () => void>} */
     this.links = new Map();
+    // The port the agent keeps bound for each WSL tab, also while it is suspended (wsl-agent.js
+    // openPort).
+    /** @type {Map<string, number>} */
+    this.boundPorts = new Map();
     this.runtime = { forward, ...launchRuntime(options.runtime) };
     this.wsl = options.wsl || wslDistro(this.distro);
     this.seq = 0;
@@ -135,6 +139,7 @@ class WslCodeServerManager extends InstanceManager {
     this.wsl.on('agent-exit', () => {
       // Its links ended with it, and their numbers start again.
       for (const link of [...this.links.keys()]) this.endLink(link);
+      this.boundPorts.clear();
       for (const instance of [...this.instances.values()]) this.onExit(instance.key, this.host ? t('SSH connection ended') : t('The WSL agent ended'));
     });
     this.wsl.on('output', (key, text) => {
@@ -583,7 +588,9 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner) {
-    const port = await this.runtime.pickPort(preferredPort, avoid);
+    // On Windows, a port the agent keeps bound looks taken: by this tab.
+    const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
+      : await this.runtime.pickPort(preferredPort, avoid);
     const userDataDir = this.userDataDir(tabId);
     const shared = await this.runtime.prepare({
       files: this.files, extensionsDir: this.extensionsDir, userDataDir,
@@ -600,10 +607,9 @@ class WslCodeServerManager extends InstanceManager {
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
       if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
-      let socket = '';
+      const { socket } = await this.wsl.request({ op: 'editorSocket' }, 15000);
+      if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       if (this.host) {
-        socket = (await this.wsl.request({ op: 'editorSocket' }, 15000)).socket;
-        if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
         const tunnel = this.runtime.forward(this.host, port, socket, () => {
           if (!this.isCurrent(tabId, instance)) return;
           this.stop(tabId, instance);
@@ -611,11 +617,13 @@ class WslCodeServerManager extends InstanceManager {
         });
         instance.tunnel = tunnel;
         await tunnel.started;
-        if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+      } else {
+        await this.bindPort(tabId, port, socket);
       }
+      if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
-          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], port, socket, tabId, locale: this.locale, folder: linuxFolder }),
+          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
         env: {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
@@ -631,17 +639,33 @@ class WslCodeServerManager extends InstanceManager {
         health: () => this.runtime.health(serverFolderUrl(port, linuxFolder), { Cookie: cookie.name + '=' + cookie.value }),
       } : this.runtime;
       await waitReady({ port, runtime, current: () => this.isCurrent(tabId, instance),
-        error: () => {
-          if (instance.exit === undefined) return null;
-          return Object.assign(new Error(t('code-server ended ({reason})', { reason: instance.exit })),
-            { portTaken: /EADDRINUSE/.test(instance.output) });
-        } });
+        error: () => (instance.exit === undefined ? null : new Error(t('code-server ended ({reason})', { reason: instance.exit }))) });
       instance.started = true;
       return { port, cookie };
     } catch (error) {
+      // Nothing answered: another program may have the port on Windows, so the next start picks
+      // one again. A start that was stopped, or whose code-server ended, says nothing about the port.
+      if (this.isCurrent(tabId, instance) && instance.exit === undefined) this.unbindPort(tabId);
       this.stop(tabId, instance);
       throw error;
     }
+  }
+
+  // Has the agent bind the tab's port, or keep it bound, for the code-server at `socket`.
+  /** @param {string} tabId @param {number} port @param {string} socket */
+  async bindPort(tabId, port, socket) {
+    try {
+      await this.wsl.request({ op: 'openPort', tab: tabId, port, socket }, 15000);
+    } catch (error) {
+      this.boundPorts.delete(tabId);
+      throw Object.assign(error, { portTaken: error.code === 'EADDRINUSE' });
+    }
+    this.boundPorts.set(tabId, port);
+  }
+
+  /** @param {string} tabId */
+  unbindPort(tabId) {
+    if (this.boundPorts.delete(tabId)) this.wsl.request({ op: 'closePort', tab: tabId }).catch(() => {});
   }
 
   onExit(key, code) {
@@ -675,6 +699,7 @@ class WslCodeServerManager extends InstanceManager {
   }
 
   removeInstanceData(tabId) {
+    this.unbindPort(tabId);
     if (this.home) this.wsl.exec('rm', ['-rf', '--', this.userDataDir(tabId)]).catch(() => {});
   }
 }

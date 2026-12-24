@@ -119,7 +119,7 @@ test('SSH agent keeps new settings and their directories private', linux, async 
   assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
 });
 
-test('SSH tabs get separate sockets under a private directory for the life of the agent', linux, async (t) => {
+test('tabs get separate sockets under a private directory for the life of the agent', linux, async (t) => {
   const agent = startAgent(t);
   const { socket } = await agent.request({ op: 'editorSocket' });
   const second = await agent.request({ op: 'editorSocket' });
@@ -132,6 +132,115 @@ test('SSH tabs get separate sockets under a private directory for the life of th
   agent.proc.stdin.end();
   assert.equal(await agent.exited, 0);
   assert.equal(fs.existsSync(dir), false);
+});
+
+// A stand-in for code-server on a private socket: answers every request with `body`, except
+// /open, which it leaves unanswered.
+async function editorOn(t, socket, body) {
+  const server = http.createServer((req, res) => { if (req.url !== '/open') res.end(body); });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  await new Promise((resolve) => server.listen(socket, () => resolve(undefined)));
+  return server;
+}
+
+// What the tab's port answers, or the error's code.
+const fetchPort = (port, url = '/') => new Promise((resolve) => {
+  http.get({ host: '127.0.0.1', port, path: url, agent: false }, (res) => {
+    const chunks = [];
+    res.on('data', (chunk) => chunks.push(chunk));
+    res.on('end', () => resolve(Buffer.concat(chunks).toString()));
+    res.on('error', (error) => resolve(error.code));
+  }).on('error', (error) => resolve(error.code));
+});
+
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+const canBind = (port) => new Promise((resolve) => {
+  const server = net.createServer();
+  server.once('error', () => resolve(false));
+  server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+});
+
+test('a tab\'s port stays bound between code-servers, and each connection ends with its own', linux, async (t) => {
+  const agent = startAgent(t);
+  const port = await freePort();
+  const big = 'x'.repeat(5 * 1024 * 1024);
+  for (const body of ['first', 'second', big]) {
+    const { socket } = await agent.request({ op: 'editorSocket' });
+    assert.equal((await agent.request({ op: 'openPort', tab: 'a', port, socket })).ok, true);
+    assert.equal(await fetchPort(port), 'ECONNRESET', 'nothing listens on the new socket yet');
+    const server = await editorOn(t, socket, body);
+    assert.equal(await fetchPort(port), body);
+    const waiting = fetchPort(port, '/open');
+    await waitFor(() => new Promise((resolve) => server.getConnections((_error, count) => resolve(count > 0))));
+    server.close();
+    server.closeAllConnections();
+    assert.equal(await waiting, 'ECONNRESET');
+    assert.equal(await canBind(port), false);
+  }
+});
+
+test('the ports of two tabs reach their own code-server, and closing one leaves the other', linux, async (t) => {
+  const agent = startAgent(t);
+  const tabs = [];
+  for (const body of ['one', 'two']) {
+    const { socket } = await agent.request({ op: 'editorSocket' });
+    const port = await freePort();
+    await editorOn(t, socket, body);
+    await agent.request({ op: 'openPort', tab: body, port, socket });
+    tabs.push(port);
+  }
+  assert.deepEqual(await Promise.all(tabs.map((port) => fetchPort(port))), ['one', 'two']);
+  // Two new tabs can pick the same free port. The second must not take over the first's.
+  const taken = await agent.request({ op: 'openPort', tab: 'three', port: tabs[0], socket: '/tmp/none.sock' });
+  assert.deepEqual([taken.ok, taken.code], [false, 'EADDRINUSE']);
+  assert.equal(await fetchPort(tabs[0]), 'one');
+  const waiting = fetchPort(tabs[0], '/open');
+  await sleep(100);
+  await agent.request({ op: 'closePort', tab: 'one' });
+  assert.equal(await waiting, 'ECONNRESET');
+  assert.equal(await canBind(tabs[0]), true);
+  assert.equal(await fetchPort(tabs[1]), 'two');
+  // The agent's end releases the rest, also with connections open.
+  const last = fetchPort(tabs[1], '/open');
+  await sleep(100);
+  agent.proc.stdin.end();
+  assert.equal(await agent.exited, 0);
+  assert.equal(await last, 'ECONNRESET');
+  assert.equal(await canBind(tabs[1]), true);
+});
+
+test('a tab that starts again while its port is being bound, or on another port, keeps one port', linux, async (t) => {
+  const agent = startAgent(t);
+  const [port, next] = [await freePort(), await freePort()];
+  const { socket } = await agent.request({ op: 'editorSocket' });
+  await editorOn(t, socket, 'latest');
+  const both = await Promise.all(['/tmp/none.sock', socket].map((to) => agent.request({ op: 'openPort', tab: 'a', port, socket: to })));
+  assert.deepEqual(both.map(({ ok }) => ok), [true, true]);
+  assert.equal(await fetchPort(port), 'latest');
+  assert.equal((await agent.request({ op: 'openPort', tab: 'a', port: next, socket })).ok, true);
+  assert.equal(await fetchPort(next), 'latest');
+  assert.equal(await canBind(port), true);
+});
+
+test('a port another program has is refused with its code, and is not taken over', linux, async (t) => {
+  const agent = startAgent(t);
+  const other = http.createServer((_req, res) => res.end('other'));
+  t.after(() => other.close());
+  await new Promise((resolve) => other.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const { port } = other.address();
+  const refused = await agent.request({ op: 'openPort', tab: 'a', port, socket: '/tmp/none.sock' });
+  assert.deepEqual([refused.ok, refused.code], [false, 'EADDRINUSE']);
+  assert.equal(await fetchPort(port), 'other');
+  for (const bad of [{ port: 0, socket: '/tmp/a.sock' }, { port, socket: 'a.sock' }, { port: String(port), socket: '/tmp/a.sock' }]) {
+    assert.equal((await agent.request({ op: 'openPort', tab: 'a', ...bad })).ok, false);
+  }
 });
 
 // These need no /proc, so they run everywhere.
