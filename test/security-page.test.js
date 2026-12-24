@@ -545,8 +545,8 @@ test('the status chips show the mode, the rules and what each environment can ap
     mode: { app: 'standard', scopes: { strict: 2 } },
     rules: { status: 'trusted', count: 9, problems: 0 },
     environments: [
-      { environment: 'app', level: 'enforce', state: 'active', modes: ['standard'], unavailable: [], handoff: true },
-      { environment: 'windows', level: 'enforce', state: 'active', modes: ['standard', 'strict'], unavailable: [], handoff: false },
+      { environment: 'app', level: 'enforce', state: 'active', modes: ['strict'], unavailable: [], asks: false, handoff: true },
+      { environment: 'windows', level: 'enforce', state: 'active', modes: ['standard', 'strict'], unavailable: [], asks: true, handoff: false },
       { environment: 'wsl:Ubuntu', level: 'observe', state: 'active', modes: ['standard'], unavailable: ['standard'], handoff: false },
       { environment: 'ssh:dev', level: 'none', state: 'active', modes: ['strict'], unavailable: ['strict'], handoff: false },
       { environment: 'macos', level: 'observe', state: 'interrupted', modes: ['standard'], unavailable: ['standard'], handoff: false },

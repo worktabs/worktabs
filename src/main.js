@@ -479,10 +479,11 @@ const securityActions = createSecurityActions({
     const event = outboundActivity.recent().find((item) => item.seq === ref.live);
     return event ? feedRecord(event, environmentOf) : null;
   },
-  // A rule from a tab blocks its programs only where their way out enforces. Worktabs' own and
-  // unknown sources are Electron's, which enforces.
-  enforced: (source) => {
-    if (source.kind !== 'workload') return true;
+  // A rule blocks where the connection's way out enforces: Electron's paths (a tab's workbench
+  // and webviews too) always do; a tab's programs only where their way out does. A card's
+  // connection is held by the core, which asks only where it enforces.
+  enforced: ({ path, source }) => {
+    if (path === null || !['core-local', 'workloads'].includes(path) || source.kind !== 'workload') return true;
     const tab = [...tabs.values()].find((item) => item.folder === source.worktree);
     return Boolean(tab) && outboundCapability(tab).level === 'enforce';
   },

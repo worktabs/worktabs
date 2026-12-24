@@ -34,11 +34,12 @@ test('Worktabs’ own chip comes from its Electron paths; each environment of th
     ],
   });
   assert.deepEqual(status.environments, [
-    { environment: 'app', level: 'enforce', state: 'active', modes: ['standard'], unavailable: [], handoff: false },
-    { environment: 'windows', level: 'enforce', state: 'unverified', modes: ['standard', 'strict'], unavailable: [], handoff: false },
+    { environment: 'app', level: 'enforce', state: 'active', modes: ['standard'], unavailable: [], asks: false, handoff: false },
+    // The core's path can hold a connection, so Strict asks there.
+    { environment: 'windows', level: 'enforce', state: 'unverified', modes: ['standard', 'strict'], unavailable: [], asks: true, handoff: false },
     // Records only: Standard and Offline are asked for there, and neither applies.
-    { environment: 'wsl:Ubuntu', level: 'observe', state: 'active', modes: ['standard', 'offline'], unavailable: ['standard', 'offline'], handoff: false },
-    { environment: 'macos', level: 'enforce', state: 'interrupted', modes: ['standard'], unavailable: ['standard'], handoff: false },
+    { environment: 'wsl:Ubuntu', level: 'observe', state: 'active', modes: ['standard', 'offline'], unavailable: ['standard', 'offline'], asks: false, handoff: false },
+    { environment: 'macos', level: 'enforce', state: 'interrupted', modes: ['standard'], unavailable: ['standard'], asks: false, handoff: false },
   ]);
 });
 
@@ -51,4 +52,15 @@ test('with no trusted rules, no mode applies and the problems of the file are co
   assert.deepEqual(status.rules, { status: 'invalid', count: 0, problems: 2 });
   assert.deepEqual(status.environments[0].modes, []);
   assert.equal(status.environments[0].level, 'none');
+});
+
+test('in Strict, Worktabs’ own chip blocks but never asks: Electron cannot hold a request', () => {
+  const strict = /** @type {any} */ (parsePolicy(JSON.stringify({ version: 1, mode: 'strict' })).policy);
+  const status = securityStatus({
+    rules: { status: 'trusted', policy: strict, text: '', pending: null }, app: /** @type {any} */ (electronPaths('win32')),
+    tabs: [tab('C:/repos/api-fix', 'windows', 'enforce'), tab('/home/u/web', 'wsl:Ubuntu', 'observe')],
+  });
+  assert.deepEqual(status.environments.map((item) => [item.environment, item.modes, item.asks]), [
+    ['app', ['strict'], false], ['windows', ['strict'], true], ['wsl:Ubuntu', ['strict'], false],
+  ]);
 });

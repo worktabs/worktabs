@@ -19,7 +19,7 @@ const { draftOptions, previewRule } = require('./rule-draft');
  */
 /**
  * A row as the feed and the history keep it (security-feed.js FeedRecord, history.js).
- * @typedef {{ protocol: string, host: string | null, port: number | null, reason: string,
+ * @typedef {{ path: string, protocol: string, host: string | null, port: number | null, reason: string,
  *   matched?: { reason: string } | null, source: { kind: string, repository: string | null, worktree: string | null } }} Row
  */
 
@@ -28,23 +28,24 @@ const { draftOptions, previewRule } = require('./rule-draft');
  *   rules: { current: () => import('./rules-store').RulesState, text: () => string | null, write: (text: string) => true | { error: string } },
  *   prompts: ReturnType<typeof import('./prompts').createPrompts>,
  *   row: (ref: { live: number } | { report: number }) => Row | null,
- *   enforced: (source: DraftFrom['source']) => boolean,
+ *   enforced: (from: { path: string | null, source: DraftFrom['source'] }) => boolean,
  * }} options
- * `row`: the row a number names, or null. `enforced`: whether the environment of a source can
- * block, so a rule there does more than record.
+ * `row`: the row a number names, or null. `enforced`: whether the way the connection went can
+ * block, so a rule there does more than record. `path` is the row's (an Electron path, or the
+ * core's), or null for a card, which the core holds only where it enforces.
  */
 function createSecurityActions({ rules, prompts, row, enforced }) {
   /**
    * The connection a rule is made from.
    * @param {unknown} ref
-   * @returns {DraftFrom | { error: string }}
+   * @returns {(DraftFrom & { path: string | null }) | { error: string }}
    */
   function fromRef(ref) {
     const value = ref && typeof ref === 'object' ? /** @type {Record<string, unknown>} */ (ref) : {};
     if (typeof value.prompt === 'string') {
       const card = prompts.get(value.prompt);
       if (!card) return { error: t('This approval has ended. Make a rule from its row instead.') };
-      return { protocol: card.protocol, host: card.host, port: card.port, source: card.source };
+      return { path: null, protocol: card.protocol, host: card.host, port: card.port, source: card.source };
     }
     const number = Number.isSafeInteger(value.live) ? { live: /** @type {number} */ (value.live) }
       : Number.isSafeInteger(value.report) ? { report: /** @type {number} */ (value.report) } : null;
@@ -53,7 +54,10 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
     // A link handed to another app by its scheme has no destination a rule can name.
     if (found.host === null || found.port === null) return { error: t('This connection has no destination a rule can name.') };
     const reason = (/** @type {string} */ code) => found.reason === code || found.matched?.reason === code;
-    return { protocol: found.protocol, host: found.host, port: found.port, internal: reason('internal-address'), offline: reason('offline'), source: found.source };
+    return {
+      path: found.path, protocol: found.protocol, host: found.host, port: found.port,
+      internal: reason('internal-address'), offline: reason('offline'), source: found.source,
+    };
   }
 
   /**
@@ -89,7 +93,7 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
     const notes = [...result.notes];
     const prompt = isPrompt(ref);
     if (prompt) notes.unshift({ code: picked.action === 'allow' ? 'held-allow' : 'held-deny' });
-    if (!enforced(from.source)) notes.push({ code: 'records-only' });
+    if (!enforced({ path: from.path, source: from.source })) notes.push({ code: 'records-only' });
     return { from, options, rule: result.rule, notes };
   }
 

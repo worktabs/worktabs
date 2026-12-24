@@ -190,7 +190,7 @@ The chips above the tabs:
 
 - **Mode:** the app's mode, and how many worktrees and repositories are set to another one. While no version of the rules file is trusted, no mode applies and only local services are allowed.
 - **Rules:** how many rules apply, or that there are none and the default (Monitor) applies. A changed or invalid file waiting for your review is shown with what applies meanwhile: the rules applied before, or only local services.
-- **Environments:** Worktabs itself (its Electron requests) and each environment of the open tabs, with what it can do: blocks, records only, or not covered, and whether it is unverified or interrupted. Where the tabs ask for a mode the environment cannot apply, the chip says which mode is unavailable. It is never shown as Monitor. Where a tab's mode is Strict and the environment blocks, the chip says Strict asks.
+- **Environments:** Worktabs itself (its Electron requests) and each environment of the open tabs, with what it can do: blocks, records only, or not covered, and whether it is unverified or interrupted. Where the tabs ask for a mode the environment cannot apply, the chip says which mode is unavailable. It is never shown as Monitor. Where a tab's mode is Strict and the environment can hold its connections for an answer, the chip says Strict asks. Worktabs' own chip never does: Electron cannot hold a request.
 
 The chips follow the rules file and the tabs as they change. The **Recording of tabs** cell stays beside them until the chips take it over ([#374](https://github.com/worktabs/worktabs/issues/374)).
 

@@ -22,9 +22,11 @@ const { modeOf } = require('./policy');
  */
 /**
  * One chip. `modes` are the modes asked for there, strictest last; `unavailable` those it cannot
- * apply. `app` is Worktabs' own requests through Electron.
+ * apply. `asks`: Strict is asked for there and a path can hold a connection for an answer;
+ * Electron's cannot, so Worktabs' own chip never asks. `app` is Worktabs' own requests through
+ * Electron.
  * @typedef {{ environment: string, level: Level, state: 'active' | 'unverified' | 'interrupted',
- *   modes: Mode[], unavailable: Mode[], handoff: boolean }} EnvironmentStatus
+ *   modes: Mode[], unavailable: Mode[], asks: boolean, handoff: boolean }} EnvironmentStatus
  */
 /**
  * @typedef {{
@@ -88,6 +90,7 @@ function chip(environment, paths, asked) {
   const unavailable = modes.filter((mode) => paths.some((item) => protection(/** @type {Mode} */ (mode), item).effective === 'unavailable'));
   return {
     environment, level, state, modes: /** @type {Mode[]} */ (modes), unavailable: /** @type {Mode[]} */ (unavailable),
+    asks: modes.includes('strict') && !unavailable.includes('strict') && paths.some((item) => !item.path.startsWith('electron-')),
     handoff: paths.some((item) => Boolean(item.handoff)),
   };
 }

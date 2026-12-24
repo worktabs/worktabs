@@ -26,17 +26,19 @@ function setup({ text = STRICT, pending = null, enforced = true } = {}) {
   const prompts = createPrompts({ schedule: () => 0, cancel: () => {} });
   /** @type {Map<string, any>} */
   const rows = new Map([
-    ['live:7', { protocol: 'https', host: 'pypi.org', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
+    ['live:7', { path: 'electron-tabs', protocol: 'https', host: 'pypi.org', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:3', { protocol: 'https', host: 'db.internal', port: 5432, reason: 'internal-address', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['live:8', { protocol: 'https', host: 'user.github.io', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:5', { protocol: 'https', host: 'db.corp.example', port: 443, reason: 'monitor', matched: { action: 'deny', reason: 'offline' }, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:4', { protocol: 'mailto', host: null, port: null, reason: 'default-allow', matched: null, source: { kind: 'app', repository: null, worktree: null } }],
   ]);
+  /** @type {any[]} */
+  const asked = [];
   const actions = createSecurityActions({
-    rules, prompts, enforced: () => enforced,
+    rules, prompts, enforced: (from) => { asked.push(from.path); return enforced; },
     row: (ref) => rows.get('live' in ref ? `live:${ref.live}` : `report:${ref.report}`) || null,
   });
-  return { actions, prompts, store };
+  return { actions, prompts, store, asked };
 }
 
 const choice = { action: 'allow', host: 'exact', protocol: 'this', port: 'this', scope: 'worktree' };
@@ -62,6 +64,14 @@ test('a rule from a Live row: the main process reads the row, previews the rule 
   assert.deepEqual(actions.save({ live: 7 }, choice), { saved: true, rule: 'allow-pypi.org' });
   assert.equal(store.written.length, 1);
   assert.match(store.written[0], /"id": "allow-pypi.org"/);
+});
+
+test('whether a rule blocks is asked with the way the connection went: the row’s path, or none for a held card', () => {
+  const { actions, prompts, asked } = setup();
+  actions.preview({ live: 7 }, choice);
+  const held = hold(prompts);
+  actions.preview({ prompt: held.id }, choice);
+  assert.deepEqual(asked, ['electron-tabs', null]);
 });
 
 test('choices other than those offered are refused, never read as "all"', () => {

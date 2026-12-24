@@ -480,7 +480,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
         chips.push(chip('interrupted', [name, ' ', i(t('interrupted'))], t('This path stopped working. Worktabs is starting it again.')));
       } else if (item.level === 'enforce') {
         const parts = [name, ' ', t('blocks')];
-        if (item.modes.includes('strict')) parts.push(' · ', t('Strict asks'));
+        if (item.asks) parts.push(' · ', t('Strict asks'));
         if (item.state === 'unverified') parts.push(' · ', i(t('unverified')));
         chips.push(chip(`enforce${item.state === 'unverified' ? ' unverified' : ''}`, parts, t('Worktabs decides each connection here before anything is sent.')));
       } else if (item.level === 'observe') {
