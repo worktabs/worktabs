@@ -10,7 +10,7 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
-To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, search for a repository or folder, or choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
+To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. **Recent projects** lists those you prompted in, newest first, then those whose tabs you only used. **Other projects** holds the rest by name and starts collapsed, unless there are no recent projects. Typing searches both. You can also choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
 
 The picker has its own filter. Press Escape to cancel without changing the current conversation or your session filters.
 

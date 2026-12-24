@@ -316,6 +316,25 @@ const sidebarModel = (() => {
     }
     return cards;
   }
-  return { sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  // The New chat picker's projects: the recent ones, prompted before only used, newest first;
+  // the rest by name.
+  function projectChoices(state) {
+    /** @type {{ name: string, path: string, kind: 'repo' | 'folder' }[]} */
+    const projects = [];
+    for (const group of groups(state)) {
+      if (group.git) projects.push({ name: group.name, path: group.path, kind: 'repo' });
+      else for (const { path } of foldersOf(state, group)) projects.push({ name: basename(path), path, kind: 'folder' });
+    }
+    const prompted = ({ path }) => state.repoPrompted[keyOf(path)] || 0;
+    const used = ({ path }) => state.repoUsed[keyOf(path)] || 0;
+    const byName = (a, b) => NAMES.compare(a.name, b.name) || NAMES.compare(a.path, b.path);
+    return {
+      recent: projects.filter((project) => prompted(project) || used(project))
+        .sort((a, b) => prompted(b) - prompted(a) || used(b) - used(a) || byName(a, b)),
+      other: projects.filter((project) => !prompted(project) && !used(project)).sort(byName),
+    };
+  }
+
+  return { projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

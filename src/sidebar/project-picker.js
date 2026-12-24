@@ -5,10 +5,15 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   const list = document.getElementById('project-list');
   const back = document.getElementById('project-back');
   const browse = document.getElementById('project-browse');
-  const { groups, basename, foldersOf, branchOf, folderName, keyOf } = sidebarModel;
+  const { groups, projectChoices, foldersOf, branchOf, folderName, keyOf } = sidebarModel;
   let projectQuery = '';
-  /** @type {{ name: string, path: string, kind: 'repo' | 'folder' | 'branch' }[]} */
-  let choices = [];
+  /** @typedef {{ name: string, path: string, kind: 'repo' | 'folder' | 'branch' }} Choice */
+  /** @typedef {{ key?: 'recent' | 'other', label?: string, items: Choice[] }} Section */
+  /** @type {Section[]} */
+  let listing = [];
+  // The sections the user folded or unfolded since New chat opened the picker.
+  /** @type {{ recent?: boolean, other?: boolean }} */
+  let toggled = {};
   const discovering = () => !state.reposKnown || !state.tabsKnown || state.readingRepos;
   let waitingForProjects = false;
   let revision = 0;
@@ -19,19 +24,57 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     list.replaceChildren(note);
   }
 
+  function projectRow({ name, path, kind }) {
+    const button = el('button', 'project');
+    button.type = 'button';
+    button.title = path;
+    button.append(icon(kind), el('span', '', name), el('small', '', path));
+    button.addEventListener('click', () => kind === 'repo' ? selectProject(name, path) : start(path));
+    return button;
+  }
+
+  /** @param {Section} group */
+  function section({ key, label, items }) {
+    // With nothing recent, the rest is open, so that the list is not blank.
+    const open = toggled[key] ?? (key === 'recent' || listing[0].items.length === 0);
+    const body = el('div');
+    body.id = `${key}-projects`;
+    body.hidden = !open;
+    body.append(...items.map(projectRow));
+    const toggle = el('button', 'section-label');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-controls', body.id);
+    toggle.append(icon('chevron'), el('span', '', label));
+    if (key === 'other') toggle.append(el('span', 'count', String(items.length)));
+    // In place, so that the heading keeps the focus and the list its scroll position.
+    toggle.addEventListener('click', () => {
+      toggled[key] = body.hidden;
+      body.hidden = !body.hidden;
+      toggle.setAttribute('aria-expanded', String(!body.hidden));
+    });
+    const head = el('h3', 'section-head');
+    head.append(toggle);
+    const node = el('section');
+    node.append(head, body);
+    return node;
+  }
+
+  // The list's buttons that are not in a folded section, headings included.
+  function shownButtons() {
+    return [...list.querySelectorAll('button')].filter((button) => !/** @type {HTMLElement} */ (button.parentNode).hidden);
+  }
+
   function render() {
     const query = filter.value.trim().toLowerCase();
-    const buttons = [];
-    for (const { name, path, kind } of choices) {
-      if (query && !name.toLowerCase().includes(query) && !path.toLowerCase().includes(query)) continue;
-      const button = el('button');
-      button.type = 'button';
-      button.title = path;
-      button.append(icon(kind), el('span', '', name), el('small', '', path));
-      button.addEventListener('click', () => kind === 'repo' ? selectProject(name, path) : start(path));
-      buttons.push(button);
-    }
-    if (buttons.length) list.replaceChildren(...buttons);
+    const matching = ({ name, path }) => name.toLowerCase().includes(query) || path.toLowerCase().includes(query);
+    // A search goes through every section and lists the matches without headings.
+    const nodes = listing.flatMap((group) => {
+      const items = group.items.filter(matching);
+      if (!items.length) return [];
+      return group.key && !query ? [section(group)] : items.map(projectRow);
+    });
+    if (nodes.length) list.replaceChildren(...nodes);
     else message(waitingForProjects ? t('Loading…') : t('No matches'));
     list.scrollTop = 0;
   }
@@ -44,15 +87,11 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     back.hidden = true;
     filter.hidden = false;
     filter.value = projectQuery;
-    choices = [];
-    const projects = groups(state).sort((a, b) => Number(Boolean(b.tabs.length)) - Number(Boolean(a.tabs.length)));
-    for (const group of projects) {
-      if (group.git) {
-        choices.push({ name: group.name, path: group.path, kind: 'repo' });
-      } else {
-        for (const { path } of foldersOf(state, group)) choices.push({ name: basename(path), path, kind: 'folder' });
-      }
-    }
+    const { recent, other } = projectChoices(state);
+    listing = [
+      { key: 'recent', label: t('Recent projects'), items: recent },
+      { key: 'other', label: t('Other projects'), items: other },
+    ];
     render();
     filter.focus();
   }
@@ -76,9 +115,9 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     if (!targets.length) return message(t('No worktrees'));
     if (targets.length === 1) return start(targets[0].path);
     title.textContent = t('Select a worktree');
-    choices = targets.map((folder) => ({
+    listing = [{ items: targets.map((folder) => ({
       name: branchOf(folder) || folderName(folder), path: folder.path, kind: 'branch',
-    }));
+    })) }];
     filter.hidden = false;
     filter.value = '';
     render();
@@ -95,6 +134,7 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   newChat.addEventListener('click', () => {
     if (newChat.getAttribute('aria-busy') === 'true') return;
     projectQuery = '';
+    toggled = {};
     showProjects();
     dialog.showModal();
   });
@@ -104,7 +144,7 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   filter.addEventListener('input', render);
   filter.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
-    if (event.key === 'Enter') list.querySelector('button')?.click();
+    if (event.key === 'Enter') shownButtons().find((button) => button.classList.contains('project'))?.click();
   });
   dialog.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
@@ -114,11 +154,13 @@ function attachProjectPicker({ newChat, state, el, icon }) {
       return;
     }
     if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    const rows = [...list.querySelectorAll('button')];
+    const rows = shownButtons();
     const index = rows.indexOf(/** @type {HTMLButtonElement} */ (event.target));
     if (index < 0 && event.target !== filter) return;
     event.preventDefault();
-    if (event.key === 'ArrowDown') rows[index + 1]?.focus();
+    // From the filter, past the headings to the first project, if one shows.
+    const first = event.target === filter && rows.find((row) => row.classList.contains('project'));
+    if (event.key === 'ArrowDown') (first || rows[index + 1])?.focus();
     else (rows[index - 1] || filter).focus();
   });
 

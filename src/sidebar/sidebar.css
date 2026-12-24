@@ -455,10 +455,12 @@ body {
 
 #project-list {
   overflow-y: auto;
+  /* A focused row scrolls into view below the section heading that stays at the top. */
+  scroll-padding-top: 27px;
   scrollbar-color: var(--scrollbar) transparent;
 }
 
-#project-list button {
+#project-list .project {
   width: 100%;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
