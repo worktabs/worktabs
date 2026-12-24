@@ -207,12 +207,9 @@ class TabLifecycle {
       const navigation = this.deps.navigate(tab, manager.folderUrl(result.port, tab.folder));
       this.notify();
       // An aborted load (such as a reload) must also release the overlay.
-      const release = () => {
-        if (!this.currentRun(run)) return;
-        tab.startup = null;
-        if (this.activeId === tab.id) this.deps.startupChanged?.();
-      };
-      Promise.resolve(navigation).then(release, release);
+      Promise.resolve(navigation).then(() => this.cover(run), () => {
+        if (this.currentRun(run)) this.showStartup(tab, null);
+      });
     } catch (error) {
       if (!this.currentRun(run)) return;
       this.runs.delete(tab.id);
@@ -230,6 +227,38 @@ class TabLifecycle {
       // A stop during preparation cannot kill a process that has not been spawned yet.
       if (!this.currentRun(run) && run.launched) run.manager.stop(tab.id);
     }
+  }
+
+  showStartup(tab, startup) {
+    tab.startup = startup;
+    if (this.activeId === tab.id) this.deps.startupChanged?.();
+  }
+
+  // The cover comes off a tab whose page has loaded, or stays a little longer over one that is to
+  // show in Chat (immersive-chat.js).
+  cover(run) {
+    const { tab } = run;
+    if (!this.currentRun(run)) return;
+    const held = this.deps.holdCover?.(tab);
+    if (!held) {
+      if (tab.startup) this.showStartup(tab, null);
+      return;
+    }
+    const startup = startupSnapshot(tab.startup, { phase: 'chat' });
+    this.showStartup(tab, startup);
+    // A page loaded again meanwhile has a cover of its own.
+    const release = () => {
+      if (this.currentRun(run) && tab.startup === startup) this.showStartup(tab, null);
+    };
+    held.then(release, release);
+  }
+
+  // A running tab's page was loaded again, by the app or by VS Code. The first load has its cover.
+  reloaded(tab) {
+    const run = this.runs.get(tab.id);
+    if (!run || tab.server !== 'running' || (tab.startup && tab.startup.stage.phase !== 'chat')) return;
+    tab.startup = null;
+    this.cover(run);
   }
 
   exited(id, code, owner) {

@@ -4,11 +4,16 @@
 // narrowest. So the workspace state, which lives as long as that layout, keeps that the app
 // maximized and the width the side bar had.
 const MAXIMIZED = 'worktabs.immersiveChat';
+// VS Code saves its layout every 5 seconds. Stopped sooner after a restore, it comes back
+// maximized, so what was kept is dropped only once the restored layout is saved.
+const LAYOUT_SAVED_MS = 10000;
+let dropping;
 
 // { maximized: true, sidebar }: the side bar's width, null while it is closed. With `leftover`,
 // restores only what an earlier run of VS Code left maximized. Resolves the width kept.
 async function setChatLayout(vscode, state, { maximized, sidebar = null, leftover = false } = {}) {
   if (maximized) {
+    clearTimeout(dropping);
     await state.update(MAXIMIZED, { sidebar });
     await vscode.commands.executeCommand('workbench.action.maximizeAuxiliaryBar');
     await vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar');
@@ -17,7 +22,8 @@ async function setChatLayout(vscode, state, { maximized, sidebar = null, leftove
   const kept = state.get(MAXIMIZED);
   if (leftover && !kept) return { sidebar: null };
   await vscode.commands.executeCommand('workbench.action.restoreAuxiliaryBar');
-  await state.update(MAXIMIZED, undefined);
+  clearTimeout(dropping);
+  dropping = setTimeout(() => state.update(MAXIMIZED, undefined), LAYOUT_SAVED_MS);
   return { sidebar: kept?.sidebar ?? null };
 }
 

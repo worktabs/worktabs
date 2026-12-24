@@ -1,6 +1,6 @@
 // tabs.json: the open tabs, the port each tab last used (closed ones too, so a tab's VS Code
 // workbench state survives), when each repository was last used and last prompted,
-// and the width of the chat in each repository's primary.
+// the width of the chat in each repository's primary, and whether Chat or Code is chosen.
 const fs = require('fs');
 const { replaceFile } = require('../replace-file');
 
@@ -14,6 +14,14 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
   // New chat picker lists the recent ones first. Kept here as conversation rows go with their tab.
   let repoUsed = new Map();
   let repoPrompted = new Map();
+
+  // Chat or Code in the header, one choice for all tabs (immersive-chat.js).
+  let view = 'code';
+
+  function chooseChat(chat) {
+    view = chat ? 'chat' : 'code';
+    return save();
+  }
 
   // A tab counts for the repository the side bar groups it under (view-state.js); outside git,
   // for its own folder, which is how the side bar lists a ghq checkout of another version control
@@ -48,6 +56,7 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
       repoUsed: latest(repoUsed),
       repoPrompted: latest(repoPrompted),
       chatWidths: chatWidths.toJSON(),
+      view,
     };
     const text = `${JSON.stringify(data, null, 2)}\n`;
     pending = pending.then(() => write(file, text)).catch(onError);
@@ -62,6 +71,8 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
     } catch {
       return;
     }
+    // Before the first tab is activated, which starts it.
+    view = saved.view === 'chat' ? 'chat' : 'code';
     repoUsed = savedTimes(saved.repoUsed);
     repoPrompted = savedTimes(saved.repoPrompted);
     chatWidths.load(saved.chatWidths);
@@ -69,7 +80,7 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
   }
 
   return {
-    save, restore, markTabUsed, markTabPrompted,
+    save, restore, markTabUsed, markTabPrompted, chooseChat, chatChosen: () => view === 'chat',
     repoUsed: () => Object.fromEntries(repoUsed), repoPrompted: () => Object.fromEntries(repoPrompted),
   };
 }

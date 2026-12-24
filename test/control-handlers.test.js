@@ -143,11 +143,10 @@ test('dialog polling returns null when the last prompt has closed', () => {
   assert.equal(handlers.eval({ id: 'dialog', js: 'document.title' }), null);
 });
 
-test('the chat view of a tab is switched as the header does it, and only for a tab', () => {
+test('Chat or Code is chosen for all tabs as the header does it', () => {
   const asked = [];
-  const { handlers, tab } = setup({ chatView: (of, shown) => asked.push([of, shown]) });
-  handlers.chatView({ id: 't1' });
-  handlers.chatView({ id: 't1', shown: false });
-  assert.deepEqual(asked, [[tab, true], [tab, false]]);
-  assert.throws(() => handlers.chatView({ id: 'gone' }), /no tab gone/);
+  const { handlers } = setup({ chatView: (shown) => asked.push(shown) });
+  handlers.chatView({});
+  handlers.chatView({ shown: false });
+  assert.deepEqual(asked, [true, false]);
 });

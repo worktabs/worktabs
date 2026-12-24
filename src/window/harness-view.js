@@ -25,11 +25,12 @@ function sourceFiles(design) {
  *   github?: ReturnType<typeof import('./github-view').createGithubView>,
  *   remote?: (repo: string) => { url: string | null } | undefined,
  *   canChat?: (tab: any) => boolean,
+ *   chatChosen?: () => boolean,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, chatChosen = () => false }) {
   // Only a report owns a repository. The other pages follow the active tab.
   /** @typedef {{ mode: 'code' | 'viewer' | 'github', repo: null } | { mode: 'harness', repo: string }} Page */
   /** @type {Page} */
@@ -66,7 +67,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
       : { startup: null, reveal: null };
     return { ...status, visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
       canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
-      chat: Boolean(tab), canChat: canChat(tab), immersive: Boolean(tab?.immersive),
+      // Chat shows as pressed while a tab starting in Chat is still covered.
+      chat: Boolean(tab), canChat: canChat(tab), immersive: Boolean(tab?.immersive || (tab?.startup && chatChosen())),
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 

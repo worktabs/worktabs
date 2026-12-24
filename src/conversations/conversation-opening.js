@@ -13,6 +13,7 @@ const NEW_CHAT = { id: Symbol('new chat') };
 function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, activateTab, openTab, tabAgent,
   callHelper, readTheme, startFirstConversation, showAgentChat, read, focused, messageBox,
   pushState, refreshSeen, reload, log = (_record) => {}, now = () => performance.now(),
+  follow = (_tab, start) => start(() => {}),
   schedule = setTimeout, cancel = clearTimeout,
   pause = () => new Promise((resolve) => setTimeout(resolve, 250)) }) {
   function current(tab, request) {
@@ -228,6 +229,13 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     if (previous && previous.port === endpoint.port && previous.token === endpoint.token) return;
     helpers.set(tabId, endpoint);
     readTheme(tab);
+    // Chat or Code (immersive-chat.js) is applied once what the tab starts with shows.
+    return follow(tab, (sized) => show(tab, sized));
+  }
+
+  // What a tab shows once its helper extension has registered.
+  function show(tab, sized) {
+    const tabId = tab.id;
     if (tab.pendingReveal) {
       const request = tab.revealRequest;
       if (!current(tab, request)) return cancelPending(tab);
@@ -244,9 +252,9 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     if (tab.newConversation) {
       const { prompt } = tab.newConversation;
       tab.newConversation = null;
-      startFirstConversation(tab, prompt);
+      return startFirstConversation(tab, prompt, null, sized);
     } else {
-      showAgentChat(tab);
+      return showAgentChat(tab);
     }
   }
 

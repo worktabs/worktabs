@@ -279,7 +279,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for input (magenta exclamation mark) and working (blue ring). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Chat** to show only the agent chat of the tab, and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs.
+- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Chat** to show only the agent chat in every tab, and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version and whether it is a stable release or a preview. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents**, **Appearance**, **VS Code** and **Locations** share the **Save** button. **Extensions and updates** has its own actions and saves each change at once. **Open settings file** opens the file in your default editor.
   - **Agents** also sets the permission mode new Claude Code conversations start in (shown while Claude Code is enabled; open tabs use it for their next new conversation) and **Suspend unused tabs after (minutes)** (`0` never suspends; a new value applies at once). See [config.md](config.md) for `permissionMode` and `idleSuspendMinutes`.
@@ -291,11 +291,14 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 ### Immersive chat
 
-**Chat**, left of **Code**, lets the chat of the tab in front fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
+**Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
 
-- **Chat** can be pressed once VS Code has started and you trust the folder. If the chat cannot be shown alone, the whole workbench stays and a message says so.
-- Opening a file, or anything else that shows the editor, returns to the whole workbench. So does a restart of the tab or of the app.
-- Each tab keeps its own choice while it runs. If the right sidebar is closed or shows something else, **Chat** shows the tab's agent first.
+- Chat or Code is one choice for all tabs. Only pressing one of the two buttons changes it, and it is kept across restarts of Worktabs. It starts as Code. Switching tabs, or opening a conversation or a new chat, keeps the view.
+- A tab that you open, resume or restart in Chat stays covered by its startup screen until the chat is ready, so the editor does not show first. The cover comes off early if the folder is not trusted yet, and after 15 seconds at the latest. Press **Code** meanwhile to start in Code.
+- **Chat** can be pressed once VS Code has started and you trust the folder. A folder you have not trusted shows the whole workbench, and follows the choice once you trust it.
+- Opening a file, or anything else that shows the editor, brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs and your choice do not change.
+- If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
+- If the right sidebar is closed or shows something else, **Chat** shows the tab's agent first.
 - Escape closes the Agents or GitHub page over a tab and returns to whichever view the tab was in.
 
 ### Width

@@ -19,9 +19,9 @@ function switchingKey(input) {
 // contents)`: the keys the app keeps (host-keys.js). `current(tab)`: whether the tab is still
 // open (TabLifecycle). `approvalMode()`: the Codex approval mode in the settings. `chatLoaded(tab,
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `pageGone(tab)`:
-// its page was replaced or its process ended. `input(tab)`: a click or a key that may switch the conversation in view (SeenConversations reads it again).
+// its page was replaced (`{ replaced: true }`) or its process ended. `input(tab)`: a click or a key that may switch the conversation in view (SeenConversations reads it again).
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
-  applyButtons = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab) => {} }) {
+  applyButtons = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
     const contents = view.webContents;
@@ -46,7 +46,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     // would not start it again.
     contents.on('did-navigate', () => {
       contents.navigationHistory.clear();
-      pageGone(tab);
+      pageGone(tab, { replaced: true });
     });
     contents.on('before-input-event', (event, key) => {
       hostKeys(event, key, contents);

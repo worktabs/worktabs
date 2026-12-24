@@ -2,10 +2,11 @@
 // switches to the immersive chat (Chat in the header) and back (Code). Checks that the chat covers
 // exactly the tab area, that what is around it is hidden and takes no focus, that switching agents
 // there sends nothing, and that the way back keeps the widths, the chat's frame and the draft.
-// Then opens a file while immersive and expects the workbench back, and suspends the tab while
-// immersive and expects its side bar as wide as before. No prompt is sent.
+// Chat and Code are one choice for all tabs: checks that a second tab follows it, that opening a
+// file brings back only that tab's workbench, and that a tab suspended in Chat starts in Chat,
+// with its side bar as wide as before once Code is pressed. No prompt is sent.
 //
-// usage: node scripts/dev-immersive-check.js <trusted folder with a README.md> [<shot command>]
+// usage: node scripts/dev-immersive-check.js <trusted folder with a README.md> <another trusted folder> [<shot command>]
 // <shot command>: run with a name to take a picture of the window (chat-claude, chat-codex, code).
 const { execFileSync } = require('child_process');
 const path = require('path');
@@ -14,7 +15,8 @@ const { CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT, resizeScript } = require('../s
 const { call, inSidebarChat, log, run, sleep, until } = require('./dev-lib');
 
 const FOLDER = path.resolve(process.argv[2]);
-const SHOT = process.argv[3];
+const OTHER = path.resolve(process.argv[3]);
+const SHOT = process.argv[4];
 const CLAUDE = 'workbench.view.extension.claude-sidebar-secondary';
 const CODEX = 'workbench.view.extension.codexSecondaryViewContainer';
 const DRAFT = `immersive check draft ${Date.now()}, never sent`;
@@ -77,7 +79,7 @@ async function agent(id, name, view) {
 }
 
 async function enter(id) {
-  await call('chatView', { id });
+  await call('chatView', {});
   await until('the immersive chat', () => immersive(id), 20000, 300);
   await sleep(1000);
 }
@@ -89,10 +91,14 @@ async function ready(id) {
   await until('the Claude chat', () => inSidebarChat(id, 'true'), 90000);
 }
 
+const code = () => call('chatView', { shown: false });
+
 run(async () => {
+  await code();
+  const other = await call('open', { folder: OTHER });
+  await ready(other);
   const id = await call('open', { folder: FOLDER });
   await ready(id);
-  if (await immersive(id)) await call('chatView', { id, shown: false });
   await until('the draft', () => inSidebarChat(id, `(() => {
     const input = document.querySelector('[aria-label="Message input"]');
     window.__immersiveCheck = true;
@@ -128,8 +134,10 @@ run(async () => {
   await sleep(1000);
   expect('still immersive with Claude Code, the draft unsent', (await immersive(id)) && (await draft(id)) === DRAFT);
 
-  await call('chatView', { id, shown: false });
+  expect('the hidden tab follows the choice', await immersive(other));
+  await code();
   await sleep(1500);
+  expect('and follows it back', !(await immersive(other)));
   const after = { rects: await rects(id), width: await main(id, CHAT_WIDTH_SCRIPT), layout: await call('layout') };
   expect('the widths are back', JSON.stringify(after.rects) === JSON.stringify(before.rects), JSON.stringify(after.rects));
   expect('the view is back in its place', JSON.stringify(after.layout.tabs[id]) === JSON.stringify(before.layout.tabs[id]));
@@ -142,9 +150,12 @@ run(async () => {
   await until('the workbench after opening a file', async () => !(await immersive(id)), 10000, 300).catch(() => {});
   expect('opening a file brings the workbench back', !(await immersive(id)) && (await rects(id)).editor !== 'hidden');
   expect('nothing stays hidden', (await hidden(id, '.part.titlebar')).visible > 0);
+  expect('the other tab stays in Chat', await immersive(other));
   await inSidebarChat(id, `(() => { const input = document.querySelector('[aria-label="Message input"]'); input.focus(); document.execCommand('selectAll'); document.execCommand('delete'); return true; })()`);
 
   // Wider than VS Code's minimum, which the side bar would come back at.
+  await code();
+  await sleep(1000);
   await main(id, resizeScript(280, 'sidebar'));
   await sleep(500);
   const kept = (await rects(id)).sidebar;
@@ -154,8 +165,22 @@ run(async () => {
   await sleep(6500);
   await call('suspend', { id });
   await call('activate', { id });
-  await ready(id);
-  await sleep(4000);
+  await until('the resumed tab in Chat', async () => (await tabFor(id)).server === 'running' && immersive(id), 60000, 300).catch(() => {});
+  await sleep(1000);
+  expect('a tab suspended in Chat starts in Chat', (await immersive(id)) && (await main(id, PAGE_STATE_SCRIPT)).maximized);
+  await code();
+  await sleep(2000);
   const resumed = (await rects(id)).sidebar;
-  expect('a tab suspended in Chat starts in the workbench with its side bar as wide', !(await immersive(id)) && resumed === kept, `${resumed}, was ${kept}`);
+  expect('with its side bar as wide once Code is pressed', resumed === kept, `${resumed}, was ${kept}`);
+
+  // VS Code still has the maximized layout saved when it stops right after Code is pressed.
+  await call('chatView', { shown: true });
+  await sleep(6500);
+  await call('chatView', { shown: false });
+  await sleep(500);
+  await call('suspend', { id });
+  await call('activate', { id });
+  await ready(id);
+  await sleep(3000);
+  expect('a tab suspended right after Code starts in the workbench', (await rects(id)).editor !== 'hidden');
 });
