@@ -47,7 +47,7 @@ Section headings work like this.
 - Click a heading to collapse its section. A collapsed "Open repositories" heading shows the badge of the most urgent state among the open tabs. Opening a worktree from the sidebar expands "Open repositories". While you type in the filter, matches are shown even in a collapsed section.
 - "Repositories not cloned" starts collapsed, because with many entries it would make the list of repositories you use every day long. Its heading shows the number of repositories.
 - When you scroll, a section heading stays at the top of its section.
-- The time each repository last had an open tab is recorded in `tabs.json` in the data folder. The sections do not use it for their order.
+- When you last used a tab of each repository, and when you last sent a prompt in it, are recorded in `tabs.json` in the data folder. The sections do not use these times for their order.
 
 ### Owners
 

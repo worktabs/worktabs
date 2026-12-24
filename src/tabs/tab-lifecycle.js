@@ -85,8 +85,18 @@ class TabLifecycle {
       if (start) this.start(tab);
     }
     if (activate) this.activate(id);
-    else this.notify(true);
+    else {
+      // Only a restore opens without starting; the user did not use that tab.
+      if (start) this.use(this.tabs.get(id));
+      this.notify(true);
+    }
     return id;
+  }
+
+  // The user opened, activated or closed the tab.
+  use(tab) {
+    tab.usedAt = Date.now();
+    this.deps.used(tab);
   }
 
   activate(id) {
@@ -103,6 +113,7 @@ class TabLifecycle {
     tab.lastUsed = now;
     this.activeId = id;
     this.deps.activate(tab);
+    this.use(tab);
     if (tab.server === 'sleeping' || tab.server === 'stopped') this.start(tab);
     this.notify(true);
   }
@@ -291,7 +302,7 @@ class TabLifecycle {
       this.tabs.delete(tab.id);
       this.stopRuntime(tab, false);
       this.deps.unmount(tab);
-      this.deps.used(tab);
+      this.use(tab);
       this.deps.clearStorage(this.ports.close(tab.id));
     }
     if (next !== this.activeId) {
