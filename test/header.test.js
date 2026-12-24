@@ -136,4 +136,13 @@ test('the Security button shows its view only where the main process offers it',
   assert.equal(get('code')['aria-pressed'], 'false');
   header({ mode: 'harness', visible: true, canSecurity: true });
   assert.deepEqual(shown, [false, false, true, false]);
+  // The count of approval cards waiting, on the button, and in its name.
+  assert.equal(get('security-pending').hidden, true);
+  header({ mode: 'code', visible: true, canSecurity: true, securityPending: 2 });
+  assert.equal(get('security-pending').hidden, false);
+  assert.equal(get('security-pending').textContent, '2');
+  assert.equal(get('security')['aria-label'], 'Security, {count} waiting for approval');
+  header({ mode: 'code', visible: true, canSecurity: false, securityPending: 2 });
+  assert.equal(get('security-pending').hidden, true);
+  assert.equal(get('security')['aria-label'], 'Security');
 });

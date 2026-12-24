@@ -52,6 +52,10 @@ if (!process.isMainFrame) {
     securityGet: () => ipcRenderer.invoke('security:get'),
     securityHistory: (range) => ipcRenderer.invoke('security:history', range),
     securityClearHistory: () => ipcRenderer.invoke('security:clear-history'),
+    // Approvals and rules made from a card or a row: the main process answers the core and saves.
+    securityAnswer: (id, answer) => ipcRenderer.invoke('security:answer', id, answer),
+    securityRulePreview: (ref, choice) => ipcRenderer.invoke('security:rule-preview', ref, choice),
+    securityRuleSave: (ref, choice, shown) => ipcRenderer.invoke('security:rule-save', ref, choice, shown),
     onSecurity: (callback) => ipcRenderer.on('security:event', (_event, type, data) => callback(type, data)),
   });
 }

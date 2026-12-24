@@ -88,6 +88,11 @@ function setup({ core = 'active' } = {}) {
     core: { state: core },
   };
   let gets = 0;
+  // What the main process answers for the approval and rule buttons (security-actions.js).
+  const actions = {
+    /** @type {any[]} */ calls: [], answered: 1, /** @type {any} */ save: { saved: true, rule: 'allow-pypi.org', answered: 1 },
+    preview: (/** @type {any} */ _ref, /** @type {any} */ choice) => previewFor(choice),
+  };
   // The history behind the Report: a few days of connections, with the periods it was asked for.
   const history = {
     records: reportRecords(), /** @type {any[]} */ asked: [], clear: true, clears: 0, /** @type {Promise<void> | null} */ gate: null,
@@ -101,6 +106,9 @@ function setup({ core = 'active' } = {}) {
       return history.records.filter((/** @type {any} */ item) => item.time >= range.since && item.time <= range.until);
     },
     securityClearHistory: async () => { history.clears++; return history.clear; },
+    securityAnswer: async (/** @type {string} */ id, /** @type {string} */ answer) => { actions.calls.push(['answer', id, answer]); return { answered: actions.answered }; },
+    securityRulePreview: async (/** @type {any} */ ref, /** @type {any} */ choice) => { actions.calls.push(['preview', ref, choice]); return actions.preview(ref, choice); },
+    securityRuleSave: async (/** @type {any} */ ref, /** @type {any} */ choice, /** @type {any} */ shown) => { actions.calls.push(['save', ref, choice, shown]); return actions.save; },
     onSecurity: (/** @type {any} */ fn) => listeners.push(fn),
   };
   /** @type {(() => void)[]} */
@@ -121,7 +129,7 @@ function setup({ core = 'active' } = {}) {
     for (const fn of timers.splice(0)) fn();
   };
   const $ = (/** @type {string} */ id) => document.getElementById(id);
-  return { document, view, emit, flush, $, data, history, clock, gets: () => gets };
+  return { document, view, emit, flush, $, data, history, clock, actions, gets: () => gets };
 }
 
 const HOUR = 3600 * 1000;
@@ -168,7 +176,7 @@ test('the Live tab shows the tiles, the open connections apart from the feed, an
   assert.match(meta[4], /Recorded only: this path cannot block · Allowed by the rule npm/);
   assert.match(meta[3], /The rules would deny it: Denied by the rule no-paste · Came without its tab’s proxy token token_missing/);
   // Unavailable: no place to ask yet, and no bytes from Electron.
-  assert.match(meta[1], /no place to answer yet/);
+  assert.match(meta[1], /this path cannot hold a connection for an answer/);
   assert.match(meta[0], /WSL · Ubuntu .*Through your upstream proxy\. What it connects to is outside Worktabs\./);
   // Shared and unknown sources say so.
   assert.match(rows($)[2].textContent, /Worktabs Shared/);
@@ -338,10 +346,10 @@ test('the Report reads the history of the period and shows its tiles, charts and
   const rows = $('sec-table-body').querySelectorAll('tr');
   assert.equal(rows.length, 16);
   assert.match(rows[0].textContent, /api.*Not known.*WSL · Ubuntu.*Not known.*example\.invalid:443ERRORrule-allow · npm · dns_error/);
-  assert.match(rows[1].textContent, /pastebin\.com:443REJECTEDrule-deny · no-paste · policy_denied0 B0 B$/);
+  assert.match(rows[1].textContent, /pastebin\.com:443REJECTEDrule-deny · no-paste · policy_denied0 B0 BAllow with a scope…$/);
   assert.equal(rows[1].querySelector('.sec-violation').textContent, 'rule-deny · no-paste');
   assert.ok(rows[1].classList.contains('t-rejected'));
-  assert.match(rows[3].textContent, /Worktabs.*github\.com:443HANDOFFdefault-allowNot measuredNot measured$/);
+  assert.match(rows[3].textContent, /Worktabs.*github\.com:443HANDOFFdefault-allowNot measuredNot measuredRule…$/);
   assert.equal($('sec-page-info').textContent, '1–16 of 16 · page 1 of 1');
 });
 
@@ -503,4 +511,429 @@ test('what the history adds while the period is read joins it once; the Report k
   emit('update', { records: [], core: { state: 'active' }, history: [record(30000, { time: NOW }), record(30001, { time: NOW })] });
   await flush();
   assert.equal($('sec-report-records').textContent, '20,000');
+});
+
+// The dialog's first preview names the connection and its choices; later ones the rule.
+/** @param {any} choice */
+function previewFor(choice) {
+  const from = { protocol: 'https', host: 'pypi.org', port: 443, source: { kind: 'workload', repository: REPO, worktree: FIX } };
+  const options = { scopes: ['worktree', 'repository', 'app'], domain: null, internal: false };
+  if (!choice) return { from, options, error: 'Choose what the rule does.' };
+  return {
+    from, options, notes: [{ code: 'held-allow' }, { code: 'future-only' }],
+    rule: {
+      id: 'allow-pypi.org', action: choice.action, host: 'pypi.org', ...(choice.protocol === 'this' ? { protocols: ['https'] } : {}),
+      ...(choice.port === 'this' ? { ports: [443] } : {}), ...(choice.scope === 'worktree' ? { worktree: FIX } : choice.scope === 'repository' ? { repository: REPO } : {}),
+    },
+  };
+}
+
+/** @param {any} [fields] */
+function approval(fields = {}) {
+  return {
+    id: 'card-1', protocol: 'https', host: 'pypi.org', port: 443, source: { kind: 'workload', repository: REPO, worktree: FIX, environment: 'windows' },
+    mode: 'strict', scope: 'worktree', attempts: 2, since: NOW - 22000, expiresAt: NOW + 38000, ...fields,
+  };
+}
+
+/** @param {any} node @param {string} text */
+const buttonNamed = (node, text) => node.querySelectorAll('button').find((/** @type {any} */ item) => item.textContent === text);
+
+test('the status chips show the mode, the rules and what each environment can apply, never Monitor for what it cannot', async () => {
+  const { view, flush, $, data, emit } = setup();
+  data.status = {
+    mode: { app: 'standard', scopes: { strict: 2 } },
+    rules: { status: 'trusted', count: 9, problems: 0 },
+    environments: [
+      { environment: 'app', level: 'enforce', state: 'active', modes: ['strict'], unavailable: [], asks: false, handoff: true },
+      { environment: 'windows', level: 'enforce', state: 'active', modes: ['standard', 'strict'], unavailable: [], asks: true, handoff: false },
+      { environment: 'wsl:Ubuntu', level: 'observe', state: 'active', modes: ['standard'], unavailable: ['standard'], handoff: false },
+      { environment: 'ssh:dev', level: 'none', state: 'active', modes: ['strict'], unavailable: ['strict'], handoff: false },
+      { environment: 'macos', level: 'observe', state: 'interrupted', modes: ['standard'], unavailable: ['standard'], handoff: false },
+    ],
+  };
+  view.show(true);
+  await flush();
+  assert.equal($('sec-status').hidden, false);
+  assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')), [
+    'Standard · Strict: 2 scopes', '9 rules applied', 'Worktabs itself blocks', 'Windows blocks · Strict asks',
+    'WSL · Ubuntu records only · Standard unavailable', 'SSH · dev not covered · Strict unavailable', 'macOS interrupted',
+  ]);
+  assert.ok($('sec-status').querySelectorAll('.sec-chip')[4].classList.contains('quiet'));
+  // Rules waiting for review with nothing trusted: no mode applies, only local services.
+  emit('update', { status: { mode: null, rules: { status: 'invalid', count: 0, problems: 2 }, environments: [] } });
+  await flush();
+  assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')), [
+    'Not applied the rules wait for your review', 'Rules 2 problems · only local services are allowed',
+  ]);
+  emit('update', { status: { mode: { app: 'monitor', scopes: {} }, rules: { status: 'default', count: 0, problems: 0 }, environments: [] } });
+  await flush();
+  assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')), ['Monitor · no scope set apart', 'No rules default (Monitor)']);
+});
+
+test('an approval card per destination: its countdown, the count on the Live tab, and answers that end it', async () => {
+  const { view, flush, $, data, emit, clock, actions } = setup();
+  data.prompts = [approval()];
+  view.show(true);
+  await flush();
+  const card = $('sec-prompt-list').querySelectorAll('.sec-prompt');
+  assert.equal(card.length, 1);
+  assert.equal($('sec-prompts').hidden, false);
+  assert.match(card[0].textContent, /^PENDINGWaiting for approvalThis worktree is Strict\. The connection is held until you answer\.0:38 left/);
+  assert.match(card[0].textContent, /pypi\.org:443https.*api \/ api-fix.*Windows/);
+  assert.match(card[0].textContent, /2 connections to this destination are waiting/);
+  // The countdown moves without building the card again, so a focused button keeps the focus.
+  const allow = buttonNamed(card[0], 'Allow once');
+  allow.focus();
+  clock.now += 8000;
+  await flush();
+  assert.match($('sec-prompt-list').textContent, /0:30 left/);
+  assert.equal(buttonNamed($('sec-prompt-list'), 'Allow once'), allow);
+  // The Report hides the cards; the Live tab counts them.
+  selectTab($, 'report');
+  await flush();
+  assert.equal($('sec-prompts').hidden, true);
+  assert.equal($('sec-live-pending').hidden, false);
+  assert.equal($('sec-live-pending').textContent, '1');
+  selectTab($, 'live');
+  await flush();
+  // An answer that came too late says so: nothing was allowed.
+  actions.answered = 0;
+  buttonNamed($('sec-prompt-list'), 'Allow once').click();
+  await flush();
+  assert.deepEqual(actions.calls, [['answer', 'card-1', 'allowOnce']]);
+  assert.equal($('sec-prompts').hidden, true);
+  assert.match($('sec-notice').textContent, /already ended, so nothing was allowed/);
+  // A new card from the main process; denying it says nothing more.
+  emit('update', { prompts: [approval({ id: 'card-2', attempts: 1 })] });
+  await flush();
+  assert.doesNotMatch($('sec-prompt-list').textContent, /connections to this destination are waiting/);
+  buttonNamed($('sec-prompt-list'), 'Deny').click();
+  await flush();
+  assert.deepEqual(actions.calls.at(-1), ['answer', 'card-2', 'deny']);
+  emit('update', { prompts: [] });
+  await flush();
+  assert.equal($('sec-live-pending').hidden, true);
+});
+
+test('every row with a destination offers a rule; refused rows show it, and the Report has it in its last column', async () => {
+  const { view, flush, $ } = setup();
+  view.show(true);
+  await flush();
+  const metas = $('sec-feed-body').querySelectorAll('tr.sec-meta-row');
+  const links = metas.map((/** @type {any} */ meta) => meta.querySelector('.sec-make')?.textContent || null);
+  // Newest first: the handoff, the refused Electron request, Worktabs' own, the refused one, the allowed one.
+  assert.deepEqual(links, ['Make a rule…', 'Allow with a scope…', 'Make a rule…', 'Allow with a scope…', 'Make a rule…']);
+  assert.ok(metas[1].classList.contains('t-rejected'));
+  // Buttons, so the keyboard reaches them while they are faint.
+  assert.equal(metas[0].querySelector('.sec-make').tagName.toLowerCase(), 'button');
+  selectTab($, 'report');
+  await flush();
+  const cells = $('sec-table-body').querySelectorAll('td.sec-act');
+  assert.ok(cells.length > 0);
+  assert.equal(cells.filter((/** @type {any} */ cell) => cell.textContent === 'Allow with a scope…').length, 7);
+});
+
+test('the rule dialog previews each choice, saves through the main process and says what happens next', async () => {
+  const { view, flush, $, data, actions, document } = setup();
+  data.prompts = [approval()];
+  view.show(true);
+  await flush();
+  // From a refused Live row: the main process reads the row; the page only names it.
+  const link = $('sec-feed-body').querySelectorAll('.sec-make')[3];
+  link.focus();
+  link.click();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(actions.calls.slice(0, 2))), [
+    ['preview', { live: 2 }, null],
+    ['preview', { live: 2 }, { action: 'allow', host: 'exact', protocol: 'this', port: 'this', scope: 'worktree', internal: false }],
+  ]);
+  assert.equal($('sec-dialog').hidden, false);
+  assert.equal($('sec-dialog-title').textContent, 'Allow with a scope');
+  assert.equal($('sec-dialog-from').textContent, 'From the Live row: pypi.org:443 · https · api / api-fix');
+  assert.match($('sec-dialog-body').textContent, /The rule to saveallow · https:\/\/pypi\.org:443 · worktree api-fix/);
+  assert.match($('sec-dialog-body').textContent, /This name or address only/);
+  assert.equal($('sec-dialog-save').textContent, 'Save the rule');
+  // Each choice asks for a preview again; the focus stays on the same choice in the new controls.
+  const all = buttonNamed($('sec-dialog-body'), 'All');
+  all.focus();
+  all.click();
+  await flush();
+  assert.notEqual(document.activeElement, all);
+  assert.equal(document.activeElement.dataset.choice, 'protocol:all');
+  assert.deepEqual(actions.calls.at(-1)[2].protocol, 'all');
+  assert.match($('sec-dialog-body').textContent, /allow · \*:\/\/pypi\.org:443/);
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /· whole app/);
+  // Escape closes it and gives the focus back.
+  $('sec-dialog').dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal($('sec-dialog').hidden, true);
+  assert.equal(document.activeElement, link);
+  // From the card: saving answers the waiting connections; if they ran out, the page says so.
+  actions.save = { saved: true, rule: 'allow-pypi.org', answered: 0 };
+  buttonNamed($('sec-prompt-list'), 'Allow with a scope…').click();
+  await flush();
+  assert.equal($('sec-dialog-from').textContent, 'From the waiting connection: pypi.org:443 · https · api / api-fix');
+  assert.equal($('sec-dialog-save').textContent, 'Save the rule and allow');
+  assert.match($('sec-dialog-body').textContent, /the connections still waiting go through/);
+  buttonNamed($('sec-dialog-body'), 'Deny').click();
+  await flush();
+  assert.equal($('sec-dialog-save').textContent, 'Save the rule and deny');
+  buttonNamed($('sec-dialog-body'), 'Allow').click();
+  await flush();
+  $('sec-dialog-save').click();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(actions.calls.at(-1).slice(0, 2))), ['save', { prompt: 'card-1' }]);
+  assert.equal($('sec-dialog').hidden, true);
+  assert.equal($('sec-prompts').hidden, true);
+  assert.match($('sec-notice').textContent, /Saved the rule allow-pypi\.org, but the waiting connections had already ended/);
+  // A refusal from the main process stays in the dialog, in its words.
+  actions.save = { error: 'The rules file changed outside Worktabs. Review it before you add a rule.' };
+  $('sec-feed-body').querySelectorAll('.sec-make')[0].click();
+  await flush();
+  assert.equal($('sec-dialog-title').textContent, 'Make a rule');
+  assert.equal(actions.calls.at(-1)[2].action, 'deny');
+  $('sec-dialog-save').click();
+  await flush();
+  assert.equal($('sec-dialog').hidden, false);
+  assert.match($('sec-dialog-body').textContent, /changed outside Worktabs/);
+  $('sec-dialog-cancel').click();
+  assert.equal($('sec-dialog').hidden, true);
+  // Only a deny rule offers the parent domain; switching to allow goes back to the exact host.
+  actions.preview = (/** @type {any} */ _ref, /** @type {any} */ choice) => {
+    const shown = previewFor(choice);
+    shown.options.domain = 'npmjs.org';
+    if (choice && choice.host === 'domain' && choice.action === 'allow') return { ...shown, rule: undefined, error: 'An allow rule names the exact host only.' };
+    if (shown.rule && choice.host === 'domain') shown.rule.host = '*.npmjs.org';
+    return shown;
+  };
+  $('sec-feed-body').querySelectorAll('.sec-make')[0].click();
+  await flush();
+  assert.equal(buttonNamed($('sec-dialog-body'), '*.npmjs.org').textContent, '*.npmjs.org');
+  buttonNamed($('sec-dialog-body'), '*.npmjs.org').click();
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /deny · https:\/\/\*\.npmjs\.org:443/);
+  buttonNamed($('sec-dialog-body'), 'Allow').click();
+  await flush();
+  assert.equal(actions.calls.at(-1)[2].action, 'allow');
+  assert.equal(actions.calls.at(-1)[2].host, 'exact');
+  assert.equal(buttonNamed($('sec-dialog-body'), '*.npmjs.org'), undefined);
+  assert.match($('sec-dialog-body').textContent, /An allow rule names this host only/);
+  assert.match($('sec-dialog-body').textContent, /allow · https:\/\/pypi\.org:443/);
+  $('sec-dialog-cancel').click();
+  // A row the main process no longer has opens nothing and says why.
+  actions.preview = () => ({ error: 'This connection has no destination a rule can name.' });
+  $('sec-feed-body').querySelectorAll('.sec-make')[0].click();
+  await flush();
+  assert.equal($('sec-dialog').hidden, true);
+  assert.equal($('sec-notice').textContent, 'This connection has no destination a rule can name.');
+});
+
+/** @param {any} document */
+const connected = (document) => document.documentElement.contains(document.activeElement);
+// A row's rule button by the destination it names, and a card's button by its host and label.
+/** @param {any} body @param {string} destination */
+const ruleFor = (body, destination) => body.querySelectorAll('.sec-make').find((/** @type {any} */ node) => node.title === `Make a rule for ${destination}`);
+/** @param {any} $ @param {string} host @param {string} label */
+const answerOn = ($, host, label) => {
+  const card = $('sec-prompt-list').querySelectorAll('section').find((/** @type {any} */ node) => node.getAttribute('aria-label') === `Waiting for approval: ${host}:443`);
+  return card && buttonNamed(card, label);
+};
+/** @param {any} document */
+const cardOf = (document) => document.activeElement.closest('section')?.getAttribute('aria-label') || null;
+
+test('a focused rule button in a Live row keeps the focus when new connections rebuild the feed', async () => {
+  const { view, flush, $, emit, document } = setup();
+  view.show(true);
+  await flush();
+  const link = ruleFor($('sec-feed-body'), 'pastebin.com:443');
+  link.focus();
+  emit('update', { records: [record(6, { host: 'pypi.org' })] });
+  await flush();
+  assert.notEqual(document.activeElement, link);
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, ruleFor($('sec-feed-body'), 'pastebin.com:443'));
+  // Focus elsewhere on the page is left where it is.
+  $('sec-search').focus();
+  emit('update', { records: [record(7)] });
+  await flush();
+  assert.equal(document.activeElement, $('sec-search'));
+});
+
+test('a focused rule button in a Report row keeps the focus when the history adds a record', async () => {
+  const { view, flush, $, emit, document, clock } = setup();
+  view.show(true);
+  await flush();
+  selectTab($, 'report');
+  await flush();
+  const button = ruleFor($('sec-table-body'), 'example.invalid:443');
+  button.focus();
+  emit('update', { history: [record(100, { time: clock.now - 1000, host: 'new.example' })] });
+  await flush();
+  assert.notEqual(document.activeElement, button);
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, ruleFor($('sec-table-body'), 'example.invalid:443'));
+});
+
+test('a focused answer stays on its own card when a card is added before it or its count changes', async () => {
+  const { view, flush, $, data, emit, document } = setup();
+  data.prompts = [approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example' })];
+  view.show(true);
+  await flush();
+  answerOn($, 'cdn.example', 'Allow once').focus();
+  emit('update', { prompts: [approval({ id: 'c', host: 'new.example' }), approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example' })] });
+  await flush();
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, answerOn($, 'cdn.example', 'Allow once'));
+  emit('update', { prompts: [approval({ id: 'c', host: 'new.example' }), approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example', attempts: 3 })] });
+  await flush();
+  assert.equal(cardOf(document), 'Waiting for approval: cdn.example:443');
+  assert.equal(document.activeElement.textContent, 'Allow once');
+});
+
+test('when the focused card is gone, the focus goes to the cards’ region, not to another card’s answer', async () => {
+  const { view, flush, $, data, emit, document } = setup();
+  data.prompts = [approval({ id: 'a' }), approval({ id: 'b', host: 'cdn.example' })];
+  view.show(true);
+  await flush();
+  answerOn($, 'cdn.example', 'Allow once').focus();
+  emit('update', { prompts: [approval({ id: 'a' })] });
+  await flush();
+  assert.equal(document.activeElement, $('sec-prompts'));
+  assert.notEqual(document.activeElement.tagName.toLowerCase(), 'button');
+});
+
+test('closing the dialog after its row was rebuilt gives the focus to that row’s new button', async () => {
+  const { view, flush, $, emit, document } = setup();
+  view.show(true);
+  await flush();
+  const link = ruleFor($('sec-feed-body'), 'pastebin.com:443');
+  link.focus();
+  link.click();
+  await flush();
+  assert.equal($('sec-dialog').hidden, false);
+  emit('update', { records: [record(6)] });
+  await flush();
+  $('sec-dialog').dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.notEqual(document.activeElement, link);
+  assert.ok(connected(document));
+  assert.equal(document.activeElement, ruleFor($('sec-feed-body'), 'pastebin.com:443'));
+});
+
+/** Previews that answer only when a test says so, in any order. @param {any} actions */
+function heldPreviews(actions) {
+  /** @type {{ choice: any, answer: () => void }[]} */
+  const waiting = [];
+  actions.preview = (/** @type {any} */ _ref, /** @type {any} */ choice) => new Promise((resolve) => {
+    waiting.push({ choice, answer: () => resolve(previewFor(choice)) });
+  });
+  return waiting;
+}
+/** @param {any} actions */
+const saves = (actions) => actions.calls.filter((/** @type {any} */ call) => call[0] === 'save');
+
+test('Save waits for the preview of the current choices and saves the rule that preview shows', async () => {
+  const { view, flush, $, actions } = setup();
+  view.show(true);
+  await flush();
+  ruleFor($('sec-feed-body'), 'pastebin.com:443').click();
+  await flush();
+  const save = $('sec-dialog-save');
+  assert.equal(save.getAttribute('aria-disabled'), 'false');
+  const waiting = heldPreviews(actions);
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  // The worktree rule is still on screen, greyed out; Save is off until the app-wide one comes.
+  assert.equal(save.getAttribute('aria-disabled'), 'true');
+  assert.equal($('sec-dialog-body').querySelectorAll('.sec-stale').length, 1);
+  save.click();
+  await flush();
+  assert.deepEqual(saves(actions), []);
+  waiting[0].answer();
+  await flush();
+  assert.equal(save.getAttribute('aria-disabled'), 'false');
+  assert.equal($('sec-dialog-body').querySelectorAll('.sec-stale').length, 0);
+  assert.match($('sec-dialog-body').textContent, /· whole app/);
+  save.click();
+  await flush();
+  const [call] = saves(actions);
+  assert.equal(call[2].scope, 'app');
+  // The rule shown goes with the save, for the main process to check.
+  assert.equal(call[3].worktree, undefined);
+  assert.equal(call[3].action, 'allow');
+});
+
+test('previews that answer out of order: the one for the last choice is shown and saved', async () => {
+  const { view, flush, $, actions } = setup();
+  view.show(true);
+  await flush();
+  ruleFor($('sec-feed-body'), 'pastebin.com:443').click();
+  await flush();
+  const waiting = heldPreviews(actions);
+  buttonNamed($('sec-dialog-body'), 'Repository: api').click();
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  waiting[1].answer();
+  await flush();
+  waiting[0].answer();
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /· whole app/);
+  assert.doesNotMatch($('sec-dialog-body').textContent, /repository api/);
+  $('sec-dialog-save').click();
+  await flush();
+  const [call] = saves(actions);
+  assert.equal(call[2].scope, 'app');
+  assert.equal(call[3].repository, undefined);
+});
+
+test('while a rule is saved the choices stay put, and Save keeps the focus when it is turned off', async () => {
+  const { view, flush, $, actions, document } = setup();
+  view.show(true);
+  await flush();
+  ruleFor($('sec-feed-body'), 'pastebin.com:443').click();
+  await flush();
+  /** @type {(value: any) => void} */
+  let finish = () => {};
+  actions.save = new Promise((resolve) => { finish = resolve; });
+  const save = $('sec-dialog-save');
+  save.focus();
+  save.click();
+  await flush();
+  assert.equal(save.getAttribute('aria-disabled'), 'true');
+  assert.equal(document.activeElement, save);
+  const previews = actions.calls.length;
+  buttonNamed($('sec-dialog-body'), 'Whole app').click();
+  await flush();
+  assert.equal(actions.calls.length, previews);
+  finish({ error: 'The rules file changed outside Worktabs. Review it before you add a rule.' });
+  await flush();
+  assert.match($('sec-dialog-body').textContent, /changed outside Worktabs/);
+  assert.equal(document.activeElement, save);
+  assert.equal(saves(actions)[0][2].scope, 'worktree');
+});
+
+test('of two rule buttons pressed in quick succession, the last one opens', async () => {
+  const { view, flush, $, actions } = setup();
+  view.show(true);
+  await flush();
+  /** @type {{ ref: any, answer: () => void }[]} */
+  const waiting = [];
+  actions.preview = (/** @type {any} */ ref, /** @type {any} */ choice) => (choice ? previewFor(choice)
+    : new Promise((resolve) => { waiting.push({ ref, answer: () => resolve(previewFor(null)) }); }));
+  const [first, second] = $('sec-feed-body').querySelectorAll('.sec-make');
+  first.click();
+  second.click();
+  await flush();
+  waiting[1].answer();
+  await flush();
+  waiting[0].answer();
+  await flush();
+  assert.equal($('sec-dialog').hidden, false);
+  $('sec-dialog-save').click();
+  await flush();
+  // The rule is made from the second row, though the first row's preview answered last.
+  const json = (/** @type {any} */ value) => JSON.stringify(value);
+  assert.notEqual(json(waiting[0].ref), json(waiting[1].ref));
+  assert.equal(json(saves(actions)[0][1]), json(waiting[1].ref));
 });

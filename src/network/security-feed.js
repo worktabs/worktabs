@@ -115,21 +115,28 @@ function feedRecord(event, where) {
  *   history?: ReturnType<typeof import('./history').createHistory>,
  *   environmentOf?: EnvironmentOf,
  *   recording: () => { state: string },
+ *   prompts?: { list: () => import('./prompts').PromptView[], subscribe: (listener: () => void) => unknown },
+ *   status?: () => unknown,
  *   send: (type: 'update', data: any) => void,
  *   schedule?: (fn: () => void, ms: number) => any,
  * }} options
  * `recording`: the core's state (core-service.js status), so the page can say when workloads are
- * not recorded. `send` reaches the page; it may drop what it gets while the view is closed, since
- * the page reads a snapshot when it opens.
+ * not recorded. `prompts`: the approval cards (prompts.js), sent whole when they change.
+ * `status`: the mode, rules and coverage chips (security-status.js), sent when they change.
+ * `send` reaches the page; it may drop what it gets while the view is closed, since the page
+ * reads a snapshot when it opens.
  */
-function createSecurityFeed({ activity, connections, history, environmentOf: where = environmentOf, recording, send, schedule = setTimeout }) {
+function createSecurityFeed({ activity, connections, history, environmentOf: where = environmentOf, recording, prompts, status = () => null, send, schedule = setTimeout }) {
   /** @type {FeedRecord[]} */
   let queued = [];
   /** @type {FeedRecord[]} records the history added, numbered by it */
   let added = [];
   let cleared = false;
   let openChanged = false;
+  let promptsChanged = false;
   let timer = null;
+  // The chips last sent, as text, so only a change is sent again.
+  let sentStatus = '';
   // The recording state last sent, so a change alone (the core exited or came back with no
   // traffic) still reaches the page.
   let sentState = '';
@@ -140,8 +147,12 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     timer = null;
     const core = recording();
     sentState = core.state;
+    const chips = status();
+    const chipsText = JSON.stringify(chips);
     const data = {
       records: queued, core, ...(openChanged ? { open: openRows() } : {}),
+      ...(promptsChanged && prompts ? { prompts: prompts.list() } : {}),
+      ...(chipsText !== sentStatus ? { status: chips } : {}),
       // A clearing comes before what was added after it, in the same batch.
       ...(cleared ? { historyCleared: true } : {}), ...(added.length ? { history: added } : {}),
     };
@@ -149,6 +160,8 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     added = [];
     cleared = false;
     openChanged = false;
+    promptsChanged = false;
+    sentStatus = chipsText;
     send('update', data);
   }
 
@@ -166,6 +179,10 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     openChanged = true;
     soon();
   });
+  prompts?.subscribe(() => {
+    promptsChanged = true;
+    soon();
+  });
   history?.subscribe((change) => {
     if (change.type === 'clear') {
       added = [];
@@ -180,12 +197,14 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
   function snapshot() {
     const core = recording();
     sentState = core.state;
-    return { records: activity.recent().map((event) => feedRecord(event, where)), open: openRows(), core };
+    const chips = status();
+    sentStatus = JSON.stringify(chips);
+    return { records: activity.recent().map((event) => feedRecord(event, where)), open: openRows(), core, prompts: prompts ? prompts.list() : [], status: chips };
   }
 
-  // The recording state may have changed: send it if it did.
+  // The recording state or the chips may have changed: send them if they did.
   function refresh() {
-    if (recording().state !== sentState) soon();
+    if (recording().state !== sentState || JSON.stringify(status()) !== sentStatus) soon();
   }
 
   return { snapshot, refresh };

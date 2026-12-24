@@ -97,3 +97,23 @@ test('nothing is notified where notifications are not supported', () => {
   notices.notifyBranchDeleted('fix', 'abc123');
   assert.equal(shown.length, 0);
 });
+
+test('an approval notification names the destination and leads to the Security view', () => {
+  const { notices, shown, calls } = setup({ platform: 'win32' });
+  const opened = [];
+  notices.notifyApproval({ host: 'api.example.com', port: 443, source: { kind: 'workload', worktree: '\\\\wsl.localhost\\Ubuntu\\home\\me\\api-fix' } }, () => opened.push('security'));
+  assert.equal(shown.length, 1);
+  const xml = shown[0].options.toastXml;
+  assert.match(xml, /launch="view=security"/);
+  assert.match(xml, /Approve a connection to api\.example\.com\?/);
+  assert.match(xml, /api-fix is waiting to connect to api\.example\.com:443/);
+  shown[0].listeners.click();
+  assert.deepEqual(opened, ['security']);
+  assert.deepEqual(calls, ['restore', 'show', 'focus']);
+  const mac = setup();
+  mac.notices.notifyApproval({ host: 'h.example', port: 80, source: { kind: 'app' } }, () => {});
+  assert.deepEqual(mac.shown[0].options, { title: 'Approve a connection to h.example?', body: 'Worktabs is waiting to connect to h.example:80. Answer in the Security view before it expires.' });
+  const off = setup({ supported: false });
+  off.notices.notifyApproval({ host: 'h.example', port: 80, source: null }, () => {});
+  assert.equal(off.shown.length, 0);
+});

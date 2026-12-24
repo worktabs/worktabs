@@ -287,3 +287,147 @@
 @media (max-width: 1100px) {
   .sec-kpis, .sec-panels, .sec-rkpis, .sec-rgrid.two, .sec-rgrid.three { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The count of approvals waiting: on the Security button in the tab area's header, and on the
+   Live tab when the Report is shown */
+.sec-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--sec-pending);
+  color: #fff;
+  font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.sec-count[hidden] { display: none; }
+:root[data-scheme='dark'] .sec-count { color: #3a0a29; }
+#security .sec-count { margin-left: 1px; }
+.sec-vtabs .sec-count { margin-left: 6px; height: 15px; min-width: 15px; font-size: 10px; }
+.sec-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The status chips: the mode, the rules, and what each environment can apply */
+#sec-status:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+#sec-status .sec-label { color: var(--text-muted); font-size: 11.5px; margin-right: 2px; }
+#sec-status .sec-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
+.sec-chip {
+  display: inline-block;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--sec-card);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.sec-chip b { color: var(--text); font-weight: 600; }
+.sec-chip i { font-style: normal; }
+.sec-chip::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; vertical-align: 0; }
+.sec-chip.mode::before { display: none; }
+.sec-chip.mode b { font-size: 12.5px; }
+.sec-chip.rules.trusted::before, .sec-chip.enforce::before { background: var(--sec-ok); }
+.sec-chip.rules.default::before { border: 1.5px solid var(--text-muted); box-sizing: border-box; }
+.sec-chip.rules.changed::before, .sec-chip.interrupted::before { background: var(--sec-rejected); }
+.sec-chip.rules.changed i, .sec-chip.interrupted i { color: var(--sec-rejected); }
+.sec-chip.rules.invalid::before { background: var(--sec-error); }
+.sec-chip.rules.invalid i { color: var(--sec-error); }
+.sec-chip.observe::before { background: var(--sec-closed); }
+/* Quiet: an environment that cannot apply the mode asked for. Muted and dashed rather than
+   alarming; the words say what is missing. */
+.sec-chip.quiet { border-style: dashed; background: transparent; }
+.sec-chip.quiet::before { background: transparent; border: 1.5px solid var(--text-muted); box-sizing: border-box; border-radius: 50%; }
+.sec-chip.quiet b, .sec-chip.quiet i { color: var(--text-muted); }
+.sec-chip.unverified { border-style: dashed; }
+
+/* Approval cards: on the Live tab, above the filters, which never hide them */
+#sec-prompt-list { display: flex; flex-direction: column; gap: 8px; }
+.sec-prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--sec-pending) 55%, transparent);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sec-pending) 6%, var(--sec-card));
+}
+.sec-prompt-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sec-prompt-head h3 { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.sec-prompt-head em { font-style: normal; color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-timer { margin-left: auto; color: var(--sec-pending); font: 600 12px Consolas, "Cascadia Mono", ui-monospace, monospace; white-space: nowrap; }
+.sec-prompt-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; min-width: 0; }
+.sec-prompt-main .sec-dest { font-size: 14px; font-weight: 600; }
+.sec-prompt-main .sec-proto { margin-left: 0; }
+.sec-prompt-why { flex-basis: 100%; color: var(--text-muted); font-size: 11.5px; }
+.sec-prompt-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.sec-primary {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font: inherit;
+  font-weight: 600;
+}
+.sec-primary:disabled, .sec-primary[aria-disabled='true'] { opacity: 0.5; cursor: default; }
+.sec-prompt-actions .sec-ghost, .sec-prompt-actions .sec-primary { height: 28px; }
+#sec-notice { margin: 0; color: var(--text-muted); font-size: 12px; }
+#sec-notice:empty { display: none; }
+
+/* Rules from rows: a quiet link in the feed's second line, a button in the Report's last column.
+   Refused rows always show it; other rows under the pointer or the focus. It stays in the tab
+   order while transparent, so the keyboard reaches it. */
+.sec-make { padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+:root[data-scheme='dark'] .sec-make { color: color-mix(in srgb, var(--accent) 55%, #fff); }
+.sec-make:hover { text-decoration: underline; }
+.sec-feed .sec-meta-row .sec-make { margin-left: 10px; }
+.sec-feed .sec-meta-row:not(.t-rejected) .sec-make, .sec-detail tr:not(.t-rejected) .sec-make { opacity: 0; }
+.sec-feed tr.sec-row:hover + .sec-meta-row .sec-make, .sec-feed .sec-meta-row:hover .sec-make,
+.sec-detail tr:hover .sec-make, #security-view .sec-make:focus-visible { opacity: 1; }
+.sec-detail td.sec-act { text-align: right; }
+
+/* The rule dialog, over the view */
+#security-view { position: relative; }
+#sec-dialog:not([hidden]) { position: absolute; inset: 0; z-index: 10; display: grid; place-items: start center; padding-top: 96px; overflow: auto; background: rgba(0, 0, 0, 0.45); }
+:root[data-scheme='light'] #sec-dialog { background: rgba(0, 0, 0, 0.28); }
+.sec-dialog { width: 640px; max-width: calc(100% - 32px); box-sizing: border-box; margin-bottom: 24px; background: var(--sec-card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4); font-size: 13px; }
+:root[data-scheme='dark'] .sec-dialog { background: color-mix(in srgb, var(--bg), #fff 3%); border-color: color-mix(in srgb, var(--text) 14%, transparent); }
+.sec-dialog h2 { margin: 0 0 4px; font-size: 15px; }
+.sec-dialog-from { margin: 0 0 14px; color: var(--text-muted); font-size: 12px; }
+.sec-dialog-from code { color: var(--text); }
+.sec-dialog-grid { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px 12px; align-items: center; }
+.sec-dialog-grid > span { color: var(--text-muted); font-size: 12px; }
+.sec-dialog-grid .sec-seg { justify-self: start; flex-wrap: wrap; }
+.sec-dialog-grid .sec-seg button { padding: 4px 12px; }
+.sec-dialog-grid .sec-seg button[aria-disabled='true'] { opacity: 0.5; }
+.sec-dialog-grid .sec-fixed { color: var(--text); font: 600 12.5px Consolas, "Cascadia Mono", ui-monospace, monospace; }
+.sec-dialog-grid .sec-fixed small { font: 11.5px "Segoe UI", "Yu Gothic UI", system-ui, sans-serif; color: var(--text-muted); margin-left: 8px; }
+.sec-dialog-grid .sec-scope-note { grid-column: 2; margin-top: -4px; font-size: 11.5px; }
+.sec-check { grid-column: 2; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.sec-preview { margin-top: 16px; padding: 10px 12px; border-radius: 6px; background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 12px; }
+.sec-preview small { display: block; color: var(--text-muted); margin-bottom: 4px; }
+.sec-preview code { display: block; font-size: 12.5px; color: var(--sec-ok); overflow-wrap: anywhere; }
+.sec-preview code.deny { color: var(--sec-rejected); }
+.sec-preview ul { margin: 8px 0 0; padding-left: 18px; color: var(--text-muted); }
+.sec-preview li { margin: 3px 0; }
+.sec-preview.sec-stale { opacity: 0.5; }
+.sec-preview li.retry { color: var(--text); }
+.sec-preview .sec-error { margin: 0; color: var(--sec-error); white-space: pre-wrap; }
+.sec-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.sec-dialog-actions .sec-ghost, .sec-dialog-actions .sec-primary { height: 28px; }
+
+@media (max-width: 760px) {
+  .sec-prompt { grid-template-columns: minmax(0, 1fr); }
+  .sec-prompt-actions { justify-content: flex-start; }
+  .sec-dialog-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sec-dialog-grid > span { margin-top: 6px; }
+  .sec-dialog-grid .sec-scope-note, .sec-check { grid-column: 1; margin-top: 0; }
+}

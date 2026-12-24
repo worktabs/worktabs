@@ -33,6 +33,7 @@
         <button id="security" hidden type="button" aria-pressed="false" data-i18n-aria-label="Security" data-i18n-title="Outbound connections">
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 2.5 3.5v4c0 3.2 2.3 5.8 5.5 7 3.2-1.2 5.5-3.8 5.5-7v-4z" /></svg>
           <span data-i18n="Security"></span>
+          <b id="security-pending" class="sec-count" hidden></b>
         </button>
         <div id="summary" aria-live="polite">
           <button id="waiting" type="button" hidden><span data-i18n="Waiting for input"></span><b></b></button>
@@ -261,7 +262,7 @@
         <header id="sec-head">
           <h1 id="sec-title" data-i18n="Outbound connections"></h1>
           <div id="sec-tabs" class="sec-vtabs" role="tablist" data-i18n-aria-label="Security view">
-            <button id="sec-tab-live" type="button" role="tab" value="live" aria-selected="true" aria-controls="sec-live" data-i18n="Live"></button>
+            <button id="sec-tab-live" type="button" role="tab" value="live" aria-selected="true" aria-controls="sec-live"><span data-i18n="Live"></span><b id="sec-live-pending" class="sec-count" hidden></b></button>
             <button id="sec-tab-report" type="button" role="tab" value="report" aria-selected="false" aria-controls="sec-report" tabindex="-1" data-i18n="Report"></button>
           </div>
           <div id="sec-recording" class="sec-cell" role="status">
@@ -279,6 +280,11 @@
             <button id="sec-clear-history" class="sec-ghost" type="button" data-i18n="Clear history…" data-i18n-title="Remove the recorded connections from this machine"></button>
           </div>
         </header>
+        <div id="sec-status" role="list" data-i18n-aria-label="Protection status" hidden></div>
+        <div id="sec-prompts" role="region" data-i18n-aria-label="Waiting for approval" hidden>
+          <div id="sec-prompt-list"></div>
+        </div>
+        <p id="sec-notice" role="status"></p>
         <div id="sec-filters" role="group" data-i18n-aria-label="Filters">
           <label><span data-i18n="Repository"></span><select id="sec-filter-repository"></select></label>
           <label><span data-i18n="Worktree"></span><select id="sec-filter-worktree"></select></label>
@@ -405,11 +411,23 @@
                   <th data-sort="reason" aria-sort="none"><button type="button" data-i18n="Reason / rule"></button></th>
                   <th class="r" data-sort="up" aria-sort="none"><button type="button" data-i18n-aria-label="Sent">↑</button></th>
                   <th class="r" data-sort="down" aria-sort="none"><button type="button" data-i18n-aria-label="Received">↓</button></th>
+                  <th class="sec-act"><span class="sec-hidden" data-i18n="Rule"></span></th>
                 </tr></thead>
                 <tbody id="sec-table-body"></tbody>
               </table>
             </div>
           </section>
+        </div>
+      </div>
+      <div id="sec-dialog" class="sec-layer" hidden>
+        <div class="sec-dialog" role="dialog" aria-modal="true" aria-labelledby="sec-dialog-title">
+          <h2 id="sec-dialog-title"></h2>
+          <p id="sec-dialog-from" class="sec-dialog-from"></p>
+          <div id="sec-dialog-body"></div>
+          <div class="sec-dialog-actions">
+            <button id="sec-dialog-cancel" class="sec-ghost" type="button" data-i18n="Cancel"></button>
+            <button id="sec-dialog-save" class="sec-primary" type="button"></button>
+          </div>
         </div>
       </div>
     </section>

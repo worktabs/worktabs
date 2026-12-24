@@ -49,7 +49,7 @@ interface HarnessHost {
   openFile(revision: number, file: string): Promise<boolean>;
   graph(message: { type: string, id?: number, tool?: string, scopeId?: string, key?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
-  onHeader(callback: (header: StartupDisplay & { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github' | 'security', canBrowse: boolean, canSecurity?: boolean, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
+  onHeader(callback: (header: StartupDisplay & { empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github' | 'security', canBrowse: boolean, canSecurity?: boolean, securityPending?: number, graphEnabled: boolean, canGraph: boolean, repo: string | null, distro: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
   // The Security view (security.js), from the main frame's bridge only.
@@ -57,6 +57,9 @@ interface HarnessHost {
   securityGet?(): Promise<any>;
   securityHistory?(range: { since: number, until: number }): Promise<any[]>;
   securityClearHistory?(): Promise<boolean>;
+  securityAnswer?(id: string, answer: 'allowOnce' | 'deny'): Promise<{ answered: number }>;
+  securityRulePreview?(ref: any, choice: any): Promise<any>;
+  securityRuleSave?(ref: any, choice: any, shown: any): Promise<any>;
   onSecurity?(callback: (type: string, data: any) => void): void;
 }
 

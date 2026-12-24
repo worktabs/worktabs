@@ -31,8 +31,13 @@ const { createSecurityFeed, feedRecord, environmentOf } = require('./network/sec
 const { createHistory } = require('./network/history');
 const { supportsEnvProxy } = require('./network/core-env');
 const { createCoreService } = require('./network/core-service');
-const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, hostAddressReader, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, electronPaths, hostAddressReader, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
+const { createPrompts } = require('./network/prompts');
+const { createSecurityActions } = require('./network/security-actions');
+const { securityStatus } = require('./network/security-status');
+const { createLaunchGuard, notStartedError } = require('./network/launch-guard');
+const { modeFor, modeOf: outboundModeOf, scopeChain } = require('./network/policy');
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
@@ -422,24 +427,87 @@ const coreService = createCoreService({
   hostAddresses: hostAddressReader(), log: (line) => console.error(line), ask: askOutbound,
   statusChanged: () => securityFeed?.refresh(),
 });
-outboundRulesChanged = () => coreService.rulesChanged();
+outboundRulesChanged = () => {
+  coreService.rulesChanged();
+  securityFeed?.refresh();
+};
 
-// Asks whether a connection the core holds may go once (docs/outbound.md#approvals). Only the
-// app answers the core, so nothing a workload sends can approve a connection. The dialog cannot
-// be withdrawn: an answer after the question expired changes nothing.
+// Approvals (docs/outbound.md#approvals): the core's questions about the connections it holds,
+// as cards in the Security view, a count on its button and an OS notification. The core asks only
+// where it can hold a connection. Only the app answers the core, and only from its own page
+// (security-actions.js), so nothing a workload sends can approve a connection.
+const outboundPrompts = createPrompts({
+  added: (view) => {
+    if (harness.header().mode !== 'security' || !win?.isFocused()) notifyApproval(view, () => harness.openSecurity());
+  },
+});
+outboundPrompts.subscribe(() => harness.sync());
+
 /** @param {import('./network/core-service').Question} question */
-async function askOutbound({ tabId, destination }) {
-  const tab = tabs.get(tabId);
-  const { response } = await messageBox({
-    type: 'question',
-    message: t('Allow this connection once?'),
-    detail: t('{name} wants to connect to {host} on port {port} ({protocol}). No outbound rule allows it.', {
-      name: tab ? path.basename(tab.folder) : tabId, host: destination.host, port: destination.port, protocol: destination.protocol,
-    }),
-    buttons: [t('Allow once'), t('Deny')], defaultId: 1, cancelId: 1,
-  });
-  return response === 0 ? 'allowOnce' : 'deny';
+function askOutbound(question) {
+  const { policy } = outboundRules.current();
+  const asked = policy ? modeFor(policy, scopeChain(question.source)) : null;
+  const scope = asked ? asked.scope.replace(/:.*$/, '') : null;
+  return outboundPrompts.ask(question, { environment: environmentOf(question.source), mode: asked?.mode || null, scope });
 }
+
+// What a tab's programs (code-server, extensions, agents, terminals) can do with the rules: a local
+// tab's through the core's proxy (core-service.js coverage); WSL and SSH tabs are not covered yet.
+function outboundCapability(tab) {
+  const environment = environmentOf({ kind: 'workload', worktree: tab.folder });
+  if (/^(wsl|ssh):/.test(environment)) return /** @type {import('./network/coverage').Capability} */ ({ path: 'workloads', environment, level: 'none', state: 'active' });
+  return { ...coreService.coverage(tab.id).capability, environment };
+}
+
+// The Security view's chips: the mode, the rules, and each environment of the open tabs.
+function outboundStatus() {
+  return securityStatus({
+    rules: outboundRules.current(), app: electronPaths(),
+    tabs: [...tabs.values()].map((tab) => {
+      const capability = outboundCapability(tab);
+      return { environment: capability.environment, capability, source: { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}) } };
+    }),
+  });
+}
+
+// The approval cards' buttons and the rules made from a card or a row. A row is read here by its
+// number, from the activity (Live) or the history (Report), never taken from the page.
+const securityActions = createSecurityActions({
+  rules: outboundRules, prompts: outboundPrompts,
+  row: (ref) => {
+    if ('report' in ref) return outboundHistory.get(ref.report);
+    const event = outboundActivity.recent().find((item) => item.seq === ref.live);
+    return event ? feedRecord(event, environmentOf) : null;
+  },
+  // A rule blocks where the connection's way out enforces: Electron's paths (a tab's workbench
+  // and webviews too) always do; a tab's programs only where their way out does. A card's
+  // connection is held by the core, which asks only where it enforces.
+  enforced: ({ path, source }) => {
+    if (path === null || !['core-local', 'workloads'].includes(path) || source.kind !== 'workload') return true;
+    const tab = [...tabs.values()].find((item) => item.folder === source.worktree);
+    return Boolean(tab) && outboundCapability(tab).level === 'enforce';
+  },
+});
+
+// A worktree in Strict or Offline whose programs cannot get that mode starts only after the user
+// says so (docs/outbound.md#launching-unprotected).
+const launchGuard = createLaunchGuard({
+  ask: (options) => messageBox(options),
+  // A repository's own mode is known once its lookup ends.
+  ready: (tab) => tab.repoLookup,
+  modeOf: (tab) => {
+    const { policy } = outboundRules.current();
+    return policy ? outboundModeOf(policy, { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}) }) : null;
+  },
+  paths: (tab) => [outboundCapability(tab)],
+  worktreeOf: (tab) => tab.folder, nameOf: (tab) => tab.name,
+  environmentName: (tab) => {
+    const environment = outboundCapability(tab).environment;
+    if (environment.startsWith('wsl:')) return t('WSL · {distro}', { distro: environment.slice(4) });
+    if (environment.startsWith('ssh:')) return t('SSH · {host}', { host: environment.slice(4) });
+    return { windows: 'Windows', macos: 'macOS' }[environment] || 'Linux';
+  },
+});
 configureSsh(config);
 setGithubHosts(config.githubHosts);
 fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
@@ -560,6 +628,8 @@ const viewState = stateView.viewState;
 function pushState() {
   harness.sync();
   stateView.push();
+  // Tabs opened, closed or found their repository: the Security view's chips follow.
+  securityFeed?.refresh();
 }
 
 let tabSaveTimer = null;
@@ -722,7 +792,9 @@ function tabDependencies() {
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
     used: (tab) => tabStore.markTabUsed(tab),
-    prepare: (tab) => startup.wait().then(() => agentReady(tab)),
+    prepare: (tab) => startup.wait().then(() => agentReady(tab)).then(async () => {
+      if (!await launchGuard.check(tab)) throw notStartedError(tab.name);
+    }),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
@@ -1324,7 +1396,7 @@ function handleHostKeys(event, input, contents) {
   else cycleTab(action === 'next' ? 1 : -1);
 }
 
-const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({
+const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval } = createSessionNotices({
   Notification, window: () => win, tabs, sessions, activeId: () => lifecycle.activeId,
   refreshSeen: () => seenConversations.refresh(), revealSession, refreshGit, refreshApproved,
 });
@@ -1500,7 +1572,7 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  enabled: Boolean(harnessRecord), layout, callHelper, security: true,
+  enabled: Boolean(harnessRecord), layout, callHelper, security: true, securityPending: () => outboundPrompts.list().length,
   visualizer: config.visualizer === true ? visualizer : undefined,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
@@ -1528,6 +1600,7 @@ const harness = createHarnessView({
 securityFeed = createSecurityFeed({
   activity: outboundActivity, connections: outboundConnections, history: outboundHistory,
   recording: () => ({ state: coreService.status().state }),
+  prompts: outboundPrompts, status: outboundStatus,
   send: (type, data) => {
     const page = harnessView?.webContents;
     if (page && !page.isDestroyed() && harness.header().mode === 'security') page.send('security:event', type, data);
@@ -1593,6 +1666,9 @@ registerIpc(ipcMain, appIpcRoutes({
   isSecurityPage: (sender) => sender === harnessView?.webContents, openSecurity: () => harness.openSecurity(),
   securitySnapshot: () => securityFeed.snapshot(),
   securityHistory: (range) => outboundHistory.list(range),
+  securityAnswer: (id, answer) => securityActions.answer(id, answer),
+  securityRulePreview: (ref, choice) => securityActions.preview(ref, choice),
+  securityRuleSave: (ref, choice, shown) => securityActions.save(ref, choice, shown),
   clearSecurityHistory: async () => {
     const { response } = await messageBox({
       type: 'warning', message: t('Clear the outbound history?'),
@@ -1933,7 +2009,11 @@ function startBackgroundServices() {
   if (process.platform === 'win32') {
     Notification.handleActivation(({ arguments: args }) => {
       const target = parseLaunchArgs(args);
-      if (target) openFromNotification(target.tabId, target.sessionId);
+      if (target && 'view' in target) {
+        if (!win) return;
+        bringWindowToFront();
+        harness.openSecurity();
+      } else if (target) openFromNotification(target.tabId, target.sessionId);
       else if (win) bringWindowToFront();
     });
   }
