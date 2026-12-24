@@ -60,6 +60,16 @@ test('a late start failure cannot replace a new offer', async () => {
   assert.equal(coordinator.state, newer);
 });
 
+test('an install failure cannot replay a pinned download or overwrite earlier successes', async () => {
+  const { coordinator, strategy } = setup();
+  const completed = [{ id: 'a.b', target: 'win32-x64' }];
+  const items = [{ id: 'a.b', target: 'linux-x64' }];
+  const run = coordinator.begin(items, 'install', { items, completed, retryTarget: 'linux-x64' });
+  strategy.apply = async () => { throw new Error('installation failed'); };
+  await coordinator.execute(run, strategy);
+  assert.deepEqual(coordinator.state, { items, completed, status: 'failed', detail: 'installation failed' });
+});
+
 test('a transaction prepares before pausing and always resumes before publishing success', async () => {
   const { coordinator, events, execute } = setup();
   assert.equal(await execute(), true);

@@ -245,7 +245,10 @@ function appIpcRoutes(app) {
         if (!/^[a-z0-9-]+\.[a-z0-9-]+$/i.test(id)) throw new Error(t('Invalid extension ID.'));
         return app.openExternal(`https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(id)}`);
       }),
-      'extensions:check': fromSettings(async (target) => { await app.checkForUpdates({ compareTarget: target }); return app.extensionState(target); }),
+      'extensions:check': fromSettings(async (target, otherTarget) => {
+        await app.checkForUpdates({ compareTargets: [target, otherTarget].filter(Boolean) });
+        return app.extensionState(target);
+      }),
       // The extra extensions (`extensions`), saved at once. Adding checks the ID and installs it;
       // removing takes an entry of the list out and uninstalls nothing.
       'extensions:add-extra': fromSettings((id) => app.addExtension(id)),
@@ -253,6 +256,7 @@ function appIpcRoutes(app) {
         if (typeof entry !== 'string') throw new Error(t('Invalid extension selection.'));
         return app.removeExtension(entry);
       }),
+      'extensions:retry-update': fromSettings(() => app.retryUpdate()),
       'extensions:update': fromSettings(async () => {
         if (!app.updateAvailable()) throw new Error(t('No updates are available.'));
         app.queueUpdate();

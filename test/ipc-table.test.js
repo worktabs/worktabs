@@ -164,7 +164,9 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(await elsewhere.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0'), { error: 'Open Settings first.' });
   const settings = setup({ updateAvailable: () => false });
   await settings.call('extensions:check', 'linux-x64');
-  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTarget: 'linux-x64' }], ['extensionState', 'linux-x64']]);
+  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTargets: ['linux-x64'] }], ['extensionState', 'linux-x64']]);
+  await settings.call('extensions:check', 'win32-x64', 'linux-arm64');
+  assert.deepEqual(settings.calls.splice(0), [['checkForUpdates', { compareTargets: ['win32-x64', 'linux-arm64'] }], ['extensionState', 'win32-x64']]);
   await settings.call('extensions:open-vsx', 'acme.demo', 'linux-x64', '1.0.0');
   assert.deepEqual(settings.calls.pop(), ['useOpenVsx', ['acme.demo'], 'linux-x64', [], '1.0.0']);
   await settings.call('extensions:repair', 'acme.demo', 'win32-x64', '1.0.0');
@@ -179,6 +181,9 @@ test('the Extensions pane answers only from Settings, and a failure resolves an 
   assert.deepEqual(await refused.call('extensions:retry', 'golang.go', 'win32-x64'), { error: 'The extension changed. Refresh the list and try again.' });
   assert.deepEqual(await settings.call('extensions:page', 'not an id'), { error: 'Invalid extension ID.' });
   assert.deepEqual(await settings.call('extensions:update'), { error: 'No updates are available.' });
+  await settings.call('extensions:retry-update', 'ignored');
+  assert.deepEqual(settings.calls.pop(), ['retryUpdate']);
+  assert.deepEqual(await elsewhere.call('extensions:retry-update'), { error: 'Open Settings first.' });
   await settings.call('settings:open-file');
   assert.deepEqual(settings.calls.pop(), ['openConfigFile']);
   await settings.call('extensions:page', 'openai.chatgpt');

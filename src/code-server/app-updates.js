@@ -71,7 +71,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   }
 
   // `manual`: asked for from the menu, which says so when there is nothing to update.
-  async function checkForUpdates({ manual = false, compareTarget = '' } = {}) {
+  async function checkForUpdates({ manual = false, compareTargets = [] } = {}) {
     if (coordinator.busy) return;
     const stateBefore = coordinator.state;
     let items = extensionImports.localUpdates(target());
@@ -97,10 +97,12 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     }
     // Check Open VSX separately so a failed gallery check cannot hide agent updates.
     const targets = new Set(openVsxTargets());
-    if (compareTarget && (compareTarget === target() || ['linux-x64', 'linux-arm64'].includes(compareTarget))) targets.add(compareTarget);
+    for (const selected of compareTargets) {
+      if (selected === target() || ['linux-x64', 'linux-arm64'].includes(selected)) targets.add(selected);
+    }
     for (const each of targets) {
       try {
-        const fromOpenVsx = await management.openVsxUpdates(each, each === compareTarget);
+        const fromOpenVsx = await management.openVsxUpdates(each, compareTargets.includes(each));
         items.push(...fromOpenVsx.updates);
         errors.push(...fromOpenVsx.errors);
       } catch (error) {
@@ -113,7 +115,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     }
     if (coordinator.busy || coordinator.state !== stateBefore) return;
     items = items.filter(management.offered);
-    log(`check: ${items.map((i) => `${i.id} ${i.from} -> ${i.to}`).join(', ') || 'up to date'}`);
+    log(`check: ${items.map((i) => `${i.id}${i.target ? ` (${i.target})` : ''} ${i.from} -> ${i.to}`).join(', ') || 'up to date'}`);
     if (items.length) setUpdate({ status: 'available', items });
     else {
       if (coordinator.state.status === 'available') setUpdate({ status: 'none' });
@@ -135,6 +137,17 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   }
 
   const applyOfferedUpdate = () => coordinator.applyOffer(startUpdate);
+
+  // The renderer supplies neither a target nor versions. Re-resolve the exact batch
+  // from the current failure, including useOpenVsx's source and release checks.
+  async function retryUpdate() {
+    const { status, items, retryTarget } = coordinator.state;
+    if (coordinator.busy || status !== 'failed' || !retryTarget ||
+        !items?.length || !items.every((item) => item.kind === 'openvsx' && item.target === retryTarget && item.from && management.offered(item))) {
+      throw new Error(t('The extension changed. Refresh the list and try again.'));
+    }
+    return management.useOpenVsx(items.map((item) => item.id), retryTarget, [], items);
+  }
 
   // Applies the offered updates. The download comes first; the switch waits until no running tab
   // is busy, because the extensions folder is shared: installing a version marks the old one
@@ -164,7 +177,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     const extensions = items.filter((item) => item.kind === 'extension');
     const local = servers();
     const previous = { dir: local.codeServerDir, version: config.codeServerVersion };
-    const run = coordinator.begin(items, t('Installing the new versions…'));
+    const run = coordinator.begin(items, t('Installing the new versions…'), { completed: update.completed });
     return coordinator.execute(run, {
       applying: t('Installing the new versions…'),
       failure: (error, phase) => phase === 'prepare'
@@ -259,7 +272,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
 
   return {
     coordinator, ...management,
-    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, startUpdate, cancelUpdate, dismissUpdate, releaseAgesChanged, updateRisks,
+    setUpdate, checkForUpdates, checkLocalExtensionUpdates, applyOfferedUpdate, retryUpdate, startUpdate, cancelUpdate, dismissUpdate, releaseAgesChanged, updateRisks,
   };
 }
 
