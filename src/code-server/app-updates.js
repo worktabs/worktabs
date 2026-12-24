@@ -71,7 +71,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   }
 
   // `manual`: asked for from the menu, which says so when there is nothing to update.
-  async function checkForUpdates({ manual = false, compareTarget = '' } = {}) {
+  async function checkForUpdates({ manual = false, compareTargets = [] } = {}) {
     if (coordinator.busy) return;
     const stateBefore = coordinator.state;
     let items = extensionImports.localUpdates(target());
@@ -97,10 +97,12 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     }
     // Check Open VSX separately so a failed gallery check cannot hide agent updates.
     const targets = new Set(openVsxTargets());
-    if (compareTarget && (compareTarget === target() || ['linux-x64', 'linux-arm64'].includes(compareTarget))) targets.add(compareTarget);
+    for (const selected of compareTargets) {
+      if (selected === target() || ['linux-x64', 'linux-arm64'].includes(selected)) targets.add(selected);
+    }
     for (const each of targets) {
       try {
-        const fromOpenVsx = await management.openVsxUpdates(each, each === compareTarget);
+        const fromOpenVsx = await management.openVsxUpdates(each, compareTargets.includes(each));
         items.push(...fromOpenVsx.updates);
         errors.push(...fromOpenVsx.errors);
       } catch (error) {
@@ -113,7 +115,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     }
     if (coordinator.busy || coordinator.state !== stateBefore) return;
     items = items.filter(management.offered);
-    log(`check: ${items.map((i) => `${i.id} ${i.from} -> ${i.to}`).join(', ') || 'up to date'}`);
+    log(`check: ${items.map((i) => `${i.id}${i.target ? ` (${i.target})` : ''} ${i.from} -> ${i.to}`).join(', ') || 'up to date'}`);
     if (items.length) setUpdate({ status: 'available', items });
     else {
       if (coordinator.state.status === 'available') setUpdate({ status: 'none' });

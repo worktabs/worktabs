@@ -40,6 +40,7 @@ const settingsExtensionCard = createUpdateCard({
   ...settingsCardOptions, element: document.getElementById('settings-extension-update'),
   host: {
     startUpdate: () => extensionAction(() => window.host.extensions.update()),
+    retryUpdate: () => extensionAction(() => window.host.extensions.retryUpdate()),
     cancelUpdate: settingsUpdateHost.cancelUpdate,
     dismissUpdate: settingsUpdateHost.dismissUpdate,
   },

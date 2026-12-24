@@ -180,6 +180,34 @@
             <div id="editor-fields"></div>
           </div>
           <div id="settings-extensions" role="tabpanel" aria-labelledby="settings-extensions-tab" hidden>
+            <div class="extension-toolbar">
+              <strong data-i18n="code-server and extension updates"></strong>
+              <button id="extension-refresh" class="button" type="button" data-i18n="Reload list"></button>
+              <button id="extension-check" class="button" type="button" data-i18n="Check for updates"></button>
+            </div>
+            <section id="settings-extension-update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
+            <div id="extension-status" class="hint" role="status" aria-live="polite"></div>
+            <div id="extension-progress" class="progress" role="progressbar" data-i18n-aria-label="In progress" aria-hidden="true"></div>
+            <div class="extension-toolbar">
+              <strong data-i18n="Extensions"></strong>
+              <div id="extension-views" role="group" data-i18n-aria-label="Extension target" hidden>
+                <button class="button" type="button" id="extension-compare" data-i18n="Compare"></button>
+                <button class="button" type="button" id="extension-windows" data-i18n="Windows"></button>
+                <button class="button" type="button" id="extension-wsl" data-i18n="WSL"></button>
+              </div>
+              <select id="extension-arch" class="field" data-i18n-aria-label="WSL architecture" hidden></select>
+            </div>
+            <div class="extension-table-wrap">
+              <table class="extension-table">
+                <thead><tr><th data-i18n="Extension"></th><th id="extension-first"></th><th id="extension-second"></th><th class="extension-wait" data-i18n="Wait"></th><th data-i18n-aria-label="Actions"></th></tr></thead>
+                <tbody id="extension-installed"></tbody>
+              </table>
+            </div>
+            <div class="extension-toolbar">
+              <span class="extension-muted" id="extension-prepared-hint" data-i18n="Prepared versions apply when the matching WSL tabs next start." hidden></span>
+              <button id="extension-expand" class="button" type="button" hidden></button>
+            </div>
+            <strong class="extension-heading" data-i18n="Update settings"></strong>
             <label class="agent-row">
               <span class="checkbox">
                 <input id="settings-update-check" type="checkbox" aria-describedby="settings-update-check-hint" />
@@ -188,19 +216,6 @@
               <span data-i18n="Check for updates at start"></span>
             </label>
             <div id="settings-update-check-hint" class="hint update-check-hint" data-i18n="When off, Worktabs checks only when you choose “Check for updates”. The same goes for updates of Worktabs itself."></div>
-            <div class="extension-toolbar">
-              <select id="extension-target" class="field" data-i18n-aria-label="Extension target"></select>
-              <button id="extension-refresh" class="button" type="button" data-i18n="Refresh"></button>
-              <button id="extension-open-code" class="button" type="button" data-i18n="Open VS Code"></button>
-            </div>
-            <div class="extension-update-row">
-              <span id="extension-code-server"></span>
-              <span id="extension-code-server-age"></span>
-              <button id="extension-check" class="button" type="button" data-i18n="Check for updates"></button>
-            </div>
-            <section id="settings-extension-update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
-            <div id="extension-status" class="hint" role="status" aria-live="polite"></div>
-            <div id="extension-progress" class="progress" role="progressbar" data-i18n-aria-label="In progress" aria-hidden="true"></div>
             <div id="extension-release-age" class="release-age-box">
               <div class="release-age-text">
                 <strong data-i18n="Waiting period after release"></strong>
@@ -208,11 +223,9 @@
               </div>
               <span id="extension-default-age"></span>
             </div>
-            <div class="extension-table-wrap">
-              <table class="extension-table">
-                <thead><tr><th data-i18n="Extension"></th><th data-i18n="VS Code"></th><th data-i18n="Open VSX"></th><th class="extension-wait" data-i18n="Wait"></th><th data-i18n-aria-label="Actions"></th></tr></thead>
-                <tbody id="extension-installed"></tbody>
-              </table>
+            <div class="extension-update-row">
+              <span id="extension-code-server"></span>
+              <span id="extension-code-server-age"></span>
             </div>
             <section class="extra-extensions" aria-labelledby="extra-extensions-title">
               <div class="src-section"><strong id="extra-extensions-title" data-i18n="Extra extensions to install (Open VSX)"></strong></div>
@@ -225,7 +238,12 @@
               <div id="extra-extensions-hint" class="hint src-note" data-i18n="Worktabs installs these from Open VSX when they are missing. Removing one from the list does not uninstall it."></div>
             </section>
             <div class="extension-toolbar">
-              <span class="label" data-i18n="Available imports"></span>
+              <strong data-i18n="Available imports"></strong>
+              <button id="extension-open-code" class="button" type="button" data-i18n="Open VS Code"></button>
+            </div>
+            <div class="extension-toolbar">
+              <label for="extension-target" data-i18n="Import into"></label>
+              <select id="extension-target" class="field"></select>
               <button id="extension-browse" class="button" type="button" data-i18n="Select a VS Code folder"></button>
               <button id="extension-vsix" class="button" type="button" data-i18n="Select VSIX files"></button>
             </div>

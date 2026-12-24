@@ -33,7 +33,7 @@ function setup(overrides = {}, translate = null) {
   const elements = new Map();
   const calls = [];
   const data = {
-    target: 'win32-x64', targets: ['win32-x64', 'linux-x64'], codeServerVersion: '4.141.0', errors: [], update: { status: 'none' },
+    target: 'win32-x64', targets: ['win32-x64'], codeServerVersion: '4.141.0', errors: [], update: { status: 'none' },
     releaseAges: { default: { days: 7, own: false, fallback: 7 }, 'code-server': { days: 7, own: false, fallback: 7 } },
     rows: [{ id: 'acme.agent', name: 'Agent', active: 'vscode', version: '1.0.0', desktopNewer: true, previous: '0.9.0', previousSource: 'vscode',
       desktop: { key: 'opaque', version: '2.0.0', location: 'desktop' }, release: '1.5.0', canTake: true }],
@@ -62,6 +62,160 @@ function setup(overrides = {}, translate = null) {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function comparison(overrides = {}) {
+  const linux = { id: 'acme.agent', name: 'Agent', active: 'openvsx', version: '1.0.0', prepared: true,
+    previous: '0.8.0', previousSource: 'openvsx', release: '1.5.0', releaseNewer: true, canTake: true };
+  const reads = [];
+  const ui = setup({
+    list: async (target = 'win32-x64') => {
+      reads.push(target);
+      if (target === 'win32-x64') return ui.data;
+      const only = { id: 'acme.linux', name: 'Other', prepared: true, active: 'vsix', version: '2.0.0' };
+      return { ...ui.data, target, rows: target === 'linux-x64' ? [only, linux] : [], candidates: [] };
+    }, ...overrides,
+  });
+  ui.data.targets.push('linux-x64', 'linux-arm64');
+  Object.assign(ui.data.rows[0], { active: 'openvsx', version: '1.5.0', desktopNewer: false, age: { days: 2, fallback: 2 } });
+  const rows = () => ui.element('extension-installed').children;
+  return { ...ui, rows, reads, linux };
+}
+
+test('compare matches by ID across Windows and WSL, shares Wait, and binds actions to the displayed target', async () => {
+  const ui = comparison();
+  ui.run('showExtensionManager()');
+  await tick();
+  assert.deepEqual(ui.reads, ['win32-x64', 'linux-x64']);
+  assert.equal(ui.element('extension-compare').getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.element('extension-first').textContent, 'Windows');
+  assert.equal(ui.element('extension-second').textContent, 'WSL (linux-x64)');
+  const [main, detail, only, onlyDetail] = ui.rows();
+  const [, local, linux, wait] = main.children;
+  assert.equal(local.children[0].textContent, '1.5.0');
+  assert.equal(local.children[1].textContent, 'In use · Open VSX');
+  assert.equal(linux.children[0].textContent, '1.0.0');
+  assert.equal(linux.children[1].textContent, 'Prepared · Open VSX');
+  assert.equal(wait.children.length, 1);
+  assert.equal(only.children[1].children[0].textContent, '—');
+  assert.equal(only.children[2].children[0].textContent, '2.0.0');
+  assert.equal(detail.hidden, true);
+  ui.element('extension-expand').listeners.click();
+  assert.equal(onlyDetail.hidden, false);
+  assert.equal(detail.hidden, false);
+  assert.equal(ui.element('extension-expand').textContent, 'Close all details');
+  const [windowsPanel, wslPanel] = detail.children[0].children[0].children;
+  await linux.children[2].listeners.click();
+  await wslPanel.children.at(-1).listeners.click();
+  await windowsPanel.children.at(-1).listeners.click();
+  assert.deepEqual(ui.calls, [
+    ['openVsx', 'acme.agent', 'linux-x64', '1.5.0'],
+    ['rollback', 'acme.agent', 'linux-x64', '0.8.0'],
+    ['rollback', 'acme.agent', 'win32-x64', '0.9.0'],
+  ]);
+});
+
+test('a shared waiting version appears once, with separate early installs for the two targets', async () => {
+  const installs = [];
+  const ui = comparison({ installEarly: async (...args) => { installs.push(args); return { queued: true }; } });
+  const waiting = { version: '1.6.0', published: new Date().toISOString() };
+  ui.data.rows[0].waiting = waiting;
+  Object.assign(ui.linux, { waiting, age: { days: 2 } });
+  ui.run('showExtensionManager()');
+  await tick();
+  const [main, details] = ui.rows();
+  assert.equal(main.children[0].children[1].children[1].textContent, '1.6.0 is waiting');
+  for (const panel of details.children[0].children[0].children) {
+    await panel.children.at(-1).children[1].listeners.click();
+  }
+  assert.deepEqual(installs, [['acme.agent', 'win32-x64', '1.6.0'], ['acme.agent', 'linux-x64', '1.6.0']]);
+  ui.linux.waiting = { ...waiting, version: '1.7.0' };
+  await ui.run('refreshExtensions()');
+  const [name, windows, wsl] = ui.rows()[0].children;
+  assert.equal(name.children.length, 1);
+  assert.equal(windows.children.at(-1).children[1].textContent, '1.6.0 is waiting');
+  assert.equal(wsl.children.at(-1).children[1].textContent, '1.7.0 is waiting');
+});
+
+test('a failed update labels only its target until the card is dismissed', async () => {
+  const ui = comparison();
+  ui.data.update = { status: 'failed', items: [{ id: ui.linux.id, target: 'linux-x64', from: '1.0.0', to: '1.5.0' }] };
+  ui.run('showExtensionManager()');
+  await tick();
+  const [, local, linux] = ui.rows()[0].children;
+  assert.equal(local.children.length, 2);
+  assert.equal(linux.children[2].children[1].textContent, 'Could not update to 1.5.0');
+  ui.data.update = { status: 'none' };
+  ui.run("extensionUpdateChanged('none', 'failed')");
+  await tick();
+  assert.equal(ui.rows()[0].children[2].children[2].textContent, 'Update to 1.5.0');
+});
+
+test('a source choice belongs to the row target even while batch imports point elsewhere', async () => {
+  const ui = comparison();
+  ui.run('showExtensionManager()');
+  await tick();
+  ui.element('extension-target').value = 'linux-x64';
+  await ui.element('extension-target').listeners.change();
+  ui.element('extension-permission').checked = true;
+  ui.element('extension-expand').listeners.click();
+  const windows = ui.rows()[1].children[0].children[0].children[0];
+  await windows.children[1].children[1].listeners.click();
+  assert.equal(ui.calls[0][0], 'import');
+  assert.equal(ui.calls[0][1][0], 'opaque');
+  assert.equal(ui.calls[0][2], 'win32-x64');
+});
+
+test('a pack member that is a standalone extension on the other target keeps its version', async () => {
+  const ui = comparison();
+  ui.linux.pack = { id: 'acme.linux', name: 'Other', version: '2.0.0' };
+  ui.run('showExtensionManager()');
+  await tick();
+  const [main, details] = ui.rows();
+  assert.equal(main.children[2].children[0].textContent, '1.0.0');
+  const wsl = details.children[0].children[0].children[1];
+  assert.equal(wsl.children[1].textContent, 'Comes with Other (2.0.0)');
+  assert.equal(wsl.children.length, 2);
+});
+
+test('switching views and architecture never sends the import selection to a different target', async () => {
+  const ui = comparison();
+  ui.run('showExtensionManager()');
+  await tick();
+  ui.element('extension-permission').checked = true;
+  await ui.element('extension-wsl').listeners.click();
+  assert.equal(ui.element('extension-target').value, 'linux-x64');
+  assert.equal(ui.element('extension-permission').checked, false);
+  assert.equal(ui.element('extension-first').textContent, 'VS Code');
+  assert.equal(ui.element('extension-second').textContent, 'Open VSX');
+  assert.equal(ui.element('extension-candidates').children[0].textContent, 'No local extension source found.');
+  ui.element('extension-arch').value = 'linux-arm64';
+  await ui.element('extension-arch').listeners.change();
+  assert.equal(ui.rows().length, 0);
+  assert.equal(ui.element('extension-target').value, 'linux-arm64');
+  await ui.element('extension-compare').listeners.click();
+  assert.equal(ui.element('extension-second').textContent, 'WSL (linux-arm64)');
+  assert.equal(ui.rows()[0].children[2].children[0].textContent, '—');
+  await ui.element('extension-windows').listeners.click();
+  assert.equal(ui.element('extension-target').value, 'win32-x64');
+  assert.equal(ui.element('extension-arch').hidden, true);
+  assert.equal(ui.element('extension-candidates').children[0].children[0].value, 'opaque');
+});
+
+test('a failed follow-up refreshes both versions, a manual check asks the gallery only once', async () => {
+  const checks = [];
+  const ui = comparison({ check: async (...args) => { checks.push(args); return ui.data; } });
+  ui.run('showExtensionManager()');
+  await tick();
+  ui.data.rows[0].version = '1.6.0';
+  ui.run("extensionUpdateChanged('failed', 'preparing')");
+  await tick();
+  assert.equal(ui.rows()[0].children[1].children[0].textContent, '1.6.0');
+  assert.equal(ui.rows()[0].children[2].children[0].textContent, '1.0.0');
+  assert.deepEqual(checks, []);
+  await ui.run('refreshExtensions(true)');
+  assert.deepEqual(checks, [['win32-x64', 'linux-x64']]);
+  assert.deepEqual(ui.reads, ['win32-x64', 'linux-x64', 'win32-x64', 'linux-x64', 'linux-x64']);
+});
 
 test('extension UI shows sources and versions as text, and requires selection and permission', async () => {
   const ui = setup();
@@ -336,9 +490,11 @@ test('manual checks report configured-source results without claiming worldwide 
 test('Japanese extension management translates target, versions, actions, permission, and status', async () => {
   const { translator } = require('../src/i18n/translate');
   const ui = setup({}, translator(require('../src/i18n/ja.json')));
+  ui.data.targets.push('linux-x64');
   ui.data.rows[0].prepared = true;
   ui.run('showExtensionManager()');
   await tick();
+  await ui.element('extension-windows').listeners.click();
   assert.equal(ui.element('extension-target').children[0].textContent, 'このコンピュータ（win32-x64）');
   assert.equal(ui.element('extension-target').children[1].textContent, 'WSL（linux-x64）');
   const cells = ui.element('extension-installed').children[0].children;
@@ -529,7 +685,7 @@ test('release ages save from their fields, and a waiting release installs early 
   ui.run('showExtensionManager()');
   await tick();
 
-  // code-server and the default above the table: the code-server value is the file's own, so it can go back.
+  // An explicit code-server value can go back to its default.
   const [serverInput, , serverReset] = ui.element('extension-code-server-age').children[0].children;
   assert.equal(serverInput.value, '14');
   assert.equal(serverReset.title, 'Back to the default (7 days)');

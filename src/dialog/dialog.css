@@ -704,10 +704,19 @@ body {
 .extension-toolbar, .extension-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .extension-toolbar:first-child { margin-top: 0; }
 .extension-toolbar .field { width: auto; flex: 1; min-width: 150px; }
-/* The days sit beside the version; the check stays at the end. */
-#extension-code-server-age { flex: 1; }
+.extension-toolbar strong, #extension-code-server, #extension-prepared-hint { margin-right: auto; }
+.extension-heading { display: block; margin: 18px 0 8px; }
+.extension-update-row { padding: 0 10px; }
+#extension-views { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; border-radius: 5px; background: var(--input-bg); padding: 3px; }
+#extension-views button { min-width: 0; padding: 4px 8px; background: transparent; border-color: transparent; }
+#extension-views button:hover, #extension-views button[aria-pressed=true] { background: var(--button2-hover); }
+#extension-views button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
+#extension-arch { flex: none; min-width: 0; }
+#extension-expand { margin-left: auto; background: transparent; border: 0; }
+#extension-expand:hover { text-decoration: underline; }
+#extension-prepared-hint { flex: 1 1 200px; font-size: 11px; }
 #extension-status:empty { min-height: 0; padding: 0; }
-.extension-table-wrap { overflow-x: auto; }
+.extension-table-wrap { overflow-x: auto; container-type: inline-size; }
 .extension-table { border-collapse: collapse; width: 100%; min-width: 510px; font-size: 12px; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .extension-table th, .extension-table td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--input-border); overflow-wrap: anywhere; }
 .extension-table th {
@@ -716,9 +725,35 @@ body {
   font-size: 11px;
   font-weight: 600;
 }
-.extension-table th:first-child { width: 37%; }
+.extension-table th:first-child { width: 32%; }
 .extension-table th:last-child { width: 38px; }
 .extension-table th.extension-wait { width: 84px; }
+.extension-comparison .extension-muted { display: block; font-size: 11px; }
+.extension-comparison td > .button { margin-top: 4px; }
+.extension-table .extension-comparison td { padding-block: 10px; }
+.extension-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.extension-target { display: grid; gap: 8px; align-content: start; border-radius: 5px; padding: 10px; background-color: var(--input-bg); }
+.extension-target .extension-source { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.extension-target .extension-current::before { box-shadow: inset 0 0 0 1.5px var(--input-bg); }
+.extension-target .extension-install-now { border-top: 1px solid var(--input-border); padding-top: 8px; }
+@container (max-width: 509px) {
+  .extension-table:has(.extension-comparison) { min-width: 0; display: block; }
+  .extension-table:has(.extension-comparison) thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .extension-table:has(.extension-comparison) tbody { display: block; }
+  .extension-comparison {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 1px solid var(--input-border);
+  }
+  .extension-table .extension-comparison td { min-width: 0; padding: 5px; border: 0; }
+  .extension-comparison td:first-child { grid-column: 1 / -1; padding-right: 40px; grid-row: 1; }
+  .extension-comparison .extension-row-actions { grid-column: 2; grid-row: 1; justify-self: end; }
+  .extension-comparison .extension-wait { grid-column: 1 / -1; }
+  .extension-comparison [data-label]::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: 11px; }
+  .extension-comparison .extension-wait::before { display: inline; margin-right: 8px; }
+  .extension-comparison + .extension-details:not([hidden]), .extension-comparison + .extension-details td { display: block; }
+  .extension-targets { grid-template-columns: minmax(0, 1fr); }
+}
 .extension-table .expanded td { border-bottom-color: transparent; }
 .extension-table .expanded, .extension-details, .extension-member {
   background: color-mix(in srgb, var(--dialog-text) 2.5%, transparent);

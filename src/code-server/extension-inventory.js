@@ -101,8 +101,15 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     return source?.kind === 'vscode' && source.root === null ? 'existing' : source?.kind;
   }
 
+  // Settings builds a comparison from two consecutive reads. The second read
+  // may cross the cleanup threshold while the first list's buttons are live.
+  let previousKeys = new Set();
   function extensionState(target = localTarget()) {
-    if (extensionCandidates.size > 2000) extensionCandidates.clear();
+    if (extensionCandidates.size > 2000) {
+      for (const key of extensionCandidates.keys()) {
+        if (!previousKeys.has(key)) extensionCandidates.delete(key);
+      }
+    }
     const records = extensionImports.records(target);
     const broken = new Map();
     const local = target === localTarget();
@@ -122,6 +129,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     }
     const desktopById = vscode ? desktopOffers(unique, target, vscode) : new Map();
     const candidates = unique.map(rememberCandidate);
+    previousKeys = new Set(candidates.map((item) => item.key));
     const byLocation = new Map(candidates.map((item) => [item.location, item]));
     const allIds = configuredIds(records);
     const packs = packMembers([...installed, ...records]);
@@ -173,7 +181,14 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
       ...(checkError() ? [checkError()] : []),
     ];
     const releaseAges = { default: releaseAge('default'), 'code-server': releaseAge('code-server') };
-    return { releaseAges, target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion: config.codeServerVersion };
+    const targets = [localTarget()];
+    if (platform === 'win32') {
+      // The first WSL choice opens in Compare. Prefer the architecture already in use.
+      const linux = ['linux-x64', 'linux-arm64'];
+      if (!extensionImports.records(linux[0]).length && extensionImports.records(linux[1]).length) linux.reverse();
+      targets.push(...linux);
+    }
+    return { releaseAges, target, targets, rows, candidates, errors, update: updateCoordinator.state, codeServerVersion: config.codeServerVersion };
   }
 
   // A gallery install can be repeated only if Worktabs knows the source and exact version.

@@ -99,7 +99,7 @@ interface DialogHost {
     rollback(id: string, target: string, version: string): Promise<any>;
     openCode(): Promise<any>;
     page(id: string): Promise<any>;
-    check(target?: string): Promise<any>;
+    check(target?: string, otherTarget?: string): Promise<any>;
     update(): Promise<any>;
     retryUpdate(): Promise<{ queued?: boolean, error?: string }>;
     addExtra(id: string): Promise<{ extensions?: string[], error?: string }>;

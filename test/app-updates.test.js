@@ -48,7 +48,7 @@ test('newer Open VSX releases of snapshots join the gallery updates, and are app
   await updates.checkForUpdates();
   const fromOpenVsx = { kind: 'openvsx', id: 'openai.chatgpt', name: 'Codex', from: '26.1021.22027', to: '26.1106.51428', target: 'win32-x64' };
   assert.deepEqual(updates.coordinator.state, { status: 'available', items: [update, fromOpenVsx] });
-  assert.deepEqual(logged, ['check: a.b 1.0.0 -> 1.1.0, openai.chatgpt 26.1021.22027 -> 26.1106.51428']);
+  assert.deepEqual(logged, ['check: a.b 1.0.0 -> 1.1.0, openai.chatgpt (win32-x64) 26.1021.22027 -> 26.1106.51428']);
   await updates.startUpdate();
   assert.equal(updates.coordinator.state.status, 'preparing');
   assert.deepEqual(updates.coordinator.state.items.map((item) => `${item.id} ${item.to}`), ['openai.chatgpt 26.1106.51428']);
@@ -206,8 +206,10 @@ test('a manual comparison includes the selected WSL target before its first snap
   config.resolvedExtensions = ['openai.chatgpt'];
   await updates.checkForUpdates();
   assert.deepEqual(asked, []);
-  await updates.checkForUpdates({ compareTarget: 'linux-arm64' });
-  assert.deepEqual(asked, [['openai.chatgpt', 'linux-arm64']]);
+  await updates.checkForUpdates({ compareTargets: ['linux-arm64'] });
+  assert.deepEqual(asked.splice(0), [['openai.chatgpt', 'linux-arm64']]);
+  await updates.checkForUpdates({ compareTargets: ['win32-x64', 'linux-x64'] });
+  assert.deepEqual(asked, [['openai.chatgpt', 'win32-x64'], ['openai.chatgpt', 'linux-x64']]);
   assert.notEqual(updates.coordinator.state.status, 'available');
 });
 
@@ -248,7 +250,7 @@ test('newer imports of Codex and Codex Audio are not offered while agents leaves
   const left = setup({ agents: ['claude'], local: [codex, audio, tool] });
   await left.updates.checkForUpdates();
   assert.deepEqual(left.updates.coordinator.state, { status: 'available', items: [tool] });
-  assert.deepEqual(left.logged, ['check: acme.tool 1.0.0 -> 1.1.0']);
+  assert.deepEqual(left.logged, ['check: acme.tool (local) 1.0.0 -> 1.1.0']);
   const quiet = setup({ agents: ['claude'], local: [codex, audio] });
   quiet.updates.checkLocalExtensionUpdates();
   assert.deepEqual(quiet.updates.coordinator.state, { status: 'none' });
