@@ -115,6 +115,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
       module: {}, process: { env: { WORKTABS_HOOK_URL: 'fixture' } },
       require: name => {
         if (name === './theme-settings') return require('../helper-extension/theme-settings');
+        if (name === './chat-layout') return require('../helper-extension/chat-layout');
         return { vscode, http, crypto: require('node:crypto') }[name] || {};
       },
     };
