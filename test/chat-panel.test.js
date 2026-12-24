@@ -112,3 +112,12 @@ test("a worktree's task waits for Codex's chat to load, then is put in it, waiti
   assert.equal(calls.some((call) => call[0] === 'dialog'), false);
   assert.equal(contents.listenerCount('did-frame-finish-load'), 0);
 });
+
+test('a new conversation is sized as soon as it shows, before its task is in', async () => {
+  const tab = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 }, resized: { chat: 400, shared: 1200 } });
+  const { panel } = setup([tab], { agent: 'claude' });
+  const order = [];
+  await panel.startFirstConversation(tab, 'task', null, () => order.push(tab.scripts.length));
+  assert.equal(order.length, 1);
+  assert.ok(order[0] > 0);
+});
