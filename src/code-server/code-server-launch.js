@@ -345,7 +345,7 @@ function launchAuthentication(tabId) {
   const sessionKey = crypto.randomBytes(32).toString('hex');
   return { sessionKey, cookie: { name: `code-server-session-${tabId}`, value: sessionKey } };
 }
-function launchArgs({ baseArgs, port, socket = '', tabId, locale, folder }) {
+function launchArgs({ baseArgs, port = 0, socket = '', tabId, locale, folder }) {
   const listener = socket ? ['--socket', socket, '--socket-mode', '0600'] : ['--bind-addr', `127.0.0.1:${port}`];
   return [...baseArgs, ...listener, '--auth', 'password',
     '--cookie-suffix', tabId, '--ignore-last-opened', '--disable-telemetry',
