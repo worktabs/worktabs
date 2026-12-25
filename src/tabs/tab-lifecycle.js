@@ -136,6 +136,7 @@ class TabLifecycle {
     tab.error = null;
     tab.codexObserved = false;
     delete tab.accountLabel;
+    delete tab.claudeDir;
     tab.startup = startupSnapshot(null, { phase: 'starting' });
     this.deps.placeholder(tab, 'starting');
     this.notify();
@@ -207,6 +208,7 @@ class TabLifecycle {
       await this.deps.connect(tab, result);
       if (!this.currentRun(run)) return;
       if (account?.accountLabel) tab.accountLabel = account.accountLabel;
+      if (account?.accountEnv?.CLAUDE_CONFIG_DIR) tab.claudeDir = account.accountEnv.CLAUDE_CONFIG_DIR;
       tab.server = 'running';
       this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
@@ -299,6 +301,7 @@ class TabLifecycle {
 
   cleanup(tab, keepRows, reason = 'cancelled') {
     delete tab.accountLabel;
+    delete tab.claudeDir;
     tab.startup = null;
     this.cancelReveal(tab, reason);
     this.deps.cleanup(tab, { keepRows });

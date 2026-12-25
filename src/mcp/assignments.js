@@ -317,7 +317,7 @@ class Assignments {
   async inboxStart(entry, pending, prompt, current) {
     const { tab, client } = pending;
     const claude = this.delivery.claude;
-    if (await this.delivery.policy(tab.folder).catch(() => 'unknown') !== 'accept' || !current()) return false;
+    if (await this.delivery.policy(tab).catch(() => 'unknown') !== 'accept' || !current()) return false;
     const known = new Set([...this.sessions.sessions.keys(), ...claude.sessions.keys()]);
     const arrivals = [];
     const listen = (tabId, proc, session, source) => {

@@ -471,6 +471,14 @@ test('a Claude child is claimed by a prompt that carries its marker, and keeps a
   assert.equal((await late.send.run(third)).status, 'pending');
 });
 
+test('a Claude assignment checks the opened tab’s policy before posting', async t => {
+  const { send, args, opened, claude, router, folders } = inboxSetup(t);
+  router.delivery.policy = async tab => tab.folder === folders.notes ? 'hold' : 'accept';
+  assert.equal((await send.run(args('notes', 'claude'))).status, 'review_required');
+  assert.equal(opened.length, 1);
+  assert.equal(claude.posted.length, 0);
+});
+
 test('a Claude child gets a draft when its settings hold messages, no new conversation starts or nothing reaches its inbox', async t => {
   for (const options of [{ policy: 'hold' }, { sessionsToStart: [] }, { post: async () => { throw Error('ENOENT'); } }]) {
     const { send, args, opened, claude } = inboxSetup(t, options);

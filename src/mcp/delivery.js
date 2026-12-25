@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const { DeliveryLinks } = require('./links');
 const { shownPanels } = require('../conversations/chat-frames');
 const { t } = require('../i18n');
-const { inboundPolicy, inboxText } = require('./claude-inbox');
+const { tabInboundPolicy, inboxText } = require('./claude-inbox');
 const { withParent } = require('./agent-tokens');
 
 const inputSchema = {
@@ -66,7 +66,7 @@ function irreversible(entry) {
 }
 
 class Delivery {
-  constructor({ read, port, discover, changed, ask, inspect = panel, claude = null, policy = inboundPolicy, wait = 300000 }) {
+  constructor({ read, port, discover, changed, ask, inspect = panel, claude = null, policy = tabInboundPolicy, wait = 300000 }) {
     this.links = new DeliveryLinks();
     this.read = read;
     this.port = port;
@@ -201,7 +201,7 @@ class Delivery {
     if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
     const inbox = this.inboxFor(target);
     if (inbox) {
-      const policy = await this.policy(tab.folder).catch(() => 'unknown');
+      const policy = await this.policy(tab).catch(() => 'unknown');
       // While the settings were read, another request may have taken the session, or the tab,
       // its conversation or the grant may have changed: check them all again.
       if (this.inbox.has(row.id)) return this.finish(entry, 'busy');

@@ -40,7 +40,7 @@ const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources')
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
 const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
-const { inboundPolicy, inboundSettingsFiles } = require('./mcp/claude-inbox');
+const { tabInboundPolicy } = require('./mcp/claude-inbox');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
@@ -1697,12 +1697,15 @@ app.whenReady().then(async () => {
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
-      // Whether Claude Code takes messages from other sessions, from the settings files of the
-      // session's system: a WSL session reads its distribution's.
-      policy: async (folder) => {
-        const manager = /** @type {any} */ (codeServers.forFolder(folder));
-        const config = manager?.wsl ? await manager.claudeConfigDir?.().catch(() => null) : null;
-        return inboundPolicy(folder, { files: inboundSettingsFiles(folder, { wslClaudeDir: () => config }) });
+      policy: async tab => {
+        // A child assignment can arrive before its new tab has a launch profile.
+        if (accounts) {
+          await lifecycle.starts.get(tab.id);
+          if (tab.server !== 'running') return 'unknown';
+        }
+        return tabInboundPolicy(tab, {
+          wslClaudeDir: () => /** @type {any} */ (codeServers.forFolder(tab.folder)).claudeConfigDir(),
+        });
       },
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation

@@ -324,7 +324,7 @@ test('a start waits for repository settings and duplicate starts share its compl
 
 test('each launch takes the project account after repository lookup and drops it on failure', async () => {
   const lookup = deferred();
-  const env = { CODEX_HOME: folder('work') };
+  const env = { CODEX_HOME: folder('work'), CLAUDE_CONFIG_DIR: folder('claude') };
   const f = setup({
     lookupRepo: () => lookup.promise,
     accountOptions: async (tab) => {
@@ -341,10 +341,12 @@ test('each launch takes the project account after repository lookup and drops it
   assert.equal(tab.server, 'running');
   assert.equal(tab.accountLabel, 'Codex: Work');
   assert.deepEqual(f.starts[0].options.accountEnv, env);
+  assert.equal(tab.claudeDir, env.CLAUDE_CONFIG_DIR);
 
   f.deps.accountOptions = async () => { throw new Error('Choose another account'); };
   await f.lifecycle.restartNow(tab);
   assert.equal(tab.accountLabel, undefined);
+  assert.equal(tab.claudeDir, undefined);
   assert.equal(tab.server, 'error');
   assert.equal(tab.error, 'Choose another account');
   assert.equal(f.starts.length, 1);
@@ -363,6 +365,7 @@ test('a canceled account lookup cannot delay or relabel a restarted tab', async 
   assert.equal(f.starts.length, 1);
   assert.equal(f.starts[0].options.accountEnv, undefined);
   assert.equal(tab.accountLabel, undefined);
+  assert.equal(tab.claudeDir, undefined);
   assert.equal(tab.server, 'running');
 });
 
@@ -380,6 +383,7 @@ test('an update switch during account lookup defers launch and leaves no account
   assert.equal(f.starts.length, 0);
   assert.equal(tab.server, 'stopped');
   assert.equal(tab.accountLabel, undefined);
+  assert.equal(tab.claudeDir, undefined);
 });
 
 test('closing during git lookup releases the next start without waiting for old git', async () => {

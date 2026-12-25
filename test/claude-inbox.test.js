@@ -4,7 +4,7 @@ const net = require('node:net');
 const path = require('node:path');
 const test = require('node:test');
 const { EventEmitter, once } = require('node:events');
-const { ClaudeInboxes, inboundPolicy, inboundSettingsFiles, inboxText } = require('../src/mcp/claude-inbox');
+const { ClaudeInboxes, inboundPolicy, inboundSettingsFiles, tabInboundPolicy, inboxText } = require('../src/mcp/claude-inbox');
 const { windowsPath } = require('../src/wsl/wsl');
 const { tempDir } = require('./support');
 
@@ -112,6 +112,19 @@ test('a folder in WSL has its distribution\'s settings files, and none while its
   assert.deepEqual(asked, ['Ubuntu']);
   assert.deepEqual(files, [windowsPath('Ubuntu', '/etc/claude-code/managed-settings.json'), windowsPath('Ubuntu', '/home/me/.config/claude/settings.json'),
     windowsPath('Ubuntu', '/home/me/app/.claude/settings.json'), windowsPath('Ubuntu', '/home/me/app/.claude/settings.local.json')]);
+});
+
+test('inbox policy reads the running tab’s Claude home on Windows and WSL', async () => {
+  for (const [folder, claudeDir, userSettings] of [
+    [path.resolve('app'), path.resolve('work'), path.resolve('work', 'settings.json')],
+    [windowsPath('Ubuntu', '/app'), '/home/me/work', windowsPath('Ubuntu', '/home/me/work/settings.json')],
+  ]) {
+    const policy = await tabInboundPolicy({ folder, claudeDir }, {
+      wslClaudeDir: async () => assert.fail('queried the default home'),
+      read: async file => file === userSettings ? '{"crossSessionInbound":"hold"}' : '{}',
+    });
+    assert.equal(policy, 'hold');
+  }
 });
 
 test('the delivered text names its sender and carries the marker', () => {
