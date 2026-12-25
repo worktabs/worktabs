@@ -289,7 +289,7 @@ test('New chat lists recent projects, folds the others away and still finds them
     conversations: [{ id: 'thread', state: 'idle', title: 'Discussion' }] }] });
   byId('new-chat').click();
   assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]),
-    [['Projects with sessions1', 'true'], ['Used in the last 7 days1', 'false'], ['Other projects2', 'false']]);
+    [['Active1', 'true'], ['Used in the last 7 days1', 'false'], ['Other projects2', 'false']]);
   assert.deepEqual(listed(), ['used']);
   press('ArrowDown');
   assert.equal(focused(), 'used');

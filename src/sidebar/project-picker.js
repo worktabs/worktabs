@@ -102,7 +102,7 @@ function attachProjectPicker({ newChat, state, el, icon, logo, repoLogo }) {
     filter.value = projectQuery;
     const { withSessions, recent, other } = projectChoices(state);
     listing = [
-      { key: 'withSessions', label: t('Projects with sessions'), items: withSessions },
+      { key: 'withSessions', label: t('Active'), items: withSessions },
       { key: 'recent', label: t('Used in the last 7 days'), items: recent },
       { key: 'other', label: t('Other projects'), items: other },
     ];
