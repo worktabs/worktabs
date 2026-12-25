@@ -1,19 +1,8 @@
 #graph { container-type: inline-size; }
 
-/* Keep a running iframe mounted while the report uses the space below the tabs. */
-#graph.report-mode { flex: none; }
-#graph.report-mode :is(#tool-credit, #team-scope, #graph-stage),
-#graph #tools button[hidden] { display: none; }
+#overview-scope { display: flex; }
 
-#graph header {
-  padding: 0 14px;
-  gap: 0 12px;
-}
-
-#tools, #overview-scope { display: flex; }
-#tools { max-width: 100%; overflow-x: auto; }
-
-#graph :is(#tools, #overview-scope) button {
+#graph #overview-scope button {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -25,38 +14,8 @@
   border-radius: 0;
 }
 
-#graph #tools button {
-  min-height: var(--control-height);
-  padding: var(--control-padding) 12px;
-  min-width: 112px;
-}
-
-#tools .icon { width: 19px; height: 19px; stroke-width: 1.7; }
-#tools strong { display: block; font-weight: 600; }
-#tools span { min-width: 0; }
-#tools small {
-  display: block;
-  font-size: 11px;
-  max-width: 180px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-#graph #tools [aria-pressed=true] {
-  color: var(--text);
-  box-shadow: inset 0 -2px var(--accent);
-  background: linear-gradient(transparent, color-mix(in srgb, var(--accent) 12%, transparent));
-}
-
-#tools [aria-pressed=true] .icon { color: var(--accent); }
-#graph :is(#tools, #overview-scope) button:enabled:hover { background-color: var(--row-hover); color: var(--text); }
-#graph :is(#tools, #overview-scope) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-
-#tool-credit {
-  margin-left: auto;
-  padding: 5px 0;
-}
+#graph #overview-scope button:enabled:hover { background-color: var(--row-hover); color: var(--text); }
+#graph #overview-scope button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 #graph #stop { margin-left: 6px; }
 #team-scope:not([hidden]), #overview-controls {
@@ -68,7 +27,6 @@
 
 #team-scope #team-unavailable { color: var(--warning-icon); font-weight: 600; }
 #team-hosts, #team-unavailable { overflow-wrap: anywhere; }
-#graph #tools #office-scope { max-width: 200px; }
 #team-scope {
   border-bottom: 1px solid var(--border);
   padding: 7px 16px;
@@ -132,27 +90,11 @@
 #graph #download-start { width: 100%; margin-top: 20px; padding: 8px; font-weight: 600; }
 
 @container (max-width: 620px) {
-  #graph header { padding: 0 6px; }
-  #graph #tools button { min-width: 0; flex: 1; padding: 9px 6px; justify-content: center; }
-  #tools { width: 100%; }
-  #tools .icon { display: none; }
-  #graph #tools span { max-width: 100%; }
-  #graph #tools small { font-size: 10px; }
-  #graph #tools:has(button[hidden]) button { flex: none; }
   #graph #overview-controls, #graph .pane { padding-inline: 12px; }
   #graph #overview-scope button { padding: 5px 7px; font-size: 12px; }
 }
 
 @container (max-width: 390px) {
-  #graph #tools button { padding: 8px 2px; align-items: flex-start; text-align: center; font-size: 12px; }
-  #graph #tools small {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    white-space: normal;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-  }
   #overview-scope { flex-wrap: nowrap; width: 100%; }
   #graph #overview-scope button {
     white-space: normal;
@@ -428,7 +370,7 @@
 }
 
 @media (forced-colors: active) {
-  #graph :is(#tools, #overview-scope) [aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -3px; }
+  #tools [aria-pressed=true], #graph #overview-scope [aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -3px; }
   #overview-list button.action:enabled { text-decoration: underline; }
   .track .interval, .track .interval.waiting::after, .track .unknown-mark {
     forced-color-adjust: none;

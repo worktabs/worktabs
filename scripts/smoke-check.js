@@ -226,14 +226,13 @@ async function checks({ repo, ghqRepo, configFile }) {
   await waitFor('removed', () => !fs.existsSync(wt.folder));
   check('removing the worktree and its branch', !fs.existsSync(wt.folder) && !git(repo, 'branch', '--list', 'smoke-wt').trim());
 
-  // ---- The Harness view, over the tab in front until it closes
   const initial = await call('layout');
   const bar = initial.harness;
   check('the title bar spans the window above the sidebar', bar.width === initial.window.width && bar.height === initial.sidebar.y);
   check('the view switch sits above the workbench', bar.x === 0 && bar.height === 36 && bar.height === (await call('layout')).tabs[id].y);
-  await inPage('harness', "document.getElementById('agents').click()");
-  check('Agents starts with Sessions', await waitFor('Sessions', () => inPage('harness',
-    "!document.getElementById('graph').hidden && document.querySelector('#tools [aria-pressed=true]').value === 'overview'"), 5000));
+  await inPage('harness', "document.getElementById('home').click()");
+  check('Home starts on Dashboard in the title bar', await waitFor('Dashboard', () => inPage('harness',
+    "!document.getElementById('graph').hidden && document.querySelector('nav #tools [aria-pressed=true]').value === 'overview' && document.getElementById('home-label').textContent === 'Back' && document.getElementById('code').hidden"), 5000));
   await call('eval', { id: 'harness', js: "document.getElementById('harness').click()" });
   const isOpen = async () => (await call('state')).harness.open === repo;
   check('the header opens the Harness view', await waitFor('open', isOpen, 5000));
@@ -256,24 +255,24 @@ async function checks({ repo, ghqRepo, configFile }) {
     document.getElementById('costs').open = true;
     return combined && switched && back && document.querySelectorAll('#coverage tbody tr').length >= 4;
   })()`));
-  check('the report begins beside the sidebar', await inPage('harness', "document.getElementById('report').getBoundingClientRect().left") === expanded.sidebar.width);
-  check('the report and header fill the tab area', expanded.harness.height === expanded.tabs[id].height + bar.height);
-  await call('eval', { id: 'harness', js: "document.getElementById('code').click()" });
-  check('Code restores the workbench', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
-  check('Code releases generated report content', await waitFor('report released', () => inPage('harness',
+  check('the report begins at the left edge of the window', await inPage('harness', "document.getElementById('report').getBoundingClientRect().left") === 0);
+  check('the report and title bar fill the window', expanded.harness.height === expanded.window.height);
+  await call('eval', { id: 'harness', js: "document.getElementById('home').click()" });
+  check('Back restores the workbench', await waitFor('workbench', async () => (await call('layout')).harness.height === bar.height, 5000));
+  check('Back releases generated report content', await waitFor('report released', () => inPage('harness',
     "document.getElementById('report').hidden && ['repo', 'coverage', 'recording-body', 'breakdown', 'agent-detail', 'token-body', 'skill-evidence', 'instruction-map', 'lanes', 'detail', 'findings'].every(id => !document.getElementById(id).hasChildNodes())"), 5000));
-  await inPage('harness', "document.getElementById('agents').click()");
-  check('Agents remembers Harness', await waitFor('Harness', async () => await isOpen() &&
+  await inPage('harness', "document.getElementById('home').click()");
+  check('Home remembers Harness', await waitFor('Harness', async () => await isOpen() &&
     await inPage('harness', "document.getElementById('harness').getAttribute('aria-pressed') === 'true'"), 5000));
   check('reopening Harness restores the filters and expanded section', await waitFor('report reloaded', () => inPage('harness',
     "!document.getElementById('report').hidden && document.getElementById('provider').value === 'claude' && document.getElementById('period').value === '7' && document.getElementById('more').open && document.getElementById('costs').open && document.querySelector('#coverage th:last-child')?.textContent === 'Claude Code' && document.querySelectorAll('#coverage tbody tr').length >= 4"), 10000));
   await inPage('harness', "document.querySelector('#tools [value=overview]').click()");
-  check('Sessions opens beside the sidebar', await waitFor('Sessions', async () =>
-    await inPage('harness', "document.querySelector('#tools [aria-pressed=true]').value === 'overview' && document.getElementById('graph').getBoundingClientRect().left") === expanded.sidebar.width, 5000));
+  check('Dashboard opens across the window', await waitFor('Dashboard', () =>
+    inPage('harness', "document.querySelector('#tools [aria-pressed=true]').value === 'overview' && document.getElementById('graph').getBoundingClientRect().left === 0"), 5000));
   check('Sessions starts with all open tabs', await inPage('harness',
     "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'all'"));
   check('Team labels the host while the title bar only switches views', await inPage('harness',
-    "!document.getElementById('scope') && document.querySelector('#tools [value=office] strong').textContent === 'Team' && document.getElementById('office-scope').textContent === 'This host · 24 hours'"));
+    "!document.getElementById('scope') && document.querySelector('#tools [value=office] span').textContent === 'Team' && document.getElementById('office-scope').textContent === 'This host · 24 hours'"));
   // The fresh profile has no viewers. Switching cards must not approve a download.
   await inPage('harness', "document.querySelector('#overview-scope [value=repo]').click()");
   for (const [tool, name] of [['office', 'What’s My Agent Doing'], ['rungraph', 'Rungraph']]) {
@@ -286,8 +285,8 @@ async function checks({ repo, ghqRepo, configFile }) {
   await inPage('harness', "document.getElementById('stop').click()");
   check('Stop restores the session filter', await waitFor('overview', () => inPage('harness',
     "!document.getElementById('overview').hidden && document.querySelector('#overview-scope [aria-pressed=true]').value === 'repo'"), 5000));
-  await inPage('harness', "document.getElementById('code').click()");
-  check('Code closes Agents', await waitFor('Code', async () => (await call('layout')).harness.height === bar.height, 5000));
+  await inPage('harness', "document.getElementById('home').click()");
+  check('Back closes Home', await waitFor('workbench', async () => (await call('layout')).harness.height === bar.height, 5000));
   await call('harness', { repo });
   await call('key', { id: 'harness', keyCode: 'Escape' });
   check('Escape closes it and the tab comes back', await waitFor('closed', async () => (await call('state')).harness.open === null, 5000));

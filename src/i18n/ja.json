@@ -317,6 +317,7 @@
   "not found": "なし",
   "≈ {count} tokens": "約 {count} トークン",
   "Codex counts live turns, completed tool items and explicit skill events. Automatic instruction loads and implicit skill use are unknown.": "Codex では動作中に観測したターン、完了したツール呼び出し、明示的なスキルの使用を集計します。指示の自動読み込みや暗黙的なスキルの使用は把握できません。",
+  "Home": "ホーム",
   "Agent activity and Harness reports": "エージェントの活動とハーネスのレポート",
   "Open a Git worktree to use this tab.": "このタブを使うには Git ワークツリーを開いてください。",
   "Projects": "プロジェクト",
