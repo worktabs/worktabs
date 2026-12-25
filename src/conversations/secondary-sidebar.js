@@ -1,4 +1,4 @@
-// The view in the secondary side bar (on the right) of a tab's VS Code. VS Code 1.139 shows that
+// The view in the secondary side bar of a tab's VS Code. VS Code 1.139 shows that
 // side bar by default (workbench.secondarySideBar.defaultVisibility is visibleInWorkspace), with
 // its own chat first (workbench.panel.chat), which chat.disableAIFeatures leaves empty. The Claude
 // Code chat is only an icon at its top until it is clicked, and until then the Claude Code
@@ -9,6 +9,7 @@
 
 const { sleep } = require('../util');
 
+const AGENT_CHAT_VIEWS = ['workbench.view.extension.claude-sidebar-secondary', 'workbench.view.extension.codexSecondaryViewContainer'];
 // VS Code's own chat, the view the secondary side bar shows first.
 const BUILT_IN_CHAT = 'workbench.panel.chat';
 
@@ -160,6 +161,7 @@ class ChatWidths {
 }
 
 module.exports = {
+  AGENT_CHAT_VIEWS,
   BUILT_IN_CHAT,
   CHAT_WIDTH_SCRIPT,
   ChatWidths,

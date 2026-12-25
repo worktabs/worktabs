@@ -6,6 +6,7 @@ const { unproxiedUrl } = require('../code-server/code-server');
 const { CHAT_FOCUS_GUARD, chatAgent, isClaudeChatFrame, isCodexChatFrame, pageFocusScript } = require('../conversations/chat-frames');
 const { CHAT_FILE_LINKS } = require('../conversations/chat-file-links');
 const { CHAT_IME_RESYNC } = require('../conversations/chat-ime');
+const { CHAT_LEFT_SCRIPT } = require('../conversations/chat-left');
 const { codexApprovalScript } = require('../codex/codex-approval');
 const { codexOnboardingScript } = require('../agents/agent-onboarding');
 
@@ -89,6 +90,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
       }
       const agent = frame && chatAgent(frame);
       if (agent) {
+        contents.executeJavaScript(CHAT_LEFT_SCRIPT).catch(() => {});
         // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
         frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
         frame.executeJavaScript(CHAT_FILE_LINKS).catch(() => {});

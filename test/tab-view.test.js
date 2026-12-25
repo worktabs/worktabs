@@ -4,6 +4,7 @@ const test = require('node:test');
 const { closeTabPage, createTabViews } = require('../src/tabs/tab-view');
 const { CHAT_FOCUS_GUARD, WEBVIEW_FRAME, pageFocusScript } = require('../src/conversations/chat-frames');
 const { CHAT_FILE_LINKS } = require('../src/conversations/chat-file-links');
+const { CHAT_LEFT_SCRIPT } = require('../src/conversations/chat-left');
 const { CHAT_IME_RESYNC } = require('../src/conversations/chat-ime');
 const { codexApprovalScript } = require('../src/codex/codex-approval');
 const path = require('node:path');
@@ -16,6 +17,8 @@ function setup({ open = true, guidance = { seen: () => false, remember() {} }, f
   const gone = [];
   const contents = new EventEmitter();
   contents.getURL = () => 'http://127.0.0.1:5001/?folder=/src/app';
+  contents.pageScripts = [];
+  contents.executeJavaScript = async (js) => contents.pageScripts.push(js);
   contents.focused = false;
   contents.isFocused = () => contents.focused;
   contents.mainFrame = { framesInSubtree: frames };
@@ -100,13 +103,14 @@ function chatFrame(extensionId, scripts) {
   };
 }
 
-test('a Claude chat frame gets the focus guard, and the main frame nothing', () => {
+test('a Claude chat frame gets the focus guard and its page gets the chat layout', () => {
   const scripts = [];
   const { createTabView, contents, calls } = setup({ frame: chatFrame('Anthropic.claude-code', scripts) });
   createTabView({ id: 't1' });
   contents.emit('did-frame-finish-load', {}, true, 1, 2);
   assert.deepEqual(calls, []);
   contents.emit('did-frame-finish-load', {}, false, 1, 2);
+  assert.deepEqual(contents.pageScripts, [CHAT_LEFT_SCRIPT]);
   // The chat that loaded is read for the conversation it shows.
   assert.deepEqual(calls, [['frame', 1, 2], ['input', 't1']]);
   assert.deepEqual(scripts, [pageFocusScript(false), CHAT_FOCUS_GUARD, CHAT_IME_RESYNC, CHAT_FILE_LINKS]);

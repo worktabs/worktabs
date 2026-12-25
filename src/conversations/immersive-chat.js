@@ -6,9 +6,7 @@
 // extension are injected.
 const { t } = require('../i18n');
 const { openedChatFile } = require('./chat-file-links');
-const { SECONDARY_VIEW_SCRIPT, firstAnswer, resizeScript, secondaryView } = require('./secondary-sidebar');
-
-const AGENT_CHAT_VIEWS = ['workbench.view.extension.claude-sidebar-secondary', 'workbench.view.extension.codexSecondaryViewContainer'];
+const { AGENT_CHAT_VIEWS, SECONDARY_VIEW_SCRIPT, firstAnswer, resizeScript, secondaryView } = require('./secondary-sidebar');
 
 // Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
 // each edge of the page, in CSS pixels. The Settings modal is an editor part too, but not the one

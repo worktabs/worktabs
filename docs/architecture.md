@@ -185,6 +185,8 @@ When code-server goes up, run `scripts/dev-immersive-check.js`: the commands, th
 
 ## Width of the right chat panel
 
+Here, “right” refers to VS Code's native secondary sidebar. In Code, Worktabs displays the active Claude Code or Codex panel to the left of Explorer and the editor. `src/conversations/chat-left.js` translates the grid cells and dividers together. The webview follows its CSS anchor. VS Code still sizes the panel from its left edge, so Worktabs reverses horizontal mouse movement while dragging that divider. If the editor or chat is hidden, the grid has a different structure, or the secondary sidebar shows another view, Worktabs leaves the native layout in place.
+
 On a new port, VS Code shows the right side bar at 300 pixels. That is narrow for chat, so in a tab opened for the first time, the app sets the width of the chat panel (`src/conversations/secondary-sidebar.js`).
 
 - The app sets it when it replaces the built-in chat with the Claude Code chat panel (`/show-chat`), and after calling `/new-conversation` in a tab of a worktree added from the sidebar ([above](#helper-extension)). Both are tabs opened for the first time on that port.
