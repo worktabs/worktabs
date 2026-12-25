@@ -8,7 +8,7 @@ Pick a worktree in the sidebar on the left, and its VS Code (code-server) opens 
 
 Claude Code and Codex conversations share the state badges and the working and waiting counters. Codex approval, permission, and user-input requests count as waiting. Clicking a Codex conversation row, a notification, or the next-waiting control switches the Codex chat sidebar to that thread, without opening an editor tab. Background completion and errors send notifications and leave an unread result. Closing, suspending, or restarting a tab warns when either agent is working or waiting.
 
-Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
+Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Chat, Code or GitHub in place.
 
 To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. The icons match **Projects**, with a GitHub, GitLab, or Bitbucket logo for known hosts, a book for other repositories, and a folder for non-Git folders. Only the first nonempty group starts expanded. Type to search all groups, including collapsed ones.
 
@@ -223,9 +223,9 @@ A row shows the folder name and, next to it, the branch name.
 
 ### Conversations
 
-Projects lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Agents overview use the same marks.
+Projects lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Dashboard use the same marks.
 
-Code, Agents and GitHub start at the sidebar divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
+The **Home** button sits above the right edge of the sidebar. **Chat**, **Code** and **GitHub** start at the divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
 
 The provider icon leads each conversation. Its state sits on the right. Guides connect worktrees to their conversations. Narrow sidebars keep the name, status shape and PR controls in view. Hover for details that no longer fit. Until it has a title, it shows the last prompt you sent. Hover to read the provider name, state, and, for a named conversation, the last prompt. The row's accessible label includes the same information. The filter searches both the title and prompt. Worktabs keeps the last prompt in memory. The next save omits prompts from older tab files too. After a restart, an untitled row shows the provider and the last eight characters of its ID until the provider supplies a title or prompt.
 
@@ -285,7 +285,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for input (magenta exclamation mark) and working (blue ring). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Choose **Agents** for conversations, activity and the Harness report. Choose **Chat** to show only the agent chat in every tab, and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs.
+- Drag a blank part of the title bar to move the window. Choose [**Home**](#visualizer) for activity, usage and the Harness report. Choose **Chat** to show only the agent chat in every tab, and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version and whether it is a stable release or a preview. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents**, **Appearance**, **VS Code** and **Locations** share the **Save** button. **Extensions and updates** has its own actions and saves each change at once. **Open settings file** opens the file in your default editor.
   - **Agents** also sets the permission mode new Claude Code conversations start in (shown while Claude Code is enabled; open tabs use it for their next new conversation) and **Suspend unused tabs after (minutes)** (`0` never suspends; a new value applies at once). See [config.md](config.md) for `permissionMode` and `idleSuspendMinutes`.
@@ -311,7 +311,7 @@ Worktabs moves the chat only when VS Code shows the agent in its secondary sideb
 - Showing the editor another way brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
 - If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
 - If the secondary sidebar is closed or shows something else, **Chat** shows the tab's agent first.
-- Escape closes the Agents or GitHub page over a tab and returns to whichever view the tab was in.
+- In **Home**, choose **Back** or press Esc to return to Chat, Code or GitHub.
 
 ### Width
 
@@ -432,13 +432,13 @@ On macOS, these are "Open in Finder" and "Worktabs: Reveal in Finder", and they 
 
 ## Harness
 
-Choose **Agents**, then **Harness** above the editor to see recorded Claude Code and Codex activity in this repository. The title bar switches views. Use the sidebar to identify the active worktree and the repository picker to check the report scope. The counts cover the whole repository. Choose **Code** or press Esc to return to the editor. Choosing a worktree in the sidebar also brings up Code.
+Choose **Home**, then **Harness** to see recorded Claude Code and Codex activity. The repository picker shows which repository the report covers. Counts include all its worktrees.
 
 Open **Skill evidence** to see calls by name and confirmed reads by file for the selected agents. Select a Claude Code skill to compare calls and reads over 7 and 30 days. A quiet week might just mean you had no matching tasks. Check its description against what you asked Claude to do. **Open SKILL.md in Code** takes you to the file.
 
 The inventory shows the files of the current worktree and the user's settings. When the tab has the worktree root open, you can open its instruction files, skills, commands, agents and settings from the details. User files and files outside the worktree stay read-only here.
 
-Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. The sidebar marks the repository in view. To edit a file in another repository, open its worktree in Code and switch back to Harness. The **Agents** button is hidden when no repository is available.
+Choose a different repository in the report to inspect it without opening a tab. The list includes repositories with records, those in the sidebar and those with open tabs. Without an active Git tab, Harness starts with a listed repository. To edit a file in another repository, choose **Back**, open its worktree, then return to **Home** and **Harness**.
 
 - Choose a repository, agent and the last 7 or 30 days. A recorded day has any observation. An active day has a turn or tool call. A session start alone counts only as a record. The combined report counts each local date once, even if both agents worked that day. A missing date gives no evidence of inactivity. A dash means no measurement. A zero means no matching events in the available record.
 - Compare each agent's own turns and tool calls. Claude Code counts tool starts and Codex counts completed tool items. Tool calls include MCP calls. A provider with turns and no calls shows 0.0 calls per turn. Without turns, the ratio is unavailable. Combined totals count all recorded events across the selected dates.
@@ -465,13 +465,15 @@ Choose a different repository in the report to inspect it without opening a tab.
 
 ## Visualizer
 
-Choose **Agents** in the title bar. The view opens on **Dashboard** in a Git worktree and remembers the last tab when you return from **Code**. The four tabs show their scope. **Harness** works without an open Git tab when a repository is listed. The other three tabs require an active Git worktree. Selecting an installed tool starts it immediately.
+Choose **Home** above the sidebar. Home hides the sidebar and fills the window below the title bar. Choose **Back** in the same spot or press Esc to return to your previous view. The sidebar keeps its width.
+
+In a local or WSL Git worktree, Home opens on **Dashboard** and remembers the last tool you selected. **Team** and **Rungraph** start when you select them if already installed. On SSH or without an active Git worktree, you can still open **Harness** for a listed repository. Worktabs hides **Home** when no repository is available.
 
 Team and Rungraph are third-party tools. Worktabs downloads one only after you choose **Download and start** on its card; until then, nothing of it is downloaded or run, and Dashboard and Harness work without them.
 
 ### Dashboard
 
-**Dashboard** shows **Activity** and **Usage** side by side. The scope buttons above them filter both columns: **All**, **Current repository** or **Current worktree**. Each column scrolls on its own. In a narrow window the columns stack, with Activity first.
+**Dashboard** shows **Activity** and **Usage** side by side. Choose **All** to see everything. To filter both columns, choose **Repository** or **Worktree**, then pick an open repository or worktree. The filter leaves your editor on its current worktree. Dashboard remembers each selection while that repository or worktree is open. If you close it, the filter follows the active tab. Each column scrolls on its own. In a narrow window the columns stack, with Activity first.
 
 **Activity** uses the same date groups as **Sessions** across the open tabs, including folders outside Git. Completed and inactive conversations stay in the list. **All** lists every open tab. Each row shows the agent, host, worktree and time in the current state. Indented Codex subagents carry the name shown in Sessions (nickname, title, role, or agent path), share their parent’s open action and count once as a family.
 
@@ -491,7 +493,7 @@ A card at the top of **Activity** lists the conversations and worktrees that nob
 - Each row shows the age and what touched it last.
 - The chips show what the worktree still holds: changes not committed, commits on no remote branch, and the branch's pull request in the sidebar's colors. Choose the pull request chip to open it. **Nothing left behind** means none of them. A repository without a remote shows no chip for commits.
 - A worktree row offers **Open worktree** and **Remove this worktree…**. A conversation row offers **Open conversation** and **Archive**. Removing uses the sidebar's removal checks and confirmation. Archiving takes the conversation off the list, as the sidebar's archive button does.
-- The main worktree of each repository, the worktree of the active tab, and conversations that are working, waiting or running background commands are never listed. The scope buttons apply. **Current worktree** shows nothing, because the active tab's worktree is never listed.
+- The main worktree of each repository, the worktree of the active tab, and conversations that are working, waiting or running background commands are never listed. The same exclusions apply when you filter the Dashboard.
 - Worktabs reads the worktrees the sidebar lists and the conversations of the open tabs, when Dashboard opens and every 5 minutes while it is open. It reads Git again for a worktree only after a few minutes. The pull requests are the ones the sidebar's rows already read, so Worktabs makes no GitHub calls for the card. A repository whose rows the sidebar has not shown yet has no pull request chip.
 - Worktrees in WSL are read only while Worktabs is connected to the distribution. Worktabs never starts a distribution for the card. Worktrees and conversations on SSH hosts are not listed.
 
@@ -541,7 +543,7 @@ The times stay on this computer in `activity-time.json` in the data folder for 1
 - **PRs with the most tokens** lists the PRs merged in the period, largest first, with the repository, the day each merged and its rework. Choose a PR's number or title to open it on GitHub. The first 10 are shown; choose **Show all** for the rest.
 - **Per PR by repository** shows each repository's median tokens per PR, how many merged, and their average fix rounds (— when none are known). A repository with tokens but no merged PR in the period is listed last without a median.
 - In **Monthly**, a chart shows the median tokens per PR for each month.
-- A PR counts every token attributed to it, also those used before the period. **All**, **Current repository** and **Current worktree** count only the tokens from that scope. A PR without agent tokens is not listed.
+- A PR counts every token attributed to it, also those used before the period. The Dashboard filter limits the count to tokens in the selected scope. A PR without agent tokens is not listed.
 
 How tokens are attributed:
 
