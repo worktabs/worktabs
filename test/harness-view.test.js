@@ -22,6 +22,19 @@ function setup({ tab = true, fallbackRepo, callHelper, canChat, chatChosen, visu
   return { harness, log, views, active };
 }
 
+test('the header drops the account label when returning to a default tab', () => {
+  const { active, harness, log } = setup();
+  active.accountLabel = 'Codex · Work';
+  harness.sync();
+  assert.equal(harness.header().accountLabel, active.accountLabel);
+  log.length = 0;
+  delete active.accountLabel;
+  harness.sync();
+  const update = log.find(row => row[1] === 'harness:header');
+  assert.ok(update);
+  assert.equal(update[2].accountLabel, undefined);
+});
+
 test('opening shows the view over the tab in front, and another repository only changes what it shows', () => {
   const { harness, log } = setup();
   harness.open('C:\\repo');

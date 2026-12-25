@@ -30,6 +30,12 @@ function setup(overrides = {}) {
   return { adding, calls, boxes, tabs, dialogs, state };
 }
 
+test('shows the branch suggestion account before a task is entered', async () => {
+  const { adding, dialogs } = setup({ accountLabel: folder => folder === repo ? 'Codex · Work' : '' });
+  await adding.addWorktreeDialog(repo);
+  assert.equal(dialogs.current.accountLabel, 'Codex · Work');
+});
+
 test('the dialog opens once, asking GitHub only for a repository whose remotes are not known', async () => {
   const { adding, calls, dialogs } = setup();
   await adding.addWorktreeDialog(repo);

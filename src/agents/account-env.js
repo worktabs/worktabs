@@ -1,8 +1,6 @@
 const path = require('path');
 const { t } = require('../i18n');
 
-// Only the two agent homes belong in a launch override. A malformed selection must
-// stop the launch before a client can use the default account instead.
 /**
  * @param {Record<string, string> | undefined} env
  * @param {boolean} linux

@@ -75,6 +75,9 @@ function attachHeader(closeReport) {
   const showStartup = attachStartup();
   window.host.onHeader((header) => {
     showStartup(header);
+    const account = $('active-account');
+    account.hidden = !header.accountLabel;
+    account.title = account.textContent = header.accountLabel || '';
     const { empty, visible, mode, canBrowse, canGraph, chat, canChat, immersive } = header;
     const browsing = mode === 'github';
     const graph = mode === 'viewer';

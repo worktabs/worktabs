@@ -65,7 +65,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const status = !isOpen() && (tab?.startup || tab?.revealStatus)
       ? { startup: tab.startup || null, reveal: tab.revealStatus || null, workspace: tab.name, environment: parseLinuxPath(tab.folder)?.distro || '' }
       : { startup: null, reveal: null };
-    return { ...status, visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
+    const accountLabel = page.mode === 'code' ? tab?.accountLabel : undefined;
+    return { ...status, ...(accountLabel ? { accountLabel } : {}), visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
       canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
       // Chat shows as pressed while a tab starting in Chat is still covered.
       chat: Boolean(tab), canChat: canChat(tab), immersive: Boolean(tab?.immersive || (tab?.startup && chatChosen())),
@@ -87,7 +88,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const next = header(url);
     const expanded = (state) => state.mode !== 'code' || state.empty || state.startup ? 'full' : state.reveal ? 'strip' : 'header';
     if (force || !previous || oldView !== github?.view() || expanded(previous) !== expanded(next)) layout(force);
-    if (force || !previous || Object.keys(next).some((key) => next[key] !== previous[key])) {
+    if (force || !previous || next.accountLabel !== previous.accountLabel || Object.keys(next).some((key) => next[key] !== previous[key])) {
       harnessView.webContents.send('harness:header', next);
     }
     previous = next;
