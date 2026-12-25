@@ -9,6 +9,7 @@ node_modules/
 
 # Machine-specific settings (copy config.example.json)
 /config.local.json
+/.claude/settings.local.json
 
 # Logs
 *.log

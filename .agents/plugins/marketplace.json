@@ -1,0 +1,22 @@
+{
+  "name": "worktabs",
+  "interface": {
+    "displayName": "Worktabs"
+  },
+  "plugins": [
+    {
+      "name": "pstack",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/michael-denyer/pstack-claude.git",
+        "path": "./plugins/pstack",
+        "sha": "ec1c41085a344549d4f1f41e59aaea8a5b689787"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

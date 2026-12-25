@@ -271,7 +271,9 @@ function parseJson(text) {
 async function writeSettings({ files, userDataDir, userDir, managed, shareSettings }) {
   const settings = { ...APPEARANCE_DEFAULTS, ...managed };
   // A Machine copy redirects VS Code's global updates away from the
-  // watched User file. Remove any stale copy of these selectors.
+  // watched User file. Remove any stale copy of these selectors. The settings include the managed
+  // editorActionsLocation (LOCATION in editor-defaults.js). To retire it, clear it here and in User
+  // settings rather than stop writing it, or the last value stays in Machine. See #485.
   await mergeSettings(files, files.join(userDataDir, 'Machine', 'settings.json'), {}, {
     ...settings, 'worktabs.colorTheme': undefined, 'worktabs.colorScheme': undefined,
     'worktabs.darkTheme': undefined, 'worktabs.lightTheme': undefined,
@@ -343,7 +345,7 @@ function launchAuthentication(tabId) {
   const sessionKey = crypto.randomBytes(32).toString('hex');
   return { sessionKey, cookie: { name: `code-server-session-${tabId}`, value: sessionKey } };
 }
-function launchArgs({ baseArgs, port, socket = '', tabId, locale, folder }) {
+function launchArgs({ baseArgs, port = 0, socket = '', tabId, locale, folder }) {
   const listener = socket ? ['--socket', socket, '--socket-mode', '0600'] : ['--bind-addr', `127.0.0.1:${port}`];
   return [...baseArgs, ...listener, '--auth', 'password',
     '--cookie-suffix', tabId, '--ignore-last-opened', '--disable-telemetry',

@@ -44,7 +44,10 @@ function attachHeader(closeReport) {
       button.querySelector('b').textContent = String(count);
     }
   });
-  $('code').addEventListener('click', () => window.host.close());
+  for (const [id, shown] of /** @type {const} */ ([['chat', true], ['code', false]])) {
+    const button = /** @type {HTMLButtonElement} */ ($(id));
+    button.addEventListener('click', () => runPending(button, null, () => window.host.showChat(shown)));
+  }
   // The Security view lives in this page; only the main frame's bridge has its calls.
   const security = typeof createSecurityView === 'function' && window.host.securityGet ? createSecurityView({ host: window.host }) : null;
   if (security) $('security').addEventListener('click', () => window.host.securityOpen?.());
@@ -75,7 +78,7 @@ function attachHeader(closeReport) {
   const showStartup = attachStartup();
   window.host.onHeader((header) => {
     showStartup(header);
-    const { empty, visible, mode, canBrowse, graphEnabled, canGraph } = header;
+    const { empty, visible, mode, canBrowse, canGraph, chat, canChat, immersive } = header;
     const browsing = mode === 'github';
     const graph = mode === 'viewer';
     $('empty').hidden = !empty;
@@ -86,13 +89,17 @@ function attachHeader(closeReport) {
       bar.hidden = !Number.isFinite(empty.progress);
       if (!bar.hidden) bar.value = empty.progress;
     }
-    $('code').hidden = !visible && !canBrowse && !(security && header.canSecurity);
+    $('chat').hidden = !chat;
+    /** @type {HTMLButtonElement} */ ($('chat')).disabled = !canChat;
+    $('chat').title = canChat ? t('Chat') : t('Chat is available once VS Code has started and the folder is trusted');
+    $('chat').setAttribute('aria-pressed', String(mode === 'code' && Boolean(immersive)));
+    $('code').hidden = !visible && !canBrowse && !chat && !(security && header.canSecurity);
     $('agents').hidden = !visible;
     $('github').hidden = !canBrowse;
     $('github').setAttribute('aria-pressed', String(browsing));
     $('github-bar').hidden = !browsing;
     const showing = mode === 'harness';
-    $('code').setAttribute('aria-pressed', String(mode === 'code'));
+    $('code').setAttribute('aria-pressed', String(mode === 'code' && !immersive));
     $('security').hidden = !security || !header.canSecurity;
     $('security').setAttribute('aria-pressed', String(mode === 'security'));
     // The approvals waiting (src/network/prompts.js): one count per card, the answers needed.
@@ -104,7 +111,7 @@ function attachHeader(closeReport) {
     security?.show(mode === 'security');
     $('agents').setAttribute('aria-pressed', String(showing || graph));
     if (!showing) closeReport();
-    showAgents({ visible: graph, report: showing, enabled: graphEnabled, available: canGraph });
+    showAgents({ visible: graph, report: showing, available: canGraph });
   });
   window.host.onTheme((theme) => applyTheme(theme));
 }

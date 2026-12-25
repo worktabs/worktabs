@@ -12,6 +12,7 @@ const { codexOnboardingScript, createCodexGuidance } = require('../src/agents/ag
 function setup({ open = true, guidance = { seen: () => false, remember() {} }, frame = null, frames = [] } = {}) {
   const calls = [];
   const loaded = [];
+  const gone = [];
   const contents = new EventEmitter();
   contents.getURL = () => 'http://127.0.0.1:5001/?folder=/src/app';
   contents.focused = false;
@@ -32,8 +33,9 @@ function setup({ open = true, guidance = { seen: () => false, remember() {} }, f
     changed: () => calls.push(['changed']),
     chatLoaded: (tab, agent) => loaded.push([tab.id, agent]),
     input: (tab) => calls.push(['input', tab.id]),
+    pageGone: (tab) => gone.push(tab.id),
   });
-  return { createTabView, contents, calls, loaded };
+  return { createTabView, contents, calls, loaded, gone };
 }
 
 test('apply the menu preference on load and resume while the tab is still open', () => {
@@ -199,4 +201,13 @@ test('each agent chat frame that loads is watched as it starts; other frames are
     contents.emit('did-frame-finish-load', {}, false, 1, 2);
     assert.deepEqual(loaded, agent ? [['t1', agent]] : []);
   }
+});
+
+test('a page replaced or ended is reported, for what the app had done to it', () => {
+  const { createTabView, contents, gone } = setup();
+  contents.navigationHistory = { clear() {} };
+  createTabView({ id: 't1' });
+  contents.emit('did-navigate', {}, 'http://127.0.0.1:5001/');
+  contents.emit('render-process-gone', {}, { reason: 'crashed' });
+  assert.deepEqual(gone, ['t1', 't1']);
 });

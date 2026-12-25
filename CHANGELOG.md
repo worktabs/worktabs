@@ -2,6 +2,51 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.29.0] - 2026-12-23
+
+### Features
+- rename Explorer to Projects and start new chats from Sessions ([#532](https://github.com/worktabs/worktabs/pull/532))
+
+### Bug fixes
+- show subagent counts on parent conversations in Explorer ([#529](https://github.com/worktabs/worktabs/pull/529))
+
+### CI
+- verify plugin sources and report pstack updates for review ([#528](https://github.com/worktabs/worktabs/pull/528))
+
+### Chores
+- adopt pstack for Claude Code and Codex and keep both PR reviews ([#526](https://github.com/worktabs/worktabs/pull/526))
+
+## [0.28.0] - 2026-12-21
+
+### Features
+- choose Claude Code or Codex on first launch ([#519](https://github.com/worktabs/worktabs/pull/519))
+- edit language, permission mode, idle suspend, update check and extra extensions in Settings ([#510](https://github.com/worktabs/worktabs/pull/510))
+- undo and edit repository and GitHub settings on Settings > Locations ([#506](https://github.com/worktabs/worktabs/pull/506))
+- let users dismiss one Activity row of a Claude subagent not confirmed to end ([#507](https://github.com/worktabs/worktabs/pull/507))
+- show Claude Code subagents as rows in Dashboard Activity ([#503](https://github.com/worktabs/worktabs/pull/503))
+- draft Worktabs feedback from a conversation ([#500](https://github.com/worktabs/worktabs/pull/500))
+- add a read-only Worktabs help skill ([#499](https://github.com/worktabs/worktabs/pull/499))
+
+### Bug fixes
+- name Codex subagents in Activity as the sidebar does ([#497](https://github.com/worktabs/worktabs/pull/497))
+
+### Refactoring
+- record agent activity locally even when `harnessRecord: false` was set. The record contains counts, names and times only. Branch suggestions now use the default agent ([#521](https://github.com/worktabs/worktabs/pull/521))
+- retire the custom code-server and extension paths, sidebar width, gallery restriction and paste fallback settings ([#518](https://github.com/worktabs/worktabs/pull/518))
+- drop token-usage formats no release wrote ([#502](https://github.com/worktabs/worktabs/pull/502))
+- remove the Zoetrope cleanup and mark compatibility code with its exit condition ([#501](https://github.com/worktabs/worktabs/pull/501))
+- remove the cloneRoot setting and point held extensions to Settings ([#496](https://github.com/worktabs/worktabs/pull/496))
+
+### Documentation
+- sync the Japanese documents with the English ones ([#523](https://github.com/worktabs/worktabs/pull/523))
+- explain signing limits and how to verify Worktabs downloads ([#509](https://github.com/worktabs/worktabs/pull/509))
+- post each Codex review trigger as its own comment ([#505](https://github.com/worktabs/worktabs/pull/505))
+- show how to ask a coding assistant about Worktabs ([#498](https://github.com/worktabs/worktabs/pull/498))
+- keep PR intent through reviews and add a delegation skill ([#494](https://github.com/worktabs/worktabs/pull/494))
+
+### Tests
+- restore the Codex conversation navigation check ([#511](https://github.com/worktabs/worktabs/pull/511))
+
 ## [0.27.0] - 2026-12-20
 
 ### Features

@@ -8,7 +8,6 @@ const {
   cloneFailure,
   cloneRoots,
   clonedKeys,
-  firstRoot,
   folderKey,
   isHiddenOwner,
   mergeOwned,
@@ -216,24 +215,6 @@ test('rootChoices offers the ghq roots the listed repositories are in, then ~/gh
   assert.deepEqual(rootChoices(roots.slice(0, 2), 'c:\\users\\me\\ghq\\'), [{ root: 'C:\\repos', count: 3 }, { root: 'c:\\users\\me\\ghq\\', count: 0 }]);
   assert.deepEqual(rootChoices([], '/home/me/ghq'), []);
   assert.deepEqual(rootChoices([{ root: '/home/me/src', ghq: false, count: 2 }], '/home/me/ghq'), []);
-});
-
-test('firstRoot starts from cloneRoot only when it is a root in ghq layout, else ~/ghq', () => {
-  const home = 'C:\\Users\\me\\ghq';
-  const roots = [{ root: 'C:\\repos', ghq: true, count: 3 }, { root: 'C:\\work', ghq: false, count: 2 }];
-  const entry = (name, folder = true) => ({ name, isDirectory: () => folder });
-  const readdir = (p) => {
-    if (p === 'D:\\src') return [entry('github.com'), entry('notes.txt', false)];
-    if (p === 'D:\\flat') return [entry('app'), entry('gitlab.com', false)];
-    throw new Error('ENOENT');
-  };
-  assert.equal(firstRoot('', roots, home, readdir), home);
-  assert.equal(firstRoot('c:\\repos\\', roots, home, readdir), 'c:\\repos\\');
-  // A parent folder of repositories is not a root: cloning there would change its layout.
-  assert.equal(firstRoot('C:\\work', roots, home, readdir), home);
-  assert.equal(firstRoot('D:\\src', roots, home, readdir), 'D:\\src');
-  assert.equal(firstRoot('D:\\flat', roots, home, readdir), home);
-  assert.equal(firstRoot('E:\\gone', roots, home, readdir), home);
 });
 
 test('checkRoot wants a full path to a folder, and says where the repository goes under it', () => {

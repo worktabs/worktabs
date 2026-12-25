@@ -4,10 +4,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const test = require('node:test');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { pickPort } = require('../src/code-server/code-server');
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
-const { makeRepo } = require('./support');
+const { makeRepo, tempDir } = require('./support');
 
 const root = path.resolve(__dirname, '..');
 const codeServerDir = process.env.WORKTABS_TEST_CODE_SERVER_DIR;
@@ -18,6 +18,24 @@ const electron = process.platform === 'darwin'
   : path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const skip = !codeServerDir || !fs.existsSync(electron) || !fs.existsSync(helper)
   ? 'needs a local Electron install, built helper, and WORKTABS_TEST_CODE_SERVER_DIR' : false;
+
+test('first launch uses the chosen agent before preparing extensions', {
+  skip: !fs.existsSync(electron) || (process.platform === 'linux' && !process.env.DISPLAY) ? 'needs Electron and a display' : false,
+}, (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ repos: [], repoSources: [], locale: 'en', updateCheck: false, unclonedRepos: false }));
+  const env = { ...process.env, WORKTABS_DATA_DIR: dir, WORKTABS_CONFIG: file, WORKTABS_HIDDEN: '1',
+    CODEX_HOME: path.join(dir, 'codex'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') };
+  for (const name of ['ELECTRON_RUN_AS_NODE', 'WORKTABS_CONTROL_PORT', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[name];
+  const result = spawnSync(electron, [path.join(__dirname, 'fixtures/first-agent-app.js')], {
+    cwd: root, env, windowsHide: true, timeout: 30000, encoding: 'utf8',
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).agents, ['codex']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'prepared.json'), 'utf8')), ['OpenAI.chatgpt']);
+});
 
 for (const scenario of [{ locale: 'en' }, { locale: 'ja' }, { locale: 'en', failure: true }]) {
   const { locale, failure } = scenario;
@@ -36,12 +54,13 @@ for (const scenario of [{ locale: 'en' }, { locale: 'ja' }, { locale: 'en', fail
         { agent: 'codex', threadId: 'saved-thread', title: 'Saved history', archived: true },
       ] })) }));
     fs.writeFileSync(configFile, JSON.stringify({ repos: [], repoSources: [], unclonedRepos: false,
-      codeServerDir, extensionsDir, agents: ['codex'], defaultAgent: 'codex', branchAgent: 'codex',
+      agents: ['codex'], defaultAgent: 'codex',
       locale, updateCheck: false, idleSuspendMinutes: 0 }));
     const controlPort = await pickPort();
     const controlToken = crypto.randomBytes(24).toString('hex');
     const env = { ...process.env, WORKTABS_DATA_DIR: data, WORKTABS_CONFIG: configFile,
       WORKTABS_HIDDEN: '1', WORKTABS_CONTROL_PORT: String(controlPort), WORKTABS_CONTROL_TOKEN: controlToken, WORKTABS_TEST_STARTUP_DIR: dir,
+      WORKTABS_CODE_SERVER_DIR: codeServerDir, WORKTABS_EXTENSIONS_DIR: extensionsDir,
       CODEX_HOME: path.join(dir, 'codex'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') };
     for (const name of ['ELECTRON_RUN_AS_NODE', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[name];
     // These checks install only the local helper, an offline chat fixture, and a cached language pack.

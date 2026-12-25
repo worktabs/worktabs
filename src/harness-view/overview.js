@@ -1,6 +1,10 @@
 // A family has one open target and one vote in the summary. Keep inspection
 // separate from navigation so a click on an interval never changes tabs.
-function createSessionList(reveal) {
+/**
+ * @param {(key: string) => void} reveal opens a family's conversation
+ * @param {(key: string) => void} dismiss hides a Claude subagent's row not confirmed to end (#504)
+ */
+function createSessionList(reveal, dismiss) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('overview');
   const list = byId('overview-list');
@@ -64,7 +68,7 @@ function createSessionList(reveal) {
 
   function plot(line, now) {
     const { track, data } = line;
-    const { bars, check } = activityAxis.layout(data.timeline, now, activityAxis.periods[period].duration, minWidth);
+    const { bars, check, unknown } = activityAxis.layout(data.timeline, now, activityAxis.periods[period].duration, minWidth);
     const labels = [];
     const marks = [];
     for (const bar of bars) {
@@ -84,6 +88,26 @@ function createSessionList(reveal) {
       mark.title = t('Completed at {time}', { time: activityAxis.time(data.timeline.completedAt, true) });
       labels.push(mark.title);
       marks.push(mark);
+    }
+    if (unknown) {
+      // A subagent not confirmed to end (#486): its bar stops where it was last heard from, and a
+      // dashed outline with a "?" covers the time whose state is not known.
+      const rest = document.createElement('span');
+      rest.className = 'interval unknown';
+      rest.style.left = unknown.left + '%';
+      rest.style.width = (100 - unknown.left) + '%';
+      const title = t('Last heard at {time} · end not confirmed', { time: activityAxis.time(data.timeline.unknownFrom, true) });
+      rest.title = title;
+      labels.push(title);
+      marks.push(rest);
+      if (unknown.heard) {
+        const mark = document.createElement('span');
+        mark.className = 'unknown-mark';
+        mark.style.left = unknown.left + '%';
+        mark.textContent = '?';
+        mark.title = title;
+        marks.push(mark);
+      }
     }
     track.replaceChildren(...marks);
     track.title = labels.join('\n') || t('No observed intervals');
@@ -176,6 +200,8 @@ function createSessionList(reveal) {
     const identity = field(node, 'identity');
     const subject = field(identity, 'subject-line');
     const title = field(subject, 'subject');
+    // A Claude subagent's type beside its task's description (#486).
+    const type = child ? field(subject, 'subagent-type') : null;
     const date = child ? null : field(subject, 'prompt-date');
     const location = field(identity, 'location');
     const agent = field(identity, 'agent');
@@ -189,10 +215,20 @@ function createSessionList(reveal) {
     const state = field(status, 'activity');
     const elapsed = field(status, 'elapsed');
     const detail = field(status, 'progress');
-    const button = /** @type {HTMLButtonElement} */ (field(status, 'action', 'button'));
+    // A child's actions sit side by side: its parent's open action, and for a Claude subagent not
+    // confirmed to end, a dismissal of its row (#504).
+    const actions = child ? field(status, 'actions', 'div') : status;
+    const button = /** @type {HTMLButtonElement} */ (field(actions, 'action', 'button'));
     button.type = 'button';
     button.addEventListener('click', () => reveal(family.key));
-    const line = { node, title, date, location, agent, track, status, state, elapsed, detail, button, data: null };
+    let hide = null;
+    if (child) {
+      hide = /** @type {HTMLButtonElement} */ (field(actions, 'action dismiss', 'button'));
+      hide.type = 'button';
+      hide.hidden = true;
+      hide.addEventListener('click', () => dismiss(line.data.key));
+    }
+    const line = { node, title, type, date, location, agent, track, status, state, elapsed, detail, button, hide, data: null };
     family.lines.set(key, line);
     lines.set(node, line);
     observer.observe(node);
@@ -209,6 +245,11 @@ function createSessionList(reveal) {
     line.node.dataset.state = data.display?.state || data.state;
     line.node.toggleAttribute('data-stalled', line.node.dataset.state === 'working' && !!data.display?.possibleStall);
     line.title.title = line.title.textContent = child ? child.name || t('Subagent') : row.title || t('New conversation');
+    if (line.type) {
+      line.type.textContent = child.type || '';
+      line.type.title = child.type ? t('Subagent type: {type}', { type: child.type }) : '';
+      line.type.hidden = !child.type;
+    }
     if (line.date) line.date.textContent = dates.stamp(row.lastPromptAt, today);
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
     line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
@@ -220,8 +261,16 @@ function createSessionList(reveal) {
     line.button.disabled = !row.available || !row.saved;
     line.button.textContent = !row.available ? t('Tab failed to start') : !row.saved ? t('No saved session')
       : child ? t('Open parent') : t('Open conversation');
-    line.button.setAttribute('aria-label', [line.button.textContent, ...(child ? [line.title.textContent] : []), row.title || t('New conversation'),
+    line.button.setAttribute('aria-label', [line.button.textContent, ...(child ? [line.title.textContent, child.type || ''].filter(Boolean) : []), row.title || t('New conversation'),
       line.location.textContent, identity].join(' · '));
+    if (line.hide) {
+      // Only a Claude subagent's own row: a Codex child is a conversation, and a row whose end is
+      // confirmed (done, failed, interrupted) stays until it leaves the period.
+      line.hide.hidden = row.provider === 'codex' || child.display?.state !== 'quiet' || !child.display.subagent;
+      line.hide.textContent = t('Dismiss');
+      line.hide.title = t('Dismiss subagents not confirmed to end (stops nothing)');
+      line.hide.setAttribute('aria-label', [line.hide.textContent, line.title.textContent, child.type || ''].filter(Boolean).join(' · '));
+    }
   }
 
   function removeLine(family, key, line) {

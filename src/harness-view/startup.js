@@ -18,6 +18,7 @@ function attachStartup() {
       case 'compare': return t('Checking the extensions…');
       case 'server': return t('Starting code-server…');
       case 'connecting': return t('Connecting to the editor…');
+      case 'chat': return t('Opening the chat…');
       case 'transfer': return t('Copying {name}', { name: nameOf(stage.queue[stage.index]) });
       case 'install': return t('Installing {name} · {position} of {count}', {
         name: nameOf(stage.queue[stage.index]), position: stage.index + 1, count: stage.queue.length,

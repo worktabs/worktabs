@@ -4,6 +4,7 @@ const { fileStat, readRange } = require('../wsl/wsl-files');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
 const { taskEnds } = require('./claude-events');
+const { META_TRIES, META_BYTES, parseMeta } = require('./claude-subagents');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
 // Transcript lines with the instruction files a session loaded (at the start, or nested ones as it
@@ -71,6 +72,8 @@ class ClaudeObserver {
       }
       await this.rollouts.poll(this.store, this.range);
       if (!this.running) return;
+      for (const tabId of await this.nameSubagents()) changed.add(tabId);
+      if (!this.running) return;
       await Promise.all([...this.store.sessions].map(async ([id, session]) => {
         if (!session.conversation || session.provider === 'codex') return;
         const title = titleOf(session);
@@ -87,6 +90,28 @@ class ClaudeObserver {
       this.polling = false;
     }
     for (const tabId of changed) this.store.emit('change', tabId);
+  }
+
+  // Names running Claude subagents from Claude's own record of each, `subagents/agent-<id>.meta.json`
+  // beside the session's transcript (#486), until their description is known. The file is not
+  // documented, so it is read best effort: a few tries for each child, a bounded read, and any
+  // failure ignored. A child named by its Agent tool result first needs no read. Resolves to the
+  // tabs whose rows changed.
+  async nameSubagents() {
+    const tabs = new Set();
+    const reads = [];
+    for (const session of this.store.sessions.values()) {
+      if (session.provider === 'codex' || !session.subagents) continue;
+      for (const [id, record] of session.subagents) {
+        if (record.description || !record.meta || record.end !== null || !session.children?.has(id) || record.metaTries >= META_TRIES) continue;
+        record.metaTries++;
+        reads.push(this.range(record.meta, 0, META_BYTES).then((content) => {
+          if (this.store.nameSubagent(session, id, parseMeta(content))) tabs.add(session.tabId);
+        }, () => {})); // Not written yet, or not readable: tried again at the next poll.
+      }
+    }
+    await Promise.all(reads);
+    return tabs;
   }
 
   // Reads what every Claude transcript gained since its last read, and waits for the reads still

@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('host', {
   onReloadWorktrees: (callback) => ipcRenderer.on('worktrees:reload', (_event, repos) => callback(repos)),
   onWorktreeAdded: (callback) => ipcRenderer.on('worktrees:added', (_event, repo) => callback(repo)),
   onCloned: (callback) => ipcRenderer.on('repos:cloned', (_event, repo) => callback(repo)),
+  onForgetGithub: (callback) => ipcRenderer.on('repos:forget-github', () => callback()),
   addWorktree: (repo) => ipcRenderer.invoke('worktrees:add-dialog', repo),
   // A repository of the account not cloned, by its address on GitHub; an owner by host/owner.
   cloneRepo: (url) => ipcRenderer.invoke('uncloned:clone', url),
@@ -23,6 +24,7 @@ contextBridge.exposeInMainWorld('host', {
   closeTabs: (repo, ids) => ipcRenderer.invoke('tabs:close-together', repo, ids),
   showWorktreeMenu: (folder, repo) => ipcRenderer.invoke('worktrees:menu', folder, repo),
   removeWorktree: (folder, repo) => ipcRenderer.invoke('worktrees:remove', folder, repo),
+  newChat: (folder) => ipcRenderer.invoke('sessions:new-chat', folder),
   open: (folder) => ipcRenderer.invoke('tabs:open', folder),
   activate: (id) => ipcRenderer.invoke('tabs:activate', id),
   close: (id) => ipcRenderer.invoke('tabs:close', id),

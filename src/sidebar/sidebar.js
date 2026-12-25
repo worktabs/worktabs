@@ -81,8 +81,10 @@ const state = {
   providers: {},
   // repo key -> the pull requests of its worktrees' branches (see loadPulls).
   pulls: new Map(),
-  // repo key -> when the repository last had a tab open (ms), from the main process.
+  // repo key -> when the user last used a tab of the repository, and last prompted in it (ms),
+  // from the main process.
   repoUsed: {},
+  repoPrompted: {},
   // repo key -> whose the repository is on its remote's host ({ host, owner }), from the main
   // process (remoteOwner in repository-service.js); absent while its remote is not read, or when
   // the address gives no owner. The ghq folder is the fallback (ownerOf in model.js).
@@ -408,7 +410,7 @@ function tickElapsed() {
 
 // ---- Tree -------------------------------------------------------------------------------
 
-// A group's rows. Each conversation gets a row under its worktree, even when it is the only
+// A group's rows. Each top-level conversation gets a row under its worktree, even when it is the only
 // one, so the rows look the same however many there are, and one that finished is not hidden
 // behind another that works. A repository's icon brings up its GitHub buttons, unless it is known
 // to be outside GitHub: by loadGithub once expanded, else by the main process (also while a read
@@ -426,8 +428,8 @@ function groupRows({ group, entries, expanded }) {
     loadPulls(group);
   }
   for (const { folder, conversations } of entries) {
-    rows.push(renderFolder(folder, group.other), ...sidebarModel.nestConversations(conversations)
-      .map(({ conversation, depth }) => renderConversation(folder.tab, conversation, depth)));
+    rows.push(renderFolder(folder, group.other));
+    for (const { conversation, childCount } of conversations) rows.push(renderConversation(folder.tab, conversation, childCount));
   }
   if (!group.git) return rows;
   const loaded = state.worktrees.get(group.key);
@@ -754,7 +756,7 @@ function changedInputs(part, inputs) {
 }
 
 function takeTabState(tabState) {
-  const { tabs, removing, cloning, repoUsed, harness, usage, codexUsage, claudeUsage, update, appUpdate, installFailures, theme } = tabState;
+  const { tabs, removing, cloning, repoUsed, repoPrompted, harness, usage, codexUsage, claudeUsage, update, appUpdate, installFailures, theme } = tabState;
   if (changedInputs('layout', [theme])) {
     applyTheme(theme || null);
   }
@@ -766,12 +768,13 @@ function takeTabState(tabState) {
     state.codexUsage = codexUsage || null;
     state.claudeUsage = claudeUsage || null;
   }
-  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, harness])) {
+  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, repoPrompted, harness])) {
     state.tabsKnown = true;
     Object.assign(state, sidebarModel.tabSnapshot(tabs));
     state.removing = new Set(removing);
     state.cloning = new Set(cloning || []);
     state.repoUsed = repoUsed;
+    state.repoPrompted = repoPrompted || {};
     state.harness = harness || { open: null };
     followOpenTabs();
   }
@@ -875,6 +878,15 @@ function revealRepository(section, repo) {
 }
 
 window.host.onWorktreeAdded((repo) => revealRepository('open', repo));
+// githubHosts changed in Settings: a repository read as outside GitHub may be on it now (and the
+// other way round), so the expanded ones read their remotes and pull requests again, as Refresh
+// does.
+window.host.onForgetGithub(() => {
+  data.forgetGithub();
+  forgetPulls();
+  render();
+});
+
 window.host.onCloned(async (repo) => {
   await revealRepository('other', repo);
   renders.flush();

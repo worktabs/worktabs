@@ -332,7 +332,7 @@ async function checks({ repo, ghqRepo, configFile }) {
   await inPage('sidebar', 'window.host.endResize(400)');
   check('the side bar\'s width follows a resize', (await call('layout')).sidebar.width === 400);
   await inPage('sidebar', 'window.host.resetWidth()');
-  check('a double click on the edge goes back to the configured width', (await call('layout')).sidebar.width === 260);
+  check('a double click on the edge goes back to the default width', (await call('layout')).sidebar.width === 260);
 
   // ---- Dialogs
   const answer = call('dialog', { message: 'smoke message', buttons: ['OK', 'Cancel'] });
@@ -440,7 +440,7 @@ async function main() {
 
   const configFile = path.join(WORK, 'config.json');
   fs.writeFileSync(configFile, JSON.stringify({
-    repos: [repo], repoSources: ['ghq'], codeServerDir: serverDir, extensionsDir,
+    repos: [repo], repoSources: ['ghq'], agents: ['claude'],
     updateCheck: false, unclonedRepos: true, locale: 'en',
   }));
   const env = {
@@ -451,6 +451,9 @@ async function main() {
     WORKTABS_CONFIG: configFile,
     WORKTABS_CONTROL_PORT: String(PORT),
     WORKTABS_CONTROL_TOKEN: process.env.WORKTABS_CONTROL_TOKEN,
+    // The stand-in code-server and extensions, used without a download or a SHA-256 check.
+    WORKTABS_CODE_SERVER_DIR: serverDir,
+    WORKTABS_EXTENSIONS_DIR: extensionsDir,
     // The clone dialog adds its root to ghq.root in git's global settings: this run's own file.
     GIT_CONFIG_GLOBAL: path.join(WORK, 'gitconfig'),
   };

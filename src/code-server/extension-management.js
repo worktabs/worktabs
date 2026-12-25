@@ -40,7 +40,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   let failures = 0;
   let dismissedFailures = 0;
   const { extensionState, extensionSpecs, offered, leftOutIds, configuredIds, packMembers, bundledIds, galleryAgent, canRepair } =
-    createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions, vscodeVersion,
+    createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, wslServers, helperExtensions, vscodeVersion,
       checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate, extensionCandidates, releasesByTarget, missingByTarget, waitingByTarget });
   // Snapshots that no record keeps: those replaced twice, and those of a batch that failed. Only
   // while no batch stages or applies, as a staged snapshot has no record yet.
@@ -177,11 +177,18 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     assertIdle();
     const vscode = vscodeVersion();
     let releases, installed;
+    // Manual selections and one-time age overrides cannot be replayed as updates.
+    const retryableBatch = !early && offers.length && offers.every((item) => item.from)
+      ? { items: offers, retryTarget: target, completed: updateCoordinator.state.completed } : null;
+    function stale(message) {
+      if (retryableBatch) delete retryableBatch.retryTarget;
+      return new Error(message);
+    }
     const run = await updateCoordinator.stage(async () => {
       releases = await resolveReleases(list.map((id) => id.toLowerCase()), target, vscode, early);
       // A newer release can appear between the check and the click.
       if (offers.some(({ id, to }) => releases.find((item) => item.id === id)?.version !== to)) {
-        throw new Error(t('The Open VSX release changed. Check for updates again.'));
+        throw stale(t('The Open VSX release changed. Check for updates again.'));
       }
       installed = installedFor(target);
       // A stale update card must not take ownership of an intervening desktop or VSIX import.
@@ -191,11 +198,11 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
         const current = installed.find((item) => item.id === id);
         const tracked = record ? record.source.kind === 'openvsx' : current && galleryAgent(current);
         if (!tracked || (record || current).version !== from) {
-          throw new Error(t('The extension changed. Refresh the list and try again.'));
+          throw stale(t('The extension changed. Refresh the list and try again.'));
         }
       }
       return importItems(releases, installed, target);
-    }, t('Preparing the download from Open VSX'));
+    }, t('Preparing the download from Open VSX'), retryableBatch);
     const done = new Promise((resolve, reject) => schedule(() => applyExtensionImports(run, (report) => stageReleases(releases, installed, target, vscode, report), target, followUp).then(resolve, reject)));
     return { done };
   }
@@ -356,7 +363,9 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
     // Done, failed, or cancelled: the snapshots replaced twice, or never committed, are not needed.
     pruneSnapshots();
     if (succeeded && followUp.length) {
-      setUpdate({ status: 'available', items: followUp });
+      // The run's items are display rows (including pack members), never import candidates.
+      const completed = [...(run.batch?.completed || []), ...run.items];
+      setUpdate({ status: 'available', items: followUp, completed });
       await updateCoordinator.applyOffer(startUpdate);
     }
     return succeeded;

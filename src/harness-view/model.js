@@ -319,6 +319,7 @@ const harnessModel = (() => {
 
   // A complete activity day needs both turn and tool counters from local midnight.
   // Keep earlier observations visible even when the start of either counter is unknown.
+  // `excludedDays` (reportData in harness-view-data.js) can go after 2027-01-14. See #485.
   function coverageFor(record, picked, provider, excludedDays) {
     return ['claude', 'codex'].filter((agent) => provider === 'all' || agent === provider).map((agent) => {
       const counters = agent === 'claude' ? ['turns', 'tools'] : ['codex'];

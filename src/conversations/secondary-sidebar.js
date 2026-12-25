@@ -79,10 +79,11 @@ const CHAT_WIDTH_SCRIPT = `(() => {
 // extension API has no way to size a part, and VS Code keeps a width a drag leaves as it keeps
 // one the person drags. A sash takes a mousedown on itself, then follows the mousemove and mouseup
 // on its window (VS Code 1.139); an event of a script does not move the focus. The side bar is on
-// the editor's right, or on its left when the primary side bar is on the right.
-function resizeScript(width) {
+// the editor's right, or on its left when the primary side bar is on the right. `part`: 'sidebar'
+// drags the primary side bar's sash the same way.
+function resizeScript(width, part = 'auxiliarybar') {
   return `((width) => {
-  const bar = document.querySelector('.monaco-workbench .part.auxiliarybar');
+  const bar = document.querySelector('.monaco-workbench .part.${part}');
   const editor = document.querySelector('.monaco-workbench .part.editor');
   if (!bar || !editor || !bar.checkVisibility() || !editor.checkVisibility()) return null;
   const barBox = bar.getBoundingClientRect();

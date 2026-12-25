@@ -47,6 +47,7 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
+const { chooseFirstAgent } = require('./agents/first-agent');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
@@ -63,6 +64,7 @@ const { createGithubPages } = require('./repos/github-pages');
 const { createGithubView } = require('./window/github-view');
 const { createMenus, groupName } = require('./window/menus');
 const { createSettingsActions } = require('./window/settings-actions');
+const { extraExtensions } = require('./window/general-settings');
 const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
 const { localHookInput, wireHooks } = require('./conversations/hook-events');
@@ -94,7 +96,6 @@ const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
-const { removeLegacyViewer } = require('./harness/visualizer-cache');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
@@ -111,7 +112,7 @@ const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
 const { installWrapper } = require('./agents/mac-claude-wrap');
-const { AGENTS, effectiveBranchAgent, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
+const { AGENTS, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
 const { createHarnessView } = require('./window/harness-view');
@@ -123,6 +124,7 @@ const { parseLaunchArgs } = require('./conversations/notifications');
 const { ChatWidths } = require('./conversations/secondary-sidebar');
 const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleCodexFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
+const { createImmersiveChat } = require('./conversations/immersive-chat');
 const { createHelperClient, helperAgent } = require('./tabs/helper-client');
 const { hostKeyAction } = require('./window/host-keys');
 const { createSessionNotices } = require('./conversations/session-notices');
@@ -514,15 +516,17 @@ fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions).start();
-const harnessRecord = config.harnessRecord ? new HarnessRecord({ dataDir }) : null;
+// The agents' record: what their sessions use, their token usage and Activity's times, on this
+// computer only. Dashboard and Harness are built on it, so it is always kept (#517).
+const harnessRecord = new HarnessRecord({ dataDir });
 // What Activity observes, kept for Dashboard's Time view and for the timeline after a restart
-// (activity-log.js). It is part of what harnessRecord records. Rows take back their intervals
-// as the tabs are restored, so this is set up before them.
-const activityLog = harnessRecord ? new ActivityLog({ dataDir, timelines: () => sessions.timelines() }) : null;
-if (activityLog) sessions.recall = (id) => activityLog.recall(id);
+// (activity-log.js). Rows take back their intervals as the tabs are restored, so this is set up
+// before them.
+const activityLog = new ActivityLog({ dataDir, timelines: () => sessions.timelines() });
+sessions.recall = (id) => activityLog.recall(id);
 // The families' states after each change; a conversation without a known folder is the tab's.
 function syncActivity() {
-  activityLog?.sync(sessions.families().map((family) => ({
+  activityLog.sync(sessions.families().map((family) => ({
     id: family.id, state: family.state, folder: family.cwd || tabs.get(family.tabId)?.folder || '',
   })));
 }
@@ -564,19 +568,19 @@ const cloning = new Set();
 // The code-server manager of the tabs on Windows, and those of the WSL distributions in use.
 const codeServers = createServerRegistry({ createWsl: createWslServers });
 // Token usage from the agents' logs, here and in the connected WSL distributions, for the
-// Dashboard (src/usage/). It is part of what harnessRecord records.
+// Dashboard (src/usage/). It is part of the agents' record.
 // Its calls go to the worktree their tool calls worked in, among the listed repositories' worktrees
 // (`repositories` is created below; the list is read only when a read starts).
-const tokenUsage = harnessRecord ? new TokenUsage({
+const tokenUsage = new TokenUsage({
   dataDir, sources: () => usageSources(codeServers),
   worktrees: worktreeLister({
     repos: () => (repositories.list || []).map((repo) => repo.path),
     cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),
     read: (repo) => gitWorktrees(repo),
   }),
-}) : null;
+});
 // The merged pull requests those tokens went into, asked of GitHub with gh and kept for a while.
-const pullUsage = tokenUsage ? new PullUsage({ dataDir, remote: githubRemote, mergedPulls, pullRework }) : null;
+const pullUsage = new PullUsage({ dataDir, remote: githubRemote, mergedPulls, pullRework });
 let tokenUsageTimer;
 let win;
 let sidebar;
@@ -617,8 +621,8 @@ const stateView = createViewState({
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
-  repoUsed: () => tabStore.repoUsed(), agents: () => config.agents, usage, codexUsage,
-  harness: () => ({ enabled: Boolean(harnessRecord), open: harness.current() }),
+  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage,
+  harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
 });
@@ -681,7 +685,7 @@ function releasePorts(ports) {
 
 const windowLayout = createWindowLayout({
   header: () => ({ open: harness.isOpen(), ...harness.header() }),
-  file: path.join(dataDir, 'window.json'), screen, tabs, configured: () => config.sidebarWidth,
+  file: path.join(dataDir, 'window.json'), screen, tabs,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
@@ -738,6 +742,10 @@ const createTabView = createTabViews({
   openTab, openExternal: (url, tab) => openLink(url, tabSource(tab)), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),
+  pageGone: (tab, { replaced = false } = {}) => {
+    if (immersiveChat.forget(tab)) pushState();
+    if (replaced && lifecycle.current(tab)) lifecycle.reloaded(tab);
+  },
 });
 
 // An agent chat that does not start in a tab is told once for each version of its extension,
@@ -791,7 +799,11 @@ function tabDependencies() {
       return { repo, root, linkedWorktree: isOtherWorktree(root, repo), outsideGit: outside };
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
-    used: (tab) => tabStore.markTabUsed(tab),
+    // Also runs once the repository lookup is done, which records the prompts from before it.
+    used: (tab) => {
+      tabStore.markTabUsed(tab);
+      tabStore.markTabPrompted(tab, sessions.tabPromptAt(tab.id));
+    },
     prepare: (tab) => startup.wait().then(() => agentReady(tab)).then(async () => {
       if (!await launchGuard.check(tab)) throw notStartedError(tab.name);
     }),
@@ -806,6 +818,7 @@ function tabDependencies() {
     cleanup: clearTabRuntime,
     cancelReveal: (tab, reason) => conversationOpening.cancelPending(tab, reason),
     startupChanged: () => harness.sync(),
+    holdCover: (tab) => immersiveChat.hold(tab),
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
@@ -857,7 +870,6 @@ function createWslServers(distro) {
     distro,
     dataDir,
     version: () => config.codeServerVersion,
-    customDir: host ? '' : config.wslCodeServerDir,
     download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
     extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
@@ -874,7 +886,6 @@ function createWslServers(distro) {
     galleryInstallSpec: (id, target) => galleryInstallSpec(id, target),
     galleryInstalled: (id, target, distro) => galleryInstalled(id, target, distro),
     galleryFailed: (id, target, version, error, distro) => galleryFailed(id, target, version, error, distro),
-    restrictExtensionGallery: config.restrictExtensionGallery,
     windowsExtensionsDir: config.resolvedExtensionsDir,
     hooks: host ? { token: crypto.randomBytes(24).toString('hex') } : hooks,
     locale: config.resolvedLocale,
@@ -974,6 +985,7 @@ function clearTabRuntime(tab, { keepRows }) {
   sessions.clearTab(tab.id, { keepRows });
   codexUsage.clearTab(tab.id);
   helpers.delete(tab.id);
+  immersiveChat.forget(tab);
 }
 
 function closeTab(id, options) {
@@ -1035,7 +1047,7 @@ const probeInstance = createUpdateProbe({
 // status: 'none' | 'available' | 'preparing' (download) | 'waiting' (for the busy tabs named in
 // `busy`) | 'applying' | 'done' | 'failed'. items: the updates, [{ kind, id, name, from, to }].
 const {
-  coordinator: updateCoordinator, applyOfferedUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate, releaseAgesChanged,
+  coordinator: updateCoordinator, applyOfferedUpdate, retryUpdate, checkForUpdates, checkLocalExtensionUpdates, cancelUpdate, dismissUpdate, releaseAgesChanged,
   updateRisks, extensionSpecs, rememberCandidate, extensionState, queueExtensionImports, useOpenVsx, repairExtension, rollbackExtension, pruneSnapshots,
   ensureAgent, hasAgent, galleryInstallSpec, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls, retryExtension, installHeldExtension, installEarly,
 } = createAppUpdates({
@@ -1126,7 +1138,8 @@ const selfUpdate = createSelfUpdate({
 });
 
 // Checks for a new version of Worktabs at start and then twice a day, as the app may stay open
-// for days.
+// for days. The timer runs either way and asks updateCheck each time, so that turning it on or
+// off in Settings applies without a restart.
 function startSelfUpdates() {
   if (!selfTarget.checkable) return;
   if (selfTarget.appPath) {
@@ -1134,9 +1147,10 @@ function startSelfUpdates() {
     catch (error) { logUpdate(`worktabs: could not remove the last update's folders: ${error.message}`); }
   }
   selfUpdate.showLastResult();
-  if (!config.updateCheck) return;
-  selfUpdate.check();
-  setInterval(() => selfUpdate.check(), 12 * 60 * 60 * 1000);
+  if (config.updateCheck) selfUpdate.check();
+  setInterval(() => {
+    if (config.updateCheck) selfUpdate.check();
+  }, 12 * 60 * 60 * 1000);
 }
 
 // ---- Repositories and settings -------------------------------------------------------------
@@ -1144,7 +1158,8 @@ function startSelfUpdates() {
 const REPOS_FILE = path.join(dataDir, 'repos.json');
 const cachedRepos = readRepoCache(REPOS_FILE);
 // "wsl" (every distribution) becomes the distributions the last list had repositories from,
-// before that list is used, so that the same repositories show.
+// before that list is used, so that the same repositories show. Remove after 2027-01-20 (about
+// v0.30): settings from v0.24 and earlier. See #485.
 migrateRepoSources({ config, saveConfig, cached: cachedRepos?.repos ?? null, log: logRepos });
 // A removed source must not wake a WSL distribution from the previous run.
 if (cachedRepos) cachedRepos.repos = cachedRepos.repos.filter((repo) => {
@@ -1193,19 +1208,32 @@ async function runningDistros() {
 }
 
 // The Locations page in Settings. After a change, SSH trusts only the hosts now chosen, and
-// the list is read again (which also updates the side bar's card about new distributions).
+// the list is read again (which also updates the side bar's card about new distributions, the
+// repositories added by hand and, through the owned repositories, "Repositories not cloned").
+// New githubHosts make every remote be read again. Hidden owners alone need no read: the
+// section is worked out again as it is sent.
 const sourcesPane = createSourcesPane({
   config, saveConfig, repos: () => repositories.list || [], listDistros, sshHosts: () => readSshHosts(),
   hasGhq: () => hasGhq(null), run, log: logRepos,
   showOpenDialog: (options) => dialog.showOpenDialog(win, options),
-  changed: () => {
+  changed: (keys) => {
+    if (keys.includes('githubHosts')) {
+      setGithubHosts(config.githubHosts);
+      repositories.invalidateRemotes();
+      // The side bar keeps what it read of each expanded repository's remote.
+      if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('repos:forget-github');
+    }
+    if (keys.length && keys.every((key) => key === 'hiddenGithubOwners')) {
+      sendRepos();
+      return;
+    }
     configureSsh(config);
     refreshRepos({ again: true });
   },
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
+const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
@@ -1286,7 +1314,13 @@ function restartApp() {
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
 function openSettingsDialog(section = 'general', focus = '') {
-  return appDialogs.openOnce(settingsDialog({ ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable }));
+  return appDialogs.openOnce(settingsDialog({
+    ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
+    // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
+    extensions: extraExtensions(config.extensions),
+    // What "Follow the system" stands for, now (the app took it at start).
+    systemLanguage: resolveLanguage('', app.getPreferredSystemLanguages()),
+  }));
 }
 
 // Shows a folder in the file manager, or with `select` an item selected in its folder. On
@@ -1360,14 +1394,15 @@ const { openGithub, openNumbered, openChecks, branchPage, repoInfo, pullRequests
   log: logRepos,
 });
 
+async function chooseFolder() {
+  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  return result.canceled ? null : result.filePaths[0] || null;
+}
+
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
-  chooseFolder: async () => {
-    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
-    return result.canceled ? null : result.filePaths[0] || null;
-  },
-  addRepository, openTab,
+  chooseFolder, addRepository, openTab,
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy: (text) => clipboard.writeText(text),
   openExternal: openLink, openGithub, branchPage,
@@ -1382,7 +1417,7 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
 function handleHostKeys(event, input, contents) {
   const tab = tabs.get(lifecycle.activeId);
   const startupVisible = !harness.isOpen() && Boolean(tab?.startup || tab?.pendingReveal);
-  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible, pasteFallback: config.pasteFallback });
+  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible });
   if (!action) return;
   event.preventDefault();
   if (action === 'startup') {
@@ -1392,8 +1427,7 @@ function handleHostKeys(event, input, contents) {
       header.focus();
       header.send('startup:focus');
     }
-  } else if (action === 'paste') contents.paste();
-  else cycleTab(action === 'next' ? 1 : -1);
+  } else cycleTab(action === 'next' ? 1 : -1);
 }
 
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval } = createSessionNotices({
@@ -1420,7 +1454,10 @@ const seenConversations = new SeenConversations({
 
 function onSessionsChange(tabId) {
   const tab = tabs.get(tabId);
-  if (tab) tab.lastUsed = Date.now();
+  if (tab) {
+    tab.lastUsed = Date.now();
+    tabStore.markTabPrompted(tab, sessions.tabPromptAt(tabId));
+  }
   pushState();
   scheduleTabSave();
 }
@@ -1429,12 +1466,24 @@ const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatP
   tabs, runs: (id) => lifecycle.runs.get(id), tabIdFor, tabAgent, chatWidths, saveTabs, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
+const immersiveChat = createImmersiveChat({
+  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent, rememberChatWidth,
+  layout: () => layout(), changed: pushState, messageBox,
+  chosen: tabStore.chatChosen, keep: tabStore.chooseChat, inFront: (tab) => tab.id === lifecycle.activeId,
+});
+
+// Chat or Code in the header.
+function showChat(shown) {
+  harness.close();
+  return immersiveChat.choose(shown);
+}
 
 // Switches to the tab and brings one of its conversations to the front. The helper
 // extension in the tab's VS Code does the latter once it registers.
 const conversationOpening = createConversationOpening({
   tabs, helpers, sessions, activeId: () => lifecycle.activeId, runFor: (id) => lifecycle.runs.get(id),
-  activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
+  openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
+  follow: immersiveChat.follow,
   reload: (tab, needed) => lifecycle.reload(tab, needed),
   log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),
   focused: () => Boolean(win?.isFocused()), messageBox, pushState, refreshSeen: () => seenConversations.refresh(),
@@ -1464,6 +1513,11 @@ function revealNext(state) {
 // (#457). Nothing stops, and the stop warnings still count them.
 function dismissQuietChildren(tabId, sessionId) {
   if (sessions.dismissQuietChildren(tabId, sessionId)) pushState();
+}
+
+// Hides one Activity row of a Claude subagent not confirmed to end (#504). Nothing stops.
+function dismissSubagent(tabId, sessionId, seq) {
+  if (sessions.dismissSubagent(tabId, sessionId, seq)) pushState();
 }
 
 // Takes a conversation off the side bar's list. Its claude goes on (see SessionTracker.archive).
@@ -1543,20 +1597,21 @@ const stalled = createStalledFeed({
 });
 
 const visualizer = createVisualizer({
+  dismissSubagent,
   revealSession,
   stalled,
-  usage: tokenUsage && pullUsage ? {
+  usage: {
     refresh: async () => {
       const counted = await tokenUsage.refresh();
       return (await pullUsage.refresh()) || counted;
     },
-    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog || undefined, pulls: pullUsage }),
+    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog, pulls: pullUsage }),
     refreshPulls: () => pullUsage.refresh({ force: true }),
     openPull: (key) => {
       const target = pullUsage.shown.get(key);
       if (target) void openNumbered(target.folder, 'pull', target.number);
     },
-  } : undefined,
+  },
   teamSources: () => teamSources(codeServers),
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),
     tool, ask, require('./self-update/net')),
@@ -1572,15 +1627,15 @@ const visualizer = createVisualizer({
 // in the tab area, opened from the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  enabled: Boolean(harnessRecord), layout, callHelper, security: true, securityPending: () => outboundPrompts.list().length,
-  visualizer: config.visualizer === true ? visualizer : undefined,
+  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), chatChosen: tabStore.chatChosen,
+  security: true, securityPending: () => outboundPrompts.list().length,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
     (id) => sessions.displayRows(id, { timeline: true })),
   fallbackRepo: () => repositories.list?.[0]?.path || [...tabs.values()].find((tab) => tab.repo)?.repo || null,
   views: () => ({ win, sidebar, harnessView }), activeTab: () => tabs.get(lifecycle.activeId),
   load: async (repo, folder) => {
-    const record = harnessRecord ? harnessRecord.recordOf(repo) : { repo, days: {} };
+    const record = harnessRecord.recordOf(repo);
     const [data, recorded] = await Promise.all([
       harnessViewData({ repo, folder, record, home: os.homedir(), runGit }),
       recordedRepos(dataDir),
@@ -1632,7 +1687,7 @@ function controlHandlers() {
     addWorktreeTab, addWorktreeDialog, checkedTask,
     uncloned: () => ({ groups: unclonedView(), places: clonePlaces(), ghqDistros: [...repositories.ghqDistros.values()] }),
     ownedRepo, openCloneDialog, openUrlDialog, startClone, startFirstConversation, firstPrompt, describeTask,
-    suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
+    suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
     removalCheck, removeWorktreeNow, messageBox, callHelper,
     quit: () => {
       setTimeout(() => app.quit(), 100);
@@ -1642,6 +1697,7 @@ function controlHandlers() {
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
     openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
+    chatView: immersiveChat.choose,
   });
 }
 
@@ -1650,6 +1706,7 @@ function controlHandlers() {
 registerIpc(ipcMain, appIpcRoutes({
   uiLanguage: () => ({ language: language(), messages: messages() }),
   respondToReveal: conversationOpening.respond,
+  chooseFolder, newChat: conversationOpening.newChat,
   reviewMessage: (tabId, sessionId) => hooks.delivery?.review(tabId, sessionId),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   dismissQuietChildren, showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
@@ -1657,6 +1714,7 @@ registerIpc(ipcMain, appIpcRoutes({
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
+  showChat,
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().mode === 'viewer'
@@ -1715,11 +1773,12 @@ registerIpc(ipcMain, appIpcRoutes({
   },
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
-  suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: effectiveBranchAgent(config), extensionsDir: config.resolvedExtensionsDir }),
+  suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
+  addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension,
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
@@ -1746,7 +1805,7 @@ registerIpc(ipcMain, appIpcRoutes({
   }, repairExtension, rollbackExtension, openDesktopCode,
   openExternal: openLink, checkForUpdates,
   updateAvailable: () => updateCoordinator.state.status === 'available',
-  queueUpdate: () => setTimeout(applyOfferedUpdate, 0),
+  queueUpdate: () => setTimeout(applyOfferedUpdate, 0), retryUpdate,
   repoInfo, openGithub, openNumbered, openChecks,
   pullRequests: async (folder, branches, numbers, heads) => {
     const found = await pullRequests(folder, branches, numbers, heads);
@@ -1775,10 +1834,10 @@ function finishQuit(event) {
   if (savingSession) return;
   savingSession = true;
   claudeObserver.stop();
-  harnessRecord?.flush();
-  activityLog?.stop();
+  harnessRecord.flush();
+  activityLog.stop();
   clearInterval(tokenUsageTimer);
-  tokenUsage?.stop();
+  tokenUsage.stop();
   clearTimeout(tabSaveTimer);
   const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
@@ -1800,12 +1859,12 @@ function finishQuit(event) {
 app.on('will-quit', finishQuit);
 
 app.whenReady().then(async () => {
-  void removeLegacyViewer(dataDir);
   // The system's languages can be asked for only now, and every menu, dialog and page after this
   // is in the language picked here.
   setLanguage(resolveLanguage(config.locale, app.getPreferredSystemLanguages()));
   // VS Code's display language, and the extensions with the language pack it needs.
   config.resolvedLocale = displayLocale(config.locale, language());
+  // Showing the first dialog already publishes a view state with extension status.
   refreshResolvedExtensions();
   // Named before any page loads (session-created already gave them the rules).
   protectSession(session.defaultSession, 'app');
@@ -1820,6 +1879,43 @@ app.whenReady().then(async () => {
   // it only once it takes them (see handleActivation below).
   Notification.isSupported();
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
+  // Closing the window stops every code-server, so check all tabs first.
+  const closeGuard = createCloseGuard({
+    cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
+    installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
+    // The primaries' chat widths, for the worktrees opened after the next start, and the last
+    // transcript lines for the harness record, which will-quit writes.
+    beforeClose: () => Promise.all([
+      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
+      claudeObserver.drain(),
+      harnessRecord.settle(),
+    ]),
+    close: () => win.close(),
+    canceled: () => {
+      relaunchRequested = false;
+      selfUpdate.quitCanceled();
+    },
+  });
+  followWindow(win, windowLayout, closeGuard);
+  win.on('closed', () => {
+    github.close();
+    visualizer.stop();
+    for (const tab of tabs.values()) tab.view.webContents.close();
+    sidebar.webContents.close();
+    dialogs.cancelAll();
+    harnessView.webContents.close();
+    win = null;
+    app.quit();
+  });
+
+  // Ask before loading the sidebar or restoring tabs so neither can save or
+  // start a tab with the compatibility default while the user is deciding.
+  if (primaryInstance && config.needsAgentChoice) {
+    const chosen = await chooseFirstAgent(config, messageBox, saveConfig);
+    if (!win) return;
+    if (!chosen) return win.close();
+    refreshResolvedExtensions();
+  }
   loadPages({ win, sidebar, harnessView, windowLayout, visualizer, handleHostKeys, harness, viewState, tabStore });
   // A rules file changed outside Worktabs applies only once the user confirms it here.
   void outboundRules.review();
@@ -1891,35 +1987,6 @@ app.whenReady().then(async () => {
   });
   win.on('blur', () => seenConversations.refresh());
 
-  // Closing the window stops every code-server, so check all tabs first.
-  const closeGuard = createCloseGuard({
-    cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
-    installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
-    // The primaries' chat widths, for the worktrees opened after the next start, and the last
-    // transcript lines for the harness record, which will-quit writes.
-    beforeClose: () => Promise.all([
-      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
-      harnessRecord ? claudeObserver.drain() : null,
-      harnessRecord?.settle(),
-    ]),
-    close: () => win.close(),
-    canceled: () => {
-      relaunchRequested = false;
-      selfUpdate.quitCanceled();
-    },
-  });
-  followWindow(win, windowLayout, closeGuard);
-  win.on('closed', () => {
-    github.close();
-    visualizer.stop();
-    for (const tab of tabs.values()) tab.view.webContents.close();
-    sidebar.webContents.close();
-    dialogs.cancelAll();
-    harnessView.webContents.close();
-    win = null;
-    app.quit();
-  });
-
   await shellEnvReady;
   await hooks.listen();
   const hookSettings = path.join(dataDir, 'hook-settings.json');
@@ -1937,6 +2004,8 @@ app.whenReady().then(async () => {
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
   });
+  // Chat in the header waits for the helper extension.
+  hooks.on('helper', () => harness.sync());
   // Time labels, reset expiry and stale Codex snapshots must update even without a response.
   setInterval(() => {
     const expired = usage.expire();
@@ -1964,7 +2033,7 @@ app.whenReady().then(async () => {
           [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
-        gallerySpecs: config.restrictExtensionGallery ? () => extensionSpecs(localTarget()) : undefined,
+        gallerySpecs: () => extensionSpecs(localTarget()),
         galleryInstallSpec: (id) => galleryInstallSpec(id),
         galleryInstalled: (id) => galleryInstalled(id, localTarget()),
         galleryFailed: (id, version, error) => galleryFailed(id, localTarget(), version, error),
@@ -1997,12 +2066,10 @@ function startBackgroundServices() {
   usageRefreshTimer = setInterval(() => usagePolling.refreshAll(), REFRESH_EVERY);
   // Read the agents' logs now and then while the Dashboard is closed too: Claude Code deletes
   // transcripts after 30 days by default. The first read waits until the tabs have started.
-  if (tokenUsage) {
-    tokenUsageTimer = setTimeout(() => {
-      void tokenUsage.scan();
-      tokenUsageTimer = setInterval(() => void tokenUsage.scan(), 30 * 60 * 1000);
-    }, 60 * 1000);
-  }
+  tokenUsageTimer = setTimeout(() => {
+    void tokenUsage.scan();
+    tokenUsageTimer = setInterval(() => void tokenUsage.scan(), 30 * 60 * 1000);
+  }, 60 * 1000);
   // Clicks on notifications from before the app (re)started, once their tabs are back; one that
   // started the app comes now. A toast without a tab is one from an older version. Windows
   // alone keeps them: elsewhere a click reaches the app that showed it, or nobody.
@@ -2019,12 +2086,17 @@ function startBackgroundServices() {
   }
   prepareWsl();
   pushState();
-  if (config.idleSuspendMinutes > 0) setInterval(suspendIdleTabs, 60 * 1000);
+  // Every minute even while idleSuspendMinutes is 0, which suspends nothing, so that a change in
+  // Settings applies without a restart.
+  setInterval(suspendIdleTabs, 60 * 1000);
   // While the window stays in front, as it does all day for work in its tabs (see readApproved).
   setInterval(() => refreshApproved(), APPROVED_EVERY);
   // An install owns the update card. Check for other updates after it releases the card.
   setupAgents(config).then(() => {
     if (config.updateCheck) return checkForUpdates();
   }).catch((error) => logUpdate(`check failed: ${error.message}`));
-  if (config.updateCheck) setInterval(checkLocalExtensionUpdates, 60000);
+  // As for the app's own checks, the switch is read each time (Settings can change it).
+  setInterval(() => {
+    if (config.updateCheck) checkLocalExtensionUpdates();
+  }, 60000);
 }

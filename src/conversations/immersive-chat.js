@@ -1,0 +1,318 @@
+// Chat or Code is one choice for the app, which only the person changes; every tab follows it. A
+// tab in Chat shows its immersive chat: VS Code's own maximize of the secondary side bar leaves
+// only the chat and what surrounds the grid (title, activity and status bars), and the app makes
+// the tab's view larger than its place by that much (window-layout.js), so those fall behind the
+// header and the side bar or outside the window. The choice, the tabs, their pages and the helper
+// extension are injected.
+const { t } = require('../i18n');
+const { SECONDARY_VIEW_SCRIPT, firstAnswer, resizeScript, secondaryView } = require('./secondary-sidebar');
+
+const AGENT_CHAT_VIEWS = ['workbench.view.extension.claude-sidebar-secondary', 'workbench.view.extension.codexSecondaryViewContainer'];
+
+// Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
+// each edge of the page, in CSS pixels. The Settings modal is an editor part too, but not the one
+// that ends the immersive chat.
+const PAGE_STATE_SCRIPT = `(() => {
+  const part = (name) => document.querySelector('.monaco-workbench .part.' + name);
+  const shown = (element) => Boolean(element && element.checkVisibility());
+  const bar = part('auxiliarybar');
+  if (!bar) return null;
+  const box = bar.getBoundingClientRect();
+  return {
+    banner: shown(part('banner')),
+    maximized: shown(bar) && !shown(part('editor:not([class*="modal-editor"])')) && !shown(part('sidebar')),
+    insets: { left: box.left, top: box.top, right: innerWidth - box.right, bottom: innerHeight - box.bottom },
+    ratio: devicePixelRatio,
+  };
+})()`;
+
+// Run in a tab's page: the primary side bar's width, or null while it is closed.
+const SIDEBAR_WIDTH_SCRIPT = `(() => {
+  const bar = document.querySelector('.monaco-workbench .part.sidebar');
+  return bar && bar.checkVisibility() ? Math.round(bar.getBoundingClientRect().width) : null;
+})()`;
+
+// Run in a tab's page: resolves once PAGE_STATE_SCRIPT reads something other than `known`. It
+// waits a moment after each change, as VS Code lays itself out after the page has been resized.
+function watchScript(known) {
+  return `new Promise((resolve) => {
+  const read = () => ${PAGE_STATE_SCRIPT};
+  const known = ${JSON.stringify(JSON.stringify(known))};
+  const workbench = document.querySelector('.monaco-workbench');
+  let timer;
+  const check = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const now = read();
+      if (JSON.stringify(now) === known) return;
+      sizes.disconnect();
+      classes.disconnect();
+      removeEventListener('resize', check);
+      resolve(now);
+    }, 100);
+  };
+  const sizes = new ResizeObserver(check);
+  const classes = new MutationObserver(check);
+  for (const part of document.querySelectorAll('.monaco-workbench :is(.part.editor, .part.sidebar, .part.auxiliarybar, .part.banner)')) sizes.observe(part);
+  if (workbench) classes.observe(workbench, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('resize', check);
+  check();
+})`;
+}
+
+// visibility keeps the layout and takes the hidden controls out of the tab order; the menu bar's
+// buttons set their own, hence the descendants. The command
+// palette sits at the top of the page, which is behind the header.
+function immersiveCss(top) {
+  return `.monaco-workbench .part.titlebar, .monaco-workbench .part.activitybar, .monaco-workbench .part.statusbar,
+.monaco-workbench .part.auxiliarybar > .title > .global-actions { visibility: hidden !important; }
+.monaco-workbench .part:is(.titlebar, .activitybar, .statusbar) *, .monaco-workbench .part.auxiliarybar > .title > .global-actions * { visibility: hidden !important; }
+.monaco-workbench .part.auxiliarybar { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+.quick-input-widget { margin-top: ${Math.ceil(top)}px !important; }`;
+}
+
+// How long the cover of a starting tab waits for Chat once its page has loaded: the helper
+// extension registers within a few seconds, and past this the person is better off seeing the page
+// (a helper that never comes, or a dialog VS Code holds it up with). A dialog by itself does not
+// end the wait: an extension's own can show while the tab still enters Chat, and lies over it then.
+const COVER_LIMIT_MS = 15000;
+
+// Run in a tab's page while it is covered: resolves true once VS Code shows the Restricted Mode
+// banner, where the helper never registers and the person has to see how to trust the folder.
+function blockedScript(limit) {
+  return `new Promise((resolve) => {
+  const end = Date.now() + ${limit};
+  const check = () => {
+    const found = Boolean(document.querySelector('.monaco-workbench .part.banner')?.checkVisibility());
+    if (found || Date.now() > end) resolve(found);
+    else setTimeout(check, 200);
+  };
+  check();
+})`;
+}
+
+// `runs`: the tab's current server start (TabLifecycle.runs). `helpers`: the tabs whose helper
+// extension has registered. `layout` lays the views out from `tab.immersive`; `changed` publishes.
+// `chosen()` reads the choice (true for Chat) and `keep(chat)` saves it; `inFront(tab)`: whether
+// it is the tab the person sees.
+function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememberChatWidth, layout, changed, messageBox,
+  chosen, keep, inFront, coverLimit = COVER_LIMIT_MS }) {
+  // Per tab, for one server start and page: the last request's number, the queue the requests run
+  // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
+  // is Chat, until the next press), `ready` (what has to happen before the editor may be hidden)
+  // and the covers waiting for Chat. Forgetting a tab drops it, which also outdates what runs.
+  const states = new WeakMap();
+  const stateOf = (tab) => {
+    if (!states.has(tab)) {
+      states.set(tab, { request: 0, queue: Promise.resolve(), maximized: false, sidebar: null, css: null,
+        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set() });
+    }
+    return states.get(tab);
+  };
+
+  const uncoverStart = (state) => { for (const done of state.covers) done(); };
+
+  const canEnter = (tab) => Boolean(tab) && tab.server === 'running' && helpers.has(tab.id);
+
+  // `supersede`: the steps still queued or running give way to this one.
+  function request(tab, step, { supersede = true } = {}) {
+    const state = stateOf(tab);
+    let superseded;
+    if (supersede) {
+      state.request++;
+      state.supersede();
+      superseded = new Promise((resolve) => { state.supersede = () => resolve(undefined); });
+    }
+    const number = state.request;
+    const run = runs(tab.id);
+    const current = () => states.get(tab) === state && (!supersede || state.request === number) && tabs.get(tab.id) === tab
+      && runs(tab.id) === run && !tab.view.webContents.isDestroyed();
+    const done = state.queue.then(() => (current() ? step(tab, state, current, superseded) : undefined));
+    state.queue = done.catch(() => {});
+    return done;
+  }
+
+  // Lays the view out for the chat at the distances `page` reads, and hides what still shows.
+  async function apply(tab, state, page, current) {
+    const contents = tab.view.webContents;
+    const { left, top, right, bottom } = page.insets;
+    if (state.css?.top !== top) {
+      const old = state.css;
+      state.css = { key: await contents.insertCSS(immersiveCss(top)), top };
+      if (old) await contents.removeInsertedCSS(old.key);
+    }
+    if (!current()) return false;
+    const zoom = contents.getZoomFactor();
+    const dips = (pixels) => Math.max(0, Math.round(pixels * zoom));
+    const immersive = tab.immersive || {};
+    immersive.insets = { left: dips(left), top: dips(top), right: dips(right), bottom: dips(bottom) };
+    tab.immersive = immersive;
+    layout();
+    return true;
+  }
+
+  // Undoes what the app did to the page and its view; VS Code's own layout is left as it is.
+  async function uncover(tab, state) {
+    const { css } = state;
+    state.css = null;
+    if (css) await Promise.resolve(tab.view.webContents.removeInsertedCSS(css.key)).catch(() => {});
+    if (!tab.immersive) return;
+    tab.immersive = null;
+    layout();
+    changed();
+  }
+
+  async function leaveStep(tab, state) {
+    await uncover(tab, state);
+    if (!state.maximized) return;
+    state.maximized = false;
+    await callHelper(tab.id, '/chat-layout', { maximized: false });
+  }
+
+  async function enterStep(tab, state, current, superseded, { ready, quiet }) {
+    if (tab.immersive || !canEnter(tab)) return;
+    // A later request must not wait for this.
+    await Promise.race([ready, superseded]);
+    if (!current()) return;
+    const contents = tab.view.webContents;
+    const run = (script) => contents.executeJavaScript(script);
+    let banner = false;
+    try {
+      // The width cannot be read while the editor is hidden.
+      await rememberChatWidth(tab);
+      const view = await secondaryView(() => run(SECONDARY_VIEW_SCRIPT));
+      if (!current()) return;
+      if (!AGENT_CHAT_VIEWS.includes(view) && !(await callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) }))) throw new Error('no chat');
+      if (!current()) return;
+      // Already hidden by a request this one replaced: the width read then stands.
+      const sidebar = state.maximized ? state.sidebar : await run(SIDEBAR_WIDTH_SCRIPT);
+      if (!current()) return;
+      state.maximized = true;
+      state.sidebar = sidebar;
+      if (!(await callHelper(tab.id, '/chat-layout', { maximized: true, sidebar }))) throw new Error('not maximized');
+      const page = await firstAnswer(() => run(PAGE_STATE_SCRIPT), (now) => Boolean(now && (now.maximized || now.banner)), { attempts: 30, interval: 100 });
+      if (!current()) return;
+      // In Restricted Mode the banner carries the way to trust the folder.
+      banner = Boolean(page?.banner);
+      if (!page || banner) throw new Error('cannot cover the workbench');
+      if (!(await apply(tab, state, page, current))) return;
+      changed();
+      uncoverStart(state);
+      watch(tab, state, page);
+    } catch {
+      if (!current()) return;
+      // Trusting the folder ends Restricted Mode, and the tab then follows the choice.
+      state.aside = !banner;
+      await leaveStep(tab, state);
+      uncoverStart(state);
+      if (!quiet && inFront(tab)) messageBox({ type: 'warning', message: t('Could not show the chat on its own. The full workbench is shown.') });
+    }
+  }
+
+  // VS Code has started again, maybe with the layout an immersive chat left when it stopped.
+  async function resumeStep(tab, _state, current) {
+    // Only the extension host restarted.
+    if (tab.immersive) return;
+    const { sidebar } = await callHelper(tab.id, '/chat-layout', { maximized: false, leftover: true }, { result: true }) || {};
+    if (!sidebar) return;
+    const drag = () => current() ? tab.view.webContents.executeJavaScript(resizeScript(sidebar, 'sidebar')) : 'gone';
+    await firstAnswer(drag, Boolean, { attempts: 10, interval: 200 });
+  }
+
+  // Follows the page while the chat is immersive. VS Code leaves its maximized state by itself
+  // when something shows the editor, for one.
+  async function watch(tab, state, seen) {
+    const immersive = tab.immersive;
+    const current = () => tab.immersive === immersive && states.get(tab) === state;
+    while (current()) {
+      const page = await tab.view.webContents.executeJavaScript(watchScript(seen)).catch(() => null);
+      if (!current()) return;
+      if (!page) {
+        if (forget(tab)) changed();
+        return;
+      }
+      if (!page.maximized || page.banner) {
+        state.aside = !page.banner;
+        // The restore does nothing more to the workbench, but the helper must stop keeping it.
+        await leaveStep(tab, state);
+        return;
+      }
+      seen = page;
+      await apply(tab, state, page, current).catch(() => {});
+    }
+  }
+
+  // The page is gone or going: nothing to undo in it. Returns whether the tab was immersive.
+  function forget(tab) {
+    const state = states.get(tab);
+    if (state) {
+      state.supersede();
+      uncoverStart(state);
+      states.delete(tab);
+    }
+    if (!tab.immersive) return false;
+    tab.immersive = null;
+    layout();
+    return true;
+  }
+
+  const enter = (tab, { quiet = false } = {}) => {
+    const { ready } = stateOf(tab);
+    return request(tab, (...args) => enterStep(...args, { ready, quiet }));
+  };
+  const leave = (tab) => request(tab, leaveStep);
+  const resume = (tab) => request(tab, resumeStep, { supersede: false });
+
+  // The helper extension of a tab has registered. VS Code's leftover layout is undone, `start`
+  // shows what the tab starts with, and the tab then takes the choice. The editor stays until
+  // `start` resolves or calls its argument: the chat is sized by dragging the sash beside it, and
+  // a conversation being opened may switch the agent.
+  async function follow(tab, start) {
+    const state = stateOf(tab);
+    const asked = state.request;
+    const current = () => states.get(tab) === state;
+    state.ready = resume(tab).catch(() => {}).then(() => new Promise((sized) => {
+      if (!current()) return sized(undefined);
+      Promise.resolve().then(() => start(() => sized(undefined))).then(sized, sized);
+    }));
+    await state.ready;
+    // A press meanwhile has taken care of the tab.
+    if (current() && state.request === asked && !state.aside && chosen()) await enter(tab, { quiet: true });
+  }
+
+  // Chat or Code pressed: every tab follows, the hidden ones now, so that switching tabs shows no
+  // change of view.
+  function choose(chat) {
+    keep(chat);
+    const done = [...tabs.values()].map((tab) => {
+      const state = stateOf(tab);
+      state.aside = false;
+      if (chat) return enter(tab);
+      uncoverStart(state);
+      return leave(tab);
+    });
+    changed();
+    return Promise.all(done).then(() => {});
+  }
+
+  // What TabLifecycle awaits before it takes the cover off a tab whose page has loaded, so that a
+  // tab starting in Chat does not show the editor first. Null when there is nothing to wait for.
+  function hold(tab) {
+    if (!chosen() || tab.immersive || states.get(tab)?.aside) return null;
+    const state = stateOf(tab);
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        state.covers.delete(done);
+        resolve(undefined);
+      };
+      const timer = setTimeout(done, coverLimit);
+      state.covers.add(done);
+      tab.view.webContents.executeJavaScript(blockedScript(coverLimit)).then((blocked) => { if (blocked) done(); }, () => {});
+    });
+  }
+
+  return { canEnter, choose, follow, hold, forget };
+}
+
+module.exports = { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, SIDEBAR_WIDTH_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript };

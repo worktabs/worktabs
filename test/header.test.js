@@ -22,7 +22,7 @@ test('the header follows page changes and leaves report data alone while it is o
   const host = {
     platform: 'win32', onWidth(fn) { resize = fn; }, onCounts(fn) { counts = fn; }, onTheme() {},
     revealNext(state) { events.push(state); }, openSettings() { events.push('settings'); },
-    onHeader(fn) { header = fn; }, close() { events.push('close'); },
+    onHeader(fn) { header = fn; }, close() { events.push('close'); }, showChat(shown) { events.push(['chat', shown]); },
   };
   const context = vm.createContext({
     window: { host, githubBrowser: { onState() {} } },
@@ -90,6 +90,28 @@ test('the header follows page changes and leaves report data alone while it is o
   header({ mode: 'code', visible: true });
   assert.equal(get('github-bar').hidden, true);
   assert.equal(get('code')['aria-pressed'], 'true');
+  const start = events.length;
+  // Chat and Code: pressed by what the tab shows, and Code shows whenever Chat does.
+  header({ mode: 'code', chat: true, canChat: false, immersive: false });
+  assert.equal(get('chat').hidden, false);
+  assert.equal(get('chat').disabled, true);
+  assert.equal(get('code').hidden, false);
+  assert.match(get('chat').title, /folder is trusted/);
+  header({ mode: 'code', visible: true, chat: true, canChat: true, immersive: true });
+  assert.equal(get('chat').disabled, false);
+  assert.equal(get('chat')['aria-pressed'], 'true');
+  assert.equal(get('code')['aria-pressed'], 'false');
+  header({ mode: 'harness', visible: true, chat: true, canChat: true, immersive: true });
+  assert.equal(get('chat')['aria-pressed'], 'false');
+  header({ mode: 'code', visible: true });
+  assert.equal(get('chat').hidden, true);
+  const clicks = events.length;
+  get('chat').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  get('code').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events.splice(clicks), [['chat', true], ['chat', false]]);
+  events.splice(start);
   keydown({ key: 'Escape', defaultPrevented: true });
   keydown({ key: 'Escape' });
   assert.deepEqual(events, ['report', 'release', 'other', 'release', 'other', 'close']);

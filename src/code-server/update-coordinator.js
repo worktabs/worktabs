@@ -21,19 +21,28 @@ class UpdateCoordinator {
   }
 
   // Reserve the update slot while Settings can still report an error directly.
-  // Only a successful preparation takes over the card. No tab waits for this slot.
-  async stage(prepare, detail) {
+  // A pinned batch owns its failure card. A manual selection reports errors to Settings.
+  async stage(prepare, detail, batch = null) {
     if (this.busy) throw new Error(this.deps.busyError());
+    const owner = this.state;
     this.staging = { status: 'preparing', detail };
+    if (batch) this.staging = { ...this.staging, items: batch.items, completed: batch.completed };
     this.deps.changed();
     let items;
     try {
       items = await prepare();
+    } catch (error) {
+      // The lookup failed before a run existed. Later targets have not started.
+      if (batch && this.state === owner) {
+        this.deps.log(`${batch.items[0].target}: ${error.message}`);
+        this.report({ ...batch, status: 'failed', detail: error.message });
+      }
+      throw error;
     } finally {
       this.staging = null;
       this.deps.changed();
     }
-    return this.begin(items, detail);
+    return this.begin(items, detail, batch);
   }
 
   // Follow-up batches run after the original click has returned. Keep failures
@@ -44,7 +53,7 @@ class UpdateCoordinator {
     try {
       await start();
     } catch (error) {
-      if (this.state === offer) this.report({ status: 'failed', items: offer.items, detail: error.message });
+      if (this.state === offer) this.report({ ...offer, status: 'failed', detail: error.message });
     }
   }
 
@@ -53,12 +62,13 @@ class UpdateCoordinator {
     this.deps.changed();
   }
 
-  begin(items, detail) {
+  begin(items, detail, batch = null) {
     if (this.busy) throw new Error(this.deps.busyError());
     // `deferred`: busy tabs left running on the versions a batch of one agent's extensions
     // replaces (#62). The run's own, so that a cancelled run that ends late leaves the next alone.
-    const run = { items, deferred: new Set() };
-    run.report = (state) => { if (this.run === run) this.report({ items, ...state }); };
+    const run = { items, batch, deferred: new Set() };
+    const completed = batch?.completed ? { completed: batch.completed } : {};
+    run.report = (state) => { if (this.run === run) this.report({ items, ...completed, ...state }); };
     this.run = run;
     run.report({ status: 'preparing', detail });
     return run;
@@ -196,8 +206,12 @@ class UpdateCoordinator {
       });
       applied = result?.status === 'done';
     } catch (error) {
-      this.deps.log(error.message);
+      const target = run.items[0]?.target;
+      this.deps.log(target ? `${target}: ${error.message}` : error.message);
+      // Once installation starts a failure may leave files changed. Only a failed
+      // preparation can safely replay the pinned offer.
       result = { status: 'failed', detail: strategy.failure(error, phase) };
+      if (phase === 'prepare' && run.batch?.retryTarget) result = { ...run.batch, ...result };
     } finally {
       if (this.switchOwner === run) {
         run.report({ status: 'applying', detail: this.deps.resumeDetail() });

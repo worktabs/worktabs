@@ -6,7 +6,7 @@ const globals = require('globals');
 const PAGE_SHARED = ['createSessionDates', 'pageLanguage', 'activityText', 't', 'translator', 'toolCredits', 'runPending', 'showKeyPresses'];
 const SIDEBAR_SHARED = [
   'sidebarModel', 'SidebarData', 'elapsedText', 'sinceText', 'listText', 'recentChecks', 'ownChecks',
-  'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'createSidebarSessions', 'createSidebarRows', 'createGithubBar',
+  'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'attachProjectPicker', 'createSidebarSessions', 'createSidebarRows', 'createGithubBar',
   'createUpdateCard', 'createAppUpdateCard', 'createDistroCard', 'createInstallFailuresCard', 'createUsageFooter', 'attachSidebarResize', 'createPageTheme', 'createIcons',
   'createPullSelectors', 'createUnclonedSection',
 ];
@@ -16,7 +16,8 @@ const DIALOG_SHARED = [
   'answer', 'dialogKey', 'formKey', 'addFormKey', 'cloneFormKey', 'settingsFormKey', 'settingsDialog',
   'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
-  'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices',
+  'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices', 'repoLocationChanges', 'takeTypedGithubHost', 'changedLocations', 'githubHostEntry',
+  'refreshExtensions', 'showExtensionError', 'extensionIdEntry', 'shownChoice', 'showExtraSettings',
 ];
 const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'securityModel', 'createSecurityView', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));

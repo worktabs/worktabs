@@ -5,6 +5,7 @@ const { execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const http = require('http');
 const vscode = require('vscode');
+const { setChatLayout } = require('./chat-layout');
 const { sidebarLocation } = require('./location');
 const { applySettings } = require('./settings');
 const { themeSettings } = require('./theme-settings');
@@ -113,8 +114,9 @@ const ROUTES = {
 function startBridge(context) {
   if (!process.env.WORKTABS_HOOK_URL) return;
   const token = crypto.randomBytes(24).toString('hex');
+  const routes = { ...ROUTES, '/chat-layout': (body) => setChatLayout(vscode, context.workspaceState, body) };
   const server = http.createServer((req, res) => {
-    const route = Object.hasOwn(ROUTES, req.url) ? ROUTES[req.url] : null;
+    const route = Object.hasOwn(routes, req.url) ? routes[req.url] : null;
     if (req.method !== 'POST' || !route || req.headers['x-helper-token'] !== token) {
       res.writeHead(404);
       res.end();

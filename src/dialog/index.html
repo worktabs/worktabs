@@ -130,9 +130,8 @@
             </label>
           </fieldset>
           <label class="label" for="settings-default-agent" data-i18n="Default agent for new tabs"></label>
-          <select id="settings-default-agent" class="field"></select>
-          <label class="label" for="settings-branch-agent" data-i18n="Agent for branch name suggestions"></label>
-          <select id="settings-branch-agent" class="field"></select>
+          <select id="settings-default-agent" class="field" aria-describedby="settings-default-agent-hint"></select>
+          <div id="settings-default-agent-hint" class="hint" data-i18n="Branch name suggestions use this agent too."></div>
           <label class="label" for="settings-codex-approval" data-i18n="Codex approval for new conversations"></label>
           <select id="settings-codex-approval" class="field">
             <option value="auto-review" data-i18n="Approve for me when available"></option>
@@ -140,9 +139,20 @@
           </select>
           <div class="hint" data-i18n="Codex keeps manual approval when automatic review is unavailable."></div>
           <div class="hint" data-i18n="Existing conversations keep their selected mode."></div>
+          <label id="settings-permission-label" class="label" for="settings-permission-mode" data-i18n="Permission mode for new Claude Code conversations"></label>
+          <select id="settings-permission-mode" class="field" aria-describedby="settings-permission-hint">
+            <option value="auto" data-i18n="Auto"></option>
+            <option value="manual" data-i18n="Manual"></option>
+            <option value="acceptEdits" data-i18n="Accept edits"></option>
+            <option value="plan" data-i18n="Plan"></option>
+          </select>
+          <div id="settings-permission-hint" class="hint" data-i18n="Existing conversations keep their selected mode."></div>
           <label class="label" for="settings-stalled-days" data-i18n="Dashboard: stalled after (days)"></label>
           <input id="settings-stalled-days" class="field" type="number" min="1" max="365" step="1" required />
           <div class="hint" data-i18n="Conversations and worktrees with no prompt, commit or file change for this many days are listed on the Dashboard."></div>
+          <label class="label" for="settings-idle-minutes" data-i18n="Suspend unused tabs after (minutes)"></label>
+          <input id="settings-idle-minutes" class="field" type="number" min="0" max="1440" step="1" required aria-describedby="settings-idle-hint" />
+          <div id="settings-idle-hint" class="hint" data-i18n="0 never suspends. Tabs with a conversation that is working, waiting for approval or unread are not suspended. Selecting a tab resumes it."></div>
           </div>
           <div id="settings-appearance" role="tabpanel" aria-labelledby="settings-appearance-tab" hidden>
             <div class="editor-heading">
@@ -151,6 +161,14 @@
             </div>
             <div class="note" data-i18n="These settings apply to the Worktabs window and to VS Code in all tabs."></div>
             <div class="note" data-i18n="Reopen tabs in Restricted Mode or without a ready helper to apply changes."></div>
+            <label class="editor-field">
+              <span><span data-i18n="Display language"></span><small data-i18n="The display language of Worktabs and VS Code. Applies after Worktabs restarts."></small></span>
+              <select id="settings-locale" class="field">
+                <option id="settings-locale-system" value=""></option>
+                <option value="en" lang="en">English</option>
+                <option value="ja" lang="ja">日本語</option>
+              </select>
+            </label>
             <div id="appearance-fields"></div>
           </div>
           <div id="settings-editor" role="tabpanel" aria-labelledby="settings-editor-tab" hidden>
@@ -164,18 +182,41 @@
           </div>
           <div id="settings-extensions" role="tabpanel" aria-labelledby="settings-extensions-tab" hidden>
             <div class="extension-toolbar">
-              <select id="extension-target" class="field" data-i18n-aria-label="Extension target"></select>
-              <button id="extension-refresh" class="button" type="button" data-i18n="Refresh"></button>
-              <button id="extension-open-code" class="button" type="button" data-i18n="Open VS Code"></button>
-            </div>
-            <div class="extension-update-row">
-              <span id="extension-code-server"></span>
-              <span id="extension-code-server-age"></span>
+              <strong data-i18n="code-server and extension updates"></strong>
+              <button id="extension-refresh" class="button" type="button" data-i18n="Reload list"></button>
               <button id="extension-check" class="button" type="button" data-i18n="Check for updates"></button>
             </div>
             <section id="settings-extension-update" hidden aria-live="polite" data-i18n-aria-label="code-server and extension updates"></section>
             <div id="extension-status" class="hint" role="status" aria-live="polite"></div>
             <div id="extension-progress" class="progress" role="progressbar" data-i18n-aria-label="In progress" aria-hidden="true"></div>
+            <div class="extension-toolbar">
+              <strong data-i18n="Extensions"></strong>
+              <div id="extension-views" role="group" data-i18n-aria-label="Extension target" hidden>
+                <button class="button" type="button" id="extension-compare" data-i18n="Compare"></button>
+                <button class="button" type="button" id="extension-windows" data-i18n="Windows"></button>
+                <button class="button" type="button" id="extension-wsl" data-i18n="WSL"></button>
+              </div>
+              <select id="extension-arch" class="field" data-i18n-aria-label="WSL architecture" hidden></select>
+            </div>
+            <div class="extension-table-wrap">
+              <table class="extension-table">
+                <thead><tr><th data-i18n="Extension"></th><th id="extension-first"></th><th id="extension-second"></th><th class="extension-wait" data-i18n="Wait"></th><th data-i18n-aria-label="Actions"></th></tr></thead>
+                <tbody id="extension-installed"></tbody>
+              </table>
+            </div>
+            <div class="extension-toolbar">
+              <span class="extension-muted" id="extension-prepared-hint" data-i18n="Prepared versions apply when the matching WSL tabs next start." hidden></span>
+              <button id="extension-expand" class="button" type="button" hidden></button>
+            </div>
+            <strong class="extension-heading" data-i18n="Update settings"></strong>
+            <label class="agent-row">
+              <span class="checkbox">
+                <input id="settings-update-check" type="checkbox" aria-describedby="settings-update-check-hint" />
+                <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
+              </span>
+              <span data-i18n="Check for updates at start"></span>
+            </label>
+            <div id="settings-update-check-hint" class="hint update-check-hint" data-i18n="When off, Worktabs checks only when you choose “Check for updates”. The same goes for updates of Worktabs itself."></div>
             <div id="extension-release-age" class="release-age-box">
               <div class="release-age-text">
                 <strong data-i18n="Waiting period after release"></strong>
@@ -183,14 +224,27 @@
               </div>
               <span id="extension-default-age"></span>
             </div>
-            <div class="extension-table-wrap">
-              <table class="extension-table">
-                <thead><tr><th data-i18n="Extension"></th><th data-i18n="VS Code"></th><th data-i18n="Open VSX"></th><th class="extension-wait" data-i18n="Wait"></th><th data-i18n-aria-label="Actions"></th></tr></thead>
-                <tbody id="extension-installed"></tbody>
-              </table>
+            <div class="extension-update-row">
+              <span id="extension-code-server"></span>
+              <span id="extension-code-server-age"></span>
+            </div>
+            <section class="extra-extensions" aria-labelledby="extra-extensions-title">
+              <div class="src-section"><strong id="extra-extensions-title" data-i18n="Extra extensions to install (Open VSX)"></strong></div>
+              <div id="extra-extensions" class="src-list"></div>
+              <div class="field-row src-add">
+                <input id="extra-extension-id" class="field" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="publisher.name (Open VSX ID)" aria-labelledby="extra-extensions-title" aria-describedby="extra-extension-error extra-extensions-hint" />
+                <button id="extra-extension-add" class="button" type="button" data-i18n="Add"></button>
+              </div>
+              <div id="extra-extension-error" class="hint error" role="alert" hidden></div>
+              <div id="extra-extensions-hint" class="hint src-note" data-i18n="Worktabs installs these from Open VSX when they are missing. Removing one from the list does not uninstall it."></div>
+            </section>
+            <div class="extension-toolbar">
+              <strong data-i18n="Available imports"></strong>
+              <button id="extension-open-code" class="button" type="button" data-i18n="Open VS Code"></button>
             </div>
             <div class="extension-toolbar">
-              <span class="label" data-i18n="Available imports"></span>
+              <label for="extension-target" data-i18n="Import into"></label>
+              <select id="extension-target" class="field"></select>
               <button id="extension-browse" class="button" type="button" data-i18n="Select a VS Code folder"></button>
               <button id="extension-vsix" class="button" type="button" data-i18n="Select VSIX files"></button>
             </div>
@@ -240,6 +294,7 @@
     <script src="settings-choice.js"></script>
     <script src="sources-choice.js"></script>
     <script src="extensions.js"></script>
+    <script src="extra-extensions.js"></script>
     <script src="../sidebar/update-card.js"></script>
     <script src="../sidebar/app-update-card.js"></script>
     <script src="settings-updates.js"></script>

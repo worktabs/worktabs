@@ -83,6 +83,28 @@
   margin-left: auto;
 }
 
+.update-items .target-update {
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  row-gap: 0;
+  margin-top: 4px;
+}
+
+.update-items .completed { color: var(--state-done); }
+.update:has(.update-error) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.update:has(.update-error) > :is(.update-items, .update-head) { grid-column: 1 / -1; }
+.update-error { margin-top: 6px; }
+.update-error[open] { grid-column: 1 / -1; }
+.update-error[open] + .update-actions { grid-column: 1 / -1; justify-content: end; }
+.update-error + .update-actions { min-width: 0; }
+.update-error summary { cursor: pointer; color: var(--text-muted); }
+
 /* A WSL distribution's name (distro-card.js) can be long; how many more wait is quieter. */
 .distro-items .name {
   min-width: 0;

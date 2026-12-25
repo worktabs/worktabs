@@ -72,9 +72,13 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
   }
 
   // Suspends background tabs that have been idle for idleMinutes. A tab is idle when none of its
-  // conversations is working, waiting or holds an unread result.
+  // conversations is working, waiting or holds an unread result. 0 (or anything that is not a
+  // number of minutes) suspends nothing: it runs every minute either way, so that a change in
+  // Settings applies without a restart.
   async function suspendIdleTabs() {
-    const limit = idleMinutes() * 60 * 1000;
+    const minutes = idleMinutes();
+    if (!(minutes > 0)) return;
+    const limit = minutes * 60 * 1000;
     for (const tab of tabs.values()) {
       if (tab.id === activeId() || tab.server !== 'running' || sessions.hasUnread(tab.id)) continue;
       if (now() - (tab.lastUsed || 0) <= limit) continue;

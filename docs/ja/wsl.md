@@ -12,7 +12,7 @@ WSL の中のリポジトリ（`\\wsl.localhost\<ディストリ名>\...`）も�
   - ディストリに ghq が入っていれば、その中で `ghq list` を動かします。ghq は、シェルの起動ファイルで PATH に入るもの（`~/go/bin` など）でも構いません。
   - ghq がなければ、Windows と同じように、そのディストリの ghq のルートの下からリポジトリを探します（[usage.md](usage.md#リポジトリ)）。ルートは `GHQ_ROOT`、なければすべての `ghq.root`、それもなければ `~/ghq` で、ほかに `ghq.<url>.root` のフォルダも見ます。どれもシェルの環境で読みます。
   - どちらも、アプリが毎回渡す 1 つの `sh` のスクリプトで動きます。ディストリには何も入れず、何も書きません。要るのは `sh`・`find`・`git` だけです。
-- まだ選んでいないディストリが入っていると、サイドバーの上端のカードで、スキャンするかを聞きます。入っているディストリは、`wsl.exe -l -q`（WSL を起動しません）で調べます。Docker Desktop のディストリは除きます。新しいディストリがいくつかあるときは、1 つずつ聞き、あといくつ待っているかを出します。
+- まだ選んでいないディストリが入っていると、サイドバーの下端のカードで、スキャンするかを聞きます。入っているディストリは、`wsl.exe -l -q`（WSL を起動しません）で調べます。Docker Desktop のディストリは除きます。新しいディストリがいくつかあるときは、1 つずつ聞き、あといくつ待っているかを出します。
   - 「スキャンする」は、`repoSources` に `"wsl:<ディストリ名>"` を足し、すぐそのディストリを読みます。
   - 「スキャンしない」は、設定の `ignoredRepoSources` に `"wsl:<ディストリ名>"` を足し、もう聞きません。
   - × は、次に起動するまでカードを閉じます。
@@ -45,6 +45,8 @@ WSL の中のリポジトリ（`\\wsl.localhost\<ディストリ名>\...`）も�
 
 - VS Code のターミナルは WSL のシェルで開き、作業フォルダは worktree の Linux のパスです。
 - Claude Code 拡張は Linux 版を入れ、claude も WSL の中で動きます。claude の Bash ツール、hooks のコマンド、MCP サーバーも WSL の中です。会話の履歴と設定は WSL の `~/.claude` です。
+- Claude Code の会話の記録（会話の行に使います）と、ハーネスのビューに出すハーネスのファイル（リポジトリと `~/.claude` の指示のファイル・ルール・スキル・設定）は、ディストリの中のエージェントを通して読みます。Windows から `\\wsl.localhost` を通して読むより速いためです。そのディストリのタブがまだ 1 つも起動しておらず、エージェントが動いていないときは、前と同じく `\\wsl.localhost` を通して読みます。読んでもディストリは起動しません。
+- 設定で Claude Code か Codex に[ローカル MCP](local-mcp.md#claude-code-と-codex-に-worktabs-のツールを使わせる)を使わせると、WSL のタブでもつながります。その要求は、ディストリの中のエージェントを通して Worktabs に届きます。WSL の Claude Code と Codex の会話は、メッセージや割り当ての報告も、エージェントを通して受け取ります。
 - ソース管理の git、タスク、言語サーバーなどの拡張も WSL の中で動きます。
 - PATH は WSL のターミナルと同じです。code-server は、拡張ホストのためにログインシェル（`$SHELL -i -l`）から環境変数を読みます（VS Code のサーバーと同じ）。nvm で入れた node なども見えます。
 - ターミナルの `code <ファイル>` は、そのタブで開きます。`code <フォルダ>` は、新しいタブで開きます。
@@ -63,5 +65,30 @@ VS Code の設定は、Windows のリポジトリと同じく、同じリポジ�
 - WSL が止まっているときは、最初のタブの起動に数秒余計にかかります。
 
 - WSL のタブの Claude からは、まだ使用量を受け取りません（[usage.md](usage.md#claude-の使用量)）。
+
+## Worktabs をディストリから取り除く
+
+Worktabs がディストリに置くものは、すべて `~/.worktabs` にあります。パッケージは入れず、ほかの node も使わず、ディストリのシェルのプロファイルや設定も変えません。中身は次のとおりです。
+
+| 場所 | 中身 |
+|---|---|
+| `bin/` | WSL のエージェント（`wsl-agent.js`）と claude のラッパー（`claude-wrap`）。エージェントが起動するときに書き直します |
+| `hook-settings.json` | Worktabs が始める会話に `--settings` で足す Claude Code の hooks |
+| `code-server/` | code-server の Linux 版と、それに付いてくる node。エージェントはこの node で動きます |
+| `code-server.yaml`・`install/`・`vsix/`・`unpinned-extensions.json` | code-server の設定と、拡張を入れるのに要るもの |
+| `extensions/` | そのディストリのタブの拡張 |
+| `instances/<タブID>/` | タブごとの VS Code のユーザーデータ。設定と Codex のラッパーもここです |
+| `team-readers/` | 「チーム」のビューがそのディストリの会話を読むためのもの |
+| `ssh/<ホスト>/` | SSH でつなぐホストの、同じファイル。そのホストに置きます（[ssh.md](ssh.md)） |
+
+取り除くには、そのディストリのタブを閉じるか Worktabs を終了してから、ディストリの中で次を実行します。
+
+```sh
+rm -rf ~/.worktabs
+```
+
+[ssh.md](ssh.md#この-pc-の-wsl-につなぐ) でそのディストリ自身への SSH を用意したときは、そこに書いてあるとおり `~/.worktabs-sshd` も消します。次に WSL のタブを開くと、ファイルはまた置かれます。
+
+Claude Code と Codex が自分で書くもの（`~/.claude`（サインインと会話の履歴）や `~/.codex` など）は、それぞれのものなので残ります。
 
 WSL で確かめた環境は [limitations.md](limitations.md) に、仕組みは [architecture.md](architecture.md#wslwindows) にあります。

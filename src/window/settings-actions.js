@@ -7,19 +7,21 @@ const fs = require('fs');
 const path = require('path');
 const { isDeepStrictEqual } = require('util');
 const { t } = require('../i18n');
-const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents, normalizeBranchAgent } = require('../agents/agents');
+const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAgents } = require('../agents/agents');
 const { normalizeCodexApproval } = require('../codex/codex-approval');
 const { LOCATION, effectiveEditorSettings, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
 const { codexChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
-const { checkedSourceChoices } = require('../repos/repo-sources');
+const { normalizeFolder } = require('../wsl/wsl');
+const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-sources');
 const { stalledDays } = require('../repos/stalled');
+const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode, extraExtensions } = require('./general-settings');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, saveSources = (_choices) => {}, dashboardChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -44,15 +46,15 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   let agentSetupPending = false;
 
   async function saveSettings(input) {
-    // The Locations pane's rows, first: a settings file that cannot be written stops the
-    // whole Save, and the dialog shows why.
+    // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
+    // host that is not a host name) stops the whole Save, and the dialog shows why.
     const sources = checkedSourceChoices(input?.sources);
-    if (sources) saveSources(sources);
+    const lists = checkedLocationChanges(input?.locations);
+    if (sources || lists) saveSources(sources, lists);
     const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
-    const branchAgent = normalizeBranchAgent(input?.branchAgent, agents, defaultAgent);
     const codexApprovalMode = normalizeCodexApproval(input?.codexApprovalMode ?? config.codexApprovalMode);
-    const agentSettings = { agents, defaultAgent, branchAgent, codexApprovalMode };
+    const agentSettings = { agents, defaultAgent, codexApprovalMode };
     const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
     const changes = agentsChanged ? { ...agentSettings } : {};
     const previous = effectiveEditorSettings(config.editorSettings);
@@ -60,12 +62,23 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
-    // Outbound recording (Agents page): taken by the tabs started from now on (core-service.js).
+    // Outbound recording (Network page): taken by the tabs started from now on (core-service.js).
     if (typeof input?.outboundRecording === 'boolean' && input.outboundRecording !== config.outboundRecording) {
       changes.outboundRecording = input.outboundRecording;
     }
+    // Claude Code's initial permission mode and idle suspension (Agents page), and the display
+    // language (Appearance page). The page sends the first and the last only when they were
+    // changed, so that a value written by hand that it does not offer stays; one it does not
+    // offer is not taken.
+    const permissionMode = checkedPermissionMode(input?.permissionMode);
+    if (permissionMode !== null && permissionMode !== config.permissionMode) changes.permissionMode = permissionMode;
+    const idleMinutes = checkedIdleMinutes(input?.idleSuspendMinutes);
+    if (idleMinutes !== null && idleMinutes !== config.idleSuspendMinutes) changes.idleSuspendMinutes = idleMinutes;
+    const locale = checkedLocale(input?.locale);
+    if (locale !== null && locale !== config.locale) changes.locale = locale;
     if (input?.editorSettings !== undefined) {
-      // The narrower dialog no longer edits an existing title bar preference.
+      // The narrower dialog no longer edits an existing title bar preference. Goes with LOCATION in
+      // editor-defaults.js, once Title bar is decided. See #485.
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
@@ -88,6 +101,12 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       for (const key of ['worktabs.colorTheme', 'worktabs.colorScheme', 'worktabs.darkTheme', 'worktabs.lightTheme', 'window.autoDetectColorScheme']) {
         editorChanges[key] = next[key];
       }
+    }
+    // A new initial permission mode reaches the open tabs' Claude Code through their helpers, so
+    // that their next new conversation starts in it; tabs without a ready helper get it from
+    // managedSettings at their next start. undefined removes it, as managedAgentSettings does.
+    if ('permissionMode' in changes && config.agents.includes('claude')) {
+      editorChanges['claudeCode.initialPermissionMode'] = config.permissionMode || undefined;
     }
     if (Object.keys(editorChanges).length) {
       await Promise.all([...tabs.keys()].map((id) => applySettings(id, editorChanges)));
@@ -114,7 +133,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     }
     for (const agent of config.agents) usagePolling.refresh(agent);
     pushState();
-    setupAgents({ agents, defaultAgent, branchAgent });
+    setupAgents({ agents, defaultAgent });
     agentSetupPending = false;
     return { ok: true };
   }
@@ -133,6 +152,81 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // Shown at once; the other sources are read again behind it.
     repositories.add(root, 'config');
     refreshRepos();
+  }
+
+  // "Add…" on the Locations page in Settings: the same as "Add repository…", but the page shows
+  // what went wrong (a message box would wait behind Settings). Resolves { root } (`added`: false
+  // when it was in the list already), { canceled: true } or { error }; a write that fails throws.
+  async function addRepositoryFromSettings() {
+    const result = await showOpenDialog({ title: t('Add repository'), properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return { canceled: true };
+    const root = await repoRoot(result.filePaths[0]);
+    if (!root) return { error: t('{path} is not a git repository.', { path: result.filePaths[0] }) };
+    const key = normalizeFolder(root).toLowerCase();
+    const listed = config.repos.find((repo) => typeof repo === 'string' && normalizeFolder(repo).toLowerCase() === key);
+    if (listed) return { root: listed, added: false };
+    const repos = [...config.repos, root];
+    saveConfig({ ...config, repos }, ['repos']);
+    config.repos = repos;
+    repositories.add(root, 'config');
+    refreshRepos();
+    return { root, added: true };
+  }
+
+  // "Check for updates at start" on the Extensions and updates page, saved at once. The periodic
+  // checks (main.js) read config.updateCheck each time, so a change applies without a restart.
+  function setUpdateCheck(on) {
+    if (typeof on !== 'boolean') throw new Error(t('Invalid setting.'));
+    if (on !== config.updateCheck) {
+      saveConfig({ ...config, updateCheck: on }, ['updateCheck']);
+      config.updateCheck = on;
+    }
+    return { updateCheck: config.updateCheck };
+  }
+
+  // The extra extensions on the Extensions and updates page, saved at once. The file keeps only
+  // them: Worktabs adds the agents' own when it loads the settings (extensionListForAgents).
+  function writeExtensions(extras) {
+    saveConfig({ ...config, extensions: extras }, ['extensions']);
+    config.extensions = extensionListForAgents(config.agents, extras);
+    refreshResolvedExtensions();
+    // WSL tabs install what they miss at their next start.
+    for (const manager of wslServers.values()) manager.extensions = [...config.resolvedExtensions, ...helperExtensions()];
+  }
+
+  // Adds an extension ID and installs it as a start installs a missing extension: from Open VSX,
+  // past the minimum release age, into the shared extensions folder. A gallery install that fails
+  // or waits is recorded for its row in the table. Resolves { extensions } (the extra ones), with
+  // `error` when the install stopped on something else; a bad ID or a write that fails throws.
+  async function addExtension(text) {
+    const extras = addedExtension(extraExtensions(config.extensions), text, {
+      invalid: () => new Error(t('Enter an extension ID such as publisher.name.')),
+      duplicate: (id) => new Error(t('{id} is already in the list.', { id })),
+      managed: (id) => new Error(t('{name} is managed by Worktabs.', { name: id })),
+    });
+    writeExtensions(extras);
+    const local = servers();
+    if (local) {
+      try { await local.ensureExtensions(extensionSpecs()); }
+      catch (error) {
+        log(`extensions: ${error.message}`);
+        return { extensions: extras, error: error.message };
+      }
+      finally { pushState(); }
+    }
+    return { extensions: extras };
+  }
+
+  // Takes an entry out of the list. The extension stays installed: other settings files or tabs
+  // may use the shared folder, and nothing else removes extensions by hand either.
+  function removeExtension(entry) {
+    const extras = extraExtensions(config.extensions);
+    const next = extras.filter((each) => each !== entry);
+    if (next.length === extras.length) return { extensions: extras };
+    writeExtensions(next);
+    // The side bar's card of failed installs leaves out what is no longer configured.
+    pushState();
+    return { extensions: next };
   }
 
   async function openConfigFile() {
@@ -176,7 +270,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     return { ok: true };
   }
 
-  return { saveSettings, setupAgents, addRepository, openConfigFile, browseExtensionSource, openDesktopCode };
+  return { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode };
 }
 
 module.exports = { createSettingsActions };

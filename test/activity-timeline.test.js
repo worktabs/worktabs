@@ -29,7 +29,7 @@ test('Activity shares an axis, preserves real starts and leaves gaps blank', () 
     ['working', 5, 7, false], ['waiting', 12, 4, false], ['working', 16, 6, false], ['working', 27, 3, true],
   ]);
   assert.equal(layout.check, null);
-  assert.deepEqual(activityAxis.layout(null, 0, HALF_HOUR), { bars: [], check: null });
+  assert.deepEqual(activityAxis.layout(null, 0, HALF_HOUR), { bars: [], check: null, unknown: null });
   const clipped = activityAxis.layout({ spans: [
     span('working', -12, -5), span('working', -5, 15), { state: 'waiting', start: HALF_HOUR - 1, end: null },
   ], completedAt: 15 * minute }, HALF_HOUR, HALF_HOUR);
@@ -138,6 +138,7 @@ function fixture(DateClass = Date, stored = {}) {
     scope.append(button);
   }
   const opened = [];
+  const dismissed = [];
   let clock, observer, resized;
   const localStorage = makeLocalStorage(stored);
   const running = new Set();
@@ -157,9 +158,9 @@ function fixture(DateClass = Date, stored = {}) {
     },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/overview.js'), 'utf8'), context);
-  const view = context.createSessionList((key) => opened.push(key));
+  const view = context.createSessionList((key) => opened.push(key), (key) => dismissed.push(key));
   const show = (count = running.size) => observer([...running].slice(0, count).map((target) => ({ target, isIntersecting: true })));
-  return { document, list, scope, periods, opened, view, show, localStorage, clock: () => clock, resize: () => resized() };
+  return { document, list, scope, periods, opened, dismissed, view, show, localStorage, clock: () => clock, resize: () => resized() };
 }
 
 const prompt = Date.now();
@@ -183,7 +184,10 @@ test('inspection, nested parent actions, scopes, disabled reasons and focus use 
   view.update(rows);
   show();
   assert.equal(list.querySelectorAll('.family').length, 4);
-  assert.equal(list.querySelectorAll('.action').length, 5);
+  // A Codex child gets no dismissal (#504): its button stays hidden.
+  const shown = () => list.querySelectorAll('.action').filter((action) => !action.hidden);
+  assert.equal(shown().length, 5);
+  assert.equal(list.querySelector('.child .dismiss').hidden, true);
   assert.equal(document.getElementById('overview-summary').textContent, '3 working · 0 waiting for input');
   const track = list.querySelector('.track');
   assert.match(track.getAttribute('aria-label'), /Working.*min/);
@@ -194,9 +198,9 @@ test('inspection, nested parent actions, scopes, disabled reasons and focus use 
   assert.equal(button.textContent, 'Open parent');
   button.focus();
   button.click();
-  list.querySelectorAll('.action')[2].click();
+  shown()[2].click();
   assert.deepEqual(opened, ['p', 'other']);
-  assert.equal(list.querySelectorAll('.action')[3].textContent, 'Tab failed to start');
+  assert.equal(shown()[3].textContent, 'Tab failed to start');
   list.dispatchEvent({ type: 'pointerenter' });
   view.update([{ ...parent, children: [child, { ...child, key: 'new' }] }, other]);
   assert.equal(document.activeElement, button);
@@ -211,6 +215,72 @@ test('inspection, nested parent actions, scopes, disabled reasons and focus use 
   assert.equal(list.querySelectorAll('.family').length, 2);
   scope.children[2].click();
   assert.equal(list.querySelectorAll('.family').length, 1);
+});
+
+test('a Claude subagent shows its type beside its name, and an end not confirmed as a dashed "?"', () => {
+  const { view, list, show } = fixture();
+  const now = Date.now();
+  const heard = now - 20 * minute;
+  const quiet = {
+    key: 'quiet', depth: 1, name: 'Review the relay', type: 'general-purpose',
+    display: { state: 'quiet', since: now - 30 * minute, progress: heard, subagent: true },
+    timeline: { spans: [{ state: 'working', start: now - 30 * minute, end: heard }], completedAt: null, unknownFrom: heard },
+  };
+  const typed = { ...row('typed'), depth: 1, name: 'Explore' };
+  view.watch(true);
+  view.update([row('p', { provider: 'claude', children: [quiet, typed] })]);
+  show();
+  const [line, other] = list.querySelectorAll('.child');
+  assert.equal(line.dataset.state, 'quiet');
+  assert.equal(line.querySelector('.subject').textContent, 'Review the relay');
+  const tag = line.querySelector('.subagent-type');
+  assert.equal(tag.textContent, 'general-purpose');
+  assert.equal(tag.hidden, false);
+  assert.equal(other.querySelector('.subagent-type').hidden, true);
+  assert.equal(line.querySelector('.activity').textContent, 'Not confirmed to end');
+  assert.equal(line.querySelector('.elapsed').textContent, 'Last heard 20 min ago');
+  assert.equal(line.querySelector('.progress').textContent, 'Whether they succeeded is unknown.');
+  const rest = line.querySelector('.interval.unknown');
+  const mark = line.querySelector('.unknown-mark');
+  assert.equal(mark.textContent, '?');
+  assert.equal(mark.style.left, rest.style.left);
+  assert.ok(Math.abs(parseFloat(rest.style.left) + parseFloat(rest.style.width) - 100) < 1e-9);
+  assert.match(line.querySelector('.track').title, /Last heard at .* · end not confirmed/);
+  assert.match(line.querySelector('.action').getAttribute('aria-label'), /^Open parent · Review the relay · general-purpose · /);
+});
+
+test('only a Claude subagent not confirmed to end offers to dismiss its own row (#504)', () => {
+  const { view, list, show, opened, dismissed } = fixture();
+  const now = Date.now();
+  const child = (seq, display) => ({ key: JSON.stringify(['tab', 'p', 'agent', seq]), depth: 1, name: 'Task ' + seq, type: 'Explore',
+    display: { since: now - 5 * minute, subagent: true, ...display }, timeline: { spans: [], completedAt: null } });
+  const quiet = child(1, { state: 'quiet', progress: now - 12 * minute });
+  const done = child(2, { state: 'done', settled: true });
+  const interrupted = child(3, { state: 'idle', outcome: 'interrupted', outcomeAt: now });
+  const failed = child(4, { state: 'error', settled: true });
+  const working = child(5, { state: 'working', progress: now });
+  const parent = row('p', { provider: 'claude', state: 'idle', display: { state: 'idle', since: now },
+    children: [quiet, done, interrupted, failed, working] });
+  // A Codex child shown as quiet is a conversation of its own: no dismissal.
+  const codex = row('c', { children: [{ ...row('cc'), depth: 1, name: 'Codex child', display: { state: 'quiet', since: now } }] });
+  view.watch(true);
+  view.update([parent, codex]);
+  show();
+  const offered = list.querySelectorAll('.child .dismiss').filter((button) => !button.hidden);
+  assert.equal(offered.length, 1);
+  const [button] = offered;
+  assert.equal(button.closest('.child').dataset.state, 'quiet');
+  assert.equal(button.textContent, 'Dismiss');
+  assert.equal(button.title, 'Dismiss subagents not confirmed to end (stops nothing)');
+  assert.equal(button.getAttribute('aria-label'), 'Dismiss · Task 1 · Explore');
+  // Beside the parent's open action, in the same row of actions.
+  assert.equal(button.parentNode, button.closest('.child').querySelector('.action').parentNode);
+  button.click();
+  assert.deepEqual(dismissed, [quiet.key]);
+  assert.deepEqual(opened, []);
+  // Heard from again, the row works and the action goes.
+  view.update([{ ...parent, children: [{ ...quiet, display: { ...working.display } }, done] }, codex]);
+  assert.equal(list.querySelectorAll('.child .dismiss').filter((b) => !b.hidden).length, 0);
 });
 
 test('a large list paints only observed lines and stops its clock and draws while hidden', () => {

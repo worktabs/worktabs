@@ -12,35 +12,11 @@ In a new agent session, install the dependencies from `package-lock.json` before
 npm ci --no-audit --no-fund
 ```
 
-This is the shared setup path for Codex, Claude Code, and other agents. It is enough for `npm run check` and `npm test`. Claude Code remote sessions also run `.claude/hooks/session-start.sh`, which does this install automatically as a convenience, but the documented setup lives here and in [AGENTS.md](../AGENTS.md).
+Claude Code remote sessions run this install through `.claude/hooks/session-start.sh`. For engineering workflows, follow the [pstack setup](agents/pstack.md). Codex reads [AGENTS.md](../AGENTS.md) directly and Claude Code imports it through [CLAUDE.md](../CLAUDE.md). Both use the [same review rules](../.agents/playbooks/codex-reviews.md).
 
-Claude Code sessions in this repository also run two checks from `.claude/hooks/checks.js`. Neither makes changes; each tells the agent what to fix:
+On each PR, Ubuntu CI checks the Conventional Commits prefix of every non-merge commit and requires a version change in `helper-extension/package.json` when the PR changes the helper. To reproduce it locally, run `node scripts/check-pr.js origin/main HEAD` after fetching main. This checks committed changes only.
 
-- When the agent is about to stop: if the branch changes `helper-extension/` (committed or not) but `version` in `helper-extension/package.json` is the same as on main, it asks the agent to bump it once. The app reinstalls the helper in each tab only when the version changes.
-- After a shell command that runs `git commit`: if the commit title has no Conventional Commits prefix ([CONTRIBUTING.md](../.github/CONTRIBUTING.md)), it asks the agent to amend it.
-
-They need `node` and `git` in PATH, and stay silent when either fails. Codex does not run Claude Code hooks; the same rules are in AGENTS.md for every agent.
-
-### Where to put agent guidance
-
-| What needs to happen | Where it belongs |
-|---|---|
-| A rule applies across sessions | Keep the rule short in [AGENTS.md](../AGENTS.md). Link to details as needed. |
-| People and agents follow the same contribution policy | Keep it in [CONTRIBUTING.md](../.github/CONTRIBUTING.md). Link to it from the agent rule. Put fields the author fills in on each PR in the [PR template](../.github/pull_request_template.md). |
-| A task needs several steps or examples | Keep the shared procedure in `docs/`. Link to it from the rule or skill that needs it. |
-| A check can run in code | Put the check in a script or test. Use a provider hook for immediate feedback and [CI](../.github/workflows/ci.yml) for checks that must run on every PR. |
-| A decision applies to one change | Record the scope and acceptance criteria in the issue. Put evidence, exceptions, and remaining checks in the PR. |
-
-Codex reads [AGENTS.md](../AGENTS.md) directly. Claude Code imports it through `@AGENTS.md` in [CLAUDE.md](../CLAUDE.md). Keep detailed references like the [source map](agents/layout.md) behind Markdown links so agents can open them on demand.
-
-For recurring tasks, keep the skill files short. Put the procedure in one shared document. When adding or changing a skill, check that both entry points lead to that document. Without skill support, open the document directly.
-
-| Task | Codex | Claude Code | Shared procedure |
-|---|---|---|---|
-| Track CI and both reviews on a PR | [`$pr-follow-up`](../.agents/skills/pr-follow-up/SKILL.md) | [`/pr-follow-up`](../.claude/skills/pr-follow-up/SKILL.md) | [Follow a pull request](agents/pull-requests.md) |
-| Update Japanese documents or UI when requested | [`$sync-ja`](../.agents/skills/sync-ja/SKILL.md) | [`/sync-ja`](../.claude/skills/sync-ja/SKILL.md) | [Translations](translations.md) |
-
-Keep personal preferences and machine paths in local settings. When changing a shared rule, update its source and check that any hooks or workflows still agree with it.
+Use the repository skills for [translation](translations.md) (`sync-ja`), [usage questions](agents/worktabs-help.md) (`worktabs-help`) and [feedback](agents/worktabs-feedback.md) (`worktabs-feedback`). Keep the Codex and Claude entry points linked to the same guide.
 
 ### Showing UI changes
 
@@ -154,7 +130,7 @@ npm run smoke                           # -- --offline leaves out the clone; -- 
 
 ## Verify Codex conversation state
 
-Use the [Codex verification matrix](codex-verification.md) to record the platform, extension versions, provider choices, failures, and lifecycle results. An offline fixture passing does not complete the signed-in official-extension checks.
+Record the OS, extension versions, agent choices and results in the issue or PR. Distinguish offline tests from checks with a signed-in official extension.
 
 Run `npm run build:native` after changing the helper extension or a Windows launcher. Enable Codex in the app's agent settings and open a tab with the Codex extension signed in. The app manages the extension's CLI path in that tab. Branch suggestions also use the selected agent extension's bundled CLI, not a CLI on PATH.
 
@@ -189,7 +165,7 @@ For the Codex approval preference, unit tests cover both inspected picker shapes
 
 The preference uses an internal extension UI integration point. Repeat these checks after changing the imported Codex version. A failed or unknown picker leaves the extension's mode intact; it never changes global Codex configuration.
 
-An optional integration test starts an isolated Electron app and code-server with an offline extension fixture. It checks sidebar routing without new editor tabs, two threads, metadata after restart, queued startup clicks, suspension, and archive marks. It also checks direct child-thread navigation, subagent labels, and recovering a missing child completion from its parent's collaboration status without leaving a green unread badge or a spinner. Build the helper first, then set `WORKTABS_TEST_CODE_SERVER_DIR` to a locally extracted code-server release and run `node --test test/codex-navigation.test.js`. For example, on PowerShell:
+An optional integration test starts an isolated Electron app and code-server with an offline extension fixture. It checks sidebar routing without new editor tabs, two threads, metadata after restart, queued startup clicks, suspension, and archive marks. It also checks direct child-thread navigation, subagent counts in Projects, and recovering a missing child completion from its parent's collaboration status without leaving a green unread badge or a spinner. Build the helper first, then set `WORKTABS_TEST_CODE_SERVER_DIR` to a locally extracted code-server release and run `node --test test/codex-navigation.test.js`. For example, on PowerShell:
 
 ```powershell
 npm run build:native
@@ -232,6 +208,7 @@ These scripts drive the running app through the development control port and che
   - The port refuses requests from web pages (with an `Origin` header) and under any host name other than `127.0.0.1` or `localhost`.
   - If the port cannot be used, the app does not stop; it runs without the control port (stderr shows `control port <number>: listen EADDRINUSE ...`). Port ranges reserved by some software may not show in `netstat` or in `netsh int ipv4 show excludedportrange` (on the development machine, 44620–48715 could not be used, and 47821 was in that range).
 - To develop while using an installed Worktabs, set a different data folder with `WORKTABS_DATA_DIR`. With the same data folder, the single-instance lock makes the new app exit.
+- `WORKTABS_CODE_SERVER_DIR` and `WORKTABS_EXTENSIONS_DIR` are for development checks only. The first names an extracted code-server (where `lib/node.exe` is, or `lib/node` elsewhere), which the app uses as it is, without downloading code-server or checking its SHA-256. The second replaces `extensions` in the data folder. The smoke check uses them for its stand-in code-server and extensions. They are not settings, and normal use leaves them unset.
 - With `WORKTABS_HIDDEN=1`, the app starts without showing its window (for checks through the control port; screenshots are not possible).
   - In a hidden window, mouse moves reach the page with a long delay (Chromium sends mouse moves in step with rendering, and it does not render hidden pages). Run the checks that move the mouse (`dev-sidebar-width-check.js`, `dev-close-all-check.js`) with the window shown.
   - In a hidden window, dialog answers do not reach the app either, because the dialog page sends the answer on the next frame after a button is pressed (`answer` in `src/dialog/dialog.js`). Run the checks that answer dialogs (`dev-close-all-check.js` and others) with the window shown.
@@ -252,6 +229,7 @@ node scripts/dev-resume-content-check.js <tab name>                             
 node scripts/dev-reopen-check.js <folder> [<another folder>]                            # reopen a closed tab (same port, files that were open; a tab of another folder does not take that port)
 node scripts/dev-chat-view-check.js <folder never opened in the app>                     # the right sidebar switches from the built-in chat to Claude Code (focus does not move). A closed right sidebar stays closed when reopened
 node scripts/dev-chat-width-check.js <folder to create a repository in>                          # width of the right chat panel in a newly opened tab (2:1 for primary, the primary's width for a worktree; from tabs.json even after the primary is closed; a width you changed stays after reopening). Creates a repository, and adds and removes two worktrees. In a narrow window 2:1 becomes 300 pixels, so run it with a wide window
+node scripts/dev-immersive-check.js <trusted folder with a README.md>                       # Chat and Code in the header: the chat covers exactly the tab area with the title, activity and status bars hidden, both agents switch without sending, Code keeps widths, frame and draft, and opening a file brings the workbench back
 node scripts/dev-unsaved-check.js <tab name>                                            # detecting unsaved edits (with auto save off)
 node scripts/dev-update-check.js <tab name> [--idle]                                     # update flow (in a data folder with an old version installed)
 node scripts/dev-settings-check.js <main worktree> <another worktree of it>                 # sharing VS Code settings (running, suspended, new worktree, removal; in a test repository; adds and removes one worktree)

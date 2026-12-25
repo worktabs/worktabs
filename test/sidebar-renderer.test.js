@@ -60,41 +60,253 @@ async function loadSidebar({ localStorageValues = {}, host, frames = null, Resiz
 // repositories not cloned).
 const repoRows = (document, section) => document.querySelectorAll(`#${section}-tree .row.repo`).filter((row) => !row.classList.contains('owner'));
 
-test('subagent rows show names and roles, and completed children do not stay green', async () => {
+test('New chat keeps the empty Sessions view and its filters while choosing a worktree', async () => {
+  const project = path.join('src', 'sample');
+  const feature = path.join('src', 'sample-feature');
+  const folder = path.join('notes', 'sample');
+  const opened = [];
+  const host = new Proxy({
+    getState: async () => ({ tabs: [{ id: 'notes', folder, repo: null, conversations: [] }], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos: [{ name: 'sample', path: project, git: true, sources: ['ghq'] }], reading: false }),
+    getWorktrees: async () => [{ path: project, main: true, branch: 'main' }, { path: feature, branch: 'fix/retry' }],
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const byId = (id) => document.getElementById(id);
+  const trigger = byId('new-chat');
+  const picker = byId('project-picker');
+  const search = byId('project-filter');
+  const rows = () => byId('project-list').querySelectorAll('.project');
+  assert.equal(trigger.hidden, true);
+  byId('sessions-view').click();
+  assert.equal(trigger.hidden, false);
+  byId('filter').value = 'original';
+  byId('filter').dispatchEvent({ type: 'input' });
+  byId('session-counts').querySelector('button').click();
+  trigger.click();
+  assert.equal(picker.open, true);
+  assert.deepEqual(rows().map((button) => button.title), [folder, project]);
+  search.value = 'SRC';
+  search.dispatchEvent({ type: 'input' });
+  assert.deepEqual(rows().map((button) => button.title), [project]);
+  search.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rows().map((button) => button.title), [project, feature]);
+  assert.match(rows()[1].textContent, /fix\/retry/);
+  byId('project-back').click();
+  assert.equal(search.value, 'SRC');
+  rows()[0].click();
+  await new Promise((resolve) => setImmediate(resolve));
+  rows()[1].click();
+  assert.equal(picker.open, false);
+  assert.deepEqual(opened, [feature]);
+  assert.equal(byId('filter').value, 'original');
+  assert.equal(byId('session-counts').querySelector('button').getAttribute('aria-pressed'), 'true');
+  assert.equal(byId('sessions').hidden, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  trigger.click();
+  rows()[0].click();
+  assert.deepEqual(opened, [feature, folder]);
+});
+
+test('New chat ignores stale reads after cancellation or Back and starts once for a single worktree', async () => {
+  const project = path.join('home', 'sample');
+  const pending = [];
+  const opened = [];
+  const host = new Proxy({
+    getState: async () => ({ tabs: [], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos: [{ name: 'sample', path: project, git: true, sources: ['ghq'] }] }),
+    getWorktrees: () => new Promise((resolve) => pending.push(resolve)),
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const byId = (id) => document.getElementById(id);
+  const select = () => byId('project-list').querySelector('.project').click();
+  byId('new-chat').click();
+  select();
+  byId('project-cancel').click();
+  byId('new-chat').click();
+  select();
+  byId('project-back').click();
+  select();
+  pending.shift()([{ path: project }]);
+  pending.shift()([{ path: project }]);
+  pending.shift()({ error: 'Worktree read failed' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, []);
+  assert.match(byId('project-list').textContent, /Worktree read failed/);
+  byId('project-back').click();
+  select();
+  pending.shift()([{ path: project }]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, [project]);
+  byId('new-chat').click();
+  byId('project-browse').click();
+  byId('project-browse').click();
+  assert.deepEqual(opened, [project, null]);
+});
+
+test('New chat can browse without any projects and picks up a late repository list', async () => {
+  const folder = path.join('home', 'imported');
+  const opened = [];
+  let publish;
+  const host = new Proxy({
+    getState: async () => ({ tabs: [], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos: [], reading: true }),
+    onRepos: (callback) => { publish = callback; },
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const byId = (id) => document.getElementById(id);
+  byId('new-chat').click();
+  assert.equal(byId('project-browse').hidden, false);
+  byId('project-filter').value = 'import';
+  publish({ seq: 2, repos: [{ path: folder, git: false, sources: ['ghq'] }], reading: false });
+  assert.equal(byId('project-list').querySelector('.project')?.title, folder);
+  assert.equal(byId('project-filter').value, 'import');
+  byId('project-filter').dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(byId('project-picker').open, false);
+  assert.deepEqual(opened, []);
+  byId('new-chat').click();
+  byId('project-filter').dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  assert.equal(document.activeElement.title, folder);
+  document.activeElement.click();
+  assert.deepEqual(opened, [folder]);
+});
+
+test('New chat lists recent projects, folds the others away and still finds them by typing', async () => {
+  const repo = (name) => path.join('src', name);
+  const state = { tabs: [], removing: [], repoUsed: { [repo('used')]: 900 }, repoPrompted: { [repo('prompted')]: 100 }, usage: [] };
+  const opened = [];
+  let update;
+  const host = new Proxy({
+    getState: async () => state,
+    getRepos: async () => ({ seq: 1, reading: false, repos: ['beta', 'used', 'alpha', 'prompted'].map((name) => ({ name, path: repo(name), git: true })) }),
+    onUpdate: (callback) => { update = callback; },
+    getWorktrees: async (target) => [{ path: target, main: true, branch: 'main' }],
+    newChat: async (target) => opened.push(target),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const byId = (id) => document.getElementById(id);
+  const list = byId('project-list');
+  const search = byId('project-filter');
+  const headings = () => list.querySelectorAll('.section-label');
+  const listed = () => list.querySelectorAll('.project').filter((row) => !row.parentNode.hidden).map((row) => path.basename(row.title));
+  const press = (key) => document.activeElement.dispatchEvent({ type: 'keydown', key });
+  const type = (value) => { search.value = value; search.dispatchEvent({ type: 'input' }); };
+  const focused = () => document.activeElement.title ? path.basename(document.activeElement.title) : document.activeElement.textContent;
+
+  byId('new-chat').click();
+  assert.equal(document.activeElement, search);
+  assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]),
+    [['Recent projects', 'true'], ['Other projects2', 'false']]);
+  assert.deepEqual(listed(), ['prompted', 'used']);
+
+  type('alp');
+  assert.equal(headings().length, 0);
+  assert.deepEqual(listed(), ['alpha']);
+  type('');
+  assert.equal(headings()[1].getAttribute('aria-expanded'), 'false');
+
+  press('ArrowDown');
+  assert.equal(focused(), 'prompted');
+  press('ArrowUp');
+  assert.equal(focused(), 'Recent projects');
+  press('ArrowUp');
+  assert.equal(document.activeElement, search);
+  press('ArrowDown');
+  press('ArrowDown');
+  press('ArrowDown');
+  assert.equal(focused(), 'Other projects2');
+  press('ArrowDown');
+  assert.equal(focused(), 'Other projects2', 'the folded rows are skipped');
+  list.scrollTop = 40;
+  document.activeElement.click();
+  assert.equal(focused(), 'Other projects2');
+  assert.equal(list.scrollTop, 40);
+  press('ArrowDown');
+  assert.equal(focused(), 'alpha');
+  headings()[0].click();
+  assert.deepEqual(listed(), ['alpha', 'beta']);
+
+  // A search and the worktree step leave the sections as the user had them.
+  type('src');
+  assert.deepEqual(listed(), ['prompted', 'used', 'alpha', 'beta']);
+  type('');
+  assert.deepEqual(listed(), ['alpha', 'beta']);
+  search.focus();
+  press('ArrowDown');
+  assert.equal(focused(), 'alpha');
+  search.focus();
+  press('Enter');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(opened, [repo('alpha')], 'the first listed project, not a heading or a folded row');
+
+  // Opening the picker again starts from the defaults.
+  await new Promise((resolve) => setImmediate(resolve));
+  byId('new-chat').click();
+  assert.deepEqual(listed(), ['prompted', 'used']);
+  byId('project-cancel').click();
+
+  // Without recent projects, the others are open and there is no empty heading.
+  update({ tabs: [], removing: [], repoUsed: {}, usage: [] });
+  byId('new-chat').click();
+  assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]), [['Other projects4', 'true']]);
+  search.focus();
+  press('ArrowDown');
+  assert.equal(focused(), 'alpha');
+});
+
+test('Projects counts subagents without listing or searching them while Sessions keeps their details', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const store = new ConversationStore();
-  store.handleCodex('tab', { threadId: 'parent', state: 'working', title: 'Parent task', conversation: true }, '100');
+  store.handleCodex('tab', { threadId: 'parent', state: 'working', title: 'Parent task', conversation: true, submitted: true }, '100');
   const metadata = { threadId: 'child', subagent: true, parentThreadId: 'parent', agentNickname: 'Locke', agentRole: 'reviewer' };
   store.handleCodex('tab', { ...metadata, state: 'working', conversation: true }, '100');
   let update;
   const revealed = [];
-  const snapshot = () => ({ tabs: [{ id: 'tab', folder, repo: null, server: 'running', provider: 'codex',
-    agent: store.tabState('tab'), unread: store.hasUnread('tab'), conversations: store.conversations('tab') }],
+  const snapshot = () => ({ tabs: [{ id: 'tab', folder, repo: null, server: 'running', provider: 'codex', active: true,
+    agent: store.tabState('tab'), unread: store.hasUnread('tab'), conversations: store.displayRows('tab').map((row) => ({ ...row, shown: row.threadId === 'child' })) }],
   removing: [], repoUsed: {}, usage: [] });
   const host = new Proxy({ getState: async () => snapshot(), getRepos: async () => ({ seq: 1, repos: [], reading: false }),
     onUpdate: (callback) => { update = callback; }, revealSession: (...args) => revealed.push(args),
   }, { get: (target, key) => target[key] || (() => {}) });
   const { document } = await loadSidebar({ host });
-  const child = () => document.querySelectorAll('.row.conversation')[1];
-  assert.equal(child().querySelector('.name').textContent, 'Locke');
-  assert.equal(child().style.values['--depth'], '1');
-  assert.equal(document.querySelectorAll('.row.conversation')[0].style.values['--depth'], undefined);
-  assert.equal(child().querySelector('.tag').textContent, 'Sub');
-  assert.match(child().title, /Subagent/);
-  assert.match(child().title, /Role: reviewer/);
-  assert.equal(child().querySelector('.dot').className, 'dot working');
-  child().click();
-  assert.deepEqual(revealed, [['tab', 'codex:tab:child']]);
+  const names = () => document.querySelectorAll('.row.conversation .name').map((el) => el.textContent);
+  const counts = () => document.querySelectorAll('.row.conversation .session-children').map((el) => el.textContent);
+  assert.deepEqual(names(), ['Parent task']);
+  assert.deepEqual(counts(), ['+1']);
+  assert.match(document.querySelector('.row.conversation').getAttribute('aria-label'), /Subagents \(1\)/);
+  assert.equal(document.querySelector('.row.worktree').classList.contains('holds-shown'), false);
+  const filter = document.getElementById('filter');
+  function search(value) {
+    filter.value = value;
+    filter.dispatchEvent({ type: 'input' });
+  }
+  search('Parent task');
+  assert.deepEqual(counts(), ['+1']);
+  search('Locke');
+  assert.equal(document.querySelector('.row.worktree'), null);
+  document.getElementById('sessions-view').click();
+  const card = document.querySelector('.session-card');
+  assert.equal(card.querySelector('.session-name').textContent, 'Parent task');
+  assert.equal(card.querySelector('.session-children').textContent, '+1');
+  assert.match(card.querySelector('.activity-detail').textContent, /Active subagents: 1/);
+  assert.match(card.title, /Locke/);
+  search('Locke');
+  document.querySelector('.session-card').click();
+  assert.deepEqual(revealed, [['tab', 'codex:tab:parent']]);
+
+  document.getElementById('explorer-view').click();
+  search('');
   store.handleCodex('tab', { ...metadata, state: 'done' }, '100');
   store.markUnread('codex:tab:child');
+  store.handleCodex('tab', { threadId: 'orphan', subagent: true, state: 'working', conversation: true }, '100');
+  store.handleCodex('tab', { threadId: 'solo', title: 'Solo', state: 'working', conversation: true }, '100');
   update(snapshot());
-  assert.equal(child().querySelector('.dot').className, 'dot idle');
   assert.equal(store.hasUnread('tab'), false);
-  store.handleCodex('tab', { threadId: 'unnamed', parentThreadId: 'parent', subagent: true, state: 'working' }, '100');
-  update(snapshot());
-  const unnamed = document.querySelectorAll('.row.conversation')[2];
-  assert.equal(unnamed.querySelector('.name').textContent, 'Subagent');
-  assert.doesNotMatch(unnamed.textContent, /New conversation/);
+  assert.deepEqual(names(), ['Parent task', 'Solo']);
+  assert.deepEqual(counts(), ['+1']);
 });
 
 test('the footer distinguishes Claude, Codex and both, with used percentages and warning/full/unknown states', async () => {
@@ -344,7 +556,7 @@ test('conversation providers and labels stay separate from state badges across u
   checkRows(conversations.map(() => 'working'));
 });
 
-test('Explorer shows the time next to the status mark while Sessions keeps activity details', async () => {
+test('Projects shows the time next to the status mark while Sessions keeps activity details', async () => {
   const since = Date.now() - 120000;
   const conversations = ['working', 'waiting', 'done', 'error', 'idle'].map((state) => ({
     id: state, state, agent: 'codex', title: 'Review', since, lastPromptAt: since,
@@ -825,6 +1037,37 @@ test('a repository whose remote git failed to read keeps its GitHub icon, and is
   assert.ok(document.querySelector('.row.repo .gh-mark'));
 });
 
+test('new githubHosts make the expanded repositories read their remotes again', async (t) => {
+  const repo = path.join(path.parse(process.cwd()).root, 'repos', 'tool');
+  const key = repo.toLowerCase();
+  const folders = [{ path: repo, branch: 'main', main: true }];
+  const snapshot = { tabs: [{ id: 'tab', folder: repo, repo, branch: 'main', server: 'running', conversations: [] }], removing: [], repoUsed: {}, usage: [] };
+  let forget;
+  let onGithub = false;
+  let reads = 0;
+  const host = new Proxy({
+    getState: async () => snapshot,
+    getRepos: async () => ({ seq: 1, reading: false, repos: [{ path: repo, name: 'tool', owner: 'acme', git: true, sources: ['ghq'] }],
+      worktrees: { [key]: folders } }),
+    getWorktrees: async () => folders,
+    github: async () => { reads++; return onGithub ? { url: 'https://git.example.co.jp/acme/tool', slug: 'acme/tool', remote: 'origin' } : null; },
+    pullRequests: async () => ({ pulls: {}, heads: {} }),
+    onForgetGithub: (callback) => { forget = callback; },
+  }, { get: (target, property) => target[property] || (() => {}) });
+  const { document, window } = await loadSidebar({ host });
+  t.after(() => window.dispatchEvent({ type: 'beforeunload' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  assert.equal(document.querySelector('.row.repo .gh-mark'), null, 'read as outside GitHub');
+  // Settings saved the host: the answer kept from before is dropped and read again.
+  onGithub = true;
+  forget();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.ok(document.querySelector('.row.repo .gh-mark'), 'now on GitHub');
+});
+
 test('startup replies cannot replace newer open or closed tab state', async (t) => {
   for (const delayed of ['repos', 'tabs']) {
     for (const open of [true, false]) {
@@ -1038,6 +1281,7 @@ test('the open repositories section renders worktree and agent rows when unfolde
     startUpdate() {},
     cancelUpdate() {},
     onCloned() {},
+    onForgetGithub() {},
     onReloadWorktrees() {},
     onRepos() {},
     onUpdate(fn) { update = fn; },

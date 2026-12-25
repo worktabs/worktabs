@@ -110,7 +110,7 @@ function extractArchive(archive, dir, onProgress = () => {}, command = tarComman
 async function ensureCodeServer({ dataDir, version, onProgress = () => {}, onExtract = () => {}, sha256 = '', lookupSha256 = undefined }) {
   const name = releaseName(version);
   if (!name) {
-    throw new Error(t('Downloading code-server is not supported here ({platform}-{arch}). Set codeServerDir in config.local.json.', { platform: process.platform, arch: process.arch }));
+    throw new Error(t('Downloading code-server is not supported here ({platform}-{arch}).', { platform: process.platform, arch: process.arch }));
   }
   const root = path.join(dataDir, 'code-server');
   const dir = path.join(root, name);

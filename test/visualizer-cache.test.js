@@ -4,13 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { tempDir } = require('./support');
-const { cleanVersions, trackViewer, removeLegacyViewer, removeLegacyWslViewer } = require('../src/harness/visualizer-cache');
+const { cleanVersions, trackViewer } = require('../src/harness/visualizer-cache');
 const { prepareWeb } = require('../src/harness/visualizer-tools');
 
-function fixture(root, name, exe = 'src/server.js') {
-  const dir = path.join(root, exe === 'src/server.js' ? 'visualizers' : 'zoetrope', name);
-  fs.mkdirSync(path.dirname(path.join(dir, exe)), { recursive: true });
-  fs.writeFileSync(path.join(dir, exe), 'fixture');
+function fixture(root, name) {
+  const dir = path.join(root, 'visualizers', name);
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src/server.js'), 'fixture');
   return dir;
 }
 
@@ -58,35 +58,4 @@ test('declining a download leaves previous versions alone', async t => {
   const old = fixture(root, 'rungraph-0.0.1');
   await prepareWeb(root, { codeServerDir: '/server' }, 'rungraph', async () => ({ response: 1 }), {});
   assert.ok(fs.existsSync(old));
-});
-
-test('remove only the legacy viewer cache, without following directory links', async t => {
-  const root = tempDir(t);
-  const current = fixture(root, 'rungraph-0.8.1');
-  const old = fixture(root, 'old', 'zoe.exe');
-  await removeLegacyViewer(root);
-  assert.ok(!fs.existsSync(path.dirname(old)));
-  assert.ok(fs.existsSync(current));
-  fs.symlinkSync(current, path.join(root, 'zoetrope'), 'junction');
-  await removeLegacyViewer(root);
-  assert.ok(fs.lstatSync(path.join(root, 'zoetrope')).isSymbolicLink());
-  assert.ok(fs.existsSync(current));
-});
-
-test('only clean a distribution through its running agent', async t => {
-  const base = tempDir(t);
-  const remote = fixture(base, 'old', 'zoe');
-  const wsl = { agent: null, request: async ({ op, command, args }) => {
-    assert.equal(op, 'exec');
-    assert.equal(command, '/server/node');
-    const [flag, script, dir] = args;
-    assert.equal(flag, '-e');
-    await require('node:vm').runInNewContext(script, { require, process: { argv: ['node', dir] } });
-  } };
-  const manager = { base, nodeExe: '/server/node', wsl };
-  await removeLegacyWslViewer(manager);
-  assert.ok(fs.existsSync(remote));
-  wsl.agent = {};
-  await removeLegacyWslViewer(manager);
-  assert.ok(!fs.existsSync(path.dirname(remote)));
 });

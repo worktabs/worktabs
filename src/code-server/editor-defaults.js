@@ -48,6 +48,9 @@ function editorFields() {
 
 // Keep the toolbar location managed to clear 'hidden' from both Machine
 // and User settings on upgrade. The new choice belongs only to Worktabs.
+// 'hidden' is from v0.19-v0.22, and Settings no longer offers 'titleBar'.
+// Removing this needs a decision on Title bar, and must clear the key from
+// Machine and User settings, or the last value stays in Machine. See #485.
 const LOCATION = 'workbench.editor.editorActionsLocation';
 const APPEARANCE_DEFAULTS = {
   ...Object.fromEntries(editorFields().filter(({ key }) => key !== 'agentLaunchButtons').map(({ key, initial }) => [key, initial])),
@@ -61,7 +64,8 @@ function editorOverrides(input) {
   for (const { key, initial, choices } of editorFields()) {
     let value = input?.[key];
     // The families before v0.26 have no themes of their own now. Keep the
-    // Worktabs themes on, with the first of each kind.
+    // Worktabs themes on, with the first of each kind. Remove after 2027-01-20 (about v0.30):
+    // selections from v0.22-v0.25, mapped at each load and never written back. See #485.
     if (key === 'worktabs.colorTheme' && ['Carbon', 'Fjord', 'Paper'].includes(value)) value = 'worktabs';
     if (value !== initial && choices.some(([choice]) => choice === value)) overrides[key] = value;
   }

@@ -17,7 +17,9 @@ const activityAxis = (() => {
    * Bars as percentages of the axis. `minWidth`, also a percentage, keeps a short interval
    * visible; `short` marks one widened to it, which the page draws over its neighbours.
    * `start` and `until` stay the observed times for the inspector.
-   * @param {{ spans?: { state: string, start: number, end: number | null }[], completedAt?: number | null } | null | undefined} history
+   * `unknown`: where a subagent not confirmed to end was last heard from (`unknownFrom`, #486), from
+   * which its end is not known up to now; `heard` says whether that time is on the axis.
+   * @param {{ spans?: { state: string, start: number, end: number | null }[], completedAt?: number | null, unknownFrom?: number } | null | undefined} history
    * @param {number} now
    * @param {number} duration
    * @param {number} [minWidth]
@@ -41,7 +43,9 @@ const activityAxis = (() => {
     }
     const completion = history?.completedAt;
     const check = Number.isFinite(completion) && completion >= from && completion <= now ? percent(completion) : null;
-    return { bars, check };
+    const heard = history?.unknownFrom;
+    const unknown = Number.isFinite(heard) && heard < now ? { left: percent(Math.max(from, heard)), heard: heard >= from } : null;
+    return { bars, check, unknown };
   }
 
   /**

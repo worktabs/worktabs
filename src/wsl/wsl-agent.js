@@ -5,6 +5,8 @@
 //   - runs commands (exec), with the user's shell environment when asked;
 //   - reads, writes, lists and removes files, and watches folders (the tabs' VS Code settings,
 //     which the tabs of a repository share);
+//   - in WSL, keeps the port the browser opens for each tab bound across suspensions, and passes
+//     its connections to the tab's code-server (openPort);
 //   - starts code-server instances (start) and stops each with everything under it (stop).
 //     Stopping wsl.exe from Windows leaves the processes in the distribution running, so the
 //     agent also stops them all when its standard input closes: when the app stops it, quits,
@@ -582,11 +584,75 @@ setInterval(() => {
 // ---- Main -----------------------------------------------------------------------------------
 
 // Keep the parent private even between starts. On a shared host another
-// account must never be able to create the target of a tab's SSH tunnel.
+// account must never be able to create the target of a tab's SSH tunnel or port.
 let socketDir;
 function editorSocket() {
   socketDir ??= fs.mkdtempSync('/tmp/worktabs-');
   return { socket: path.join(socketDir, crypto.randomBytes(16).toString('hex') + '.sock') };
+}
+
+// The ports the browser opens for the WSL tabs: tab -> { port, socket, server, bound, clients }.
+// Windows drops its localhost forward up to a second after the last Linux listener on a port
+// closes, and a tab that resumed before then had to move to another port, away from what VS Code
+// saved for the old one. So the port stays bound here while a tab is suspended, and each launch
+// only brings a new socket (editorSocket).
+const ports = new Map();
+
+// Sends the new connections of the tab's port to `socket`, binding the port first unless the tab
+// has it already. A port of another tab or program fails with EADDRINUSE. Connections made
+// before the code-server at `socket` listens are closed.
+async function openPort({ tab, port, socket }) {
+  if (!tab || !Number.isInteger(port) || port < 1 || port > 65535 || typeof socket !== 'string' || !path.isAbsolute(socket)) {
+    throw new Error('Invalid port or socket');
+  }
+  let entry = ports.get(tab);
+  if (entry?.port === port) entry.socket = socket;
+  else {
+    closePort({ tab });
+    entry = bindPort(port, socket);
+    ports.set(tab, entry);
+  }
+  try {
+    await entry.bound;
+  } catch (error) {
+    if (ports.get(tab) === entry) ports.delete(tab);
+    throw error;
+  }
+  return {};
+}
+
+function bindPort(port, socket) {
+  const clients = new Set();
+  const server = net.createServer({ allowHalfOpen: true, noDelay: true }, (client) => {
+    const editor = net.connect({ path: entry.socket, allowHalfOpen: true });
+    clients.add(client);
+    // An error is followed by close, which ends the other side.
+    client.on('error', () => {});
+    editor.on('error', () => {});
+    client.on('close', () => {
+      clients.delete(client);
+      editor.destroy();
+    });
+    // What code-server sent before it closed still goes out.
+    editor.on('close', () => client.destroySoon());
+    client.pipe(editor);
+    editor.pipe(client);
+  });
+  const bound = new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => resolve(undefined));
+  });
+  // Read by each new connection, as openPort changes the socket.
+  const entry = { port, socket, server, bound, clients };
+  return entry;
+}
+
+function closePort({ tab }) {
+  const entry = ports.get(tab);
+  ports.delete(tab);
+  entry?.server.close();
+  for (const client of entry?.clients || []) client.destroy();
+  return {};
 }
 
 // The helper listens on the same machine as the extension host. Forward
@@ -617,6 +683,8 @@ const OPS = {
   linkWrite,
   linkClose,
   editorSocket,
+  openPort,
+  closePort,
   helper,
   readRange,
   init: listen,

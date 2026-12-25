@@ -11,7 +11,7 @@ const CODEX = AGENTS.codex.extension.toLowerCase();
 
 function createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions,
   vscodeVersion, checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate,
-  extensionCandidates, releasesByTarget, missingByTarget = new Map(), waitingByTarget = new Map() }) {
+  extensionCandidates, releasesByTarget, wslServers = new Map(), missingByTarget = new Map(), waitingByTarget = new Map() }) {
   // The days `key` waits, whether the settings file sets them itself, and what it waits without
   // that: the built-in days of an agent, else the default (#414).
   function releaseAge(key) {
@@ -101,8 +101,15 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     return source?.kind === 'vscode' && source.root === null ? 'existing' : source?.kind;
   }
 
+  // Settings builds a comparison from two consecutive reads. The second read
+  // may cross the cleanup threshold while the first list's buttons are live.
+  let previousKeys = new Set();
   function extensionState(target = localTarget()) {
-    if (extensionCandidates.size > 2000) extensionCandidates.clear();
+    if (extensionCandidates.size > 2000) {
+      for (const key of extensionCandidates.keys()) {
+        if (!previousKeys.has(key)) extensionCandidates.delete(key);
+      }
+    }
     const records = extensionImports.records(target);
     const broken = new Map();
     const local = target === localTarget();
@@ -116,12 +123,13 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     let vscode = '';
     let versionError = '';
     try {
-      if (getServers() && (unique.length || config.codeServerDir)) vscode = vscodeVersion();
+      if (getServers() && unique.length) vscode = vscodeVersion();
     } catch (error) {
       versionError = error.message;
     }
     const desktopById = vscode ? desktopOffers(unique, target, vscode) : new Map();
     const candidates = unique.map(rememberCandidate);
+    previousKeys = new Set(candidates.map((item) => item.key));
     const byLocation = new Map(candidates.map((item) => [item.location, item]));
     const allIds = configuredIds(records);
     const packs = packMembers([...installed, ...records]);
@@ -166,7 +174,6 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
         age: releaseAge(id),
       };
     });
-    const codeServerVersion = config.codeServerDir ? t('Custom (VS Code {version})', { version: vscode || '?' }) : config.codeServerVersion;
     const errors = [
       ...(versionError ? [versionError] : []),
       ...interrupted.map((folder) => t('An interrupted install may have left {folder} in the extensions folder.', { folder })),
@@ -174,7 +181,17 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
       ...(checkError() ? [checkError()] : []),
     ];
     const releaseAges = { default: releaseAge('default'), 'code-server': releaseAge('code-server') };
-    return { releaseAges, target, targets: [localTarget(), ...(platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [])], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion };
+    const linux = platform === 'win32' ? ['linux-x64', 'linux-arm64'] : [];
+    const targets = [localTarget(), ...linux];
+    const relevant = new Set();
+    if (platform === 'win32') {
+      for (const manager of wslServers.values()) {
+        if (manager.host || manager.shuttingDown || !manager.arch) continue;
+        if (linux.includes(manager.target)) relevant.add(manager.target);
+      }
+      for (const arch of linux) if (extensionImports.records(arch).length) relevant.add(arch);
+    }
+    return { releaseAges, target, targets, wslTargets: [...relevant], rows, candidates, errors, update: updateCoordinator.state, codeServerVersion: config.codeServerVersion };
   }
 
   // A gallery install can be repeated only if Worktabs knows the source and exact version.

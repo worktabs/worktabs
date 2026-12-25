@@ -18,10 +18,10 @@ function switchingKey(input) {
 // `folderFromUrl(url, tab)`: the folder a code-server address opens, or null. `hostKeys(event, input,
 // contents)`: the keys the app keeps (host-keys.js). `current(tab)`: whether the tab is still
 // open (TabLifecycle). `approvalMode()`: the Codex approval mode in the settings. `chatLoaded(tab,
-// agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `input(tab)`: a
-// click or a key that may switch the conversation in view (SeenConversations reads it again).
+// agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `pageGone(tab)`:
+// its page was replaced (`{ replaced: true }`) or its process ended. `input(tab)`: a click or a key that may switch the conversation in view (SeenConversations reads it again).
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
-  applyButtons = (_tab) => {}, input = (_tab) => {} }) {
+  applyButtons = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
     const contents = view.webContents;
@@ -44,7 +44,10 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     // and a mouse's back button takes the page back (Electron 45 does it in the page, without an
     // app-command): the tab would show "Starting code-server…" while it runs, and selecting it
     // would not start it again.
-    contents.on('did-navigate', () => contents.navigationHistory.clear());
+    contents.on('did-navigate', () => {
+      contents.navigationHistory.clear();
+      pageGone(tab, { replaced: true });
+    });
     contents.on('before-input-event', (event, key) => {
       hostKeys(event, key, contents);
       if (switchingKey(key)) input(tab);
@@ -85,6 +88,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
       }
       const agent = frame && chatAgent(frame);
       if (agent) {
+        // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
         frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
         chatLoaded(tab, agent);
         input(tab);
@@ -92,6 +96,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     });
     contents.on('render-process-gone', (_event, details) => {
       if (!current(tab)) return;
+      pageGone(tab);
       tab.error = t('The page process ended ({reason}). Reload it from the right-click menu.', { reason: details.reason });
       changed();
     });

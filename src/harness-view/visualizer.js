@@ -5,7 +5,8 @@ const showAgents = (() => {
   const graph = byId('graph');
   const status = byId('graph-status');
   const tabs = byId('tools').querySelectorAll('button');
-  const overview = createSessionList((key) => window.host.graph({ type: 'reveal', key }));
+  const overview = createSessionList((key) => window.host.graph({ type: 'reveal', key }),
+    (key) => window.host.graph({ type: 'dismiss', key }));
   const usage = createUsagePanel(() => window.host.graph({ type: 'usage' }), (message) => window.host.graph(message));
   const stalled = createStalledCard(() => window.host.graph({ type: 'stalled' }), (message) => window.host.graph(message));
   // The Dashboard's two columns are live only while it is in view.
@@ -153,7 +154,7 @@ const showAgents = (() => {
     }
   });
   select('overview');
-  return ({ visible, report, enabled, available }) => {
+  return ({ visible, report, available }) => {
     const entering = (visible && !viewing) || (report && !reporting);
     viewing = visible;
     reporting = report;
@@ -164,7 +165,6 @@ const showAgents = (() => {
     if (available && (visible || report)) preferReport = report;
     for (const tab of tabs) {
       if (tab.value === 'harness') continue;
-      tab.hidden = !enabled;
       tab.disabled = !available;
       if (!available) tab.title = t('Open a Git worktree to use this tab.');
       else if (tab.value !== 'office') tab.removeAttribute('title');

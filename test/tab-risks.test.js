@@ -7,7 +7,7 @@ const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0 } = {}) => ({
   view: { webContents: { executeJavaScript: async () => unsaved } },
 });
 
-function setup(tabList, { busy = [], unread = [], answer = 0, active = null } = {}) {
+function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10 } = {}) {
   const asked = [];
   const suspended = [];
   const risks = createTabRisks({
@@ -18,7 +18,7 @@ function setup(tabList, { busy = [], unread = [], answer = 0, active = null } = 
     },
     messageBox: async (options) => { asked.push(options); return { response: answer }; },
     activeId: () => active,
-    idleMinutes: () => 10,
+    idleMinutes: idle,
     suspend: (tab, options) => suspended.push([tab.id, options]),
     now: () => 60 * 60 * 1000,
   });
@@ -58,6 +58,17 @@ test('only idle background tabs with nothing to lose are suspended', async () =>
     tabOf('busy'), tabOf('unsaved', { unsaved: 1 }), tabOf('stopped', { server: 'suspended' }),
   ];
   const { risks, suspended } = setup(tabs, { active: 'active', unread: ['unread'], busy: ['busy'] });
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended, [['idle', { force: true }]]);
+});
+
+test('idle suspension follows the minutes as they are now, and 0 suspends nothing', async () => {
+  let minutes = 0;
+  const { risks, suspended } = setup([tabOf('idle')], { idle: () => minutes });
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended, []);
+  // Changed in Settings: the next run uses it.
+  minutes = 30;
   await risks.suspendIdleTabs();
   assert.deepEqual(suspended, [['idle', { force: true }]]);
 });
