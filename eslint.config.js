@@ -14,7 +14,7 @@ const DIALOG_SHARED = [
   'listText', 'createAppUpdateCard', 'createUpdateCard', 'followSettingsUpdates',
   'extensionAction', 'extensionNode', 'extensionUpdateChanged', 'extensionBusyListeners',
   'answer', 'dialogKey', 'formKey', 'addFormKey', 'cloneFormKey', 'settingsFormKey', 'settingsDialog',
-  'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
+  'AGENT_LABELS', 'showAccountProfiles', 'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
   'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices', 'repoLocationChanges', 'takeTypedGithubHost', 'changedLocations', 'githubHostEntry',
   'refreshExtensions', 'showExtensionError', 'extensionIdEntry', 'shownChoice', 'showExtraSettings',

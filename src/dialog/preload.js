@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('host', {
     checkApp: () => ipcRenderer.invoke('settings:check-app'),
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
+    editAccountProfile: (change) => ipcRenderer.invoke('settings:edit-account', change),
     setUpdateCheck: (on) => ipcRenderer.invoke('settings:update-check', on),
   },
   // The Local MCP page. Each change resolves with the new state, and a token only from the

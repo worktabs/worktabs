@@ -33,9 +33,10 @@
             <span id="add-title" data-i18n="Add worktree"></span>
             <span id="add-repo" class="repo"></span>
           </div>
+          <div id="worktree-account" class="hint notice" hidden></div>
           <label id="add-task-label" class="label" for="add-task"></label>
           <div class="field-row">
-            <input id="add-task" class="field" type="text" autocomplete="off" spellcheck="false" />
+            <input id="add-task" aria-describedby="worktree-account" class="field" type="text" autocomplete="off" spellcheck="false" />
             <button id="add-suggest" class="button" type="button" data-i18n="Suggest a branch name"></button>
           </div>
           <div id="add-task-hint" class="hint" aria-live="polite"></div>
@@ -128,6 +129,13 @@
               <span>Codex</span>
             </label>
           </fieldset>
+          <details id="settings-accounts" hidden>
+            <summary data-i18n="Project accounts"></summary>
+            <div class="hint" data-i18n="Choose an account from a project’s menu in Projects after closing its tabs. Open a tab to sign in through the extension. Sign in separately in each WSL distribution."></div>
+            <fieldset id="account-list"></fieldset>
+            <div class="hint error" id="account-error" role="alert" hidden></div>
+            <div class="hint" data-i18n="Changes here take effect immediately."></div>
+          </details>
           <label class="label" for="settings-default-agent" data-i18n="Default agent for new tabs"></label>
           <select id="settings-default-agent" class="field" aria-describedby="settings-default-agent-hint"></select>
           <div id="settings-default-agent-hint" class="hint" data-i18n="Branch name suggestions use this agent too."></div>
@@ -286,6 +294,7 @@
     <script src="mcp-setup.js"></script>
     <script src="local-mcp.js"></script>
     <script src="repo-sources.js"></script>
+    <script src="accounts.js"></script>
     <script src="settings.js"></script>
     <script src="dialog.js"></script>
   </body>

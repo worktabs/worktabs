@@ -202,6 +202,7 @@ function showCredits() {
 
 function showSettingsForm(dialog) {
   settingsDialog = dialog;
+  showAccountProfiles(dialog);
   settingsErrorEl.hidden = true;
   followSettingsUpdates(dialog);
   resetRepoSources(dialog.platform);

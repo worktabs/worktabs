@@ -27,6 +27,11 @@ interface PageI18n {
 // What the clone dialog's page sends (cloneRequest in clone.js).
 type CloneSent = string | { url: string; place: number; root: string | null };
 
+type AccountProfile = { id: string; agent: 'claude' | 'codex'; name: string };
+type AccountEdit = { action: 'add'; agent: AccountProfile['agent']; name: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'remove'; id: string };
+
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface DialogHost {
   openTool(id: string, action: 'repo' | 'source' | 'sponsor'): Promise<void>;
@@ -64,6 +69,7 @@ interface DialogHost {
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
+    editAccountProfile(change: AccountEdit): Promise<{ profiles?: AccountProfile[]; error?: string }>;
     setUpdateCheck(on: boolean): Promise<{ updateCheck?: boolean, error?: string }>;
   };
   sources: {

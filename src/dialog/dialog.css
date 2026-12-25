@@ -615,6 +615,19 @@ body {
 }
 #settings-file:hover { text-decoration: underline; }
 
+#settings-accounts {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+}
+#settings-accounts summary { cursor: pointer; padding: 4px 0; }
+#settings-accounts summary:focus-visible { outline: 1px solid var(--accent); }
+#account-list { margin: 0; border: 0; min-width: 0; padding: 0; }
+#account-list strong { display: block; margin: 10px 0 4px; }
+.account-row { margin-bottom: 6px; }
+.account-row span { flex: 1; overflow-wrap: anywhere; }
+.account-row .button { min-width: 72px; }
+#worktree-account { font-weight: 600; }
+
 #settings-general { display: flex; flex-direction: column; }
 @media (min-width: 560px) {
   #settings-general {
