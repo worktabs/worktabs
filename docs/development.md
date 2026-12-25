@@ -52,7 +52,7 @@ npm start
 
 This experiment is only available when running from source on Windows. Use a separate development data directory and a disposable repository. Set `WORKTABS_DATA_DIR` to that directory and `WORKTABS_EXPERIMENTAL_ACCOUNTS=1` before starting Worktabs. Keep the development configuration separate with `WORKTABS_CONFIG`. Once you save a profile, reopening the same development data directory honors its assignments even without the flag. Packaged builds ignore the experiment.
 
-1. Under **Settings → Agents → Project accounts**, add an alias for Claude Code or Codex. The alias names a separate client directory. It does not verify who signs in there.
+1. Under **Settings → Accounts**, add an alias for Claude Code or Codex. The alias names a separate client directory. It does not verify who signs in there.
 2. Close the project's tabs. In **Projects**, right-click the main repository and choose **Project accounts**, the agent and the alias. Other repositories can reuse the same alias. Each provider defaults to its usual sign-in.
 3. Open a worktree and sign in through the extension. Windows and each WSL distribution require separate sign-ins. The header shows the assigned aliases. Check the actual account in the extension. A project can have different selections for Claude Code and Codex.
 4. When adding a worktree, check the agent and alias above the task. If the client reports that it needs a sign-in, sign in through an existing tab or type the branch name yourself. The login check cannot guarantee that a cached session is still valid at the provider.
