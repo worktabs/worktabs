@@ -1,7 +1,8 @@
 // Tab identity and server ownership live here, apart from Electron. A folder can be reopened
 // while its previous start is still waiting on git, installation, or the cookie store.
 const { nextActive, openAmong } = require('./tab-close');
-const { TabPorts } = require('./tab-ports');
+const { t } = require('../i18n');
+const { TabPorts, accountScope } = require('./tab-ports');
 const { startupSnapshot } = require('../window/placeholder');
 const { oneLine } = require('../util');
 const { parseWslPath } = require('../wsl/wsl');
@@ -12,7 +13,7 @@ class TabLifecycle {
     this.tabs = new Map();
     this.order = [];
     this.activeId = null;
-    this.ports = new TabPorts({ idOf: deps.idOf, isOpen: (id) => this.tabs.has(id) });
+    this.ports = new TabPorts({ idOf: deps.idOf, isOpen: (id) => this.tabs.has(id), accountsOf: id => this.tabs.get(id)?.accountIds });
     this.runs = new Map();
     this.starts = new Map();
     this.restoreIncomplete = false;
@@ -135,6 +136,9 @@ class TabLifecycle {
     tab.server = 'starting';
     tab.error = null;
     tab.codexObserved = false;
+    delete tab.accountLabel;
+    delete tab.claudeDir;
+    delete tab.codexHome;
     tab.startup = startupSnapshot(null, { phase: 'starting' });
     this.deps.placeholder(tab, 'starting');
     this.notify();
@@ -157,8 +161,13 @@ class TabLifecycle {
       // install here because the update does not wait for it (idleWaitReason).
       tab.preparing = true;
       run.gated = true;
+      let account;
       try {
         await Promise.race([this.deps.prepare?.(tab), run.cancelled]);
+        if (!this.currentRun(run)) return;
+        await Promise.race([tab.repoLookup, run.cancelled]);
+        if (!this.currentRun(run)) return;
+        if (this.deps.accountOptions) account = await Promise.race([this.deps.accountOptions(tab), run.cancelled]);
       } finally {
         tab.preparing = false;
       }
@@ -177,8 +186,14 @@ class TabLifecycle {
         return;
       }
       if (!this.currentRun(run)) return;
-      await Promise.race([tab.repoLookup, run.cancelled]);
-      if (!this.currentRun(run)) return;
+      // A notification can request a saved conversation before Git resolves the
+      // project. Do not start its editor with different client homes.
+      if (tab.accountIds && accountScope(tab.accountIds) !== accountScope(account?.accountIds)) {
+        throw new Error(t('This tab belongs to another sign-in. Close it and choose the original account in Projects before reopening it.'));
+      }
+      tab.accountIds = account?.accountIds || { claude: '', codex: '' };
+      tab.accountNames = account?.accountNames;
+      tab.codexHome = account?.accountEnv?.CODEX_HOME;
       const manager = run.manager = this.deps.managerFor(tab);
       run.launched = true;
       const report = (stage) => {
@@ -189,6 +204,7 @@ class TabLifecycle {
       };
       const result = await manager.start(tab.id, tab.folder, this.ports.port(tab.id), {
         ...this.deps.startOptions(tab),
+        ...(account?.accountEnv !== undefined && { accountEnv: account.accountEnv }),
         avoid: this.ports.reserved(tab.id),
         owner: run,
         onStage: report,
@@ -201,6 +217,8 @@ class TabLifecycle {
       this.deps.clearStorage(this.ports.use(tab.id, tab.folder, result.port));
       await this.deps.connect(tab, result);
       if (!this.currentRun(run)) return;
+      if (account?.accountLabel) tab.accountLabel = account.accountLabel;
+      if (account?.accountEnv?.CLAUDE_CONFIG_DIR) tab.claudeDir = account.accountEnv.CLAUDE_CONFIG_DIR;
       tab.server = 'running';
       this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
@@ -292,6 +310,9 @@ class TabLifecycle {
   }
 
   cleanup(tab, keepRows, reason = 'cancelled') {
+    delete tab.accountLabel;
+    delete tab.claudeDir;
+    delete tab.codexHome;
     tab.startup = null;
     this.cancelReveal(tab, reason);
     this.deps.cleanup(tab, { keepRows });
@@ -332,7 +353,7 @@ class TabLifecycle {
       this.stopRuntime(tab, false);
       this.deps.unmount(tab);
       this.use(tab);
-      this.deps.clearStorage(this.ports.close(tab.id));
+      this.deps.clearStorage(this.ports.close(tab.id, tab.accountIds));
     }
     if (next !== this.activeId) {
       this.activeId = null;
@@ -388,10 +409,13 @@ class TabLifecycle {
   }
 
   snapshot() {
+    const accountPorts = this.ports.closedAccounts();
     return {
+      ...(accountPorts.length && { accountPorts }),
       tabs: this.order.map((id) => {
         const tab = this.tabs.get(id);
-        return { folder: tab.folder, port: this.ports.port(id), sidebarRepo: tab.sidebarRepo, ...this.deps.metadata(tab) };
+        return { folder: tab.folder, port: this.ports.port(id), sidebarRepo: tab.sidebarRepo,
+          ...(accountScope(tab.accountIds) && { accountIds: tab.accountIds }), ...this.deps.metadata(tab) };
       }),
       active: this.tabs.get(this.activeId)?.folder || null,
       ports: this.ports.closed(),
@@ -415,6 +439,7 @@ class TabLifecycle {
       const id = this.open(folder, { activate: false, start: false, provider: entry.provider });
       const tab = this.tabs.get(id);
       tab.sidebarRepo = this.deps.restoredWslRepo?.(tab.folder, entry.sidebarRepo);
+      if (entry.accountIds || entry.conversations?.length) tab.accountIds = entry.accountIds || { claude: '', codex: '' };
       this.deps.restoreMetadata(tab, entry);
     }
     const active = saved.active && this.tabs.get(this.deps.idOf(saved.active));

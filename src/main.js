@@ -47,12 +47,14 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
+const { createAccountProfiles } = require('./agents/account-profiles');
+const { createProjectAccounts } = require('./agents/project-accounts');
 const { chooseFirstAgent } = require('./agents/first-agent');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
 const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
-const { inboundPolicy, inboundSettingsFiles } = require('./mcp/claude-inbox');
+const { tabInboundPolicy } = require('./mcp/claude-inbox');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
@@ -94,6 +96,7 @@ const {
 } = require('./repos/github');
 const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
+const { RolloutProgress } = require('./conversations/activity-recovery');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
@@ -155,6 +158,7 @@ const { updateTarget } = require('./self-update/target');
 const { removeLeftovers, stageRelease, stagingPaths } = require('./self-update/stage');
 const { readSwapResult, swapCommand, swapScript } = require('./self-update/swap');
 const { ExtensionImports, installedExtensions: localExtensions, localTarget, readVsix } = require('./code-server/extension-imports');
+const { AccountUsage } = require('./agents/usage-accounts');
 const { UsageTracker } = require('./agents/usage');
 const { CodexUsageTracker } = require('./codex/codex-usage');
 const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings, createCodexGuidance } = require('./agents/agent-onboarding');
@@ -308,6 +312,7 @@ const shellEnvReady = process.platform === 'darwin'
   : Promise.resolve();
 
 const dataDir = app.getPath('userData');
+const accountProfiles = process.platform === 'win32' ? createAccountProfiles({ dataDir }) : null;
 
 // ---- Outbound rules (docs/outbound.md) -------------------------------------------------------
 
@@ -503,7 +508,9 @@ setGithubHosts(config.githubHosts);
 fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
-const claudeObserver = new ClaudeObserver(sessions).start();
+const claudeObserver = new ClaudeObserver(sessions, {
+  rollouts: new RolloutProgress({ homeOf: id => tabs.get(id)?.codexHome }),
+}).start();
 // The agents' record: what their sessions use, their token usage and Activity's times, on this
 // computer only. Dashboard and Harness are built on it, so it is always kept (#517).
 const harnessRecord = new HarnessRecord({ dataDir });
@@ -535,6 +542,40 @@ const userSettings = new SettingsSync({
   defaults: DEFAULT_SETTINGS,
   log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'settings.log'), `${new Date().toISOString()} ${line}\n`),
 });
+const projectAccounts = accountProfiles && createProjectAccounts({
+  profiles: accountProfiles, dataDir, extensionsDir: config.resolvedExtensionsDir,
+  openTabs: () => tabs.values(), busy: () => dialogs.has(dialog => dialog.kind === 'worktree'),
+  warn: message => messageBox({ type: 'warning', message }),
+});
+
+let accounts;
+try {
+  accounts = accountProfiles?.enabled() ? projectAccounts : null;
+} catch {
+  // Keep the launch checks active when saved assignments are unreadable.
+  accounts = projectAccounts;
+}
+
+const accountUsage = new AccountUsage({ usage, codexUsage, betaEnabled: () => Boolean(accounts) });
+
+function setMultipleAccounts(enabled) {
+  if (!accountProfiles) return { error: t('Project accounts are unavailable.') };
+  try {
+    const profiles = accountProfiles.setEnabled(enabled);
+    accounts = enabled ? projectAccounts : null;
+    pushState();
+    return { profiles };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+function suggestProjectBranch(repo, task) {
+  return suggestBranch(repo, task, {
+    agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir, accountEnvFor: accounts?.suggestionEnv,
+  });
+}
+
 // Tab identity, selection, and pending starts are owned outside Electron.
 const startup = new StartupGate();
 const lifecycle = new TabLifecycle(tabDependencies());
@@ -609,7 +650,7 @@ const stateView = createViewState({
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
-  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage,
+  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage, accountUsage,
   harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
@@ -789,6 +830,7 @@ function tabDependencies() {
     }),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
+    accountOptions: tab => accounts?.tabOptions(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
     connect: (tab, { port, cookie }) => connectInstance(port, cookie, tab.folder),
     navigate: (tab, url) => tab.view.webContents.loadURL(url),
@@ -802,6 +844,7 @@ function tabDependencies() {
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
+      immersiveChat.activated();
       for (const other of tabs.values()) other.view.setVisible(other === tab);
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
@@ -963,7 +1006,7 @@ function clearTabRuntime(tab, { keepRows }) {
   hooks.assignments?.clear(tab.id);
   hooks.delivery?.clear(tab.id);
   sessions.clearTab(tab.id, { keepRows });
-  codexUsage.clearTab(tab.id);
+  accountUsage.clearTab(tab.id);
   helpers.delete(tab.id);
   immersiveChat.forget(tab);
 }
@@ -1294,7 +1337,14 @@ function restartApp() {
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
 function openSettingsDialog(section = 'general', focus = '') {
+  let profiles;
+  try {
+    profiles = accounts ? accountProfiles.list() : undefined;
+  } catch (error) {
+    return messageBox({ type: 'error', message: error.message });
+  }
   return appDialogs.openOnce(settingsDialog({
+    accountProfiles: profiles,
     ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
@@ -1329,6 +1379,7 @@ function helperExtensions() {
 // ---- Adding and removing worktrees ---------------------------------------------------------
 
 const { addWorktreeDialog, addingTo, addWorktreeTab } = createWorktreeAdding({
+  accountLabel: repo => accounts?.label(repo, config.defaultAgent),
   dialogs, windowOpen: () => Boolean(win), remotes: () => repositories.remotes, githubRepo, addWorktree,
   setBranchLink, gitMessage, firstPrompt, openTab, tabs, forgetFocus: appDialogs.forgetFocus,
   send: (channel, ...args) => {
@@ -1380,6 +1431,7 @@ async function chooseFolder() {
 }
 
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
+  accountMenu: repo => accounts?.menu(repo) || [],
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
   chooseFolder, addRepository, openTab,
@@ -1667,7 +1719,7 @@ function controlHandlers() {
     addWorktreeTab, addWorktreeDialog, checkedTask,
     uncloned: () => ({ groups: unclonedView(), places: clonePlaces(), ghqDistros: [...repositories.ghqDistros.values()] }),
     ownedRepo, openCloneDialog, openUrlDialog, startClone, startFirstConversation, firstPrompt, describeTask,
-    suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
+    suggestBranch: suggestProjectBranch,
     removalCheck, removeWorktreeNow, messageBox, callHelper,
     quit: () => {
       setTimeout(() => app.quit(), 100);
@@ -1753,9 +1805,11 @@ registerIpc(ipcMain, appIpcRoutes({
   },
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
-  suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
+  suggestBranch: suggestProjectBranch,
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
+  setMultipleAccounts,
+  editAccountProfile: change => accounts?.edit(change) ?? { error: t('Project accounts are unavailable.') },
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
   addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension,
@@ -1917,12 +1971,15 @@ app.whenReady().then(async () => {
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
-      // Whether Claude Code takes messages from other sessions, from the settings files of the
-      // session's system: a WSL session reads its distribution's.
-      policy: async (folder) => {
-        const manager = /** @type {any} */ (codeServers.forFolder(folder));
-        const config = manager?.wsl ? await manager.claudeConfigDir?.().catch(() => null) : null;
-        return inboundPolicy(folder, { files: inboundSettingsFiles(folder, { wslClaudeDir: () => config }) });
+      policy: async tab => {
+        // A child assignment can arrive before its new tab has a launch profile.
+        if (accounts) {
+          await lifecycle.starts.get(tab.id);
+          if (tab.server !== 'running') return 'unknown';
+        }
+        return tabInboundPolicy(tab, {
+          wslClaudeDir: () => /** @type {any} */ (codeServers.forFolder(tab.folder)).claudeConfigDir(),
+        });
       },
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation
@@ -1981,7 +2038,7 @@ app.whenReady().then(async () => {
   }
   hooks.writeSettings(hookSettings, WRAP_EXE);
   wireHooks({
-    hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
+    hooks, tabs, sessions, usage, codexUsage, accountUsage, usagePolling, pushState, onToolUsed,
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
   });

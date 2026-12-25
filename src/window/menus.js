@@ -25,7 +25,7 @@ function githubPages() {
 }
 
 function createMenus({ popup, platform = process.platform, tabs, order, remotes, owned,
-  chooseFolder, addRepository, openTab,
+  chooseFolder, addRepository, openTab, accountMenu = (_repo) => [],
   restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
   openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner, cloneByUrl = () => {} }) {
@@ -103,14 +103,15 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
       return;
     }
     const git = isGitFolder(repo);
-    const worktreeItems = git ? [{ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) }] : [];
+    const projectItems = [...accountMenu(repo)];
+    if (git) projectItems.unshift({ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) });
     const known = remotes().get(repo.toLowerCase());
     const githubItems =
       git && (known ? known.url : true)
         ? [{ label: 'GitHub', submenu: githubPages().map(({ page, label }) => ({ label, click: () => openGithub(repo, page) })) }, { type: 'separator' }]
         : [];
     popup([
-      ...(worktreeItems.length ? [...worktreeItems, { type: 'separator' }] : []),
+      ...(projectItems.length ? [...projectItems, { type: 'separator' }] : []),
       ...githubItems,
       openInFileManagerItem(repo),
       ...copyPathItems(repo),

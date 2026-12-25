@@ -135,8 +135,8 @@ class SettingsSync {
     this.seq = 0;
   }
 
-  repoState(repo) {
-    const id = repoIdFor(repo);
+  repoState(repo, accountKey) {
+    const id = repoIdFor(repo) + (accountKey ? '-' + accountKey : '');
     if (!this.repos.has(id)) {
       this.repos.set(id, { repo, dir: path.join(this.dir, id), tabs: new Map(), queue: Promise.resolve(), timer: null });
     }
@@ -160,6 +160,7 @@ class SettingsSync {
   // handle whose stop() ends that, when its code-server stops.
   //   files: reads and writes the tab's folders (code-server.js's localFiles, or a WSL
   //     distribution's);
+  //   accountKey: the launch's account pair hash, empty for the default accounts;
   //   userDir(tabId): the User folder of a tab of the repository;
   //   managed: the settings the app sets at every start (undefined removes one), not shared;
   //   unshared: settings kept by each tab, without forcing a value in primary;
@@ -168,8 +169,8 @@ class SettingsSync {
   //   apply(changes): has the tab's VS Code set settings (key -> value, undefined removes one):
   //     code-server does not see a change to the settings.json that it did not make itself.
   //     Resolves whether VS Code took them (false: it is not up yet).
-  async attach({ tabId, repo, files, userDir, managed = {}, unshared = [], worktreeTabs = async () => [], apply = async () => false }) {
-    const state = this.repoState(repo);
+  async attach({ tabId, repo, files, userDir, accountKey = '', managed = {}, unshared = [], worktreeTabs = async () => [], apply = async () => false }) {
+    const state = this.repoState(repo, accountKey);
     const tab = {
       tabId,
       files,

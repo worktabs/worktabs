@@ -45,12 +45,71 @@ function fixture(t, backend, mode = 'success') {
     : new WslCodeServerManager({ distro: 'Ubuntu', dataDir: dir, locale: 'ja', hooks: { token: 'hook-token' }, runtime, wsl });
   if (backend === 'wsl') { manager.home = '/home/me'; manager.codeServerDir = '/server'; manager.arch = 'amd64'; manager.prepare = async () => {}; manager.syncExtensions = async () => {}; manager.ready = () => true; }
   const folder = backend === 'local' ? path.join(dir, 'repo') : '\\\\wsl.localhost\\Ubuntu\\repo';
-  const start = () => manager.start('tab', folder, 4600, { owner, avoid });
+  const start = (options = {}) => manager.start('tab', folder, 4600, { owner, avoid, ...options });
   const exit = (code) => backend === 'local' ? (proc.exitCode = code, proc.emit('exit', code)) : wsl.emit('instance-exit', manager.instances.get('tab')?.key || 'tab:1', code);
   return { manager, calls, ports, owner, avoid, start, exit, launched, health, stopped: () => stopped };
 }
 
 for (const backend of ['local', 'wsl']) {
+  test(`${backend} applies account directories only to the requested start`, async (t) => {
+    const f = fixture(t, backend, backend === 'wsl' ? 'port-retry' : 'success');
+    const home = (name) => backend === 'wsl' ? '/home/me/' + name : path.resolve(name);
+    const accountEnv = { CLAUDE_CONFIG_DIR: home('Claude Work'), CODEX_HOME: home('Codex Work') };
+    const defaults = backend === 'wsl' ? {} : cleanEnv();
+    await f.start({ accountEnv });
+    f.manager.stop('tab');
+    await f.start();
+    const [selected, original] = f.calls.filter((call) => call.args);
+    for (const key of Object.keys(accountEnv)) {
+      assert.equal(selected.env[key], accountEnv[key]);
+      assert.equal(original.env[key], defaults[key]);
+    }
+    f.manager.stop('tab');
+  });
+
+  test(`${backend} scopes editor data and settings migration to the selected account pair`, async (t) => {
+    const f = fixture(t, backend);
+    const paths = backend === 'wsl' ? path.posix : path;
+    const home = (name) => backend === 'wsl' ? '/home/me/' + name : path.resolve(name);
+    const claude = { CLAUDE_CONFIG_DIR: home('Claude Work') };
+    const codex = { CODEX_HOME: home('Codex Work') };
+    let wrapperDir;
+    f.manager.runtime.prepare = options => prepareLaunch({
+      ...options, files: { join: options.files.join, read: async () => null, write: async () => {} },
+      prepare: async ({ dir }) => { wrapperDir = dir; },
+    });
+    async function launch(accountEnv) {
+      let shared;
+      await f.start({ accountEnv, shareSettings: options => { shared = options; } });
+      const request = f.calls.filter(call => call.args).at(-1);
+      const dir = request.args[request.args.indexOf('--user-data-dir') + 1];
+      assert.equal(request.env.WORKTABS_TAB_ID, 'tab');
+      assert.equal(wrapperDir, paths.join(dir, 'codex'));
+      assert.equal(shared.userDir('tab'), paths.join(dir, 'User'));
+      assert.equal(shared.accountKey, paths.relative(f.manager.userDataDir('tab'), dir));
+      assert.equal(shared.userDir('other'), paths.join(f.manager.userDataDir('other'), shared.accountKey, 'User'));
+      f.manager.stop('tab');
+      return dir;
+    }
+    const root = f.manager.userDataDir('tab');
+    const both = await launch({ ...claude, ...codex });
+    assert.equal(paths.dirname(both), root);
+    assert.match(paths.basename(both), /^[a-f0-9]{16}$/);
+    assert.equal(await launch({ ...codex, ...claude }), both);
+    const other = await launch({ ...claude, CODEX_HOME: home('Other') });
+    assert.equal(new Set([both, await launch(claude), await launch(codex), other, root]).size, 5);
+    assert.equal(await launch(), root);
+  });
+
+  test(`${backend} rejects unrelated account variables and malformed paths before launch`, async (t) => {
+    const f = fixture(t, backend);
+    for (const accountEnv of [{ PATH: '/tmp' }, { CODEX_HOME: '../other' }, { CLAUDE_CONFIG_DIR: '' },
+      { CODEX_HOME: '/invalid\0path' }, { CODEX_HOME: '/tmp/../other' }, { CODEX_HOME: undefined }]) {
+      await assert.rejects(f.start({ accountEnv }), /account/i);
+    }
+    assert.ok(!f.calls.some((call) => call.args));
+  });
+
   test(`${backend} launch returns matching authentication and common arguments, then emits one owned exit`, async (t) => {
     const f = fixture(t, backend); const exits = []; f.manager.on('exit', (...args) => exits.push(args));
     const result = await f.start();

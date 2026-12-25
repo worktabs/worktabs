@@ -77,6 +77,20 @@ test('a local tab gets the outbound variables only when recording gives them, un
   assert.deepEqual(calls, ['open tab true', 'close']);
 });
 
+test('a tab with its own accounts is recorded too: its start gets both sets of variables', async (t) => {
+  const dir = tempDir(t);
+  const manager = new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions'),
+    outbound: async () => ({ env: { WORKTABS_OUTBOUND_PROBE: 'set' }, close: () => {} }) });
+  /** @type {Record<string, string>} */
+  let env = {};
+  manager.runtime = { ...manager.runtime, spawn: (_exe, _args, options) => { env = options.env; throw new Error('spawn failed'); } };
+  Object.defineProperty(manager, 'nodeExe', { value: process.execPath });
+  const accountEnv = { CLAUDE_CONFIG_DIR: path.join(dir, 'claude'), CODEX_HOME: path.join(dir, 'codex') };
+  await assert.rejects(manager.start('tab', dir, 0, { owner: {}, accountEnv }), /spawn failed/);
+  const { WORKTABS_OUTBOUND_PROBE, CLAUDE_CONFIG_DIR, CODEX_HOME } = env;
+  assert.deepEqual({ WORKTABS_OUTBOUND_PROBE, CLAUDE_CONFIG_DIR, CODEX_HOME }, { WORKTABS_OUTBOUND_PROBE: 'set', ...accountEnv });
+});
+
 test('a scope opened for a launch that cannot spawn is closed', async (t) => {
   const dir = tempDir(t);
   const manager = new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions'),

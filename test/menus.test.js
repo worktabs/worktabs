@@ -123,3 +123,18 @@ test('Open folder opens the folder picked', async () => {
   await shown[0][2].click();
   assert.deepEqual(calls, [['openTab', path.resolve('picked')]]);
 });
+
+test('account choices appear only on project menus with an available choice', () => {
+  const projects = [];
+  const { menus, shown } = setup({ accountMenu: (repo) => {
+    projects.push(repo);
+    return repo === 'project' ? [{ label: 'Codex account', submenu: [{ label: 'Office' }] }] : [];
+  } });
+  menus.showRepoMenu('project', []);
+  menus.showRepoMenu('other', []);
+  menus.showRepoMenu(null, ['t1']);
+  assert.deepEqual(projects, ['project', 'other']);
+  assert.deepEqual(labels(shown[0]).filter(label => label !== 'Codex account'), labels(shown[1]));
+  assert.equal(shown[0].find(item => item.label === 'Codex account').submenu[0].label, 'Office');
+  assert.deepEqual(labels(shown[2]), ['Close all tabs']);
+});

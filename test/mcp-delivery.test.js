@@ -477,6 +477,13 @@ test('a busy Claude conversation with an inbox is a destination, and a message i
   assert.ok((await list.run()).every(item => !item.destination));
 });
 
+test('Claude delivery checks the target tab’s policy before posting', async t => {
+  const f = await inboxFixture(t);
+  f.delivery.policy = async tab => tab === f.tab ? 'hold' : 'accept';
+  assert.equal((await f.send.run(f.args)).status, 'review_required');
+  assert.equal(f.posted.length, 0);
+});
+
 test('Claude falls back to review when its settings hold messages or the inbox cannot take one', async t => {
   for (const policy of ['hold', 'refuse', 'unknown']) {
     const f = await inboxFixture(t, { policy });

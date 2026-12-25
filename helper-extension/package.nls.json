@@ -7,6 +7,8 @@
   "restrictedMode": "Color themes are available. Commands and the Worktabs helper server require workspace trust.",
   "displayName": "Worktabs Helper",
   "description": "Desktop-only commands that VS Code Web lacks, and the way Worktabs brings Claude conversations to the front, for code-server running on this machine.",
-  "revealInExplorer": "Reveal in File Explorer",
-  "revealInFinder": "Reveal in Finder"
+  "revealInExplorer": "Worktabs: Reveal in File Explorer",
+  "revealInFinder": "Worktabs: Reveal in Finder",
+  "openWithDefaultApp": "Worktabs: Open with Windows Default App",
+  "openWithMacDefaultApp": "Worktabs: Open with macOS Default App"
 }

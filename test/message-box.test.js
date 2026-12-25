@@ -348,3 +348,15 @@ test('in Japanese, the dialogs say what they said before the UI was in English',
   // The cancel button is found by its Japanese label.
   assert.equal(dialogOptions({ buttons: ['閉じる', 'キャンセル'] }).cancelId, 1);
 });
+
+test('only account-enabled dialogs expose account names and the selected branch suggestion account', () => {
+  assert.equal(Object.hasOwn(settingsDialog(), 'accountProfiles'), false);
+  assert.equal(Object.hasOwn(worktreeDialog(), 'accountLabel'), false);
+  const profile = { id: 'a', name: 'Office', agent: 'codex' };
+  const settings = settingsDialog({ platform: 'win32', accountProfiles: [{ ...profile, unrelated: 'private' }] });
+  assert.equal(Object.hasOwn(settingsDialog({ ...settings, platform: 'darwin' }), 'accountProfiles'), false);
+  assert.deepEqual(settingsDialog(settings).accountProfiles, [profile]);
+  assert.deepEqual(settingsDialog({ platform: 'win32', accountProfiles: [] }).accountProfiles, []);
+  const worktree = worktreeDialog({ repo: 'repo', accountLabel: 'Codex · Office' });
+  assert.equal(worktreeDialog(worktree).accountLabel, 'Codex · Office');
+});

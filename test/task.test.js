@@ -280,20 +280,64 @@ test('suggestions use extension binaries without a PATH CLI and keep execution r
   }
 });
 
+test('suggestions apply the selected project account for just one request', async (t) => {
+  const repo = makeRepo(tempDir(t));
+  for (const agent of ['claude', 'codex']) {
+    const key = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
+    const env = { [key]: path.join(repo, 'account directory') };
+    // Compare inside a real child so the default launch must remain independent.
+    const script = "console.log(process.env[process.argv[1]] === process.argv[2] ? 'fix/selected' : 'fix/default')";
+    const opts = {
+      agent, resolve: async () => process.execPath,
+      run: (folder, command, _args, timeout, options) => runAt(folder, command, ['-e', script, key, env[key]], timeout, options),
+    };
+    const accountEnvFor = async (folder, provider) => {
+      assert.equal(folder, repo);
+      assert.equal(provider, agent);
+      return env;
+    };
+    const work = { kind: 'text', text: 'Name the branch' };
+    const results = await Promise.all([
+      task.suggestBranch(repo, work, { ...opts, accountEnvFor }),
+      task.suggestBranch(repo, work, opts),
+    ]);
+    assert.deepEqual(results, [{ name: 'fix/selected' }, { name: 'fix/default' }]);
+  }
+});
+
+test('unavailable or malformed suggestion accounts never send the task', async (t) => {
+  const repo = makeRepo(tempDir(t));
+  const work = { kind: 'text', text: 'Private task' };
+  let calls = 0;
+  const opts = { agent: 'codex', ask: async () => { calls++; return 'fix/project'; } };
+  const missing = async () => { throw new Error('Sign in to the work account'); };
+  assert.deepEqual(await task.suggestBranch(repo, work, { ...opts, accountEnvFor: missing }), { error: 'Sign in to the work account' });
+  for (const env of [null, [], { PATH: repo }, { CODEX_HOME: 'relative' }, { CLAUDE_CONFIG_DIR: repo }]) {
+    const result = await task.suggestBranch(repo, work, { ...opts, accountEnvFor: async () => env });
+    assert.match(result.error, /account/i);
+  }
+  assert.equal(calls, 0);
+});
+
 test('WSL suggestions execute Linux binaries in the matching repository or temporary folder', async () => {
   const folder = '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo with spaces';
   for (const agent of ['claude', 'codex']) {
     const binary = `/home/me/.worktabs/extensions/${agent}-1/binary`;
+    const accountEnv = { [agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME']: '/home/me/work' };
+    const optionsUsed = [];
     const resolve = async (repo, provider) => { assert.equal(repo, folder); assert.equal(provider, agent); return binary; };
     const run = async (repo, command, args, timeout, options) => {
       assert.equal(repo, folder);
       assert.equal(command, 'sh');
       assert.deepEqual(args.slice(0, 6), ['-c', 'cd "$1" && shift && exec "$@"', 'sh', agent === 'claude' ? '/tmp' : '/home/me/repo with spaces', binary, agent === 'claude' ? '-p' : 'exec']);
       assert.equal(timeout, 90000);
-      assert.deepEqual(options, { shellEnv: true, input: '' });
+      optionsUsed.push(options);
       return 'fix/184-bundled-clis';
     };
-    assert.equal(await (agent === 'claude' ? task.askClaude : task.askCodex)(folder, 'Name a branch', { resolve, run }), 'fix/184-bundled-clis');
+    const ask = agent === 'claude' ? task.askClaude : task.askCodex;
+    assert.equal(await ask(folder, 'Name a branch', { resolve, run, accountEnv }), 'fix/184-bundled-clis');
+    assert.equal(await ask(folder, 'Name a branch', { resolve, run }), 'fix/184-bundled-clis');
+    assert.deepEqual(optionsUsed, [{ shellEnv: true, input: '', env: accountEnv }, { shellEnv: true, input: '' }]);
   }
 });
 

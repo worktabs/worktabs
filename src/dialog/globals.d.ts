@@ -3,6 +3,7 @@
 // (`module.exports`) as modules, so their shared names are declared here.
 
 declare const createAppUpdateCard: typeof import('../sidebar/app-update-card.js').createAppUpdateCard;
+declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
 declare const createUpdateCard: typeof import('../sidebar/update-card.js').createUpdateCard;
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
@@ -26,6 +27,11 @@ interface PageI18n {
 
 // What the clone dialog's page sends (cloneRequest in clone.js).
 type CloneSent = string | { url: string; place: number; root: string | null };
+
+type AccountProfile = { id: string; agent: 'claude' | 'codex'; name: string };
+type AccountEdit = { action: 'add'; agent: AccountProfile['agent']; name: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'remove'; id: string };
 
 // What preload.js exposes as window.host. Replies come from the main process (ipc-table.js).
 interface DialogHost {
@@ -64,6 +70,8 @@ interface DialogHost {
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
+    setMultipleAccounts(enabled: boolean): Promise<{ profiles?: AccountProfile[]; error?: string }>;
+    editAccountProfile(change: AccountEdit): Promise<{ profiles?: AccountProfile[]; error?: string }>;
     setUpdateCheck(on: boolean): Promise<{ updateCheck?: boolean, error?: string }>;
   };
   sources: {

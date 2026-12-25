@@ -30,6 +30,19 @@ function setup(overrides = {}) {
   return { adding, calls, boxes, tabs, dialogs, state };
 }
 
+test('shows the branch suggestion account before a task is entered', async () => {
+  const { adding, dialogs } = setup({ accountLabel: folder => folder === repo ? 'Codex · Work' : '' });
+  await adding.addWorktreeDialog(repo);
+  assert.equal(dialogs.current.accountLabel, 'Codex · Work');
+});
+
+test('an unreadable assignment reports the problem before asking for task text', async () => {
+  const { adding, dialogs, boxes } = setup({ accountLabel: () => { throw Error('Restore profiles.json'); } });
+  await adding.addWorktreeDialog(repo);
+  assert.equal(dialogs.current, null);
+  assert.equal(boxes[0].message, 'Restore profiles.json');
+});
+
 test('the dialog opens once, asking GitHub only for a repository whose remotes are not known', async () => {
   const { adding, calls, dialogs } = setup();
   await adding.addWorktreeDialog(repo);

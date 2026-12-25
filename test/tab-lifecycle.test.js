@@ -322,6 +322,121 @@ test('a start waits for repository settings and duplicate starts share its compl
   assert.equal(tab.codexObserved, false);
 });
 
+test('account changes keep separate browser origins and recover each one across restarts', async () => {
+  const work = { claude: '', codex: 'a1202ccb-175f-4253-a931-97d3c8828612' };
+  const f = setup();
+  const local = f.open('app');
+  await f.lifecycle.start(local);
+  const original = f.lifecycle.ports.port(local.id);
+  await f.lifecycle.close(local.id);
+  f.deps.accountOptions = async () => ({ accountIds: work });
+  const tab = f.open('app');
+  await f.lifecycle.start(tab);
+  assert.equal(f.starts[1].port, 0);
+  assert.ok(f.starts[1].options.avoid.has(original));
+  const port = f.lifecycle.ports.port(tab.id);
+  const saved = f.lifecycle.snapshot();
+  assert.deepEqual(saved.tabs[0].accountIds, work);
+  assert.equal(saved.ports[tab.folder], original);
+  const next = setup({ accountOptions: f.deps.accountOptions });
+  next.lifecycle.restore(saved, () => true);
+  await next.lifecycle.starts.get(tab.id);
+  assert.equal(next.starts[0].port, port);
+  await next.lifecycle.close(tab.id);
+  const last = setup();
+  last.lifecycle.restore(next.lifecycle.snapshot(), () => true);
+  await last.lifecycle.start(last.open('app'));
+  assert.equal(last.starts[0].port, original);
+  assert.ok(last.starts[0].options.avoid.has(port));
+  assert.deepEqual(last.lifecycle.ports.forget(tab.id).sort(), [original, port].sort());
+});
+
+test('restored and sleeping conversations cannot start under a different or unknown sign-in', async () => {
+  const work = { claude: 'cf396b5c-ded8-42d3-96cb-4b33ab949fe1', codex: '' };
+  for (const [saved, current] of [[undefined, work], [work, undefined]]) {
+    const f = setup({ accountOptions: async () => ({ accountIds: current }) });
+    const dir = folder('app');
+    f.lifecycle.restore({ tabs: [{ folder: dir, accountIds: saved,
+      conversations: [{ agent: 'claude', sessionId: 'old' }] }] }, () => true);
+    const tab = f.lifecycle.tabs.get(dir.toLowerCase());
+    await f.lifecycle.starts.get(tab.id);
+    assert.equal(f.starts.length, 0);
+    assert.match(tab.error, /original account/);
+    assert.equal(f.sessions.history(tab.id)[0].sessionId, 'old');
+    f.deps.accountOptions = async () => ({ accountIds: saved });
+    await f.lifecycle.start(tab);
+    assert.equal(f.starts.length, 1);
+    await f.lifecycle.suspend(tab, { force: true });
+    f.deps.accountOptions = async () => ({ accountIds: current });
+    await f.lifecycle.start(tab);
+    assert.equal(f.starts.length, 1);
+  }
+});
+
+test('each launch takes the project account after repository lookup and drops it on failure', async () => {
+  const lookup = deferred();
+  const env = { CODEX_HOME: folder('work'), CLAUDE_CONFIG_DIR: folder('claude') };
+  const f = setup({
+    lookupRepo: () => lookup.promise,
+    accountOptions: async (tab) => {
+      assert.equal(tab.repo, folder('primary'));
+      return { accountLabel: 'Codex: Work', accountEnv: env };
+    },
+  });
+  const tab = f.open('linked');
+  const pending = f.lifecycle.start(tab);
+  await flush();
+  assert.equal(f.starts.length, 0);
+  lookup.resolve({ repo: folder('primary'), linkedWorktree: true });
+  await pending;
+  assert.equal(tab.server, 'running');
+  assert.equal(tab.accountLabel, 'Codex: Work');
+  assert.deepEqual(f.starts[0].options.accountEnv, env);
+  assert.equal(tab.claudeDir, env.CLAUDE_CONFIG_DIR);
+
+  f.deps.accountOptions = async () => { throw new Error('Choose another account'); };
+  await f.lifecycle.restartNow(tab);
+  assert.equal(tab.accountLabel, undefined);
+  assert.equal(tab.claudeDir, undefined);
+  assert.equal(tab.server, 'error');
+  assert.equal(tab.error, 'Choose another account');
+  assert.equal(f.starts.length, 1);
+});
+
+test('a canceled account lookup cannot delay or relabel a restarted tab', async () => {
+  const pending = deferred();
+  const f = setup({ accountOptions: () => pending.promise });
+  const tab = f.open('linked', { start: true });
+  await flush();
+  assert.equal(f.starts.length, 0);
+  f.deps.accountOptions = async () => ({});
+  await f.lifecycle.restartNow(tab);
+  pending.resolve({ accountLabel: 'Old', accountEnv: { CODEX_HOME: folder('old') } });
+  await flush();
+  assert.equal(f.starts.length, 1);
+  assert.equal(f.starts[0].options.accountEnv, undefined);
+  assert.equal(tab.accountLabel, undefined);
+  assert.equal(tab.claudeDir, undefined);
+  assert.equal(tab.server, 'running');
+});
+
+test('an update switch during account lookup defers launch and leaves no account label', async () => {
+  let blocked = false;
+  const f = setup({
+    canStart: () => !blocked,
+    accountOptions: async () => {
+      blocked = true;
+      return { accountLabel: 'Work', accountEnv: { CODEX_HOME: folder('work') } };
+    },
+  });
+  const tab = f.open('linked');
+  await f.lifecycle.start(tab);
+  assert.equal(f.starts.length, 0);
+  assert.equal(tab.server, 'stopped');
+  assert.equal(tab.accountLabel, undefined);
+  assert.equal(tab.claudeDir, undefined);
+});
+
 test('closing during git lookup releases the next start without waiting for old git', async () => {
   const lookup = deferred();
   const branch = deferred();

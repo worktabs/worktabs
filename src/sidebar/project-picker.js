@@ -1,4 +1,4 @@
-function attachProjectPicker({ newChat, state, el, icon }) {
+function attachProjectPicker({ newChat, state, el, icon, logo, repoLogo }) {
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('project-picker'));
   const title = document.getElementById('project-title');
   const filter = /** @type {HTMLInputElement} */ (document.getElementById('project-filter'));
@@ -8,15 +8,16 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   const { groups, projectChoices, foldersOf, branchOf, folderName, keyOf } = sidebarModel;
   let projectQuery = '';
   /** @typedef {{ name: string, path: string, kind: 'repo' | 'folder' | 'branch' }} Choice */
-  /** @typedef {{ key?: 'recent' | 'other', label?: string, items: Choice[] }} Section */
+  /** @typedef {{ key?: 'withSessions' | 'recent' | 'other', label?: string, items: Choice[] }} Section */
   /** @type {Section[]} */
   let listing = [];
   // The sections the user folded or unfolded since New chat opened the picker.
-  /** @type {{ recent?: boolean, other?: boolean }} */
+  /** @type {Partial<Record<Section['key'], boolean>>} */
   let toggled = {};
   const discovering = () => !state.reposKnown || !state.tabsKnown || state.readingRepos;
   let waitingForProjects = false;
   let revision = 0;
+  let shownProviders;
 
   function message(text) {
     const note = el('p', 'session-empty', text);
@@ -24,19 +25,31 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     list.replaceChildren(note);
   }
 
+  function updateRepoIcon(button) {
+    const name = repoLogo(button.dataset.repoKey) || '';
+    if (button.dataset.logo === name) return;
+    button.dataset.logo = name;
+    const mark = name ? logo(name) : icon('repo');
+    if (button.firstElementChild) button.firstElementChild.replaceWith(mark);
+    else button.append(mark);
+  }
+
   function projectRow({ name, path, kind }) {
     const button = el('button', 'project');
     button.type = 'button';
     button.title = path;
-    button.append(icon(kind), el('span', '', name), el('small', '', path));
+    if (kind === 'repo') {
+      button.setAttribute('data-repo-key', keyOf(path));
+      updateRepoIcon(button);
+    } else button.append(icon(kind));
+    button.append(el('span', '', name), el('small', '', path));
     button.addEventListener('click', () => kind === 'repo' ? selectProject(name, path) : start(path));
     return button;
   }
 
   /** @param {Section} group */
   function section({ key, label, items }) {
-    // With nothing recent, the rest is open, so that the list is not blank.
-    const open = toggled[key] ?? (key === 'recent' || listing[0].items.length === 0);
+    const open = toggled[key] ?? (key === listing[0].key);
     const body = el('div');
     body.id = `${key}-projects`;
     body.hidden = !open;
@@ -45,8 +58,7 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     toggle.type = 'button';
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-controls', body.id);
-    toggle.append(icon('chevron'), el('span', '', label));
-    if (key === 'other') toggle.append(el('span', 'count', String(items.length)));
+    toggle.append(icon('chevron'), el('span', '', label), el('span', 'count', String(items.length)));
     // In place, so that the heading keeps the focus and the list its scroll position.
     toggle.addEventListener('click', () => {
       toggled[key] = body.hidden;
@@ -66,6 +78,7 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   }
 
   function render() {
+    shownProviders = state.providers;
     const query = filter.value.trim().toLowerCase();
     const matching = ({ name, path }) => name.toLowerCase().includes(query) || path.toLowerCase().includes(query);
     // A search goes through every section and lists the matches without headings.
@@ -87,11 +100,13 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     back.hidden = true;
     filter.hidden = false;
     filter.value = projectQuery;
-    const { recent, other } = projectChoices(state);
+    const { withSessions, recent, other } = projectChoices(state);
     listing = [
-      { key: 'recent', label: t('Recent projects'), items: recent },
+      { key: 'withSessions', label: t('Active'), items: withSessions },
+      { key: 'recent', label: t('Used in the last 7 days'), items: recent },
       { key: 'other', label: t('Other projects'), items: other },
     ];
+    listing = listing.filter((group) => group.items.length);
     render();
     filter.focus();
   }
@@ -165,9 +180,14 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   });
 
   return () => {
-    if (!dialog.open || !waitingForProjects || discovering()) return;
-    projectQuery = filter.value;
-    showProjects();
+    if (!dialog.open) return;
+    if (waitingForProjects && !discovering()) {
+      projectQuery = filter.value;
+      showProjects();
+    } else if (shownProviders !== state.providers) {
+      shownProviders = state.providers;
+      for (const button of list.querySelectorAll('[data-repo-key]')) updateRepoIcon(button);
+    }
   };
 }
 
