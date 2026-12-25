@@ -12,13 +12,11 @@ class AccountUsage {
     this.betaEnabled = betaEnabled;
     this.trackers = new Map();
     this.sources = new Map();
-    this.namedTabs = new Set();
+    this.previouslyNamedTabIds = new Set();
   }
 
   key(tab, agent) {
-    // Existing tabs can stay open when the beta is enabled. Only a wrapper
-    // observed before that change is known to be running the default.
-    const id = tab?.accountIds?.[agent] ?? (this.sources.get(tab?.id)?.legacy ? '' : null);
+    const id = tab?.accountIds?.[agent] ?? (this.sources.get(tab?.id)?.startedBeforeBeta ? '' : null);
     if (typeof id !== 'string' || !tab.folder) return null;
     const distro = parseLinuxPath(tab.folder)?.distro.toLowerCase();
     if (!distro && !id) return agent;
@@ -29,10 +27,10 @@ class AccountUsage {
   // report from the previous process cannot acquire the new tab's selection.
   started(tab, agent, procId) {
     if (!procId || !['claude', 'codex'].includes(agent)) return;
-    if (!this.sources.has(tab.id)) this.sources.set(tab.id, { legacy: !this.betaEnabled(), processes: new Map() });
+    if (!this.sources.has(tab.id)) this.sources.set(tab.id, { startedBeforeBeta: !this.betaEnabled(), processes: new Map() });
     const key = this.key(tab, agent);
     if (!key) return;
-    if (tab.accountIds?.[agent]) this.namedTabs.add(tab.id);
+    if (tab.accountIds?.[agent]) this.previouslyNamedTabIds.add(tab.id);
     this.sources.get(tab.id).processes.set(agent + ':' + procId, key);
     if (key === agent) return;
     if (!this.trackers.has(key)) {
@@ -46,7 +44,7 @@ class AccountUsage {
     // Keep checking reused tab IDs after disabling the beta. A closed named
     // wrapper may still be draining its last queued reports.
     const beta = this.betaEnabled();
-    if (!beta && !this.namedTabs.has(tab?.id)) return this.defaults[agent];
+    if (!beta && !this.previouslyNamedTabIds.has(tab?.id)) return this.defaults[agent];
     const key = this.key(tab, agent);
     if (!key || this.sources.get(tab.id)?.processes.get(agent + ':' + procId) !== key) return null;
     return !beta || key === agent ? this.defaults[agent] : this.trackers.get(key)?.tracker;

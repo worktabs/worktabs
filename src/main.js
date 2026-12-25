@@ -144,6 +144,7 @@ const { updateTarget } = require('./self-update/target');
 const { removeLeftovers, stageRelease, stagingPaths } = require('./self-update/stage');
 const { readSwapResult, swapCommand, swapScript } = require('./self-update/swap');
 const { ExtensionImports, installedExtensions: localExtensions, localTarget, readVsix } = require('./code-server/extension-imports');
+const { AccountUsage } = require('./agents/usage-accounts');
 const { UsageTracker } = require('./agents/usage');
 const { CodexUsageTracker } = require('./codex/codex-usage');
 const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings, createCodexGuidance } = require('./agents/agent-onboarding');
@@ -356,6 +357,8 @@ try {
   accounts = projectAccounts;
 }
 
+const accountUsage = new AccountUsage({ usage, codexUsage, betaEnabled: () => Boolean(accounts) });
+
 function setMultipleAccounts(enabled) {
   if (!accountProfiles) return { error: t('Project accounts are unavailable.') };
   try {
@@ -448,7 +451,7 @@ const stateView = createViewState({
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
-  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage,
+  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage, accountUsage,
   harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
@@ -797,7 +800,7 @@ function clearTabRuntime(tab, { keepRows }) {
   hooks.assignments?.clear(tab.id);
   hooks.delivery?.clear(tab.id);
   sessions.clearTab(tab.id, { keepRows });
-  codexUsage.clearTab(tab.id);
+  accountUsage.clearTab(tab.id);
   helpers.delete(tab.id);
   immersiveChat.forget(tab);
 }
@@ -1784,7 +1787,7 @@ app.whenReady().then(async () => {
   }
   hooks.writeSettings(hookSettings, WRAP_EXE);
   wireHooks({
-    hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
+    hooks, tabs, sessions, usage, codexUsage, accountUsage, usagePolling, pushState, onToolUsed,
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
   });

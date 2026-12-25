@@ -102,7 +102,6 @@ function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMo
   permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
   return {
     kind: 'settings',
-    // Both WSL locations and the multiple accounts option are Windows-only.
     platform: text(platform),
     appVersion: text(appVersion),
     ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),

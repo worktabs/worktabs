@@ -30,7 +30,6 @@ class TabPorts {
       return entry && isOpen(entry.id) && key === this.key(entry.id);
     };
     this.limit = limit;
-    // The least recently used origin comes first.
     this.kept = new Map();
   }
 
