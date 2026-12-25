@@ -21,6 +21,12 @@ test('the file manager item reads Finder on macOS and Explorer elsewhere', () =>
   assert.equal(when('worktabs.revealInFinder'), 'isWorkspaceTrusted && isMac');
 });
 
+test('only trusted Windows file menus on supported hosts offer the default app', () => {
+  const items = manifest.contributes.menus['explorer/context'];
+  const item = items.find(entry => entry.command === 'worktabs.openWithDefaultApp');
+  assert.equal(item.when, 'isWorkspaceTrusted && isWindows && worktabs.canOpenWithDefaultApp && !explorerResourceIsFolder');
+});
+
 test('every command the manifest adds is registered and kept out of the command palette', () => {
   const source = fs.readFileSync(path.join(dir, 'extension.js'), 'utf8');
   const palette = manifest.contributes.menus.commandPalette;
@@ -99,7 +105,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     const commands = [];
     let grant, servers = 0;
     const vscode = {
-      commands: { registerCommand: name => commands.push(name) },
+      commands: { registerCommand: name => commands.push(name), executeCommand() {} },
       workspace: {
         getConfiguration: () => ({ inspect: () => undefined }),
         isTrusted: trusted,
@@ -114,6 +120,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     const context = {
       module: {}, process: { env: { WORKTABS_HOOK_URL: 'fixture' } },
       require: name => {
+        if (name === './default-app') return require('../helper-extension/default-app');
         if (name === './theme-settings') return require('../helper-extension/theme-settings');
         if (name === './chat-layout') return require('../helper-extension/chat-layout');
         return { vscode, http, crypto: require('node:crypto') }[name] || {};

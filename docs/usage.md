@@ -402,6 +402,8 @@ Right-click an open worktree for:
 
 Right-click a repository row for: Add worktree… (git repositories only), GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
 
+In a trusted Windows or WSL workspace, right-click a file in VS Code's Explorer and select **Open with Windows Default App**. For example, a `.pptx` file opens in PowerPoint if PowerPoint is your default app for presentations.
+
 "Open in File Explorer" and "Reveal in File Explorer" in the right-click menu of VS Code's explorer open a new tab in the frontmost File Explorer window if one is open (windows on another virtual desktop are not used). If none is open, they open a new window.
 
 On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Finder. They are not grouped into tabs ([limitations.md](limitations.md#macos)).
