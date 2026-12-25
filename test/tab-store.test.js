@@ -135,6 +135,9 @@ test('Chat or Code is saved, and read before the tabs are restored', async (t) =
   let atRestore;
   const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.chatChosen(); } },
     chatWidths: new ChatWidths(), present: () => true });
+  next.readSession();
+  assert.equal(next.chatChosen(), true);
+  assert.equal(atRestore, undefined, 'the window can choose a width without starting any tabs');
   next.restore();
   assert.equal(atRestore, true);
   assert.equal(restored.length, 0);
