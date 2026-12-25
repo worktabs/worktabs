@@ -10,7 +10,7 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
-To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. Only the first nonempty group starts expanded. Type to search all groups, including collapsed ones.
+To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. The icons match **Projects**, with a GitHub, GitLab, or Bitbucket logo for known hosts, a book for other repositories, and a folder for non-Git folders. Only the first nonempty group starts expanded. Type to search all groups, including collapsed ones.
 
 - **Projects with sessions** lists projects with conversations in open tabs, regardless of age. Each repository appears once, even if several worktrees have conversations.
 - **Used in the last 7 days** lists other projects where you sent a prompt or used a tab within the past seven days. Projects with prompts in that period come first, newest prompt first.

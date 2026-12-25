@@ -1,4 +1,4 @@
-function attachProjectPicker({ newChat, state, el, icon }) {
+function attachProjectPicker({ newChat, state, el, icon, logo, repoLogo }) {
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('project-picker'));
   const title = document.getElementById('project-title');
   const filter = /** @type {HTMLInputElement} */ (document.getElementById('project-filter'));
@@ -17,6 +17,7 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   const discovering = () => !state.reposKnown || !state.tabsKnown || state.readingRepos;
   let waitingForProjects = false;
   let revision = 0;
+  let shownProviders;
 
   function message(text) {
     const note = el('p', 'session-empty', text);
@@ -24,11 +25,24 @@ function attachProjectPicker({ newChat, state, el, icon }) {
     list.replaceChildren(note);
   }
 
+  function updateRepoIcon(button) {
+    const name = repoLogo(button.dataset.repoKey) || '';
+    if (button.dataset.logo === name) return;
+    button.dataset.logo = name;
+    const mark = name ? logo(name) : icon('repo');
+    if (button.firstElementChild) button.firstElementChild.replaceWith(mark);
+    else button.append(mark);
+  }
+
   function projectRow({ name, path, kind }) {
     const button = el('button', 'project');
     button.type = 'button';
     button.title = path;
-    button.append(icon(kind), el('span', '', name), el('small', '', path));
+    if (kind === 'repo') {
+      button.setAttribute('data-repo-key', keyOf(path));
+      updateRepoIcon(button);
+    } else button.append(icon(kind));
+    button.append(el('span', '', name), el('small', '', path));
     button.addEventListener('click', () => kind === 'repo' ? selectProject(name, path) : start(path));
     return button;
   }
@@ -64,6 +78,7 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   }
 
   function render() {
+    shownProviders = state.providers;
     const query = filter.value.trim().toLowerCase();
     const matching = ({ name, path }) => name.toLowerCase().includes(query) || path.toLowerCase().includes(query);
     // A search goes through every section and lists the matches without headings.
@@ -165,9 +180,14 @@ function attachProjectPicker({ newChat, state, el, icon }) {
   });
 
   return () => {
-    if (!dialog.open || !waitingForProjects || discovering()) return;
-    projectQuery = filter.value;
-    showProjects();
+    if (!dialog.open) return;
+    if (waitingForProjects && !discovering()) {
+      projectQuery = filter.value;
+      showProjects();
+    } else if (shownProviders !== state.providers) {
+      shownProviders = state.providers;
+      for (const button of list.querySelectorAll('[data-repo-key]')) updateRepoIcon(button);
+    }
   };
 }
 

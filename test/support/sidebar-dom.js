@@ -112,6 +112,14 @@ class Element {
     }
   }
 
+  replaceWith(node) {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.children;
+    siblings[siblings.indexOf(this)] = node;
+    node.parentNode = this.parentNode;
+    this.parentNode = null;
+  }
+
   replaceChildren(...nodes) {
     for (const child of this.children) child.parentNode = null;
     this.children = [];

@@ -4,6 +4,7 @@ const path = require('path');
 const test = require('node:test');
 const vm = require('vm');
 
+const { ICONS, LOGOS } = require('../src/sidebar/icons');
 const { sidebarTheme } = require('../src/window/theme');
 const { spendView, usageView } = require('../src/agents/usage');
 const { CodexUsageTracker } = require('../src/codex/codex-usage');
@@ -107,6 +108,41 @@ test('New chat keeps the empty Sessions view and its filters while choosing a wo
   trigger.click();
   rows()[0].click();
   assert.deepEqual(opened, [feature, folder]);
+});
+
+test('New chat updates repository logos without moving the selection or changing folder icons', async () => {
+  const repos = ['Alpha', 'beta', 'gamma', 'local', 'notes'].map((name) => ({
+    name, path: path.join('src', name), git: name !== 'notes', sources: ['ghq'],
+  }));
+  const providers = { [repos[0].path.toLowerCase()]: 'github', [repos[3].path]: 'none' };
+  let publish;
+  const host = new Proxy({
+    getState: async () => ({ tabs: [], removing: [], repoUsed: {} }),
+    getRepos: async () => ({ seq: 1, repos, reading: false, providers }),
+    onRepos: (callback) => { publish = callback; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const list = document.getElementById('project-list');
+  const filter = document.getElementById('project-filter');
+  const marks = () => list.querySelectorAll('.project').map((row) => row.querySelector('path').getAttribute('d'));
+  const book = ICONS.repo[0][1].d;
+  const folder = ICONS.folder[0][1].d;
+  document.getElementById('new-chat').click();
+  assert.deepEqual(marks(), [LOGOS.github, book, book, book, folder]);
+
+  filter.value = 'src';
+  filter.dispatchEvent({ type: 'input' });
+  const selected = list.querySelectorAll('.project')[1];
+  selected.focus();
+  list.scrollTop = 30;
+  publish({ seq: 2, repos, reading: false, providers: {
+    ...providers, [repos[1].path]: 'gitlab', [repos[2].path]: 'bitbucket', [repos[4].path]: 'github',
+  } });
+  assert.deepEqual(marks(), [LOGOS.github, LOGOS.gitlab, LOGOS.bitbucket, book, folder]);
+  assert.equal(filter.value, 'src');
+  assert.equal(list.scrollTop, 30);
+  assert.equal(document.activeElement, selected);
+  assert.equal(list.querySelectorAll('.project')[1], selected);
 });
 
 test('New chat ignores stale reads after cancellation or Back and starts once for a single worktree', async () => {
