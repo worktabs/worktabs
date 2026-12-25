@@ -65,6 +65,12 @@ cargo test --locked
 - `test/fixtures/outbound-policy.json` holds the cases of the outbound rules. `native/core/tests/policy_fixtures.rs` runs all of them, since the core decides. `test/network-policy-fixtures.test.js` runs the parts `src/network/` also reads: addresses, hosts, rules files, coverage and what Monitor records. When you change how a connection is decided, change the core and add a case there.
 - `test/core-binary.test.js` runs the JavaScript side against the real binary in `native/core/target` (release, else debug). It is skipped when there is no build. CI builds it before the tests.
 
+### Try project accounts on Windows and WSL
+
+Follow [Project accounts](usage.md#project-accounts-beta) with two disposable repositories. Keep A on the default sign-ins. Give B one additional sign-in at a time. Verify that B asks for a sign-in and stops automatic branch suggestions while A stays signed in. Repeat with a linked worktree, after suspension and after restarting Worktabs. Use separate development data and settings for automated checks.
+
+Worktabs keeps the switch, aliases, IDs and selections in `account-assignments/profiles.json` under its data directory. Client homes live in `agent-profiles/<id>` there on Windows and `~/.worktabs/agent-profiles/<id>` in each WSL distribution. The editor process and its children inherit those paths. The clients manage credentials. An alias cannot guarantee a billing identity or isolate OS users. A local login check cannot prove a cached session is still valid. Delivery through two different signed-in accounts remains unverified.
+
 ## App icon
 
 The Worktabs mark is three stacked editor windows in a Tokyo Night-inspired blue and violet palette. It belongs to Worktabs and does not use an agent provider's logo.

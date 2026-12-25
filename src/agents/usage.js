@@ -53,7 +53,7 @@ function windowsOf(event) {
 // only reports the windows when a rounded share or a reset time moves, so a window an event
 // lacks keeps its value (as the Claude Code extension does), until it resets.
 class UsageTracker {
-  constructor(file) {
+  constructor(file = null) {
     this.file = file;
     // key -> { utilization, resetsAt, at }; at is when it came (ms).
     this.windows = {};
@@ -62,6 +62,7 @@ class UsageTracker {
     this.spend = null;
     this.latest = -Infinity;
     this.status = 'Waiting for usage';
+    if (!file) return;
     let saved = {};
     try {
       saved = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
@@ -140,6 +141,7 @@ class UsageTracker {
   }
 
   save() {
+    if (!this.file) return;
     try {
       fs.writeFileSync(this.file, `${JSON.stringify({ windows: this.windows, spend: this.spend }, null, 2)}\n`);
     } catch {

@@ -226,11 +226,43 @@ test('subagents follow their parent one level in, and orphans stay at the top', 
   ]);
 });
 
+test('the picker lists each project with sessions once across worktrees and keeps plain folders separate', () => {
+  const view = state({
+    repos: [{ name: 'app', path: '/R/app', git: true }, { name: 'notes', path: '/notes', git: false }],
+    tabs: [
+      { folder: '/R/app-fix', repo: '/r/app', conversations: [{ state: 'idle' }] },
+      { folder: '/R/app-test', repo: '/R/app', conversations: [{ state: 'working' }] },
+      { folder: '/notes/drafts', repo: null, conversations: [{ state: 'idle' }] },
+      { folder: '/chat', repo: null, conversations: [{ state: 'done' }] },
+      { folder: '/empty', repo: null, conversations: [] },
+    ],
+    repoPrompted: { '/r/app': 20, '/notes/drafts': 10, '/empty': 7 * 86400000 },
+    repoUsed: { '/notes/drafts': 100 },
+  });
+  const { withSessions, recent, other } = model.projectChoices(view, 8 * 86400000);
+  assert.deepEqual(withSessions.map((p) => p.path), ['/R/app', '/notes/drafts', '/chat']);
+  assert.deepEqual(recent.map((p) => p.path), ['/empty']);
+  assert.deepEqual(other.map((p) => p.path), ['/notes']);
+});
+
+test('the picker includes exactly seven days of prompts and tab use and ignores older prompts when sorting', () => {
+  const now = Date.UTC(2026, 11, 25, 18);
+  const cutoff = now - 7 * 86400000;
+  const repos = ['old', 'opened', 'used', 'prompted', 'expired', 'alpha'].map((name) => ({ name, path: `/${name}`, git: true }));
+  const view = state({ repos,
+    repoPrompted: { '/prompted': cutoff, '/expired': cutoff - 1, '/used': cutoff - 1 },
+    repoUsed: { '/used': cutoff, '/old': cutoff - 1, '/opened': now },
+  });
+  const { recent, other } = model.projectChoices(view, now);
+  assert.deepEqual(recent.map((p) => p.name), ['prompted', 'opened', 'used']);
+  assert.deepEqual(other.map((p) => p.name), ['alpha', 'expired', 'old']);
+});
+
 test('the picker lists prompted projects newest first, then only used ones, then the rest by name', () => {
   const repos = ['zeta', 'beta', 'alpha', 'old', 'new', 'opened', 'closed'].map((name) => ({ name, path: `/R/${name}`, git: true }));
   const view = state({ repos, tabs: [{ id: 'z', folder: '/R/zeta', repo: '/R/zeta' }, { id: 'n', folder: '/notes', repo: null }],
     repoPrompted: { '/r/old': 10, '/r/new': 20 }, repoUsed: { '/r/old': 900, '/r/closed': 100, '/r/opened': 200, '/notes': 150 } });
-  const { recent, other } = model.projectChoices(view);
+  const { recent, other } = model.projectChoices(view, 7 * 86400000);
   assert.deepEqual(recent.map((p) => p.name), ['new', 'old', 'opened', 'notes', 'closed']);
   assert.deepEqual(recent[3], { name: 'notes', path: '/notes', kind: 'folder' });
   // An open tab alone does not put a project above the others.

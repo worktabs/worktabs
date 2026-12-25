@@ -40,13 +40,14 @@ function dialogOptions(options = {}) {
 // GitHub, so that the form offers issues and pull requests; unless told it is not, it is. It
 // waits its turn with the others. Its page answers 0 once it has made the worktree; closed
 // without one, it answers 1.
-/** @param {{ repo?: string, name?: string, github?: boolean }} [options] */
-function worktreeDialog({ repo, name, github } = {}) {
+/** @param {{ repo?: string, name?: string, github?: boolean, accountLabel?: string }} [options] */
+function worktreeDialog({ repo, name, github, accountLabel } = {}) {
   return {
     kind: 'worktree',
     repo: text(repo),
     name: text(name),
     github: github !== false,
+    ...(accountLabel ? { accountLabel: text(accountLabel) } : {}),
     buttons: [t('Create'), t('Cancel')],
     defaultId: 0,
     cancelId: 1,
@@ -96,12 +97,11 @@ function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
 /** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
- *   permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
-function settingsDialog({ agents, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
+ *   accountProfiles?: { id: string, agent: string, name: string }[], permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
+function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
   permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
   return {
     kind: 'settings',
-    // The Locations page shows WSL only on Windows, before its own read answers.
     platform: text(platform),
     appVersion: text(appVersion),
     ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),
@@ -114,6 +114,7 @@ function settingsDialog({ agents, defaultAgent, codexApprovalMode = 'auto-review
     stalledDays: Number.isInteger(stalledDays) ? stalledDays : 7,
     outboundRecording: outboundRecording === true,
     agents: Array.isArray(agents) ? agents.map(text) : [],
+    ...(platform === 'win32' && Array.isArray(accountProfiles) ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
     defaultAgent: text(defaultAgent),
     codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
     // As the settings file has them: the page shows a value it does not offer as it is.

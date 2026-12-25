@@ -493,6 +493,8 @@ body {
   white-space: nowrap;
 }
 
+#project-list .count { flex: none; }
+
 #project-list button:focus-visible small {
   white-space: normal;
   overflow-wrap: anywhere;

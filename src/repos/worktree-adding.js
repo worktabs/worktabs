@@ -11,7 +11,7 @@ const { samePath } = require('../util');
 // the new tab takes the focus as the dialog closes (dialog-view.js). `send(channel, ...args)`:
 // to the side bar's page.
 function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWorktree, setBranchLink, gitMessage,
-  firstPrompt, openTab, tabs, forgetFocus, send, refreshGit, messageBox }) {
+  firstPrompt, openTab, tabs, forgetFocus, send, refreshGit, messageBox, accountLabel = null }) {
   // Asks for a new worktree of the repository in the dialog that adds one. One is enough:
   // clicking "+" again while it is up does not queue another. It offers issues and pull requests
   // only for a repository on GitHub: as the remotes read for the side bar say
@@ -22,7 +22,14 @@ function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWor
     const known = remotes().get(repo.toLowerCase());
     const github = known ? Boolean(known.url) : Boolean(await githubRepo(repo));
     if (blocked()) return;
-    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github });
+    let label;
+    try {
+      label = accountLabel?.(repo);
+    } catch (error) {
+      messageBox({ type: 'error', message: error.message });
+      return;
+    }
+    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github, accountLabel: label });
   }
 
   // Whether `repo` is the repository of the dialog that adds a worktree, which is in front: what

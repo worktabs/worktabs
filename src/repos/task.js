@@ -8,6 +8,7 @@ const os = require('os');
 const { authenticationFailure, authenticationMessage, cliFailureMessage, resolveAgentCli } = require('../agents/agent-cli');
 const { githubRepo } = require('./github');
 const { t } = require('../i18n');
+const { checkedAccountEnv } = require('../agents/account-env');
 const { recentBranches } = require('./worktrees');
 const { gitMessage, runAt } = require('../commands');
 const { parseLinuxPath } = require('../wsl/wsl');
@@ -203,31 +204,32 @@ function branchNameIn(output) {
   return null;
 }
 
-function runSuggestion(run, folder, binary, args, cwd) {
+function runSuggestion(run, folder, binary, args, cwd, accountEnv) {
+  const options = { shellEnv: true, input: '', ...(accountEnv && { env: accountEnv }) };
   const wsl = parseLinuxPath(folder);
   // runAt starts WSL commands in the user's home. Keep Claude away from project guides,
   // and let Codex use the selected repository, just as the local invocation does.
-  if (wsl) return run(folder, 'sh', ['-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, binary, ...args], 90 * 1000, { shellEnv: true, input: '' });
+  if (wsl) return run(folder, 'sh', ['-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, binary, ...args], 90 * 1000, options);
   // The prompt is already in argv. Closing stdin avoids the CLI waiting for piped input.
-  return run(folder, binary, args, 90 * 1000, { shellEnv: true, cwd, input: '' });
+  return run(folder, binary, args, 90 * 1000, { ...options, cwd });
 }
 
 // claude -p where the repository is (claude's login is there too): without tools, MCP servers,
 // slash commands or the user's settings (their hooks would run for it), and without keeping the
 // conversation, which would show among the user's Claude conversations. Here in the temporary
 // folder, so that no project's agent guide goes along.
-async function askClaude(folder, prompt, { resolve = resolveAgentCli, run = runAt, ...options } = {}) {
+async function askClaude(folder, prompt, { resolve = resolveAgentCli, run = runAt, accountEnv = undefined, ...options } = {}) {
   const binary = await resolve(folder, 'claude', options);
   const args = ['-p', prompt, '--model', NAMING_MODEL, '--system-prompt', NAMING, '--no-session-persistence'];
   args.push('--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', '');
-  return runSuggestion(run, folder, binary, args, parseLinuxPath(folder) ? '/tmp' : os.tmpdir());
+  return runSuggestion(run, folder, binary, args, parseLinuxPath(folder) ? '/tmp' : os.tmpdir(), accountEnv);
 }
 
 // codex exec where the repository is (Codex's login is there too): read-only sandbox, with the
 // naming instruction in the prompt so no project instructions need to be trusted for the format.
-async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt, ...options } = {}) {
+async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt, accountEnv = undefined, ...options } = {}) {
   const binary = await resolve(folder, 'codex', options);
-  return runSuggestion(run, folder, binary, ['exec', '--sandbox', 'read-only', `${NAMING}\n\n${prompt}`], parseLinuxPath(folder)?.path || folder);
+  return runSuggestion(run, folder, binary, ['exec', '--sandbox', 'read-only', `${NAMING}\n\n${prompt}`], parseLinuxPath(folder)?.path || folder, accountEnv);
 }
 
 // A name for the task's branch, which the selected agent thinks of in the style of the
@@ -237,12 +239,21 @@ async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt
 /**
  * @param {string} folder
  * @param {{ kind: string, number?: number, title?: string, text?: string }} task
- * @param {{ ask?: Function | null, agent?: string, extensionsDir?: string, [key: string]: any }} [options]
+ * @param {{ ask?: Function | null, agent?: string, extensionsDir?: string,
+ *   accountEnvFor?: (folder: string, agent: string) => Promise<Record<string, string> | undefined>, [key: string]: any }} [options]
  */
-async function suggestBranch(folder, task, { ask = null, agent = 'claude', ...options } = {}) {
+async function suggestBranch(folder, task, { ask = null, agent = 'claude', accountEnvFor, ...options } = {}) {
   const branches = await recentBranches(folder).catch(() => []);
   let output;
   const command = agent === 'codex' ? 'codex' : 'claude';
+  if (accountEnvFor || options.accountEnv !== undefined) {
+    try {
+      const env = accountEnvFor ? await accountEnvFor(folder, command) : options.accountEnv;
+      options.accountEnv = checkedAccountEnv(env, Boolean(parseLinuxPath(folder)), command);
+    } catch (error) {
+      return { error: error.message };
+    }
+  }
   try {
     output = await (ask || (command === 'codex' ? askCodex : askClaude))(folder, namingPrompt(task, branches), options);
   } catch (error) {

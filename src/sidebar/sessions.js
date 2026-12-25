@@ -1,6 +1,6 @@
 // Sessions uses the same tab snapshots and reveal action as Projects. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName, text }) {
+function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, logo, repoLogo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName, text }) {
   const { LABELS, WSL_PATH, AGENT_LABELS } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
@@ -11,7 +11,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, a
   // Refresh and add act on the repository list, which only Projects shows.
   const repoActions = document.getElementById('repo-actions');
   const newChat = /** @type {HTMLButtonElement} */ (document.getElementById('new-chat'));
-  const updatePicker = attachProjectPicker({ newChat, state, el, icon });
+  const updatePicker = attachProjectPicker({ newChat, state, el, icon, logo, repoLogo });
   const attentionTitle = el('h2', 'session-title', t('Needs attention'));
   const dates = createSessionDates(pageLanguage, loadStored('sessionFolds', []));
   let today;

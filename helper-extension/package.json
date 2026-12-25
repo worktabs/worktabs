@@ -3,7 +3,8 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.11.1",
+  "version": "0.12.1",
+  "l10n": "./l10n",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -136,6 +137,14 @@
       {
         "command": "worktabs.revealInFinder",
         "title": "%revealInFinder%"
+      },
+      {
+        "command": "worktabs.openWithDefaultApp",
+        "title": "%openWithDefaultApp%"
+      },
+      {
+        "command": "worktabs.openWithMacDefaultApp",
+        "title": "%openWithMacDefaultApp%"
       }
     ],
     "menus": {
@@ -143,12 +152,22 @@
         {
           "command": "worktabs.revealInExplorer",
           "when": "isWorkspaceTrusted && !isMac",
-          "group": "navigation@20"
+          "group": "0_worktabs@1"
         },
         {
           "command": "worktabs.revealInFinder",
           "when": "isWorkspaceTrusted && isMac",
-          "group": "navigation@20"
+          "group": "0_worktabs@1"
+        },
+        {
+          "command": "worktabs.openWithDefaultApp",
+          "when": "isWorkspaceTrusted && isWindows && worktabs.canOpenWithDefaultApp && !explorerResourceIsFolder",
+          "group": "0_worktabs@2"
+        },
+        {
+          "command": "worktabs.openWithMacDefaultApp",
+          "when": "isWorkspaceTrusted && isMac && worktabs.canOpenWithDefaultApp && !explorerResourceIsFolder",
+          "group": "0_worktabs@2"
         }
       ],
       "commandPalette": [
@@ -158,6 +177,14 @@
         },
         {
           "command": "worktabs.revealInFinder",
+          "when": "false"
+        },
+        {
+          "command": "worktabs.openWithDefaultApp",
+          "when": "false"
+        },
+        {
+          "command": "worktabs.openWithMacDefaultApp",
           "when": "false"
         }
       ]

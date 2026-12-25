@@ -204,6 +204,8 @@ function appIpcRoutes(app) {
       'settings:return-to-stable': fromSettings(() => app.canCheckApp() ? app.selfUpdate.check({ manual: true, returnToStable: true }) : null),
       'settings:open-file': fromSettings(app.openConfigFile),
       'settings:save': fromSettings(app.saveSettings),
+      'settings:set-multiple-accounts': fromSettings((enabled) => app.setMultipleAccounts(enabled)),
+      'settings:edit-account': fromSettings((change) => app.editAccountProfile(change)),
       // "Check for updates at start" on the Extensions and updates page, saved at once.
       'settings:update-check': fromSettings((on) => app.setUpdateCheck(on)),
       // The Locations page. Its rows are saved with Save (settings:save); a root is added at

@@ -5,6 +5,8 @@ const { ConversationStore } = require('../src/conversations/conversation-store')
 const { HookServer } = require('../src/conversations/hooks');
 const { sessionRisks } = require('../src/conversations/session-risks');
 const { serverName } = require('../src/mcp/agent-tokens');
+const { sessionCards } = require('../src/sidebar/model');
+const { createSessionDates } = require('../src/sidebar/session-dates');
 const { sessionOverview } = require('../src/window/session-overview');
 
 function setup() {
@@ -13,11 +15,57 @@ function setup() {
   const observer = new CodexObserver((event) => { events.push(event); tracker.handleCodex('tab', event, 'wsl:ubuntu:100'); });
   const send = (method, params = {}, id) => observer.server({ method, params: { threadId: 'thread', ...params }, ...(id === undefined ? {} : { id }) });
   const state = () => tracker.conversations('tab').find((c) => c.threadId === 'thread')?.state;
-  return { tracker, observer, events, send, state };
+  const cards = () => sessionCards([{ id: 'tab', folder: '/repo', conversations: tracker.displayRows('tab') }]);
+  return { tracker, observer, events, send, state, cards };
 }
 
+test('Sessions puts a new Codex chat in Today before the first user message arrives', () => {
+  const { tracker, send, cards } = setup();
+  let now = new Date(2026, 0, 8, 12).getTime();
+  tracker.now = () => now;
+  const dates = createSessionDates('en');
+  const today = dates.day(new Date(now));
+  send('thread/started', { thread: { id: 'thread', status: { type: 'idle' } } });
+  assert.deepEqual(cards(), []);
+  send('turn/started', { turn: { id: 'turn' } });
+  assert.equal(dates.groups(cards(), today)[0].key, 'today');
+  assert.equal(tracker.tabPromptAt('tab'), 0);
+  assert.equal(tracker.history('tab')[0].lastPromptAt, undefined);
+
+  now += 1000;
+  send('item/started', { turnId: 'turn', item: { type: 'userMessage', id: 'm', content: [] } });
+  assert.equal(cards()[0].lastPromptAt, now);
+  assert.equal(tracker.tabPromptAt('tab'), now);
+});
+
+test('Sessions dates only the first live activity while a new Codex chat awaits its prompt', () => {
+  const { tracker, send, cards } = setup();
+  let now = 10;
+  tracker.now = () => now;
+  send('thread/started', { thread: { id: 'thread', status: { type: 'idle' } } });
+  send('thread/status/changed', { status: { type: 'active' } });
+  assert.equal(cards()[0].lastPromptAt, 10);
+  now = 20;
+  send('turn/started', { turn: { id: 'turn' } });
+  assert.equal(cards()[0].lastPromptAt, 10);
+  send('turn/completed', { turn: { id: 'turn', status: 'interrupted' } });
+  assert.equal(cards()[0].lastPromptAt, 0);
+});
+
+test('an already active new thread sorts above a simultaneous prompt and undated history', () => {
+  const { tracker, send, cards } = setup();
+  const dates = createSessionDates('en');
+  const now = Date.now();
+  tracker.now = () => now;
+  tracker.restoreHistory('tab', [{ agent: 'codex', threadId: 'older', lastPromptAt: now }, { agent: 'codex', threadId: 'saved' }]);
+  send('turn/started', { threadId: 'saved', turn: { id: 'resume' } });
+  send('thread/started', { thread: { id: 'thread', status: { type: 'active' } } });
+  const groups = dates.groups(cards(), dates.day(new Date(now)));
+  assert.deepEqual(groups.map((group) => group.rows.map((card) => card.conversation.threadId)), [['thread', 'older'], ['saved']]);
+});
+
 test('only new live user messages advance Codex prompt order, once per item', () => {
-  const { send, observer, tracker, events } = setup();
+  const { send, observer, tracker, events, cards } = setup();
   let now = 10;
   tracker.now = () => now;
   const item = { type: 'userMessage', id: 'm1', content: [{ type: 'text', text: 'private' }] };
@@ -27,6 +75,7 @@ test('only new live user messages advance Codex prompt order, once per item', ()
   assert.equal(stamp(), 0);
   send('turn/started', { turn: { id: 'turn' } });
   assert.equal(stamp(), 0);
+  assert.equal(cards()[0].lastPromptAt, 0);
   send('item/started', { item, turnId: 'turn' });
   assert.equal(stamp(), 10);
   now = 20;

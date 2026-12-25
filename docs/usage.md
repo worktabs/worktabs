@@ -10,13 +10,19 @@ Claude Code and Codex conversations share the state badges and the working and w
 
 Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Code, GitHub or Agents in place.
 
-To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. **Recent projects** lists those you prompted in, newest first, then those whose tabs you only used. **Other projects** holds the rest by name and starts collapsed, unless there are no recent projects. Typing searches both. You can also choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
+To start a conversation in **Sessions**, choose **New chat**. You can do this even when the list is empty. In **Select a project**, choose a repository or folder. The icons match **Projects**, with a GitHub, GitLab, or Bitbucket logo for known hosts, a book for other repositories, and a folder for non-Git folders. Only the first nonempty group starts expanded. Type to search all groups, including collapsed ones.
+
+- **Active** lists projects with conversations in open tabs, regardless of age. Each repository appears once, even if several worktrees have conversations.
+- **Used in the last 7 days** lists other projects where you sent a prompt or used a tab within the past seven days. Projects with prompts in that period come first, newest prompt first.
+- **Other projects** lists the rest by name, including projects you last used more than seven days ago.
+
+You can also choose **Open folder…** to browse. If the repository has several worktrees, choose the one you want. Worktabs opens a blank chat with the tab's agent and keeps **Sessions** selected. Nothing is sent until you submit a message.
 
 The picker has its own filter. Press Escape to cancel without changing the current conversation or your session filters.
 
 Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
-**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
+**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. When you start a new Codex chat, **Sessions** uses the start time to show it under **Today** until Codex reports the first prompt. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 
@@ -247,18 +253,18 @@ Worktabs also waits up to five seconds for the requested thread to appear in the
   - For working and waiting, elapsed time shows how long the state has lasted ("12 min", "1 h", "2 d"). For done and error, it shows how long ago the turn ended ("5 min ago").
   - The count starts again from 0 each time the state changes. When you approve and Claude goes back to work, the working time counts from the approval.
   - After a restart, an idle conversation without a recorded result shows how long ago you sent the last prompt, if known. The tooltip identifies this time. Opening a conversation leaves it unchanged.
-- In the tab in front, the row of the conversation that a chat in view shows (in the right panel or an editor tab) is highlighted, as the row of the tab in front is. Its worktree row then keeps only the line at its left, so that one row stands out. With a chat in the right panel and another in an editor tab, both rows are highlighted.
+- In the tab in front, the row of the conversation that a chat in view shows (in the chat panel or an editor tab) is highlighted, as the row of the tab in front is. Its worktree row then keeps only the line at its left, so that one row stands out. When the chat panel and an editor tab show different conversations, both rows are highlighted.
   - It follows a switch made inside the chat (from its history, or "New session") a moment after you click or press Enter or Escape in the tab, and when a conversation starts or a prompt is sent.
   - While the chat is hidden or still loading, shows VS Code's own chat, or shows a conversation that cannot be identified, no conversation row is highlighted, and the worktree row is highlighted as before. A new conversation gets its highlight once its row appears.
-- Click a conversation row to switch to its tab and bring that conversation to the front. For a conversation in an editor tab, that editor tab comes to the front. For a conversation in the right panel (chat panel), the right panel switches to that conversation.
+- Click a conversation row to switch to its tab and bring that conversation to the front. For a conversation in an editor tab, that editor tab comes to the front. For one in the chat panel, that panel switches to the conversation.
   - The work area shows the current startup step and elapsed time. Press **F6** to reach the startup controls. Choose **Show details** for completed steps and planned extensions. A filled bar measures only the current transfer or extraction. Once the editor opens, a strip above it follows the request until the conversation opens.
   - While waiting for the helper, **Cancel**, switching tabs, closing the tab or restarting its server cancels the selection. Shared extension preparation can continue. Only the latest selection goes to the helper. Once sent, the request can no longer be cancelled.
   - After 90 seconds without startup progress, you can keep waiting or retry. **Reload and retry** reloads the workbench once if the server is running but the helper has not registered. After ten minutes, automatic opening pauses until you retry. If startup fails, fix the problem shown in the tab and select the conversation again.
   - For troubleshooting, `logs/reveal.log` records a random ID per attempt, startup and opening events, and elapsed milliseconds. The events distinguish preparation, waiting for a shared sync, checking versions, copying each package, installing it, starting the server, connecting, helper registration and the response to the open command. For Codex, the final opened event requires the exact thread in view. The log omits paths, credentials, extension names and conversation details.
-- When you start a new conversation in the right panel, or pick another one from the history, the previous conversation keeps running in the background (its claude process stays). So the row of the previous conversation stays too. Click the row to switch the right panel back to it. A row stays after its claude ends too, until you archive it.
+- When you start a new conversation in the chat panel, or pick another one from the history, the previous conversation keeps running in the background (its claude process stays). So the row of the previous conversation stays too. Click the row to switch the chat panel back to it. A row stays after its claude ends too, until you archive it.
 - Hover over the row of an idle, done, or error conversation to see an archive button. Press it to remove the row from the list.
   - The conversation's claude is not stopped. If it is still working in the background, it goes on. This is the same as archiving in the Claude Code extension's conversation list.
-  - Working and waiting-for-approval conversations cannot be archived. An archived conversation comes back to the list when it starts working or waits for approval again (such as when you open it from the right panel's history and send a prompt). There is no undo button, so use this to bring one back.
+  - Working and waiting-for-approval conversations cannot be archived. An archived conversation comes back to the list when it starts working or waits for approval again (such as when you open it from the chat panel's history and send a prompt). There is no undo button, so use this to bring one back.
   - Archiving a done conversation you have not seen marks it as seen.
   - The archive is a mark only inside Worktabs. It survives a restart. It does not call Codex's `thread/archive` or move its stored thread log. When the running Codex extension reports that a thread was actually archived or deleted, Worktabs removes its saved row too. Closing a loaded thread alone does not remove its saved row.
 - A worktree row's badge is the most urgent state among the conversations of that worktree. Archived conversations do not count.
@@ -293,13 +299,18 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 **Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
 
-- Chat or Code is one choice for all tabs. Only pressing one of the two buttons changes it, and it is kept across restarts of Worktabs. It starts as Code. Switching tabs, or opening a conversation or a new chat, keeps the view.
+In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. The terminal opens below the editor in the default layout.
+
+Worktabs moves the chat only when VS Code shows the agent in its secondary sidebar beside the editor. Other views and unsupported layouts keep VS Code's usual arrangement. Switching back to **Chat** hides the editor and restores the chat to the full area beside Sessions.
+
+- Chat or Code is one choice for all tabs. Worktabs starts in Code and remembers your choice across restarts. Switching tabs, or opening a conversation or a new chat, keeps the view.
 - Chat and Code remember separate window widths across restarts. They start at the same width. Resize the window in either view to change just that width. The two views share the height and position. Worktabs moves the window left if the wider view would run off the display. Switching views leaves maximized, minimized, full-screen and snapped windows alone.
 - A tab that you open, resume or restart in Chat stays covered by its startup screen until the chat is ready, so the editor does not show first. The cover comes off early if the folder is not trusted yet, and after 15 seconds at the latest. Press **Code** meanwhile to start in Code.
 - **Chat** can be pressed once VS Code has started and you trust the folder. A folder you have not trusted shows the whole workbench, and follows the choice once you trust it.
-- Opening a file, or anything else that shows the editor, brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
+- When a file link in a Claude Code or Codex response opens in the active tab's editor, Worktabs switches all tabs to **Code** and restores its window width. Press **Chat** to return to the previous Chat width. External links and links that fail to open a file leave the choice and width alone.
+- Showing the editor another way brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
 - If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
-- If the right sidebar is closed or shows something else, **Chat** shows the tab's agent first.
+- If the secondary sidebar is closed or shows something else, **Chat** shows the tab's agent first.
 - Escape closes the Agents or GitHub page over a tab and returns to whichever view the tab was in.
 
 ### Width
@@ -319,6 +330,21 @@ The sidebar's colors follow the VS Code theme of the tab in front (background, t
 
 - Worktabs uses light and dark sets of colors for state marks, the WSL tag and usage bars. The selected worktree keeps the theme's leading edge when a conversation needs approval.
 - The last theme matched is kept in `theme.json` in the data folder, and the next start shows those colors first. If no theme has ever been read, the colors follow the OS light or dark mode.
+
+## Project accounts (beta)
+
+On Windows, open **Settings > Agents** and turn on **Use multiple accounts (beta)**. The switch applies immediately. Leave it off to keep the usual sign-ins. Try this on disposable projects first. The account names are labels you choose. Check the actual sign-in in each extension before sending work.
+
+1. In **Settings > Accounts**, add a name for Claude Code or Codex. You can reuse it across projects. Each agent has its own list.
+2. Close the project's tabs and any open **Add worktree** dialog. Right-click the main repository in **Projects**, choose **Project accounts**, then pick an agent and a name. Other agents keep their current sign-in.
+3. Open the project and sign in through the extension. Windows and each WSL distribution need separate sign-ins. All linked worktrees use the choices for the main repository. SSH and macOS do not support project accounts.
+4. Check the header and the account shown when creating a worktree. If a branch suggestion needs a sign-in, open an existing tab to sign in or type a branch name yourself.
+
+Each combination of accounts has its own editor layout and synchronized settings. If Worktabs cannot match a saved conversation to the current selection, it stops the tab. Close it, select the original accounts and reopen it. Use **Default** for conversations from before the beta. Switching accounts does not move conversations between accounts.
+
+The sidebar shows limits for the active tab. For an additional account or a WSL tab, it uses reports from that agent. If there is no matching report, usage can be unavailable. The Dashboard and Harness still summarize activity on this computer. Adding a name does not add its log directory to Dashboard scans.
+
+To turn the feature off, close the affected tabs and choose **Default** for each assigned agent in each project first. Removing a name leaves its client files on disk. Projects that still reference it need an explicit choice.
 
 ## Confirmation and warning dialogs
 
@@ -365,7 +391,7 @@ The Codex permission control shows the effective mode. When automatic review is 
 
 Open the Claude panel with "New session" from the Claude icon (Session Manager) in the activity bar. The conversation history lives in `~/.claude`, so conversations from other VS Code windows and the CLI also appear in the list.
 
-In a tab opened for the first time (such as a new worktree), the app shows the Claude Code chat panel in VS Code's right sidebar. The focus stays in the editor. VS Code first shows its built-in chat there, but it is empty because the AI features are turned off. Tabs where you closed the right sidebar or switched it to another view are left as they are ([architecture.md](architecture.md#helper-extension)).
+In a tab opened for the first time (such as a new worktree), the app shows the Claude Code chat panel in VS Code's secondary sidebar. The focus stays in the editor. VS Code first shows its built-in chat there, but it is empty because the AI features are turned off. Tabs where you closed the secondary sidebar or switched it to another view are left as they are ([architecture.md](architecture.md#helper-extension)).
 
 The chat panel gets the same width as the chat panel of the same repository's primary. When primary is opened for the first time, for worktrees of a repository whose primary has never been opened, and for folders that are not git, the width makes the editor and the chat panel about 2:1. Even when primary is closed (and after the app restarts), the app uses the primary width it remembers. From the second time on, the width stays as VS Code remembers it (the width you set) ([architecture.md](architecture.md#width-of-the-right-chat-panel)).
 
@@ -402,9 +428,11 @@ Right-click an open worktree for:
 
 Right-click a repository row for: Add worktree… (git repositories only), GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
 
-"Open in File Explorer" and "Reveal in File Explorer" in the right-click menu of VS Code's explorer open a new tab in the frontmost File Explorer window if one is open (windows on another virtual desktop are not used). If none is open, they open a new window.
+In a trusted workspace, right-click a file in VS Code's Explorer. On Windows, including WSL tabs, select **Worktabs: Open with Windows Default App**. On macOS, select **Worktabs: Open with macOS Default App**. SSH tabs do not offer these commands. For example, a `.pptx` file opens in PowerPoint if PowerPoint is your default app for presentations.
 
-On macOS, these are "Open in Finder" and "Reveal in Finder", and they open in Finder. They are not grouped into tabs ([limitations.md](limitations.md#macos)).
+"Open in File Explorer" and "Worktabs: Reveal in File Explorer" in the right-click menu of VS Code's explorer open a new tab in the frontmost File Explorer window if one is open (windows on another virtual desktop are not used). If none is open, they open a new window.
+
+On macOS, these are "Open in Finder" and "Worktabs: Reveal in Finder", and they open in Finder. They are not grouped into tabs ([limitations.md](limitations.md#macos)).
 
 ### Suspend and restore
 

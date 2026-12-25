@@ -13,13 +13,13 @@ const line = (record) => JSON.stringify(record) + '\n';
 const codexLine = (seconds, turn_id = 'turn') => line({ timestamp: date(seconds), type: 'event_msg',
   payload: { type: 'agent_message', turn_id, message: 'PRIVATE' } });
 
-function fixture(t) {
+function fixture(t, homeOf = undefined) {
   let seconds = 0;
   const store = new ConversationStore({ now: () => seconds * 1000 });
   let content = Buffer.alloc(0);
   let failed = false;
   const probes = [], ranges = [];
-  const rollouts = new RolloutProgress({ root, stat: (file) => {
+  const rollouts = new RolloutProgress({ root, homeOf, stat: (file) => {
     probes.push(file);
     return { size: content.length, ino: 1 };
   } });
@@ -48,6 +48,18 @@ function fixture(t) {
   return { store, observer, probes, ranges, send, start, hook, poll, at, row: () => store.snapshot()[0],
     write: (text) => { content = Buffer.from(text); }, fail: (value) => { failed = value; } };
 }
+
+test('Codex recovery reads only the active home of the tab', async t => {
+  const work = path.resolve('work');
+  const f = fixture(t, id => id === 'tab' ? work : undefined);
+  f.start();
+  await f.poll(65);
+  assert.deepEqual(f.probes, []);
+  const file = rollout('chat').replace(root, path.join(work, 'sessions'));
+  f.store.sessions.get('codex:tab:chat').rollout = file;
+  await f.poll(100);
+  assert.deepEqual(f.probes, [file]);
+});
 
 test('a quiet command is protected through silence, a long approval and later progress', async (t) => {
   const f = fixture(t);

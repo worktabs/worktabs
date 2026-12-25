@@ -1,6 +1,6 @@
 // The form of the dialog that adds a worktree (see worktreeDialog in message-box.js): what the
 // worktree is for, an issue, a pull request to review or the work in words (optional; words
-// alone for a repository that is not on GitHub), and the name of its branch, which claude can
+// alone for a repository that is not on GitHub), and the name of its branch, which the default agent can
 // think of from that (a pull request has its own). The main process reads the issue or pull
 // request (describeTask in task.js), says what adding the branch would do (planWorktree), thinks
 // of a name (suggestBranch) and makes the worktree. formKey comes from keys.js, answer from
@@ -26,7 +26,7 @@ const ISSUE_LIKE = /^#?\d+$|^https?:\/\/\S+\/(issues|pull)\/\d+/i;
 //   taskRead: the last read of the task field, { text, read, result } (result undefined until
 //     it is read; describeTask's otherwise)
 //   plan, planFor: what adding the branch would do (planWorktree's), and for what (planKey)
-//   suggesting: while claude thinks of a name, the task text it thinks for
+//   suggesting: while the default agent thinks of a name, the task text it thinks for
 //   busy: while the worktree is being made
 //   error: what went wrong with the name or the making, shown under the branch
 let form = null;
@@ -36,6 +36,9 @@ function showAddForm(dialog) {
   form = { dialog, taskRead: null, taskTimer: null, plan: null, planFor: null, planTimer: null, suggesting: null, busy: false, error: null };
   addRepoEl.textContent = dialog.name;
   addRepoEl.title = dialog.repo;
+  const account = document.getElementById('worktree-account');
+  account.textContent = dialog.accountLabel || '';
+  account.hidden = !dialog.accountLabel;
   // Outside GitHub there is nothing for gh to read: the field is for words alone.
   taskLabelEl.textContent = dialog.github ? t('Issue, PR, or what to do (can be left empty)') : t('What to do (can be left empty)');
   taskEl.placeholder = dialog.github ? t('#20, the URL of an issue or PR, or what to do in a sentence') : t('What to do, in a sentence');
@@ -101,7 +104,7 @@ function readTask() {
   return read && read.text === taskEl.value ? read.result : undefined;
 }
 
-const TEXT_HINT = t('Taken as what to do: for the branch name, and in the input box of a new Claude conversation.');
+const TEXT_HINT = t('Your task is used for branch name suggestions and as a chat draft in the new worktree.');
 const NUMBER_HINT = t('Without a GitHub remote, issues cannot be read. Write what to do in a sentence, and a branch name can be suggested.');
 const PULL_STATES = { MERGED: t('merged'), CLOSED: t('closed') };
 
@@ -109,7 +112,7 @@ const PULL_STATES = { MERGED: t('merged'), CLOSED: t('closed') };
 // comes from, owner:branch for one in a fork, as GitHub writes it.
 function taskHint() {
   const text = taskEl.value.trim();
-  if (!text) return [t('Write it and press "Suggest a branch name" or Enter, and the branch name below is suggested. The new worktree has it in the input box of a new Claude conversation.'), false];
+  if (!text) return [t('Enter a task and press Enter to suggest a branch name. The task also appears as a chat draft in the new worktree.'), false];
   const result = readTask();
   if (result === undefined) return readsGithub(text) ? [t('Reading from GitHub…'), false] : [TEXT_HINT, false];
   if (result.error) return [result.error, true];
@@ -182,7 +185,7 @@ function branchHint() {
   return [text, false];
 }
 
-// Asks claude for a name from the task, into the branch field (in place of what is there); a
+// Asks the default agent for a name from the task, into the branch field (in place of what is there); a
 // pull request's is the branch it is checked out into, without asking. A task changed meanwhile
 // drops the name.
 async function suggest() {
