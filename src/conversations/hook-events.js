@@ -5,6 +5,7 @@
 const path = require('path');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
 const { RECORD_ONLY_EVENTS } = require('./hooks');
+const { AccountUsage } = require('../agents/usage-accounts');
 
 // A Linux path from a tab in WSL as the app reads it; any other path as it is.
 function localPath(folder, target) {
@@ -30,7 +31,7 @@ const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
 // chat in view may show another one (SeenConversations reads it again). `harness`: the
 // HarnessRecord that counts what the sessions use (always kept, #517).
-function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pushState, onToolUsed,
+function wireHooks({ hooks, tabs, sessions, usage, codexUsage, accountUsage = new AccountUsage({ usage, codexUsage }), usagePolling, pushState, onToolUsed,
   conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness }) {
   // The tab of each session the record counts for, kept past the tab's closing: a closing tab
   // leaves the list before its sessions' last transcript lines are read (release-claude).
@@ -67,17 +68,25 @@ function wireHooks({ hooks, tabs, sessions, usage, codexUsage, usagePolling, pus
     sessions.handleCodex(tabId, { ...input, cwd: localPath(tab.folder, input.cwd) }, procId);
     if (input.loaded) conversationStarted(tab);
   });
-  hooks.on('usage', (input) => {
-    if (usage.take(input)) pushState();
+  hooks.on('agent-start', (tabId, agent, procId) => {
+    const tab = tabs.get(tabId);
+    if (live(tab)) accountUsage.started(tab, agent, procId);
+  });
+  hooks.on('usage', (input, tabId, procId) => {
+    const tab = tabs.get(tabId);
+    if (tabId && !live(tab)) return;
+    if (accountUsage.source(tab, 'claude', procId)?.take(input)) pushState();
   });
   hooks.on('codex-observer', (tabId) => {
     const tab = tabs.get(tabId);
     if (live(tab)) tab.codexObserved = true;
   });
   hooks.on('codex-usage', (tabId, input, procId) => {
-    if (!live(tabs.get(tabId))) return;
-    if (codexUsage.take(tabId, procId, input)) pushState();
-    if (input.type === 'codex-account') usagePolling.refresh('codex');
+    const tab = tabs.get(tabId);
+    if (!live(tab)) return;
+    const tracker = accountUsage.source(tab, 'codex', procId);
+    if (tracker?.take(tabId, procId, input)) pushState();
+    if (tracker === codexUsage && input.type === 'codex-account') usagePolling.refresh('codex');
   });
   hooks.on('helper', helperRegistered);
   hooks.on('theme', (tabId) => {
