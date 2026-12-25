@@ -292,7 +292,8 @@ const sidebarModel = (() => {
         if (!depth) {
           const branch = tab.branch || tab.name || basename(tab.folder);
           card = { key: JSON.stringify([tab.id, conversation.id]), tab, repo, path, branch, conversation,
-            lastPromptAt: conversation.lastPromptAt || 0, unread: conversation.display?.unread ?? conversation.unread,
+            lastPromptAt: conversation.lastPromptAt || conversation.pendingPromptAt || 0,
+            unread: conversation.display?.unread ?? conversation.unread,
             title: nameOf(conversation), children: [], rank: Infinity, since: 0,
             search: [path, tab.folder, branch] };
           cards.push(card);
