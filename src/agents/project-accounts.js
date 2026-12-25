@@ -85,7 +85,11 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
     if (!selected.length) return {};
     const accountLabel = label(tab.repo);
     const accountEnv = await environment(tab.folder, selected);
-    return { accountEnv, accountLabel };
+    return {
+      accountEnv, accountLabel,
+      accountIds: Object.fromEntries(providers.map(a => [a, selected.find(p => p.agent === a)?.id || ''])),
+      accountNames: Object.fromEntries(selected.map(p => [p.agent, p.name])),
+    };
   }
 
   async function suggestionEnv(folder, agent) {

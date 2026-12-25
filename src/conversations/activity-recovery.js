@@ -71,7 +71,9 @@ async function statRollout(file) {
 }
 
 class RolloutProgress {
-  constructor({ stat = statRollout, root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions') } = {}) {
+  constructor({ stat = statRollout, homeOf = (_tabId) => undefined,
+    root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions') } = {}) {
+    this.homeOf = homeOf;
     this.root = root;
     this.stat = stat;
     this.cursors = new WeakMap();
@@ -89,7 +91,9 @@ class RolloutProgress {
     for (let i = 0; i < entries.length && reads.length < PER_POLL; i++) {
       const [id, session] = entries[this.next++ % entries.length];
       if (session.provider !== 'codex' || !session.turnId || !session.work || session.state !== 'working' ||
-        session.ephemeral || session.archived || now - progressAt(session) < QUIET_MS || !localFile(session, this.root)) continue;
+        session.ephemeral || session.archived || now - progressAt(session) < QUIET_MS) continue;
+      const home = this.homeOf(session.tabId);
+      if (!localFile(session, home ? path.join(home, 'sessions') : this.root)) continue;
       const work = session.work;
       const file = session.rollout;
       let cursor = this.cursors.get(work);

@@ -82,6 +82,7 @@ const {
 } = require('./repos/github');
 const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
+const { RolloutProgress } = require('./conversations/activity-recovery');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
@@ -293,11 +294,7 @@ const shellEnvReady = process.platform === 'darwin'
   : Promise.resolve();
 
 const dataDir = app.getPath('userData');
-// Only opt-in development profiles participate until account-bound history and usage
-// are ready. Reopening the same profile must not silently lose its assignments.
-const accountProfiles = !app.isPackaged && process.platform === 'win32' && process.env.WORKTABS_DATA_DIR &&
-  (process.env.WORKTABS_EXPERIMENTAL_ACCOUNTS === '1' || fs.existsSync(path.join(dataDir, 'account-assignments')))
-  ? createAccountProfiles({ dataDir }) : null;
+const accountProfiles = process.platform === 'win32' ? createAccountProfiles({ dataDir }) : null;
 const extensionImports = new ExtensionImports(path.join(dataDir, 'extension-imports'));
 // The wrapper the Claude Code extension runs for every claude (claudeCode.claudeProcessWrapper).
 // Windows brings its claude-wrap.exe along; on macOS the app writes the wrapper into its own
@@ -311,7 +308,9 @@ setGithubHosts(config.githubHosts);
 fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
 const hooks = new HookServer({ logFile: path.join(dataDir, 'logs', 'hooks.log') });
 const sessions = new ConversationStore();
-const claudeObserver = new ClaudeObserver(sessions).start();
+const claudeObserver = new ClaudeObserver(sessions, {
+  rollouts: new RolloutProgress({ homeOf: id => tabs.get(id)?.codexHome }),
+}).start();
 // The agents' record: what their sessions use, their token usage and Activity's times, on this
 // computer only. Dashboard and Harness are built on it, so it is always kept (#517).
 const harnessRecord = new HarnessRecord({ dataDir });
@@ -343,11 +342,31 @@ const userSettings = new SettingsSync({
   defaults: DEFAULT_SETTINGS,
   log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'settings.log'), `${new Date().toISOString()} ${line}\n`),
 });
-const accounts = accountProfiles && createProjectAccounts({
+const projectAccounts = accountProfiles && createProjectAccounts({
   profiles: accountProfiles, dataDir, extensionsDir: config.resolvedExtensionsDir,
   openTabs: () => tabs.values(), busy: () => dialogs.has(dialog => dialog.kind === 'worktree'),
   warn: message => messageBox({ type: 'warning', message }),
 });
+
+let accounts;
+try {
+  accounts = accountProfiles?.enabled() ? projectAccounts : null;
+} catch {
+  // Keep the launch checks active when saved assignments are unreadable.
+  accounts = projectAccounts;
+}
+
+function setMultipleAccounts(enabled) {
+  if (!accountProfiles) return { error: t('Project accounts are unavailable.') };
+  try {
+    const profiles = accountProfiles.setEnabled(enabled);
+    accounts = enabled ? projectAccounts : null;
+    pushState();
+    return { profiles };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
 
 function suggestProjectBranch(repo, task) {
   return suggestBranch(repo, task, {
@@ -602,7 +621,7 @@ function tabDependencies() {
     prepare: (tab) => startup.wait().then(() => agentReady(tab)),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
-    accountOptions: accounts?.tabOptions,
+    accountOptions: tab => accounts?.tabOptions(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
     connect: (tab, { port, cookie }) => connectInstance(port, cookie, tab.folder),
     navigate: (tab, url) => tab.view.webContents.loadURL(url),
@@ -1106,7 +1125,7 @@ function restartApp() {
 function openSettingsDialog(section = 'general', focus = '') {
   let profiles;
   try {
-    profiles = accountProfiles?.list();
+    profiles = accounts ? accountProfiles.list() : undefined;
   } catch (error) {
     return messageBox({ type: 'error', message: error.message });
   }
@@ -1146,7 +1165,7 @@ function helperExtensions() {
 // ---- Adding and removing worktrees ---------------------------------------------------------
 
 const { addWorktreeDialog, addingTo, addWorktreeTab } = createWorktreeAdding({
-  accountLabel: accounts && (repo => accounts.label(repo, config.defaultAgent)),
+  accountLabel: repo => accounts?.label(repo, config.defaultAgent),
   dialogs, windowOpen: () => Boolean(win), remotes: () => repositories.remotes, githubRepo, addWorktree,
   setBranchLink, gitMessage, firstPrompt, openTab, tabs, forgetFocus: appDialogs.forgetFocus,
   send: (channel, ...args) => {
@@ -1198,7 +1217,7 @@ async function chooseFolder() {
 }
 
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
-  accountMenu: accounts?.menu,
+  accountMenu: repo => accounts?.menu(repo) || [],
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
   chooseFolder, addRepository, openTab,
@@ -1545,6 +1564,7 @@ registerIpc(ipcMain, appIpcRoutes({
   suggestBranch: suggestProjectBranch,
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
+  setMultipleAccounts,
   editAccountProfile: change => accounts?.edit(change) ?? { error: t('Project accounts are unavailable.') },
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
