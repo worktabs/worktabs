@@ -12,6 +12,8 @@ const test = require('node:test');
 
 const { createActivity } = require('../src/network/activity');
 const { createCoreService } = require('../src/network/core-service');
+const { createElectronOutbound } = require('../src/network/electron-outbound');
+const { parsePolicy } = require('../src/network/policy');
 
 const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
 const target = path.join(__dirname, '..', 'native', 'core', 'target');
@@ -109,4 +111,40 @@ test('the real core records a tab\'s connection with what the rules decide, and 
   assert.equal(service.status().restarts, 1);
   assert.equal(service.status().gaps[0].moved, 0);
   opened.close();
+});
+
+test('the real core decides links and requests in the modes that block, and new rules apply to the next one', { skip: !exe && 'native/core is not built' }, async (t) => {
+  let text = '';
+  const activity = createActivity();
+  const service = createCoreService({ exe: /** @type {string} */ (exe), enabled: () => false, blocks: () => true, rulesText: () => text });
+  t.after(() => service.stop());
+  const outbound = createElectronOutbound({
+    rules: () => ({ policy: parsePolicy(text).policy }), activity, ask: service.decide, sourceOf: () => ({ kind: 'app' }), localServices: () => [], hostAddresses: () => [],
+  });
+  const apply = (/** @type {object} */ rules) => {
+    text = JSON.stringify({ version: 1, ...rules });
+    service.rulesChanged();
+  };
+  /** @type {string[]} */
+  const opened = [];
+  const open = outbound.opener(async (url) => { opened.push(url); });
+  const tab = /** @type {const} */ ({ kind: 'workload', worktree: 'C:/repo-a', repository: 'C:/repo', launch: 'a:1' });
+  apply({ mode: 'standard', rules: [{ id: 'paste', action: 'deny', host: '*.paste.example' }], scopes: [{ worktree: 'C:/repo-a', mode: 'strict' }] });
+  assert.deepEqual([await open('https://a.paste.example/'), await open('https://github.com/'), await open('mailto:a@example.com')], [false, true, true]);
+  assert.deepEqual([await open('https://github.com/', tab), await open('mailto:a@example.com', tab)], [false, false]);
+  const page = async (/** @type {string} */ url, /** @type {any} */ source = tab) => {
+    const { action, reason } = await outbound.decide({ path: 'electron-tabs', name: 'tabs', source, url });
+    return [action, reason];
+  };
+  assert.deepEqual(await page('http://10.0.0.5/'), ['deny', 'internal-address']);
+  assert.deepEqual(await page('https://new.example/'), ['prompt', 'not-allowed']);
+  assert.deepEqual(await page('https://new.example/', [{ kind: 'unknown' }, tab]), ['prompt', 'not-allowed']);
+  assert.deepEqual(await page('https://new.example/', [{ kind: 'unknown' }]), ['allow', 'default-allow']);
+  apply({ mode: 'offline' });
+  assert.equal(await open('https://github.com/'), false);
+  assert.deepEqual(opened, ['https://github.com/', 'mailto:a@example.com']);
+  assert.deepEqual(activity.recent().filter((event) => event.path === 'external-links').map((event) => [event.action, event.reason, event.host]), [
+    ['deny', 'rule-deny', 'a.paste.example'], ['allow', 'default-allow', 'github.com'], ['allow', 'default-allow', null],
+    ['deny', 'not-allowed', 'github.com'], ['deny', 'not-allowed', null], ['deny', 'offline', 'github.com'],
+  ]);
 });

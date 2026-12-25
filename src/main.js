@@ -31,7 +31,7 @@ const { createSecurityFeed, feedRecord, environmentOf } = require('./network/sec
 const { createHistory } = require('./network/history');
 const { supportsEnvProxy } = require('./network/core-env');
 const { createCoreService } = require('./network/core-service');
-const { APP: APP_SOURCE, createElectronOutbound, createPageOwners, electronPaths, hostAddressReader, webviewSite, workbenchOwner, workbenchServices } = require('./network/electron-outbound');
+const { APP: APP_SOURCE, createElectronOutbound, electronPaths, hostAddressReader, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
 const { createPrompts } = require('./network/prompts');
 const { createSecurityActions } = require('./network/security-actions');
@@ -216,25 +216,13 @@ function workbenchSession(folder) {
 }
 
 // Sets an instance's session cookie, and has its webviews get it too.
-async function connectInstance(port, cookie, folder = '') {
+function connectInstance(port, cookie, folder = '') {
   const { partition, sites } = workbenchSession(folder);
   instancePorts.set(folder, Number(port));
   sites.connect(port, cookie);
-  await workersCleared(partition);
   return session.fromPartition(partition).cookies.set({ url: `http://127.0.0.1:${port}/`, path: '/', sameSite: 'lax', ...cookie });
 }
 
-// The service workers a workbench session kept from earlier runs, deleted once per run before its
-// first workbench loads. Which worktree's page loaded each webview site is known only in this run
-// (createPageOwners), so a worker left from before could not be held to its worktree's outbound
-// rules. Webviews register their worker again each time they load.
-const clearedPartitions = new Map();
-function workersCleared(partition) {
-  if (!clearedPartitions.has(partition)) {
-    clearedPartitions.set(partition, session.fromPartition(partition).clearStorageData({ storages: ['serviceworkers'] }).catch(() => {}));
-  }
-  return clearedPartitions.get(partition);
-}
 // Outside the asar archive in the packaged app, since Windows cannot run an exe from inside it
 // and code-server cannot read a VSIX there.
 const NATIVE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'native') : path.join(__dirname, '..', 'native');
@@ -344,11 +332,14 @@ let securityFeed = null;
 // the tabs' local services. The update probe connects with no folder ('').
 const instancePorts = new Map();
 const updateProbeContents = new Set();
-const pageOwners = createPageOwners({ sourceOf: tabSource });
+// The tab each workbench page belongs to, until the page is destroyed: a closing tab leaves the open
+// tabs while its page stays a moment to save its state, and the page's script still runs.
+/** @type {Map<number, any>} */
+const pageTabs = new Map();
 const sessionNames = new WeakMap();
 const protectedSessions = new WeakSet();
 const outbound = createElectronOutbound({
-  rules: () => outboundRules.current(), activity: outboundActivity,
+  rules: () => outboundRules.current(), activity: outboundActivity, ask: (question) => coreService.decide(question),
   sourceOf: outboundSource, localServices: outboundLocalServices, log: (line) => console.error(line),
 });
 // Every session gets the rules when it is created, before its first request; the ones Worktabs
@@ -361,38 +352,30 @@ function protectSession(ses, name = undefined) {
 }
 app.on('session-created', (ses) => protectSession(ses));
 // Every link the app hands to the system browser goes through the rules first.
-const openLink = outbound.opener((url) => shell.openExternal(url));
+const openLink = outbound.opener((url) => shell.openExternal(url), {
+  unchecked: () => void messageBox({
+    type: 'warning', message: t('The link was not opened'),
+    detail: t('Your outbound rules have to be checked before a link opens, and Worktabs’ core, which checks them, could not start. Restart Worktabs and try again. The Security view lists what was stopped.'),
+  }),
+});
 
 // Who sent a request: a tab's workbench is that tab's worktree, Worktabs' own pages and the main
-// process are the app. A request with no page in the tabs' sessions (a service worker's) belongs
-// to the code-server whose origin started it. Anything else is unknown, and never borrows the scope
-// of the tab in front. In the tabs' sessions that would let a tab's script escape its worktree's
-// rules through a service worker, so there it must pass the rules of the app and of every tab whose
-// page is open, closing or was closed (createPageOwners).
+// process are the app. Anything else is unknown, and never borrows the scope of the tab in front.
+// In the tabs' sessions a request with no page (a service worker's) could be any tab's, so it must
+// pass the app's rules and those of every tab that is open or closing: a tab's script cannot
+// leave its worktree's rules through a service worker while the tab is there.
 /** @returns {import('./network/policy').Source | import('./network/policy').Source[]} */
-function outboundSource(name, { webContentsId: contentsId, initiatorOrigin, url }) {
+function outboundSource(name, { webContentsId: contentsId }) {
   if (name === 'app' || name === 'header' || name === 'github') return APP_SOURCE;
   if (name !== 'tabs') return { kind: 'unknown' };
   if (typeof contentsId === 'number') {
     if (updateProbeContents.has(contentsId)) return APP_SOURCE;
-    // Until its page is destroyed, a closing tab's script keeps its tab's scope.
-    const tab = pageOwners.ownerOf(contentsId);
-    if (tab) {
-      const source = tabSource(tab, contentsId);
-      const site = webviewSite(url, WEBVIEW_HOST);
-      if (site) pageOwners.bind(site, source);
-      return source;
-    }
-  } else {
-    // A webview's service worker belongs to the worktree whose page loaded its site, even once
-    // the site's port has gone to another tab.
-    const site = pageOwners.siteOwner(initiatorOrigin);
-    if (site) return site;
-    const owner = workbenchOwner({ origin: initiatorOrigin, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0 });
-    if (owner === 'probe') return APP_SOURCE;
-    if (owner) return tabSource(owner);
+    const tab = pageTabs.get(contentsId);
+    if (tab) return tabSource(tab, contentsId);
   }
-  return pageOwners.candidates([...tabs.values()], (tab) => tabSource(tab));
+  const shown = new Set(pageTabs.values());
+  return [{ kind: 'unknown' }, ...[...pageTabs].map(([id, tab]) => tabSource(tab, id)),
+    ...[...tabs.values()].filter((tab) => !shown.has(tab)).map((tab) => tabSource(tab, null))];
 }
 
 // The contents id is given for a page that may be destroyed, whose id can no longer be read.
@@ -403,13 +386,13 @@ function tabSource(tab, contentsId = tab.view?.webContents.id) {
 
 // The exact local endpoints a request may use in every mode: the open visualizer for the header,
 // and in the tabs' sessions the requesting owner's own running code-server (workbenchServices).
-function outboundLocalServices(name, source, destination) {
+function outboundLocalServices(name, source, destination, { initiatorOrigin }) {
   if (name === 'header') {
     const service = visualizer.localService();
     return service ? [service] : [];
   }
   if (name !== 'tabs') return [];
-  return workbenchServices({ source, destination, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
+  return workbenchServices({ source, initiatorOrigin, destination, tabs: tabs.values(), ports: instancePorts, probe: updateProbeContents.size > 0, webviewHost: WEBVIEW_HOST });
 }
 const extensionImports = new ExtensionImports(path.join(dataDir, 'extension-imports'));
 // The wrapper the Claude Code extension runs for every claude (claudeCode.claudeProcessWrapper).
@@ -420,15 +403,20 @@ const WRAP_EXE = process.platform === 'win32'
   : path.join(dataDir, 'bin', 'claude-wrap');
 const config = loadConfig(path.join(__dirname, '..'), dataDir, app.isPackaged);
 // Outbound recording for local tabs (docs/outbound.md#the-core): the Rust core runs only while a
-// tab started with recording on uses it. The packaged app brings the binary in resources/native;
-// a development run uses the cargo build (npm run build:core).
+// tab started with recording on uses it, or the rules have a mode that blocks. The packaged app brings
+// the binary in resources/native; a development run uses the cargo build (npm run build:core).
 const CORE_NAME = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
 const coreService = createCoreService({
   exe: app.isPackaged ? path.join(NATIVE_DIR, CORE_NAME) : path.join(__dirname, '..', 'native', 'core', 'target', 'release', CORE_NAME),
-  enabled: () => config.outboundRecording, activity: outboundActivity, connections: outboundConnections, rulesText: () => outboundRules.current().text,
+  enabled: () => config.outboundRecording, blocks: outboundBlocks, activity: outboundActivity, connections: outboundConnections, rulesText: () => outboundRules.current().text,
   hostAddresses: hostAddressReader(), log: (line) => console.error(line), ask: askOutbound,
   statusChanged: () => securityFeed?.refresh(),
 });
+// Whether any scope has a mode that blocks, where the core decides Electron's requests and links.
+function outboundBlocks() {
+  const { policy } = outboundRules.current();
+  return Boolean(policy) && [policy, ...policy.scopes].some(({ mode }) => mode !== 'monitor');
+}
 outboundRulesChanged = () => {
   coreService.rulesChanged();
   securityFeed?.refresh();
@@ -660,25 +648,15 @@ function scheduleTabSave() {
 }
 
 // What VS Code web kept in the browser for the instances that listened on `ports`, which no tab
-// keeps any more (tab-ports.js): deleted, so that a tab given one of them later starts empty, with
-// the webview sites seen on those ports, so that no service worker of the old tab's webviews is
-// left there. Not the cookies: they are not kept apart by port, so the other tabs' would go too.
+// keeps any more (tab-ports.js): deleted, so that a tab given one of them later starts empty. Not
+// the cookies: they are not kept apart by port, so the other tabs' would go too.
 /** @type {import('electron').ClearStorageDataOptions['storages']} */
 const ORIGIN_STORAGES = ['filesystem', 'indexdb', 'localstorage', 'serviceworkers', 'cachestorage'];
 
-// Resolves whether every deletion succeeded; never rejects.
 function clearPortStorage(ports) {
   const partitions = [PARTITION, ...[...sshSessions.values()].map((entry) => entry.partition)];
-  const origins = ports.flatMap((port) => [`http://127.0.0.1:${port}`, `http://localhost:${port}`, ...pageOwners.sitesOn(port)]);
-  return Promise.all(partitions.flatMap((partition) => origins.map((origin) =>
-    session.fromPartition(partition).clearStorageData({ origin, storages: ORIGIN_STORAGES }).then(() => true, () => false))))
-    .then((results) => results.every(Boolean));
-}
-
-// Ports no tab keeps any more: no code-server takes them until their storage is deleted
-// (TabPorts.hold).
-function releasePorts(ports) {
-  return tabPorts.hold(ports, clearPortStorage(ports));
+  return Promise.all(partitions.flatMap((partition) => ports.map((port) =>
+    session.fromPartition(partition).clearStorageData({ origin: `http://127.0.0.1:${port}`, storages: ORIGIN_STORAGES }).catch(() => {}))));
 }
 
 // ---- Layout --------------------------------------------------------------------------------
@@ -783,7 +761,9 @@ function tabDependencies() {
     }),
     mount: (tab) => {
       tab.view = createTabView(tab);
-      pageOwners.add(tab.view.webContents.id, tab, tab.view.webContents);
+      const pageId = tab.view.webContents.id;
+      pageTabs.set(pageId, tab);
+      tab.view.webContents.once('destroyed', () => pageTabs.delete(pageId));
       tab.view.setVisible(false);
       addView(tab.view);
       layout();
@@ -836,7 +816,7 @@ function tabDependencies() {
     reload: (tab) => tab.view.webContents.reload(),
     metadata: (tab) => ({ provider: tabAgent(tab), conversations: sessions.history(tab.id) }),
     restoreMetadata: (tab, entry) => sessions.restoreHistory(tab.id, entry.conversations),
-    clearStorage: (ports) => releasePorts(ports),
+    clearStorage: clearPortStorage,
     save: saveTabs,
     scheduleSave: scheduleTabSave,
     changed: pushState,
@@ -1359,7 +1339,7 @@ const { addWorktreeDialog, addingTo, addWorktreeTab } = createWorktreeAdding({
 
 const { removalCheck, confirmRemoveWorktree, removeWorktreeNow } = createWorktreeRemoval({
   tabs, removing, tabIdFor, stopRisks, conversations: (id) => sessions.conversations(id),
-  messageBox, openTab, closeTab, pushState, refreshGit, serversFor: codeServers.forFolder, clearPortStorage: releasePorts,
+  messageBox, openTab, closeTab, pushState, refreshGit, serversFor: codeServers.forFolder, clearPortStorage,
   forgetPort: (id) => tabPorts.forget(id), saveTabs, notifyBranchDeleted: (branch, tip) => notifyBranchDeleted(branch, tip),
   removableWorktree, worktreeChanges, unsharedCommits, ignoredOnlyHere, githubRepo, branchLinks,
   branchPulls, mergedAtHead, removeWorktree, deleteBranch, gitMessage,

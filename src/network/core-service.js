@@ -9,7 +9,9 @@
 // The core decides each connection with the rules; local tabs' scopes only record, since their
 // workloads can go around the proxy, so nothing here blocks. A scope that enforces would ask the
 // user through `ask` when the core holds a connection for an answer.
-// Off unless the user turns it on; with it off, open() returns null and nothing is started.
+// Off unless the user turns it on; with it off, open() returns null.
+// The core also decides Electron's requests and the external links (`decide`) in the modes that
+// block, with recording off too. With recording off and only Monitor in the rules, it never starts.
 // Testable without Electron: the process, timers and port holder are passed in.
 
 const crypto = require('crypto');
@@ -79,7 +81,7 @@ const KINDS = /** @type {Record<string, string>} */ ({ CONNECT: 'connect', HTTP:
  * `rulesText` is the rules file the app applies (rules-store.js), null when it has no policy it
  * may apply. The core reads it with the same checks as the app.
  * @param {{
- *   exe: string, enabled: () => boolean, activity?: ReturnType<typeof import('./activity').createActivity>,
+ *   exe: string, enabled: () => boolean, blocks?: () => boolean, activity?: ReturnType<typeof import('./activity').createActivity>,
  *   connections?: ReturnType<typeof import('./connections').createConnections>,
  *   rulesText?: () => string | null, hostAddresses?: () => string[], log?: (line: string) => void,
  *   ask?: (question: Question) => Promise<'allowOnce' | 'deny' | null>,
@@ -87,11 +89,12 @@ const KINDS = /** @type {Record<string, string>} */ ({ CONNECT: 'connect', HTTP:
  *   setTimer?: (fn: () => void, ms: number) => any, clearTimer?: (timer: any) => void, now?: () => number,
  *   platform?: NodeJS.Platform, statusChanged?: () => void,
  * }} options
+ * `blocks`: whether the rules have a mode other than Monitor anywhere, so that `decide` needs the core.
  * `statusChanged`: called when status() may say something else (the core started, exited or
  * stopped, or a scope opened or closed), so a view of it need not wait for traffic.
  */
 function createCoreService({
-  exe, enabled, activity, connections, rulesText = () => null, hostAddresses = () => [], log = () => {}, ask, spawn, hold = holdPort,
+  exe, enabled, blocks = () => false, activity, connections, rulesText = () => null, hostAddresses = () => [], log = () => {}, ask, spawn, hold = holdPort,
   token = () => crypto.randomBytes(24).toString('hex'), setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now,
   platform = process.platform, statusChanged = () => {},
 }) {
@@ -135,6 +138,9 @@ function createCoreService({
   /** @type {Map<string, { run: number, conn: unknown }>} */
   const held = new Map();
 
+  // Whether anything uses the core: a tab's scope, or a mode that blocks.
+  const needed = () => scopes.size > 0 || blocks();
+
   function ensureCore() {
     if (core && state === 'active') return Promise.resolve(core);
     if (starting) return starting;
@@ -161,7 +167,7 @@ function createCoreService({
       failures++;
       proc.kill();
       log(`outbound core: could not start (${/** @type {Error} */ (error).message})`);
-      if (scopes.size && !stopping) scheduleRestart();
+      if (needed() && !stopping) scheduleRestart();
       throw error;
     }
     core = proc;
@@ -241,6 +247,12 @@ function createCoreService({
   // once, and closes the open ones they now deny where it enforces.
   function rulesChanged() {
     if (core && state === 'active') void sendRules(core);
+    stopUnused();
+  }
+
+  // With recording off, the core goes with the last tab or rule that needed it.
+  function stopUnused() {
+    if (!needed() && !enabled() && (core || timer)) stop();
   }
 
   // The core's periodic stats and finished connections are the ticks to look again: the reader
@@ -369,6 +381,26 @@ function createCoreService({
   }
 
   /**
+   * Has the core decide something Worktabs itself then sends or opens (electron-outbound.js),
+   * starting it when needed. Rejects when the core cannot answer, and the caller denies then. After a
+   * failed start it rejects at once until the next try, so a page's requests do not each start a
+   * process that fails.
+   * @param {import('./electron-outbound').CoreQuestion} question
+   * @returns {Promise<import('./policy').Decision>}
+   */
+  async function decide(question) {
+    if (timer && failures) throw new Error('the core could not start');
+    const proc = await ensureCore();
+    // Before the question, on the same ordered pipe: the core judges with this machine's addresses now.
+    addressesChanged();
+    const { kind, source } = question;
+    const { decision } = await proc.request('query', kind === 'handoff' ? { kind, source } : { kind, request: { source, destination: question.destination } });
+    stopUnused();
+    if (!decision || !['allow', 'deny', 'prompt'].includes(decision.action)) throw new Error('the core gave no decision');
+    return decision;
+  }
+
+  /**
    * The proxy variables for a launch of a local tab, and how to close its scope when that launch
    * ends. Null when the tab should start as it always did: recording off, a platform this first
    * version does not cover, a proxy of the user's the core cannot chain through, or a core that
@@ -429,8 +461,7 @@ function createCoreService({
     if (ended.size > ENDED_KEPT) ended.delete(/** @type {string} */ (ended.keys().next().value));
     void release(scope.port);
     core?.request('closeScope', { scope: scope.name }).catch(() => {});
-    // Turned off meanwhile: the core goes with the last tab that used it.
-    if (!scopes.size && !enabled()) stop();
+    stopUnused();
     statusChanged();
   }
 
@@ -460,7 +491,7 @@ function createCoreService({
     };
   }
 
-  // Ends the core: at quit, or when recording was turned off and its last tab closed.
+  // Ends the core: at quit, or when recording is off and nothing else needs it (stopUnused).
   function stop() {
     stopping = true;
     if (timer) clearTimer(timer);
@@ -474,7 +505,7 @@ function createCoreService({
     statusChanged();
   }
 
-  return { open, coverage, status, stop, rulesChanged };
+  return { open, decide, coverage, status, stop, rulesChanged };
 }
 
 module.exports = { createCoreService, holdPort, protocolOf };

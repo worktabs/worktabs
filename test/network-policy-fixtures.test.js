@@ -1,12 +1,12 @@
-// The shared cases of the outbound rules (test/fixtures/outbound-policy.json). The Rust core runs
-// the same file (native/core/tests/policy_fixtures.rs), so both evaluators give the same results
-// while both exist (#466).
+// The shared cases of the outbound rules (test/fixtures/outbound-policy.json). The Rust core decides
+// (native/core/tests/policy_fixtures.rs runs every case); src/network reads the same rules files, so
+// it must agree on addresses, hosts, problems, coverage and what Monitor records.
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fixtures = require('./fixtures/outbound-policy.json');
 const { addressClass, formatIp, parseIp } = require('../src/network/addresses');
 const { normalizeHost } = require('../src/network/destinations');
-const { Approvals, connectionsToClose, evaluate, evaluateHandoff, parsePolicy } = require('../src/network/policy');
+const { monitorDecision, parsePolicy } = require('../src/network/policy');
 const { coverageReport, launchCheck } = require('../src/network/coverage');
 
 /** @param {object | null} document */
@@ -28,27 +28,23 @@ test('rules files: the same problems', () => {
   for (const { name, text, errors } of fixtures.documents) assert.deepEqual(parsePolicy(text).errors, errors, name);
 });
 
-test('decisions', () => {
-  for (const { name, policy, context = {}, grants = [], revoke, steps } of fixtures.decisions) {
-    const p = policyOf(policy);
-    assert.ok(policy === null || p, name);
-    const approvals = new Approvals();
-    for (const grant of grants) approvals.grant(grant);
-    if (revoke) approvals.revokeLaunch(revoke);
-    steps.forEach(({ request, expect }, i) => {
-      const result = evaluate(p, request, { localServices: context.localServices, hostAddresses: context.hostAddresses, approvals, now: context.now ?? 0 });
-      assert.deepEqual(result, expect, `${name} [${i}]`);
-    });
+test('Monitor records what the core would, for the destinations Electron can name', () => {
+  let checked = 0;
+  for (const { name, policy, context = {}, steps } of fixtures.decisions) {
+    for (const { request, expect } of steps) {
+      // Electron passes no resolved addresses, except when the destination is one.
+      const addresses = request?.addresses || [];
+      if (expect.reason !== 'monitor' || request.target || addresses.some(address => address !== request.destination.host)) continue;
+      assert.deepEqual(monitorDecision(policyOf(policy), request.source, request.destination, context.hostAddresses), expect, name);
+      checked++;
+    }
   }
+  assert.ok(checked >= 3, `${checked} cases`);
 });
 
-test('handoffs, coverage and connections to close', () => {
-  for (const { name, policy, source, expect } of fixtures.handoffs) assert.deepEqual(evaluateHandoff(policyOf(policy), source), expect, name);
+test('coverage', () => {
   for (const { name, mode, capabilities, expect } of fixtures.coverage) {
     const report = coverageReport(mode, capabilities);
     assert.deepEqual({ report, start: launchCheck(report).start }, expect, name);
-  }
-  for (const { name, policy, request, approved, close } of fixtures.close) {
-    assert.equal(connectionsToClose(policyOf(policy), [{ id: 'c', request, approval: approved }]).length === 1, close, name);
   }
 });
