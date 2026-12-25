@@ -3,6 +3,7 @@ const { execFile, execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
+const { checkedAccountEnv } = require('../agents/account-env');
 const { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
   launchArgs, launchRuntime, stopSettings, waitReady } = require('./code-server-launch');
@@ -202,7 +203,8 @@ class CodeServerManager extends InstanceManager {
   // new port must not be (tab-ports.js). `shareSettings`: see writeSettings. `settings`: managed
   // settings of this start only, over managedSettings. `owner` is returned with exit events so
   // the tab lifecycle can ignore events from an earlier start of this ID.
-  async start(tabId, folder, preferredPort = 0, { shareSettings = null, avoid = new Set(), owner = null, settings = {}, onStage = (_stage) => {} } = {}) {
+  async start(tabId, folder, preferredPort = 0, { shareSettings = null, avoid = new Set(), owner = null, settings = {}, onStage = (_stage) => {}, accountEnv = undefined } = {}) {
+    const accounts = checkedAccountEnv(accountEnv, false);
     this.stop(tabId);
     onStage({ phase: 'server' });
     const port = await this.runtime.pickPort(preferredPort, avoid);
@@ -221,7 +223,7 @@ class CodeServerManager extends InstanceManager {
       try {
         if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
         proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
-          env: cleanEnv({ ...this.env, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
+          env: cleanEnv({ ...this.env, ...accounts, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
           stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',
         });
       } finally {
