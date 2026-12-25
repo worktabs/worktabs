@@ -149,6 +149,21 @@ async function inboundPolicy(folder, { files = inboundSettingsFiles(folder), rea
 }
 
 /**
+ * Use the home the receiving process actually inherited, even when another
+ * account's settings on the same machine allow automatic delivery.
+ * @param {{ folder: string, claudeDir?: string }} tab
+ * @param {{ wslClaudeDir?: () => Promise<string | null>, read?: (file: string) => Promise<string> }} [options]
+ */
+async function tabInboundPolicy({ folder, claudeDir }, { wslClaudeDir, read } = {}) {
+  const config = claudeDir || (parseWslPath(folder) && await wslClaudeDir?.());
+  const files = inboundSettingsFiles(folder, {
+    env: claudeDir ? { ...process.env, CLAUDE_CONFIG_DIR: claudeDir } : process.env,
+    wslClaudeDir: () => config,
+  });
+  return inboundPolicy(folder, { files, read });
+}
+
+/**
  * The text a session receives. Claude Code adds that another session sent
  * it. The marker lets Worktabs find it in the transcript.
  * @param {{ source: string, client: string, message: string }} content
@@ -158,4 +173,4 @@ function inboxText(content, marker) {
   return `Message from ${content.client} through Worktabs (${content.source}).\n\n${content.message}\n\n[worktabs-delivery ${marker}]`;
 }
 
-module.exports = { ClaudeInboxes, inboundPolicy, inboundSettingsFiles, inboxText };
+module.exports = { ClaudeInboxes, inboundPolicy, inboundSettingsFiles, tabInboundPolicy, inboxText };

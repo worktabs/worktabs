@@ -33,12 +33,14 @@ const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
 const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
+const { createAccountProfiles } = require('./agents/account-profiles');
+const { createProjectAccounts } = require('./agents/project-accounts');
 const { chooseFirstAgent } = require('./agents/first-agent');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
 const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
-const { inboundPolicy, inboundSettingsFiles } = require('./mcp/claude-inbox');
+const { tabInboundPolicy } = require('./mcp/claude-inbox');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
@@ -291,6 +293,11 @@ const shellEnvReady = process.platform === 'darwin'
   : Promise.resolve();
 
 const dataDir = app.getPath('userData');
+// Only opt-in development profiles participate until account-bound history and usage
+// are ready. Reopening the same profile must not silently lose its assignments.
+const accountProfiles = !app.isPackaged && process.platform === 'win32' && process.env.WORKTABS_DATA_DIR &&
+  (process.env.WORKTABS_EXPERIMENTAL_ACCOUNTS === '1' || fs.existsSync(path.join(dataDir, 'account-assignments')))
+  ? createAccountProfiles({ dataDir }) : null;
 const extensionImports = new ExtensionImports(path.join(dataDir, 'extension-imports'));
 // The wrapper the Claude Code extension runs for every claude (claudeCode.claudeProcessWrapper).
 // Windows brings its claude-wrap.exe along; on macOS the app writes the wrapper into its own
@@ -336,6 +343,18 @@ const userSettings = new SettingsSync({
   defaults: DEFAULT_SETTINGS,
   log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'settings.log'), `${new Date().toISOString()} ${line}\n`),
 });
+const accounts = accountProfiles && createProjectAccounts({
+  profiles: accountProfiles, dataDir, extensionsDir: config.resolvedExtensionsDir,
+  openTabs: () => tabs.values(), busy: () => dialogs.has(dialog => dialog.kind === 'worktree'),
+  warn: message => messageBox({ type: 'warning', message }),
+});
+
+function suggestProjectBranch(repo, task) {
+  return suggestBranch(repo, task, {
+    agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir, accountEnvFor: accounts?.suggestionEnv,
+  });
+}
+
 // Tab identity, selection, and pending starts are owned outside Electron.
 const startup = new StartupGate();
 const lifecycle = new TabLifecycle(tabDependencies());
@@ -583,6 +602,7 @@ function tabDependencies() {
     prepare: (tab) => startup.wait().then(() => agentReady(tab)),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     canStart: (tab) => updateCoordinator.canStart(tab),
+    accountOptions: accounts?.tabOptions,
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
     connect: (tab, { port, cookie }) => connectInstance(port, cookie, tab.folder),
     navigate: (tab, url) => tab.view.webContents.loadURL(url),
@@ -1084,7 +1104,14 @@ function restartApp() {
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
 function openSettingsDialog(section = 'general', focus = '') {
+  let profiles;
+  try {
+    profiles = accountProfiles?.list();
+  } catch (error) {
+    return messageBox({ type: 'error', message: error.message });
+  }
   return appDialogs.openOnce(settingsDialog({
+    accountProfiles: profiles,
     ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
@@ -1119,6 +1146,7 @@ function helperExtensions() {
 // ---- Adding and removing worktrees ---------------------------------------------------------
 
 const { addWorktreeDialog, addingTo, addWorktreeTab } = createWorktreeAdding({
+  accountLabel: accounts && (repo => accounts.label(repo, config.defaultAgent)),
   dialogs, windowOpen: () => Boolean(win), remotes: () => repositories.remotes, githubRepo, addWorktree,
   setBranchLink, gitMessage, firstPrompt, openTab, tabs, forgetFocus: appDialogs.forgetFocus,
   send: (channel, ...args) => {
@@ -1170,6 +1198,7 @@ async function chooseFolder() {
 }
 
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
+  accountMenu: accounts?.menu,
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
   chooseFolder, addRepository, openTab,
@@ -1443,7 +1472,7 @@ function controlHandlers() {
     addWorktreeTab, addWorktreeDialog, checkedTask,
     uncloned: () => ({ groups: unclonedView(), places: clonePlaces(), ghqDistros: [...repositories.ghqDistros.values()] }),
     ownedRepo, openCloneDialog, openUrlDialog, startClone, startFirstConversation, firstPrompt, describeTask,
-    suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
+    suggestBranch: suggestProjectBranch,
     removalCheck, removeWorktreeNow, messageBox, callHelper,
     quit: () => {
       setTimeout(() => app.quit(), 100);
@@ -1513,9 +1542,10 @@ registerIpc(ipcMain, appIpcRoutes({
   },
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
-  suggestBranch: (repo, task) => suggestBranch(repo, task, { agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir }),
+  suggestBranch: suggestProjectBranch,
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
+  editAccountProfile: change => accounts?.edit(change) ?? { error: t('Project accounts are unavailable.') },
   saveSettings, extensionState, browseExtensionSource,
   sources: sourcesPane,
   addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension,
@@ -1667,12 +1697,15 @@ app.whenReady().then(async () => {
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
-      // Whether Claude Code takes messages from other sessions, from the settings files of the
-      // session's system: a WSL session reads its distribution's.
-      policy: async (folder) => {
-        const manager = /** @type {any} */ (codeServers.forFolder(folder));
-        const config = manager?.wsl ? await manager.claudeConfigDir?.().catch(() => null) : null;
-        return inboundPolicy(folder, { files: inboundSettingsFiles(folder, { wslClaudeDir: () => config }) });
+      policy: async tab => {
+        // A child assignment can arrive before its new tab has a launch profile.
+        if (accounts) {
+          await lifecycle.starts.get(tab.id);
+          if (tab.server !== 'running') return 'unknown';
+        }
+        return tabInboundPolicy(tab, {
+          wslClaudeDir: () => /** @type {any} */ (codeServers.forFolder(tab.folder)).claudeConfigDir(),
+        });
       },
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation

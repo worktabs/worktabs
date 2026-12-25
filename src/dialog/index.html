@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'" />
     <title>dialog</title>
     <link rel="stylesheet" href="../ui.css" />
     <link rel="stylesheet" href="../sidebar/update-card.css" />
@@ -33,9 +33,10 @@
             <span id="add-title" data-i18n="Add worktree"></span>
             <span id="add-repo" class="repo"></span>
           </div>
+          <div id="worktree-account" class="hint notice" hidden></div>
           <label id="add-task-label" class="label" for="add-task"></label>
           <div class="field-row">
-            <input id="add-task" class="field" type="text" autocomplete="off" spellcheck="false" />
+            <input id="add-task" aria-describedby="worktree-account" class="field" type="text" autocomplete="off" spellcheck="false" />
             <button id="add-suggest" class="button" type="button" data-i18n="Suggest a branch name"></button>
           </div>
           <div id="add-task-hint" class="hint" aria-live="polite"></div>
@@ -103,6 +104,7 @@
           <section id="settings-app-update" hidden aria-live="polite" data-i18n-aria-label="Worktabs updates"></section>
           <div class="settings-tabs" role="tablist" data-i18n-aria-label="Settings sections">
             <button id="settings-general-tab" class="button" role="tab" aria-selected="true" aria-controls="settings-general" data-i18n="Agents"></button>
+            <button id="settings-accounts-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-accounts" data-i18n="Accounts" hidden></button>
             <button id="settings-appearance-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-appearance" data-i18n="Appearance"></button>
             <button id="settings-editor-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-editor" data-i18n="VS Code"></button>
             <button id="settings-repos-tab" class="button" role="tab" aria-selected="false" aria-controls="settings-repos" data-i18n="Locations"></button>
@@ -152,6 +154,13 @@
           <label class="label" for="settings-idle-minutes" data-i18n="Suspend unused tabs after (minutes)"></label>
           <input id="settings-idle-minutes" class="field" type="number" min="0" max="1440" step="1" required aria-describedby="settings-idle-hint" />
           <div id="settings-idle-hint" class="hint" data-i18n="0 never suspends. Tabs with a conversation that is working, waiting for approval or unread are not suspended. Selecting a tab resumes it."></div>
+          </div>
+          <div id="settings-accounts" role="tabpanel" aria-labelledby="settings-accounts-tab" hidden>
+            <h3 data-i18n="Project accounts"></h3>
+            <div class="hint" data-i18n="Close the project’s tabs, then right-click it in Projects to choose an account."></div>
+            <fieldset id="account-list"></fieldset>
+            <div class="hint error" id="account-error" role="alert" hidden></div>
+            <div class="hint" data-i18n="Sign in through the extension when you open a tab. Each WSL distribution needs its own sign-in."></div>
           </div>
           <div id="settings-appearance" role="tabpanel" aria-labelledby="settings-appearance-tab" hidden>
             <div class="editor-heading">
@@ -263,6 +272,7 @@
           <div id="settings-error" class="hint error" role="alert" hidden></div>
         </div>
         <div class="buttons">
+          <span id="account-footnote" class="hint" data-i18n="Changes here take effect immediately." hidden></span>
           <button id="settings-file" class="button" type="button" data-i18n="Open settings file"></button>
           <button id="settings-save" class="button primary" type="button" data-i18n="Save"></button>
           <button id="settings-cancel" class="button" type="button" data-i18n="Cancel"></button>
@@ -286,6 +296,8 @@
     <script src="mcp-setup.js"></script>
     <script src="local-mcp.js"></script>
     <script src="repo-sources.js"></script>
+    <script src="../sidebar/icons.js"></script>
+    <script src="accounts.js"></script>
     <script src="settings.js"></script>
     <script src="dialog.js"></script>
   </body>

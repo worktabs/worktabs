@@ -24,6 +24,7 @@ const {
 } = require('./code-server-launch');
 const { hookSettings } = require('../conversations/hooks');
 const { t } = require('../i18n');
+const { checkedAccountEnv } = require('../agents/account-env');
 const { countingStream, progressReporter } = require('../util');
 const { parseLinuxPath, shellQuote, windowsPath, wslDistro } = require('../wsl/wsl');
 
@@ -558,9 +559,10 @@ class WslCodeServerManager extends InstanceManager {
    * @param {string} tabId
    * @param {string} folder
    * @param {number} [preferredPort]
-   * @param {{ onProgress?: (text: string, progress?: number | null) => void, onStage?: (stage: StartupStage) => void, shareSettings?: Function, avoid?: Set<number>, owner?: any }} [options]
+   * @param {{ onProgress?: (text: string, progress?: number | null) => void, onStage?: (stage: StartupStage) => void, shareSettings?: Function, avoid?: Set<number>, owner?: any, accountEnv?: Record<string, string> }} [options]
    */
-  async start(tabId, folder, preferredPort = 0, { onProgress = () => {}, onStage = () => {}, shareSettings = null, avoid = new Set(), owner = null } = {}) {
+  async start(tabId, folder, preferredPort = 0, { onProgress = () => {}, onStage = () => {}, shareSettings = null, avoid = new Set(), owner = null, accountEnv } = {}) {
+    const accounts = checkedAccountEnv(accountEnv, true);
     this.stop(tabId);
     const linuxFolder = parseLinuxPath(folder).path;
     // A start can be between sync and registering its instance during port
@@ -577,17 +579,17 @@ class WslCodeServerManager extends InstanceManager {
       await this.syncExtensions({ onStage });
       onStage({ phase: 'server' });
       try {
-        return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner);
+        return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner, accounts);
       } catch (error) {
         if (!preferredPort || !error.portTaken) throw error;
-        return await this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner);
+        return await this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner, accounts);
       }
     } finally {
       this.starting--;
     }
   }
 
-  async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner) {
+  async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner, accounts) {
     // On Windows, a port the agent keeps bound looks taken: by this tab.
     const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
       : await this.runtime.pickPort(preferredPort, avoid);
@@ -630,6 +632,7 @@ class WslCodeServerManager extends InstanceManager {
           EXTENSIONS_GALLERY: undefined,
           // The claude wrapper runs wsl-agent.js with this node to ask for its token.
           ...(this.agentEnv ? { ...this.agentEnv, WORKTABS_NODE: this.nodeExe } : {}),
+          ...accounts,
         },
       });
       // Probe the actual editor through the tunnel with just this tab's

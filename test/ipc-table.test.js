@@ -286,3 +286,15 @@ test('Chat and Code in the header ask for one or the other view of the tab', () 
   call('header:chat', 'yes');
   assert.deepEqual(calls, [['showChat', true], ['showChat', false]]);
 });
+
+test('only the Settings dialog can change a named sign-in', async () => {
+  const change = { action: 'add', agent: 'claude', name: 'Office' };
+  const edits = [];
+  const editAccountProfile = (sent) => { edits.push(sent); return { profiles: [] }; };
+  const closed = setup({ editAccountProfile, fromSettingsDialog: () => false });
+  assert.deepEqual(await closed.call('settings:edit-account', change), { error: 'Open Settings first.' });
+  assert.deepEqual(edits, []);
+  const open = setup({ editAccountProfile });
+  assert.deepEqual(await open.call('settings:edit-account', change), { profiles: [] });
+  assert.deepEqual(edits, [change]);
+});

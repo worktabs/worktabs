@@ -135,6 +135,8 @@ class TabLifecycle {
     tab.server = 'starting';
     tab.error = null;
     tab.codexObserved = false;
+    delete tab.accountLabel;
+    delete tab.claudeDir;
     tab.startup = startupSnapshot(null, { phase: 'starting' });
     this.deps.placeholder(tab, 'starting');
     this.notify();
@@ -157,8 +159,13 @@ class TabLifecycle {
       // install here because the update does not wait for it (idleWaitReason).
       tab.preparing = true;
       run.gated = true;
+      let account;
       try {
         await Promise.race([this.deps.prepare?.(tab), run.cancelled]);
+        if (!this.currentRun(run)) return;
+        await Promise.race([tab.repoLookup, run.cancelled]);
+        if (!this.currentRun(run)) return;
+        if (this.deps.accountOptions) account = await Promise.race([this.deps.accountOptions(tab), run.cancelled]);
       } finally {
         tab.preparing = false;
       }
@@ -177,8 +184,6 @@ class TabLifecycle {
         return;
       }
       if (!this.currentRun(run)) return;
-      await Promise.race([tab.repoLookup, run.cancelled]);
-      if (!this.currentRun(run)) return;
       const manager = run.manager = this.deps.managerFor(tab);
       run.launched = true;
       const report = (stage) => {
@@ -189,6 +194,7 @@ class TabLifecycle {
       };
       const result = await manager.start(tab.id, tab.folder, this.ports.port(tab.id), {
         ...this.deps.startOptions(tab),
+        ...(account?.accountEnv !== undefined && { accountEnv: account.accountEnv }),
         avoid: this.ports.reserved(tab.id),
         owner: run,
         onStage: report,
@@ -201,6 +207,8 @@ class TabLifecycle {
       this.deps.clearStorage(this.ports.use(tab.id, tab.folder, result.port));
       await this.deps.connect(tab, result);
       if (!this.currentRun(run)) return;
+      if (account?.accountLabel) tab.accountLabel = account.accountLabel;
+      if (account?.accountEnv?.CLAUDE_CONFIG_DIR) tab.claudeDir = account.accountEnv.CLAUDE_CONFIG_DIR;
       tab.server = 'running';
       this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
@@ -292,6 +300,8 @@ class TabLifecycle {
   }
 
   cleanup(tab, keepRows, reason = 'cancelled') {
+    delete tab.accountLabel;
+    delete tab.claudeDir;
     tab.startup = null;
     this.cancelReveal(tab, reason);
     this.deps.cleanup(tab, { keepRows });
