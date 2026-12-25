@@ -5,7 +5,7 @@ const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementBy
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const appearanceFieldsEl = document.getElementById('appearance-fields');
-const settingsSections = ['general', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
+const settingsSections = ['general', 'accounts', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
@@ -235,6 +235,8 @@ function hideSettingsForm() {
 }
 
 function showSettingsSection(section) {
+  if (section === 'accounts' && document.getElementById('settings-accounts-tab').hidden) section = 'general';
+  const accounts = section === 'accounts';
   const extensions = section === 'extensions';
   settingsSection = section;
   for (const name of settingsSections) {
@@ -243,14 +245,17 @@ function showSettingsSection(section) {
     if (!panel.hidden) panel.scrollTop = 0;
     document.getElementById(`settings-${name}-tab`).setAttribute('aria-selected', String(section === name));
   }
-  settingsSaveEl.hidden = extensions || section === 'credits' || section === 'mcp';
+  const immediate = accounts || section === 'mcp';
+  settingsSaveEl.hidden = extensions || section === 'credits' || immediate;
+  settingsFileEl.hidden = accounts;
+  document.getElementById('account-footnote').hidden = !accounts;
   settingsFileEl.textContent = section === 'mcp' ? t('Open local-mcp.json') : t('Open settings file');
-  // Local MCP saves each change at once, so there is nothing to cancel there.
-  settingsCancelEl.textContent = section === 'mcp' ? t('Close') : t('Cancel');
+  settingsCancelEl.textContent = immediate ? t('Close') : t('Cancel');
   if (extensions) showExtensionManager();
   else {
     hideExtensionManager();
-    if (section === 'credits') showCredits();
+    if (accounts) document.getElementById('settings-accounts-tab').focus({ preventScroll: true });
+    else if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
     else if (section === 'appearance' || section === 'editor') {
@@ -320,8 +325,12 @@ async function saveSettings() {
 }
 
 function settingsFormKey(event) {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !event.isComposing) {
     event.preventDefault();
+    if (settingsSection === 'accounts') {
+      const cancel = /** @type {HTMLButtonElement} */ (document.querySelector('#account-list .account-cancel'));
+      if (cancel) return cancel.click();
+    }
     window.host.answer(settingsDialog.id, 1, false);
   } else if (event.key === 'Enter' && event.ctrlKey && !settingsSaveEl.hidden) {
     event.preventDefault();

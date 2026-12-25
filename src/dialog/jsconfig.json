@@ -26,6 +26,7 @@
     "mcp-setup.js",
     "local-mcp.js",
     "repo-sources.js",
+    "../sidebar/icons.js",
     "accounts.js",
     "settings.js",
     "dialog.js"

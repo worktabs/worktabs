@@ -615,17 +615,51 @@ body {
 }
 #settings-file:hover { text-decoration: underline; }
 
-#settings-accounts {
-  grid-column: 1 / -1;
-  margin-bottom: 4px;
+#settings-accounts h3 { margin: 0 0 6px; font-size: 16px; }
+#settings-accounts .hint { line-height: 1.5; padding: 0; }
+#account-list { margin: 20px 0 14px; border: 0; min-width: 0; padding: 0; }
+.account-group {
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  overflow: hidden;
 }
-#settings-accounts summary { cursor: pointer; padding: 4px 0; }
-#settings-accounts summary:focus-visible { outline: 1px solid var(--accent); }
-#account-list { margin: 0; border: 0; min-width: 0; padding: 0; }
-#account-list strong { display: block; margin: 10px 0 4px; }
-.account-row { margin-bottom: 6px; }
-.account-row span { flex: 1; overflow-wrap: anywhere; }
-.account-row .button { min-width: 72px; }
+.account-group + .account-group { margin-top: 16px; }
+.account-group h4, .account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  margin: 0;
+  padding: 6px 14px;
+}
+.account-group h4 {
+  min-height: 46px;
+  font-size: 14px;
+  background: color-mix(in srgb, var(--dialog-text) 4%, transparent);
+}
+.account-group .agent-icon { width: 20px; height: 20px; }
+.account-group .button { min-width: 0; margin: 0; padding: 4px 10px; font-weight: normal; }
+.account-group .account-add, .account-group .account-edit { margin-left: auto; }
+.account-add { display: inline-flex; align-items: center; gap: 4px; }
+.account-add .icon { width: 15px; height: 15px; stroke-width: 1.5; }
+.account-row { border-top: 1px solid var(--input-border); padding-left: 42px; }
+.account-row span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.account-default { color: var(--text-muted); }
+.account-group .account-edit, .account-group .account-remove {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dialog-text);
+}
+.account-group .account-remove { color: var(--error-icon); }
+.account-group .account-edit:hover, .account-group .account-remove:hover { background: var(--button2-hover); }
+.account-editor { flex-wrap: wrap; }
+.account-editor input { flex: 1 1 120px; }
+#account-list:has(.account-editor) :is(.account-add, .account-edit) { visibility: hidden; }
+#account-footnote { margin-right: auto; padding: 0 4px; }
+@media (max-width: 700px) {
+  .account-row { padding-left: 14px; }
+  .account-editor input, .account-editor span { flex-basis: 100%; }
+}
 #worktree-account { font-weight: 600; }
 
 #settings-general { display: flex; flex-direction: column; }

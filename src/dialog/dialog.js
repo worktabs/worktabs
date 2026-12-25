@@ -5,9 +5,9 @@
 // asks for the root to clone under (showCloneForm, hideCloneForm, cloneFormKey) from clone.js, and the
 // settings form from settings.js.
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+const DIALOG_SVG_NS = 'http://www.w3.org/2000/svg';
 // VS Code's dialogs show the info icon for a question too; a question mark says more.
-const ICONS = {
+const DIALOG_ICONS = {
   info: [
     ['circle', { cx: 8, cy: 8, r: 6.5 }],
     ['path', { d: 'M8 7.25v4' }],
@@ -75,12 +75,12 @@ function show(dialog) {
   hideSettingsForm();
   boxEl.className = `box ${dialog.type}`;
   iconEl.replaceChildren();
-  for (const [tag, attributes] of ICONS[dialog.type] || []) {
-    const part = document.createElementNS(SVG_NS, tag);
+  for (const [tag, attributes] of DIALOG_ICONS[dialog.type] || []) {
+    const part = document.createElementNS(DIALOG_SVG_NS, tag);
     for (const [key, value] of Object.entries(attributes)) part.setAttribute(key, String(value));
     iconEl.append(part);
   }
-  iconEl.toggleAttribute('hidden', !ICONS[dialog.type]);
+  iconEl.toggleAttribute('hidden', !DIALOG_ICONS[dialog.type]);
   messageEl.textContent = dialog.message;
   detailEl.textContent = dialog.detail;
   detailEl.hidden = !dialog.detail;
