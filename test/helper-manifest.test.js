@@ -21,6 +21,24 @@ test('the file manager item reads Finder on macOS and Explorer elsewhere', () =>
   assert.equal(when('worktabs.revealInFinder'), 'isWorkspaceTrusted && isMac');
 });
 
+test('the Worktabs group lists reveal first and the local default app for trusted files second', () => {
+  const items = manifest.contributes.menus['explorer/context'];
+  const item = name => items.find(entry => entry.command === 'worktabs.' + name);
+  for (const [platform, reveal, open] of [
+    ['isWindows', 'revealInExplorer', 'openWithDefaultApp'],
+    ['isMac', 'revealInFinder', 'openWithMacDefaultApp'],
+  ]) {
+    assert.equal(item(reveal).group, '0_worktabs@1');
+    assert.equal(item(open).group, '0_worktabs@2');
+    assert.equal(item(open).when, `isWorkspaceTrusted && ${platform} && worktabs.canOpenWithDefaultApp && !explorerResourceIsFolder`);
+    for (const file of ['package.nls.json', 'package.nls.ja.json']) {
+      const strings = require(path.join(dir, file));
+      assert.match(strings[reveal], /^Worktabs: /);
+      assert.match(strings[open], /^Worktabs: /);
+    }
+  }
+});
+
 test('every command the manifest adds is registered and kept out of the command palette', () => {
   const source = fs.readFileSync(path.join(dir, 'extension.js'), 'utf8');
   const palette = manifest.contributes.menus.commandPalette;
@@ -99,7 +117,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     const commands = [];
     let grant, servers = 0;
     const vscode = {
-      commands: { registerCommand: name => commands.push(name) },
+      commands: { registerCommand: name => commands.push(name), executeCommand() {} },
       workspace: {
         getConfiguration: () => ({ inspect: () => undefined }),
         isTrusted: trusted,
@@ -114,6 +132,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     const context = {
       module: {}, process: { env: { WORKTABS_HOOK_URL: 'fixture' } },
       require: name => {
+        if (name === './default-app') return require('../helper-extension/default-app');
         if (name === './theme-settings') return require('../helper-extension/theme-settings');
         if (name === './chat-layout') return require('../helper-extension/chat-layout');
         return { vscode, http, crypto: require('node:crypto') }[name] || {};
