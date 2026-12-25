@@ -6,7 +6,7 @@ const { t } = require('../i18n');
 const { checkedAccountEnv } = require('../agents/account-env');
 const { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
-  launchArgs, launchRuntime, stopSettings, waitReady } = require('./code-server-launch');
+  launchArgs, launchRuntime, launchStorage, stopSettings, waitReady } = require('./code-server-launch');
 const { InstanceManager } = require('./code-server-instances');
 const { matchesManifest, installWithRepair } = require('./obsolete');
 const { parseExtensionIndex, pendingExtensions } = require('./extension-index');
@@ -208,10 +208,9 @@ class CodeServerManager extends InstanceManager {
     this.stop(tabId);
     onStage({ phase: 'server' });
     const port = await this.runtime.pickPort(preferredPort, avoid);
-    const userDataDir = this.userDataDir(tabId);
+    const storage = launchStorage(localFiles, tabId, (id) => this.userDataDir(id), accounts);
     const shared = await this.runtime.prepare({
-      files: localFiles, extensionsDir: this.extensionsDir, userDataDir, gallerySpecs: this.gallerySpecs,
-      userDir: (id) => path.join(this.userDataDir(id), 'User'),
+      files: localFiles, extensionsDir: this.extensionsDir, ...storage, gallerySpecs: this.gallerySpecs,
       managed: { ...this.managedSettings, ...settings }, shareSettings,
       wrapperOptions: { node: this.nodeExe, nativeLauncher: this.codexLauncher, deliveryKey: this.deliveryKey?.(tabId) },
     });
@@ -222,7 +221,7 @@ class CodeServerManager extends InstanceManager {
       let proc;
       try {
         if (this.shuttingDown) throw new Error(t('code-server was stopped while starting'));
-        proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(userDataDir), port, tabId, locale: this.locale, folder }), {
+        proc = this.runtime.spawn(this.nodeExe, launchArgs({ baseArgs: this.baseArgs(storage.userDataDir), port, tabId, locale: this.locale, folder }), {
           env: cleanEnv({ ...this.env, ...accounts, WORKTABS_TAB_ID: tabId, HASHED_PASSWORD: sessionKey }),
           stdio: ['ignore', log.fd, log.fd], windowsHide: true, detached: process.platform !== 'win32',
         });

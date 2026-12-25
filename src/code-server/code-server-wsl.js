@@ -20,7 +20,7 @@ const {
   firstErrorLine, sanitizedError, SYSTEM_CA_ENV, INSTALL_TIMEOUT,
   serverFolderFromUrl,
   serverFolderUrl,
-  launchArgs, launchRuntime, waitReady,
+  launchArgs, launchRuntime, launchStorage, waitReady,
 } = require('./code-server-launch');
 const { hookSettings } = require('../conversations/hooks');
 const { t } = require('../i18n');
@@ -593,11 +593,10 @@ class WslCodeServerManager extends InstanceManager {
     // On Windows, a port the agent keeps bound looks taken: by this tab.
     const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
       : await this.runtime.pickPort(preferredPort, avoid);
-    const userDataDir = this.userDataDir(tabId);
+    const storage = launchStorage(this.files, tabId, (id) => this.userDataDir(id), accounts);
     const shared = await this.runtime.prepare({
-      files: this.files, extensionsDir: this.extensionsDir, userDataDir,
+      files: this.files, extensionsDir: this.extensionsDir, ...storage,
       gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
-      userDir: (id) => `${this.userDataDir(id)}/User`,
       managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
       shareSettings,
       wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
@@ -625,7 +624,7 @@ class WslCodeServerManager extends InstanceManager {
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
-          '--user-data-dir', userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
+          '--user-data-dir', storage.userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
         env: {
           WORKTABS_TAB_ID: tabId, WORKTABS_HOOK_URL: this.hookUrl, WORKTABS_HOOK_TOKEN: this.hooks.token,
           WORKTABS_CLAUDE_SETTINGS: this.hookSettingsFile, HASHED_PASSWORD: sessionKey, ...SYSTEM_CA_ENV,
