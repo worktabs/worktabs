@@ -16,7 +16,7 @@ The picker has its own filter. Press Escape to cancel without changing the curre
 
 Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
-**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
+**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. When you start a new Codex chat, **Sessions** uses the start time to show it under **Today** until Codex reports the first prompt. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 

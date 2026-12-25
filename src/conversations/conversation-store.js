@@ -415,6 +415,7 @@ class ConversationStore extends EventEmitter {
     if (!this.codexProcs.has(procId)) this.codexProcs.set(procId, new Set());
     this.codexProcs.get(procId).add(id);
     session.procs.add(procId);
+    const newChat = !session.conversation && !(input.loaded && input.conversation);
     session.conversation ||= Boolean(input.conversation) || input.state !== 'idle';
     if (session.owner && session.owner !== procId && !input.started &&
       (input.loaded || !['working', 'waiting'].includes(input.state))) return;
@@ -422,6 +423,9 @@ class ConversationStore extends EventEmitter {
       (session.retiredTurns ??= new Set()).add(session.turnId);
     }
     claim(session, procId);
+    // Preserve the first visible time when turn/started replaces work created by an active status.
+    const pendingPromptAt = newChat && (input.started || !turn)
+      ? Math.max(this.lastPromptAt + 1, now) : session.work?.pendingPromptAt;
     codexActivity(session, input, now, input.started && turn !== session.turnId);
     session.requests = codexRequests(input);
     if (typeof input.title === 'string') session.customTitle = input.title;
@@ -438,6 +442,9 @@ class ConversationStore extends EventEmitter {
       }
     }
     if (input.submitted === true && !input.loaded && !session.subagent) this.submitted(session, now);
+    if (session.work && pendingPromptAt) {
+      session.work.pendingPromptAt = session.lastPromptAt || session.subagent ? null : pendingPromptAt;
+    }
     if (['completed', 'failed', 'interrupted'].includes(input.outcome)) {
       recordOutcome(session, input.outcome, now);
     }
@@ -682,6 +689,7 @@ class ConversationStore extends EventEmitter {
       const session = this.sessions.get(row.id);
       return {
         ...row, lastPromptAt: session.lastPromptAt || 0, display: displayActivity(session, now),
+        ...(session.work?.pendingPromptAt ? { pendingPromptAt: session.work.pendingPromptAt } : {}),
         ...(timeline ? { timeline: this.timeline.read(session.seq, now) } : {}),
         // Activity's rows for the Claude session's subagents, which are no conversations of their own.
         ...(timeline && session.subagents?.size ? { subagents: this.subagentRows(session, now) } : {}),
