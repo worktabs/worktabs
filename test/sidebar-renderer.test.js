@@ -176,7 +176,8 @@ test('New chat can browse without any projects and picks up a late repository li
 
 test('New chat lists recent projects, folds the others away and still finds them by typing', async () => {
   const repo = (name) => path.join('src', name);
-  const state = { tabs: [], removing: [], repoUsed: { [repo('used')]: 900 }, repoPrompted: { [repo('prompted')]: 100 }, usage: [] };
+  const now = Date.now();
+  const state = { tabs: [], removing: [], repoUsed: { [repo('used')]: now }, repoPrompted: { [repo('prompted')]: now - 1000 }, usage: [] };
   const opened = [];
   let update;
   const host = new Proxy({
@@ -199,7 +200,7 @@ test('New chat lists recent projects, folds the others away and still finds them
   byId('new-chat').click();
   assert.equal(document.activeElement, search);
   assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]),
-    [['Recent projects', 'true'], ['Other projects2', 'false']]);
+    [['Used in the last 7 days2', 'true'], ['Other projects2', 'false']]);
   assert.deepEqual(listed(), ['prompted', 'used']);
 
   type('alp');
@@ -211,7 +212,7 @@ test('New chat lists recent projects, folds the others away and still finds them
   press('ArrowDown');
   assert.equal(focused(), 'prompted');
   press('ArrowUp');
-  assert.equal(focused(), 'Recent projects');
+  assert.equal(focused(), 'Used in the last 7 days2');
   press('ArrowUp');
   assert.equal(document.activeElement, search);
   press('ArrowDown');
@@ -246,6 +247,27 @@ test('New chat lists recent projects, folds the others away and still finds them
   await new Promise((resolve) => setImmediate(resolve));
   byId('new-chat').click();
   assert.deepEqual(listed(), ['prompted', 'used']);
+  byId('project-cancel').click();
+
+  update({ ...state, tabs: [{ id: 'chat', folder: repo('used'), repo: repo('used'),
+    conversations: [{ id: 'thread', state: 'idle', title: 'Discussion' }] }] });
+  byId('new-chat').click();
+  assert.deepEqual(headings().map((button) => [button.textContent, button.getAttribute('aria-expanded')]),
+    [['Projects with sessions1', 'true'], ['Used in the last 7 days1', 'false'], ['Other projects2', 'false']]);
+  assert.deepEqual(listed(), ['used']);
+  press('ArrowDown');
+  assert.equal(focused(), 'used');
+  press('ArrowDown');
+  assert.equal(focused(), 'Used in the last 7 days1');
+  press('ArrowDown');
+  assert.equal(focused(), 'Other projects2');
+  headings()[1].click();
+  assert.deepEqual(listed(), ['used', 'prompted']);
+  headings()[1].click();
+  type('src');
+  assert.deepEqual(listed(), ['used', 'prompted', 'alpha', 'beta']);
+  type('');
+  assert.deepEqual(listed(), ['used']);
   byId('project-cancel').click();
 
   // Without recent projects, the others are open and there is no empty heading.
