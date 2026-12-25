@@ -31,6 +31,16 @@ test('default users get no menu, credentials probe or launch override', async (t
   assert.deepEqual(checks, []);
 });
 
+test('unreadable assignments leave the project menu usable with a repair action', (t) => {
+  const { accounts, dataDir, warnings, add } = setup(t);
+  add('codex');
+  require('node:fs').writeFileSync(path.join(dataDir, 'account-assignments', 'profiles.json'), '{');
+  const [action] = accounts.menu(dataDir);
+  assert.equal(action.label, 'Project accounts');
+  action.click();
+  assert.match(warnings[0], /profiles.json/);
+});
+
 test('a named sign-in reaches only its provider across linked worktrees and suggestions', async (t) => {
   const { dataDir, accounts, add, profiles, checks } = setup(t);
   const repo = makeRepo(dataDir);

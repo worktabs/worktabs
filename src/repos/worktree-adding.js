@@ -22,7 +22,14 @@ function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWor
     const known = remotes().get(repo.toLowerCase());
     const github = known ? Boolean(known.url) : Boolean(await githubRepo(repo));
     if (blocked()) return;
-    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github, accountLabel: accountLabel?.(repo) });
+    let label;
+    try {
+      label = accountLabel?.(repo);
+    } catch (error) {
+      messageBox({ type: 'error', message: error.message });
+      return;
+    }
+    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github, accountLabel: label });
   }
 
   // Whether `repo` is the repository of the dialog that adds a worktree, which is in front: what

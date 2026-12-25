@@ -126,8 +126,13 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
 
   function menu(repo) {
     if (parseSshPath(repo)) return [];
-    const all = profiles.list();
-    const selection = profiles.selection(repo);
+    let all, selection;
+    try {
+      all = profiles.list();
+      selection = profiles.selection(repo);
+    } catch (error) {
+      return [{ label: t('Project accounts'), click: () => warn(error.message) }];
+    }
     const submenu = [];
     for (const agent of providers) {
       const items = all.filter(p => p.agent === agent);
