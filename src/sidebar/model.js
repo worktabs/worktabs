@@ -317,23 +317,37 @@ const sidebarModel = (() => {
     }
     return cards;
   }
-  // The New chat picker's projects: the recent ones, prompted before only used, newest first;
-  // the rest by name.
-  function projectChoices(state) {
-    /** @type {{ name: string, path: string, kind: 'repo' | 'folder' }[]} */
-    const projects = [];
-    for (const group of groups(state)) {
-      if (group.git) projects.push({ name: group.name, path: group.path, kind: 'repo' });
-      else for (const { path } of foldersOf(state, group)) projects.push({ name: basename(path), path, kind: 'folder' });
+
+  function projectChoices(state, now = Date.now()) {
+    const sessionKeys = new Set();
+    for (const tab of state.tabs) {
+      if (tab.conversations?.length) sessionKeys.add(keyOf(tab.repo || tab.folder));
     }
     const prompted = ({ path }) => state.repoPrompted[keyOf(path)] || 0;
     const used = ({ path }) => state.repoUsed[keyOf(path)] || 0;
     const byName = (a, b) => NAMES.compare(a.name, b.name) || NAMES.compare(a.path, b.path);
-    return {
-      recent: projects.filter((project) => prompted(project) || used(project))
-        .sort((a, b) => prompted(b) - prompted(a) || used(b) - used(a) || byName(a, b)),
-      other: projects.filter((project) => !prompted(project) && !used(project)).sort(byName),
-    };
+    const cutoff = now - 7 * 86400000;
+    const recentTime = (at) => at >= cutoff && at <= now ? at : 0;
+    const byRecency = (time) => (a, b) => time(prompted(b)) - time(prompted(a))
+      || time(used(b)) - time(used(a)) || byName(a, b);
+
+    /** @typedef {{ name: string, path: string, kind: 'repo' | 'folder' }} Project */
+    /** @type {{ withSessions: Project[], recent: Project[], other: Project[] }} */
+    const choices = { withSessions: [], recent: [], other: [] };
+    /** @param {Project} project */
+    function add(project) {
+      if (sessionKeys.has(keyOf(project.path))) choices.withSessions.push(project);
+      else if (recentTime(prompted(project)) || recentTime(used(project))) choices.recent.push(project);
+      else choices.other.push(project);
+    }
+    for (const group of groups(state)) {
+      if (group.git) add({ name: group.name, path: group.path, kind: 'repo' });
+      else for (const { path } of foldersOf(state, group)) add({ name: basename(path), path, kind: 'folder' });
+    }
+    choices.withSessions.sort(byRecency((at) => at));
+    choices.recent.sort(byRecency(recentTime));
+    choices.other.sort(byName);
+    return choices;
   }
 
   return { projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
