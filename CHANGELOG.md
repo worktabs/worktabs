@@ -2,6 +2,41 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.40.0-preview.1] - 2026-12-25
+
+### Features
+- offer project accounts as an opt-in beta on Windows and WSL ([#568](https://github.com/worktabs/worktabs/pull/568))
+- keep chat to the left of Explorer and the editor in Code ([#565](https://github.com/worktabs/worktabs/pull/565))
+- choose Claude Code and Codex accounts per project in development builds ([#567](https://github.com/worktabs/worktabs/pull/567))
+- show active projects first in New chat ([#566](https://github.com/worktabs/worktabs/pull/566))
+- open files with the default desktop app ([#564](https://github.com/worktabs/worktabs/pull/564))
+- restore the Code layout when a chat link opens a file ([#560](https://github.com/worktabs/worktabs/pull/560))
+- approve held connections and make rules in the Security view ([#522](https://github.com/worktabs/worktabs/pull/522))
+- report outbound activity from a local history in the Security view ([#513](https://github.com/worktabs/worktabs/pull/513))
+- show outbound connections live in a Security view ([#508](https://github.com/worktabs/worktabs/pull/508))
+- move the outbound policy into the Rust core ([#482](https://github.com/worktabs/worktabs/pull/482))
+- add the Rust core with a recording proxy for local tabs ([#469](https://github.com/worktabs/worktabs/pull/469))
+
+### Bug fixes
+- keep new Codex chats in Today until the first prompt arrives ([#562](https://github.com/worktabs/worktabs/pull/562))
+
+### Refactoring
+- have the core decide Electron's requests and links ([#554](https://github.com/worktabs/worktabs/pull/554))
+
+### CI
+- accept a base from before pstack was adopted
+
+### Chores
+- sync main into outbound ([#571](https://github.com/worktabs/worktabs/pull/571))
+- sync main into outbound
+- sync main into outbound ([#559](https://github.com/worktabs/worktabs/pull/559))
+- sync main into outbound
+- sync main into outbound ([#550](https://github.com/worktabs/worktabs/pull/550))
+- sync main into outbound, with #547
+- sync main into outbound
+- sync main into outbound
+- record the main revert of the outbound series as merged
+
 ## [0.30.0] - 2026-12-24
 
 ### Features
