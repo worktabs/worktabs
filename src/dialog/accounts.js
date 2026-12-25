@@ -1,9 +1,35 @@
 // Accounts apply immediately. Other settings keep their drafts while this tab is open.
 function showAccountProfiles(dialog) {
-  const tab = document.getElementById('settings-accounts-tab');
+  const tab = /** @type {HTMLButtonElement} */ (document.getElementById('settings-accounts-tab'));
+  const toggle = /** @type {HTMLInputElement} */ (document.getElementById('settings-multiple-accounts'));
+  const toggleError = document.getElementById('multiple-accounts-error');
   const list = /** @type {HTMLFieldSetElement} */ (document.getElementById('account-list'));
   const error = document.getElementById('account-error');
-  tab.hidden = !Array.isArray(dialog.accountProfiles);
+  const supported = dialog.platform === 'win32';
+  document.getElementById('multiple-accounts').hidden = !supported;
+  toggleError.hidden = true;
+  toggle.checked = supported && Array.isArray(dialog.accountProfiles);
+  toggle.disabled = false;
+  tab.hidden = !toggle.checked;
+  tab.disabled = false;
+  toggle.onchange = async () => {
+    toggle.disabled = tab.disabled = true;
+    toggleError.hidden = true;
+    try {
+      const result = await window.host.settings.setMultipleAccounts(toggle.checked);
+      if (settingsDialog !== dialog) return;
+      if (result.error) throw new Error(result.error);
+      dialog.accountProfiles = result.profiles;
+      showAccountProfiles(dialog);
+    } catch (reason) {
+      if (settingsDialog !== dialog) return;
+      toggle.checked = !tab.hidden;
+      toggle.disabled = tab.disabled = false;
+      toggleError.textContent = reason.message;
+      toggleError.hidden = false;
+    }
+    if (document.activeElement === document.body) toggle.focus();
+  };
   list.replaceChildren();
   list.disabled = false;
   error.hidden = true;
@@ -23,18 +49,18 @@ function showAccountProfiles(dialog) {
   /** @param {AccountEdit} change */
   async function save(change, agent) {
     if (list.disabled) return;
-    list.disabled = true;
+    list.disabled = toggle.disabled = true;
     error.hidden = true;
     try {
       const result = await window.host.settings.editAccountProfile(change);
       if (settingsDialog !== dialog) return;
       if (result.error) throw new Error(result.error);
       dialog.accountProfiles = result.profiles;
-      list.disabled = false;
+      list.disabled = toggle.disabled = false;
       render(change.action === 'rename' ? change.id : agent);
     } catch (reason) {
       if (settingsDialog !== dialog) return;
-      list.disabled = false;
+      list.disabled = toggle.disabled = false;
       error.textContent = reason.message;
       error.hidden = false;
       error.scrollIntoView({ block: 'nearest' });

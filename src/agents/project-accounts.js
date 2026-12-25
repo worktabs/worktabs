@@ -4,8 +4,8 @@ const { t } = require('../i18n');
 const { AGENTS } = require('./agents');
 const { resolveAgentCli } = require('./agent-cli');
 const { projectKey } = require('./account-profiles');
-const { runAt } = require('../commands');
-const { repositoryOf } = require('../repos/worktrees');
+const { runAt, runGit, hostPath } = require('../commands');
+const { repositoryOf, repoRoot } = require('../repos/worktrees');
 const { parseSshPath } = require('../wsl/ssh');
 const { parseWslPath, wslDistro } = require('../wsl/wsl');
 
@@ -34,6 +34,28 @@ async function wslHome(name, keys) {
   return homes[0];
 }
 
+// A folder's Git metadata can point at another repository. Verify the root
+// against that repository's own list before exposing a named client home.
+async function registeredWorktree(repo, folder) {
+  const wsl = parseWslPath(repo);
+  if (wsl?.distro.toLowerCase() !== parseWslPath(folder)?.distro.toLowerCase()) return false;
+  const paths = wsl ? path.posix : path;
+  const canonical = async dir => wsl
+    ? (await runAt(repo, 'realpath', ['-e', '--', dir])).replace(/\n$/, '')
+    : fs.promises.realpath(dir);
+  const [root, list] = await Promise.all([repoRoot(folder), runGit(repo, ['worktree', 'list', '--porcelain', '-z'])]);
+  if (!root || wsl?.distro.toLowerCase() !== parseWslPath(root)?.distro.toLowerCase()) return false;
+  const [main, top, opened] = await Promise.all([repo, root, folder].map(dir => canonical(hostPath(dir))));
+  const relative = paths.relative(top, opened);
+  if (paths.isAbsolute(relative) || relative.split(paths.sep)[0] === '..') return false;
+  const roots = list.split('\0\0').map(block => {
+    const [first, ...fields] = block.split('\0');
+    if (!first.startsWith('worktree ') || fields.includes('bare') || fields.some(key => key.startsWith('prunable'))) return '';
+    return paths.normalize(first.slice('worktree '.length));
+  });
+  return roots[0] === main && roots.includes(top);
+}
+
 async function signedIn(folder, agent, env, extensionsDir) {
   const binary = await resolveAgentCli(folder, agent, { extensionsDir });
   const args = agent === 'claude' ? ['auth', 'status', '--json'] : ['login', 'status'];
@@ -43,11 +65,14 @@ async function signedIn(folder, agent, env, extensionsDir) {
 }
 
 function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extensionsDir = '',
-  env = process.env, linuxHome = wslHome, checkLogin = signedIn,
+  env = process.env, linuxHome = wslHome, checkLogin = signedIn, member = registeredWorktree,
   makeLinuxDir = (distro, dir) => wslDistro(distro).exec('mkdir', ['-p', '-m', '700', '--', dir]) }) {
   const providers = Object.keys(PROVIDERS);
 
-  async function environment(folder, selected) {
+  async function environment(repo, folder, selected) {
+    if (!await member(repo, folder).catch(() => false)) {
+      throw new Error(t('Could not verify this worktree. Open a registered worktree of the project to use its account.'));
+    }
     const wsl = parseWslPath(folder);
     const keys = selected.flatMap(p => PROVIDERS[p.agent].conflicts);
     let root;
@@ -84,8 +109,12 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
     const selected = providers.map(a => profiles.resolve(tab.repo, a)).filter(Boolean);
     if (!selected.length) return {};
     const accountLabel = label(tab.repo);
-    const accountEnv = await environment(tab.folder, selected);
-    return { accountEnv, accountLabel };
+    const accountEnv = await environment(tab.repo, tab.folder, selected);
+    return {
+      accountEnv, accountLabel,
+      accountIds: Object.fromEntries(providers.map(a => [a, selected.find(p => p.agent === a)?.id || ''])),
+      accountNames: Object.fromEntries(selected.map(p => [p.agent, p.name])),
+    };
   }
 
   async function suggestionEnv(folder, agent) {
@@ -96,7 +125,7 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
     }
     const profile = profiles.resolve(repo, agent);
     if (!profile) return;
-    const overrides = await environment(folder, [profile]);
+    const overrides = await environment(repo, folder, [profile]);
     const ready = await checkLogin(folder, agent, overrides, extensionsDir).catch(() => false);
     if (!ready || profiles.resolve(repo, agent)?.id !== profile.id) {
       throw new Error(t('Sign in to {agent} in a tab using “{name}” or enter a branch name manually.',

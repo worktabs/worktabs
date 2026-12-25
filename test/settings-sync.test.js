@@ -28,7 +28,7 @@ function setup(t) {
   };
   const logs = [];
   const sync = new SettingsSync({ dir: path.join(root, 'repos'), defaults: DEFAULTS, delay: 0, log: (line) => logs.push(line) });
-  const userDir = (id) => path.join(root, 'instances', id, 'User');
+  const userDir = (id, accountKey = '') => path.join(root, 'instances', id, accountKey, 'User');
   const fileOf = (id, rel) => path.join(userDir(id), ...rel.split('/'));
   const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
   const write = (file, text) => {
@@ -42,8 +42,9 @@ function setup(t) {
     logs,
     watchers,
     files,
-    start: (tabId, { repo = 'C:\\repos\\app', managed = MANAGED, unshared = [], worktrees = [], using = files, apply } = {}) =>
-      sync.attach({ tabId, repo, files: using, userDir, managed, unshared, worktreeTabs: async () => worktrees, apply }),
+    start: (tabId, { repo = 'C:\\repos\\app', managed = MANAGED, unshared = [], worktrees = [], using = files, apply, accountKey } = {}) =>
+      sync.attach({ tabId, repo, files: using, userDir: id => userDir(id, accountKey), accountKey,
+        managed, unshared, worktreeTabs: async () => worktrees, apply }),
     // A stand-in for a tab's running VS Code, which sets settings itself (and writes them to its
     // file), except those in `refuse`.
     vscode: (tabId, refuse = []) => {
@@ -98,6 +99,26 @@ test('repoIdFor names one folder for each spelling of a repository', () => {
   assert.equal(repoIdFor('\\\\wsl$\\Ubuntu\\home\\me\\app'), repoIdFor('\\\\wsl.localhost\\Ubuntu\\home\\me\\app'));
   assert.notEqual(repoIdFor('C:\\repos\\app'), repoIdFor('C:\\repos\\app2'));
   assert.match(repoIdFor('C:\\repos\\app'), /^r[0-9a-f]{10}$/);
+});
+
+test('settings and prompts stay within one repository account pair across worktrees', async (t) => {
+  const env = setup(t);
+  const original = await env.start('ta');
+  await env.setSettings('ta', { 'editor.fontSize': 17 });
+  await env.change('ta', 'prompts/work.md', 'original');
+  original.stop();
+  await env.sync.settled();
+
+  const accountKey = 'abcdef1234567890';
+  await env.start('ta', { accountKey });
+  const read = (id, rel) => localFiles.read(path.join(env.root, 'instances', id, accountKey, 'User', rel));
+  assert.equal(parseJsonc(await read('ta', 'settings.json'))['editor.fontSize'], undefined);
+  assert.equal(await read('ta', 'prompts/work.md'), null);
+  await env.change(path.join('ta', accountKey), 'prompts/work.md', 'selected');
+  await env.start('tb', { accountKey });
+  assert.equal(await read('tb', 'prompts/work.md'), 'selected');
+  assert.equal(env.store('prompts/work.md'), 'original');
+  assert.deepEqual(env.logs, []);
 });
 
 test('changedSettings lists what differs, removed keys too, and leaves the ignored keys out', () => {

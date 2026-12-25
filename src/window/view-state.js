@@ -3,6 +3,7 @@
 // are injected, so fakes test it.
 const { t } = require('../i18n');
 const { coalesce } = require('../util');
+const { AccountUsage } = require('../agents/usage-accounts');
 
 // The window's title for the conversations { waiting, working }.
 function windowTitle(counts) {
@@ -24,7 +25,7 @@ function windowTitle(counts) {
 // (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
 function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, repoPrompted, agents,
-  harness = () => ({ open: null }), installFailures = () => [], usage, codexUsage, shown = (_tab) => [], theme, views, schedule = setImmediate }) {
+  harness = () => ({ open: null }), installFailures = () => [], usage, codexUsage, accountUsage = new AccountUsage({ usage, codexUsage }), shown = (_tab) => [], theme, views, schedule = setImmediate }) {
   // The dialog gets just the update state, including on first load. Changing
   // where the cards appear never asks either updater to start work.
   function updates() {
@@ -32,7 +33,6 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
   }
 
   function viewState() {
-    const enabled = agents();
     return {
       tabs: lifecycle.order.map((id) => {
         const tab = lifecycle.tabs.get(id);
@@ -63,9 +63,7 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
       cloning: [...cloning],
       repoUsed: repoUsed(),
       repoPrompted: repoPrompted(),
-      usage: enabled.includes('claude') ? usage.view() : [],
-      claudeUsage: enabled.includes('claude') ? usage.providerView() : null,
-      codexUsage: enabled.includes('codex') ? codexUsage.view() : null,
+      ...accountUsage.view(lifecycle.tabs.get(lifecycle.activeId), agents()),
       theme: theme(),
       harness: harness(),
       installFailures: installFailures(),

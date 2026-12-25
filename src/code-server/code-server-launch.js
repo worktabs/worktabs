@@ -262,13 +262,23 @@ function parseJson(text) {
   }
 }
 
+// A workbench can restore chats from extension storage. Keep each pair of account homes
+// under the tab's original directory so removing the worktree still removes all its data.
+// Settings migration must look up the same pair in every worktree of this repository.
+function launchStorage(files, tabId, root, accounts) {
+  const homes = accounts && JSON.stringify([accounts.CLAUDE_CONFIG_DIR, accounts.CODEX_HOME]);
+  const accountKey = homes ? crypto.createHash('sha256').update(homes).digest('hex').slice(0, 16) : '';
+  const userDataDir = files.join(root(tabId), accountKey);
+  return { userDataDir, accountKey, userDir: (id) => files.join(root(id), accountKey, 'User') };
+}
+
 // Writes the settings the instance's VS Code starts with. For a tab in a git repository,
-// `shareSettings({ files, userDir, managed })` brings its User folder to the settings that the
+// `shareSettings({ files, userDir, accountKey, managed })` brings its User folder to the settings that the
 // repository's worktrees share (settings-sync.js), and resolves a handle whose stop() ends the
 // sharing when the instance stops. The editor settings belong to Worktabs, so even
 // keys left at their defaults must be excluded from repository sync.
 // `userDir(tabId)` is where an instance's User folder is.
-async function writeSettings({ files, userDataDir, userDir, managed, shareSettings }) {
+async function writeSettings({ files, userDataDir, userDir, accountKey = '', managed, shareSettings }) {
   const settings = { ...APPEARANCE_DEFAULTS, ...managed };
   // A Machine copy redirects VS Code's global updates away from the
   // watched User file. Remove any stale copy of these selectors. The settings include the managed
@@ -278,7 +288,7 @@ async function writeSettings({ files, userDataDir, userDir, managed, shareSettin
     ...settings, 'worktabs.colorTheme': undefined, 'worktabs.colorScheme': undefined,
     'worktabs.darkTheme': undefined, 'worktabs.lightTheme': undefined,
   });
-  if (shareSettings) return shareSettings({ files, userDir, managed: settings });
+  if (shareSettings) return shareSettings({ files, userDir, accountKey, managed: settings });
   await mergeSettings(files, files.join(userDataDir, 'User', 'settings.json'), DEFAULT_SETTINGS, settings);
   return null;
 }
@@ -372,7 +382,7 @@ async function gallerySettings(files, extensionsDir, specs) {
     return [id, version ? [version] : false];
   })) };
 }
-async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, managed = {},
+async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, accountKey = '', managed = {},
   shareSettings, wrapperOptions, gallerySpecs, prepare = prepareCodex }) {
   // The Codex proxy goes in wherever the extension is installed (prepare finds none without it),
   // even when the agents leave Codex out: the proxy is how the app sees whether Codex works in a
@@ -388,7 +398,7 @@ async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, manag
   if (packs.status === 'rejected') throw packs.reason;
   await refreshExtensionScan(files, userDataDir, packs.value);
   const wrapper = launcher.status === 'fulfilled' ? launcher.value : null;
-  return writeSettings({ files, userDataDir, userDir, shareSettings,
+  return writeSettings({ files, userDataDir, userDir, accountKey, shareSettings,
     managed: { ...managed, 'chatgpt.cliExecutable': wrapper || undefined,
       'extensions.allowed': gallerySpecs ? await gallerySettings(files, extensionsDir, gallerySpecs()) : undefined } });
 }
@@ -421,4 +431,4 @@ async function waitReady({ port, error, current, runtime }) {
 }
 module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, sanitizedError, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings, gallerySettings,
-  launchAuthentication, launchArgs, prepareLaunch, launchRuntime, stopSettings, waitReady };
+  launchAuthentication, launchArgs, launchStorage, prepareLaunch, launchRuntime, stopSettings, waitReady };

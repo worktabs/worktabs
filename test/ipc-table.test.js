@@ -287,6 +287,21 @@ test('Chat and Code in the header ask for one or the other view of the tab', () 
   assert.deepEqual(calls, [['showChat', true], ['showChat', false]]);
 });
 
+test('only Settings can toggle multiple accounts and receive the current list', async () => {
+  const changes = [];
+  const setMultipleAccounts = (enabled) => {
+    changes.push(enabled);
+    return enabled ? { profiles: [] } : {};
+  };
+  const closed = setup({ setMultipleAccounts, fromSettingsDialog: () => false });
+  assert.deepEqual(await closed.call('settings:set-multiple-accounts', true), { error: 'Open Settings first.' });
+  assert.deepEqual(changes, []);
+  const open = setup({ setMultipleAccounts });
+  assert.deepEqual(await open.call('settings:set-multiple-accounts', true), { profiles: [] });
+  assert.deepEqual(await open.call('settings:set-multiple-accounts', false), {});
+  assert.deepEqual(changes, [true, false]);
+});
+
 test('only the Settings dialog can change a named sign-in', async () => {
   const change = { action: 'add', agent: 'claude', name: 'Office' };
   const edits = [];

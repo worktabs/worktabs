@@ -70,6 +70,7 @@ interface DialogHost {
     checkApp(): Promise<{ message?: string, error?: string, offered?: boolean } | null>;
     openFile(): Promise<{ error?: string } | undefined>;
     save(settings: any): Promise<any>;
+    setMultipleAccounts(enabled: boolean): Promise<{ profiles?: AccountProfile[]; error?: string }>;
     editAccountProfile(change: AccountEdit): Promise<{ profiles?: AccountProfile[]; error?: string }>;
     setUpdateCheck(on: boolean): Promise<{ updateCheck?: boolean, error?: string }>;
   };

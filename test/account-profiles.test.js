@@ -26,6 +26,24 @@ test('default accounts need no setup, files or project labels', (t) => {
   assert.equal(fs.existsSync(dataDir), false);
 });
 
+test('beta is off until chosen and cannot discard an active assignment', t => {
+  const { store, open, dataDir, repo, add } = fixture(t);
+  assert.equal(store.enabled(), false);
+  assert.equal(fs.existsSync(dataDir), false);
+  assert.throws(() => store.setEnabled('yes'));
+  store.setEnabled(true);
+  assert.equal(open().enabled(), true);
+  const work = add('codex', 'Work');
+  store.assign(repo, 'codex', work.id);
+  assert.throws(() => store.setEnabled(false), /Default/);
+  assert.equal(open().resolve(repo, 'codex').id, work.id);
+  store.assign(repo, 'codex', '');
+  store.setEnabled(false);
+  assert.equal(open().enabled(), false);
+  store.setEnabled(true);
+  assert.deepEqual(open().list(), [work]);
+});
+
 test('removing a profile blocks all assigned projects until each is explicitly reassigned', (t) => {
   const { store, open, repo, add } = fixture(t);
   const other = repo + '-other';

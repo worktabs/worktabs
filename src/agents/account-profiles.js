@@ -6,7 +6,7 @@ const { replaceFileSync } = require('../replace-file');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
 
 /** @typedef {{id: string, agent: 'claude' | 'codex', name: string}} Profile */
-/** @typedef {{profiles: Profile[], assignments: Record<string, {claude?: string, codex?: string}>}} Accounts */
+/** @typedef {{enabled?: boolean, profiles: Profile[], assignments: Record<string, {claude?: string, codex?: string}>}} Accounts */
 
 function projectKey(repo) {
   if (!repo) return '';
@@ -25,7 +25,8 @@ const isAgent = (agent) => agent === 'claude' || agent === 'codex';
 const isId = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const isName = (name) => typeof name === 'string' && name.trim() && name.length <= 40 && !/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(name);
 
-function validAccounts({ profiles, assignments }) {
+function validAccounts({ profiles, assignments, enabled }) {
+  if (enabled !== undefined && typeof enabled !== 'boolean') return false;
   if (!Array.isArray(profiles) || !assignments || typeof assignments !== 'object' || Array.isArray(assignments)) return false;
   const agents = new Map();
   const aliases = new Set();
@@ -59,7 +60,7 @@ function createAccountProfiles({ dataDir }) {
   function read() {
     try {
       const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
-      if (!stat && !initialized) return { profiles: [], assignments: {} };
+      if (!stat && !initialized) return { enabled: false, profiles: [], assignments: {} };
       initialized = true;
       if (stat?.isDirectory() && fs.lstatSync(file).isFile()) {
         const state = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -77,6 +78,22 @@ function createAccountProfiles({ dataDir }) {
     } catch {
       throw new Error(t('Cannot save account assignments.'));
     }
+  }
+
+  // The first development builds had no switch. Keep their existing sign-ins.
+  function enabled() {
+    const state = read();
+    return state.enabled !== false || Object.keys(state.assignments).length > 0;
+  }
+
+  function setEnabled(value) {
+    if (typeof value !== 'boolean') throw new Error(t('Invalid setting.'));
+    const state = read();
+    if (!value && Object.keys(state.assignments).length) {
+      throw new Error(t('Choose Default for all projects before turning off multiple accounts.'));
+    }
+    if (value !== state.enabled) save({ ...state, enabled: value });
+    return value ? state.profiles : undefined;
   }
 
   function edit(change) {
@@ -150,6 +167,7 @@ function createAccountProfiles({ dataDir }) {
   }
 
   return {
+    enabled, setEnabled,
     list: () => read().profiles,
     selection: (repo) => selected(read(), repo),
     hasAssignments: () => Object.keys(read().assignments).length > 0,

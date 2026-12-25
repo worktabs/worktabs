@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('host', {
     checkApp: () => ipcRenderer.invoke('settings:check-app'),
     openFile: () => ipcRenderer.invoke('settings:open-file'),
     save: (settings) => ipcRenderer.invoke('settings:save', settings),
+    setMultipleAccounts: (enabled) => ipcRenderer.invoke('settings:set-multiple-accounts', enabled),
     editAccountProfile: (change) => ipcRenderer.invoke('settings:edit-account', change),
     setUpdateCheck: (on) => ipcRenderer.invoke('settings:update-check', on),
   },

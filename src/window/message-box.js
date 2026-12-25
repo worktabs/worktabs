@@ -102,7 +102,6 @@ function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMo
   permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
   return {
     kind: 'settings',
-    // The Locations page shows WSL only on Windows, before its own read answers.
     platform: text(platform),
     appVersion: text(appVersion),
     ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),
@@ -114,7 +113,7 @@ function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMo
     ...(focus === 'stalledDays' ? { focus } : {}),
     stalledDays: Number.isInteger(stalledDays) ? stalledDays : 7,
     agents: Array.isArray(agents) ? agents.map(text) : [],
-    ...(Array.isArray(accountProfiles) ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
+    ...(platform === 'win32' && Array.isArray(accountProfiles) ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
     defaultAgent: text(defaultAgent),
     codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
     // As the settings file has them: the page shows a value it does not offer as it is.

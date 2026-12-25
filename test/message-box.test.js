@@ -350,9 +350,10 @@ test('only account-enabled dialogs expose account names and the selected branch 
   assert.equal(Object.hasOwn(settingsDialog(), 'accountProfiles'), false);
   assert.equal(Object.hasOwn(worktreeDialog(), 'accountLabel'), false);
   const profile = { id: 'a', name: 'Office', agent: 'codex' };
-  const settings = settingsDialog({ accountProfiles: [{ ...profile, unrelated: 'private' }] });
+  const settings = settingsDialog({ platform: 'win32', accountProfiles: [{ ...profile, unrelated: 'private' }] });
+  assert.equal(Object.hasOwn(settingsDialog({ ...settings, platform: 'darwin' }), 'accountProfiles'), false);
   assert.deepEqual(settingsDialog(settings).accountProfiles, [profile]);
-  assert.deepEqual(settingsDialog({ accountProfiles: [] }).accountProfiles, []);
+  assert.deepEqual(settingsDialog({ platform: 'win32', accountProfiles: [] }).accountProfiles, []);
   const worktree = worktreeDialog({ repo: 'repo', accountLabel: 'Codex · Office' });
   assert.equal(worktreeDialog(worktree).accountLabel, 'Codex · Office');
 });

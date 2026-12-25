@@ -130,6 +130,8 @@ class HookServer extends EventEmitter {
       return { status: 204 };
     }
     if (route !== 'agent-token') return { status: 204 };
+    // The wrappers announce their process before launching the agent, even with local MCP off.
+    this.emit('agent-start', tabId, agent, procId);
     const grant = this.agentTokens.issue(agent, tabId, procId, key, url);
     if (!grant) return { status: 204 };
     return { status: 200, body: [grant.token, ...grant.args].join('\n') };
@@ -193,7 +195,7 @@ class HookServer extends EventEmitter {
         .map(([name, window]) => `${name}=${window?.utilization}`)
         .join(' ');
       this.log(tabId, input.session_id, input.type, windows, procId);
-      this.emit('usage', input);
+      this.emit('usage', input, tabId, procId);
       return;
     }
     if (route !== 'hook') return;

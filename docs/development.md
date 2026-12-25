@@ -50,17 +50,9 @@ npm start
 
 ### Try project accounts on Windows and WSL
 
-This experiment is only available when running from source on Windows. Use a separate development data directory and a disposable repository. Set `WORKTABS_DATA_DIR` to that directory and `WORKTABS_EXPERIMENTAL_ACCOUNTS=1` before starting Worktabs. Keep the development configuration separate with `WORKTABS_CONFIG`. Once you save a profile, reopening the same development data directory honors its assignments even without the flag. Packaged builds ignore the experiment.
+Follow [Project accounts](usage.md#project-accounts-beta) with two disposable repositories. Keep A on the default sign-ins. Give B one additional sign-in at a time. Verify that B asks for a sign-in and stops automatic branch suggestions while A stays signed in. Repeat with a linked worktree, after suspension and after restarting Worktabs. Use separate development data and settings for automated checks.
 
-1. Under **Settings → Accounts**, add an alias for Claude Code or Codex. The alias names a separate client directory. It does not verify who signs in there.
-2. Close the project's tabs. In **Projects**, right-click the main repository and choose **Project accounts**, the agent and the alias. Other repositories can reuse the same alias. Each provider defaults to its usual sign-in.
-3. Open a worktree and sign in through the extension. Windows and each WSL distribution require separate sign-ins. The header shows the assigned aliases. Check the actual account in the extension. A project can have different selections for Claude Code and Codex.
-4. When adding a worktree, check the agent and alias above the task. If the client reports that it needs a sign-in, sign in through an existing tab or type the branch name yourself. The login check cannot guarantee that a cached session is still valid at the provider.
-5. To go back, close the tabs and choose **Default**. Removing an alias leaves its client files on disk. Projects that referenced it need an explicit choice before they can start again.
-
-Worktabs keeps names, IDs and assignments in `account-assignments/profiles.json` under the development data directory. The clients manage settings, history, plugins and authentication in their own homes or OS credential stores. Named homes live under `agent-profiles/<id>` in the development data directory on Windows and `~/.worktabs/agent-profiles/<id>` in WSL. The editor process and its children inherit the selected homes. A conflicting authentication environment can prevent startup.
-
-Use only test data. Separate client homes do not isolate OS users or enforce a billing identity. Verification with two signed-in accounts is tracked in [#556](https://github.com/worktabs/worktabs/issues/556). Worktabs conversation history and usage are still shared pending [#558](https://github.com/worktabs/worktabs/issues/558).
+Worktabs keeps the switch, aliases, IDs and selections in `account-assignments/profiles.json` under its data directory. Client homes live in `agent-profiles/<id>` there on Windows and `~/.worktabs/agent-profiles/<id>` in each WSL distribution. The editor process and its children inherit those paths. The clients manage credentials. An alias cannot guarantee a billing identity or isolate OS users. A local login check cannot prove a cached session is still valid. Delivery through two different signed-in accounts remains unverified.
 
 ## App icon
 

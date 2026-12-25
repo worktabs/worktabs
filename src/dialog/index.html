@@ -130,6 +130,17 @@
               <span>Codex</span>
             </label>
           </fieldset>
+          <div id="multiple-accounts" hidden>
+            <label class="agent-row">
+              <span class="checkbox">
+                <input type="checkbox" id="settings-multiple-accounts" aria-describedby="multiple-accounts-hint" aria-controls="settings-accounts-tab" />
+                <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
+              </span>
+              <span data-i18n="Use multiple accounts (beta)"></span>
+            </label>
+            <div class="hint" id="multiple-accounts-hint" data-i18n="Adds an Accounts tab for setting up separate sign-ins per project. Applies immediately."></div>
+            <div class="hint error" id="multiple-accounts-error" role="alert" hidden></div>
+          </div>
           <label class="label" for="settings-default-agent" data-i18n="Default agent for new tabs"></label>
           <select id="settings-default-agent" class="field" aria-describedby="settings-default-agent-hint"></select>
           <div id="settings-default-agent-hint" class="hint" data-i18n="Branch name suggestions use this agent too."></div>
@@ -158,6 +169,7 @@
           <div id="settings-accounts" role="tabpanel" aria-labelledby="settings-accounts-tab" hidden>
             <h3 data-i18n="Project accounts"></h3>
             <div class="hint" data-i18n="Close the project’s tabs, then right-click it in Projects to choose an account."></div>
+            <div class="hint" data-i18n="Try this on a test project first. Account names don’t verify who is signed in."></div>
             <fieldset id="account-list"></fieldset>
             <div class="hint error" id="account-error" role="alert" hidden></div>
             <div class="hint" data-i18n="Sign in through the extension when you open a tab. Each WSL distribution needs its own sign-in."></div>

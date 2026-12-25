@@ -331,6 +331,21 @@ The sidebar's colors follow the VS Code theme of the tab in front (background, t
 - Worktabs uses light and dark sets of colors for state marks, the WSL tag and usage bars. The selected worktree keeps the theme's leading edge when a conversation needs approval.
 - The last theme matched is kept in `theme.json` in the data folder, and the next start shows those colors first. If no theme has ever been read, the colors follow the OS light or dark mode.
 
+## Project accounts (beta)
+
+On Windows, open **Settings > Agents** and turn on **Use multiple accounts (beta)**. The switch applies immediately. Leave it off to keep the usual sign-ins. Try this on disposable projects first. The account names are labels you choose. Check the actual sign-in in each extension before sending work.
+
+1. In **Settings > Accounts**, add a name for Claude Code or Codex. You can reuse it across projects. Each agent has its own list.
+2. Close the project's tabs and any open **Add worktree** dialog. Right-click the main repository in **Projects**, choose **Project accounts**, then pick an agent and a name. Other agents keep their current sign-in.
+3. Open the project and sign in through the extension. Windows and each WSL distribution need separate sign-ins. All linked worktrees use the choices for the main repository. SSH and macOS do not support project accounts.
+4. Check the header and the account shown when creating a worktree. If a branch suggestion needs a sign-in, open an existing tab to sign in or type a branch name yourself.
+
+Each combination of accounts has its own editor layout and synchronized settings. If Worktabs cannot match a saved conversation to the current selection, it stops the tab. Close it, select the original accounts and reopen it. Use **Default** for conversations from before the beta. Switching accounts does not move conversations between accounts.
+
+The sidebar shows limits for the active tab. For an additional account or a WSL tab, it uses reports from that agent. If there is no matching report, usage can be unavailable. The Dashboard and Harness still summarize activity on this computer. Adding a name does not add its log directory to Dashboard scans.
+
+To turn the feature off, close the affected tabs and choose **Default** for each assigned agent in each project first. Removing a name leaves its client files on disk. Projects that still reference it need an explicit choice.
+
 ## Confirmation and warning dialogs
 
 Dialogs such as the confirmation for closing or exiting and for deleting a worktree use the same theme colors as the sidebar and have the same shape as VS Code's dialogs. They dim the whole window and appear in the center.

@@ -67,6 +67,40 @@ for (const backend of ['local', 'wsl']) {
     f.manager.stop('tab');
   });
 
+  test(`${backend} scopes editor data and settings migration to the selected account pair`, async (t) => {
+    const f = fixture(t, backend);
+    const paths = backend === 'wsl' ? path.posix : path;
+    const home = (name) => backend === 'wsl' ? '/home/me/' + name : path.resolve(name);
+    const claude = { CLAUDE_CONFIG_DIR: home('Claude Work') };
+    const codex = { CODEX_HOME: home('Codex Work') };
+    let wrapperDir;
+    f.manager.runtime.prepare = options => prepareLaunch({
+      ...options, files: { join: options.files.join, read: async () => null, write: async () => {} },
+      prepare: async ({ dir }) => { wrapperDir = dir; },
+    });
+    async function launch(accountEnv) {
+      let shared;
+      await f.start({ accountEnv, shareSettings: options => { shared = options; } });
+      const request = f.calls.filter(call => call.args).at(-1);
+      const dir = request.args[request.args.indexOf('--user-data-dir') + 1];
+      assert.equal(request.env.WORKTABS_TAB_ID, 'tab');
+      assert.equal(wrapperDir, paths.join(dir, 'codex'));
+      assert.equal(shared.userDir('tab'), paths.join(dir, 'User'));
+      assert.equal(shared.accountKey, paths.relative(f.manager.userDataDir('tab'), dir));
+      assert.equal(shared.userDir('other'), paths.join(f.manager.userDataDir('other'), shared.accountKey, 'User'));
+      f.manager.stop('tab');
+      return dir;
+    }
+    const root = f.manager.userDataDir('tab');
+    const both = await launch({ ...claude, ...codex });
+    assert.equal(paths.dirname(both), root);
+    assert.match(paths.basename(both), /^[a-f0-9]{16}$/);
+    assert.equal(await launch({ ...codex, ...claude }), both);
+    const other = await launch({ ...claude, CODEX_HOME: home('Other') });
+    assert.equal(new Set([both, await launch(claude), await launch(codex), other, root]).size, 5);
+    assert.equal(await launch(), root);
+  });
+
   test(`${backend} rejects unrelated account variables and malformed paths before launch`, async (t) => {
     const f = fixture(t, backend);
     for (const accountEnv of [{ PATH: '/tmp' }, { CODEX_HOME: '../other' }, { CLAUDE_CONFIG_DIR: '' },

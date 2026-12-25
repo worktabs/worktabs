@@ -62,6 +62,19 @@ test('a named sign-in reaches only its provider across linked worktrees and sugg
   assert.deepEqual(checks[0], [repo, 'codex', tab.accountEnv, '']);
 });
 
+test('a named home requires a listed worktree of the assigned repository', async t => {
+  const { dataDir, accounts, add, profiles } = setup(t);
+  const repo = makeRepo(dataDir);
+  const other = makeRepo(dataDir, 'other');
+  profiles.assign(repo, 'codex', add('codex'));
+  await assert.rejects(accounts.tabOptions({ repo, folder: other, root: repo }), /worktree/);
+  assert.equal(require('node:fs').existsSync(path.join(dataDir, 'agent-profiles')), false);
+  const nested = path.join(repo, 'src');
+  require('node:fs').mkdirSync(nested);
+  const tab = await accounts.tabOptions({ repo, folder: nested });
+  assert.ok(tab.accountEnv.CODEX_HOME);
+});
+
 test('an unavailable sign-in blocks automated requests but the tab can still show the official login', async (t) => {
   const { dataDir, accounts, add, profiles } = setup(t, { checkLogin: async () => false });
   const repo = makeRepo(dataDir);
@@ -102,7 +115,7 @@ test('project menu keeps active tabs on their original assignment and recovers d
 });
 
 test('each WSL distribution resolves its own home and must be available', async (t) => {
-  const { add, accounts, profiles } = setup(t, { makeLinuxDir: async () => {}, linuxHome: async name => {
+  const { add, accounts, profiles } = setup(t, { member: async () => true, makeLinuxDir: async () => {}, linuxHome: async name => {
     if (name === 'offline') throw Error('unavailable');
     return '/home/example';
   } });
