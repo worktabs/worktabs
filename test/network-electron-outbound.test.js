@@ -3,8 +3,8 @@ const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const test = require('node:test');
 const { createActivity } = require('../src/network/activity');
-const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, createPageOwners, webviewSite, workbenchOwner, workbenchServices } = require('../src/network/electron-outbound');
-const { defaultPolicy, parsePolicy } = require('../src/network/policy');
+const { createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices } = require('../src/network/electron-outbound');
+const { decision, defaultPolicy, matchRule, modeFor, modeOf, parsePolicy, scopeChain } = require('../src/network/policy');
 const { requestHooks } = require('../src/network/request-hooks');
 const { createWebviewSites } = require('../src/tabs/webview-sites');
 const { WEBVIEW_PATH } = require('../src/tabs/tab-preload');
@@ -64,19 +64,36 @@ async function server(t) {
   return { port: /** @type {import('node:net').AddressInfo} */ (instance.address()).port, hits };
 }
 
-function setup({ policy = defaultPolicy(), sources = {}, services = [] } = {}) {
+// Stands in for the core: just enough of its rules for these tests. The real one decides in
+// core-binary.test.js, and its rules are tested in native/core.
+function answer(policy, { kind, source, destination }) {
+  const { mode, rule, scope } = kind === 'handoff' ? { mode: modeOf(policy, source), rule: null, scope: modeFor(policy, scopeChain(source)).scope } : matchRule(policy, source, destination);
+  const say = (action, reason) => decision({ action, reason, mode, rule: rule && rule.id, scope });
+  if (rule) return rule.action === 'deny' ? say('deny', 'rule-deny') : say('allow', 'rule-allow');
+  if (mode === 'standard') return say('allow', 'default-allow');
+  if (mode === 'offline') return say('deny', 'offline');
+  if (source.kind === 'unknown') return say('deny', 'unknown-source');
+  return kind === 'connection' && source.launch ? say('prompt', 'not-allowed') : say('deny', 'not-allowed');
+}
+
+function setup({ policy = defaultPolicy(), sources = {}, services = [], ask = undefined } = {}) {
   const activity = createActivity();
   const state = { policy };
   const asked = [];
+  const questions = [];
   const outbound = createElectronOutbound({
     rules: () => state, activity, hostAddresses: () => [],
+    ask: async question => {
+      questions.push(question);
+      return ask ? ask(question) : answer(state.policy, question);
+    },
     sourceOf: (name, request) => {
       asked.push([name, request.webContentsId]);
       return typeof sources === 'function' ? sources(request) : sources[request.webContentsId] || { kind: 'unknown' };
     },
-    localServices: (name, source, destination) => (typeof services === 'function' ? services(name, source, destination) : services),
+    localServices: (...asked) => (typeof services === 'function' ? services(...asked) : services),
   });
-  return { outbound, activity, state, asked };
+  return { outbound, activity, state, asked, questions };
 }
 
 const TAB = { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a', launch: 'tab-1:7' };
@@ -107,12 +124,17 @@ test('a destination a rule denies receives nothing, a redirect hop to it include
 test('Monitor lets everything through and records what the rules would have done', async (t) => {
   const target = await server(t);
   const policy = policyOf({ mode: 'monitor', rules: [{ id: 'no', action: 'deny', host: '127.0.0.1' }] });
-  const { outbound, activity } = setup({ policy });
+  const { outbound, activity, questions } = setup({ policy });
   const session = fakeSession();
   outbound.attach(session, 'app');
   assert.equal(await session.send(`http://127.0.0.1:${target.port}/`), 'ok');
+  // Monitor needs no core, and answers at once rather than hold the request.
+  assert.deepEqual(questions, []);
+  assert.ok(!(outbound.decide({ path: 'electron-app', name: 'app', source: { kind: 'app' }, url: 'http://127.0.0.1:1/' }) instanceof Promise));
+  activity.clear();
+  assert.equal(await session.send(`http://127.0.0.1:${target.port}/`), 'ok');
   // A URL the rules cannot read is only let through in Monitor.
-  assert.equal(outbound.decide({ path: 'electron-app', name: 'app', source: { kind: 'app' }, url: 'http://[::1/' }), true);
+  assert.equal(outbound.decide({ path: 'electron-app', name: 'app', source: { kind: 'app' }, url: 'http://[::1/' }).action, 'allow');
   const [event] = activity.recent();
   assert.equal(event.action, 'allow');
   assert.equal(event.reason, 'monitor');
@@ -122,11 +144,12 @@ test('Monitor lets everything through and records what the rules would have done
 
 test('the default policy changes nothing for existing users', async (t) => {
   const target = await server(t);
-  const { outbound } = setup();
+  const { outbound, questions } = setup();
   const session = fakeSession();
   outbound.attach(session, 'tabs');
   assert.equal(await session.send(`http://127.0.0.1:${target.port}/`), 'ok');
   assert.equal(await outbound.opener(async () => {})('https://example.com/'), true);
+  assert.deepEqual(questions, []);
 });
 
 test('in Strict a tab reaches its own code-server and webviews, and nothing else asks or passes', async (t) => {
@@ -144,7 +167,7 @@ test('in Strict a tab reaches its own code-server and webviews, and nothing else
   assert.equal(await session.send(`http://127.0.0.1:${other.port}/`, { webContentsId: 7 }), 'blocked');
   // A new public destination would ask; there is no place to ask yet (#372), so it is denied.
   assert.equal(await session.send(`http://registry.example:${other.port}/`, { webContentsId: 7 }), 'blocked');
-  // A request nobody owns (a service worker) is unknown: it never gets the tab's services.
+  // A request nobody owns (a service worker) never gets the tab's services as the tab does.
   assert.equal(await session.send(`http://127.0.0.1:${own.port}/sw`), 'blocked');
   assert.deepEqual(other.hits, []);
   assert.equal(own.hits.length, 2);
@@ -153,106 +176,41 @@ test('in Strict a tab reaches its own code-server and webviews, and nothing else
   // The tab's own traffic is not recorded; the denials are.
   const events = activity.recent();
   assert.deepEqual(events.map(event => [event.source.kind, event.reason, event.prompt, event.action]), [
-    ['workload', 'internal-address', null, 'deny'], ['workload', 'not-allowed', 'unavailable', 'deny'], ['unknown', 'internal-address', null, 'deny'],
+    ['workload', 'not-allowed', 'unavailable', 'deny'], ['workload', 'not-allowed', 'unavailable', 'deny'], ['unknown', 'unknown-source', null, 'deny'],
   ]);
   assert.deepEqual(events[0].source, { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a' });
 });
 
-test('a request without a page keeps the scope of the code-server that started it, or must pass every candidate', async (t) => {
+test('a request without a page must pass the rules of every source it could come from', async (t) => {
   const own = await server(t);
   const outside = await server(t);
-  const origin = `http://127.0.0.1:${own.port}`;
-  // The app is Monitor; the tab's worktree is Strict. A service worker must not escape into the app's Monitor.
+  const origin = `http://abc.localhost:${own.port}`;
+  const candidates = [{ kind: 'unknown' }, TAB, { ...TAB, worktree: 'C:/repo-b' }];
+  const services = (name, source, destination, { initiatorOrigin }) => workbenchServices({ source, initiatorOrigin, destination,
+    tabs: [{ folder: TAB.worktree, server: 'running' }], ports: new Map([[TAB.worktree, own.port]]), probe: false, webviewHost: '.localhost' });
+  // The app is Monitor and the tab's worktree is Strict: a service worker must not escape into Monitor.
   const policy = policyOf({ mode: 'monitor', scopes: [{ worktree: TAB.worktree, mode: 'strict' }] });
-  const sources = request => (request.webContentsId === 7 || request.initiatorOrigin === origin ? TAB : [{ kind: 'unknown' }, { kind: 'app' }, TAB]);
-  const services = (name, source) => (source.worktree === TAB.worktree ? [{ host: '127.0.0.1', port: own.port }] : []);
-  const { outbound, activity } = setup({ policy, sources, services });
+  const { outbound, activity, questions } = setup({ policy, sources: () => candidates, services });
   const session = fakeSession();
   outbound.attach(session, 'tabs');
-  assert.equal(await session.send(`http://127.0.0.1:${own.port}/sw`, { initiatorOrigin: origin }), 'ok');
+  // A webview's service worker is loaded without a page, from its own site: that must keep working.
+  assert.equal(await session.send(`http://abc.localhost:${own.port}${WEBVIEW_PATH}/service-worker.js`, { initiatorOrigin: origin }), 'ok');
+  assert.deepEqual(questions, []);
   assert.equal(await session.send(`http://127.0.0.1:${outside.port}/sw`, { initiatorOrigin: origin }), 'blocked');
-  // Nobody can be named: the request goes out only if the app and every tab would let it.
   assert.equal(await session.send(`http://127.0.0.1:${outside.port}/nobody`), 'blocked');
-  assert.equal(outbound.decide({ path: 'electron-tabs', name: 'tabs', source: [{ kind: 'unknown' }, TAB], url: 'http://[::1/' }), false);
-  assert.equal(outbound.decide({ path: 'electron-tabs', name: 'tabs', source: [{ kind: 'unknown' }, { kind: 'app' }], url: 'http://[::1/' }), true);
   assert.deepEqual(outside.hits, []);
-  const events = activity.recent();
-  assert.deepEqual(events.map(event => [event.source.kind, event.reason, event.action]), [
-    ['workload', 'internal-address', 'deny'], ['unknown', 'internal-address', 'deny'],
-  ]);
+  // Only the source that is not in Monitor needs the core. The denial is recorded as unknown.
+  assert.deepEqual(questions.map(question => question.source.worktree), [TAB.worktree, TAB.worktree]);
+  assert.deepEqual(activity.recent().map(event => [event.source.kind, event.action, event.scope]), Array(2).fill(['unknown', 'deny', `worktree:${TAB.worktree}`]));
+  const unreadable = source => outbound.decide({ path: 'electron-tabs', name: 'tabs', source, url: 'http://[::1/' }).action;
+  assert.equal(unreadable([{ kind: 'unknown' }, TAB]), 'deny');
+  assert.equal(unreadable([{ kind: 'unknown' }, { kind: 'app' }]), 'allow');
   // Every candidate allowed: recorded once, as unknown.
-  const { outbound: open, activity: seen } = setup({ policy: policyOf({ mode: 'standard' }), sources: () => [{ kind: 'unknown' }, TAB] });
+  const { outbound: open, activity: seen } = setup({ policy: policyOf({ mode: 'standard' }), sources: () => candidates });
   const second = fakeSession();
   open.attach(second, 'tabs');
   assert.equal(await second.send(`http://registry.example:${outside.port}/`), 'ok');
   assert.deepEqual(seen.recent().map(event => [event.source.kind, event.action]), [['unknown', 'allow']]);
-});
-
-test("a request without a page belongs to the running code-server on its initiator's port", () => {
-  const ports = new Map([['C:/repo-a', 5001], ['C:/repo-b', 5002], ['', 5009]]);
-  const tabs = [{ folder: 'C:/repo-a', server: 'running' }, { folder: 'C:/repo-b', server: 'stopped' }];
-  const owner = (origin, probe = true) => workbenchOwner({ origin, tabs, ports, probe });
-  assert.equal(owner('http://127.0.0.1:5001'), tabs[0]);
-  assert.equal(owner('http://localhost:5001'), tabs[0]);
-  // A webview's site is named only by the page that loaded it, never by its port.
-  assert.equal(owner('http://abc.localhost:5001'), null);
-  assert.equal(owner('http://127.0.0.1:5009'), 'probe');
-  assert.equal(owner('http://127.0.0.1:5009', false), null);
-  // A stopped tab's old port, another host or scheme, no port, or no origin at all name nobody.
-  for (const origin of ['http://127.0.0.1:5002', 'http://example.com:5001', 'https://127.0.0.1:5001', 'http://127.0.0.1', 'null', undefined]) {
-    assert.equal(owner(origin), null, String(origin));
-  }
-});
-
-test("a closing tab's page keeps its scope until it is destroyed, and a closed tab stays a candidate", () => {
-  const sourceOf = (tab, id) => ({ kind: /** @type {const} */ ('workload'), worktree: tab.folder, launch: `${tab.id}:${id}` });
-  const owners = createPageOwners({ sourceOf });
-  const a = { id: 'a', folder: 'C:/repo-a' };
-  const b = { id: 'b', folder: 'C:/repo-b' };
-  const pageA = new EventEmitter();
-  const pageB = new EventEmitter();
-  owners.add(1, a, pageA);
-  owners.add(2, b, pageB);
-  const open = tab => sourceOf(tab, 0);
-  assert.equal(owners.ownerOf(1), a);
-  assert.deepEqual(owners.candidates([a, b], open).map(source => source.worktree || source.kind), ['unknown', 'C:/repo-a', 'C:/repo-b']);
-  // Tab a has left the open tabs, but its page has not gone yet: it is still a's.
-  assert.equal(owners.ownerOf(1), a);
-  assert.deepEqual(owners.candidates([b], open).map(source => source.launch || source.kind), ['unknown', 'b:0', 'a:1']);
-  pageA.emit('destroyed');
-  assert.equal(owners.ownerOf(1), undefined);
-  // A service worker of a's webviews may outlive its page, so a's rules still apply to the unattributed.
-  assert.deepEqual(owners.candidates([b], open).map(source => source.launch || source.kind), ['unknown', 'b:0', 'a:1']);
-  // Reopened and closed again, the worktree is listed once, as its last page.
-  const pageA2 = new EventEmitter();
-  owners.add(3, a, pageA2);
-  pageA2.emit('destroyed');
-  assert.deepEqual(owners.candidates([b], open).map(source => source.launch || source.kind), ['unknown', 'b:0', 'a:3']);
-  const nobody = createPageOwners({ sourceOf: () => ({ kind: /** @type {const} */ ('unknown') }) });
-  const page = new EventEmitter();
-  nobody.add(9, a, page);
-  page.emit('destroyed');
-  assert.equal(nobody.candidates([], open).length, 2);
-});
-
-test("a webview site keeps the worktree whose page loaded it first, after its port goes to another tab", () => {
-  const owners = createPageOwners({ sourceOf: (tab, id) => ({ kind: /** @type {const} */ ('workload'), worktree: tab.folder, launch: `${tab.id}:${id}` }) });
-  const offline = { kind: /** @type {const} */ ('workload'), worktree: 'C:/repo-a' };
-  const open = { kind: /** @type {const} */ ('workload'), worktree: 'C:/repo-b' };
-  owners.bind('http://abc.localhost:5001', offline);
-  // The port's new tab loads a page on the same site: the site stays with the worktree it came from.
-  owners.bind('http://abc.localhost:5001', open);
-  owners.bind('http://def.localhost:5002', open);
-  assert.equal(owners.siteOwner('http://abc.localhost:5001'), offline);
-  assert.equal(owners.siteOwner('http://xyz.localhost:5001'), undefined);
-  assert.equal(owners.siteOwner(undefined), undefined);
-  // Released with its port, the site's storage (its service workers) goes too.
-  assert.deepEqual(owners.sitesOn(5001), ['http://abc.localhost:5001']);
-  assert.deepEqual(owners.sitesOn(5003), []);
-  assert.equal(webviewSite(`http://abc.localhost:5001${WEBVIEW_PATH}/index.html?id=1`, '.localhost'), 'http://abc.localhost:5001');
-  for (const url of ['http://127.0.0.1:5001/', 'http://localhost:5001/', 'https://abc.localhost:5001/', 'http://abc.localhost/', 'http://[::1/', undefined]) {
-    assert.equal(webviewSite(url, '.localhost'), null, String(url));
-  }
 });
 
 test('with no policy it may apply, only the local services go out', async (t) => {
@@ -268,15 +226,37 @@ test('with no policy it may apply, only the local services go out', async (t) =>
   assert.equal(await second.send(`http://127.0.0.1:${own.port}/`, { webContentsId: 1 }), 'ok');
 });
 
-test('a failed check denies, except in Monitor', () => {
-  const failing = (policy) => createElectronOutbound({
-    rules: () => ({ policy }), activity: createActivity(), sourceOf: () => ({ kind: 'app' }), hostAddresses: () => [],
-    localServices: () => { throw new Error('broken'); }, log: () => {},
-  });
+test('when the core cannot decide, a mode that blocks denies and says why, and Monitor goes on', async (t) => {
+  const target = await server(t);
+  const down = () => { throw new Error('the core could not start'); };
+  const policy = policyOf({ mode: 'standard', scopes: [{ worktree: TAB.worktree, mode: 'monitor' }] });
+  const { outbound, activity } = setup({ policy, sources: { 7: TAB }, ask: down });
+  const session = fakeSession();
+  outbound.attach(session, 'tabs');
+  assert.equal(await session.send(`http://127.0.0.1:${target.port}/`), 'blocked');
+  assert.equal(await session.send(`http://127.0.0.1:${target.port}/`, { webContentsId: 7 }), 'ok');
+  let told = 0;
+  const opened = [];
+  const open = outbound.opener(async url => { opened.push(url); }, { unchecked: () => { told++; } });
+  assert.equal(await open('https://github.com/'), false);
+  assert.equal(await open('mailto:someone@example.com'), false);
+  assert.equal(await open('https://github.com/', /** @type {any} */ (TAB)), true);
+  assert.deepEqual([told, opened], [2, ['https://github.com/']]);
+  assert.deepEqual(activity.recent().map(event => [event.action, event.reason, event.mode]), [
+    ['deny', 'core-unavailable', 'standard'], ['allow', 'monitor', 'monitor'],
+    ['deny', 'core-unavailable', 'standard'], ['deny', 'core-unavailable', 'standard'], ['allow', 'monitor', 'monitor'],
+  ]);
+  // A link the rules deny is what the user asked for: nothing to tell.
+  const denied = setup({ policy: policyOf({ mode: 'offline' }) });
+  assert.equal(await denied.outbound.opener(async () => {}, { unchecked: () => { told++; } })('https://github.com/'), false);
+  assert.equal(told, 2);
+});
+
+test('an error while finding the local services does not stop a request in Monitor', async () => {
+  const broken = () => { throw new Error('broken'); };
   const request = { path: 'electron-app', name: /** @type {const} */ ('app'), source: { kind: /** @type {const} */ ('app') }, url: 'https://example.com/' };
-  assert.equal(failing(policyOf({ mode: 'standard' })).decide(request), false);
-  assert.equal(failing(defaultPolicy()).decide(request), true);
-  assert.equal(failing(policyOf({ mode: 'standard' })).decide({ ...request, url: 'http://[::1/' }), false);
+  assert.equal((await setup({ services: broken }).outbound.decide(request)).action, 'allow');
+  assert.equal((await setup({ services: broken, policy: policyOf({ mode: 'offline' }) }).outbound.decide(request)).action, 'deny');
 });
 
 test('the outbound check runs before the webview cookie and the visualizer restrictions, and keeps them', async (t) => {
@@ -298,27 +278,6 @@ test('the outbound check runs before the webview cookie and the visualizer restr
   assert.equal(await session.send(`http://127.0.0.1:${own.port}/foreign`), 'blocked');
   assert.deepEqual(own.hits, [`abc.localhost:${own.port}${WEBVIEW_PATH}/index.html cookie=c=v`]);
   assert.deepEqual(denied.hits, []);
-});
-
-test('a download whose URLs are denied is cancelled', () => {
-  const policy = policyOf({ mode: 'standard', rules: [{ id: 'no', action: 'deny', host: 'blocked.example' }] });
-  const { outbound, activity, asked } = setup({ policy, sources: { 3: TAB } });
-  const session = fakeSession();
-  outbound.attach(session, 'tabs');
-  const download = (chain) => {
-    const item = { cancelled: false, getURLChain: () => chain, cancel() { this.cancelled = true; } };
-    const event = { prevented: false, preventDefault() { this.prevented = true; } };
-    session.emit('will-download', event, item, { id: 3 });
-    return [event.prevented, item.cancelled];
-  };
-  assert.deepEqual(download(['https://ok.example/file']), [false, false]);
-  assert.deepEqual(download(['https://ok.example/file', 'https://blocked.example/file']), [true, true]);
-  // Allowed downloads were recorded as requests already; only the denial is recorded again.
-  assert.deepEqual(activity.recent().map(event => [event.host, event.kind]), [['blocked.example', 'download']]);
-  assert.deepEqual(asked.at(-1), ['tabs', 3]);
-  const legacy = { getURL: () => 'https://blocked.example/x', cancel() { this.cancelled = true; }, cancelled: false };
-  session.emit('will-download', { preventDefault() {} }, legacy, null);
-  assert.equal(legacy.cancelled, true);
 });
 
 test('a denied external link never reaches the opener; an allowed one is a handoff to the browser', async () => {
@@ -413,22 +372,28 @@ test("this machine's addresses are read again only now and then", () => {
   assert.deepEqual(broken(), []);
 });
 
-test("a tab's local services are its own running code-server, and an unknown source gets none", () => {
+test("a tab's local services are its own running code-server, and a pageless request's the one it came from", () => {
   const ports = new Map([['C:/repo-a', 5001], ['C:/repo-b', 5002], ['', 5009]]);
   const tabs = [{ folder: 'C:/repo-a', server: 'running' }, { folder: 'C:/repo-b', server: 'stopped' }];
   const at = (host, port = 5001) => ({ protocol: 'http', host, port });
-  const services = (source, destination = at('127.0.0.1'), probe = false) =>
-    workbenchServices({ source: /** @type {any} */ (source), destination, tabs, ports, probe, webviewHost: '.localhost' });
+  const services = (source, destination = at('127.0.0.1'), probe = false, initiatorOrigin = undefined) =>
+    workbenchServices({ source: /** @type {any} */ (source), initiatorOrigin, destination, tabs, ports, probe, webviewHost: '.localhost' });
   assert.deepEqual(services(TAB), [{ host: '127.0.0.1', port: 5001 }, { host: 'localhost', port: 5001 }]);
   assert.deepEqual(services(TAB, at('abc.localhost')).map(item => item.host), ['127.0.0.1', 'localhost', 'abc.localhost']);
   // A stopped tab's old port may belong to another server now.
   assert.deepEqual(services({ ...TAB, worktree: 'C:/repo-b' }), []);
   assert.deepEqual(services({ ...TAB, worktree: 'C:/elsewhere' }), []);
-  // A tab that restarted on another port has only the new one.
+  // Nobody's request may only go back to the running code-server its origin is on.
+  const from = (origin, probe = false) => services({ kind: 'unknown' }, at('abc.localhost'), probe, origin).map(item => item.port);
+  assert.deepEqual(from('http://abc.localhost:5001'), [5001, 5001, 5001]);
+  assert.deepEqual(from('http://127.0.0.1:5001'), [5001, 5001, 5001]);
+  assert.deepEqual(from('http://127.0.0.1:5009', true), [5009, 5009, 5009]);
+  for (const origin of ['http://abc.localhost:5002', 'http://127.0.0.1:5009', 'http://example.com:5001', 'https://127.0.0.1:5001', 'http://127.0.0.1', 'null', undefined]) {
+    assert.deepEqual(from(origin), [], String(origin));
+  }
+  // A tab that restarted on another port has only the new one, and the probe has only its own.
   ports.set('C:/repo-a', 5003);
   assert.deepEqual(services(TAB).map(item => item.port), [5003, 5003]);
-  // An unknown source cannot say which tab it serves, and the probe has only its own.
-  assert.deepEqual(services({ kind: 'unknown' }), []);
   assert.deepEqual(services({ kind: 'app' }), []);
   assert.deepEqual(services({ kind: 'app' }, at('127.0.0.1'), true).map(item => item.port), [5009, 5009]);
   ports.delete('');

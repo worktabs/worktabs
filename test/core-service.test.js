@@ -14,11 +14,11 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * A service over fake cores, with timers and port holds the test drives.
- * @param {{ enabled?: boolean, answer?: (request: any) => any, platform?: NodeJS.Platform, fail?: boolean, rules?: string | null,
+ * @param {{ enabled?: boolean, blocks?: boolean, answer?: (request: any) => any, platform?: NodeJS.Platform, fail?: boolean, rules?: string | null,
  *   ask?: (question: any) => Promise<'allowOnce' | 'deny' | null> }} [options]
  */
-function harness({ enabled = true, answer = () => undefined, platform = 'win32', fail = false, rules = '{"version":1}', ask = undefined } = {}) {
-  const state = { enabled, fail, answer, rules, hosts: ['192.168.1.5'] };
+function harness({ enabled = true, blocks = false, answer = () => undefined, platform = 'win32', fail = false, rules = '{"version":1}', ask = undefined } = {}) {
+  const state = { enabled, blocks, fail, answer, rules, hosts: ['192.168.1.5'] };
   /** @type {any[]} */
   const children = [];
   /** @type {{ fn: () => void, ms: number }[]} */
@@ -34,7 +34,7 @@ function harness({ enabled = true, answer = () => undefined, platform = 'win32',
   const statuses = [];
   const service = createCoreService({
     statusChanged: () => statuses.push(service.status().state),
-    exe: 'core', enabled: () => state.enabled, activity, connections, rulesText: () => state.rules, hostAddresses: () => state.hosts, ask,
+    exe: 'core', enabled: () => state.enabled, blocks: () => state.blocks, activity, connections, rulesText: () => state.rules, hostAddresses: () => state.hosts, ask,
     log: (line) => logs.push(line), platform,
     token: () => `${String(++tokens).padStart(2, '0')}${'t'.repeat(46)}`,
     spawn: /** @type {any} */ (() => {
@@ -407,4 +407,60 @@ test('open connections follow the core\'s reports, and a restarted core neither 
   push(first, { event: 'stats', conns: [{ conn: 2, up: 9, down: 9 }], dropped: 0 });
   await tick();
   assert.deepEqual(h.connections.list().map((item) => [item.key, item.host, item.protocol, item.kind]), [['2:1', 'example.com', 'http', 'http']]);
+});
+
+const allowed = { action: 'allow', reason: 'default-allow', mode: 'standard', rule: null, scope: 'app', addresses: [], unresolved: true, approval: null, via: null };
+const question = /** @type {const} */ ({ kind: 'connection', source: { kind: 'app' }, destination: { protocol: 'https', host: 'example.com', port: 443 } });
+const answering = (/** @type {any} */ request) => (request.op === 'query' ? { ok: true, decision: allowed } : undefined);
+
+test('with recording off, the core starts for the first decision and goes when no mode blocks any more', async () => {
+  const h = harness({ enabled: false, blocks: true, answer: answering });
+  assert.equal(h.children.length, 0);
+  assert.deepEqual(await h.service.decide(question), allowed);
+  assert.deepEqual(await h.service.decide({ kind: 'handoff', source: { kind: 'app' } }), allowed);
+  assert.equal(h.children.length, 1);
+  // The rules go first, and new addresses go before the question they matter to.
+  h.state.hosts = ['203.0.113.7'];
+  await h.service.decide(question);
+  const requests = h.children[0].requests;
+  assert.deepEqual(requests.map((/** @type {any} */ r) => r.op), ['hello', 'setRules', 'query', 'query', 'setRules', 'query']);
+  assert.deepEqual(requests[2].request, { source: { kind: 'app' }, destination: question.destination });
+  assert.deepEqual([requests[3].kind, requests[3].source], ['handoff', { kind: 'app' }]);
+  assert.deepEqual(requests[4].hostAddresses, ['203.0.113.7']);
+  // Recording is still off for the tabs.
+  assert.equal(await h.service.open(tab('a'), {}), null);
+  assert.equal(h.service.status().state, 'off');
+  h.state.blocks = false;
+  h.service.rulesChanged();
+  await new Promise((resolve) => h.children[0].once('exit', resolve));
+  assert.equal(h.timers.length, 0);
+});
+
+test('a tab that is recorded keeps the core when no mode blocks any more', async () => {
+  const h = harness({ blocks: true, answer: answering });
+  const opened = await h.service.open(tab('a'), {});
+  h.state.enabled = false;
+  h.state.blocks = false;
+  h.service.rulesChanged();
+  await tick();
+  assert.equal(h.service.status().state, 'active');
+  opened?.close();
+  await new Promise((resolve) => h.children[0].once('exit', resolve));
+});
+
+test('a core that cannot start denies at once until the next try, without a process per request', async () => {
+  const h = harness({ enabled: false, blocks: true, fail: true, answer: answering });
+  await assert.rejects(h.service.decide(question));
+  await assert.rejects(h.service.decide(question), /could not start/);
+  assert.equal(h.children.length, 1);
+  h.state.fail = false;
+  h.timers[0].fn();
+  await tick();
+  assert.deepEqual(await h.service.decide(question), allowed);
+  assert.equal(h.children.length, 2);
+});
+
+test('an answer that is no decision is refused', async () => {
+  const h = harness({ enabled: false, blocks: true, answer: (request) => (request.op === 'query' ? { ok: true } : undefined) });
+  await assert.rejects(h.service.decide(question), /no decision/);
 });

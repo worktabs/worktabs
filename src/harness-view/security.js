@@ -205,6 +205,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       case 'upstream-proxy': return t('Through your upstream proxy');
       case 'proxy-target-unknown': return t('Through your upstream proxy, without seeing the final destination');
       case 'invalid-request': return t('A request the rules cannot read');
+      case 'core-unavailable': return t('Worktabs’ core, which checks the rules, could not start, so nothing goes out unchecked');
       case 'local-service': return t('A local service of the tab');
       default: return reason;
     }

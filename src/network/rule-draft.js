@@ -6,7 +6,7 @@
 const { t } = require('../i18n');
 const { parseIp } = require('./addresses');
 const { normalizeHost } = require('./destinations');
-const { evaluate, parsePolicy } = require('./policy');
+const { matchRule, parsePolicy } = require('./policy');
 
 /** @typedef {import('./policy').Policy} Policy */
 /**
@@ -96,9 +96,8 @@ function decidingRule(policy, from) {
   const source = from.source.kind === 'workload'
     ? { kind: 'workload', ...(from.source.repository ? { repository: from.source.repository } : {}), ...(from.source.worktree ? { worktree: from.source.worktree } : {}) }
     : { kind: from.source.kind === 'app' ? 'app' : 'unknown' };
-  const decision = evaluate(policy, { source, destination: { protocol: from.protocol, host: from.host, port: from.port } });
-  const rule = decision.matched ? decision.matched.rule : decision.rule;
-  return { rule, scope: decision.scope, mode: decision.mode };
+  const { rule, scope, mode } = matchRule(policy, source, { protocol: from.protocol, host: from.host, port: from.port });
+  return { rule: rule ? rule.id : null, scope, mode };
 }
 
 /**

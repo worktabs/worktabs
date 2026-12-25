@@ -1,6 +1,5 @@
 //! The shared cases of the outbound rules (test/fixtures/outbound-policy.json). The app's tests
-//! run the same file against src/network, so both evaluators give the same results while both
-//! exist (#466).
+//! check src/network, which reads the same rules files, against the same file.
 
 use std::net::IpAddr;
 

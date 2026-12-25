@@ -60,9 +60,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-- A run from source (`npm start`) starts the core from `native/core/target/release` when **Outbound recording** is on in Settings. Build it first with `npm run build:core`. Without a build, tabs start unrecorded and the log says why.
+- A run from source (`npm start`) starts the core from `native/core/target/release` when **Outbound recording** is on in Settings, or when the outbound rules have a mode other than Monitor. Build it first with `npm run build:core`. Without a build, tabs start unrecorded, the modes other than Monitor stop Worktabs' own requests and links, and the log says why.
 - `npm run build:native` (and so `npm run pack` and `npm run dist`) builds the release binary, copies it to `native/worktabs-core(.exe)` for packaging, and writes `native/worktabs-core-licenses.txt` with the license texts of the crates it links. On macOS it signs the copy ad hoc.
-- `test/fixtures/outbound-policy.json` holds the cases of the outbound rules. `test/network-policy-fixtures.test.js` and `native/core/tests/policy_fixtures.rs` both run them, so the rules in `src/network/` and in the core give the same results. When you change how a connection is decided, change both and add a case there.
+- `test/fixtures/outbound-policy.json` holds the cases of the outbound rules. `native/core/tests/policy_fixtures.rs` runs all of them, since the core decides. `test/network-policy-fixtures.test.js` runs the parts `src/network/` also reads: addresses, hosts, rules files, coverage and what Monitor records. When you change how a connection is decided, change the core and add a case there.
 - `test/core-binary.test.js` runs the JavaScript side against the real binary in `native/core/target` (release, else debug). It is skipped when there is no build. CI builds it before the tests.
 
 ## App icon
@@ -107,7 +107,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - To test a PR on macOS, run `gh workflow run mac.yml --ref <branch>`.
   - Releases test on macOS separately before building ([releasing.md](releasing.md)).
 - Every job is cut off after 10 minutes. Otherwise a test that never ends keeps running up to GitHub's limit of 6 hours.
-- The outbound rules on Electron's requests ([outbound.md](outbound.md#electron)) have a check that needs a real Electron, so CI does not run it: `npx electron scripts/outbound-check.js`. It starts two local servers, one that a rule denies, and checks that the denied one receives nothing from a page's fetch, a redirect hop, a WebSocket handshake, a download or the main process's `net.fetch`, while the allowed one keeps working, the webview cookie is still added, and a denied external link never reaches the opener. It prints the results and exits with 1 on a failure. Run it after changing `src/network/` or the request handlers of a session.
+- The outbound rules on Electron's requests ([outbound.md](outbound.md#electron)) have a check that needs a real Electron, so CI does not run it: `npm run build:core`, then `npx electron scripts/outbound-check.js`. The real core decides. It starts two local servers, one that a rule denies, and checks that the denied one receives nothing from a page's fetch, a redirect hop, a WebSocket handshake, a download, the main process's `net.fetch` or a service worker, while the allowed one keeps working, a webview's service worker still loads in a Strict tab, the webview cookie is still added, a denied external link never reaches the opener, and nothing goes out without the core. It prints the results and exits with 1 on a failure. Run it after changing `src/network/` or the request handlers of a session.
 - The tests cannot check the UI, code-server, or the interaction with the Claude Code extension. Check those on a real Windows or macOS machine with the development checks below. The smoke check below runs the whole app on Linux, for the main flows.
 
 ## Smoke check on Linux

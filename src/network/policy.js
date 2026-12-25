@@ -1,7 +1,8 @@
-// The outbound rules: reading the rules file, and deciding one connection (docs/outbound.md).
-// Nothing here connects, resolves or blocks: the enforcement layers ask, and act on the answer.
+// The outbound rules (docs/outbound.md): reading the rules file, the mode and rule that apply to a
+// connection, and what Monitor records. In the modes that block, the core decides
+// (native/core/src/policy), and what it answers has the shape of `Decision`.
 const crypto = require('node:crypto');
-const { addressClass, cidrCovers, formatIp, isHostAddress, parseCidr, parseIp } = require('./addresses');
+const { addressClass, cidrCovers, formatIp, parseCidr, parseIp } = require('./addresses');
 const { PROTOCOLS, hostMatches, normalizeHost, parseDestination, parseHostPattern, parsePortRange } = require('./destinations');
 
 const MODES = ['monitor', 'standard', 'strict', 'offline'];
@@ -42,18 +43,9 @@ const MAX_RULES = 2000;
  * @typedef {{ kind: 'app' | 'workload' | 'unknown', repository?: string, worktree?: string, launch?: string }} Source
  */
 /**
- * One connection to decide. `addresses` are the addresses the caller resolved and will connect
- * to; leave them out when the caller cannot know them before connecting (Chromium resolves by
- * itself), and the decision says so. A redirect is a new request for its new destination.
- * When `destination` is a declared upstream proxy, `target` is where the proxy is asked to
- * connect, if the caller sees it before the request reaches the proxy (a CONNECT line or an
- * absolute URL). Leave it out when the caller sees only the connection to the proxy.
- * @typedef {{ source: Source, destination: Destination, addresses?: string[], target?: Destination }} Request
- */
-/**
  * @typedef {'local-service' | 'rule-allow' | 'rule-deny' | 'default-allow' | 'approval' | 'not-allowed' |
  *   'internal-address' | 'offline' | 'unknown-source' | 'invalid-request' | 'policy-unavailable' | 'monitor' |
- *   'upstream-proxy' | 'proxy-target-unknown'} Reason
+ *   'upstream-proxy' | 'proxy-target-unknown' | 'core-unavailable'} Reason
  */
 /**
  * What to do with the connection. In Monitor, `action` is always `allow` and `matched` says
@@ -68,11 +60,6 @@ const MAX_RULES = 2000;
  * }} Decision
  */
 /** @typedef {{ protocol?: string, host: string, port: number }} LocalService */
-/**
- * @typedef {{
- *   localServices?: LocalService[], hostAddresses?: string[], approvals?: Approvals, now?: number,
- * }} Context
- */
 
 /** @param {Scope} scope */
 function scopeKey(scope) {
@@ -274,77 +261,6 @@ function loadPolicy(text, trusted) {
 }
 
 /**
- * One-time approvals. Each is for one operation: one destination (protocol, host and port) from
- * one scope in one launch, until it expires. The first connection that uses it consumes it, a
- * different scope or launch never matches it, and a new launch of the same workload needs a new
- * approval. Only Worktabs' own UI grants them: nothing a workload sends can create one.
- */
-class Approvals {
-  constructor() {
-    /** @type {Map<string, { key: string, launch: string, expiresAt: number }>} */
-    this.grants = new Map();
-    this.next = 1;
-  }
-
-  /**
-   * @param {Source} source
-   * @param {Destination} destination
-   */
-  static key(source, destination) {
-    const scope = scopeKey(scopeChain(source)[0]);
-    return JSON.stringify([source.kind, scope, source.launch, destination.protocol, destination.host, destination.port]);
-  }
-
-  /**
-   * @param {{ source: Source, destination: Destination, expiresAt: number }} grant
-   * @returns {string | null} its id, or null for a source that cannot be approved
-   */
-  grant({ source, destination, expiresAt }) {
-    if (!approvable(source)) return null;
-    const id = `approval-${this.next++}`;
-    this.grants.set(id, { key: Approvals.key(source, destination), launch: source.launch, expiresAt });
-    return id;
-  }
-
-  /**
-   * The id of an unexpired approval for this request, without consuming it.
-   * @param {Source} source
-   * @param {Destination} destination
-   * @param {number} now
-   */
-  find(source, destination, now) {
-    if (!approvable(source)) return null;
-    const key = Approvals.key(source, destination);
-    for (const [id, grant] of this.grants) {
-      if (grant.expiresAt <= now) this.grants.delete(id);
-      else if (grant.key === key) return id;
-    }
-    return null;
-  }
-
-  /** @param {string} id */
-  consume(id) {
-    return this.grants.delete(id);
-  }
-
-  /**
-   * Called when a launch ends, so its approvals cannot pass to whatever runs next.
-   * @param {string} launch
-   */
-  revokeLaunch(launch) {
-    for (const [id, grant] of this.grants) if (grant.launch === launch) this.grants.delete(id);
-  }
-}
-
-/**
- * Only a known source with a launch can be asked about: the approval must bind to it.
- * @param {Source} source
- */
-function approvable(source) {
-  return (source.kind === 'workload' || source.kind === 'app') && typeof source.launch === 'string' && source.launch.length > 0;
-}
-
-/**
  * @param {Policy} policy
  * @param {Scope[]} chain
  * @returns {{ mode: Mode, scope: string }}
@@ -403,19 +319,17 @@ function ruleFor(policy, chain, destination, address, internal) {
 }
 
 /**
+ * Whether a destination is one of the exact local endpoints given, which are allowed in every
+ * mode. The caller has no resolved address, so a name counts only when it always means this
+ * machine: localhost and the names under it (RFC 6761), which Chromium resolves without DNS.
  * @param {LocalService[]} services
  * @param {Destination} destination
- * @param {(Ip | null)[]} addresses
- * @param {string[]} hostAddresses
  */
-function isLocalService(services, destination, addresses, hostAddresses) {
+function isLocalService(services, destination) {
+  const address = parseIp(destination.host);
+  if (address ? addressClass(address, []) !== 'loopback' : destination.host !== 'localhost' && !destination.host.endsWith('.localhost')) return false;
   return services.some(service => (!service.protocol || service.protocol === destination.protocol) &&
-    service.port === destination.port && normalizeHost(service.host) === destination.host) &&
-    // A local service by name must still resolve to this machine. Without addresses that is known
-    // only for localhost and the names under it, which always mean loopback (RFC 6761, and
-    // Chromium resolves them so without asking DNS).
-    addresses.every(address => address ? addressClass(address) === 'loopback' || isHostAddress(address, hostAddresses) :
-      destination.host === 'localhost' || destination.host.endsWith('.localhost'));
+    service.port === destination.port && normalizeHost(service.host) === destination.host);
 }
 
 /**
@@ -427,184 +341,49 @@ function decision(fields) {
 }
 
 /**
- * Decides one connection. Each address the caller will connect to is judged by itself, and only
- * the allowed ones are returned, so a caller that connects to them uses the addresses that were
- * judged and a second lookup cannot swap in another (DNS rebinding).
- *
- * The local services the tab needs are allowed in every mode, ahead of any rule, and only as the
- * exact endpoints given: there is no exception for local networks as a whole.
- * @param {Policy | null} policy null when no policy can be applied (an invalid or untrusted file)
- * @param {Request} request
- * @param {Context} [context]
- * @returns {Decision}
- */
-function evaluate(policy, request, context = {}) {
-  const { localServices = [], hostAddresses = [], approvals, now = Date.now() } = context;
-  const destination = request && request.destination && parseDestination(request.destination);
-  const source = request && request.source;
-  if (!destination || !source || !['app', 'workload', 'unknown'].includes(source.kind)) return decision({ action: 'deny', reason: 'invalid-request' });
-  const literal = parseIp(destination.host);
-  const given = literal ? [literal] : (request.addresses || []).map(parseIp);
-  if (given.some(address => !address)) return decision({ action: 'deny', reason: 'invalid-request' });
-  /** @type {(Ip | null)[]} */
-  const addresses = given.length ? given : [null];
-  const unresolved = addresses[0] === null;
-  const all = given.map(formatIp);
-  if (isLocalService(localServices, destination, addresses, hostAddresses)) {
-    return decision({ action: 'allow', reason: 'local-service', addresses: all, unresolved });
-  }
-  if (!policy) return decision({ action: 'deny', reason: 'policy-unavailable', unresolved });
-  const chain = scopeChain(source);
-  const { mode, scope: modeScope } = modeFor(policy, chain);
-  if (policy.proxies.some(proxy => proxy.host === destination.host && proxy.port === destination.port)) {
-    return throughProxy(policy, request, context, { mode, chain, destination, addresses, all });
-  }
-  if (request.target !== undefined) return decision({ action: 'deny', reason: 'invalid-request' });
-  const approval = mode === 'strict' && approvals ? approvals.find(source, destination, now) : null;
-  const judged = addresses.map(address => {
-    const internal = Boolean(address) && addressClass(address, hostAddresses) !== 'public';
-    const match = ruleFor(policy, chain, destination, address, internal && (mode === 'strict' || mode === 'offline'));
-    return { address, ...judge(mode === 'monitor' ? 'standard' : mode, match, internal, approval, source) };
-  });
-  const allowed = judged.filter(item => item.action === 'allow');
-  const chosen = allowed[0] || judged.find(item => item.action === 'prompt') || judged[0];
-  const result = decision({
-    action: chosen.action, reason: chosen.reason, mode, rule: chosen.rule, scope: chosen.scope || modeScope,
-    addresses: allowed.filter(item => item.address).map(item => formatIp(item.address)), unresolved,
-  });
-  if (mode === 'monitor') {
-    return { ...result, action: 'allow', reason: 'monitor', addresses: all,
-      matched: { action: chosen.action === 'deny' ? 'deny' : 'allow', reason: chosen.reason, rule: chosen.rule } };
-  }
-  // The approval is used when any address returned depends on it, not only the first.
-  if (allowed.some(item => item.reason === 'approval')) {
-    approvals.consume(approval);
-    result.approval = approval;
-  }
-  return result;
-}
-
-/**
- * A connection to a declared upstream proxy. The proxy's address is not judged as an internal
- * destination, which would stop all traffic through it, and the proxy is not an allow for
- * everything it relays either:
- * - With a target, the rules decide the target as if it were connected to directly. The proxy
- *   resolves it, so its addresses are never known here (`unresolved`).
- * - Without one, only a rule on the proxy endpoint itself decides. Otherwise Monitor and Standard
- *   allow it, Strict denies it (an approval would cover whatever the proxy relays), and Offline
- *   denies it, since the proxy leads out.
+ * The rule that decides a connection to `destination`, without looking its name up, and the mode
+ * it is decided in. Null when no rule does, also where Offline ignores an allow for a destination
+ * that is not internal. This is for showing and recording. What may go out in a mode that blocks is
+ * the core's decision.
  * @param {Policy} policy
- * @param {Request} request
- * @param {Context} context
- * @param {{ mode: Mode, chain: Scope[], destination: Destination, addresses: (Ip | null)[], all: string[] }} hop
+ * @param {Source} source
+ * @param {Destination} destination
+ * @param {string[]} [hostAddresses]
+ * @returns {{ mode: Mode, rule: Rule | null, scope: string | null, proxy: boolean }}
+ */
+function matchRule(policy, source, destination, hostAddresses = []) {
+  const chain = scopeChain(source);
+  const { mode, scope } = modeFor(policy, chain);
+  const proxy = policy.proxies.some(item => item.host === destination.host && item.port === destination.port);
+  const address = parseIp(destination.host);
+  // A declared proxy's address is not judged as an internal destination.
+  const internal = !proxy && address !== null && addressClass(address, hostAddresses) !== 'public';
+  const match = ruleFor(policy, chain, destination, address, internal && (mode === 'strict' || mode === 'offline'));
+  if (!match || (mode === 'offline' && match.rule.action === 'allow' && !internal)) return { mode, rule: null, scope: proxy ? null : scope, proxy };
+  return { mode, ...match, proxy };
+}
+
+/**
+ * What Monitor records for a connection: it goes, and `matched` says what the rules would have done
+ * in Standard. Monitor blocks nothing, so it does not need the core.
+ * @param {Policy} policy
+ * @param {Source} source in Monitor
+ * @param {Destination} destination
+ * @param {string[]} [hostAddresses]
  * @returns {Decision}
  */
-function throughProxy(policy, request, context, { mode, chain, destination, addresses, all }) {
-  const via = /** @type {'upstream-proxy'} */ ('upstream-proxy');
-  const unresolved = addresses[0] === null;
-  // Each address of the proxy is judged by itself, as for any destination, and only the allowed
-  // ones are returned. A rule on the proxy endpoint applies to every hop to it.
-  const hops = addresses.map(address => {
-    const match = ruleFor(policy, chain, destination, address, false);
-    return { address, match, rule: match ? match.rule.id : null, scope: match ? match.scope : null };
+function monitorDecision(policy, source, destination, hostAddresses) {
+  const { mode, rule, scope, proxy } = matchRule(policy, source, destination, hostAddresses);
+  const address = parseIp(destination.host);
+  /** @type {Reason} */
+  const reason = rule ? (rule.action === 'deny' ? 'rule-deny' : 'rule-allow') : proxy ? 'upstream-proxy' : 'default-allow';
+  return decision({
+    action: 'allow', reason: 'monitor', mode, rule: rule ? rule.id : null, scope, via: proxy ? 'upstream-proxy' : null,
+    addresses: address ? [formatIp(address)] : [], unresolved: !address,
+    matched: { action: rule && rule.action === 'deny' ? 'deny' : 'allow', reason, rule: rule ? rule.id : null },
   });
-  /** @param {typeof hops} items */
-  const formatted = items => items.filter(item => item.address).map(item => formatIp(item.address));
-  if (request.target !== undefined) {
-    const target = request.target && parseDestination(request.target);
-    if (!target) return decision({ action: 'deny', reason: 'invalid-request', via });
-    const open = hops.filter(item => !item.match || item.match.rule.action !== 'deny');
-    if (!open.length) {
-      const denied = { mode, rule: hops[0].rule, scope: hops[0].scope, via, unresolved };
-      if (mode !== 'monitor') return decision({ ...denied, action: 'deny', reason: 'rule-deny' });
-      return decision({ ...denied, action: 'allow', reason: 'monitor', addresses: all, unresolved: true,
-        matched: { action: 'deny', reason: 'rule-deny', rule: hops[0].rule } });
-    }
-    // The target is decided by itself: not as a local service (it is the proxy's machine that
-    // would connect to it), and not as another proxy hop.
-    const inner = evaluate({ ...policy, proxies: [] }, { source: request.source, destination: target }, { ...context, localServices: [] });
-    const addressesOut = inner.action !== 'allow' ? [] : mode === 'monitor' ? all : formatted(open);
-    return { ...inner, addresses: addressesOut, unresolved: true, via };
-  }
-  const judged = hops.map(item => {
-    /** @type {{ action: 'allow' | 'deny', reason: Reason }} */
-    let result;
-    if (item.match && item.match.rule.action === 'deny') result = { action: 'deny', reason: 'rule-deny' };
-    else if (mode === 'offline') result = { action: 'deny', reason: 'offline' };
-    else if (item.match) result = { action: 'allow', reason: 'rule-allow' };
-    else if (mode === 'strict') result = { action: 'deny', reason: 'proxy-target-unknown' };
-    else result = { action: 'allow', reason: 'upstream-proxy' };
-    return { ...item, ...result };
-  });
-  const allowed = judged.filter(item => item.action === 'allow');
-  const chosen = allowed[0] || judged[0];
-  const base = { mode, rule: chosen.rule, scope: chosen.scope, via, unresolved };
-  if (mode === 'monitor') {
-    return decision({ ...base, action: 'allow', reason: 'monitor', addresses: all, matched: { action: chosen.action, reason: chosen.reason, rule: chosen.rule } });
-  }
-  return decision({ ...base, action: chosen.action, reason: chosen.reason, addresses: formatted(allowed) });
-}
-
-/**
- * @param {Mode} mode not monitor
- * @param {{ rule: Rule, scope: string } | null} match
- * @param {boolean} internal
- * @param {string | null} approval
- * @param {Source} source
- * @returns {{ action: Decision['action'], reason: Reason, rule: string | null, scope: string | null }}
- */
-function judge(mode, match, internal, approval, source) {
-  const rule = match ? match.rule.id : null, scope = match ? match.scope : null;
-  if (match && match.rule.action === 'deny') return { action: 'deny', reason: 'rule-deny', rule, scope };
-  if (mode === 'offline') {
-    // Offline keeps traffic on this machine and the local network: an allow rule still opens an
-    // internal address, never a public one.
-    return match && internal ? { action: 'allow', reason: 'rule-allow', rule, scope } : { action: 'deny', reason: 'offline', rule: null, scope: null };
-  }
-  if (match) return { action: 'allow', reason: 'rule-allow', rule, scope };
-  if (mode === 'standard') return { action: 'allow', reason: 'default-allow', rule: null, scope: null };
-  // An approval is for the name the user saw. Internal addresses need a rule that names them.
-  if (internal) return { action: 'deny', reason: 'internal-address', rule: null, scope: null };
-  if (approval) return { action: 'allow', reason: 'approval', rule: null, scope: null };
-  if (source.kind === 'unknown') return { action: 'deny', reason: 'unknown-source', rule: null, scope: null };
-  return approvable(source) ? { action: 'prompt', reason: 'not-allowed', rule: null, scope: null } : { action: 'deny', reason: 'not-allowed', rule: null, scope: null };
-}
-
-/**
- * A link handed to another app by its scheme (mailto:, vscode:, file:, a custom one), which names
- * no destination the rules can match: no rule can allow it. Standard lets it go and Monitor
- * records it; Strict and Offline deny it, as they deny what no rule allows.
- * @param {Policy | null} policy null when no policy can be applied
- * @param {Source} source
- * @returns {Decision}
- */
-function evaluateHandoff(policy, source) {
-  if (!source || !['app', 'workload', 'unknown'].includes(source.kind)) return decision({ action: 'deny', reason: 'invalid-request' });
-  if (!policy) return decision({ action: 'deny', reason: 'policy-unavailable' });
-  const { mode, scope } = modeFor(policy, scopeChain(source));
-  if (mode === 'monitor') {
-    return decision({ action: 'allow', reason: 'monitor', mode, scope, matched: { action: 'allow', reason: 'default-allow', rule: null } });
-  }
-  if (mode === 'standard') return decision({ action: 'allow', reason: 'default-allow', mode, scope });
-  const reason = mode === 'offline' ? 'offline' : source.kind === 'unknown' ? 'unknown-source' : 'not-allowed';
-  return decision({ action: 'deny', reason, mode, scope });
-}
-
-/**
- * The open connections to close after the policy changed. Each is decided again with the new
- * policy, without approvals, and closed when it is now denied. One that no rule allows any more
- * but was opened with an approval stays: the approval was for that operation, until it ends.
- * @param {Policy | null} policy
- * @param {{ id: string, request: Request, approval?: boolean }[]} connections
- * @param {Omit<Context, 'approvals'>} [context]
- */
-function connectionsToClose(policy, connections, context = {}) {
-  return connections.filter(({ request, approval }) => {
-    const { action } = evaluate(policy, request, { ...context, approvals: undefined });
-    return action === 'deny' || (action === 'prompt' && !approval);
-  }).map(connection => connection.id);
 }
 
 module.exports = {
-  Approvals, DEFAULT_MODE, MODES, connectionsToClose, defaultPolicy, evaluate, evaluateHandoff, loadPolicy, modeFor, modeOf, parsePolicy, scopeChain, scopeKey,
+  DEFAULT_MODE, MODES, decision, defaultPolicy, isLocalService, loadPolicy, matchRule, modeFor, modeOf, monitorDecision, parsePolicy, scopeChain, scopeKey,
 };
