@@ -1,0 +1,57 @@
+const { posix } = require('node:path');
+const { chatAgent } = require('./chat-frames');
+const { firstAnswer } = require('./secondary-sidebar');
+
+const CHAT_FILE_LINKS = `(() => {
+  if (window.worktabsTakeFileLink) return;
+  let pending;
+  window.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
+    pending = null;
+    if (event.button !== 0 || !window.document.hasFocus()) return;
+    const link = event.target.closest('a[href], [data-file-reference]');
+    if (!link) return;
+    const reference = link.hasAttribute('data-file-reference');
+    const target = link.getAttribute(reference ? 'data-markdown-copy-text' : 'href');
+    if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, at: Date.now() };
+  }, true);
+  window.worktabsTakeFileLink = () => {
+    const link = pending;
+    pending = null;
+    return link;
+  };
+})()`;
+const EDITOR_FILE_SCRIPT = `(() => {
+  const editors = document.querySelectorAll('.monaco-workbench .part.editor:not([class*="modal-editor"]) .editor-group-container.active .monaco-editor[data-uri]');
+  return [...editors].find((editor) => editor.checkVisibility())?.getAttribute('data-uri') || null;
+})()`;
+
+function filePath(value, folder = '/', reference = false) {
+  if (typeof value !== 'string' || !value) return null;
+  let path = value.replaceAll('\\', '/');
+  if (path.startsWith('//')) return null;
+  if (/^(file|vscode-remote):\/\//i.test(path)) path = decodeURIComponent(new URL(path).pathname);
+  else if (!reference) path = decodeURIComponent(path.split(/[?#]/)[0]);
+  path = path.replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
+  if (/^[a-z]:\//i.test(path)) path = '/' + path;
+  if (!path || /^[a-z][\w+.-]*:/i.test(path)) return null;
+  path = posix.resolve(folder, path);
+  return /^\/[a-z]:\//i.test(path) ? path.toLowerCase() : path;
+}
+
+// The workbench can reveal the previous model while Monaco loads the linked file.
+async function openedChatFile(contents, since) {
+  const frames = contents.mainFrame.framesInSubtree.filter(chatAgent);
+  const links = await Promise.all(frames.map((frame) => frame.executeJavaScript('window.worktabsTakeFileLink?.()').catch(() => null)));
+  const now = Date.now();
+  const link = links.filter((entry) => entry?.at >= since && entry.at <= now && now - entry.at < 3000)
+    .sort((a, b) => b.at - a.at)[0];
+  if (!link) return false;
+  const folder = new URL(contents.getURL()).searchParams.get('folder');
+  const target = filePath(link.target, folder, link.reference);
+  if (!target) return false;
+  const matches = async () => filePath(await contents.executeJavaScript(EDITOR_FILE_SCRIPT)) === target;
+  return Boolean(await firstAnswer(matches, Boolean, { attempts: 10, interval: 100 }));
+}
+
+module.exports = { CHAT_FILE_LINKS, EDITOR_FILE_SCRIPT, openedChatFile };

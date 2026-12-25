@@ -1,9 +1,12 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
-const { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, SIDEBAR_WIDTH_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript } = require('../src/conversations/immersive-chat');
+const { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, PANEL_WIDTHS_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript } = require('../src/conversations/immersive-chat');
 const { SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
 const { setChatLayout } = require('../helper-extension/chat-layout');
+
+const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
+const { CHAT_FILE_LINKS, EDITOR_FILE_SCRIPT } = require('../src/conversations/chat-file-links');
 
 const CLAUDE = 'workbench.view.extension.claude-sidebar-secondary';
 const CODEX = 'workbench.view.extension.codexSecondaryViewContainer';
@@ -25,7 +28,9 @@ function setup({ switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failin
       if (js === blockedScript(coverLimit ?? COVER_LIMIT_MS)) return blocked;
       if (js === SECONDARY_VIEW_SCRIPT) return Promise.resolve(state.view);
       if (js === PAGE_STATE_SCRIPT) return Promise.resolve(state.page);
-      if (js === SIDEBAR_WIDTH_SCRIPT) return Promise.resolve(300);
+      if (js.includes('requestAnimationFrame')) return Promise.resolve();
+      if (js === PANEL_WIDTHS_SCRIPT) return Promise.resolve({ sidebar: 300, auxiliarybar: 330 });
+      if (js === resizeScript(300, 'sidebar') || js === resizeScript(330)) { calls.push(['panel', js]); return Promise.resolve({}); }
       if (js === resizeScript(leftover, 'sidebar')) { calls.push(['drag', leftover]); return Promise.resolve({}); }
       return new Promise((resolve, reject) => watches.push({ resolve, reject }));
     },
@@ -306,7 +311,129 @@ test('a tab entering by itself that fails says nothing and stays in the workbenc
   assert.ok(tab.immersive);
 });
 
-test('opening a file leaves only that tab in the workbench, until a press or a restart', async () => {
+function frameLink(tab, { target = 'file:///repo/src/index.js#L20', editor = 'vscode-remote://localhost/repo/src/index.js',
+  agent = 'openai.chatgpt', trusted = true, focused = true, activated = Date.now(), gate, initial } = {}) {
+  const contents = tab.view.webContents;
+  let click;
+  const window = { document: { hasFocus: () => focused }, addEventListener(name, listener) { if (name === 'click') click = listener; } };
+  const context = vm.createContext({ window, Date: { now: () => activated } });
+  vm.runInContext(CHAT_FILE_LINKS, context);
+  const attrs = agent === 'openai.chatgpt' ? { 'data-file-reference': '', 'data-markdown-copy-text': target } : { href: target };
+  const element = { hasAttribute: (name) => Object.hasOwn(attrs, name), getAttribute: (name) => attrs[name] };
+  click({ isTrusted: trusted, target: { closest: () => element }, button: 0 });
+  const base = 'http://localhost' + WEBVIEW_FRAME;
+  const frame = { url: base + 'fake.html', parent: { url: base + 'index.html?extensionId=' + agent },
+    async executeJavaScript(js) { await gate; return vm.runInContext(js, context); } };
+  contents.mainFrame = { framesInSubtree: [frame] };
+  const run = contents.executeJavaScript;
+  contents.getURL = () => 'http://localhost/?folder=/repo';
+  contents.executeJavaScript = (js) => {
+    if (js !== EDITOR_FILE_SCRIPT) return run(js);
+    const path = initial || editor;
+    initial = null;
+    const document = { querySelectorAll: () => [
+      { checkVisibility: () => false, getAttribute: () => 'file:///repo/hidden.js' },
+      { checkVisibility: () => true, getAttribute: () => path },
+    ] };
+    return Promise.resolve(vm.runInNewContext(js, { document }));
+  };
+}
+
+test('following a chat file link chooses Code for all tabs and restores its width', async () => {
+  for (const options of [
+    { agent: 'anthropic.claude-code', target: 'src/index.js:20' },
+    { target: 'index.js:3:5-7:6', editor: 'file:///repo/index.js' },
+    { target: 'src/index.js:3-7' },
+    { target: 'src/C#/Program.cs:20', editor: 'file:///repo/src/C%23/Program.cs' },
+    { target: 'src/100%coverage.js:20', editor: 'vscode-remote://localhost/repo/src/100%25coverage.js' },
+    { target: 'src/a?b%20.js:4:5', editor: 'file:///repo/src/a%3Fb%2520.js' },
+    { agent: 'anthropic.claude-code', target: 'src/C%23/hello%20world.js#L20', editor: 'file:///repo/src/C%23/hello%20world.js' },
+    { agent: 'openai.chatgpt', target: 'C:\\repo\\lib\\hello world.js:3:1', editor: 'vscode-remote://host/c%3A/repo/lib/hello%20world.js' },
+    {},
+  ]) {
+    const widths = [];
+    const { chat, tab, tabs, choice, watches, calls } = setup({ others: ['other'], switchWidth: (next) => () => widths.push(next) });
+    await chat.choose(true);
+    frameLink(tab, options);
+    watches[0].resolve(chatOnly({ maximized: false }));
+    await settle();
+    assert.equal(choice.chat, false);
+    assert.deepEqual(widths, [true, false]);
+    assert.deepEqual(calls.filter(([name]) => name === 'panel').map(([, script]) => script), [resizeScript(300, 'sidebar'), resizeScript(330)]);
+    assert.ok(!tab.immersive && !tabs.get('other').immersive);
+    await chat.choose(true);
+    assert.deepEqual(widths, [true, false, true]);
+  }
+});
+
+test('a newer click in the other agent takes precedence over a failed link', async (t) => {
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  const { chat, tab, choice, watches } = setup();
+  await chat.choose(true);
+  frameLink(tab, { target: '/repo/missing.js' });
+  const [older] = tab.view.webContents.mainFrame.framesInSubtree;
+  now++;
+  frameLink(tab, { agent: 'anthropic.claude-code' });
+  tab.view.webContents.mainFrame.framesInSubtree.unshift(older);
+  watches[0].resolve(chatOnly({ maximized: false }));
+  await settle();
+  assert.equal(choice.chat, false);
+});
+
+test('wait for the linked model if the editor first shows its previous file', async (t) => {
+  let retry;
+  t.mock.method(globalThis, 'setTimeout', (done) => { retry = done; });
+  const { chat, tab, choice, watches } = setup();
+  await chat.choose(true);
+  frameLink(tab, { initial: 'file:///repo/old.js' });
+  watches[0].resolve(chatOnly({ maximized: false }));
+  await settle();
+  assert.equal(choice.chat, true);
+  retry();
+  await settle();
+  assert.equal(choice.chat, false);
+});
+
+test('a reveal without a successful user file link only changes that tab', async (t) => {
+  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  for (const options of [
+    { target: 'https://example.org/repo/src/index.js' }, { trusted: false }, { focused: false },
+    { agent: 'other.extension' }, { target: '/other/src/index.js' }, { activated: Date.now() - 30000 },
+    { target: 'src/index.js#other' }, { target: 'src/%69ndex.js' },
+    { target: 'file:///repo/%xx' }, { target: '/repo/hidden.js' }, { editor: null }, { background: true }, { banner: true },
+  ]) {
+    const { chat, tab, tabs, choice, watches } = setup({ others: ['other'] });
+    await chat.choose(true);
+    frameLink(tab, options);
+    watches[options.background ? 1 : 0].resolve(chatOnly({ maximized: false, banner: Boolean(options.banner) }));
+    await settle();
+    assert.equal(choice.chat, true, JSON.stringify(options));
+    assert.ok(options.background ? tab.immersive : tabs.get('other').immersive);
+  }
+});
+
+test('a late chat link confirmation does not override a new choice or follow a tab switch or restart', async () => {
+  for (const action of ['press', 'activate', 'restart', 'forget']) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const { chat, tab, watches, choice, runs } = setup();
+    await chat.choose(true);
+    frameLink(tab, { gate });
+    watches[0].resolve(chatOnly({ maximized: false }));
+    await settle();
+    if (action === 'press') await chat.choose(true);
+    if (action === 'activate') chat.activated();
+    if (action === 'restart') runs.set(tab.id, {});
+    if (action === 'forget') chat.forget(tab);
+    release();
+    await settle();
+    assert.equal(choice.chat, true, action);
+    if (action === 'press') assert.ok(tab.immersive);
+  }
+});
+
+test('opening a file another way leaves only that tab in the workbench, until a press or a restart', async () => {
   const { chat, tab, tabs, watches, choice } = setup({ others: ['t2'] });
   await chat.choose(true);
   watches[0].resolve(chatOnly({ maximized: false }));
