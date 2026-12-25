@@ -35,13 +35,15 @@ function activate(context) {
 
 function activateTrusted(context) {
   const host = defaultAppHost(process.platform, process.env);
+  const openDefault = uri => openWithDefaultApp(vscode, uri, host);
   vscode.commands.executeCommand('setContext', 'worktabs.canOpenWithDefaultApp', !!host);
   context.subscriptions.push(
     // One command under two names, as desktop VS Code names it: the menu shows the one for the
     // OS of the window (isMac), which is where the file manager opens.
     vscode.commands.registerCommand('worktabs.revealInExplorer', revealInFileManager),
     vscode.commands.registerCommand('worktabs.revealInFinder', revealInFileManager),
-    vscode.commands.registerCommand('worktabs.openWithDefaultApp', uri => openWithDefaultApp(vscode, uri, host)),
+    vscode.commands.registerCommand('worktabs.openWithDefaultApp', openDefault),
+    vscode.commands.registerCommand('worktabs.openWithMacDefaultApp', openDefault),
   );
   startBridge(context);
 }

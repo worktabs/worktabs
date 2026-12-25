@@ -1,19 +1,26 @@
 const { execFile } = require('child_process');
 const fs = require('fs/promises');
+const path = require('path');
 const { promisify } = require('util');
 
 const run = promisify(execFile);
 
-// The window is on Windows even when the extension runs on a remote SSH host.
+// The window OS alone cannot distinguish a local workspace from a remote SSH host.
 function defaultAppHost(platform, env) {
+  if (env.SSH_CONNECTION) return;
   if (platform === 'win32') return 'windows';
-  if (platform === 'linux' && env.WSL_DISTRO_NAME && !env.SSH_CONNECTION) return 'wsl';
+  if (platform === 'darwin') return 'mac';
+  if (platform === 'linux' && env.WSL_DISTRO_NAME) return 'wsl';
 }
 
 async function openWithDefaultApp(vscode, uri, host, execute = run) {
-  if (!host || uri?.scheme !== 'file') return;
+  if (!host || uri?.scheme !== 'file' || typeof uri.fsPath !== 'string' || !path.isAbsolute(uri.fsPath)) return;
   try {
     if (!(await fs.stat(uri.fsPath)).isFile()) return;
+    if (host === 'mac') {
+      await execute('/usr/bin/open', [uri.fsPath]);
+      return;
+    }
     let target = uri.fsPath;
     if (host === 'wsl') {
       const { stdout } = await execute('wslpath', ['-w', target]);
@@ -26,7 +33,7 @@ async function openWithDefaultApp(vscode, uri, host, execute = run) {
       '-NoProfile', '-NonInteractive', '-Command', `Invoke-Item -LiteralPath (${literal}) -ErrorAction Stop`,
     ], { windowsHide: true });
   } catch {
-    vscode.window.showErrorMessage(vscode.l10n.t('Could not open the file with the Windows default app.'));
+    vscode.window.showErrorMessage(vscode.l10n.t('Could not open the file with the default app.'));
   }
 }
 

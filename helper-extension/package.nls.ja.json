@@ -7,7 +7,8 @@
   "restrictedMode": "カラーテーマを利用できます。コマンドと Worktabs ヘルパーサーバーを使用するには、ワークスペースを信頼してください。",
   "displayName": "Worktabs Helper",
   "description": "VS Code Web にないデスクトップ版のコマンドと、Worktabs から Claude の会話を前に出すための仕組みを足します（同じマシンで動く code-server 用）。",
-  "revealInExplorer": "エクスプローラーで表示する",
-  "revealInFinder": "Finder で表示する",
-  "openWithDefaultApp": "Windows の既定のアプリで開く"
+  "revealInExplorer": "Worktabs: エクスプローラーで表示する",
+  "revealInFinder": "Worktabs: Finder で表示する",
+  "openWithDefaultApp": "Worktabs: Windows の既定のアプリで開く",
+  "openWithMacDefaultApp": "Worktabs: macOS の既定のアプリで開く"
 }

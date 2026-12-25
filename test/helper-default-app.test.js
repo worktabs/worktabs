@@ -6,12 +6,13 @@ const { defaultAppHost, openWithDefaultApp } = require('../helper-extension/defa
 const ja = require('../helper-extension/l10n/bundle.l10n.ja.json');
 const { tempDir } = require('./support');
 
-test('the Windows default app is available on Windows and local WSL only', () => {
+test('local Windows, WSL and macOS workspaces support the default app', () => {
   assert.equal(defaultAppHost('win32', {}), 'windows');
   assert.equal(defaultAppHost('linux', { WSL_DISTRO_NAME: 'Ubuntu' }), 'wsl');
   assert.equal(defaultAppHost('linux', { WSL_DISTRO_NAME: 'Ubuntu', SSH_CONNECTION: 'remote' }), undefined);
   assert.equal(defaultAppHost('linux', {}), undefined);
-  assert.equal(defaultAppHost('darwin', {}), undefined);
+  assert.equal(defaultAppHost('darwin', {}), 'mac');
+  assert.equal(defaultAppHost('darwin', { SSH_CONNECTION: 'remote' }), undefined);
 });
 
 function fixture(t) {
@@ -50,12 +51,20 @@ for (const host of ['windows', 'wsl']) {
   });
 }
 
+test('macOS opens the presentation path as a single argument', async t => {
+  const { uri, vscode, messages } = fixture(t);
+  const calls = [];
+  await openWithDefaultApp(vscode, uri, 'mac', async (...args) => calls.push(args));
+  assert.deepEqual(calls, [['/usr/bin/open', [uri.fsPath]]]);
+  assert.deepEqual(messages, []);
+});
+
 test('the command ignores unsupported hosts, non-file resources and directories', async t => {
   const { uri, vscode, messages } = fixture(t);
   let launches = 0;
   const execute = () => { launches++; };
   await openWithDefaultApp(vscode, uri, undefined, execute);
-  for (const item of [undefined, { ...uri, scheme: 'untitled' }, { ...uri, fsPath: path.dirname(uri.fsPath) }]) {
+  for (const item of [undefined, { scheme: 'file' }, { ...uri, fsPath: '-a' }, { ...uri, scheme: 'untitled' }, { ...uri, fsPath: path.dirname(uri.fsPath) }]) {
     await openWithDefaultApp(vscode, item, 'windows', execute);
   }
   assert.equal(launches, 0);
@@ -64,8 +73,8 @@ test('the command ignores unsupported hosts, non-file resources and directories'
 
 test('a failed launch or WSL conversion shows a localized error', async t => {
   const { uri, vscode, messages } = fixture(t);
-  for (const host of ['windows', 'wsl']) {
+  for (const host of ['windows', 'wsl', 'mac']) {
     await openWithDefaultApp(vscode, uri, host, async () => { throw new Error('unavailable'); });
   }
-  assert.deepEqual(messages, Array(2).fill('Windows の既定のアプリでファイルを開けませんでした。'));
+  assert.deepEqual(messages, Array(3).fill('既定のアプリでファイルを開けませんでした。'));
 });
