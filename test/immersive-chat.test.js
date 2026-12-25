@@ -344,6 +344,10 @@ test('following a chat file link chooses Code for all tabs and restores its widt
     { agent: 'anthropic.claude-code', target: 'src/index.js:20' },
     { target: 'index.js:3:5-7:6', editor: 'file:///repo/index.js' },
     { target: 'src/index.js:3-7' },
+    { target: 'src/C#/Program.cs:20', editor: 'file:///repo/src/C%23/Program.cs' },
+    { target: 'src/100%coverage.js:20', editor: 'vscode-remote://localhost/repo/src/100%25coverage.js' },
+    { target: 'src/a?b%20.js:4:5', editor: 'file:///repo/src/a%3Fb%2520.js' },
+    { agent: 'anthropic.claude-code', target: 'src/C%23/hello%20world.js#L20', editor: 'file:///repo/src/C%23/hello%20world.js' },
     { agent: 'openai.chatgpt', target: 'C:\\repo\\lib\\hello world.js:3:1', editor: 'vscode-remote://host/c%3A/repo/lib/hello%20world.js' },
     {},
   ]) {
@@ -396,6 +400,7 @@ test('a reveal without a successful user file link only changes that tab', async
   for (const options of [
     { target: 'https://example.org/repo/src/index.js' }, { trusted: false }, { focused: false },
     { agent: 'other.extension' }, { target: '/other/src/index.js' }, { activated: Date.now() - 30000 },
+    { target: 'src/index.js#other' }, { target: 'src/%69ndex.js' },
     { target: 'file:///repo/%xx' }, { target: '/repo/hidden.js' }, { editor: null }, { background: true }, { banner: true },
   ]) {
     const { chat, tab, tabs, choice, watches } = setup({ others: ['other'] });

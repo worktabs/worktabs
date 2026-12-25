@@ -11,8 +11,9 @@ const CHAT_FILE_LINKS = `(() => {
     if (event.button !== 0 || !window.document.hasFocus()) return;
     const link = event.target.closest('a[href], [data-file-reference]');
     if (!link) return;
-    const target = link.hasAttribute('data-file-reference') ? link.getAttribute('data-markdown-copy-text') : link.getAttribute('href');
-    if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, at: Date.now() };
+    const reference = link.hasAttribute('data-file-reference');
+    const target = link.getAttribute(reference ? 'data-markdown-copy-text' : 'href');
+    if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, at: Date.now() };
   }, true);
   window.worktabsTakeFileLink = () => {
     const link = pending;
@@ -25,12 +26,13 @@ const EDITOR_FILE_SCRIPT = `(() => {
   return [...editors].find((editor) => editor.checkVisibility())?.getAttribute('data-uri') || null;
 })()`;
 
-function filePath(value, folder = '/') {
+function filePath(value, folder = '/', reference = false) {
   if (typeof value !== 'string' || !value) return null;
   let path = value.replaceAll('\\', '/');
   if (path.startsWith('//')) return null;
-  if (/^(file|vscode-remote):\/\//i.test(path)) path = new URL(path).pathname;
-  path = decodeURIComponent(path.split(/[?#]/)[0]).replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
+  if (/^(file|vscode-remote):\/\//i.test(path)) path = decodeURIComponent(new URL(path).pathname);
+  else if (!reference) path = decodeURIComponent(path.split(/[?#]/)[0]);
+  path = path.replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
   if (/^[a-z]:\//i.test(path)) path = '/' + path;
   if (!path || /^[a-z][\w+.-]*:/i.test(path)) return null;
   path = posix.resolve(folder, path);
@@ -46,7 +48,7 @@ async function openedChatFile(contents, since) {
     .sort((a, b) => b.at - a.at)[0];
   if (!link) return false;
   const folder = new URL(contents.getURL()).searchParams.get('folder');
-  const target = filePath(link.target, folder);
+  const target = filePath(link.target, folder, link.reference);
   if (!target) return false;
   const matches = async () => filePath(await contents.executeJavaScript(EDITOR_FILE_SCRIPT)) === target;
   return Boolean(await firstAnswer(matches, Boolean, { attempts: 10, interval: 100 }));
