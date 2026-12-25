@@ -1408,6 +1408,7 @@
   "Try this on a test project first. Account names don’t verify who is signed in.": "まずはテスト用のプロジェクトでお試しください。実際のサインイン先は拡張機能で確認してください。",
   "Choose Default for all projects before turning off multiple accounts.": "複数アカウントをオフにするには、すべてのプロジェクトのアカウントを「既定」に戻してください。",
   "This tab belongs to another sign-in. Close it and choose the original account in Projects before reopening it.": "このタブを前回開いたときとアカウントが異なります。タブを閉じて「プロジェクト」で元のアカウントを選び、開き直してください。",
+  "Could not verify this worktree. Open a registered worktree of the project to use its account.": "この worktree を確認できませんでした。プロジェクトのアカウントを使うには、登録済みの worktree を開いてください。",
   "Invalid setting.": "設定値が正しくありません。",
   "Chat": "チャット",
   "Chat is available once VS Code has started and the folder is trusted": "チャットは、VS Code が起動してフォルダーを信頼すると使えます",
