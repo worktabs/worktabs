@@ -663,7 +663,7 @@ function clearPortStorage(ports) {
 
 const windowLayout = createWindowLayout({
   header: () => ({ open: harness.isOpen(), ...harness.header() }),
-  file: path.join(dataDir, 'window.json'), screen, tabs,
+  file: path.join(dataDir, 'window.json'), screen, tabs, chatChosen: tabStore.chatChosen,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
@@ -1449,7 +1449,7 @@ const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatP
 const immersiveChat = createImmersiveChat({
   tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent, rememberChatWidth,
   layout: () => layout(), changed: pushState, messageBox,
-  chosen: tabStore.chatChosen, keep: tabStore.chooseChat, inFront: (tab) => tab.id === lifecycle.activeId,
+  chosen: tabStore.chatChosen, keep: tabStore.chooseChat, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId,
 });
 
 // Chat or Code in the header.
@@ -1858,6 +1858,7 @@ app.whenReady().then(async () => {
   // notification. A click on one left from before the app started starts the app, and reaches
   // it only once it takes them (see handleActivation below).
   Notification.isSupported();
+  tabStore.readSession();
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
   // Closing the window stops every code-server, so check all tabs first.
   const closeGuard = createCloseGuard({

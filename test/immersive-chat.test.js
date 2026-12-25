@@ -12,7 +12,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // A tab whose page answers with `page` and `view`; `watches` holds the watcher's open promises.
 // `others`: more tabs like it, sharing the choice.
-function setup({ view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
+function setup({ switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
   others = [], chat: chosen = false, blocked = new Promise(() => {}), coverLimit } = {}) {
   const calls = [];
   const choice = { chat: chosen };
@@ -37,7 +37,7 @@ function setup({ view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate 
   const runs = new Map([...tabs.keys()].map((id) => [id, {}]));
   const helpers = new Map([...tabs.keys()].map((id) => [id, {}]));
   const chat = createImmersiveChat({
-    tabs, runs: (id) => runs.get(id), helpers, tabAgent: () => 'codex',
+    tabs, runs: (id) => runs.get(id), helpers, switchWidth, tabAgent: () => 'codex',
     async callHelper(_id, route, body) {
       const what = route === '/chat-layout' ? (body.maximized ? 'maximize' : body.leftover ? 'leftover' : 'restore') : `show ${body.agent}`;
       calls.push(what === 'maximize' ? [what, body.sidebar] : [what]);
@@ -235,6 +235,47 @@ test('a press while a tab is still starting waits for its sizing, and Code then 
     assert.equal(Boolean(tab.immersive), chosen);
     assert.equal(names(calls).filter((name) => name === 'maximize').length, chosen ? 1 : 0);
   }
+});
+
+test('capture every workbench at Code width, and make room for Code before restoring any panels', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { chat, calls, choice, watches } = setup({
+    others: ['hidden'], gate,
+    switchWidth: (next) => {
+      calls.push(['capture', choice.chat]);
+      return () => calls.push(['resize', next]);
+    },
+  });
+  const entering = chat.choose(true);
+  await settle();
+  assert.deepEqual(calls[0], ['capture', false]);
+  assert.equal(names(calls).filter((name) => name === 'maximize').length, 2);
+  assert.ok(!names(calls).includes('resize'));
+  release();
+  await entering;
+  assert.deepEqual(calls.at(-1), ['resize', true]);
+  calls.length = 0;
+  watches[0].resolve(chatOnly({ maximized: false }));
+  await settle();
+  assert.ok(!names(calls).includes('resize'), 'opening a file keeps the window width');
+  calls.length = 0;
+  await chat.choose(false);
+  assert.deepEqual(calls.slice(0, 2), [['capture', true], ['resize', false]]);
+  assert.ok(names(calls).includes('restore'));
+});
+
+test('Code supersedes an unfinished Chat press without a late width change', async () => {
+  let release;
+  const sizes = [];
+  const { chat } = setup({ gate: new Promise((resolve) => { release = resolve; }),
+    switchWidth: (next) => () => sizes.push(next) });
+  const first = chat.choose(true);
+  await settle();
+  const second = chat.choose(false);
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(sizes, [false]);
 });
 
 test('one press applies to every running tab, and only the tab in front says that it failed', async () => {

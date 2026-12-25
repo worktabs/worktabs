@@ -2,6 +2,22 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.30.0] - 2026-12-24
+
+### Features
+- remember separate window widths for Chat and Code ([#551](https://github.com/worktabs/worktabs/pull/551))
+- show only relevant WSL architectures in extension settings ([#547](https://github.com/worktabs/worktabs/pull/547))
+- compare Windows and WSL extensions and retry failed updates by target ([#543](https://github.com/worktabs/worktabs/pull/543))
+- make Chat or Code one choice for all tabs ([#549](https://github.com/worktabs/worktabs/pull/549))
+- switch a tab between an immersive chat and the workbench ([#545](https://github.com/worktabs/worktabs/pull/545))
+- show recently used projects first in the New chat picker ([#539](https://github.com/worktabs/worktabs/pull/539))
+
+### Bug fixes
+- keep a tab's port when it resumes right after suspension ([#540](https://github.com/worktabs/worktabs/pull/540))
+
+### Documentation
+- explain how WSL tabs resume after suspension ([#544](https://github.com/worktabs/worktabs/pull/544))
+
 ## [0.29.0] - 2026-12-23
 
 ### Features

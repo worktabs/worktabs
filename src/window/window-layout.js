@@ -52,7 +52,7 @@ function restoredWindowState(saved, screen) {
 }
 
 // `views()`: { win, sidebar, dialogView, harnessView }, once the window is made.
-function createWindowLayout({ file, screen, views, tabs, header = () => ({ open: false, empty: null, startup: null, reveal: null }) }) {
+function createWindowLayout({ file, screen, views, tabs, chatChosen = () => false, header = () => ({ open: false, empty: null, startup: null, reveal: null }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the default one, which a double
@@ -60,6 +60,23 @@ function createWindowLayout({ file, screen, views, tabs, header = () => ({ open:
   let sidebarWidth = null;
   // While the side bar's edge is dragged: the width it is dragged to.
   let drag = null;
+
+  const widths = {};
+  const slot = (chat) => chat ? 'chatWidth' : 'codeWidth';
+  let observedWidth;
+  let openingSize;
+
+  function fitWidth(bounds, wanted) {
+    const area = bounds.x === undefined ? screen.getPrimaryDisplay().workArea : screen.getDisplayMatching(bounds).workArea;
+    const width = Math.min(wanted, area.width);
+    if (bounds.x === undefined) return { ...bounds, width };
+    const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - width));
+    return { ...bounds, x, width };
+  }
+
+  function normal(win) {
+    return !win.isMinimized() && !win.isMaximized() && !win.isFullScreen() && !win.isSnapped?.();
+  }
 
   // Where the window opens, from window.json (the default size, centered, on the first start).
   function restore() {
@@ -72,15 +89,71 @@ function createWindowLayout({ file, screen, views, tabs, header = () => ({ open:
     const restored = restoredWindowState(saved, screen);
     maximized = restored.maximized;
     sidebarWidth = restored.sidebarWidth;
+    for (const key of ['chatWidth', 'codeWidth']) {
+      const width = saved?.[key];
+      if (Number.isSafeInteger(width) && width > 0) widths[key] = width;
+    }
+    const preferred = widths[slot(chatChosen())];
+    if (preferred) {
+      restored.bounds = fitWidth(restored.bounds, preferred);
+      openingSize = { width: restored.bounds.width, height: restored.bounds.height };
+    }
+    observedWidth = restored.bounds.width;
     return restored;
+  }
+
+  function measure(win) {
+    const bounds = win.getNormalBounds();
+    if (normal(win) && bounds.width !== observedWidth) {
+      const key = slot(chatChosen());
+      const preferred = widths[key];
+      // A display resize can clamp the frame before the delayed save runs.
+      if (observedWidth !== undefined && (!preferred || bounds.width !== fitWidth(bounds, preferred).width)) {
+        widths[key] = bounds.width;
+      }
+      observedWidth = bounds.width;
+    }
+    return bounds;
+  }
+
+  // On fractional scales Windows can round the frame outwards by a DIP at
+  // either edge. Feeding that extra height back on each switch grows the window.
+  function applyBounds(win, next) {
+    win.setBounds(next);
+    const actual = win.getNormalBounds();
+    const dw = actual.width - next.width;
+    const dh = actual.height - next.height;
+    if ((dw || dh) && Math.abs(dw) <= 2 && Math.abs(dh) <= 2) {
+      win.setBounds({ ...next, width: Math.max(1, next.width - dw), height: Math.max(1, next.height - dh) });
+    }
+    observedWidth = win.getNormalBounds().width;
+  }
+
+  function switchWidth(chat) {
+    const { win } = views();
+    if (!win || win.isDestroyed()) return () => {};
+    const bounds = measure(win);
+    const free = normal(win);
+    if (free) {
+      widths.chatWidth ??= bounds.width;
+      widths.codeWidth ??= bounds.width;
+    }
+    return () => {
+      if (!free || win.isDestroyed() || !normal(win)) return;
+      const current = measure(win);
+      const next = fitWidth(current, widths[slot(chat)]);
+      if (next.width === current.width) return;
+      applyBounds(win, next);
+      layout();
+    };
   }
 
   function save() {
     const { win } = views();
     if (!win || win.isDestroyed()) return;
     if (!win.isMinimized()) maximized = win.isMaximized();
-    const { x, y, width, height } = win.getNormalBounds();
-    const state = { x, y, width, height, maximized, ...(sidebarWidth === null ? {} : { sidebarWidth }) };
+    const { x, y, width, height } = measure(win);
+    const state = { x, y, width, height, maximized, ...widths, ...(sidebarWidth === null ? {} : { sidebarWidth }) };
     fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
   }
 
@@ -183,10 +256,23 @@ function createWindowLayout({ file, screen, views, tabs, header = () => ({ open:
     const { win } = views();
     /** @type {ReturnType<typeof setTimeout>[]} */
     let pending = [];
+    if (openingSize && normal(win)) {
+      const bounds = win.getNormalBounds();
+      if (bounds.width !== openingSize.width || bounds.height !== openingSize.height) applyBounds(win, { ...bounds, ...openingSize });
+    }
+    const fitDisplay = () => {
+      if (win.isDestroyed()) return;
+      if (observedWidth !== undefined && normal(win)) {
+        const bounds = win.getNormalBounds();
+        const next = fitWidth(bounds, bounds.width);
+        if (next.width !== bounds.width || next.x !== bounds.x) applyBounds(win, next);
+      }
+      layout();
+    };
     const settle = () => {
       pending.forEach((timer) => cancel(timer));
       layout();
-      pending = DISPLAY_SETTLE_DELAYS.map((delay) => later(layout, delay));
+      pending = DISPLAY_SETTLE_DELAYS.map((delay) => later(fitDisplay, delay));
     };
     win.on('resize', layout);
     win.contentView.on('bounds-changed', layout);
@@ -204,7 +290,7 @@ function createWindowLayout({ file, screen, views, tabs, header = () => ({ open:
     return { sidebarWidth, defaultWidth: fitSidebarWidth(DEFAULT_WIDTH, win.getContentBounds().width), dragging: drag !== null };
   }
 
-  return { restore, save, layout, contentBounds: () => content, follow, startResize, resize, endResize, resetWidth, snapshot };
+  return { restore, save, switchWidth, layout, contentBounds: () => content, follow, startResize, resize, endResize, resetWidth, snapshot };
 }
 
 module.exports = { HEADER_HEIGHT, titleBarOptions, overlayColors, DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState };

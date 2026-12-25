@@ -63,16 +63,23 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
     return pending;
   }
 
-  // Reopens last session's tabs. Only the active one starts; the rest start when selected.
-  function restore() {
-    let saved;
+  // The window needs its starting width before it is shown. Opening tabs still
+  // waits until the window's pages are attached and the first agent is chosen.
+  let session;
+  function readSession() {
     try {
-      saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      session = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch {
-      return;
+      session = null;
     }
-    // Before the first tab is activated, which starts it.
-    view = saved.view === 'chat' ? 'chat' : 'code';
+    view = session?.view === 'chat' ? 'chat' : 'code';
+  }
+
+  function restore() {
+    if (session === undefined) readSession();
+    const saved = session;
+    session = undefined;
+    if (!saved) return;
     repoUsed = savedTimes(saved.repoUsed);
     repoPrompted = savedTimes(saved.repoPrompted);
     chatWidths.load(saved.chatWidths);
@@ -80,7 +87,7 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
   }
 
   return {
-    save, restore, markTabUsed, markTabPrompted, chooseChat, chatChosen: () => view === 'chat',
+    save, readSession, restore, markTabUsed, markTabPrompted, chooseChat, chatChosen: () => view === 'chat',
     repoUsed: () => Object.fromEntries(repoUsed), repoPrompted: () => Object.fromEntries(repoPrompted),
   };
 }
