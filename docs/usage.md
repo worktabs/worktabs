@@ -293,11 +293,12 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 **Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
 
-- Chat or Code is one choice for all tabs. Only pressing one of the two buttons changes it, and it is kept across restarts of Worktabs. It starts as Code. Switching tabs, or opening a conversation or a new chat, keeps the view.
+- Chat or Code is one choice for all tabs. Worktabs starts in Code and remembers your choice across restarts. Switching tabs, or opening a conversation or a new chat, keeps the view.
 - Chat and Code remember separate window widths across restarts. They start at the same width. Resize the window in either view to change just that width. The two views share the height and position. Worktabs moves the window left if the wider view would run off the display. Switching views leaves maximized, minimized, full-screen and snapped windows alone.
 - A tab that you open, resume or restart in Chat stays covered by its startup screen until the chat is ready, so the editor does not show first. The cover comes off early if the folder is not trusted yet, and after 15 seconds at the latest. Press **Code** meanwhile to start in Code.
 - **Chat** can be pressed once VS Code has started and you trust the folder. A folder you have not trusted shows the whole workbench, and follows the choice once you trust it.
-- Opening a file, or anything else that shows the editor, brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
+- When a file link in a Claude Code or Codex response opens in the active tab's editor, Worktabs switches all tabs to **Code** and restores its window width. Press **Chat** to return to the previous Chat width. External links and links that fail to open a file leave the choice and width alone.
+- Showing the editor another way brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
 - If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
 - If the right sidebar is closed or shows something else, **Chat** shows the tab's agent first.
 - Escape closes the Agents or GitHub page over a tab and returns to whichever view the tab was in.

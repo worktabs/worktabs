@@ -596,6 +596,7 @@ function tabDependencies() {
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
+      immersiveChat.activated();
       for (const other of tabs.values()) other.view.setVisible(other === tab);
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
