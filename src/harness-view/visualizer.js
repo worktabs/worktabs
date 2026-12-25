@@ -131,7 +131,17 @@ const showAgents = (() => {
     };
   }
   stop.onclick = () => select('overview');
+  const updateScope = createScopeControls((message) => window.host.graph(message));
   window.host.onGraph((type, data) => {
+    if (type === 'dashboard-scope') {
+      updateScope(data);
+      if (data.reset) {
+        overview.update([], true);
+        usage.update({});
+        stalled.update(null);
+      }
+      return;
+    }
     if (type === 'team-scope') return showTeamScope(data);
     if (type === 'overview') return overview.update(data);
     if (type === 'usage') return usage.update(data);

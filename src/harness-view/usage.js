@@ -77,8 +77,6 @@ function createUsagePanel(request, send) {
       draw();
     });
   }
-  // overview.js marks the chosen scope first: its listener was added first.
-  for (const button of scopes.querySelectorAll('button')) button.addEventListener('click', () => draw());
 
   function seriesName(item) {
     if (item.part) return PART_NAMES[item.part]();

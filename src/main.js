@@ -1399,6 +1399,7 @@ const stalled = createStalledFeed({
 });
 
 const visualizer = createVisualizer({
+  tabs: () => lifecycle.order.map((id) => tabs.get(id)),
   dismissSubagent,
   revealSession,
   stalled,

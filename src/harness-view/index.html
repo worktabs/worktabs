@@ -120,11 +120,13 @@
       <div id="graph-stage">
         <div id="overview" hidden>
           <div id="overview-controls">
-            <div id="overview-scope" role="group" data-i18n-aria-label="Scope">
+            <span id="overview-scope-label" data-i18n="Display scope"></span>
+            <div id="overview-scope" role="group" aria-labelledby="overview-scope-label">
               <button type="button" value="all" aria-pressed="true" data-i18n="All"></button>
-              <button type="button" value="repo" aria-pressed="false" data-i18n="Current repository"></button>
-              <button type="button" value="worktree" aria-pressed="false" data-i18n="Current worktree"></button>
+              <button type="button" value="repo" aria-pressed="false" data-i18n="Repository"></button>
+              <button type="button" value="worktree" aria-pressed="false" data-i18n="Worktree"></button>
             </div>
+            <select id="overview-target" hidden></select>
           </div>
           <div id="dashboard">
             <section id="activity" class="pane" aria-labelledby="activity-title">

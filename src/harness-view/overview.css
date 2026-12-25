@@ -39,6 +39,10 @@
   border-bottom: 1px solid var(--border);
 }
 
+#overview-scope-label { color: var(--text-muted); font-size: 12px; }
+#overview-target { min-height: var(--control-height); max-width: min(100%, 32ch); }
+#overview-target:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 #overview-scope { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-wrap: wrap; }
 #graph #overview-scope [aria-pressed=true] {
   color: var(--text);

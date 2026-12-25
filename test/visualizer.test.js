@@ -472,6 +472,107 @@ test('the Dashboard gets the active tab\'s token usage, again after a read and a
   assert.ok(!asked.includes('c'));
 });
 
+test('Dashboard scopes live Git tabs and leaves the active editor in charge of the viewer', async () => {
+  const active = { id: 'active', repo: path.resolve('local', 'app'), folder: path.resolve('local', 'active'), branch: 'main' };
+  const other = { id: 'other', repo: path.resolve('remote', 'app'), folder: path.resolve('remote', 'other'), branch: 'main' };
+  const sibling = { ...other, id: 'sibling', folder: path.resolve('remote', 'sibling'), branch: 'feature' };
+  let open = [active, other, sibling, { id: 'notes', folder: path.resolve('notes') }];
+  const scopes = [];
+  const activity = [];
+  const usage = [];
+  const starts = [];
+  const revealed = [];
+  const graph = createVisualizer({
+    tabs: () => open,
+    revealSession: (...args) => revealed.push(args),
+    prepareWeb: async () => ({}),
+    startWeb: (tab) => { starts.push(tab.id); return { stop() {} }; },
+    usage: { data: async (tab) => tab.id, refresh: async () => false },
+    send(type, data) {
+      if (type === 'dashboard-scope') scopes.push(data);
+      if (type === 'overview') activity.push(data);
+      if (type === 'usage') usage.push(data);
+    },
+  });
+  const cards = (tab) => open.map(({ id, repo }) => ({
+    tabId: id, sessionId: id,
+    card: { key: id, current: id === tab.id, sameRepo: repo === tab.repo, available: true, saved: true },
+  }));
+  const choose = (mode, tabId) => graph.command({ type: 'dashboard-scope', mode, tabId });
+  const marked = (flag) => activity.at(-1).filter((card) => card[flag]).map((card) => card.key);
+
+  graph.sync(active, true, cards);
+  await choose('repo');
+  assert.equal(scopes.at(-1).selectedId, active.id);
+  assert.deepEqual(scopes.at(-1).options, [
+    { id: active.id, name: `app (${active.repo})` },
+    { id: other.id, name: `app (${other.repo})` },
+  ]);
+  await choose('repo', other.id);
+  assert.deepEqual(marked('sameRepo'), [other.id, sibling.id]);
+  await graph.command({ type: 'usage' });
+  assert.equal(usage.at(-1), other.id);
+  await graph.command({ type: 'reveal', key: other.id });
+  assert.deepEqual(revealed, [[other.id, other.id]]);
+  await graph.command({ type: 'web', tool: 'rungraph' });
+  assert.deepEqual(starts, [active.id]);
+  await graph.command({ type: 'stop' });
+
+  await choose('worktree');
+  assert.equal(scopes.at(-1).selectedId, active.id);
+  const names = scopes.at(-1).options.map((option) => option.name);
+  assert.equal(new Set(names).size, 3, 'identically named worktrees have distinct labels');
+  await choose('worktree', sibling.id);
+  assert.deepEqual(marked('current'), [sibling.id]);
+  await choose('worktree', 'notes');
+  assert.equal(scopes.at(-1).selectedId, sibling.id, 'a non-Git tab cannot be selected');
+  await choose('all');
+  await choose('worktree');
+  assert.equal(scopes.at(-1).selectedId, sibling.id, 'each scope remembers its choice');
+
+  await choose('repo');
+  open = open.filter((tab) => tab !== other);
+  graph.sync(active, true, cards);
+  assert.equal(scopes.at(-1).selectedId, sibling.id, 'another open worktree keeps the repository available');
+  open = open.filter((tab) => tab !== sibling);
+  graph.sync(active, true, cards);
+  await choose('worktree', sibling.id);
+  assert.equal(scopes.at(-1).selectedId, active.id);
+  await choose('worktree');
+  assert.deepEqual(marked('current'), [active.id]);
+});
+
+test('late Dashboard results cannot replace a newer scope even after switching back', async () => {
+  const active = { id: 'active', folder: path.resolve('active'), repo: path.resolve('active') };
+  const other = { id: 'other', folder: path.resolve('other'), repo: path.resolve('other') };
+  const firstUsage = Promise.withResolvers();
+  const firstStalled = Promise.withResolvers();
+  let deferred = true;
+  const events = [];
+  const graph = createVisualizer({
+    tabs: () => [active, other],
+    prepareWeb: assert.fail,
+    startWeb: assert.fail,
+    send: (...args) => events.push(args),
+    usage: {
+      data: async (tab) => deferred ? firstUsage.promise : tab.id,
+      refresh: async () => false,
+    },
+    stalled: { data: async (_, tab) => deferred ? firstStalled.promise : tab.id, command: async () => {} },
+  });
+  graph.sync(active, true);
+  const usage = graph.command({ type: 'usage' });
+  const stalled = graph.command({ type: 'stalled' });
+  deferred = false;
+  await graph.command({ type: 'dashboard-scope', mode: 'worktree', tabId: other.id });
+  await graph.command({ type: 'dashboard-scope', mode: 'worktree', tabId: active.id });
+  firstUsage.resolve('old usage');
+  firstStalled.reject(new Error('old stalled error'));
+  await Promise.all([usage, stalled]);
+  assert.deepEqual(events.filter(([type]) => type === 'usage' || type === 'stalled'),
+    [['usage', other.id], ['stalled', other.id], ['usage', active.id], ['stalled', active.id]]);
+});
+
 test('the PR view asks GitHub again and opens a PR it shows', async () => {
   const events = [];
   const calls = [];

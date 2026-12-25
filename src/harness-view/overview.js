@@ -1,3 +1,32 @@
+/**
+ * @param {(message: { type: string, mode: string, tabId?: string }) => void} send
+ */
+function createScopeControls(send) {
+  const choices = document.getElementById('overview-scope').querySelectorAll('button');
+  const select = /** @type {HTMLSelectElement} */ (document.getElementById('overview-target'));
+  let mode = 'all';
+  let previousOptions = '';
+  for (const choice of choices) {
+    choice.addEventListener('click', () => send({ type: 'dashboard-scope', mode: choice.value }));
+  }
+  select.addEventListener('change', () => send({ type: 'dashboard-scope', mode, tabId: select.value }));
+
+  /** @param {{ mode: string, selectedId: string, options: { id: string, name: string }[] }} data */
+  return (data) => {
+    mode = data.mode;
+    for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.value === mode));
+    select.hidden = mode === 'all';
+    select.setAttribute('aria-label', mode === 'repo' ? t('Select repository') : t('Select worktree'));
+    const serialized = JSON.stringify(data.options);
+    if (serialized !== previousOptions) {
+      select.replaceChildren(...data.options.map(({ id, name }) => new Option(name, id)));
+      previousOptions = serialized;
+    }
+    select.value = data.selectedId;
+    select.title = select.selectedOptions[0]?.text || '';
+  };
+}
+
 // A family has one open target and one vote in the summary. Keep inspection
 // separate from navigation so a click on an interval never changes tabs.
 /**
@@ -15,8 +44,7 @@ function createSessionList(reveal, dismiss) {
   const tickRow = byId('overview-ticks');
   const legend = byId('overview-legend');
   const periods = byId('activity-period').querySelectorAll('button');
-  const scopes = byId('overview-scope').querySelectorAll('button');
-  let scope = scopes[0];
+  const scopes = byId('overview-scope');
   const dates = createSessionDates(pageLanguage);
   const headings = new Map();
   let today;
@@ -283,7 +311,8 @@ function createSessionList(reveal, dismiss) {
 
   function draw(force = false) {
     if (!watching || panel.hidden) return;
-    const scoped = rows.filter((row) => scope.value === 'all' || (scope.value === 'repo' ? row.sameRepo : row.current));
+    const mode = /** @type {HTMLButtonElement | null} */ (scopes.querySelector('[aria-pressed=true]'))?.value;
+    const scoped = rows.filter((row) => mode === 'repo' ? row.sameRepo : mode === 'worktree' ? row.current : true);
     const working = scoped.filter((row) => row.state === 'working').length;
     const waiting = scoped.filter((row) => row.state === 'waiting').length;
     summary.textContent = t('{working} working · {waiting} waiting for input', { working, waiting });
@@ -370,20 +399,12 @@ function createSessionList(reveal, dismiss) {
   list.addEventListener('pointerenter', () => { hovering = true; });
   list.addEventListener('pointerleave', () => { hovering = false; draw(); });
 
-  function filter() {
-    error.textContent = '';
-    draw(true);
-  }
-  for (const choice of scopes) {
-    choice.addEventListener('click', () => {
-      scope.setAttribute('aria-pressed', 'false');
-      scope = choice;
-      scope.setAttribute('aria-pressed', 'true');
-      filter();
-    });
-  }
   return {
-    update(data) { rows = data; draw(); },
+    update(data, reset = false) {
+      rows = data;
+      if (reset) error.textContent = '';
+      draw(reset);
+    },
     show(visible, message = '') {
       panel.hidden = !visible;
       if (message || !visible) error.textContent = message;

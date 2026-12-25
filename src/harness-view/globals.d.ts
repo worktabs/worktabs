@@ -46,7 +46,7 @@ interface HarnessHost {
   close(): Promise<void>;
   showChat(shown: boolean): Promise<void>;
   openFile(revision: number, file: string): Promise<boolean>;
-  graph(message: { type: string, id?: number, tool?: string, scopeId?: string, key?: string }): void;
+  graph(message: { type: string, id?: number, tool?: string, scopeId?: string, key?: string, mode?: string, tabId?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
   onHeader(callback: (header: StartupDisplay & { accountLabel?: string, empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github', canBrowse: boolean, canGraph: boolean, chat: boolean, canChat: boolean, immersive: boolean, repo: string | null, distro: string }) => void): void;
   onShow(callback: (repo: string) => void): void;

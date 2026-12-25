@@ -2,6 +2,8 @@ const path = require('path');
 const { conversationName, nestConversations } = require('../sidebar/model');
 const { parseLinuxPath } = require('../wsl/wsl');
 
+const repoKey = (repo) => process.platform === 'win32' && !parseLinuxPath(repo) ? path.resolve(repo).toLowerCase() : repo;
+
 // Use the sidebar's live rows. Looking at the overview must not start a sleeping
 // worktree, probe a WSL distribution or read logs from another project.
 function sessionOverview(active, tabs, conversations) {
@@ -9,10 +11,7 @@ function sessionOverview(active, tabs, conversations) {
   for (const tab of tabs) {
     const wsl = parseLinuxPath(tab.folder);
     const repo = tab.repo || tab.folder;
-    const sameRepo = tab === active || Boolean(tab.repo && active.repo && (
-      process.platform === 'win32' && !wsl && !parseLinuxPath(active.repo)
-        ? path.relative(active.repo, tab.repo) === '' : active.repo === tab.repo
-    ));
+    const sameRepo = tab === active || Boolean(tab.repo && active.repo && repoKey(tab.repo) === repoKey(active.repo));
     let parent;
     for (const { conversation: row, depth } of nestConversations(conversations(tab.id))) {
       if (row.subagent) {
@@ -62,4 +61,4 @@ function sessionOverview(active, tabs, conversations) {
   return entries;
 }
 
-module.exports = { sessionOverview };
+module.exports = { sessionOverview, repoKey };
