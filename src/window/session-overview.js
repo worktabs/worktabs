@@ -39,7 +39,7 @@ function sessionOverview(active, tabs, conversations) {
         branch: tab.repo ? tab.branch || tab.name || path.basename(tab.folder) : '',
         lastPromptAt: row.lastPromptAt || 0, unread: row.display?.unread ?? row.unread,
         host: wsl?.distro || '', sameRepo, current: tab === active,
-        provider: row.agent || 'claude', title: (row.title || row.prompt || row.savedLabel || '').slice(0, 100),
+        provider: row.agent, title: (row.title || row.prompt || row.savedLabel || '').slice(0, 100),
         ...(row.timeline ? { timeline: row.timeline, children: [] } : {}),
         state: row.display?.state || state, since: row.display?.since ?? row.since, display: row.display, available, saved,
       };

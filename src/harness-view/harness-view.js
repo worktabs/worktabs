@@ -325,7 +325,7 @@ function timingFields() {
 }
 const providerValue = () => /** @type {HTMLSelectElement} */ ($('provider')).value;
 
-const agentName = (row) => row.agent === 'claude' ? 'Claude Code' : 'Codex';
+const agentName = (row) => AGENT_NAMES[row.agent].label;
 const counterDate = new Intl.DateTimeFormat(pageLanguage, { dateStyle: 'short', timeStyle: 'short' });
 const counterStart = (row) => row.start === null ? t('Unknown') : counterDate.format(row.start);
 

@@ -281,7 +281,7 @@ function createSessionList(reveal, dismiss) {
     if (line.date) line.date.textContent = dates.stamp(row.lastPromptAt, today);
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
     line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
-    const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
+    const agent = AGENT_NAMES[row.provider].label;
     const host = row.host?.startsWith('ssh:') ? t('SSH · {host}', { host: row.host.slice(4) })
       : row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
     const identity = t('{agent} · {host}', { agent, host });

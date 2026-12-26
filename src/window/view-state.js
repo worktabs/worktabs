@@ -53,7 +53,7 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
           unread: sessions.hasUnread(id),
           conversations: sessions.displayRows(id).map((conversation) => ({
             ...(deliveryState ? { delivery: deliveryState(tab, conversation.id) } : {}),
-            ...conversation, agent: conversation.agent || 'claude', shown: inView.includes(conversation.id),
+            ...conversation, shown: inView.includes(conversation.id),
           })),
           active: id === lifecycle.activeId,
         };

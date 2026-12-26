@@ -14,7 +14,7 @@ function setup({ agents = ['claude'], win = true, updates = {} } = {}) {
   const sessions = {
     tabState: () => 'working',
     hasUnread: () => true,
-    displayRows: () => [{ id: 's1' }, { id: 's2', agent: 'codex' }],
+    displayRows: () => [{ id: 's1', agent: 'claude' }, { id: 's2', agent: 'codex' }],
     inState: (state) => (state === 'working' ? [{ id: 's1' }] : []),
   };
   const sent = [];

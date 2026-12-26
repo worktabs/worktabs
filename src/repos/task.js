@@ -9,6 +9,7 @@ const { authenticationFailure, authenticationMessage, cliFailureMessage, resolve
 const { githubRepo } = require('./github');
 const { t } = require('../i18n');
 const { checkedAccountEnv } = require('../agents/account-env');
+const { requireAgent } = require('../agents/agents');
 const { recentBranches } = require('./worktrees');
 const { gitMessage, runAt } = require('../commands');
 const { parseLinuxPath } = require('../wsl/wsl');
@@ -232,6 +233,9 @@ async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt
   return runSuggestion(run, folder, binary, ['exec', '--sandbox', 'read-only', `${NAMING}\n\n${prompt}`], parseLinuxPath(folder)?.path || folder, accountEnv);
 }
 
+// How each agent is asked for a branch name.
+const NAMERS = { claude: askClaude, codex: askCodex };
+
 // A name for the task's branch, which the selected agent thinks of in the style of the
 // repository's recent branches. Resolves { name } or { error }; the name may still be taken
 // (planWorktree says so).
@@ -239,27 +243,27 @@ async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt
 /**
  * @param {string} folder
  * @param {{ kind: string, number?: number, title?: string, text?: string }} task
- * @param {{ ask?: Function | null, agent?: string, extensionsDir?: string,
- *   accountEnvFor?: (folder: string, agent: string) => Promise<Record<string, string> | undefined>, [key: string]: any }} [options]
+ * @param {{ ask?: Function | null, agent: string, extensionsDir?: string,
+ *   accountEnvFor?: (folder: string, agent: string) => Promise<Record<string, string> | undefined>, [key: string]: any }} options
  */
-async function suggestBranch(folder, task, { ask = null, agent = 'claude', accountEnvFor, ...options } = {}) {
+async function suggestBranch(folder, task, { ask = null, agent, accountEnvFor, ...options }) {
+  requireAgent(agent);
   const branches = await recentBranches(folder).catch(() => []);
   let output;
-  const command = agent === 'codex' ? 'codex' : 'claude';
   if (accountEnvFor || options.accountEnv !== undefined) {
     try {
-      const env = accountEnvFor ? await accountEnvFor(folder, command) : options.accountEnv;
-      options.accountEnv = checkedAccountEnv(env, Boolean(parseLinuxPath(folder)), command);
+      const env = accountEnvFor ? await accountEnvFor(folder, agent) : options.accountEnv;
+      options.accountEnv = checkedAccountEnv(env, Boolean(parseLinuxPath(folder)), agent);
     } catch (error) {
       return { error: error.message };
     }
   }
   try {
-    output = await (ask || (command === 'codex' ? askCodex : askClaude))(folder, namingPrompt(task, branches), options);
+    output = await (ask || NAMERS[agent])(folder, namingPrompt(task, branches), options);
   } catch (error) {
-    return { error: t('Could not suggest a name: {reason}', { reason: cliFailureMessage(command, folder, error) }) };
+    return { error: t('Could not suggest a name: {reason}', { reason: cliFailureMessage(agent, folder, error) }) };
   }
-  if (authenticationFailure(output)) return { error: t('Could not suggest a name: {reason}', { reason: authenticationMessage(command, folder) }) };
+  if (authenticationFailure(output)) return { error: t('Could not suggest a name: {reason}', { reason: authenticationMessage(agent, folder) }) };
   const name = branchNameIn(output);
   if (name) return { name };
   const said = String(output).trim().split(/\r?\n/)[0] || t('(empty)');

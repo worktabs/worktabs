@@ -1,6 +1,7 @@
 // What the Harness view shows, built from a repository's record (harness-record.js) and its
 // design. Shared by the page and the unit tests.
 const harnessModel = (() => {
+  const names = typeof module === 'object' ? require('../agents/agent-names').AGENT_NAMES : AGENT_NAMES;
   // The tool events whose hooks run once per matching tool call.
   const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied'];
   // Claude Code sometimes writes these in place of a hook's command; which hook it was is lost.
@@ -391,7 +392,7 @@ const harnessModel = (() => {
         for (const field of ['permissions', 'denials', 'questions']) {
           for (const [tool, count] of Object.entries(source[field] || {})) {
             const kind = field === 'permissions' ? (tool === 'AskUserQuestion' ? 'questions' : 'requests') : field;
-            const id = (source === codex ? 'Codex' : 'Claude Code') + ' · ' + tool;
+            const id = names[row.agent].label + ' · ' + tool;
             const byTool = (a.approvals[id] ||= { requests: 0, denials: source === codex ? null : 0, questions: 0 });
             if (kind === 'requests') row.requests += count;
             daily[kind] += count;

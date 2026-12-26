@@ -18,7 +18,8 @@ async function chooseFirstAgent(config, ask, save) {
     cancelId: 2,
   });
   if (response !== 0 && response !== 1) return false;
-  const defaultAgent = response === 0 ? 'claude' : 'codex';
+  // In the order of the buttons above.
+  const defaultAgent = ['claude', 'codex'][response];
   const agents = checkboxChecked ? ['claude', 'codex'] : [defaultAgent];
   const choice = { agents, defaultAgent };
   try {

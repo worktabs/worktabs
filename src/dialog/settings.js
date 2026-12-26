@@ -14,7 +14,6 @@ const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getEleme
 const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
 const settingsIdleMinutesEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-idle-minutes'));
 const settingsLocaleEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-locale'));
-const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
 // Each language by its own name, as language pickers show them.
 const LANGUAGE_NAMES = { en: 'English', ja: '日本語' };
 // What the permission mode and the language selects showed when Settings opened. Save sends each
@@ -41,7 +40,7 @@ function option(value, label) {
 }
 
 function fillAgentSelect(select, agents, selected) {
-  select.replaceChildren(...agents.map((agent) => option(agent, AGENT_LABELS[agent])));
+  select.replaceChildren(...agents.map((agent) => option(agent, AGENT_NAMES[agent].label)));
   select.value = agents.includes(selected) ? selected : agents[0];
 }
 

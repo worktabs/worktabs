@@ -408,8 +408,8 @@ test('icons are 16px line drawings, logos fill a 24px box, and every icon the pa
   assert.equal(github.getAttribute('viewBox'), '0 0 24 24');
   assert.equal(github.firstElementChild.getAttribute('d'), LOGOS.github);
   assert.deepEqual([...agentIcon('codex').classList], ['icon', 'agent-icon', 'codex']);
-  // Any other agent is Claude's.
-  assert.deepEqual([...agentIcon(undefined).classList], ['icon', 'agent-icon', 'claude']);
+  // Another agent never takes Claude's mark.
+  assert.deepEqual([...agentIcon('other').classList], ['icon', 'agent-icon', 'other']);
 
   const dir = path.join(__dirname, '..', 'src', 'sidebar');
   const source = fs.readdirSync(dir).filter((file) => file.endsWith('.js')).map((file) => fs.readFileSync(path.join(dir, file), 'utf8')).join('\n');

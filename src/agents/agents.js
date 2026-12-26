@@ -1,16 +1,16 @@
 // Agent providers Worktabs knows how to install and open.
+const { AGENT_NAMES } = require('./agent-names');
+
 const AGENTS = {
   claude: {
     id: 'claude',
-    label: 'Claude Code',
-    short: 'Claude',
+    ...AGENT_NAMES.claude,
     extension: 'Anthropic.claude-code',
     pack: [],
   },
   codex: {
     id: 'codex',
-    label: 'Codex',
-    short: 'Codex',
+    ...AGENT_NAMES.codex,
     extension: 'OpenAI.chatgpt',
     // The rest of its extension pack (its manifest's extensionPack, and Open VSX's bundled
     // extensions), which is of no use without it.
@@ -29,6 +29,12 @@ function unique(list) {
 
 function validAgent(id) {
   return typeof id === 'string' && Object.hasOwn(AGENTS, id) ? id : null;
+}
+
+// The agent of `id`, for a lookup that must not fall back to another: an unknown one is refused.
+function requireAgent(id) {
+  if (!validAgent(id)) throw new Error(`Unknown agent: ${id}`);
+  return AGENTS[id];
 }
 
 function normalizeAgents(value) {
@@ -138,4 +144,5 @@ module.exports = {
   managedAgentSettings,
   normalizeAgent,
   normalizeAgents,
+  requireAgent,
 };

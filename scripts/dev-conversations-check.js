@@ -61,7 +61,7 @@ run(async () => {
     return state.tabs.filter((t) => [other, target].includes(t.id)).every((t) => t.server === 'running');
   });
   // The helper shows the chat in the side bar.
-  await until('the helper extension', () => call('helper', { id: target, route: '/new-conversation' }), 60000, 1000);
+  await until('the helper extension', () => call('helper', { id: target, route: '/new-conversation', body: { agent: 'claude' } }), 60000, 1000);
   log('servers running', { other, target });
 
   await sendInSidebarChat(target, PROMPT_B);

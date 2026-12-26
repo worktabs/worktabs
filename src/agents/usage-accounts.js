@@ -75,8 +75,10 @@ class AccountUsage {
 
   view(tab, enabled) {
     const beta = this.betaEnabled();
-    const claude = beta ? this.key(tab, 'claude') : 'claude';
-    const codex = beta ? this.key(tab, 'codex') : 'codex';
+    // Without project accounts, an agent's usage is kept under its id.
+    const keyOf = (agent) => (beta ? this.key(tab, agent) : agent);
+    const claude = keyOf('claude');
+    const codex = keyOf('codex');
     const provider = (agent, key, label) => {
       if (!enabled.includes(agent)) return null;
       const view = this.provider(key, agent);
