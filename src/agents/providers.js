@@ -5,9 +5,10 @@
 /**
  * @typedef {InstanceType<typeof import('../conversations/conversation-store').ConversationStore>} ConversationStore
  *
- * What the conversation store asks of the agent whose conversation it holds. `session` is the
- * store's live row.
+ * What the conversation store asks of the agent whose conversation it holds. `handle` applies what
+ * the agent reports (store.report); `session` is the store's live row.
  * @typedef {{
+ *   handle: (store: ConversationStore, tabId: string, input: any, procId: string | null) => void,
  *   forgetProcess?: (session: any) => void,
  *   retireProcess?: (session: any, procId: string) => void,
  *   enterState?: (session: any, state: string) => string | undefined,
@@ -17,7 +18,6 @@
  *     endTasks: (store: ConversationStore, session: any, ends: { id: string, status: string }[]) => void,
  *   },
  *   subagents?: {
- *     track: (store: ConversationStore, session: any, input: any, now: number) => void,
  *     name: (session: any, id: string, names: any) => boolean,
  *     rows: (store: ConversationStore, session: any, now: number) => any[],
  *     dismissQuiet: (store: ConversationStore, session: any) => boolean,

@@ -1,10 +1,104 @@
 // Claude Code's rules for the conversation store (conversation-store.js). The store holds the rows
 // and passes itself in: nothing is kept here.
-const { resetClaudeWork, resetBackground, endBackground, settleChildren, childEnds } = require('../../conversations/claude-events');
+const { claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, endBackground, claudeBackground, resetBackground } = require('../../conversations/claude-events');
 const { AGENT_ID, nameText, metaPath, toolNames, nameRecord, endStatus, trimRecords, recordDisplay, recordTimeline } = require('../../conversations/claude-subagents');
-const { STALL_MS, quietChildren } = require('../../conversations/live-activity');
+const { STALL_MS, claudeActivity, quietChildren } = require('../../conversations/live-activity');
 const { WINDOW_MS } = require('../../conversations/activity-history');
 const { isSavedId } = require('../../conversations/conversation-values');
+
+function isConversation(input) {
+  const event = input.hook_event_name;
+  if (event === 'SessionStart') return input.source === 'resume';
+  return !['SessionEnd', 'Notification'].includes(event);
+}
+
+// What one of Claude's hooks says of its conversation.
+function handle(store, tabId, input, procId) {
+  const id = input.session_id;
+  if (!id) return;
+  if (input.hook_event_name === 'SessionEnd') {
+    if (procId && store.procs.get(procId) === id) store.procs.delete(procId);
+    if (store.drop(id, procId)) store.emit('change', tabId);
+    return;
+  }
+  // Ignore duplicate or late completions before associating a process or recreating a row.
+  const previous = store.sessions.get(id);
+  if (input.hook_event_name === 'SubagentStop' && !previous?.children?.has(input.agent_id)) return;
+  if (input.agent_id && previous?.finishedChildren?.has(input.agent_id)) return;
+  // A tool completion without a prompt ID can arrive after Stop.
+  if (previous?.lastOutcome && !['working', 'waiting'].includes(previous.state) &&
+    ['PostToolUse', 'PostToolUseFailure', 'PermissionDenied'].includes(input.hook_event_name)) return;
+  const start = ['SessionStart', 'UserPromptSubmit'].includes(input.hook_event_name);
+  if (procId && previous?.retiredOwners?.has(procId) && !start) return;
+  if (procId && previous?.owner && procId !== previous.owner && !start) return;
+  const turn = typeof input.prompt_id === 'string' ? input.prompt_id : null;
+  // A child may outlive the prompt which started it. Its completion still
+  // belongs to the session, even after a new prompt supersedes its parent.
+  if (turn && previous?.retiredTurns?.has(turn) && !previous.children?.has(input.agent_id)) return;
+  if (turn && turn === previous?.lastOutcome?.turnId && !input.agent_id) return;
+  if (!start && turn && previous?.turnId && turn !== previous.turnId && !input.agent_id) return;
+  // A panel whose claude moves on to another conversation (/clear, say) no longer shows the
+  // one before.
+  const before = procId && store.procs.get(procId);
+  if (before && before !== id) store.drop(before, procId);
+  if (procId) store.procs.set(procId, id);
+
+  const now = store.now();
+  let session = previous;
+  session ??= store.add(id, { tabId, provider: 'claude', state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, unread: false, archived: false });
+  const moved = session.tabId !== tabId;
+  if (moved) store.forgetTimeline(session);
+  session.tabId = tabId;
+  if (procId) {
+    session.procs.add(procId);
+    session.retiredOwners?.delete(procId);
+    // Another claude took the session over: the subagents of the one before went with it.
+    if (session.owner && procId !== session.owner) store.forgetSubagents(session);
+    store.claim(session, procId);
+  }
+  const submitted = input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId);
+  if (submitted) {
+    store.submitted(session, now);
+    session.lastPromptId = turn;
+  }
+  if (start && turn !== session.turnId) {
+    if (session.turnId) (session.retiredTurns ??= new Set()).add(session.turnId);
+    session.turnId = turn;
+  }
+  if (input.transcript_path && !input.agent_id) session.transcript = input.transcript_path;
+  // Where Claude works now: it follows a move into another worktree, while the panel stays
+  // in the tab's VS Code.
+  if (typeof input.cwd === 'string') session.cwd = input.cwd;
+  if (!session.conversation && isConversation(input)) {
+    session.conversation = true;
+    store.emit('observe-claude', session);
+  }
+  claudeBackground(session, input);
+  claudeChildren(session, input, now);
+  const state = claudeState(session, input);
+  track(store, session, input, now);
+  if (!input.agent_id && ['Stop', 'StopFailure', 'UserPromptSubmit'].includes(input.hook_event_name)) {
+    session.parentEndedAt = input.hook_event_name === 'UserPromptSubmit' ? null : now;
+  }
+  claudeActivity(session, input, state, now);
+  if (state && state !== session.state) {
+    if ((state === 'working' || state === 'waiting') && !['working', 'waiting'].includes(session.state)) {
+      // Watch for interruptions from here on, so an older one does not count.
+      store.emit('observe-claude', session);
+      // An archived conversation that works again (a prompt sent from the panel's history)
+      // is back on the list.
+      session.archived = false;
+    }
+    store.setState(id, session, state, now);
+  } else if (moved && state) store.timeline.observe(session.seq, state, now);
+  session.at = now;
+  if (submitted) store.emit('submitted', tabId, id, procId, input.prompt);
+  if (turn && procId && !input.agent_id && ['Stop', 'StopFailure'].includes(input.hook_event_name)) {
+    store.emit('assignment-end', tabId, id, procId, turn, input.hook_event_name === 'Stop' ? 'completed' : 'failed',
+      input.last_assistant_message);
+  }
+  store.emit('change', tabId);
+}
 
 // The claude that ran the conversation is gone, and its turn and background commands with it.
 function forgetProcess(session) {
@@ -213,7 +307,7 @@ function restore(_tabId, item, text) {
 }
 
 module.exports = {
-  forgetProcess, retireProcess, enterState, transcript,
-  subagents: { track, name, rows, dismissQuiet, dismiss },
+  handle, forgetProcess, retireProcess, enterState, transcript,
+  subagents: { name, rows, dismissQuiet, dismiss },
   save, restore,
 };

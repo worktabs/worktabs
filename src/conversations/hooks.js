@@ -3,7 +3,8 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const http = require('http');
-const { ConversationStore, PRIORITY, nextState, nextConversation } = require('./conversation-store');
+const { ConversationStore, PRIORITY, nextConversation } = require('./conversation-store');
+const { nextState } = require('./claude-events');
 const { ClaudeObserver } = require('./claude-observer');
 
 const HOOK_EVENTS = [

@@ -2,14 +2,12 @@
 // every agent are kept here; what differs between agents is asked of the row's agent
 // (agents/providers.js).
 const { EventEmitter } = require('events');
-const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate, childView, settledParent } = require('./live-activity');
+const { describeActivity, estimate, childView, settledParent } = require('./live-activity');
 const { nestConversations } = require('../sidebar/model');
 const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { ActivityHistory } = require('./activity-history');
 const { PRIORITY } = require('./conversation-values');
-
-const { nextState, claudeState, claudeChildren, claudeBackground } = require('./claude-events');
 
 // The rules of the agent whose conversation `session` is (agents/providers.js).
 const rulesOf = (session) => providerOf(session.provider).conversations;
@@ -62,36 +60,6 @@ function shownState(session, now) {
   return settledParent(session, childView(session, now)) ? session.parentState : session.state;
 }
 
-function recordOutcome(session, status, now) {
-  session.lastOutcome = { status, turnId: session.turnId || null, at: now };
-}
-
-function claim(session, procId) {
-  if (session.owner && procId !== session.owner) {
-    (session.retiredOwners ??= new Set()).add(session.owner);
-    session.work = null;
-    rulesOf(session).forgetProcess?.(session);
-  }
-  session.owner = procId;
-}
-
-function codexRequests(input) {
-  const requests = new Map();
-  if (input.state !== 'waiting' || !Array.isArray(input.pending)) return requests;
-  for (const request of input.pending) {
-    if (!['question', 'approval'].includes(request?.kind)) continue;
-    const id = typeof request.id === 'string' || Number.isSafeInteger(request.id) ? request.id : null;
-    requests.set(JSON.stringify([id, request.kind]), { id, kind: request.kind });
-  }
-  return requests;
-}
-
-function isConversation(input) {
-  const event = input.hook_event_name;
-  if (event === 'SessionStart') return input.source === 'resume';
-  return !['SessionEnd', 'Notification'].includes(event);
-}
-
 function titleOf(session) {
   return session.customTitle || session.aiTitle || null;
 }
@@ -114,8 +82,8 @@ class ConversationStore extends EventEmitter {
     this.seq = 0;
     this.lastPromptAt = 0;
     this.timeline = new ActivityHistory();
-    // Claude subagents' intervals, by their record's `seq` (claude-subagents.js). Apart from the
-    // rows', so a burst of children cannot push a conversation's own intervals out.
+    // Subagents' intervals, by their record's `seq`. Apart from the rows', so a burst of children
+    // cannot push a conversation's own intervals out.
     this.subagentTimeline = new ActivityHistory();
     this.subagentSeq = 0;
     // The intervals a row had before a restart (ActivityLog.recall), if they are kept.
@@ -139,94 +107,37 @@ class ConversationStore extends EventEmitter {
     session.lastPromptAt = this.lastPromptAt;
   }
 
-  handle(tabId, input, procId = null) {
-    const id = input.session_id;
-    if (!id) return;
-    if (input.hook_event_name === 'SessionEnd') {
-      if (procId && this.procs.get(procId) === id) this.procs.delete(procId);
-      if (this.drop(id, procId)) this.emit('change', tabId);
-      return;
-    }
-    // Ignore duplicate or late completions before associating a process or recreating a row.
-    const previous = this.sessions.get(id);
-    if (input.hook_event_name === 'SubagentStop' && !previous?.children?.has(input.agent_id)) return;
-    if (input.agent_id && previous?.finishedChildren?.has(input.agent_id)) return;
-    // A tool completion without a prompt ID can arrive after Stop.
-    if (previous?.lastOutcome && !['working', 'waiting'].includes(previous.state) &&
-      ['PostToolUse', 'PostToolUseFailure', 'PermissionDenied'].includes(input.hook_event_name)) return;
-    const start = ['SessionStart', 'UserPromptSubmit'].includes(input.hook_event_name);
-    if (procId && previous?.retiredOwners?.has(procId) && !start) return;
-    if (procId && previous?.owner && procId !== previous.owner && !start) return;
-    const turn = typeof input.prompt_id === 'string' ? input.prompt_id : null;
-    // A child may outlive the prompt which started it. Its completion still
-    // belongs to the session, even after a new prompt supersedes its parent.
-    if (turn && previous?.retiredTurns?.has(turn) && !previous.children?.has(input.agent_id)) return;
-    if (turn && turn === previous?.lastOutcome?.turnId && !input.agent_id) return;
-    if (!start && turn && previous?.turnId && turn !== previous.turnId && !input.agent_id) return;
-    // A panel whose claude moves on to another conversation (/clear, say) no longer shows the
-    // one before.
-    const before = procId && this.procs.get(procId);
-    if (before && before !== id) this.drop(before, procId);
-    if (procId) this.procs.set(procId, id);
-
-    const now = this.now();
-    let session = previous;
-    session ??= this.add(id, { tabId, provider: 'claude', state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, unread: false, archived: false });
-    const moved = session.tabId !== tabId;
-    if (moved) this.forgetTimeline(session);
-    session.tabId = tabId;
-    if (procId) {
-      session.procs.add(procId);
-      session.retiredOwners?.delete(procId);
-      // Another claude took the session over: the subagents of the one before went with it.
-      if (session.owner && procId !== session.owner) this.forgetSubagents(session);
-      claim(session, procId);
-    }
-    const submitted = input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId);
-    if (submitted) {
-      this.submitted(session, now);
-      session.lastPromptId = turn;
-    }
-    if (start && turn !== session.turnId) {
-      if (session.turnId) (session.retiredTurns ??= new Set()).add(session.turnId);
-      session.turnId = turn;
-    }
-    if (input.transcript_path && !input.agent_id) session.transcript = input.transcript_path;
-    // Where Claude works now: it follows a move into another worktree, while the panel stays
-    // in the tab's VS Code.
-    if (typeof input.cwd === 'string') session.cwd = input.cwd;
-    if (!session.conversation && isConversation(input)) {
-      session.conversation = true;
-      this.emit('observe-claude', session);
-    }
-    claudeBackground(session, input);
-    claudeChildren(session, input, now);
-    const state = claudeState(session, input);
-    rulesOf(session).subagents?.track(this, session, input, now);
-    if (!input.agent_id && ['Stop', 'StopFailure', 'UserPromptSubmit'].includes(input.hook_event_name)) {
-      session.parentEndedAt = input.hook_event_name === 'UserPromptSubmit' ? null : now;
-    }
-    claudeActivity(session, input, state, now);
-    if (state && state !== session.state) {
-      if ((state === 'working' || state === 'waiting') && !['working', 'waiting'].includes(session.state)) {
-        // Watch for interruptions from here on, so an older one does not count.
-        this.emit('observe-claude', session);
-        // An archived conversation that works again (a prompt sent from the panel's history)
-        // is back on the list.
-        session.archived = false;
-      }
-      this.setState(id, session, state, now);
-    } else if (moved && state) this.timeline.observe(session.seq, state, now);
-    session.at = now;
-    if (submitted) this.emit('submitted', tabId, id, procId, input.prompt);
-    if (turn && procId && !input.agent_id && ['Stop', 'StopFailure'].includes(input.hook_event_name)) {
-      this.emit('assignment-end', tabId, id, procId, turn, input.hook_event_name === 'Stop' ? 'completed' : 'failed',
-        input.last_assistant_message);
-    }
-    this.emit('change', tabId);
+  // What an agent reports of its conversations, applied by that agent's rules: Claude's reports
+  // are its hooks, Codex's the events of its app-server.
+  report(agent, tabId, input, procId) {
+    providerOf(agent).conversations.handle(this, tabId, input, procId);
   }
 
-  // A row's intervals and those of its Claude subagents are let go together.
+  handle(tabId, input, procId = null) {
+    this.report('claude', tabId, input, procId);
+  }
+
+  handleCodex(tabId, input, procId) {
+    this.report('codex', tabId, input, procId);
+  }
+
+  // Gives a conversation to the process that runs it now. The one before is retired, and what was
+  // known of its work goes with it.
+  claim(session, procId) {
+    if (session.owner && procId !== session.owner) {
+      (session.retiredOwners ??= new Set()).add(session.owner);
+      session.work = null;
+      rulesOf(session).forgetProcess?.(session);
+    }
+    session.owner = procId;
+  }
+
+  // The explicit result of a turn, which the state and the unread mark do not say.
+  recordOutcome(session, status, now) {
+    session.lastOutcome = { status, turnId: session.turnId || null, at: now };
+  }
+
+  // A row's intervals and those of its subagents are let go together.
   forgetTimeline(session) {
     this.timeline.forget(session.seq);
     this.forgetSubagents(session);
@@ -245,7 +156,7 @@ class ConversationStore extends EventEmitter {
   // Moves a session into a state, which it has been in since `now`.
   setState(id, session, state, now = this.now()) {
     const outcome = rulesOf(session).enterState?.(session, state);
-    if (outcome) recordOutcome(session, outcome, now);
+    if (outcome) this.recordOutcome(session, outcome, now);
     if (!['working', 'waiting'].includes(state)) session.work = null;
     session.state = state;
     session.since = now;
@@ -255,105 +166,8 @@ class ConversationStore extends EventEmitter {
   }
 
   interrupt(id, session) {
-    recordOutcome(session, 'interrupted', this.now());
+    this.recordOutcome(session, 'interrupted', this.now());
     this.setState(id, session, 'idle');
-  }
-
-  // One Codex app-server holds several threads at once. Unlike Claude, loading another thread
-  // must not release those already held by this process.
-  handleCodex(tabId, input, procId) {
-    if (!procId || typeof input.threadId !== 'string' || !input.threadId) return;
-    const id = `codex:${tabId}:${input.threadId}`;
-    const previous = this.sessions.get(id);
-    // Stream fragments are evidence only for the existing owner and item.
-    // They cannot claim the thread, change decisions or trigger a history save.
-    if (input.type === 'codex-progress') {
-      if (previous?.owner === procId) codexProgress(previous, input, this.now());
-      return;
-    }
-    if (previous?.retiredOwners?.has(procId) && !input.ended) {
-      // A new wrapper can reuse an exited PID. Only a fresh load with no live owner
-      // can reattach it. A late status alone cannot take ownership.
-      if (previous.owner || !input.loaded) return;
-      previous.retiredOwners.delete(procId);
-    }
-    if (input.restoreFailed) {
-      if (this.sessions.has(id)) this.emit('restore-failed', tabId, id);
-      return;
-    }
-    if (input.ended) {
-      if (input.reason === 'archived' || input.reason === 'deleted') {
-        // These are persisted Codex operations, unlike closing a loaded thread or hiding a row.
-        if (previous) this.timeline.forget(previous.seq);
-        this.sessions.delete(id);
-        for (const [holder, ids] of this.codexProcs) {
-          ids.delete(id);
-          if (!ids.size) this.codexProcs.delete(holder);
-        }
-        this.emit('change', tabId);
-        return;
-      }
-      const ids = this.codexProcs.get(procId);
-      ids?.delete(id);
-      if (ids?.size === 0) this.codexProcs.delete(procId);
-      if (this.drop(id, procId)) this.emit('change', tabId);
-      return;
-    }
-    if (!PRIORITY.includes(input.state)) return;
-    const turn = typeof input.turnId === 'string' ? input.turnId : null;
-    if (previous?.retiredTurns?.has(turn)) return;
-    if (previous?.owner === procId && previous.turnId && turn && previous.turnId !== turn && !input.started) return;
-    if (turn && previous?.lastOutcome?.turnId === turn && (input.outcome || input.started)) return;
-    const now = this.now();
-    let session = previous;
-    session ??= this.add(id, { tabId, provider: 'codex', threadId: input.threadId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, unread: false, archived: false });
-    if (session.tabId !== tabId) return;
-    if (!this.codexProcs.has(procId)) this.codexProcs.set(procId, new Set());
-    this.codexProcs.get(procId).add(id);
-    session.procs.add(procId);
-    const newChat = !session.conversation && !(input.loaded && input.conversation);
-    session.conversation ||= Boolean(input.conversation) || input.state !== 'idle';
-    if (session.owner && session.owner !== procId && !input.started &&
-      (input.loaded || !['working', 'waiting'].includes(input.state))) return;
-    if (input.started && session.turnId && turn !== session.turnId) {
-      (session.retiredTurns ??= new Set()).add(session.turnId);
-    }
-    claim(session, procId);
-    // Preserve the first visible time when turn/started replaces work created by an active status.
-    const pendingPromptAt = newChat && (input.started || !turn)
-      ? Math.max(this.lastPromptAt + 1, now) : session.work?.pendingPromptAt;
-    codexActivity(session, input, now, input.started && turn !== session.turnId);
-    session.requests = codexRequests(input);
-    if (typeof input.title === 'string') session.customTitle = input.title;
-    if (typeof input.prompt === 'string' && (input.promptSource !== 'preview' || !session.lastPrompt)) session.lastPrompt = input.prompt;
-    if (typeof input.cwd === 'string') session.cwd = input.cwd;
-    if (typeof input.turnId === 'string') session.turnId = input.turnId;
-    if (typeof input.ephemeral === 'boolean') session.ephemeral = input.ephemeral;
-    if (typeof input.rollout === 'string' && !session.ephemeral) session.rollout = input.rollout;
-    if (input.subagent === true) {
-      session.subagent = true;
-      session.unread = false;
-      for (const key of ['parentThreadId', 'agentNickname', 'agentRole', 'agentPath']) {
-        if (typeof input[key] === 'string' && input[key]) session[key] = input[key];
-      }
-    }
-    if (input.submitted === true && !input.loaded && !session.subagent) this.submitted(session, now);
-    if (session.work && pendingPromptAt) {
-      session.work.pendingPromptAt = session.lastPromptAt || session.subagent ? null : pendingPromptAt;
-    }
-    if (['completed', 'failed', 'interrupted'].includes(input.outcome)) {
-      recordOutcome(session, input.outcome, now);
-    }
-    if (input.state !== session.state) {
-      if (input.state === 'working' || input.state === 'waiting') session.archived = false;
-      this.setState(id, session, input.state, now);
-    }
-    session.at = now;
-    if (input.submitted && !input.loaded && !session.subagent) this.emit('submitted', tabId, id, procId, input.prompt);
-    if (turn && !input.loaded && !session.subagent && input.outcome) {
-      this.emit('assignment-end', tabId, id, procId, turn, input.outcome, input.report);
-    }
-    this.emit('change', tabId);
   }
 
   // Takes a process off a session. Without a process id, or when no process holds the
@@ -736,4 +550,4 @@ class ConversationStore extends EventEmitter {
   }
 }
 
-module.exports = { ConversationStore, PRIORITY, nextState, nextConversation, titleOf };
+module.exports = { ConversationStore, PRIORITY, nextConversation, titleOf };
