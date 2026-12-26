@@ -196,6 +196,49 @@ test('the Live tab shows the tiles, the open connections apart from the feed, an
   assert.equal($('sec-recording-state').textContent, 'On');
 });
 
+test('a connection with nothing to explain takes one line, with its rule button; the others keep their explanation', async () => {
+  const { view, flush, $, data } = setup();
+  const plain = { mode: 'monitor', matched: { action: 'allow', reason: 'default-allow', rule: null } };
+  data.records = [
+    record(1, plain),
+    record(2, { ...plain, outcome: 'closed', result: 'client_reset' }),
+    record(3, { ...plain, outcome: 'closed', result: 'client_reset', bytesDown: 0 }),
+    record(4, { ...plain, matched: { action: 'deny', reason: 'rule-deny', rule: 'no-paste' } }),
+  ];
+  view.show(true);
+  await flush();
+  const lines = $('sec-feed-body').querySelectorAll('tr');
+  assert.deepEqual(lines.map((/** @type {any} */ line) => line.classList.contains('sec-plain') ? 'one' : line.classList.contains('sec-meta-row') ? 'explained' : 'first'),
+    ['first', 'explained', 'first', 'explained', 'one', 'one']);
+  const [closed, ok] = lines.slice(4);
+  assert.match(closed.textContent, /CLOSED/, 'the outcome still shows');
+  assert.equal(closed.querySelectorAll('td')[3].title, 'Closed by the program');
+  assert.match(ok.textContent, /Tools in tabs · Windows/);
+  assert.equal(ok.querySelectorAll('td')[1].title, 'api / api-fix · Tools in tabs · Windows', 'whole where the column is cut short');
+  for (const line of [closed, ok]) assert.equal(line.querySelectorAll('.sec-make').length, 1);
+});
+
+test('the view can be narrowed to what sent the connections, and says nothing of agents while none is known', async () => {
+  const { view, flush, $, data, emit } = setup();
+  view.show(true);
+  await flush();
+  const button = (/** @type {string} */ value) => $('sec-origin').querySelectorAll('button').find((/** @type {any} */ item) => item.value === value);
+  assert.deepEqual(['', 'tools', 'editor', 'app'].map((value) => button(value).querySelector('b').textContent), ['7', '5', '1', '1'], 'with the two open ones');
+  assert.equal(button('links').hidden, true, 'no link was opened');
+  button('editor').click();
+  await flush();
+  assert.equal(button('editor').getAttribute('aria-pressed'), 'true');
+  assert.equal(rows($).length, 1);
+  button('').click();
+  await flush();
+  assert.equal(rows($).length, 5);
+  assert.equal($('security-view').classList.contains('sec-no-agents'), true);
+  emit('update', { records: [record(9, { source: { agent: 'codex' } })], open: [], core: { state: 'active' } });
+  await flush();
+  assert.equal($('security-view').classList.contains('sec-no-agents'), false);
+  assert.ok(data);
+});
+
 test('reading the snapshot again or a batch that overlaps it adds nothing twice', async () => {
   const { view, flush, $, emit, data, gets } = setup();
   view.show(true);
@@ -569,6 +612,20 @@ test('the status chips show the mode, the rules and what each environment can ap
   emit('update', { status: { mode: { app: 'monitor', scopes: {} }, rules: { status: 'default', count: 0, problems: 0 }, environments: [] } });
   await flush();
   assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')), ['Monitor · no scope set apart', 'No rules default (Monitor)']);
+});
+
+test('in Monitor a chip says what is recorded, and an environment that is not covered says only that', async () => {
+  const { view, flush, $, data } = setup({ core: 'idle' });
+  const environment = (/** @type {string} */ name, /** @type {string} */ level, /** @type {string[]} */ unavailable = []) => ({
+    environment: name, level, state: 'active', modes: ['monitor'], unavailable, asks: false, handoff: false });
+  data.status = {
+    mode: { app: 'monitor', scopes: {} }, rules: { status: 'default', count: 0, problems: 0 },
+    environments: [environment('app', 'enforce'), environment('windows', 'none', ['monitor']), environment('wsl:Ubuntu', 'none', ['monitor'])],
+  };
+  view.show(true);
+  await flush();
+  assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')).slice(2),
+    ['Worktabs itself records (can also block)', 'Windows records from the next tab started', 'WSL · Ubuntu not covered']);
 });
 
 test('an approval card per destination: its countdown, the count on the Live tab, and answers that end it', async () => {

@@ -190,6 +190,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     return node;
   }
 
+  /** @param {string} origin */
+  const originLabel = (origin) => ({ tools: t('Tools in tabs'), editor: t('VS Code page'), app: t('Worktabs itself'), links: t('Links') })[origin] || origin;
+
   /** @param {string} reason @param {string | null} rule */
   function reasonText(reason, rule) {
     switch (reason) {
@@ -244,7 +247,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const agent = el('span', `sec-agent ${row.source.agent}`, agentLabel(row.source.agent));
       parts.push(agent);
     }
-    parts.push(environmentLabel(row.source.environment));
+    parts.push(originLabel(model.originOf(row)), environmentLabel(row.source.environment));
     if (row.source.process) parts.push(row.source.process);
     if (row.reason === 'monitor' && row.matched) {
       // Recorded, not acted on: Monitor blocks nothing, and a path that only observes cannot.
@@ -459,6 +462,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       select.value = state.filters[key];
       select.classList.toggle('set', Boolean(state.filters[key]));
     }
+    const counts = model.originCounts(items, state.filters);
+    for (const choice of /** @type {NodeListOf<HTMLButtonElement>} */ ($('sec-origin').querySelectorAll('button'))) {
+      const key = /** @type {keyof typeof counts} */ (choice.value || 'all');
+      choice.setAttribute('aria-pressed', String(choice.value === state.filters.origin));
+      choice.hidden = key === 'links' && !counts.links && state.filters.origin !== 'links';
+      /** @type {HTMLElement} */ (choice.querySelector('b')).textContent = whole.format(counts[key]);
+    }
     for (const chip of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.sec-chips button'))) {
       chip.setAttribute('aria-pressed', String(state.filters.outcomes.includes(chip.value)));
     }
@@ -517,9 +527,17 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     chips.push(el('span', 'sec-sep'), el('span', 'sec-label', t('Environments')));
     for (const item of status.environments) {
       const name = b(item.environment === 'app' ? t('Worktabs itself') : environmentLabel(item.environment));
-      const missing = item.unavailable.length ? i(t('{mode} unavailable', { mode: item.unavailable.map(modeName).join(', ') })) : null;
+      // Monitor blocks nothing, so where it cannot record, "not covered" already says it all.
+      const lost = item.unavailable.filter((/** @type {string} */ mode) => mode !== 'monitor');
+      const missing = lost.length ? i(t('{mode} unavailable', { mode: lost.map(modeName).join(', ') })) : null;
+      const only = item.modes.length > 0 && item.modes.every((/** @type {string} */ mode) => mode === 'monitor');
+      const local = item.environment !== 'app' && !/^(wsl|ssh):/.test(item.environment);
       if (item.state === 'interrupted') {
         chips.push(chip('interrupted', [name, ' ', i(t('interrupted'))], t('This path stopped working. Worktabs is starting it again.')));
+      } else if (item.level === 'enforce' && only) {
+        chips.push(chip('observe', [name, ' ', t('records (can also block)')], t('Monitor blocks nothing. In Standard, Strict and Offline, Worktabs decides each connection here before anything is sent.')));
+      } else if (item.level === 'none' && local && state.core.state === 'idle' && !missing) {
+        chips.push(chip('quiet', [name, ' ', t('records from the next tab started')], t('Local tabs started from now on are recorded.')));
       } else if (item.level === 'enforce') {
         const parts = [name, ' ', t('blocks')];
         if (item.asks) parts.push(' · ', t('Strict asks'));
@@ -936,7 +954,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       if (item.upstream) destination.append(el('span', 'sec-proto', t('via your proxy')));
       row.append(destination, el('span', 'sec-elapsed', model.formatDuration(Math.max(0, now() - item.since))));
       const meta = el('span', 'sec-meta');
-      meta.append(sourceNode(item), ` · ${environmentLabel(item.source.environment)}`);
+      meta.append(sourceNode(item), ` · ${originLabel(model.originOf(item))} · ${environmentLabel(item.source.environment)}`);
       if (item.pending) meta.append(` · ${t('Held until it is answered')}`);
       const transfer = el('span', 'sec-transfer');
       transfer.append('↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
@@ -964,18 +982,36 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     }
     for (const record of rows.slice(0, DRAWN)) {
       const tone = record.outcome === 'rejected' || record.outcome === 'error' ? ` t-${record.outcome}` : '';
-      const top = el('tr', `sec-row${tone}`);
+      // A row with nothing to explain takes one line; its rule button joins it.
+      const plain = model.routine(record);
+      const top = el('tr', `sec-row${plain ? ' sec-plain' : ''}${tone}`);
       const source = el('td');
       source.append(sourceNode(record));
+      if (plain) {
+        const environment = environmentLabel(record.source.environment);
+        const label = originLabel(model.originOf(record));
+        // A narrow feed leaves some of this out and cuts a long name short (security.css).
+        source.title = `${source.textContent} · ${label} · ${environment}`;
+        const origin = el('span', 'sec-origin');
+        origin.append(label, el('span', 'sec-env', ` · ${environment}`));
+        source.append(origin);
+      }
       const destination = el('td', 'sec-dest');
       destination.append(model.destinationText(record));
-      if (record.host !== null) destination.append(el('span', 'sec-proto', record.protocol));
+      // Port 443 already says https, so a narrow feed can leave the word out.
+      if (record.host !== null) destination.append(el('span', `sec-proto${record.protocol === 'https' && record.port === 443 ? ' sec-usual' : ''}`, record.protocol));
       const outcome = el('td');
       outcome.append(badge(record.outcome));
+      if (plain && record.result) outcome.title = t('Closed by the program');
       const transfer = el('td', 'r');
       transfer.append(transferNode(record));
       top.append(el('td', 'sec-time', clock.format(record.time)), source, destination, outcome, transfer,
         el('td', 'r sec-time', model.formatDuration(record.duration)));
+      if (plain) {
+        if (record.host !== null && record.port !== null) destination.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
+        body.append(top);
+        continue;
+      }
       const meta = el('tr', `sec-meta-row${tone}`);
       const cell = /** @type {HTMLTableCellElement} */ (el('td'));
       cell.colSpan = 6;
@@ -1153,7 +1189,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
 
   /** @param {any[]} rows */
   function drawBreakdowns(rows) {
-    const { agents, environments } = model.breakdowns(rows);
+    const { agents, environments, origins } = model.breakdowns(rows);
+    $('sec-origins').replaceChildren(barList(origins, originLabel, () => 'neutral'));
     $('sec-agents').replaceChildren(barList(agents, agentLabel, (name) => `agent ${name === model.NONE ? 'unknown' : name}`));
     $('sec-environments').replaceChildren(barList(environments, environmentLabel, () => 'neutral'));
   }
@@ -1176,8 +1213,11 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const stats = el('span', 'sec-stats');
       stats.append(whole.format(item.total));
       // Electron reports no bytes: a destination only it reached says so, never 0 B.
-      if (item.measured) stats.append(' · ↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
-      else stats.append(' · ', el('span', 'sec-na', t('Not measured')));
+      if (item.measured) {
+        stats.append(' · ↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
+        // The bytes are of the measured ones only: say how many are missing.
+        if (item.unmeasured) stats.append(' · ', el('span', 'sec-na', t('{count} not measured', { count: whole.format(item.unmeasured) })));
+      } else stats.append(' · ', el('span', 'sec-na', t('Not measured')));
       const stack = el('span', 'sec-stack');
       stack.style.width = `${(item.total / max) * 100}%`;
       stack.setAttribute('role', 'img');
@@ -1254,13 +1294,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     for (const row of rows) {
       const line = el('tr', row.outcome === 'rejected' || row.outcome === 'error' ? `t-${row.outcome}` : null);
       const source = el('td');
-      source.append(sourceNode(row));
-      const agent = el('td');
+      source.append(sourceNode(row), el('span', 'sec-origin', originLabel(model.originOf(row))));
+      const agent = el('td', 'sec-agent-col');
       agent.append(row.source.agent ? el('span', `sec-agent ${row.source.agent}`, agentLabel(row.source.agent)) : el('span', 'sec-na', t('Not known')));
       const outcome = el('td');
       outcome.append(badge(row.outcome));
       line.append(el('td', 'sec-time', dayAndTime.format(row.time)), source, agent, el('td', null, environmentLabel(row.source.environment)),
-        row.source.process ? el('td', null, row.source.process) : el('td', 'sec-na', t('Not known')),
+        row.source.process ? el('td', 'sec-agent-col', row.source.process) : el('td', 'sec-na sec-agent-col', t('Not known')),
         el('td', 'sec-dest', model.destinationText(row)), outcome, reasonCell(row), bytesCell(row, row.bytesUp), bytesCell(row, row.bytesDown));
       const act = el('td', 'sec-act');
       if (row.host !== null && row.port !== null) act.append(ruleButton(row, { report: row.id }, t('Rule…')));
@@ -1283,6 +1323,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderHeader();
     renderStatus();
     renderPrompts();
+    // Until a path tells which agent sent a connection, its filter, chart and column say nothing.
+    const known = [...state.rows.values(), ...state.open, ...state.report.records].some((row) => row.source.agent || row.source.process);
+    $('security-view').classList.toggle('sec-no-agents', !known);
     if (state.tab === 'report') renderReport();
     else renderLive();
   }
@@ -1320,6 +1363,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
 
   for (const key of model.SOURCE_KEYS) {
     $(`sec-filter-${key}`).addEventListener('change', (event) => setFilters({ [key]: /** @type {HTMLSelectElement} */ (event.target).value }));
+  }
+  for (const choice of /** @type {NodeListOf<HTMLButtonElement>} */ ($('sec-origin').querySelectorAll('button'))) {
+    choice.addEventListener('click', () => setFilters({ origin: choice.value }));
   }
   $('sec-filter-destination').addEventListener('input', (event) => {
     state.filters = { ...state.filters, destination: /** @type {HTMLInputElement} */ (event.target).value };

@@ -431,3 +431,24 @@
   .sec-dialog-grid > span { margin-top: 6px; }
   .sec-dialog-grid .sec-scope-note, .sec-check { grid-column: 1; margin-top: 0; }
 }
+
+/* Who sent it: the programs in a tab, the VS Code page, or Worktabs itself */
+.sec-origin { margin-left: 8px; color: var(--text-muted); font-size: 11.5px; }
+#sec-origin b { margin-left: 3px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sec-no-agents .sec-agent-col { display: none !important; }
+/* Beside the side bar the feed is narrow: one line must still leave room for every column. */
+.sec-feed-wrap { container: feed / inline-size; }
+@container feed (max-width: 900px) {
+  .sec-feed .sec-plain .sec-env, .sec-feed .sec-plain .sec-usual { display: none; }
+  .sec-feed .sec-plain td:nth-child(2) { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .sec-feed td, .sec-feed .sec-plain td { padding-inline: 6px; }
+}
+@container feed (max-width: 760px) {
+  .sec-feed .sec-plain .sec-origin { display: none; }
+  .sec-feed .sec-plain td:nth-child(2) { max-width: 150px; }
+}
+/* Over the end of the cell, so a button that is out of sight takes no width. */
+.sec-feed .sec-plain .sec-dest { position: relative; }
+.sec-feed .sec-plain .sec-make { position: absolute; right: 0; padding: 0 8px; background: var(--sec-card); opacity: 0; }
+.sec-feed .sec-plain:hover .sec-make { opacity: 1; }
+.sec-feed .sec-plain td { padding: 5px 8px; border-bottom: 1px solid var(--border); }

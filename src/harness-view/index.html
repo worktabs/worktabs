@@ -295,9 +295,16 @@
         </div>
         <p id="sec-notice" role="status"></p>
         <div id="sec-filters" role="group" data-i18n-aria-label="Filters">
+          <div id="sec-origin" class="sec-seg" role="group" data-i18n-aria-label="Sent by">
+            <button type="button" value=""><span data-i18n="All"></span> <b></b></button>
+            <button type="button" value="tools"><span data-i18n="Tools in tabs"></span> <b></b></button>
+            <button type="button" value="editor"><span data-i18n="VS Code page"></span> <b></b></button>
+            <button type="button" value="app"><span data-i18n="Worktabs itself"></span> <b></b></button>
+            <button type="button" value="links"><span data-i18n="Links"></span> <b></b></button>
+          </div>
           <label><span data-i18n="Repository"></span><select id="sec-filter-repository"></select></label>
           <label><span data-i18n="Worktree"></span><select id="sec-filter-worktree"></select></label>
-          <label><span data-i18n="Agent"></span><select id="sec-filter-agent"></select></label>
+          <label class="sec-agent-col"><span data-i18n="Agent"></span><select id="sec-filter-agent"></select></label>
           <label><span data-i18n="Environment"></span><select id="sec-filter-environment"></select></label>
           <label><span data-i18n="Destination"></span><input id="sec-filter-destination" type="search" spellcheck="false" data-i18n-placeholder="host or port" /></label>
           <button id="sec-filter-reset" class="sec-ghost" type="button" data-i18n="Reset"></button>
@@ -327,7 +334,7 @@
                 </div>
                 <input id="sec-search" class="sec-search" type="search" spellcheck="false" data-i18n-placeholder="Filter by destination, source, reason or rule" data-i18n-aria-label="Filter by destination, source, reason or rule" />
               </div>
-              <div class="sec-table-wrap">
+              <div class="sec-table-wrap sec-feed-wrap">
                 <table class="sec-feed">
                   <thead><tr>
                     <th data-i18n="Time"></th><th data-i18n="Source"></th><th data-i18n="Destination"></th><th data-i18n="Outcome"></th>
@@ -387,9 +394,11 @@
               <div class="sec-ch-head"><h2 id="sec-donut-title" data-i18n="Outcomes"></h2></div>
               <div id="sec-donut" class="sec-donut"></div>
             </section>
-            <section class="sec-card sec-chart" aria-labelledby="sec-agents-title">
-              <div class="sec-ch-head"><h2 id="sec-agents-title" data-i18n="Agents"></h2></div>
-              <div id="sec-agents"></div>
+            <section class="sec-card sec-chart" aria-labelledby="sec-origins-title">
+              <div class="sec-ch-head"><h2 id="sec-origins-title" data-i18n="Sent by"></h2></div>
+              <div id="sec-origins"></div>
+              <div class="sec-ch-head sub sec-agent-col"><h2 id="sec-agents-title" data-i18n="Agents"></h2></div>
+              <div id="sec-agents" class="sec-agent-col"></div>
               <div class="sec-ch-head sub"><h2 id="sec-environments-title" data-i18n="Environments"></h2></div>
               <div id="sec-environments"></div>
             </section>
@@ -412,9 +421,9 @@
                 <thead><tr>
                   <th data-sort="time" aria-sort="descending"><button type="button" data-i18n="Time"></button></th>
                   <th data-sort="source" aria-sort="none"><button type="button" data-i18n="Repository / worktree"></button></th>
-                  <th data-i18n="Agent"></th>
+                  <th class="sec-agent-col" data-i18n="Agent"></th>
                   <th data-sort="environment" aria-sort="none"><button type="button" data-i18n="Environment"></button></th>
-                  <th data-i18n="Process"></th>
+                  <th class="sec-agent-col" data-i18n="Process"></th>
                   <th data-sort="destination" aria-sort="none"><button type="button" data-i18n="Destination"></button></th>
                   <th data-sort="outcome" aria-sort="none"><button type="button" data-i18n="Outcome"></button></th>
                   <th data-sort="reason" aria-sort="none"><button type="button" data-i18n="Reason / rule"></button></th>
