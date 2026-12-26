@@ -94,6 +94,29 @@ test('leaving keeps a diff that was already open in Code, however often Review w
   assert.deepEqual(code.tabs(), []);
 });
 
+test('a file open as a preview in Code is still there after Review, in front or not', async () => {
+  const front = fakeVsCode({ staged: 1, unstaged: 1 });
+  front.openFile('file');
+  await enter(front);
+  assert.deepEqual(front.tabs(), ['file', 'staged', 'changes']);
+  await leave(front);
+  assert.deepEqual(front.tabs(), ['file']);
+  const behind = fakeVsCode({ unstaged: 1 });
+  behind.openFile('pinned', { pinned: true });
+  behind.group.tabs.unshift({ label: 'preview', isPreview: true, isDirty: false });
+  await enter(behind);
+  await enter(behind);
+  await leave(behind);
+  assert.deepEqual(behind.tabs(), ['preview', 'pinned']);
+});
+
+test('without changes a preview stays one', async () => {
+  const code = fakeVsCode();
+  code.openFile('file');
+  await enter(code);
+  assert.equal(code.group.activeTab.isPreview, true);
+});
+
 test('leaving without anything kept changes nothing, and a view that is not one is not run', async () => {
   const code = fakeVsCode();
   await leave(code);

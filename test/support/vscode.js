@@ -38,6 +38,7 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
     'workbench.action.focusPanel': () => { workbench.panel = true; workbench.focus = 'panel'; },
     'workbench.action.focusAuxiliaryBar': () => { workbench.focus = 'chat'; },
     'workbench.action.focusActiveEditorGroup': () => { workbench.focus = 'editor'; },
+    'workbench.action.openEditorAtIndex': (index) => { group.activeTab = group.tabs[index]; },
     'workbench.action.keepEditor': () => { group.activeTab.isPreview = false; },
     'git.viewStagedChanges': () => show('staged', changes.staged),
     'git.viewUntrackedChanges': () => show('untracked', changes.untracked),
@@ -56,13 +57,18 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
       activeTabGroup: group,
       async close(tabs) { group.tabs = group.tabs.filter((tab) => !tabs.includes(tab)); },
     } },
-    commands: { async executeCommand(command) {
+    commands: { async executeCommand(command, ...args) {
       commands.push(command);
-      run[command]();
+      run[command](...args);
     } },
   };
   const state = { get: (key) => workspace.get(key), update: async (key, value) => { workspace.set(key, value); } };
-  return { vscode, git, state, workbench, commands, changes, tabs: () => group.tabs.map((tab) => tab.label), group };
+  // Opens a file, as a click in Explorer or, with `pinned`, a double click does.
+  const openFile = (label, { pinned = false } = {}) => {
+    show(label, 1);
+    if (pinned) group.activeTab.isPreview = false;
+  };
+  return { vscode, openFile, git, state, workbench, commands, changes, tabs: () => group.tabs.map((tab) => tab.label), group };
 }
 
 module.exports = { fakeVsCode };

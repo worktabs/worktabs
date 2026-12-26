@@ -42,10 +42,23 @@ async function readGroups(vscode, waits) {
 const activeTab = (vscode) => vscode.window.tabGroups.activeTabGroup.activeTab;
 const openTabs = (vscode) => new Set(vscode.window.tabGroups.all.flatMap((group) => group.tabs));
 
+// Pins the preview tab the person opened, in front or not: the next preview, a diff, would replace it.
+async function keepPreview(vscode) {
+  const { tabs } = vscode.window.tabGroups.activeTabGroup;
+  const preview = tabs.findIndex((tab) => tab.isPreview);
+  if (preview < 0 || [...opened.values()].includes(tabs[preview])) return;
+  const front = tabs.indexOf(activeTab(vscode));
+  // Only the editor in front can be pinned.
+  if (preview !== front) await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', preview);
+  await vscode.commands.executeCommand('workbench.action.keepEditor');
+  if (preview !== front) await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', front);
+}
+
 // Resolves whether there is anything to review. A git.view* command with nothing to show raises a
 // notification, so each is run only with something for it.
 async function openDiffs(vscode, waits) {
   const { repository, commands } = await readGroups(vscode, waits);
+  if (commands.length) await keepPreview(vscode);
   for (const command of commands) {
     await vscode.commands.executeCommand(command, repository.rootUri);
     const tab = activeTab(vscode);
