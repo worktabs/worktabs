@@ -1,6 +1,7 @@
 // Codex's chat panel, as the shared chat modules ask about it (providers.js).
 const { codexApprovalScript } = require('../../codex/codex-approval');
 const { codexNavigationScript, confirmCodexThread, shownSubagent, visibleCodexThread } = require('../../conversations/conversation-navigation');
+const { reactChatStarted } = require('../../conversations/webview-react');
 const { t } = require('../../i18n');
 const { codexOnboardingScript } = require('../agent-onboarding');
 const { AGENTS } = require('../agents');
@@ -37,6 +38,10 @@ const messages = {
 
 module.exports = {
   extensionId: AGENTS.codex.extension.toLowerCase(),
+  view: 'workbench.view.extension.codexSecondaryViewContainer',
+  started: reactChatStarted,
+  // The hidden instance that tries new versions out lets the chat open itself.
+  opensOnStart: { 'chatgpt.openOnStartup': true },
   probe: { id: shownCodexThread, uses: [shownSubagent, visibleCodexThread] },
   loaded: frameLoaded,
   // The helper answers /new-conversation with { opened }, or { opened: false, reason }.
