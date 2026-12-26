@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const model = require('../src/harness-view/security-model');
+const { electronPaths } = require('../src/network/electron-outbound');
 
 const REPO = 'C:\\repos\\api';
 const A = 'C:\\repos\\api';
@@ -139,6 +140,10 @@ test('connections are told apart by what sent them, and the counts follow the ot
     row({ path: 'electron-tabs' }), row({ path: 'electron-app', outcome: 'error' }), row({ path: 'external-links', outcome: 'handoff' }),
   ];
   assert.deepEqual(rows.map(model.originOf), ['tools', 'tools', 'tools', 'editor', 'app', 'links']);
+  // Every path Electron's part records, so that a new one is not counted as a tool in a tab unnoticed.
+  assert.deepEqual(electronPaths('win32').filter((path) => path.level === 'enforce').map((path) => [path.path, model.originOf(path)]), [
+    ['electron-app', 'app'], ['electron-tabs', 'editor'], ['electron-header', 'app'], ['electron-github', 'app'], ['external-links', 'links'],
+  ]);
   const filters = model.defaultFilters();
   assert.deepEqual(model.originCounts(rows, filters), { all: 6, tools: 3, editor: 1, app: 1, links: 1 });
   // The chosen origin does not change the counts, so the other buttons still say what they would show.

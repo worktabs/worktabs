@@ -44,10 +44,11 @@ const securityModel = (() => {
    */
   const valueOf = (row, key) => row.source[key] || NONE;
 
-  // An open connection has no path: only the core has open ones.
+  // The paths are listed in electron-outbound.js. Every Electron path but the tabs' pages is one of
+  // Worktabs' own. An open connection has no path: only the core has open ones.
   /** @param {any} row @returns {typeof ORIGINS[number]} */
-  const originOf = (row) => row.path === 'electron-app' ? 'app' : row.path === 'electron-tabs' ? 'editor'
-    : row.path === 'external-links' ? 'links' : 'tools';
+  const originOf = (row) => row.path === 'electron-tabs' ? 'editor' : row.path === 'external-links' ? 'links'
+    : row.path?.startsWith('electron-') ? 'app' : 'tools';
 
   /**
    * How many connections each origin has under the other filters, for the origin buttons.

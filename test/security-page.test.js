@@ -615,7 +615,7 @@ test('the status chips show the mode, the rules and what each environment can ap
 });
 
 test('in Monitor a chip says what is recorded, and an environment that is not covered says only that', async () => {
-  const { view, flush, $, data } = setup({ core: 'idle' });
+  const { view, flush, $, data, emit } = setup({ core: 'idle' });
   const environment = (/** @type {string} */ name, /** @type {string} */ level, /** @type {string[]} */ unavailable = []) => ({
     environment: name, level, state: 'active', modes: ['monitor'], unavailable, asks: false, handoff: false });
   data.status = {
@@ -626,6 +626,12 @@ test('in Monitor a chip says what is recorded, and an environment that is not co
   await flush();
   assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')).slice(2),
     ['Worktabs itself records (can also block)', 'Windows records from the next tab started', 'WSL · Ubuntu not covered']);
+  // macOS: what was not tested there says so in Monitor too.
+  emit('update', { status: { ...data.status, environments: [{ ...environment('app', 'enforce'), state: 'unverified' }] } });
+  await flush();
+  const chip = $('sec-status').querySelectorAll('.sec-chip')[2];
+  assert.deepEqual(texts([chip]), ['Worktabs itself records (can also block) · unverified']);
+  assert.ok(chip.classList.contains('unverified'));
 });
 
 test('an approval card per destination: its countdown, the count on the Live tab, and answers that end it', async () => {
