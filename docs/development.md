@@ -2,7 +2,7 @@
 
 **English** | [日本語](ja/development.md)
 
-See the [source map](agents/layout.md) to find a module and [architecture](architecture.md) to understand how it works.
+See the [source map](agents/layout.md) to find a module and [architecture](architecture.md) to understand how it works. To support another agent besides Claude Code and Codex, see [adding an agent](agents/adding-an-agent.md).
 
 ## Agent sessions
 

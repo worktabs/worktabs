@@ -432,7 +432,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       row.append(review);
     } else if (conversation.delivery === 'delivered') {
       const message = el('button', 'handoff', t('Message'));
-      message.title = t('Show the agent message Claude received without your review');
+      message.title = t('Show the agent message {agent} received without your review', { agent: AGENT_NAMES[conversation.agent].short });
       message.addEventListener('click', event => {
         event.stopPropagation();
         host.reviewMessage(tab.id, conversation.id);

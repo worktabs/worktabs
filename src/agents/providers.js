@@ -36,6 +36,12 @@
  * What the shared chat modules ask of the agent's chat panel. `extensionId`, in lower case, names
  * the panel's webview frames (chat-frames.js). The rest is what an agent may be able to do:
  *
+ * - `view`: the id VS Code gives the panel's view in the secondary side bar. Without it, Worktabs
+ *   does not know the panel as an agent's chat there.
+ * - `started`: whether the chat has started, asked in its page. Without it, a chat that never
+ *   starts is not told, and it is not waited for as new versions are tried (update-probe.js).
+ * - `opensOnStart`: the VS Code settings with which the panel opens by itself, for the hidden
+ *   instance that tries new versions out. Without them, the helper is asked to open it.
  * - `probe`: which conversation the panel shows. `id` reads it in the chat's page, with the
  *   functions in `uses`. Without it, no row is marked as in view, and unread marks do not clear by
  *   themselves.
@@ -57,6 +63,9 @@
  * @typedef {{ message: string, detail: string }} Words
  * @typedef {{
  *   extensionId: string,
+ *   view?: string,
+ *   started?: (document: any) => boolean,
+ *   opensOnStart?: Record<string, unknown>,
  *   probe?: { id: (document: any, propsOf: (element: any) => any[], mountedOf: Function) => string | null, uses?: Function[] },
  *   focusGuard?: boolean,
  *   loaded?: (frame: any, app: { current: () => boolean, guidance: any, approvalMode: () => string }) => void,
@@ -238,6 +247,15 @@ const mcpOf = (id) => providerOf(id)?.mcp || null;
 /** The agents that take part in local MCP, as PROVIDERS lists them. */
 const mcpAgents = () => Object.keys(PROVIDERS).filter((id) => mcpOf(id));
 
+/** The agents with sign-ins of their own, which project accounts choose between. */
+const accountAgents = () => Object.keys(PROVIDERS).filter((id) => PROVIDERS[id].accounts);
+
+/** The account ids of a tab that chose none: each of those agents' standard sign-in. */
+const standardAccounts = () => Object.fromEntries(accountAgents().map((id) => [id, '']));
+
+/** Whether the agent's CLI is asked for branch names. @param {unknown} id */
+const suggestsBranches = (id) => Boolean(providerOf(id)?.cli?.naming);
+
 /**
  * The agents that keep logs, each with its rules, in the agents' order.
  * @returns {{ id: string, logs: LogRules }[]}
@@ -275,4 +293,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, logAgents, logHomes, harnessAgents };
+module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, accountAgents, standardAccounts, suggestsBranches, logAgents, logHomes, harnessAgents };

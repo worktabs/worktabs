@@ -16,6 +16,7 @@ const { Assignments } = require('../src/mcp/assignments');
 const { LocalMcpSettings } = require('../src/mcp/settings');
 const { AgentTokens, agentLauncher, agentProcs, callerOf, withAgents } = require('../src/mcp/agent-tokens');
 const { tempDir } = require('./support');
+const { addSampleAgent } = require('./support/sample-agent');
 
 const conversations = { handle: () => {} };
 const chat = { extensionId: 'sample.agent' };
@@ -24,7 +25,7 @@ const add = (id, rules) => {
   AGENTS[id] = { id, ...AGENT_NAMES[id], extension: 'sample.agent', pack: [] };
   PROVIDERS[id] = /** @type {any} */ ({ conversations, chat, ...rules });
 };
-add('sample', {});
+addSampleAgent(test);
 
 // A folder that exists: a parent's report needs one to reach it.
 const folder = __dirname;

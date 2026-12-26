@@ -3,7 +3,7 @@ const path = require('node:path');
 const { t } = require('../i18n');
 const { AGENTS } = require('./agents');
 const { resolveAgentCli } = require('./agent-cli');
-const { PROVIDERS, providerOf } = require('./providers');
+const { PROVIDERS, providerOf, accountAgents } = require('./providers');
 const { projectKey } = require('./account-profiles');
 const { runAt, runGit, hostPath } = require('../commands');
 const { repositoryOf, repoRoot } = require('../repos/worktrees');
@@ -61,7 +61,7 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
   env = process.env, linuxHome = wslHome, checkLogin = signedIn, member = registeredWorktree,
   makeLinuxDir = (distro, dir) => wslDistro(distro).exec('mkdir', ['-p', '-m', '700', '--', dir]) }) {
   // The agents with accounts, in the order menus and labels list them.
-  const agents = Object.keys(PROVIDERS).filter((agent) => PROVIDERS[agent].accounts);
+  const agents = accountAgents();
 
   async function environment(repo, folder, selected) {
     if (!await member(repo, folder).catch(() => false)) {

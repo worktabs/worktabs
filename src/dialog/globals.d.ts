@@ -29,7 +29,8 @@ interface PageI18n {
 // What the clone dialog's page sends (cloneRequest in clone.js).
 type CloneSent = string | { url: string; place: number; root: string | null };
 
-type AccountProfile = { id: string; agent: 'claude' | 'codex'; name: string };
+// `agent` is an agent's id (agent-names.js).
+type AccountProfile = { id: string; agent: string; name: string };
 type AccountEdit = { action: 'add'; agent: AccountProfile['agent']; name: string }
   | { action: 'rename'; id: string; name: string }
   | { action: 'remove'; id: string };

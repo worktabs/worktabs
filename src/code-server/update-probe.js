@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { t, listText } = require('../i18n');
 const { AGENTS, agentFor } = require('../agents/agents');
+const { providerOf } = require('../agents/providers');
 const { agentChatFrames } = require('../conversations/chat-frames');
-const { CHAT_STARTED_SCRIPT } = require('../conversations/chat-startup');
 const { folderUrl } = require('./code-server');
 const { sleep: wait } = require('../util');
 
@@ -71,11 +71,13 @@ function within(promise, ms, fallback) {
   ]).finally(() => clearTimeout(timer));
 }
 
-// The two chats mount the same way. Codex can open itself on startup. For Claude,
-// wait for the helper in the hidden instance to register and open the view.
+// Waits until the agent's chat has started by its own check (ChatRules). `openChat`: has the
+// helper in the hidden instance, once it has registered, open the view of a chat that does not open
+// itself there.
 async function waitForAgentChat(contents, agent, { openChat = null, timeout = 60000, answerTimeout = 10000, sleep = wait, now = Date.now } = {}) {
   const deadline = now() + timeout;
   const name = AGENTS[agent].label;
+  const script = `(${providerOf(agent).chat.started})(document)`;
   let opened = !openChat;
   const responds = async () => {
     if (!(await within(contents.executeJavaScript('true'), answerTimeout, false))) {
@@ -87,7 +89,7 @@ async function waitForAgentChat(contents, agent, { openChat = null, timeout = 60
     if (!opened) opened = await within(openChat(agent), answerTimeout, false);
     if (opened) {
       for (const frame of agentChatFrames(contents, agent)) {
-        if (await within(frame.executeJavaScript(CHAT_STARTED_SCRIPT), answerTimeout, false)) {
+        if (await within(frame.executeJavaScript(script), answerTimeout, false)) {
           await responds();
           return;
         }
@@ -113,7 +115,15 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
     const expected = startupExtensions(config.resolvedExtensionsDir, [...new Set([...config.resolvedExtensions, ...extraIds])]);
     // A pack member affects its parent's chat too. Chat activation can be lazy.
     const affected = new Set(extraIds.map((id) => agentFor([id])));
-    const codex = affected.has('codex') || (tryCodex && expected.includes(CODEX_EXTENSION));
+    if (tryCodex && expected.includes(CODEX_EXTENSION)) affected.add('codex');
+    // The chats to wait for: of the affected agents, those that can tell whether they have
+    // started. One that opens itself here is waited for first.
+    const chats = [...affected].flatMap((agent) => {
+      const chat = providerOf(agent)?.chat;
+      return chat?.started ? [{ agent, opensOnStart: chat.opensOnStart }] : [];
+    });
+    const opening = chats.filter((chat) => chat.opensOnStart);
+    const asked = chats.filter((chat) => !chat.opensOnStart);
     const view = hiddenView();
     const since = Date.now();
     let port = 0;
@@ -122,9 +132,9 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
       // Nobody can answer a trust prompt in the hidden view. Only this instance
       // gets the exception, and it always opens a fresh, empty folder.
       folder = await fs.promises.mkdtemp(path.join(dataDir, `${UPDATE_PROBE_ID}-`));
-      const settings = { 'security.workspace.trust.enabled': false, ...(codex ? { 'chatgpt.openOnStartup': true } : {}) };
-      // Not on a tab's port, whose VS Code state it would write to. Codex opens its chat itself
-      // here, as the tabs leave that to Worktabs.
+      const settings = Object.assign({ 'security.workspace.trust.enabled': false }, ...opening.map((chat) => chat.opensOnStart));
+      // Not on a tab's port, whose VS Code state it would write to. A chat that can open itself
+      // does so here, as the tabs leave that to Worktabs.
       let cookie;
       ({ port, cookie } = await manager.start(UPDATE_PROBE_ID, folder, 0, {
         avoid: reserved(UPDATE_PROBE_ID), settings,
@@ -133,8 +143,8 @@ function createUpdateProbe({ dataDir, config, servers, hiddenView, reserved, con
       view.webContents.loadURL(folderUrl(port, folder)).catch(() => {});
       await waitForWorkbench(view.webContents, path.basename(folder), { locale: config.resolvedLocale, ...timing });
       await waitForActivation(manager, UPDATE_PROBE_ID, since, expected, timing);
-      if (codex) await waitForAgentChat(view.webContents, 'codex', timing);
-      if (affected.has('claude')) await waitForAgentChat(view.webContents, 'claude', { ...timing, openChat: view.openChat });
+      for (const { agent } of opening) await waitForAgentChat(view.webContents, agent, timing);
+      for (const { agent } of asked) await waitForAgentChat(view.webContents, agent, { ...timing, openChat: view.openChat });
     } finally {
       try {
         view.close();

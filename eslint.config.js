@@ -36,9 +36,12 @@ const AGENT_FALLBACKS = [
   message: 'Do not fall back to an agent: another one would pass as it. Use the agent that the conversation or request names, refuse an unknown one (requireAgent), and look up what differs by its id (AGENTS, AGENT_NAMES).',
 }));
 
-// The CLI, account, usage, local MCP and log modules kept tables and lists of the agents, which a
-// third agent would have been missing from (#583, #584).
+// These modules kept tables and lists of the agents, or could again, which a third agent would be
+// missing from (#583, #584, #585).
 const AGENT_LISTLESS = [
+  'src/agents/first-agent.js', 'src/window/message-box.js', 'src/dialog/accounts.js', 'src/sidebar/rows.js',
+  'src/tabs/tab-lifecycle.js', 'src/tabs/tab-ports.js', 'src/conversations/session-risks.js',
+  'src/conversations/secondary-sidebar.js', 'src/conversations/chat-startup.js',
   'src/agents/agent-cli.js', 'src/agents/account-env.js', 'src/agents/account-profiles.js', 'src/agents/project-accounts.js',
   'src/agents/usage-accounts.js', 'src/agents/usage-polling.js', 'src/agents/usage-refresh.js', 'src/repos/task.js',
   'src/conversations/hook-events.js', 'src/window/view-state.js', 'src/sidebar/usage-footer.js',
@@ -63,7 +66,7 @@ const AGENT_TABLES = [
 const AGENT_NEUTRAL = [
   'src/agents/providers.js',
   'src/conversations/conversation-store.js', 'src/conversations/claude-observer.js',
-  'src/conversations/activity-recovery.js', 'src/conversations/session-risks.js',
+  'src/conversations/activity-recovery.js',
   'src/window/session-overview.js', 'src/mcp/discovery.js',
   'src/conversations/chat-frames.js', 'src/conversations/chat-file-links.js', 'src/conversations/chat-panel.js',
   'src/conversations/conversation-opening.js', 'src/conversations/first-conversation.js',

@@ -3,6 +3,7 @@
 const { nextActive, openAmong } = require('./tab-close');
 const { t } = require('../i18n');
 const { TabPorts, accountScope } = require('./tab-ports');
+const { standardAccounts } = require('../agents/providers');
 const { startupSnapshot } = require('../window/placeholder');
 const { oneLine } = require('../util');
 const { parseWslPath } = require('../wsl/wsl');
@@ -191,7 +192,7 @@ class TabLifecycle {
       if (tab.accountIds && accountScope(tab.accountIds) !== accountScope(account?.accountIds)) {
         throw new Error(t('This tab belongs to another sign-in. Close it and choose the original account in Projects before reopening it.'));
       }
-      tab.accountIds = account?.accountIds || { claude: '', codex: '' };
+      tab.accountIds = account?.accountIds || standardAccounts();
       tab.accountNames = account?.accountNames;
       tab.codexHome = account?.accountEnv?.CODEX_HOME;
       const manager = run.manager = this.deps.managerFor(tab);
@@ -439,7 +440,7 @@ class TabLifecycle {
       const id = this.open(folder, { activate: false, start: false, provider: entry.provider });
       const tab = this.tabs.get(id);
       tab.sidebarRepo = this.deps.restoredWslRepo?.(tab.folder, entry.sidebarRepo);
-      if (entry.accountIds || entry.conversations?.length) tab.accountIds = entry.accountIds || { claude: '', codex: '' };
+      if (entry.accountIds || entry.conversations?.length) tab.accountIds = entry.accountIds || standardAccounts();
       this.deps.restoreMetadata(tab, entry);
     }
     const active = saved.active && this.tabs.get(this.deps.idOf(saved.active));

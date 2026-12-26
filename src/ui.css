@@ -292,6 +292,12 @@ button[data-pending='label']::before {
   vertical-align: middle;
 }
 
+/* A mark drawn as a path takes the text color, unless it has a color of its own. */
+.icon.agent-icon .fill {
+  fill: currentColor;
+  stroke: none;
+}
+
 .icon.agent-icon.claude .fill {
   fill: #d97757;
   stroke: none;

@@ -16,9 +16,16 @@ function sessionRisks(conversations) {
       ? t('{agent} is working. The turn in progress will be interrupted.', { agent: name })
       : t('{agent} is waiting for approval. The turn in progress will be interrupted.', { agent: name })];
   });
-  const background = conversations.reduce((sum, { background = 0 }) => sum + background, 0);
-  if (background === 1) risks.push(t('Claude is running a background command. It will stop.'));
-  else if (background) risks.push(t('Claude is running {count} background commands. They will stop.', { count: background }));
+  const background = new Map();
+  for (const { agent, background: count } of conversations) {
+    if (count) background.set(agent, (background.get(agent) || 0) + count);
+  }
+  for (const [agent, count] of background) {
+    const name = AGENTS[agent].short;
+    risks.push(count === 1
+      ? t('{agent} is running a background command. It will stop.', { agent: name })
+      : t('{agent} is running {count} background commands. They will stop.', { agent: name, count }));
+  }
   return risks;
 }
 

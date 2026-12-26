@@ -1,4 +1,5 @@
 // Claude Code's chat panel, as the shared chat modules ask about it (providers.js).
+const { reactChatStarted } = require('../../conversations/webview-react');
 const { AGENTS } = require('../agents');
 
 // Run in the chat's page: the session of the one message input in view, once it has loaded.
@@ -14,6 +15,8 @@ function shownClaudeSession(document, propsOf) {
 
 module.exports = {
   extensionId: AGENTS.claude.extension.toLowerCase(),
+  view: 'workbench.view.extension.claude-sidebar-secondary',
+  started: reactChatStarted,
   probe: { id: shownClaudeSession },
   // Its input takes the focus a moment after its window does (CHAT_FOCUS_GUARD in chat-frames.js).
   focusGuard: true,

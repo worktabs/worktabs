@@ -106,4 +106,12 @@ function reactElementProps(value, { maxDepth = 20, maxNodes = 10000, includeSele
 function webviewReactScript(body) {
   return `(() => { const reactAncestors = ${reactAncestors}; const reactMountedProps = ${reactMountedProps}; const reactElementProps = ${reactElementProps}; ${body} })()`;
 }
-module.exports = { reactAncestors, reactMountedProps, reactElementProps, webviewReactScript };
+
+// Whether a React chat has started, which it has once React has put its own elements in #root, in
+// place of what the page comes with (Codex's startup loader).
+function reactChatStarted(document) {
+  const root = document.getElementById('root');
+  return !!root && [...root.children].some((child) => Object.keys(child).some((key) => key.startsWith('__reactFiber$')));
+}
+
+module.exports = { reactAncestors, reactMountedProps, reactElementProps, reactChatStarted, webviewReactScript };

@@ -121,7 +121,8 @@ function showAccountProfiles(dialog) {
   function render(focus = '') {
     list.replaceChildren();
     error.hidden = true;
-    for (const agent of /** @type {const} */ (['claude', 'codex'])) {
+    // A group per agent that has sign-ins of its own.
+    for (const agent of Object.keys(AGENT_NAMES).filter((id) => !dialog.noAccounts?.includes(id))) {
       const label = AGENT_NAMES[agent].label;
       const group = document.createElement('section');
       group.className = 'account-group';

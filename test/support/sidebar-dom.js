@@ -96,6 +96,20 @@ class Element {
     this.ownText = String(value);
   }
 
+  // A select's choice, by its value.
+  get selectedIndex() {
+    return this.children.findIndex((child) => child.value === this.value);
+  }
+
+  // Reflected, as a browser does, so that [name="…"] finds an input named in a script.
+  get name() {
+    return this.getAttribute('name') ?? '';
+  }
+
+  set name(value) {
+    this.setAttribute('name', value);
+  }
+
   get firstElementChild() {
     return this.children.find((child) => child instanceof Element) || null;
   }
