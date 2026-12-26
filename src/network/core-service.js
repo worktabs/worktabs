@@ -19,7 +19,7 @@ const net = require('net');
 const { CoreProcess } = require('./core-process');
 
 /** @typedef {InstanceType<typeof CoreProcess>} Core */
-const { proxyEnv, readUpstream, upstreamLabel } = require('./core-env');
+const { proxyAddress, proxyEnv, readUpstream, upstreamLabel } = require('./core-env');
 const { parseDestination } = require('./destinations');
 
 /** @typedef {import('./policy').Source} Source */
@@ -52,13 +52,14 @@ const GAPS_KEPT = 20;
  * the port the tabs point at before the core binds it again. A reset leaves no TIME_WAIT behind
  * to keep the core from binding.
  * @param {number} port
+ * @param {string} address
  * @returns {Promise<Hold | null>}
  */
-function holdPort(port) {
+function holdPort(port, address) {
   return new Promise((resolve) => {
     const server = net.createServer((socket) => socket.resetAndDestroy());
     server.once('error', () => resolve(null));
-    server.listen({ port, host: '127.0.0.1', exclusive: true }, () => {
+    server.listen({ port, host: address, exclusive: true }, () => {
       resolve({ close: () => new Promise((done) => server.close(() => done())) });
     });
   });
@@ -98,6 +99,7 @@ function createCoreService({
   token = () => crypto.randomBytes(24).toString('hex'), setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now,
   platform = process.platform, statusChanged = () => {},
 }) {
+  const address = proxyAddress(platform);
   /** @type {Core | null} */
   let core = null;
   /** @type {Promise<Core> | null} */
@@ -223,7 +225,7 @@ function createCoreService({
   function scopeFields(scope) {
     const { kind, repository, worktree } = scope.source;
     return {
-      scope: scope.name, token: scope.token, upstream: scope.upstream, enforce: false,
+      scope: scope.name, token: scope.token, address, upstream: scope.upstream, enforce: false,
       source: { kind, ...(repository ? { repository } : {}), ...(worktree ? { worktree } : {}) },
     };
   }
@@ -276,7 +278,7 @@ function createCoreService({
     interruption = { since: now(), reason: 'exited' };
     log(`outbound core: exited; ${scopes.size} tab(s) cannot connect out until it is back`);
     for (const scope of scopes.values()) {
-      if (!holds.has(scope.port)) holds.set(scope.port, hold(scope.port).catch(() => null));
+      if (!holds.has(scope.port)) holds.set(scope.port, hold(scope.port, address).catch(() => null));
     }
     scheduleRestart();
   }
@@ -444,7 +446,7 @@ function createCoreService({
     statusChanged();
     let closed = false;
     return {
-      env: proxyEnv({ port: scope.port, token: scope.token, base, local, nodeEnvProxy }),
+      env: proxyEnv({ address, port: scope.port, token: scope.token, base, local, nodeEnvProxy }),
       close: () => {
         if (closed) return;
         closed = true;

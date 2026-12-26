@@ -11,6 +11,18 @@ const path = require('path');
 const PROXY_NAMES = ['http_proxy', 'https_proxy', 'all_proxy'];
 
 /**
+ * The loopback address the core listens on. Codex's Windows sandbox opens its firewall for the
+ * ports of proxy variables that name 127.0.0.1 or localhost. That would give the commands it
+ * runs with networking off a way out through the core, and Codex would ask for administrator
+ * rights whenever the port changes: at each start, and between tabs. It leaves every other
+ * loopback address blocked for those commands. macOS has only 127.0.0.1 without extra setup.
+ * @param {string} platform
+ */
+function proxyAddress(platform) {
+  return platform === 'win32' ? '127.0.0.2' : '127.0.0.1';
+}
+
+/**
  * The user's own proxy:
  * - `none`: the tab connects directly today.
  * - `http`: one plain http:// proxy for everything, which the core can chain through, with a
@@ -92,12 +104,12 @@ function upstreamLabel(url) {
  * machine never go through the proxy, and so do the user's own NO_PROXY entries, as before.
  * Each spelling the base environment already has is replaced too, so no old value is left for
  * a tool that reads another spelling.
- * @param {{ port: number, token: string, base: Record<string, string | undefined>, local?: string[], nodeEnvProxy?: boolean }} options
+ * @param {{ address: string, port: number, token: string, base: Record<string, string | undefined>, local?: string[], nodeEnvProxy?: boolean }} options
  * @returns {Record<string, string>}
  */
-function proxyEnv({ port, token, base, local = [], nodeEnvProxy = false }) {
-  const http = `http://wt:${token}@127.0.0.1:${port}`;
-  const socks = `socks5h://wt:${token}@127.0.0.1:${port}`;
+function proxyEnv({ address, port, token, base, local = [], nodeEnvProxy = false }) {
+  const http = `http://wt:${token}@${address}:${port}`;
+  const socks = `socks5h://wt:${token}@${address}:${port}`;
   const own = variants(base, 'no_proxy').flatMap((key) => (base[key] || '').split(',')).map((s) => s.trim()).filter(Boolean);
   const noProxy = [...new Set(['localhost', '127.0.0.1', '::1', ...local, ...own])].join(',');
   /** @type {Record<string, string>} */
@@ -136,4 +148,4 @@ function supportsEnvProxy(codeServerDir, read = (file) => fs.readFileSync(file, 
   return supported;
 }
 
-module.exports = { proxyEnv, readUpstream, supportsEnvProxy, upstreamLabel };
+module.exports = { proxyAddress, proxyEnv, readUpstream, supportsEnvProxy, upstreamLabel };

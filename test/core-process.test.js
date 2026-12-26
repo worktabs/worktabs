@@ -14,7 +14,7 @@ test('requests get the reply with their own id, and events are passed on', async
     spawn: /** @type {any} */ (() => (child = fakeCore((r) => (r.op === 'openScope' ? { ok: true, port: 4100 } : r.op === 'hello' ? undefined : { ok: false, code: 'bad-request', error: 'nope' })))),
   });
   const hello = await core.start();
-  assert.deepEqual(hello, { version: 2, capabilities: ['connect'] });
+  assert.deepEqual(hello, { version: 3, capabilities: ['connect'] });
   const events = [];
   core.on('event', (e) => events.push(e));
   const [open, refused] = await Promise.allSettled([core.request('openScope', { scope: 'wt' }), core.request('other')]);

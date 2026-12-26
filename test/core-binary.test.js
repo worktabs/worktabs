@@ -77,7 +77,7 @@ test('the real core records a tab\'s connection with what the rules decide, and 
   /** @type {import('node:child_process').ChildProcess[]} */
   const children = [];
   const service = createCoreService({
-    exe: /** @type {string} */ (exe), enabled: () => true, activity, platform: 'win32',
+    exe: /** @type {string} */ (exe), enabled: () => true, activity, platform: process.platform === 'darwin' ? 'darwin' : 'win32',
     rulesText: () => JSON.stringify({ version: 1, mode: 'standard', rules: [{ id: 'no-loopback', action: 'deny', cidr: '127.0.0.0/8' }] }),
     spawn: /** @type {any} */ ((/** @type {any[]} */ ...args) => {
       const child = childProcess.spawn(...args);

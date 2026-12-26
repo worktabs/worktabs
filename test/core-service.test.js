@@ -43,7 +43,8 @@ function harness({ enabled = true, blocks = false, answer = () => undefined, pla
       children.push(child);
       return child;
     }),
-    hold: async (port) => {
+    hold: async (port, address) => {
+      assert.equal(address, platform === 'win32' ? '127.0.0.2' : '127.0.0.1', 'held where the tabs point');
       holds.push(`hold ${port}`);
       return { close: async () => { holds.push(`release ${port}`); } };
     },
@@ -72,11 +73,11 @@ test('each launch gets a scope of its own on one core, and closing it closes the
   assert.ok(a && b);
   assert.equal(h.children.length, 1, 'one core for every tab');
   const opens = h.children[0].requests.filter((/** @type {any} */ r) => r.op === 'openScope');
-  assert.deepEqual(opens.map((/** @type {any} */ r) => [r.scope, r.upstream]), [['a:1', null], ['b:2', null]]);
+  assert.deepEqual(opens.map((/** @type {any} */ r) => [r.scope, r.address, r.upstream]), [['a:1', '127.0.0.2', null], ['b:2', '127.0.0.2', null]]);
   assert.notEqual(opens[0].token, opens[1].token);
-  assert.equal(a.env.HTTPS_PROXY, `http://wt:${opens[0].token}@127.0.0.1:4100`);
+  assert.equal(a.env.HTTPS_PROXY, `http://wt:${opens[0].token}@127.0.0.2:4100`);
   assert.equal(a.env.NODE_USE_ENV_PROXY, '1');
-  assert.equal(b.env.HTTPS_PROXY, `http://wt:${opens[1].token}@127.0.0.1:4101`);
+  assert.equal(b.env.HTTPS_PROXY, `http://wt:${opens[1].token}@127.0.0.2:4101`);
   assert.deepEqual(h.service.coverage('a'), { reason: 'recording', capability: { path: 'core-local', environment: 'tabs', level: 'observe', state: 'active' } });
   assert.equal(h.service.status().state, 'active');
   a.close();
@@ -344,9 +345,9 @@ test('a held port resets connections at once and can be released for the core', 
   const probe = net.createServer();
   await new Promise((resolve) => probe.listen(0, '127.0.0.1', () => resolve(undefined)));
   const port = /** @type {net.AddressInfo} */ (probe.address()).port;
-  assert.equal(await holdPort(port), null, 'a port someone holds cannot be held');
+  assert.equal(await holdPort(port, '127.0.0.1'), null, 'a port someone holds cannot be held');
   await new Promise((resolve) => probe.close(() => resolve(undefined)));
-  const held = await holdPort(port);
+  const held = await holdPort(port, '127.0.0.1');
   assert.ok(held);
   const error = await new Promise((resolve) => {
     const socket = net.connect(port, '127.0.0.1');

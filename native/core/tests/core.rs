@@ -710,7 +710,7 @@ async fn protocol_over_stdio() {
     ] {
         replies.push(core.ask(line).await);
     }
-    assert_eq!(replies[0]["version"], 2);
+    assert_eq!(replies[0]["version"], 3);
     assert!(
         replies[0]["capabilities"]
             .as_array()
@@ -735,6 +735,26 @@ async fn protocol_over_stdio() {
         .expect("the core exits when the app closes stdin")
         .unwrap();
     assert!(status.success());
+}
+
+#[tokio::test]
+async fn a_scope_listens_only_on_the_loopback_address_it_names() {
+    let mut core = spawn_core();
+    let open = |scope: &str, address: &str| {
+        serde_json::json!({ "id": 1, "op": "openScope", "scope": scope, "token": TOKEN_A, "address": address }).to_string()
+    };
+    for address in ["0.0.0.0", "192.168.1.5"] {
+        let reply = core.ask(&open("open-proxy", address)).await;
+        assert_eq!(reply["code"], "bad-address", "{reply}");
+    }
+    // macOS has no other loopback address without extra setup.
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    let reply = core.ask(&open("wt", "127.0.0.2")).await;
+    let port = reply["port"].as_u64().unwrap() as u16;
+    TcpStream::connect(("127.0.0.2", port)).await.unwrap();
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
 }
 
 #[tokio::test]

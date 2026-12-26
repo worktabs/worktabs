@@ -11,7 +11,7 @@ const { EventEmitter } = require('events');
 const readline = require('readline');
 
 // The protocol version this app speaks. A core that answers hello with another one is not used.
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 const REQUEST_TIMEOUT = 10_000;
 
 /** An answer the core refused, with its stable code (`port-in-use`, `bad-token`, ...). */

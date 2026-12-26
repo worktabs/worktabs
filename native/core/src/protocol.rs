@@ -4,13 +4,15 @@
 //! Events carry `event` instead and arrive in between replies. Both directions are versioned
 //! by `hello` so an app can refuse a core it does not understand instead of guessing.
 
+use std::net::Ipv4Addr;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::policy::{LocalService, Source};
 
 /// Bumped whenever a request, reply or event changes shape.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// What this build can do, for the app's coverage report.
 pub const CAPABILITIES: &[&str] = &[
@@ -38,6 +40,10 @@ pub enum Request {
         token: String,
         #[serde(default)]
         port: Option<u16>,
+        /// The loopback address to listen on, 127.0.0.1 unless given. The app picks one that
+        /// Codex's sandbox keeps blocked for commands it runs with networking off.
+        #[serde(default)]
+        address: Option<Ipv4Addr>,
         #[serde(default)]
         upstream: Option<String>,
         /// Who the scope's connections come from. Its launch is the scope itself, so an

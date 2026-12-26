@@ -1,6 +1,7 @@
 //! The core's state: scopes, open connections, and the event stream to the app.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -83,6 +84,7 @@ pub(crate) type Refusal = (&'static str, String);
 
 /// What a scope is opened with besides its name, token and port.
 struct Options {
+    address: Ipv4Addr,
     upstream: Option<String>,
     source: Option<Source>,
     enforce: bool,
@@ -151,12 +153,14 @@ impl Core {
                 scope,
                 token,
                 port,
+                address,
                 upstream,
                 source,
                 enforce,
                 local_services,
             } => {
                 let options = Options {
+                    address: address.unwrap_or(Ipv4Addr::LOCALHOST),
                     upstream,
                     source,
                     enforce,
@@ -236,6 +240,13 @@ impl Core {
                 "the token must be 32 to 128 URL-safe characters".into(),
             ));
         }
+        // The listener must never be an open proxy for the network.
+        if !options.address.is_loopback() {
+            return Err((
+                "bad-address",
+                format!("{} is not a loopback address", options.address),
+            ));
+        }
         if let Some(entry) = self.scopes.lock().unwrap().get(&name) {
             return same_scope(entry, &token, port);
         }
@@ -244,11 +255,10 @@ impl Core {
             .map(|u| parse_upstream(&u))
             .transpose()
             .map_err(|e| ("bad-upstream", e))?;
-        // Loopback only: the listener must never be an open proxy for the network. A given port
-        // is taken without SO_REUSEADDR on Windows (tokio sets it only on Unix, where it merely
-        // lets a listener reuse a port with connections in TIME_WAIT); on Windows it would let
-        // another process share the port.
-        let listener = TcpListener::bind(("127.0.0.1", port.unwrap_or(0)))
+        // A given port is taken without SO_REUSEADDR on Windows (tokio sets it only on Unix,
+        // where it merely lets a listener reuse a port with connections in TIME_WAIT); on
+        // Windows it would let another process share the port.
+        let listener = TcpListener::bind((options.address, port.unwrap_or(0)))
             .await
             .map_err(|e| match e.kind() {
                 std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
