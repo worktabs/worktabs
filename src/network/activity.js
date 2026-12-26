@@ -36,7 +36,8 @@
 /** @typedef {'browser' | 'app'} Handoff */
 /**
  * @typedef {{ path: string, source: Source, destination: Destination | { protocol: string, host: null, port: null },
- *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null, outcome?: Partial<Record<keyof Outcome, unknown>> | null }} ActivityInput
+ *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null, connection?: string | null,
+ *   outcome?: Partial<Record<keyof Outcome, unknown>> | null }} ActivityInput
  */
 
 const LIMIT = 1000;
@@ -64,8 +65,9 @@ function cleanOutcome(outcome) {
 }
 
 /**
- * @param {{ limit?: number, now?: () => number, first?: (event: ActivityEvent) => boolean }} [options]
- * `first`: whether an event is the first connection to its host.
+ * @param {{ limit?: number, now?: () => number, first?: (event: ActivityEvent, connection: string | null) => boolean }} [options]
+ * `first`: whether an event is the first connection to its host. It also gets the connection's key
+ * (connections.js), which the event does not keep.
  */
 function createActivity({ limit = LIMIT, now = Date.now, first = () => false } = {}) {
   /** @type {ActivityEvent[]} */
@@ -78,7 +80,7 @@ function createActivity({ limit = LIMIT, now = Date.now, first = () => false } =
    * @param {ActivityInput} input
    * @returns {ActivityEvent}
    */
-  function record({ path, source, destination, decision, action, handoff = null, kind = null, outcome = null }) {
+  function record({ path, source, destination, decision, action, handoff = null, kind = null, connection = null, outcome = null }) {
     const final = action || (decision.action === 'allow' ? 'allow' : 'deny');
     /** @type {ActivityEvent['source']} */
     const who = { kind: source.kind };
@@ -101,7 +103,7 @@ function createActivity({ limit = LIMIT, now = Date.now, first = () => false } =
     };
     // As with a listener, a failure must not stop the request.
     try {
-      event.first = first(event);
+      event.first = first(event, connection);
     } catch {}
     events.push(event);
     if (events.length > limit) events = events.slice(-limit);

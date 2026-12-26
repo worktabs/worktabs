@@ -23,10 +23,11 @@ const { historyRecord } = require('./history');
 /** @typedef {import('./security-feed').FeedOpen} FeedOpen */
 /**
  * A host not checked yet, with its first connection. `count` and `up` add up what ended since; `up`
- * is null while nothing was measured. `record` is the first connection's number in the history, for
- * a rule made from it, once it ended. `number` grows with each host found.
+ * is null while nothing was measured. `reason`, `matched` and `unresolved` are the decision on the
+ * first connection, for a rule made from it; `reason` is null until that connection ended. They are
+ * kept here because the history may no longer have its record. `number` grows with each host found.
  * @typedef {{ number: number, time: number, path: string, protocol: string, host: string, port: number,
- *   source: FeedRecord['source'], count: number, up: number | null, record: number | null }} NewHost
+ *   source: FeedRecord['source'], count: number, up: number | null, reason: string | null, matched: FeedRecord['matched'], unresolved: boolean }} NewHost
  */
 /** @typedef {{ total: number, last: number, items: NewHost[] }} NewHosts newest first, at most SHOWN; `last` is the newest number */
 
@@ -48,7 +49,8 @@ function newHost(value, number) {
   const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0 ? /** @type {number} */ (n) : null;
   return {
     number, time: row.time, path: row.path, protocol: row.protocol, host: row.host, port: row.port, source: row.source,
-    count: count(value.count) ?? 0, up: count(value.up), record: count(value.record),
+    count: count(value.count) ?? 0, up: count(value.up),
+    reason: value.reason === null ? null : row.reason, matched: row.matched, unresolved: row.unresolved,
   };
 }
 
@@ -63,6 +65,8 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   let checked = new Set();
   /** @type {Map<string, NewHost>} in the order they were found */
   let found = new Map();
+  /** @type {Map<string, string>} the connection a host was found by, while it is open */
+  const openers = new Map();
   let last = 0;
   /** @type {{ handle: any, delay: number } | null} */
   let timer = null;
@@ -102,7 +106,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
       if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
     }
     if (value?.version !== 1 || !Array.isArray(value.checked) || !Array.isArray(value.new)) {
-      for (const row of replay()) if (seen(row)) linked(row.host, row.id);
+      for (const row of replay()) seen(row);
       return;
     }
     checked = new Set(value.checked.filter((/** @type {unknown} */ host) => typeof host === 'string' && host.length <= 253).slice(-CHECKED));
@@ -123,7 +127,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     const host = row.host.toLowerCase();
     const known = found.get(host);
     if (known || checked.has(host) || found.size >= NEW) return known ?? null;
-    const entry = newHost({ ...row, count: 0, up: null, record: null }, last + 1);
+    const entry = newHost({ ...row, count: 0, up: null, reason: null }, last + 1);
     if (!entry) return null;
     last++;
     found.set(host, entry);
@@ -134,15 +138,21 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   /**
    * A connection that ended, or a request that was decided.
    * @param {FeedRecord} row
+   * @param {string | null} [connection] the core's, as connections.js keys it
    * @returns {boolean} whether it is the first one to its host
    */
-  function seen(row) {
+  function seen(row, connection = null) {
     const entry = entryOf(row);
     if (!entry) return false;
     entry.count++;
     if (row.bytesUp !== null) entry.up = (entry.up ?? 0) + row.bytesUp;
     changed(COUNT_DELAY);
-    return entry.count === 1;
+    // The first one to start: a later one that ends sooner is not it.
+    if (entry.reason !== null || (openers.has(entry.host) && openers.get(entry.host) !== connection)) return false;
+    openers.delete(entry.host);
+    Object.assign(entry, { reason: row.reason, matched: row.matched, unresolved: row.unresolved });
+    changed();
+    return true;
   }
 
   /**
@@ -151,19 +161,20 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    */
   function opened(open) {
     // Only the core has open ones.
-    for (const item of open) entryOf({ ...item, time: item.since, path: 'core-local' });
+    for (const item of open) {
+      const before = last;
+      const entry = entryOf({ ...item, time: item.since, path: 'core-local' });
+      if (entry && entry.number > before) openers.set(entry.host, item.key);
+    }
   }
 
   /**
-   * The history's number of a host's first connection.
-   * @param {string | null} host
-   * @param {number} record
+   * A host's first connection, once it ended, for a rule made from it.
+   * @param {string} host
    */
-  function linked(host, record) {
-    const entry = found.get(host ?? '');
-    if (!entry || entry.record !== null) return;
-    entry.record = record;
-    changed();
+  function get(host) {
+    const entry = found.get(host);
+    return entry && entry.reason !== null ? { ...entry, reason: entry.reason } : null;
   }
 
   /**
@@ -176,6 +187,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     for (const entry of [...found.values()]) {
       if (entry.host !== host && !(typeof through === 'number' && entry.number <= through)) continue;
       found.delete(entry.host);
+      openers.delete(entry.host);
       checked.add(entry.host);
     }
     if (checked.size > CHECKED) checked = new Set([...checked].slice(-CHECKED));
@@ -191,6 +203,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   function clear() {
     checked = new Set();
     found = new Map();
+    openers.clear();
     changed();
     save();
   }
@@ -202,7 +215,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   }
 
   // close: writes what waits, for a quit.
-  return { load, seen, opened, linked, check, list, clear, subscribe, close: save, file };
+  return { load, seen, opened, get, check, list, clear, subscribe, close: save, file };
 }
 
 module.exports = { createNewHosts, CHECKED, NEW, SHOWN };

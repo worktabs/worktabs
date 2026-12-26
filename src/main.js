@@ -322,17 +322,14 @@ const outboundRules = createRulesStore({
   ask: (options) => messageBox(options), log: (line) => console.error(line), changed: () => outboundRulesChanged(),
 });
 outboundRules.load();
-const outboundActivity = createActivity({ first: (event) => outboundHosts.seen(feedRecord(event, environmentOf)) });
+const outboundActivity = createActivity({ first: (event, connection) => outboundHosts.seen(feedRecord(event, environmentOf), connection) });
 // Every decision, kept on this machine for the Security view's Report (docs/outbound.md#history).
 const outboundHistory = createHistory({ dir: dataDir, log: (line) => console.error(line) });
 outboundHistory.load();
 // The hosts tabs reached for the first time, until the user marks them as checked.
 const outboundHosts = createNewHosts({ dir: dataDir, replay: () => outboundHistory.all(), log: (line) => console.error(line) });
 outboundHosts.load();
-outboundActivity.subscribe((event) => {
-  const record = outboundHistory.add(feedRecord(event, environmentOf));
-  if (record?.first) outboundHosts.linked(record.host, record.id);
-});
+outboundActivity.subscribe((event) => outboundHistory.add(feedRecord(event, environmentOf)));
 // The connections the core relays that have not ended yet, for the Security view.
 const outboundConnections = createConnections();
 outboundConnections.subscribe(() => outboundHosts.opened(outboundConnections.list().map((item) => ({ ...item, source: feedSource(item.source, environmentOf) }))));
@@ -471,10 +468,12 @@ function outboundStatus() {
 }
 
 // The approval cards' buttons and the rules made from a card or a row. A row is read here by its
-// number, from the activity (Live) or the history (Report), never taken from the page.
+// number, from the activity (Live) or the history (Report), and a new destination by its host,
+// never taken from the page.
 const securityActions = createSecurityActions({
   rules: outboundRules, prompts: outboundPrompts,
   row: (ref) => {
+    if ('newHost' in ref) return outboundHosts.get(ref.newHost);
     if ('report' in ref) return outboundHistory.get(ref.report);
     const event = outboundActivity.recent().find((item) => item.seq === ref.live);
     return event ? feedRecord(event, environmentOf) : null;

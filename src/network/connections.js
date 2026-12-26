@@ -36,6 +36,9 @@ const FORGET = 60_000;
 
 const count = (/** @type {unknown} */ value) => Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? /** @type {number} */ (value) : 0;
 
+/** A connection's key: the core's own number starts again with each run. */
+const keyOf = (/** @type {number} */ run, /** @type {unknown} */ conn) => Number.isSafeInteger(conn) ? `${run}:${conn}` : null;
+
 /**
  * @param {{ now?: () => number, schedule?: (fn: () => void, ms: number) => any }} [options]
  */
@@ -56,8 +59,6 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
       } catch {}
     }
   }
-
-  const keyOf = (/** @type {number} */ run, /** @type {unknown} */ conn) => Number.isSafeInteger(conn) ? `${run}:${conn}` : null;
 
   /**
    * @param {number} run
@@ -223,4 +224,4 @@ function unrefTimer(fn, ms) {
   return timer;
 }
 
-module.exports = { createConnections };
+module.exports = { createConnections, keyOf };

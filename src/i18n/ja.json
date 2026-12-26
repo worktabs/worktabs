@@ -1546,6 +1546,7 @@
   "Clear the outbound history?": "外向き通信の履歴を消去しますか?",
   "This removes every recorded connection from this machine, and every destination counts as new again. The Live tab and the rules stay as they are.": "このマシンに記録されたすべての接続を消去します。どの宛先もまた「NEW」になります。ライブタブとルールはそのままです。",
   "Destinations your tabs had never connected to on this computer. If you don’t know one, look at what its tab is doing.": "このパソコンのタブが、これまで接続したことのない宛先です。心当たりがなければ、接続元のタブを確かめてください。",
+  "From the new destination:": "新しい宛先から:",
   "Mark all as checked": "すべて確認済みにする",
   "{count} destinations": "宛先 {count} 件",
   "Show {count} more": "ほか {count} 件を表示",

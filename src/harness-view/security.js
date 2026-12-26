@@ -679,7 +679,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   /**
    * The link that makes a rule from a row. Refused rows show it; others on hover or focus.
    * @param {any} row
-   * @param {{ live: number } | { report: number }} ref
+   * @param {{ live: number } | { report: number } | { newHost: string }} ref
    * @param {string} otherLabel
    */
   function ruleButton(row, ref, otherLabel) {
@@ -688,7 +688,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     // A refusal, or what the rules would have refused, is usually what to open; anything else to close.
     const action = refused || (row.reason === 'monitor' && row.matched && row.matched.action === 'deny') ? 'allow' : 'deny';
     const node = button(label, 'sec-make', () => openDialog(ref, action, refused ? t('Allow with a scope') : t('Make a rule')));
-    node.dataset.control = 'live' in ref ? `live:${ref.live}` : `report:${ref.report}`;
+    node.dataset.control = 'live' in ref ? `live:${ref.live}` : 'report' in ref ? `report:${ref.report}` : `rule:${ref.newHost}`;
     node.title = t('Make a rule for {destination}', { destination: model.destinationText(row) });
     return node;
   }
@@ -811,7 +811,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const { from, options, choice, preview } = dialog;
     const prompt = typeof dialog.ref.prompt === 'string';
     $('sec-dialog-title').textContent = dialog.title;
-    const origin = prompt ? t('From the waiting connection:') : dialog.ref.live !== undefined ? t('From the Live row:') : t('From the Report row:');
+    const origin = prompt ? t('From the waiting connection:') : dialog.ref.live !== undefined ? t('From the Live row:') : dialog.ref.newHost !== undefined ? t('From the new destination:') : t('From the Report row:');
     $('sec-dialog-from').replaceChildren(`${origin} `, el('code', null, `${from.host}:${from.port}`), ` · ${from.protocol} · ${sourceText(from.source)}`);
     const grid = el('div', 'sec-dialog-grid');
     grid.append(el('span', null, t('Action')), segment(t('Action'), 'action', [['allow', t('Allow')], ['deny', t('Deny')]]));
@@ -1008,7 +1008,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     amount.append(item.count ? t('{count} connections', { count: whole.format(item.count) }) : t('Still open'));
     if (item.up !== null) amount.append(' · ↑', bytesNode(item.up, 'up'));
     const actions = el('span', 'sec-new-actions');
-    if (item.record !== null) actions.append(ruleButton(item, { report: item.record }, t('Make a rule…')));
+    // Until the first connection ended, how it was decided is not known.
+    if (item.reason !== null) actions.append(ruleButton(item, { newHost: item.host }, t('Make a rule…')));
     const check = button(t('Checked'), 'sec-ghost', () => checkHosts({ host: item.host }));
     check.dataset.control = `new:${item.host}`;
     check.setAttribute('aria-label', t('Mark {destination} as checked', { destination: item.host }));

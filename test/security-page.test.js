@@ -233,12 +233,12 @@ test('new destinations are listed above the tiles whatever the filters, until ea
   const { view, flush, $, data, emit, actions } = setup();
   const item = (/** @type {number} */ number, /** @type {any} */ fields = {}) => ({
     number, time: NOW - number * 1000, path: 'core-local', protocol: 'https', host: `h${number}.example`, port: 443,
-    source: { kind: 'workload', repository: REPO, worktree: FIX, environment: 'windows', agent: null, process: null }, count: 2, up: 7900, record: 40 + number, ...fields,
+    source: { kind: 'workload', repository: REPO, worktree: FIX, environment: 'windows', agent: null, process: null }, count: 2, up: 7900, reason: 'monitor', matched: null, unresolved: false, ...fields,
   });
   view.show(true);
   await flush();
   assert.equal($('sec-new').hidden, true, 'nothing is new');
-  /** @type {any} */ (data).newHosts = { total: 7, last: 9, items: [item(1, { count: 0, up: null, record: null }), ...[2, 3, 4, 5, 6, 7].map((n) => item(n))] };
+  /** @type {any} */ (data).newHosts = { total: 7, last: 9, items: [item(1, { count: 0, up: null, reason: null }), ...[2, 3, 4, 5, 6, 7].map((n) => item(n))] };
   emit('update', { records: [], core: { state: 'active' }, newHosts: /** @type {any} */ (data).newHosts });
   const search = $('sec-filter-destination');
   search.value = 'nothing-matches';
@@ -249,11 +249,11 @@ test('new destinations are listed above the tiles whatever the filters, until ea
   const lines = () => $('sec-new-list').querySelectorAll('li');
   assert.equal(lines().length, 6, 'five and the button for the rest');
   assert.match(lines()[0].textContent, /api \/ api-fix.*h1\.example:443.*Still open/);
-  assert.equal(lines()[0].querySelectorAll('.sec-make').length, 0, 'no rule before its row is in the history');
+  assert.equal(lines()[0].querySelectorAll('.sec-make').length, 0, 'no rule before its first connection ended');
   assert.match(lines()[1].textContent, /h2\.example:443.*2 connections · ↑7\.71\s?KB/);
   lines()[1].querySelector('.sec-make').click();
   await flush();
-  assert.equal(JSON.stringify(actions.calls[0].slice(0, 2)), '["preview",{"report":42}]');
+  assert.equal(JSON.stringify(actions.calls[0].slice(0, 2)), '["preview",{"newHost":"h2.example"}]');
   $('sec-dialog-cancel').click();
   actions.calls.length = 0;
   lines()[5].querySelector('button').click();
