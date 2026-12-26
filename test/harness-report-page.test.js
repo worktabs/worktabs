@@ -140,3 +140,31 @@ test('the Agent filter lists Claude Code and Codex, and each choice shows only t
   assert.deepEqual(shown(), chosen);
   assert.deepEqual(options(), [['all', 'All agents'], ['claude', 'Claude Code'], ['codex', 'Codex']]);
 });
+
+test('another agent the data names is listed under its own name, and nothing of it counts as Claude Code or Codex', async (ctx) => {
+  const dir = tempDir(ctx);
+  const { record, now } = overlappingActivity();
+  record.counting.sample = record.counting.turns;
+  record.days['2026-12-13'].permissions = { Bash: 3 };
+  record.sampleDays = { '2026-12-13': { turns: 6, tools: { run: 2 }, permissions: { run: 4 }, denials: { run: 9 } } };
+  const sent = { ...await harnessViewData({ repo: dir, record, home: path.join(dir, 'home'), runGit: async () => '' }), repos: [], files: [], folder: dir, now };
+  // The model and the page's script both read the names the page loads (agent-names.js).
+  AGENT_NAMES.sample = { label: 'Sample Agent', short: 'Sample' };
+  ctx.after(() => delete AGENT_NAMES.sample);
+  const page = await report({ ...sent, agents: [...sent.agents, { id: 'sample', daysKey: 'sampleDays', counters: ['sample'] }] });
+  const { $ } = page;
+  assert.deepEqual(page.provider.children.map((option) => option.value), ['all', 'claude', 'codex', 'sample']);
+  const columns = () => [...$('coverage').innerHTML.split('</thead>')[0].matchAll(/<th>([^<]*)<\/th>/g)].map((match) => match[1]);
+  assert.deepEqual(columns(), ['Recorded activity', 'Claude Code', 'Codex', 'Sample Agent']);
+  assert.equal($('approval-title').textContent, 'Approval requests 7 · denials 0 · questions 0');
+
+  page.choose('sample');
+  assert.deepEqual(columns(), ['Recorded activity', 'Sample Agent']);
+  assert.equal($('approval-title').textContent, 'Approval requests 4 · denials — · questions 0');
+  assert.match($('approval-body').innerHTML, /Sample Agent · run<\/td><td data-label="Requests">4<\/td><td data-label="Claude denials">—</);
+  // What explains one agent's own records is not shown for it.
+  assert.deepEqual(['claude-report', 'costs', 'agent-detail', 'codex-tokens'].map((id) => $(id).hidden), [true, true, true, true]);
+
+  page.choose('claude');
+  assert.equal($('approval-title').textContent, 'Approval requests 3 · denials 0 · questions 0');
+});
