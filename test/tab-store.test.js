@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { ChatWidths } = require('../src/conversations/secondary-sidebar');
+const { createPanelWidths } = require('../src/conversations/panel-widths');
 const { REPO_USED_LIMIT, createTabStore } = require('../src/tabs/tab-store');
 
 function setup(t, options = {}) {
@@ -15,24 +15,24 @@ function setup(t, options = {}) {
     snapshot: () => ({ tabs: [{ folder: '/src/app' }], ports: { t1: 4000 } }),
     restore: (saved, present) => restored.push({ saved, present }),
   };
-  const chatWidths = new ChatWidths();
-  const store = createTabStore({ file, lifecycle, chatWidths, present: () => true, ...options });
-  return { store, file, restored, chatWidths };
+  const panelWidths = createPanelWidths({ tabs: new Map(), inFront: () => false, save: () => {} });
+  const store = createTabStore({ file, lifecycle, panelWidths, present: () => true, ...options });
+  return { store, file, restored, panelWidths };
 }
 
-test('the tabs, the repositories used, and the chat widths are saved together', async (t) => {
-  const { store, file, chatWidths } = setup(t);
+test('the tabs, the repositories used, and the panel widths are saved together', async (t) => {
+  const { store, file, panelWidths } = setup(t);
   store.markTabUsed({ repo: '/src/App', folder: '/src/App', usedAt: 1 });
   store.markTabUsed({ repo: null, folder: '/notes', usedAt: 2 });
   // Still being looked up, or not used by the user: nothing.
   store.markTabUsed({ repo: undefined, folder: '/src/other', usedAt: 3 });
   store.markTabUsed({ repo: '/src/restored', folder: '/src/restored' });
-  chatWidths.set('/src/app', 420);
+  panelWidths.remember({ chat: 420, sidebar: 260 });
   await store.save();
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(saved.tabs, [{ folder: '/src/app' }]);
   assert.deepEqual(saved.repoUsed, { '/notes': 2, '/src/app': 1 });
-  assert.deepEqual(saved.chatWidths, { '/src/app': 420 });
+  assert.deepEqual(saved.panelWidths, { chat: 420, sidebar: 260 });
 });
 
 test('only the repositories used last are kept', async (t) => {
@@ -72,17 +72,17 @@ test('a project keeps its latest times after its tab is gone and across a restar
 });
 
 test('restoring takes back what was saved, and a missing or broken file changes nothing', (t) => {
-  const { store, file, restored, chatWidths } = setup(t);
+  const { store, file, restored, panelWidths } = setup(t);
   store.restore();
   fs.writeFileSync(file, '{ broken');
   store.restore();
   assert.equal(restored.length, 0);
-  fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, repoPrompted: { '/src/app': 4, '/bad': null }, chatWidths: { '/src/app': 300 } }));
+  fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, repoPrompted: { '/src/app': 4, '/bad': null }, panelWidths: { chat: 300, sidebar: 250 }, chatWidths: { '/src/app': 500 } }));
   store.restore();
   assert.equal(restored.length, 1);
   assert.deepEqual(store.repoUsed(), { '/src/app': 5 });
   assert.deepEqual(store.repoPrompted(), { '/src/app': 4 });
-  assert.equal(chatWidths.get('/src/app'), 300);
+  assert.deepEqual(panelWidths.toJSON(), { chat: 300, sidebar: 250 });
 });
 
 test('the last save waits for a slow write, survives a failed save and restores on restart', async (t) => {
@@ -134,7 +134,7 @@ test('Chat or Code is saved, and read before the tabs are restored', async (t) =
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).view, 'chat');
   let atRestore;
   const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.chatChosen(); } },
-    chatWidths: new ChatWidths(), present: () => true });
+    panelWidths: { load() {}, toJSON: () => ({}) }, present: () => true });
   next.readSession();
   assert.equal(next.chatChosen(), true);
   assert.equal(atRestore, undefined, 'the window can choose a width without starting any tabs');

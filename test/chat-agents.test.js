@@ -10,7 +10,7 @@ const { createChatPanel } = require('../src/conversations/chat-panel');
 const { createConversationOpening } = require('../src/conversations/conversation-opening');
 const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
 const { VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
-const { CHAT_WIDTH_SCRIPT, ChatWidths } = require('../src/conversations/secondary-sidebar');
+const { CHAT_WIDTH_SCRIPT } = require('../src/conversations/secondary-sidebar');
 
 const AGENT_IDS = ['claude', 'codex'];
 const warning = (message, detail) => ['message', { type: 'warning', message, detail }];
@@ -118,8 +118,8 @@ async function firstTask(agent, { answer, prompt = 'Task', filled = { filled: tr
   });
   const tab = { id: 'w', folder: path.resolve('repo-fix'), server: 'running', repoLookup: Promise.resolve(null), view: { webContents: contents } };
   const panel = createChatPanel({
-    tabs: new Map([['w', tab]]), runs: () => 'run', tabIdFor: (folder) => folder, tabAgent: () => agent,
-    chatWidths: new ChatWidths(), saveTabs: () => {},
+    tabs: new Map([['w', tab]]), runs: () => 'run', tabAgent: () => agent,
+    panelWidths: { get: () => null, remember() {} },
     callHelper: async (_tab, route, body, options) => { events.push([route, body, options]); return route === '/new-conversation' ? answer : true; },
     messageBox: async (options) => { events.push(['message', options]); return { response: 1 }; },
     copy: (text) => events.push(['copy', text]), late: () => new Promise(() => {}),

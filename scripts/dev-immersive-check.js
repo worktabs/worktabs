@@ -11,7 +11,7 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 const { PAGE_STATE_SCRIPT } = require('../src/conversations/immersive-chat');
-const { CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
+const { CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { call, inSidebarChat, log, run, sleep, until } = require('./dev-lib');
 
 const FOLDER = path.resolve(process.argv[2]);
@@ -155,11 +155,9 @@ run(async () => {
 
   // Wider than VS Code's minimum, which the side bar would come back at.
   await code();
-  await sleep(1000);
-  await main(id, resizeScript(280, 'sidebar'));
-  await sleep(500);
+  await sleep(1500);
   const kept = (await rects(id)).sidebar;
-  expect('the side bar is wide before the suspend', kept.split(',')[2] === '280', kept);
+  expect('the side bar is wide before the suspend', Number(kept.split(',')[2]) > 170, kept);
   await enter(id);
   // VS Code saves its layout every 5 seconds.
   await sleep(6500);

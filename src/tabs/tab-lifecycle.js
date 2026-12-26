@@ -336,11 +336,8 @@ class TabLifecycle {
 
   async close(id, { force = false } = {}) {
     const tab = this.tabs.get(id);
-    const run = this.runs.get(id);
-    if (!(await this.approved(tab, 'close', force))) return;
-    await this.deps.remember(tab);
     // Worktree removal has already authorized a forced close, even if that tab restarted.
-    if (this.current(tab) && (force || this.runs.get(id) === run)) this.closeNow([tab]);
+    if (await this.approved(tab, 'close', force)) this.closeNow([tab]);
   }
 
   closeNow(tabList) {
@@ -370,7 +367,6 @@ class TabLifecycle {
     const unchanged = ({ tab, run }) => this.current(tab) && this.runs.get(tab.id) === run;
     try {
       if (!(await this.deps.confirmTogether(selected.map(({ tab }) => tab), name))) return false;
-      await Promise.all(selected.filter(unchanged).map(({ tab }) => this.deps.remember(tab)));
       if (!this.deps.canClose()) return false;
       this.closeNow(selected.filter(unchanged).map(({ tab }) => tab));
       return true;
@@ -383,7 +379,6 @@ class TabLifecycle {
     if (!tab || tab.server !== 'running') return;
     const run = this.runs.get(tab.id);
     if (!(await this.approved(tab, 'suspend', force))) return;
-    await this.deps.remember(tab);
     if (!this.current(tab) || this.runs.get(tab.id) !== run || tab.server !== 'running') return;
     this.stopRuntime(tab, true);
     tab.server = 'sleeping';

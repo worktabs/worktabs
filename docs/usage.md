@@ -299,7 +299,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 **Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
 
-In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. The terminal opens below the editor in the default layout.
+In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. All tabs share one chat width and one side bar width: a width you drag in one tab applies to the others and is kept across restarts. A narrow window may narrow them for a while, and a closed side bar stays closed ([architecture.md](architecture.md#width-of-the-right-chat-panel)). The terminal opens below the editor in the default layout.
 
 Worktabs moves the chat only when VS Code shows the agent in its secondary sidebar beside the editor. Other views and unsupported layouts keep VS Code's usual arrangement. Switching back to **Chat** hides the editor and restores the chat to the full area beside Sessions.
 
@@ -393,7 +393,7 @@ Open the Claude panel with "New session" from the Claude icon (Session Manager) 
 
 In a tab opened for the first time (such as a new worktree), the app shows the Claude Code chat panel in VS Code's secondary sidebar. The focus stays in the editor. VS Code first shows its built-in chat there, but it is empty because the AI features are turned off. Tabs where you closed the secondary sidebar or switched it to another view are left as they are ([architecture.md](architecture.md#helper-extension)).
 
-The chat panel gets the same width as the chat panel of the same repository's primary. When primary is opened for the first time, for worktrees of a repository whose primary has never been opened, and for folders that are not git, the width makes the editor and the chat panel about 2:1. Even when primary is closed (and after the app restarts), the app uses the primary width it remembers. From the second time on, the width stays as VS Code remembers it (the width you set) ([architecture.md](architecture.md#width-of-the-right-chat-panel)).
+All tabs share one chat panel width. Until you set one, the editor and the chat panel are about 2:1. Drag a divider to change it ([Immersive chat](#immersive-chat)).
 
 ### VS Code settings
 
