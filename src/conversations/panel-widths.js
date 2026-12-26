@@ -49,8 +49,11 @@ const PAGE_WIDTHS = `() => {
   });
   const fit = () => {
     if (!seen || held) return;
-    // The side bar first: with the chat on the left (chat-left.js), its place depends on the chat's.
-    for (const [name, bar] of [['sidebar', 'sidebar'], ['chat', 'auxiliarybar']]) {
+    // The part that narrows goes first: the other may need the room it leaves.
+    const now = read();
+    const parts = [['sidebar', 'sidebar'], ['chat', 'auxiliarybar']]
+      .sort(([a], [b]) => (wanted[a] - now[a]) - (wanted[b] - now[b]));
+    for (const [name, bar] of parts) {
       const element = part(bar);
       const editor = editorPart();
       if (wanted[name] === null || !shown(element) || !shown(editor)) continue;

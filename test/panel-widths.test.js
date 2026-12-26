@@ -304,3 +304,16 @@ test('the first widths after an update are not those a narrow window squeezed', 
   panel.load({ chat: 350, sidebar: null }, { '/src/app': 420 });
   assert.deepEqual(panel.toJSON(), { chat: 350, sidebar: null });
 });
+
+test('a part that widens gets the room the other one leaves, whichever it is', async () => {
+  const pages = { a: workbench({ sidebar: 200, chat: 1000 }), b: workbench({ sidebar: 1000, chat: 300 }) };
+  const { panel, tabs } = setup(pages, { saved: { sidebar: 500, chat: 300 } });
+  panel.follow(tabs.get('a'));
+  await settle();
+  assert.deepEqual(pages.a.widths(), [500, 300]);
+
+  panel.load({ sidebar: 300, chat: 700 });
+  panel.follow(tabs.get('b'));
+  await settle();
+  assert.deepEqual(pages.b.widths(), [300, 700]);
+});
