@@ -798,6 +798,7 @@ class ConversationStore extends EventEmitter {
       const row = { tabId, lastPromptAt, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
         state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false, unobserved: true };
       // A saved row that names no agent is Claude's. This is the one place that reads one so.
+      // eslint-disable-next-line no-restricted-syntax -- saved data is the one place to fill it in
       const agent = item.agent ?? 'claude';
       if (agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
         const id = `codex:${tabId}:${item.threadId}`;

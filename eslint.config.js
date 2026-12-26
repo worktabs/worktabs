@@ -22,6 +22,20 @@ const DIALOG_SHARED = [
 const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'createScopeControls', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
+// An agent's name as a fallback (`x || 'claude'`, `agent = 'claude'`, `x === 'codex' ? 'Codex' :
+// 'Claude'`) makes every other agent pass as that one (#580).
+const AGENT_NAME = '/^(claude|codex|Claude|Codex|Claude Code)$/';
+const AGENT_FALLBACKS = [
+  `LogicalExpression[operator!='&&'] > Literal.right[value=${AGENT_NAME}]`,
+  `AssignmentExpression[operator=/^(\\|\\||\\?\\?)=$/] > Literal.right[value=${AGENT_NAME}]`,
+  `AssignmentPattern > Literal.right[value=${AGENT_NAME}]`,
+  `ConditionalExpression > Literal.alternate[value=${AGENT_NAME}]`,
+  `ConditionalExpression[test.operator=/^!==?$/] > Literal.consequent[value=${AGENT_NAME}]`,
+].map((selector) => ({
+  selector,
+  message: 'Do not fall back to an agent: another one would pass as it. Use the agent that the conversation or request names, refuse an unknown one (requireAgent), and look up what differs by its id (AGENTS, AGENT_NAMES).',
+}));
+
 module.exports = [
   { ignores: ['node_modules/', 'dist/'] },
   js.configs.recommended,
@@ -36,6 +50,7 @@ module.exports = [
       'no-control-regex': 'off',
     },
   },
+  { files: ['src/**/*.js', 'helper-extension/**/*.js'], rules: { 'no-restricted-syntax': ['error', ...AGENT_FALLBACKS] } },
   {
     files: ['src/sidebar/**/*.js', 'src/dialog/**/*.js', 'src/harness-view/**/*.js', 'src/i18n/**/*.js'],
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node, ...readonly(PAGE_SHARED) } },
