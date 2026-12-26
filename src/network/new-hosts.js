@@ -41,11 +41,18 @@ const NEW = 5_000;
 const SAVE_DELAY = 1000;
 const COUNT_DELAY = 30_000;
 
+/**
+ * Whether it was sent by a tab. The update probe uses the tabs' paths too, but it is Worktabs
+ * itself. An unknown source stays in: it is a tab's page that could not be told apart.
+ * @param {any} row
+ */
+const byTab = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app';
+
 /** @param {any} value @param {number} number @returns {NewHost | null} */
 function newHost(value, number) {
   // The same checks as a history record: nothing else in an edited file is taken over.
   const row = historyRecord({ ...value, id: 0, outcome: 'ok', action: 'allow' });
-  if (!row || row.host === null || row.port === null || !PATHS.includes(row.path)) return null;
+  if (!row || row.host === null || row.port === null || !byTab(row)) return null;
   const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0 ? /** @type {number} */ (n) : null;
   return {
     number, time: row.time, path: row.path, protocol: row.protocol, host: row.host, port: row.port, source: row.source,
@@ -123,7 +130,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @param {any} row
    */
   function entryOf(row) {
-    if (row.host === null || !PATHS.includes(row.path)) return null;
+    if (row.host === null || !byTab(row)) return null;
     const host = row.host.toLowerCase();
     const known = found.get(host);
     if (known || checked.has(host) || found.size >= NEW) return known ?? null;

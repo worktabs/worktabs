@@ -72,6 +72,33 @@ test('only what a tab sends counts, however it ended', (t) => {
   assert.equal(hosts.seen(row('refused.example', { outcome: 'rejected', action: 'deny', bytesUp: 0 })), true);
 });
 
+test('what the update probe sends on the paths of a tab does not make a host known', (t) => {
+  const app = { ...source, kind: 'app', repository: null, worktree: null };
+  const probe = [row('open-vsx.org', { path: 'electron-tabs', source: app }), row('api.example', { source: app })];
+  const still = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'long.example', port: 443, kind: 'connect', source: app, up: 9, down: 0 });
+  const dir = tempDir(t);
+  // Live, from the history, and in a file that an earlier version saved.
+  const live = open(dir);
+  live.load();
+  for (const sent of probe) assert.equal(live.seen(sent), false, sent.path);
+  live.opened([still]);
+  const replayed = open(tempDir(t), { replay: () => probe });
+  replayed.load();
+  const file = tempDir(t);
+  fs.writeFileSync(path.join(file, 'outbound-hosts.json'), JSON.stringify({ version: 1, checked: [], new: probe.map((sent) => ({ ...sent, count: 1, up: 1 })) }));
+  const saved = open(file);
+  saved.load();
+  for (const hosts of [live, replayed, saved]) {
+    assert.equal(hosts.list().total, 0);
+    for (const host of ['open-vsx.org', 'api.example', 'long.example']) assert.equal(hosts.seen(row(host)), true, host);
+    // Nor does it add to what the tabs sent.
+    assert.equal(hosts.seen(probe[1]), false);
+    assert.equal(hosts.get('api.example')?.count, 1);
+  }
+  // A tab's page that cannot be told apart is listed: it is not Worktabs.
+  assert.equal(live.seen(row('odd.example', { path: 'electron-tabs', source: { ...app, kind: 'unknown' } })), true);
+});
+
 test('a connection still open lists its host, and is still the first when it ends', (t) => {
   const hosts = open(tempDir(t));
   hosts.load();
