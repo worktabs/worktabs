@@ -1,6 +1,7 @@
 const path = require('path');
 const { conversationName, nestConversations } = require('../sidebar/model');
 const { parseLinuxPath } = require('../wsl/wsl');
+const { conversationIdOf } = require('../agents/providers');
 
 const repoKey = (repo) => process.platform === 'win32' && !parseLinuxPath(repo) ? path.resolve(repo).toLowerCase() : repo;
 
@@ -29,9 +30,9 @@ function sessionOverview(active, tabs, conversations) {
         }
         continue;
       }
-      // Use the sidebar's row ID for navigation, including Codex rows whose
-      // thread ID differs from the key in the conversation store.
-      const saved = !!row.id && !row.ephemeral && (row.agent !== 'codex' || !!row.threadId);
+      // Use the sidebar's row ID for navigation, including rows whose agent knows them by
+      // another ID than the key in the conversation store. One without that ID opens nothing.
+      const saved = !!row.id && !row.ephemeral && !!conversationIdOf(row);
       const state = row.state === 'done' && !row.unread ? 'idle' : row.state || 'idle';
       const available = ['running', 'starting', 'sleeping', 'stopped'].includes(tab.server);
       const card = {
