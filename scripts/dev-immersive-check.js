@@ -79,7 +79,7 @@ async function agent(id, name, view) {
 }
 
 async function enter(id) {
-  await call('chatView', {});
+  await call('showView', { view: 'chat' });
   await until('the immersive chat', () => immersive(id), 20000, 300);
   await sleep(1000);
 }
@@ -91,7 +91,7 @@ async function ready(id) {
   await until('the Claude chat', () => inSidebarChat(id, 'true'), 90000);
 }
 
-const code = () => call('chatView', { shown: false });
+const code = () => call('showView', { view: 'code' });
 
 run(async () => {
   await code();
@@ -172,9 +172,9 @@ run(async () => {
   expect('with its side bar as wide once Code is pressed', resumed === kept, `${resumed}, was ${kept}`);
 
   // VS Code still has the maximized layout saved when it stops right after Code is pressed.
-  await call('chatView', { shown: true });
+  await call('showView', { view: 'chat' });
   await sleep(6500);
-  await call('chatView', { shown: false });
+  await call('showView', { view: 'code' });
   await sleep(500);
   await call('suspend', { id });
   await call('activate', { id });

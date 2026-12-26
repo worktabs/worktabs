@@ -1,0 +1,41 @@
+// The number on Review in the header: the changed files of a tab the person has not reviewed yet.
+// Not saved: a restart starts without numbers. Reading the changes and the tabs are injected.
+
+// `read(tab)`: { count, changeAt } of its worktree (readChanges in repos/stalled.js).
+// `watching(tab)`: whether the person has its diffs in view. `changed` publishes.
+function createReviewCount({ tabs, read, watching, changed }) {
+  const states = new WeakMap();
+  const stateOf = (tab) => {
+    if (!states.has(tab)) states.set(tab, { asked: 0, applied: 0, reviewed: null, unreviewed: 0 });
+    return states.get(tab);
+  };
+  const unreviewed = (tab) => states.get(tab)?.unreviewed ?? 0;
+
+  // Starts reading, and returns what takes the result: `reviewed()` says, once it is there,
+  // whether the person has seen these changes.
+  function start(tab) {
+    const state = stateOf(tab);
+    const asked = ++state.asked;
+    const reading = Promise.resolve().then(() => read(tab)).catch(() => null);
+    return async (reviewed = () => false) => {
+      const changes = await reading;
+      if (!changes || asked < state.applied || tabs.get(tab.id) !== tab) return;
+      state.applied = asked;
+      // Once the worktree is clean, the next change is new whatever was reviewed before.
+      if (reviewed() || !changes.count) state.reviewed = changes.count ? changes : null;
+      const seen = state.reviewed;
+      const next = changes.count && (!seen || changes.changeAt > seen.changeAt || changes.count > seen.count) ? changes.count : 0;
+      if (next === state.unreviewed) return;
+      state.unreviewed = next;
+      changed();
+    };
+  }
+
+  const finished = (tab) => start(tab)(() => watching(tab));
+  // A commit made since the number showed clears it.
+  const refresh = (tab) => (unreviewed(tab) ? start(tab)() : Promise.resolve());
+
+  return { read: start, finished, refresh, unreviewed };
+}
+
+module.exports = { createReviewCount };

@@ -280,11 +280,12 @@ test('the update check and the extra extensions change only from Settings, with 
   }
 });
 
-test('Chat and Code in the header ask for one or the other view of the tab', () => {
+test('the header asks for one of the views, and nothing else', () => {
   const { call, calls } = setup();
-  call('header:chat', true);
-  call('header:chat', 'yes');
-  assert.deepEqual(calls, [['showChat', true], ['showChat', false]]);
+  call('header:view', 'review');
+  call('header:view', 'yes');
+  call('header:view', true);
+  assert.deepEqual(calls, [['showView', 'review']]);
 });
 
 test('only Settings can toggle multiple accounts and receive the current list', async () => {

@@ -33,7 +33,7 @@ function makeRepo() {
   return repo;
 }
 
-const kept = () => JSON.parse(fs.readFileSync(path.join(dataDir(), 'tabs.json'), 'utf8')).panelWidths ?? {};
+const kept = () => JSON.parse(fs.readFileSync(path.join(dataDir(), 'tabs.json'), 'utf8')).panelWidths?.code ?? {};
 const widthsOf = (id) => call('eval', { id, js: PANEL_WIDTHS_SCRIPT });
 const near = (got, want) => Math.abs(got.chat - want.chat) <= 2 && Math.abs(got.sidebar - want.sidebar) <= 2;
 const tabOf = async (folder) => (await call('state')).tabs.find((tab) => tab.folder.toLowerCase() === folder.toLowerCase());

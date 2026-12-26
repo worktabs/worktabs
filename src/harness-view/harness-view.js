@@ -537,7 +537,7 @@ function render() {
 
   clearDetail();
   const lanesElement = $('lanes');
-  $('review').hidden = $('legend').hidden = !period.recorded.length;
+  $('report-review').hidden = $('legend').hidden = !period.recorded.length;
   $('source').textContent = t('Files in {folder}', { folder: data.folder });
   if (!period.recorded.length) {
     lanesElement.innerHTML = `<div class="empty">${esc(t('No Claude Code sessions were recorded in this repository in this period.'))}</div>`;

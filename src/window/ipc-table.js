@@ -1,6 +1,7 @@
 // The main process's IPC channels, as the table registerIpc takes (ipc-routes.js), and the guards
 // several channels share. `app` holds the operations they call, from main.js, so tests can call
 // the channels with fakes.
+const { VIEWS } = require('../views');
 const { t } = require('../i18n');
 const { toolUrl } = require('../tool-credits');
 const { checkedTask } = require('../repos/task');
@@ -78,7 +79,7 @@ function appIpcRoutes(app) {
       'harness:current': () => app.openCurrentHarness(),
       'harness:open': (repo) => app.openHarness(stringOrNull(repo)),
       'harness:close': () => app.closeHarness(),
-      'header:chat': (shown) => app.showChat(shown === true),
+      'header:view': (view) => (VIEWS.includes(view) ? app.showView(view) : undefined),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
       'sidebar:add-menu': () => app.showAddMenu(),

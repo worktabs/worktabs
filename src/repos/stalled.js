@@ -51,27 +51,36 @@ function statusFiles(out) {
  */
 
 /**
+ * The changed files of a worktree: how many, and the newest time among them (ms, 0 without any).
+ * @param {string} folder
+ * @param {{ git: (folder: string, args: string[]) => Promise<string>, stat: (file: string) => Promise<{ mtimeMs: number }> }} deps
+ */
+async function readChanges(folder, { git, stat }) {
+  // Each untracked file on its own: a new folder's time does not move when a file in it is edited.
+  const { count, files } = statusFiles(await git(folder, ['status', '--porcelain', '-z', '--untracked-files=all']));
+  const wsl = parseWslPath(folder);
+  const times = await Promise.all(files.slice(0, STAT_LIMIT).map((file) =>
+    stat(wsl ? `${folder.replace(/[\\/]+$/, '')}\\${file.replace(/\//g, '\\')}` : path.join(folder, file))
+      .then((info) => info.mtimeMs).catch(() => 0)));
+  return { count, changeAt: Math.max(0, ...times) };
+}
+
+/**
  * Reads a worktree's facts: three or four quick git commands and the times of a few changed files.
  * @param {string} folder
  * @param {{ git: (folder: string, args: string[]) => Promise<string>, stat: (file: string) => Promise<{ mtimeMs: number }> }} deps
  * @returns {Promise<WorktreeFacts>}
  */
 async function readWorktreeFacts(folder, { git, stat }) {
-  const [status, log, remotes] = await Promise.all([
-    // Each untracked file on its own: a new folder's time does not move when a file in it is edited.
-    git(folder, ['status', '--porcelain', '-z', '--untracked-files=all']),
+  const [{ count, changeAt }, log, remotes] = await Promise.all([
+    readChanges(folder, { git, stat }),
     git(folder, ['log', '-1', '--format=%ct']).catch(() => ''),
     git(folder, ['remote']).catch(() => ''),
   ]);
   const unpushed = remotes.trim()
     ? Number((await git(folder, ['rev-list', '--count', 'HEAD', '--not', '--remotes']).catch(() => '0')).trim()) || 0
     : null;
-  const { count, files } = statusFiles(status);
-  const wsl = parseWslPath(folder);
-  const times = await Promise.all(files.slice(0, STAT_LIMIT).map((file) =>
-    stat(wsl ? `${folder.replace(/[\\/]+$/, '')}\\${file.replace(/\//g, '\\')}` : path.join(folder, file))
-      .then((info) => info.mtimeMs).catch(() => 0)));
-  return { commitAt: (Number(log.trim()) || 0) * 1000, changeAt: Math.max(0, ...times), uncommitted: count, unpushed };
+  return { commitAt: (Number(log.trim()) || 0) * 1000, changeAt, uncommitted: count, unpushed };
 }
 
 /**
@@ -286,6 +295,6 @@ function createStalledFeed(deps) {
 }
 
 module.exports = {
-  DAY, DEFAULT_STALLED_DAYS, MAX_STALLED_DAYS, FACTS_TTL, stalledDays, statusFiles, readWorktreeFacts, lastTouch, holdsOf,
+  DAY, DEFAULT_STALLED_DAYS, MAX_STALLED_DAYS, FACTS_TTL, stalledDays, statusFiles, readChanges, readWorktreeFacts, lastTouch, holdsOf,
   selectStalled, createPullMemo, createStalledFeed,
 };

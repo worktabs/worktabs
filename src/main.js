@@ -87,7 +87,7 @@ const { HarnessRecord } = require('./harness/harness-record');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
-const { createPullMemo, createStalledFeed, readWorktreeFacts } = require('./repos/stalled');
+const { createPullMemo, createStalledFeed, readChanges, readWorktreeFacts } = require('./repos/stalled');
 const { TokenUsage } = require('./usage/token-usage');
 const { PullUsage } = require('./usage/pull-usage');
 const { usageSources } = require('./usage/usage-sources');
@@ -114,6 +114,7 @@ const { createPanelWidths } = require('./conversations/panel-widths');
 const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleAgentFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
 const { createImmersiveChat } = require('./conversations/immersive-chat');
+const { createReviewCount } = require('./conversations/review-count');
 const { createHelperClient, helperAgent } = require('./tabs/helper-client');
 const { hostKeyAction } = require('./window/host-keys');
 const { createSessionNotices } = require('./conversations/session-notices');
@@ -464,7 +465,7 @@ function pushState() {
 let tabSaveTimer = null;
 let tabsRestored = false;
 
-const panelWidths = createPanelWidths({ tabs, inFront: (tab) => tab.id === lifecycle.activeId, save: saveTabs });
+const panelWidths = createPanelWidths({ tabs, inFront: (tab) => tab.id === lifecycle.activeId, save: saveTabs, view: () => tabStore.view() });
 const tabStore = createTabStore({
   file: path.join(dataDir, 'tabs.json'), lifecycle, panelWidths,
   // Looking into a WSL folder would start its distribution, holding up the start here; a folder
@@ -498,7 +499,7 @@ function clearPortStorage(ports) {
 
 const windowLayout = createWindowLayout({
   header: () => ({ open: harness.isOpen(), ...harness.header() }),
-  file: path.join(dataDir, 'window.json'), screen, tabs, chatChosen: tabStore.chatChosen,
+  file: path.join(dataDir, 'window.json'), screen, tabs, view: tabStore.view,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
@@ -631,7 +632,7 @@ function tabDependencies() {
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
-      immersiveChat.activated();
+      immersiveChat.activated(tab);
       for (const other of tabs.values()) other.view.setVisible(other === tab);
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
@@ -1234,9 +1235,16 @@ function handleHostKeys(event, input, contents) {
   } else cycleTab(action === 'next' ? 1 : -1);
 }
 
+const reviewCount = createReviewCount({
+  tabs, changed: pushState,
+  read: (tab) => readChanges(tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file) }),
+  watching: (tab) => tab.id === lifecycle.activeId && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
+});
+
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({
   Notification, window: () => win, tabs, sessions, activeId: () => lifecycle.activeId,
   refreshSeen: () => seenConversations.refresh(), revealSession, refreshGit, refreshApproved,
+  finished: (tab) => void reviewCount.finished(tab),
 });
 
 const seenConversations = new SeenConversations({
@@ -1274,13 +1282,17 @@ const immersiveChat = createImmersiveChat({
   tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
-  chosen: tabStore.chatChosen, keep: tabStore.chooseChat, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId,
+  chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId, count: reviewCount,
+  keep: (view) => {
+    tabStore.chooseView(view);
+    panelWidths.apply();
+  },
 });
 
-// Chat or Code in the header.
-function showChat(shown) {
+// Chat, Review or Code in the header.
+function showView(view) {
   harness.showCode();
-  return immersiveChat.choose(shown);
+  return immersiveChat.choose(view);
 }
 
 // Switches to the tab and brings one of its conversations to the front. The helper
@@ -1435,7 +1447,7 @@ const visualizer = createVisualizer({
 // opened from Home in the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), chatChosen: tabStore.chatChosen,
+  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), view: tabStore.view, unreviewed: reviewCount.unreviewed,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
     (id) => sessions.displayRows(id, { timeline: true })),
@@ -1491,7 +1503,7 @@ function controlHandlers() {
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
     openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
-    chatView: immersiveChat.choose,
+    showView: immersiveChat.choose,
   });
 }
 
@@ -1508,7 +1520,7 @@ registerIpc(ipcMain, appIpcRoutes({
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
-  showChat,
+  showView,
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().mode === 'viewer'

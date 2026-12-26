@@ -24,7 +24,7 @@ const KEPT_NOTIFICATIONS = 20;
 const CHECKS_SOON = [10 * 1000, 30 * 1000];
 
 function createSessionNotices({ Notification, platform = process.platform, window, tabs, sessions,
-  activeId, refreshSeen, revealSession, refreshGit, refreshApproved,
+  activeId, refreshSeen, revealSession, refreshGit, refreshApproved, finished = (_tab) => {},
   schedule = setTimeout, cancel = clearTimeout }) {
   const shownNotifications = new Set();
   // Repository -> the timers of CHECKS_SOON.
@@ -85,6 +85,7 @@ function createSessionNotices({ Notification, platform = process.platform, windo
     if (state === 'done' || state === 'error') {
       sessions.markUnread(sessionId);
       refreshSeen();
+      finished(tab);
     }
     if (unseen && (state === 'waiting' || state === 'done' || state === 'error')) notify(tab, state, sessionId);
     if (state === 'waiting' && !win.isFocused()) win.flashFrame(true);

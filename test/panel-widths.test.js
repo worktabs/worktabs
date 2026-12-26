@@ -101,15 +101,15 @@ function workbench({ width = 1600, sidebar = 300, chat = 300, building = false }
 }
 
 // Tabs by id, each with a workbench of its own, followed as their pages load.
-function setup(pages = { a: workbench() }, { saved, front = 'a', sleeping = [] } = {}) {
+function setup(pages = { a: workbench() }, { saved, front = 'a', sleeping = [], view } = {}) {
   const scripts = [];
   const tabs = new Map(Object.entries(pages).map(([id, page]) => [id, {
     id, server: sleeping.includes(id) ? 'sleeping' : 'running', page,
     view: { webContents: { isDestroyed: () => false, executeJavaScript: (script) => { scripts.push(id); return page.run(script); } } },
   }]));
   let saves = 0;
-  const panel = createPanelWidths({ tabs, inFront: (tab) => tab.id === front, save: () => saves++ });
-  panel.load(saved);
+  const panel = createPanelWidths({ tabs, inFront: (tab) => tab.id === front, save: () => saves++, view });
+  panel.load(saved && { code: saved });
   const follow = async (id) => {
     panel.follow(tabs.get(id));
     await settle();
@@ -148,10 +148,10 @@ test('a drag reports only the part it changed', async () => {
   await follow('a');
   page.drag(() => { page.size.chat = 420; }, { target: page.sashes.chat });
   await settle();
-  assert.deepEqual(panel.toJSON(), { chat: 420, sidebar: null });
+  assert.deepEqual(panel.toJSON().code, { chat: 420, sidebar: null });
   page.drag(() => { page.size.sidebar = 250; });
   await settle();
-  assert.deepEqual(panel.toJSON(), { chat: 420, sidebar: 250 });
+  assert.deepEqual(panel.toJSON().code, { chat: 420, sidebar: 250 });
   assert.equal(saves(), 2);
 });
 
@@ -165,7 +165,7 @@ test('events of a script, other buttons and drags inside the editor report nothi
   // A sash between two editor groups leaves the panels as they are.
   page.drag(() => {});
   await settle();
-  assert.deepEqual(panel.toJSON(), { chat: null, sidebar: null });
+  assert.deepEqual(panel.toJSON().code, { chat: null, sidebar: null });
   assert.equal(saves(), 0);
 });
 
@@ -177,7 +177,7 @@ test('a closed side bar is not opened, and one dragged shut is not remembered', 
   assert.deepEqual(page.widths(), [260, 0]);
   page.drag(() => { page.open.sidebar = false; });
   await settle();
-  assert.deepEqual(panel.toJSON(), { chat: 500, sidebar: 260 });
+  assert.deepEqual(panel.toJSON().code, { chat: 500, sidebar: 260 });
 });
 
 test('a part that becomes visible is fitted, and a width changed another way stays', async () => {
@@ -223,7 +223,7 @@ test('a drag made before anyone waits for it is kept', async () => {
   page.drag(() => { page.size.sidebar = 250; });
   panel.follow(tabs.get('a'));
   await settle();
-  assert.deepEqual(panel.toJSON(), { chat: 420, sidebar: 250 });
+  assert.deepEqual(panel.toJSON().code, { chat: 420, sidebar: 250 });
   // A new call takes over from the one waiting.
   const first = page.run(NEXT_DRAG_SCRIPT);
   page.run(NEXT_DRAG_SCRIPT);
@@ -261,14 +261,14 @@ test('the first widths come from the tab in front, and only for parts not known'
   const pages = { a: workbench({ sidebar: 280, chat: 450 }), b: workbench() };
   const { panel, tabs, saves } = setup(pages, { saved: { chat: 500 } });
   await panel.seed(tabs.get('b'));
-  assert.deepEqual(panel.toJSON(), { chat: 500, sidebar: null }, 'not the tab behind');
+  assert.deepEqual(panel.toJSON().code, { chat: 500, sidebar: null }, 'not the tab behind');
   pages.a.open.editor = false;
   await panel.seed(tabs.get('a'));
   assert.equal(panel.get('sidebar'), null, 'not while the editor is hidden');
   pages.a.open.editor = true;
   await panel.seed(tabs.get('a'));
   await settle();
-  assert.deepEqual(panel.toJSON(), { chat: 500, sidebar: 280 });
+  assert.deepEqual(panel.toJSON().code, { chat: 500, sidebar: 280 });
   assert.equal(saves(), 1);
   // The seeded tab has the widths too, and returns to them.
   pages.a.size.width = 1500;
@@ -282,27 +282,27 @@ test('load takes only positive whole pixels, and a restart keeps the widths', ()
   const { panel } = setup();
   for (const saved of [undefined, null, 'wide', { chat: -1, sidebar: 0 }, { chat: 300.5, sidebar: '300' }]) {
     panel.load(saved);
-    assert.deepEqual(panel.toJSON(), { chat: null, sidebar: null }, JSON.stringify(saved));
+    assert.deepEqual(panel.toJSON().code, { chat: null, sidebar: null }, JSON.stringify(saved));
   }
   panel.remember({ chat: 420, sidebar: Number.NaN });
   const next = setup().panel;
   next.load(JSON.parse(JSON.stringify(panel.toJSON())));
-  assert.deepEqual(next.toJSON(), { chat: 420, sidebar: null });
+  assert.deepEqual(next.toJSON().code, { chat: 420, sidebar: null });
 });
 
 test('the first widths after an update are not those a narrow window squeezed', async () => {
   // The editor is at its minimum.
   const { panel, tabs } = setup({ a: workbench({ width: 600, sidebar: 190, chat: 190 }) });
   await panel.seed(tabs.get('a'));
-  assert.deepEqual(panel.toJSON(), { chat: null, sidebar: null });
+  assert.deepEqual(panel.toJSON().code, { chat: null, sidebar: null });
 
   // The width kept per repository, the one read last, and what the side bar had before Chat.
   panel.load(undefined, { '/src/app': 420, '/src/web': 380 });
   panel.suggest({ chat: 200, sidebar: 270 });
-  assert.deepEqual(panel.toJSON(), { chat: 380, sidebar: 270 });
+  assert.deepEqual(panel.toJSON().code, { chat: 380, sidebar: 270 });
 
-  panel.load({ chat: 350, sidebar: null }, { '/src/app': 420 });
-  assert.deepEqual(panel.toJSON(), { chat: 350, sidebar: null });
+  panel.load({ code: { chat: 350, sidebar: null } }, { '/src/app': 420 });
+  assert.deepEqual(panel.toJSON().code, { chat: 350, sidebar: null });
 });
 
 test('a part that widens gets the room the other one leaves, whichever it is', async () => {
@@ -312,8 +312,36 @@ test('a part that widens gets the room the other one leaves, whichever it is', a
   await settle();
   assert.deepEqual(pages.a.widths(), [500, 300]);
 
-  panel.load({ sidebar: 300, chat: 700 });
+  panel.load({ code: { sidebar: 300, chat: 700 } });
   panel.follow(tabs.get('b'));
   await settle();
   assert.deepEqual(pages.b.widths(), [300, 700]);
+});
+
+test('Review takes the widths of Code until the person drags there, and keeps its own', async () => {
+  let view = 'code';
+  const pages = { a: workbench(), b: workbench() };
+  const { panel, follow } = setup(pages, { saved: { sidebar: 260, chat: 500 }, view: () => view });
+  await follow('a');
+  await follow('b');
+  view = 'review';
+  panel.apply();
+  await settle();
+  assert.deepEqual(pages.b.widths(), [260, 500]);
+  pages.a.drag(() => { pages.a.size.chat = 420; }, { target: pages.a.sashes.chat });
+  await settle();
+  assert.deepEqual(panel.toJSON(), { code: { chat: 500, sidebar: 260 }, review: { chat: 420, sidebar: null } });
+  assert.deepEqual(pages.b.widths(), [260, 420]);
+  view = 'chat';
+  panel.apply();
+  await settle();
+  assert.deepEqual([pages.a.widths(), pages.b.widths()], [[260, 500], [260, 500]]);
+  // First widths are Code's, whatever is chosen.
+  view = 'review';
+  panel.load(undefined);
+  panel.suggest({ chat: 330, sidebar: 270 });
+  assert.deepEqual(panel.toJSON(), { code: { chat: 330, sidebar: 270 }, review: { chat: null, sidebar: null } });
+  const restarted = setup().panel;
+  restarted.load(JSON.parse(JSON.stringify({ code: { chat: 500, sidebar: 260 }, review: { chat: 420 } })));
+  assert.deepEqual(restarted.toJSON(), { code: { chat: 500, sidebar: 260 }, review: { chat: 420, sidebar: null } });
 });

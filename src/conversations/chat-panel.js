@@ -91,7 +91,7 @@ function createChatPanel({ tabs, runs, tabAgent, panelWidths, callHelper,
     const now = await firstAnswer(() => page(CHAT_WIDTH_SCRIPT), Boolean, { attempts: 4 });
     if (!now || !unknown()) return;
     const fitted = await Promise.resolve(page(resizeScript(chatWidth({ shared: now.shared })))).catch(() => null);
-    if (fitted && unknown()) panelWidths.remember({ chat: fitted.chat });
+    if (fitted && unknown()) panelWidths.suggest({ chat: fitted.chat });
   }
 
   return { showAgentChat, startFirstConversation, fitChat };

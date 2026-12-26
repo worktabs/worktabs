@@ -120,7 +120,17 @@ function chatWidth({ shared }) {
   return max < MIN_CHAT_WIDTH ? third : Math.min(Math.max(third, MIN_CHAT_WIDTH), max);
 }
 
+// The agent chat in the secondary side bar, which `show` asks the helper extension for when it is
+// closed or shows something else. Resolves false once `current` says the request is out of date.
+async function ensureAgentChat(run, current, show) {
+  const view = await secondaryView(() => run(SECONDARY_VIEW_SCRIPT));
+  if (!current()) return false;
+  if (!AGENT_CHAT_VIEWS.includes(view) && !(await show())) throw new Error('no chat');
+  return current();
+}
+
 module.exports = {
+  ensureAgentChat,
   AGENT_CHAT_VIEWS,
   BUILT_IN_CHAT,
   CHAT_WIDTH_SCRIPT,
