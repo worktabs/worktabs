@@ -3,12 +3,11 @@
 // fakes test it.
 const { t } = require('../i18n');
 const { unproxiedUrl } = require('../code-server/code-server');
-const { CHAT_FOCUS_GUARD, chatAgent, isClaudeChatFrame, isCodexChatFrame, pageFocusScript } = require('../conversations/chat-frames');
+const { providerOf } = require('../agents/providers');
+const { CHAT_FOCUS_GUARD, chatAgent, pageFocusScript } = require('../conversations/chat-frames');
 const { CHAT_FILE_LINKS } = require('../conversations/chat-file-links');
 const { CHAT_IME_RESYNC } = require('../conversations/chat-ime');
 const { CHAT_LEFT_SCRIPT } = require('../conversations/chat-left');
-const { codexApprovalScript } = require('../codex/codex-approval');
-const { codexOnboardingScript } = require('../agents/agent-onboarding');
 
 // The keys that may switch the conversation in view: Enter (sending a prompt, picking from a
 // list), Escape, and shortcuts. Typing a prompt does not.
@@ -59,44 +58,38 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     contents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseUp') input(tab);
     });
-    // The Claude Code chats, on sites of their own, are told whether the page has the focus.
-    const tellClaudeChats = () => {
+    // The chats with the focus guard, on sites of their own, are told whether the page has the
+    // focus.
+    const tellGuardedChats = () => {
       try {
         const script = pageFocusScript(contents.isFocused());
         for (const frame of contents.mainFrame.framesInSubtree) {
-          if (isClaudeChatFrame(frame)) frame.executeJavaScript(script).catch(() => {});
+          if (providerOf(chatAgent(frame))?.chat.focusGuard) frame.executeJavaScript(script).catch(() => {});
         }
       } catch { /* The page has gone. */ }
     };
-    contents.on('focus', tellClaudeChats);
-    contents.on('blur', tellClaudeChats);
-    // Each Claude Code chat gets the focus guard when its frame loads (VS Code replaces the frame
-    // when the chat's page changes).
+    contents.on('focus', tellGuardedChats);
+    contents.on('blur', tellGuardedChats);
+    // Each chat gets its scripts when its frame loads (VS Code replaces the frame when the chat's
+    // page changes): those its agent's module asks for, then those every chat gets.
     contents.on('did-frame-finish-load', (_event, isMainFrame, processId, routingId) => {
       if (isMainFrame) return;
       const frame = frameOf(processId, routingId);
-      if (frame && isClaudeChatFrame(frame)) {
+      const agent = frame && chatAgent(frame);
+      if (!agent) return;
+      const { chat } = providerOf(agent);
+      if (chat.focusGuard) {
         frame.executeJavaScript(pageFocusScript(contents.isFocused())).catch(() => {});
         frame.executeJavaScript(CHAT_FOCUS_GUARD).catch(() => {});
       }
-      if (frame && isCodexChatFrame(frame)) {
-        for (const kind of ['intro', 'banner']) {
-          const script = codexOnboardingScript(kind, guidance.seen(kind));
-          frame.executeJavaScript(script).then((completed) => {
-            if (completed === true && current(tab) && isCodexChatFrame(frame)) guidance.remember(kind);
-          }).catch(() => {}); // The panel may have closed before the user chose anything.
-        }
-        frame.executeJavaScript(codexApprovalScript(approvalMode())).catch(() => {});
-      }
-      const agent = frame && chatAgent(frame);
-      if (agent) {
-        contents.executeJavaScript(CHAT_LEFT_SCRIPT).catch(() => {});
-        // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
-        frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
-        frame.executeJavaScript(CHAT_FILE_LINKS).catch(() => {});
-        chatLoaded(tab, agent);
-        input(tab);
-      }
+      // `current`: whether the tab is open and the frame still that agent's chat.
+      chat.loaded?.(frame, { current: () => current(tab) && chatAgent(frame) === agent, guidance, approvalMode });
+      contents.executeJavaScript(CHAT_LEFT_SCRIPT).catch(() => {});
+      // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
+      frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
+      frame.executeJavaScript(CHAT_FILE_LINKS).catch(() => {});
+      chatLoaded(tab, agent);
+      input(tab);
     });
     contents.on('render-process-gone', (_event, details) => {
       if (!current(tab)) return;

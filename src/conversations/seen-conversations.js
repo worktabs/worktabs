@@ -1,11 +1,12 @@
 const { reactAncestors, reactMountedProps, webviewReactScript } = require('./webview-react');
+const { providerOf } = require('../agents/providers');
 
 // A visible agent alone does not identify a conversation. Only a current webview snapshot
 // with an exact conversation ID can clear a result; titles and last-opened IDs are not proof.
 function seenConversationIds(conversations, shown) {
   if (!Array.isArray(shown)) return [];
   return conversations.filter((conversation) => shown.some((view) =>
-    view?.agent === (conversation.agent || 'claude') && typeof view.id === 'string' && view.id.length > 0 &&
+    view?.agent === conversation.agent && typeof view.id === 'string' && view.id.length > 0 &&
     view.id === (conversation.threadId || conversation.id),
   )).map((conversation) => conversation.id);
 }
@@ -17,49 +18,16 @@ function composerProps(element) {
   return found.available ? found.props : [];
 }
 
-// The subagent that Codex's subagents panel shows beside its parent's thread, whose composer stays
-// in view. Null unless one visible panel has one selected.
-function shownSubagent(element, mountedOf) {
-  const panels = mountedOf(element, (props) => Object.hasOwn(props, 'parentConversationId') && Object.hasOwn(props, 'requestedConversationId'))
-    .filter((panel) => panel.visible && typeof panel.props.requestedConversationId === 'string' && panel.props.requestedConversationId);
-  return panels.length === 1 ? panels[0].props.requestedConversationId : null;
+// The snapshot of the conversation that an agent's probe found. Serialized into the chat's page.
+function snapshotOf(agent, id) {
+  return typeof id === 'string' ? { agent, id } : null;
 }
 
-// A pending question hides the permission picker or replaces it altogether. The visible
-// transcript still has the mounted local thread context. Navigation can also confirm a busy
-// thread whose picker is disabled, while automatic unread checks wait for it to be enabled.
-function visibleCodexThread(document, propsOf, mountedOf = () => [], requireEnabledPicker = false) {
-  try {
-    const visible = (node) => node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
-    const all = [...document.querySelectorAll('[data-composer-navigation-target="permissions"]')];
-    const pickers = all.filter(visible);
-    const nodes = pickers.length ? pickers : [...document.querySelectorAll('[data-thread-find-target="conversation"]')].filter(visible);
-    const anchor = nodes[0] || all[0];
-    const subagent = anchor && shownSubagent(anchor, mountedOf);
-    if (subagent) return subagent;
-    if (nodes.length !== 1) return null;
-    const props = propsOf(nodes[0]);
-    if (pickers.length && requireEnabledPicker) {
-      const picker = props.find((value) => value?.triggerButton);
-      if (!picker || picker.disabled === true || nodes[0].disabled === true) return null;
-    }
-    const context = props.find((value) => value && Object.hasOwn(value, 'conversationId') && Object.hasOwn(value, 'hostId'));
-    return context?.hostId === 'local' && typeof context.conversationId === 'string' ? context.conversationId : null;
-  } catch { return null; }
-}
-
+// Which conversation the chat of `agent` in `document` shows, as the agent's probe reads it
+// (providers.js). Null for an agent without one.
 function shownConversation(agent, document, propsOf, mountedOf = () => []) {
-  if (agent === 'codex') {
-    const id = visibleCodexThread(document, propsOf, mountedOf, true);
-    return id ? { agent, id } : null;
-  }
-  const inputs = [...document.querySelectorAll('[aria-label="Message input"]')].filter((element) =>
-    element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }));
-  if (inputs.length !== 1) return null;
-  const props = propsOf(inputs[0]);
-  const session = props.find((value) => value?.session)?.session;
-  return session?.isLoading?.value === false && session?.loadFailed?.value === false && typeof session.sessionId?.value === 'string'
-    ? { agent, id: session.sessionId.value } : null;
+  const probe = providerOf(agent)?.chat.probe;
+  return probe ? snapshotOf(agent, probe.id(document, propsOf, mountedOf)) : null;
 }
 
 // Explicit diagnostics are available without changing the null snapshot fallback used by
@@ -77,10 +45,12 @@ function conversationProbe(agent, document) {
   } catch { return { available: false, reason: 'unreadable-probe' }; }
 }
 
+// The page runs the probe and the functions it uses, so they are serialized with it. Only for an
+// agent with a probe.
 function shownConversationScript(agent) {
-  return webviewReactScript(`const composerProps = ${composerProps}; const shownSubagent = ${shownSubagent};
-    const visibleCodexThread = ${visibleCodexThread};
-    return (${shownConversation})(${JSON.stringify(agent)}, document, composerProps, reactMountedProps);`);
+  const { id, uses = [] } = providerOf(agent).chat.probe;
+  return webviewReactScript(`const composerProps = ${composerProps}; ${uses.join('\n')}
+    return (${snapshotOf})(${JSON.stringify(agent)}, (${id})(document, composerProps, reactMountedProps));`);
 }
 
 // VS Code moves webviews outside their view containers. The iframe's own visibility is needed
@@ -191,4 +161,4 @@ class SeenConversations {
   }
 }
 
-module.exports = { SeenConversations, seenConversationIds, composerProps, conversationProbe, shownConversation, shownConversationScript, shownSubagent, visibleCodexThread, VISIBLE_CHAT_FRAMES_SCRIPT };
+module.exports = { SeenConversations, seenConversationIds, composerProps, conversationProbe, shownConversation, shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT };

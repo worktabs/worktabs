@@ -9,6 +9,8 @@
 // A port goes when the worktree is removed in the app, when its folder is found gone at start
 // (removed outside the app), and when more than KEPT_CLOSED closed tabs were used after it.
 
+const { accountAgents } = require('../agents/providers');
+
 // Closed tabs whose ports are kept: those used last.
 const KEPT_CLOSED = 200;
 
@@ -16,7 +18,8 @@ const isPort = (port) => Number.isInteger(port) && port > 0 && port < 65536;
 
 // Each combination of client homes has its own VS Code web storage for this folder.
 function accountScope(ids) {
-  return ids?.claude || ids?.codex ? JSON.stringify([ids.claude || '', ids.codex || '']) : '';
+  const chosen = accountAgents().map((agent) => ids?.[agent] || '');
+  return chosen.some(Boolean) ? JSON.stringify(chosen) : '';
 }
 
 class TabPorts {

@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { once } = require('node:events');
 const { ConversationStore } = require('../src/conversations/conversation-store');
@@ -9,6 +10,8 @@ const { createDelivery, serverOutput, connectDelivery } = require('../src/codex/
 const { CodexObserver } = require('../src/codex/codex-events');
 const { jsonScanner } = require('../src/codex/codex-wrap');
 const { HookServer } = require('../src/conversations/hooks');
+const { PROVIDERS } = require('../src/agents/providers');
+const { tempDir } = require('./support');
 
 const folder = path.resolve('project');
 const client = { id: 'reviewer', tokenHash: 'ab'.repeat(32), workspaces: [
@@ -69,6 +72,12 @@ test('MCP sending needs a separate action, bound panel and a stable request ID',
   assert.equal((await send.run(next)).status, 'uncertain');
   link.send = async () => assert.fail('retried uncertain delivery');
   assert.equal((await send.run(next)).status, 'uncertain');
+});
+
+test('a Codex conversation whose wrapper has no delivery stream is not a destination', async t => {
+  const { delivery, list } = await fixture(t);
+  delivery.link = () => null;
+  assert.ok((await list.run()).every(row => !row.destination));
 });
 
 test('a new turn, waiting child, stale process, replaced panel or revoked permission blocks delivery', async t => {
@@ -407,8 +416,8 @@ async function inboxFixture(t, { policy = 'accept', post, proc = '42' } = {}) {
   const f = await fixture(t, 'claude', proc);
   const posted = [];
   const inbox = { tabId: 'tab', proc, socket: '/inbox', token: 'tok' };
-  f.delivery.claude = { get: (session, tabId, owner) => session === 'session' && tabId === 'tab' && owner === proc ? inbox : null,
-    post: post || (async (target, text) => { posted.push([target, text]); }), forget() {} };
+  f.delivery.inboxes.set('claude', { get: (session, tabId, owner) => session === 'session' && tabId === 'tab' && owner === proc ? inbox : null,
+    post: post || (async (target, text) => { posted.push([target, text]); }), forget() {} });
   f.delivery.policy = async () => policy;
   const asked = [];
   f.delivery.ask = async options => { asked.push(options); return { response: 0 }; };
@@ -473,7 +482,7 @@ test('a busy Claude conversation with an inbox is a destination, and a message i
   f.delivery.observePeer(f.session(), [{ sessionId: 'session', type: 'attachment', attachment }]);
   assert.deepEqual(receipts, [['delivered', 'running']]);
   // Without an inbox, a busy conversation still has no destination.
-  f.delivery.claude.get = () => null;
+  f.delivery.inboxes.get('claude').get = () => null;
   assert.ok((await list.run()).every(item => !item.destination));
 });
 
@@ -551,4 +560,22 @@ test('stopping the tab after a message reached the inbox leaves its receipt unce
   assert.equal((await f.delivery.dispatch(entry, client, f.args, target, f.frame)).status, 'pending');
   f.delivery.clear('tab');
   assert.deepEqual(receipts, [['uncertain', undefined]]);
+});
+
+test('a delivery with no policy of its own asks Claude Code\'s, which reads the tab\'s settings', async t => {
+  const dir = tempDir(t);
+  const settings = value => fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ crossSessionInbound: value }));
+  const { delivery } = await fixture(t, 'claude');
+  const fresh = new Delivery({ read: delivery.read, port: 3000, discover: delivery.discover });
+  const tab = { folder: dir, claudeDir: dir };
+  for (const value of ['hold', 'refuse', 'accept']) {
+    settings(value);
+    assert.equal(await fresh.policy(tab, 'claude'), value);
+  }
+  // A WSL tab's settings folder is asked of its server. Without an answer, nothing is let in.
+  let asked = 0;
+  const server = () => ({ claudeConfigDir: async () => { asked++; return null; } });
+  const wsl = { folder: '\\\\wsl.localhost\\Ubuntu\\home\\me\\app' };
+  assert.equal(await PROVIDERS.claude.mcp.delivery.policy(wsl, { server }), 'unknown');
+  assert.equal(asked, 1);
 });

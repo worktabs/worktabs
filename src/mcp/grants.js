@@ -2,16 +2,19 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { withParent } = require('./agent-tokens');
+const { mcpAgents, mcpOf } = require('../agents/providers');
 
 const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree', 'return_events']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
-const selector = /^(claude|codex):[a-zA-Z0-9_-]{1,200}$/;
+// "<agent>:<conversation ID>", of an agent that takes part in local MCP (isSelector).
+const selector = /^([^:]*):[a-zA-Z0-9_-]{1,200}$/;
+const isSelector = value => !!mcpOf(selector.exec(value)?.[1]);
 const presets = ['view', 'send'];
 // Git checks a branch name as well. This keeps options and odd characters out first.
 const branchName = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,120}$/;
 // Delegating needs a parent conversation to report to. Worktabs knows it only for the agents it
 // launched (agent-tokens.js callerOf), never for another program.
-const agentPresets = { claude: [...presets, 'delegate'], codex: [...presets, 'delegate'] };
+const agentPresets = [...presets, 'delegate'];
 
 function onlyKeys(value, keys) {
   return value && Object.keys(value).every(key => keys.includes(key));
@@ -21,7 +24,7 @@ function assignmentScope(scope) {
   if (scope.actions.includes('return_events') && !scope.actions.includes('start_conversation')) return false;
   if (scope.actions.includes('start_conversation')) {
     if (scope.conversations !== '*' || !Array.isArray(scope.providers) || !scope.providers.length ||
-        !scope.providers.every(p => ['codex', 'claude'].includes(p))) return false;
+        !scope.providers.every(agent => mcpOf(agent))) return false;
   } else if (scope.providers !== undefined) return false;
   const checkout = scope.checkout;
   if (!scope.actions.includes('create_worktree')) return checkout === undefined;
@@ -34,7 +37,7 @@ function validParent(client) {
   if (!parent) return parent === undefined && !client.workspaces.some(s =>
     s.actions.includes('start_conversation') || s.actions.includes('create_worktree'));
   return onlyKeys(parent, ['workspace', 'conversation']) &&
-    typeof parent.conversation === 'string' && selector.test(parent.conversation) &&
+    typeof parent.conversation === 'string' && isSelector(parent.conversation) &&
     client.workspaces.some(s => s.alias === parent.workspace && s.actions.includes('list_conversations') &&
       (s.conversations === '*' || s.conversations.includes(parent.conversation)));
 }
@@ -48,7 +51,7 @@ function validScope(scope) {
     Array.isArray(scope.actions) && scope.actions.length > 0 && scope.actions.every(action => actions.has(action)) &&
     assignmentScope(scope) && (!scope.actions.includes('send_message') || scope.actions.includes('list_conversations')) &&
     (scope.conversations === '*' || (Array.isArray(scope.conversations) &&
-      scope.conversations.every(item => typeof item === 'string' && selector.test(item))));
+      scope.conversations.every(item => typeof item === 'string' && isSelector(item))));
 }
 
 const unique = (rows, key) => new Set(rows.map(row => key ? row[key] : row)).size === rows.length;
@@ -81,9 +84,9 @@ function validClients(clients) {
 // launch gets its own, kept in memory.
 function validAgents(agents) {
   return agents === undefined || (!!agents && typeof agents === 'object' && !Array.isArray(agents) &&
-    onlyKeys(agents, ['claude', 'codex']) && Object.entries(agents).every(([name, agent]) =>
+    onlyKeys(agents, mcpAgents()) && Object.values(agents).every(agent =>
       !!agent && typeof agent === 'object' && onlyKeys(agent, ['enabled', 'access']) &&
-      typeof agent.enabled === 'boolean' && validAccess(agent.access, agentPresets[/** @type {'claude' | 'codex'} */ (name)])));
+      typeof agent.enabled === 'boolean' && validAccess(agent.access, agentPresets)));
 }
 
 /** @param {any} data */

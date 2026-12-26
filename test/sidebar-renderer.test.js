@@ -2,7 +2,6 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const vm = require('vm');
 
 const { ICONS, LOGOS } = require('../src/sidebar/icons');
 const { sidebarTheme } = require('../src/window/theme');
@@ -11,51 +10,7 @@ const { CodexUsageTracker } = require('../src/codex/codex-usage');
 const { quotaBuckets } = require('../src/codex/codex-quota');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 
-const { makeDocument, makeLocalStorage } = require('./support/sidebar-dom');
-
-async function loadSidebar({ localStorageValues = {}, host, frames = null, ResizeObserver }) {
-  const document = makeDocument();
-  const windowListeners = new Map();
-  const window = {
-    document,
-    host,
-    innerHeight: 800,
-    addEventListener(type, fn) { windowListeners.set(type, [...(windowListeners.get(type) || []), fn]); },
-    dispatchEvent(event) { for (const fn of windowListeners.get(event.type) || []) fn(event); },
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-  };
-  // Node timers accept a controller as their receiver, but browser timers reject it.
-  const browserTimer = (timer) => function () {
-    'use strict';
-    if (this !== undefined && this !== window) throw new TypeError('Illegal invocation');
-    return timer(...arguments);
-  };
-  const context = {
-    console,
-    document,
-    window,
-    localStorage: makeLocalStorage(localStorageValues),
-    setTimeout: browserTimer(setTimeout),
-    clearTimeout: browserTimer(clearTimeout),
-    setInterval: browserTimer(() => 0),
-    clearInterval: browserTimer(clearInterval),
-    // At once, so a test reads what an update rendered; press.test.js covers the frames.
-    // With `frames`, they wait there for the test to run them.
-    requestAnimationFrame: (fn) => { if (frames) frames.push(fn); else fn(); return 0; },
-    // Only when a test gives one, as the fake DOM lays nothing out.
-    ...(ResizeObserver ? { ResizeObserver } : {}),
-  };
-  vm.createContext(context);
-  const sidebarDir = path.join(__dirname, '..', 'src', 'sidebar');
-  const html = fs.readFileSync(path.join(sidebarDir, 'index.html'), 'utf8');
-  // Load the page's scripts together, in its own order, rather than injecting required helpers.
-  for (const [, file] of html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)) {
-    const filename = path.resolve(sidebarDir, file);
-    vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
-  }
-  await new Promise((resolve) => setImmediate(resolve));
-  return { document, window, localStorage: context.localStorage };
-}
+const { loadSidebar } = require('./support/sidebar-page');
 
 // A section's repository rows, without its owners' rows (.row.repo too, as in the section of the
 // repositories not cloned).
@@ -379,7 +334,10 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
     } }),
   }, now);
   let update;
-  const state = { tabs: [], update: null, removing: [], repoUsed: {}, usage: claude, codexUsage: codex.view(now) };
+  const claudeEntry = (view) => ({ agent: 'claude', name: 'Claude', ...view });
+  const codexEntry = (view) => ({ agent: 'codex', name: 'Codex', ...view });
+  const both = [claudeEntry({ windows: claude, status: '' }), codexEntry(codex.view(now))];
+  const state = { tabs: [], update: null, removing: [], repoUsed: {}, usage: both };
   const host = new Proxy({
     getState: async () => state,
     getRepos: async () => ({ seq: 1, repos: [], reading: false }),
@@ -421,39 +379,39 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   weekOnly.take('tab', '1', { type: 'codex-usage', at: now, receivedAt: now, seq: 1, accountKey: null, complete: true,
     buckets: quotaBuckets({ rateLimits: { primary: { usedPercent: 13, windowDurationMins: 10080, resetsAt }, secondary: null } }),
   }, now);
-  update({ ...state, codexUsage: weekOnly.view(now) });
+  update({ ...state, usage: [both[0], codexEntry(weekOnly.view(now))] });
   assert.deepEqual(footer.querySelectorAll('.usage-label').map((element) => element.textContent), ['5 hours', 'Week']);
   assert.equal(footer.querySelectorAll('.usage-bucket').length, 0);
   assert.deepEqual(footer.querySelectorAll('.usage-percent').map((element) => element.textContent), ['84%', '13%']);
 
-  update({ ...state, codexUsage: null });
+  update({ ...state, usage: [both[0]] });
   assert.deepEqual(footer.querySelectorAll('.usage-heading').map((e) => e.textContent), ['Claude · Used']);
-  update({ ...state, usage: [] });
+  update({ ...state, usage: [both[1]] });
   assert.deepEqual(footer.querySelectorAll('.usage-heading').map((e) => e.textContent), ['Codex · Used']);
-  update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
+  update({ ...state, usage: [codexEntry(codex.view(now + 15 * 60000))] });
   assert.equal(footer.querySelectorAll('.usage-fill').length, 0);
   assert.equal(footer.querySelectorAll('.usage-pace').length, 0);
   assert.match(footer.textContent, /Stale usage/);
   codex.refreshStatus = 'Usage unavailable';
   codex.refresh = { active: false, attemptAt: now + 14 * 60000, nextAt: now + 19 * 60000 };
-  update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
+  update({ ...state, usage: [codexEntry(codex.view(now + 15 * 60000))] });
   assert.match(footer.textContent, /Usage unavailable/);
   assert.match(footer.textContent, /Stale usage/);
   assert.match(footer.querySelector('.usage-provider').title, /Last refresh attempt.*\nNext refresh/);
   assert.match(footer.querySelector('.usage-row').title, /Usage unavailable/);
   footer.querySelectorAll('.usage-row')[1].focus();
   codex.refresh.active = true;
-  update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
+  update({ ...state, usage: [codexEntry(codex.view(now + 15 * 60000))] });
   assert.match(footer.textContent, /Refreshing usage/);
   assert.equal(document.activeElement, footer.querySelectorAll('.usage-row')[1]);
   assert.match(document.activeElement.getAttribute('aria-label'), /Refreshing usage/);
-  update({ ...state, usage: [], codexUsage: { windows: [], status: 'Usage unavailable with API key', received: '' } });
+  update({ ...state, usage: [codexEntry({ windows: [], status: 'Usage unavailable with API key', received: '' })] });
   assert.match(footer.textContent, /Codex · UsedUsage unavailable with API key/);
   assert.equal(footer.querySelectorAll('.usage-percent').length, 0);
-  update({ ...state, usage: [], codexUsage: null });
+  update({ ...state, usage: [] });
   assert.equal(footer.hidden, true);
   for (const status of ['Waiting for refresh', 'Usage unavailable']) {
-    update({ ...state, usage: [], codexUsage: null, claudeUsage: { windows: [], status } });
+    update({ ...state, usage: [claudeEntry({ windows: [], status })] });
     assert.equal(footer.hidden, false);
     assert.equal(footer.querySelectorAll('.usage-heading').length, 1);
     assert.match(footer.textContent, /Claude/);
@@ -463,7 +421,7 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
 
   // A Claude Enterprise account with only a monthly spend limit: the amounts go where a reset time goes.
   const month = spendView({ used: 8500, limit: 10000, places: 2, currency: 'USD', reached: false, at: now }, now);
-  update({ ...state, usage: [], codexUsage: null, claudeUsage: { windows: month, status: '' } });
+  update({ ...state, usage: [claudeEntry({ windows: month, status: '' })] });
   assert.deepEqual(footer.querySelectorAll('.usage-label').map((e) => e.textContent), ['Month']);
   assert.deepEqual(footer.querySelectorAll('.usage-percent').map((e) => e.textContent), ['85%']);
   assert.equal(footer.querySelectorAll('.usage-row.warn').length, 1);
@@ -480,7 +438,7 @@ test('usage rows distinguish zero from unknown and keep unrounded thresholds and
   const usage = usageView({ five_hour: { utilization: 0, resetsAt }, seven_day: { utilization: 0.799, resetsAt } }, now);
   usage.push(...spendView({ used: 123000, limit: 10000, places: 2, currency: 'USD', reached: true, at: now }, now));
   const host = new Proxy({
-    getState: async () => ({ tabs: [], repoUsed: {}, usage }),
+    getState: async () => ({ tabs: [], repoUsed: {}, usage: [{ agent: 'claude', name: 'Claude', windows: usage }] }),
     getRepos: async () => ({ seq: 1, repos: [], reading: false }),
   }, { get: (target, key) => target[key] || (() => {}) });
   const { document } = await loadSidebar({ host });
@@ -560,8 +518,8 @@ test('the Codex mark uses its gradient without a background', () => {
 test('conversation providers and labels stay separate from state badges across updates', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const states = ['idle', 'working', 'waiting', 'done', 'error'];
-  const conversations = ['claude', 'codex', undefined].flatMap((agent) => states.map((state) => ({
-    id: `${agent || 'legacy'}-${state}`, agent, state, unread: true, since: Date.now(),
+  const conversations = ['claude', 'codex'].flatMap((agent) => states.map((state) => ({
+    id: `${agent}-${state}`, agent, state, unread: true, since: Date.now(),
     title: 'Shared title', prompt: '<img src=x onerror=alert(1)>', cwd: folder,
   })));
   let update;
@@ -580,7 +538,7 @@ test('conversation providers and labels stay separate from state badges across u
     const rows = document.querySelectorAll('.row.conversation');
     assert.equal(rows.length, conversations.length);
     rows.forEach((row, index) => {
-      const agent = conversations[index].agent === 'codex' ? 'codex' : 'claude';
+      const { agent } = conversations[index];
       const label = agent === 'codex' ? 'Codex' : 'Claude Code';
       const mark = row.querySelector('.agent-icon');
       const badge = row.querySelector('.dot');
@@ -742,7 +700,7 @@ test('a failure before an update starts leaves the tree and dismiss button usabl
 test('identical snapshots skip frames and card and usage bursts preserve filtered rows and clicks', async (t) => {
   const folder = path.resolve('test-repos', 'tool');
   const snapshot = { tabs: [{ id: 'tab', repo: null, folder, agent: 'working', server: 'running',
-    conversations: [{ id: 'one', title: 'Review', state: 'working', since: Date.now() - 120000 }] }], repoUsed: {} };
+    conversations: [{ id: 'one', agent: 'claude', title: 'Review', state: 'working', since: Date.now() - 120000 }] }], repoUsed: {} };
   let update;
   const revealed = [], frames = [];
   const host = new Proxy({
@@ -763,7 +721,7 @@ test('identical snapshots skip frames and card and usage bursts preserve filtere
   assert.equal(row.querySelector('.elapsed').textContent, '2 min');
   update(structuredClone(snapshot));
   assert.equal(frames.length, 0);
-  snapshot.usage = [{ label: '5h', level: 'ok', percent: 14 }];
+  snapshot.usage = [{ agent: 'claude', name: 'Claude', windows: [{ label: '5h', level: 'ok', percent: 14 }] }];
   update(structuredClone(snapshot));
   snapshot.update = { status: 'applying', progress: 0.5 };
   update(structuredClone(snapshot));
@@ -777,7 +735,7 @@ test('identical snapshots skip frames and card and usage bursts preserve filtere
   close.focus();
   snapshot.tabs[0].conversations[0].state = 'waiting';
   update(structuredClone(snapshot));
-  snapshot.usage[0].percent++;
+  snapshot.usage[0].windows[0].percent++;
   update(structuredClone(snapshot));
   draw();
   assert.equal(document.querySelector('#update .update-progress'), bar);
@@ -1423,7 +1381,7 @@ test('Sessions archives only the eligible card in the filtered worktree without 
   const states = ['done', 'idle', 'error', 'working', 'waiting'];
   const tabs = states.map((state, index) => ({
     id: 'tab' + index, folder: path.join('src', 'demo' + index), branch: 'branch' + index, server: 'running',
-    conversations: [{ id: 'same', title: 'Review', state, unread: state === 'done', lastPromptAt: Date.now() }],
+    conversations: [{ id: 'same', agent: 'claude', title: 'Review', state, unread: state === 'done', lastPromptAt: Date.now() }],
   }));
   const archived = [];
   const opened = [];
@@ -1509,7 +1467,7 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   const now = new Date().setHours(12, 0, 0, 0);
   for (const [index, tab] of tabs.entries()) tab.conversations[0].lastPromptAt = now - index;
   tabs[1].conversations[0].unread = true;
-  for (let i = 0; i < 18; i++) tabs[0].conversations.push({ id: 'old' + i, title: 'Saved ' + i, state: 'idle' });
+  for (let i = 0; i < 18; i++) tabs[0].conversations.push({ id: 'old' + i, agent: 'claude', title: 'Saved ' + i, state: 'idle' });
   const revealed = [];
   let update;
   const snapshot = () => ({ tabs: structuredClone(tabs), repoUsed: {}, removing: [] });
@@ -1624,7 +1582,7 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(restored.document.querySelectorAll('.session-card').length, 21);
   assert.equal(restored.document.querySelectorAll('.session-group').length, 1);
   const past = new Date().setDate(new Date().getDate() - 46);
-  tabs[0].conversations = [{ id: 'need', title: 'Question', lastPromptAt: past, state: 'waiting' }];
+  tabs[0].conversations = [{ id: 'need', agent: 'claude', title: 'Question', lastPromptAt: past, state: 'waiting' }];
   update(snapshot());
   const sidebar = restored.document;
   assert.equal(sidebar.querySelectorAll('.session-card').length, 2);

@@ -6,6 +6,7 @@ const { readGrants, authenticate } = require('./grants');
 const { expandGrants } = require('./access');
 const { callerOf, withAgents } = require('./agent-tokens');
 const { discovery } = require('./discovery');
+const { mcpAgents, mcpOf } = require('../agents/providers');
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const limit = 16 * 1024;
@@ -82,12 +83,11 @@ function createMcpServer(read, tools, tokens = null, caller = null) {
       let message;
       try { message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); }
       catch { return reject(400); }
-      // Which Codex thread makes a tool call is known once its wrapper reports the call, which
-      // can come just after the call itself (AgentTokens.waitCall).
+      // For some agents, which conversation makes a tool call is known once the wrapper reports
+      // the call, which can come just after the call itself (AgentTokens.waitCall).
       const holder = tokens?.holderOf(req.headers.authorization);
-      if (holder?.agent === 'codex' && message?.method === 'tools/call') {
-        await tokens?.waitCall(holder.tabId, holder.procId, message.params?._meta?.callId);
-      }
+      const awaitCaller = message?.method === 'tools/call' && mcpOf(holder?.agent)?.awaitCaller;
+      if (awaitCaller) await awaitCaller(tokens, holder, message);
       // A client can keep the body open across a revocation.
       const client = grant(message);
       if (!client) return reject(401);
@@ -124,8 +124,12 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
   if (!port || port === Number(controlPort)) return;
   const discover = discovery(tabs, sessions);
   const { Delivery } = require('./delivery');
-  const { ClaudeInboxes } = require('./claude-inbox');
-  const delivery = runtime && new Delivery({ ...runtime, read, port, discover, claude: new ClaudeInboxes() });
+  // The inboxes of the agents whose sessions have their own, which last as long as the listener.
+  const inboxes = new Map(mcpAgents().flatMap(agent => {
+    const open = mcpOf(agent).delivery?.inboxes;
+    return open ? [[agent, open()]] : [];
+  }));
+  const delivery = runtime && new Delivery({ ...runtime, read, port, discover, inboxes });
   const { Assignments } = require('./assignments');
   const assignments = delivery && new Assignments({ delivery, tabs, sessions, runtime,
     file: path.join(path.dirname(file), 'mcp-assignments.json') });
@@ -144,7 +148,9 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
       delivery.observePeer(session, records);
       assignments.observePeer(session, records);
     };
-    const remember = (tabId, proc, sessionId, inbox, source) => delivery.claude.remember(tabId, proc, sessionId, inbox, source);
+    // Each inbox comes with a report the hook server passes on by its agent's own event.
+    const remembers = [...delivery.inboxes.keys()].map(agent => [mcpOf(agent).delivery.event,
+      (tabId, proc, sessionId, inbox, source) => delivery.inboxes.get(agent).remember(tabId, proc, sessionId, inbox, source)]);
     server.once('listening', () => {
       runtime.hooks.delivery = delivery;
       runtime.hooks.assignments = assignments;
@@ -156,7 +162,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
       schedule();
       sessions.on('transcript-attachments', observe);
       sessions.on('transcript-peer', observePeer);
-      runtime.hooks.on?.('claude-inbox', remember);
+      for (const [event, remember] of remembers) runtime.hooks.on?.(event, remember);
     });
     server.once('close', () => {
       runtime.hooks.delivery = null;
@@ -169,7 +175,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
       replies.closed = true;
       sessions.off('transcript-attachments', observe);
       sessions.off('transcript-peer', observePeer);
-      runtime.hooks.off?.('claude-inbox', remember);
+      for (const [event, remember] of remembers) runtime.hooks.off?.(event, remember);
       for (const tabId of tabs.keys()) { delivery.clear(tabId); assignments.clear(tabId); }
     });
   }

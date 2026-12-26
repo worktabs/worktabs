@@ -15,7 +15,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 function setup(read) {
   let now = NOW;
   const codexUsage = new CodexUsageTracker(), logs = [], changes = [];
-  const polling = new UsagePolling({ codexUsage, usage: {}, enabled: () => ['codex'], options: () => ({}),
+  const polling = new UsagePolling({ trackers: { claude: {}, codex: codexUsage }, enabled: () => ['codex'], options: () => ({}),
     now: () => now, read, log: (record) => logs.push(record), changed: () => changes.push(codexUsage.view(now)) });
   return { codexUsage, polling, logs, changes, tick: (value) => { now = value; } };
 }
@@ -218,7 +218,7 @@ test('a Claude read that works but finds no window is logged as such, not as una
   const { tempDir } = require('./support');
   const usage = new UsageTracker(require('node:path').join(tempDir(t), 'usage.json')), logs = [];
   let finish;
-  const polling = new UsagePolling({ usage, codexUsage: new CodexUsageTracker(), enabled: () => ['claude'], options: () => ({}),
+  const polling = new UsagePolling({ trackers: { claude: usage, codex: new CodexUsageTracker() }, enabled: () => ['claude'], options: () => ({}),
     now: () => NOW, changed: () => {}, log: (record) => logs.push(record), read: () => new Promise((resolve, reject) => { finish = { resolve, reject }; }) });
   const reset = NOW / 1000 + 3600;
   const read = async (result) => {

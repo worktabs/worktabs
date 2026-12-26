@@ -7,6 +7,7 @@ declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
 declare const createUpdateCard: typeof import('../sidebar/update-card.js').createUpdateCard;
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
+declare const AGENT_NAMES: typeof import('../agents/agent-names.js').AGENT_NAMES;
 declare const runPending: typeof import('../button-feedback.js').runPending;
 declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPresses;
 declare const dialogKey: typeof import('./keys.js').dialogKey;
@@ -28,7 +29,8 @@ interface PageI18n {
 // What the clone dialog's page sends (cloneRequest in clone.js).
 type CloneSent = string | { url: string; place: number; root: string | null };
 
-type AccountProfile = { id: string; agent: 'claude' | 'codex'; name: string };
+// `agent` is an agent's id (agent-names.js).
+type AccountProfile = { id: string; agent: string; name: string };
 type AccountEdit = { action: 'add'; agent: AccountProfile['agent']; name: string }
   | { action: 'rename'; id: string; name: string }
   | { action: 'remove'; id: string };

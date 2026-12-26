@@ -5,6 +5,7 @@ const path = require('path');
 const { t } = require('../i18n');
 const pins = require('../harness/visualizers.json');
 const { editorFields, editorOverrides } = require('../code-server/editor-defaults');
+const { PROVIDERS, suggestsBranches } = require('../agents/providers');
 
 const TYPES = ['none', 'info', 'warning', 'error', 'question'];
 // Labels of a button that cancels, when cancelId does not say which does (as Electron does),
@@ -40,13 +41,15 @@ function dialogOptions(options = {}) {
 // GitHub, so that the form offers issues and pull requests; unless told it is not, it is. It
 // waits its turn with the others. Its page answers 0 once it has made the worktree; closed
 // without one, it answers 1.
-/** @param {{ repo?: string, name?: string, github?: boolean, accountLabel?: string }} [options] */
-function worktreeDialog({ repo, name, github, accountLabel } = {}) {
+/** @param {{ repo?: string, name?: string, github?: boolean, accountLabel?: string, suggests?: boolean }} [options] */
+function worktreeDialog({ repo, name, github, accountLabel, suggests } = {}) {
   return {
     kind: 'worktree',
     repo: text(repo),
     name: text(name),
     github: github !== false,
+    // Only an agent that cannot be asked for a branch name is noted: the form then offers none.
+    ...(suggests === false ? { suggests: false } : {}),
     ...(accountLabel ? { accountLabel: text(accountLabel) } : {}),
     buttons: [t('Create'), t('Cancel')],
     defaultId: 0,
@@ -95,6 +98,13 @@ function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
   };
 }
 
+// The agents the settings page must leave out of something, under `key`, named only when there are
+// any: the page itself lists every agent (agent-names.js).
+function lacking(key, has) {
+  const ids = Object.keys(PROVIDERS).filter((id) => !has(id));
+  return ids.length ? { [key]: ids } : {};
+}
+
 // The settings dialog returns 0 when saved and 1 when closed without saving.
 /** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
  *   accountProfiles?: { id: string, agent: string, name: string }[], permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
@@ -115,6 +125,9 @@ function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMo
     outboundRecording: outboundRecording === true,
     agents: Array.isArray(agents) ? agents.map(text) : [],
     ...(platform === 'win32' && Array.isArray(accountProfiles) ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
+    // Whether accounts are on or not: the page can turn them on.
+    ...lacking('noAccounts', (id) => Boolean(PROVIDERS[id].accounts)),
+    ...lacking('noBranchNames', suggestsBranches),
     defaultAgent: text(defaultAgent),
     codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
     // As the settings file has them: the page shows a value it does not offer as it is.

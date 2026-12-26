@@ -387,7 +387,7 @@ function inboxSetup(t, { policy = 'accept', sessionsToStart = ['auto', 'asked'],
     posted: [],
     post: post || (async (inbox, text) => { claude.posted.push([inbox, text]); }),
   });
-  f.router.delivery.claude = claude;
+  f.router.delivery.inboxes.set('claude', claude);
   f.router.delivery.policy = async () => policy;
   const fresh = [];
   f.runtime.fresh = async (tab, current) => {
@@ -528,7 +528,7 @@ test('a Claude child whose tab never gets ready asks for inspection without wait
 function codexSetup(t, { answer = { status: 'delivered', thread: 'th', turn: 'first' }, procs = ['51'], shown = true, base = setup, early = null } = {}) {
   const f = base(t);
   const starts = [], revealed = [];
-  f.runtime.showCodex = async (tab, current) => {
+  f.runtime.show = async (tab, current) => {
     assert.equal(current(), true);
     const links = new Map(procs.map(proc => [proc, { send: async command => { starts.push([proc, command]); await early?.(command); return answer; } }]));
     f.router.delivery.links.runs.set(tab.id, { key: 'k', links });
@@ -576,6 +576,12 @@ test('a Codex child is titled with the first line of its message, shortened', as
     await send.run({ ...args('app', 'codex'), message });
     assert.equal(starts[0][1].title, title);
   }
+});
+
+test('a Codex child takes a first message with line breaks as JSON text', async t => {
+  const { send, args, starts } = codexSetup(t);
+  const { assignment } = await send.run({ ...args('app', 'codex'), message: 'one\ntwo' });
+  assert.equal(starts[0][1].text, `[Worktabs assignment ${assignment} from main] ${JSON.stringify('one\ntwo')}`);
 });
 
 test('a Codex child gets a draft when its wrapper cannot start it, and asks for inspection when it may have started', async t => {

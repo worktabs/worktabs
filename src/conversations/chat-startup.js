@@ -6,22 +6,17 @@
 // one. Electron's frames and the dialog are injected, so fakes test it.
 const { t } = require('../i18n');
 const { AGENTS } = require('../agents/agents');
+const { providerOf } = require('../agents/providers');
 const { waitInPage } = require('./page-wait');
+const { reactChatStarted } = require('./webview-react');
 
-// Run in a chat's page: whether it has started, which it has once React has put its own elements
-// in #root, in place of what the page comes with (Codex's startup loader). The chats of Claude
-// Code and Codex both do.
-function chatStarted(document) {
-  const root = document.getElementById('root');
-  return !!root && [...root.children].some((child) => Object.keys(child).some((key) => key.startsWith('__reactFiber$')));
-}
+// Run in a React chat's page: whether it has started.
+const CHAT_STARTED_SCRIPT = `(${reactChatStarted})(document)`;
 
-const CHAT_STARTED_SCRIPT = `(${chatStarted})(document)`;
-
-// Waits in the chat's page, for up to `wait` milliseconds, until it has started. Resolves whether
-// it has.
-function chatStartedScript(wait) {
-  return `(${waitInPage})(() => (${chatStarted})(document), (started) => started, ${wait}, window)`;
+// Waits in the chat's page, for up to `wait` milliseconds, until it has started by `started`, the
+// agent's own check (ChatRules). Resolves whether it has.
+function chatStartedScript(wait, started = reactChatStarted) {
+  return `(${waitInPage})(() => (${started})(document), (started) => started, ${wait}, window)`;
 }
 
 const STUCK = Symbol('stuck');
@@ -49,7 +44,7 @@ async function notAnswering(frames, answerTimeout) {
 // object as VS Code writes the chat's page into it, and VS Code replaces the frame when the
 // extension sets the page again (Codex does after 30 seconds without its chat), so the minute
 // runs on across them.
-async function chatStartup(framesNow, { current, timeout = 60000, answerTimeout = 10000, pageWait = 5000,
+async function chatStartup(framesNow, { current, started = reactChatStarted, timeout = 60000, answerTimeout = 10000, pageWait = 5000,
   interval = 1000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
   const deadline = now() + timeout;
   for (;;) {
@@ -58,7 +53,7 @@ async function chatStartup(framesNow, { current, timeout = 60000, answerTimeout 
     const wait = Math.max(0, Math.min(pageWait, deadline - now()));
     // A frame disposed meanwhile is looked up again on the next check.
     const answers = await Promise.all(frames.map((frame) =>
-      within(frame.executeJavaScript(chatStartedScript(wait)).catch(() => false), wait + answerTimeout, STUCK)));
+      within(frame.executeJavaScript(chatStartedScript(wait, started)).catch(() => false), wait + answerTimeout, STUCK)));
     if (answers.includes(true)) return 'started';
     if (!current() || !framesNow().length) return 'gone';
     if (answers.includes(STUCK) && await notAnswering(framesNow(), answerTimeout)) return 'stuck';
@@ -77,14 +72,16 @@ function createChatStartupWatch({ current, chatFrames, versions, ask, rollback, 
   const told = new Set();
 
   // Watches the chat of `agent` that has just loaded in the tab's page, unless it is watched
-  // there already (its frame loads fake.html first, then the chat's page).
+  // there already (its frame loads fake.html first, then the chat's page). An agent that cannot
+  // tell whether its chat has started is not watched.
   async function watch(tab, agent) {
+    const started = providerOf(agent)?.chat.started;
     const key = `${tab.id}/${agent}`;
-    if (watching.has(key)) return;
+    if (!started || watching.has(key)) return;
     watching.add(key);
     let outcome;
     try {
-      outcome = await chatStartup(() => chatFrames(tab, agent), { current: () => current(tab), ...timing });
+      outcome = await chatStartup(() => chatFrames(tab, agent), { current: () => current(tab), started, ...timing });
     } finally {
       watching.delete(key);
     }

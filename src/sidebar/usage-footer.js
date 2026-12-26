@@ -1,12 +1,13 @@
-// The subscription usage at the foot of the side bar: Claude's and Codex's windows, each with
-// how much of it is used, how much of it has passed, and when it resets. Keeps the provider and the meaning of the percentage
-// visible, including at narrow widths.
+// The subscription usage at the foot of the side bar: each agent's windows, with how much of
+// each is used, how much of it has passed, and when it resets. Keeps the provider and the meaning
+// of the percentage visible, including at narrow widths.
 
 function createUsageFooter({ element, dom, t }) {
   const { el, agentIcon } = dom;
 
-  // `usage` is the state's { usage, claudeUsage, codexUsage }.
-  function render({ usage, claudeUsage, codexUsage }) {
+  // `usage` is the state's: { agent, name, windows, status, title } for each agent shown, in order
+  // (AccountUsage.view).
+  function render({ usage }) {
     // A refresh can reorder buckets while the user is reading a window's details.
     const active = element.ownerDocument.activeElement;
     const focusedKey = element.contains(active) && active.dataset.usageKey;
@@ -21,12 +22,8 @@ function createUsageFooter({ element, dom, t }) {
       if (key === focusedKey) restore = node;
     }
 
-    const providers = [];
-    if (claudeUsage) providers.push({ name: t('Claude'), ...claudeUsage, agent: 'claude' });
-    else if (usage.length) providers.push({ name: t('Claude'), windows: usage, agent: 'claude' });
-    if (codexUsage) providers.push({ name: t('Codex'), ...codexUsage, agent: 'codex' });
-    element.hidden = !providers.length;
-    element.replaceChildren(...providers.map((provider) => {
+    element.hidden = !usage.length;
+    element.replaceChildren(...usage.map((provider) => {
       const group = el('section', 'usage-provider');
       group.title = provider.title || '';
       const heading = el('div', 'usage-heading');

@@ -287,7 +287,7 @@ test('a switch of one agent\'s extensions waits only for that agent\'s turns and
     { id: 'f', name: 'quiet', server: 'running', codexObserved: true },
   ];
   const conversations = {
-    a: [{ state: 'working' }, { agent: 'codex', state: 'idle' }],
+    a: [{ agent: 'claude', state: 'working' }, { agent: 'codex', state: 'idle' }],
     b: [{ agent: 'codex', state: 'waiting' }],
   };
   const { updates } = setup({ tabs, conversations });

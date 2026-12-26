@@ -1,3 +1,4 @@
+const { randomUUID } = require('crypto');
 const { quotaWindow } = require('./codex-quota');
 const { t } = require('../i18n');
 const { timeText, windowPace } = require('../sidebar/time');
@@ -157,6 +158,50 @@ class CodexUsageTracker {
       : this.latest || (this.mode !== 'unknown' && !SUBSCRIPTION.has(this.mode)) ? t('Usage unavailable') : t('Waiting for usage');
     return { windows, status: (this.mode === 'unknown' || SUBSCRIPTION.has(this.mode)) && refreshStatus ? refreshStatus : status, received,
       title: [received, refreshTitle].filter(Boolean).join('\n') };
+  }
+
+  // ---- What UsagePolling and AccountUsage ask (UsageTrackerRules in providers.js) -------------
+
+  providerView(now = Date.now()) {
+    return this.view(now);
+  }
+
+  // The view of a sign-in that nothing reads in the background: null when it cannot be told whose
+  // quota it is.
+  unpolledView(view) {
+    if (this.mode === null || this.mode === 'apikey' || this.mode === 'changing') return view;
+    // A same-mode Codex update without identity normally keeps the previous
+    // snapshot until the poller rechecks it. There is no poller for such a sign-in.
+    return view.windows.length && this.accountKey ? view : null;
+  }
+
+  // While the account is changing, a read could not tell whose quota it got.
+  readBlocked() {
+    return this.mode === 'changing' ? 'account-changing' : null;
+  }
+
+  // The next read's time, which the last attempt's tooltip shows.
+  rescheduled(nextAt) {
+    if (this.refresh) this.refresh.nextAt = nextAt;
+  }
+
+  // A background read starts at `attemptAt`; returns what takes its result and says how it went.
+  readStarted(attemptAt, nextAt) {
+    const epoch = this.accountEpoch;
+    this.refresh = { active: true, attemptAt, nextAt };
+    this.refreshStatus = '';
+    return (result, now) => this.applyRefresh(result, randomUUID(), epoch, now);
+  }
+
+  readFinished(result, attemptAt, completedAt, nextAt) {
+    this.refresh = { active: false, attemptAt, completedAt, nextAt, ...result };
+    this.refreshStatus = result.outcome === 'success' ? '' : result.category === 'timeout' ? t('Usage refresh timed out')
+      : result.outcome === 'rejected' ? t('Usage refresh rejected') : t('Usage unavailable');
+  }
+
+  // For the diagnostic record of reads.
+  lastReceivedAt() {
+    return this.latest?.receivedAt ?? null;
   }
 }
 

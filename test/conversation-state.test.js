@@ -161,3 +161,13 @@ test('Claude ignores a late parent result but still takes the old prompt’s out
   assert.equal(snapshot().lastOutcome.status, 'failed');
   assert.equal(snapshot().owner, '102');
 });
+
+test('a conversation names its agent from its first hook, and a saved row without one is Claude’s', () => {
+  const store = new ConversationStore();
+  store.handle('tab', { hook_event_name: 'UserPromptSubmit', session_id: 'chat' }, '101');
+  assert.equal(store.conversations('tab')[0].agent, 'claude');
+  const restored = new ConversationStore();
+  restored.restoreHistory('tab', [{ sessionId: 'unnamed' }, { agent: 'other', sessionId: 'unknown', threadId: 'unknown' }]);
+  assert.deepEqual(restored.conversations('tab').map((row) => [row.id, row.agent]), [['unnamed', 'claude']]);
+  assert.equal(restored.history('tab')[0].agent, 'claude');
+});

@@ -5,18 +5,12 @@
 /** @typedef {{ id: string, name: string, managed: boolean, preset: string | null, exclude: string[],
  *   visible: { repositories: number, workspaces: number, conversations: number, waiting: number, tools: number } }} McpClient */
 /** @typedef {{ enabled: boolean, preset: string, exclude: string[], connected: number, earlier: number }} McpAgent */
+/** @typedef {{ allow: string, off: string, earlier: string, none: string, where: string, setup: string }} McpAgentWords */
 /** @typedef {{ file: string, enabled: boolean, port: number, defaultPort: number, state: string, endpoint: string,
- *   clients: McpClient[], agents: { claude: McpAgent, codex: McpAgent },
+ *   clients: McpClient[], agents: Record<string, McpAgent>, agentWords: Record<string, McpAgentWords>,
  *   targets: { path: string, name: string, kind: string, open: number }[] }} McpState */
 
 const MCP_CHECK = 'M3.5 8.5 6.5 11.5 12.5 4.75';
-
-/** @param {'claude' | 'codex' | 'other'} kind */
-function mcpSetupWhere(kind) {
-  if (kind === 'claude') return t('Add to "mcpServers" in ~/.claude.json:');
-  if (kind === 'codex') return t('Add to ~/.codex/config.toml:');
-  return t('Add an HTTP (Streamable HTTP) MCP server:');
-}
 
 function mcpPresetLabel(preset) {
   if (preset === 'delegate') return t('View, send and delegate');
@@ -42,7 +36,8 @@ const localMcp = {
   root: /** @type {HTMLElement} */ (document.getElementById('settings-mcp')),
   /** Tokens issued while this dialog is open, by client ID. */
   tokens: new Map(),
-  /** @type {Map<string, 'claude' | 'codex' | 'other'>} */
+  /** Which agent's settings file the setup help of a client shows, by client ID: none for any other program.
+   *  @type {Map<string, string>} */
   setupKind: new Map(),
   /** @type {Set<string>} */
   setupOpen: new Set(),
@@ -206,8 +201,8 @@ function renderLocalMcp() {
   const agents = mcpEl('div', 'mcp-section');
   agents.append(mcpEl('strong', '', t('Which agents can use Worktabs tools?')));
   root.append(agents, mcpEl('div', 'hint mcp-lead', t('Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. SSH tabs are not connected yet.')));
-  for (const agent of /** @type {const} */ (['claude', 'codex'])) root.append(mcpAgentCard(state, agent));
-  if (state.clients.length && (state.agents.claude.enabled || state.agents.codex.enabled)) {
+  for (const agent of Object.keys(state.agents)) root.append(mcpAgentCard(state, agent));
+  if (state.clients.length && Object.values(state.agents).some((info) => info.enabled)) {
     root.append(mcpEl('div', 'mcp-conflict', t('You also have clients below. If Claude Code or Codex is set up with one of their tokens, for example a "worktabs" entry in its settings, it sees the Worktabs tools twice. Worktabs does not change those settings. To use only the automatic connection, remove that entry from the agent\'s settings, then remove the client here.')));
   }
   const section = mcpEl('div', 'mcp-section');
@@ -219,35 +214,31 @@ function renderLocalMcp() {
   for (const client of state.clients) root.append(localMcp.editing === client.id ? mcpEditCard(client) : mcpCard(client));
 }
 
-const MCP_AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
-
 /**
  * One agent's switch. Worktabs connects the agent's processes it starts by itself, so there is
  * no token to copy.
  * @param {McpState} state
- * @param {'claude' | 'codex'} agent
+ * @param {string} agent
  */
 function mcpAgentCard(state, agent) {
   const info = state.agents[agent];
+  const words = state.agentWords[agent];
   const change = (/** @type {{ enabled?: boolean, preset?: string, exclude?: string[] }} */ changes) =>
     changeLocalMcp(() => window.host.mcp.agent(agent, changes));
   const card = mcpEl('div', `mcp-agent${info.enabled ? ' on' : ''}`);
   const head = mcpEl('div', 'mcp-agent-head');
   const label = mcpEl('label', 'agent-name');
-  label.append(mcpCheckbox(info.enabled, (on) => change({ enabled: on })),
-    agent === 'claude' ? t('Allow Claude Code to use Worktabs tools') : t('Allow Codex to use Worktabs tools'));
+  label.append(mcpCheckbox(info.enabled, (on) => change({ enabled: on })), words.allow);
   // Only the agents can delegate: Worktabs knows which conversation makes each of their calls.
   const preset = mcpPresetSelect(info.preset, (value) => change({ preset: value }), ['view', 'send', 'delegate']);
   preset.disabled = !info.enabled;
-  preset.setAttribute('aria-label', t('Access for {agent}', { agent: MCP_AGENT_NAMES[agent] }));
+  preset.setAttribute('aria-label', t('Access for {agent}', { agent: AGENT_NAMES[agent].label }));
   head.append(label, preset);
   card.append(head);
   const facts = mcpEl('div', 'facts');
   card.append(facts);
   if (!info.enabled) {
-    facts.append(mcpEl('span', 'muted', agent === 'claude'
-      ? t('When on, Worktabs gives each Claude Code it starts its own token and connects it. Nothing to copy or edit.')
-      : t('When on, Worktabs gives each Codex it starts its own token and connects it. Nothing to copy or edit.')));
+    facts.append(mcpEl('span', 'muted', words.off));
     return card;
   }
   facts.append(mcpEl('span', '', mcpPresetHelp(info.preset)));
@@ -260,29 +251,24 @@ function mcpAgentCard(state, agent) {
     localMcp.editing = localMcp.editing === key ? null : key;
     renderLocalMcp();
   }, 'link'));
-  facts.append(scope, mcpAgentStatus(state, agent, info));
+  facts.append(scope, mcpAgentStatus(state, words, info));
   if (localMcp.editing === key) card.append(mcpExcludeEditor(info.exclude, t('The agent sees every repository and folder, including worktrees and clones you open later, except the ones you check.'), (exclude) => change({ exclude })));
   return card;
 }
 
 /**
  * Which sessions have access, and what the ones started earlier need.
- * @param {McpState} state @param {'claude' | 'codex'} agent @param {McpAgent} info
+ * @param {McpState} state @param {McpAgentWords} words @param {McpAgent} info
  */
-function mcpAgentStatus(state, agent, info) {
+function mcpAgentStatus(state, words, info) {
   const line = mcpEl('span', 'mcp-agent-status');
   if (state.state !== 'listening') {
     line.append(mcpEl('span', 'mcp-dot warn'), t('Connects once Worktabs is listening.'));
     return line;
   }
   const parts = [t('{count} connected', { count: info.connected })];
-  if (info.earlier) {
-    parts.push(agent === 'claude'
-      ? t('{count} started before this was turned on. Start a new conversation to connect it.', { count: info.earlier })
-      : t('{count} started before this was turned on. Restart its tab to connect it.', { count: info.earlier }));
-  } else if (!info.connected) {
-    parts.push(agent === 'claude' ? t('Conversations you start from now on connect.') : t('Codex connects when it starts in a tab.'));
-  }
+  if (info.earlier) parts.push(words.earlier);
+  else if (!info.connected) parts.push(words.none);
   line.append(mcpEl('span', `mcp-dot ${info.earlier ? 'warn' : info.connected ? 'on' : ''}`), parts.join(' · '));
   return line;
 }
@@ -417,18 +403,22 @@ function mcpSteps(client, token) {
   const steps = mcpEl('div', 'mcp-steps');
   // Not guessed from the name: a client called "codex" says nothing about what connects with it.
   const kind = localMcp.setupKind.get(client.id) || 'other';
+  const { agentWords, endpoint } = /** @type {McpState} */ (localMcp.state);
+  const own = Object.hasOwn(agentWords, kind) ? agentWords[kind] : undefined;
   const tabs = mcpEl('div', 'mcp-seg');
   tabs.setAttribute('role', 'tablist');
-  for (const [value, label] of /** @type {const} */ ([['claude', 'Claude Code'], ['codex', 'Codex'], ['other', t('Other')]])) {
+  const kinds = [...Object.keys(agentWords).map((agent) => [agent, AGENT_NAMES[agent].label]), ['other', t('Other')]];
+  for (const [value, label] of kinds) {
     const tab = mcpButton(label, () => { localMcp.setupKind.set(client.id, value); renderLocalMcp(); }, value === kind ? 'on' : '');
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(value === kind));
     tabs.append(tab);
   }
-  const text = mcpSetup(kind, localMcp.state.endpoint, token || t('<token>'));
+  const text = mcpSetup(own?.setup, endpoint, token || t('<token>'));
   const pre = mcpEl('pre', '', text);
   const row = mcpEl('div', 'mcp-steps-head');
-  row.append(mcpEl('span', 'hint', mcpSetupWhere(kind)), mcpButton(t('Copy'), () => window.host.mcp.copy(text)));
+  row.append(mcpEl('span', 'hint', own ? own.where : t('Add an HTTP (Streamable HTTP) MCP server:')),
+    mcpButton(t('Copy'), () => window.host.mcp.copy(text)));
   steps.append(tabs, row, pre, mcpEl('div', 'hint', t('Keep the token out of shared settings, project files and command lines. Use a separate client for each program.')));
   return steps;
 }

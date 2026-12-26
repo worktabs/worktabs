@@ -36,15 +36,19 @@ test('placeholderUrl draws a bar filled to the part done, only when it is known'
 });
 
 test('tabPlaceholder says what the tab is waiting for', () => {
-  assert.deepEqual(tabPlaceholder('app', 'initial', 'ignored', false), { title: 'app', detail: 'Suspended. Select the tab to start it.', progress: null });
-  assert.equal(tabPlaceholder('app', 'starting', '', true).detail, 'Preparing code-server and extensions…');
-  assert.equal(tabPlaceholder('app', 'starting', '', false).detail, 'Starting code-server…');
-  assert.equal(tabPlaceholder('app', 'starting', 'Installing', true).detail, 'Installing');
-  assert.match(tabPlaceholder('app', 'suspended', '', false).detail, /^Suspended. Click the tab/);
-  assert.deepEqual(tabPlaceholder('app', 'error', 'boom', false), { title: 'Could not start app', detail: 'boom', progress: null });
+  assert.deepEqual(tabPlaceholder('app', 'initial', 'ignored', false, 'Claude'), { title: 'app', detail: 'Suspended. Select the tab to start it.', progress: null });
+  assert.equal(tabPlaceholder('app', 'starting', '', true, 'Claude').detail, 'Preparing code-server and extensions…');
+  assert.equal(tabPlaceholder('app', 'starting', '', false, 'Claude').detail, 'Starting code-server…');
+  assert.equal(tabPlaceholder('app', 'starting', 'Installing', true, 'Claude').detail, 'Installing');
+  // A suspended tab names its own agent, not Claude for every tab (#593).
+  for (const agent of ['Claude', 'Codex']) {
+    assert.equal(tabPlaceholder('app', 'suspended', '', false, agent).detail,
+      `Suspended. Click the tab to start it. ${agent} conversations can be resumed from the history.`);
+  }
+  assert.deepEqual(tabPlaceholder('app', 'error', 'boom', false, 'Claude'), { title: 'Could not start app', detail: 'boom', progress: null });
   // Only a starting tab shows how far its download or extracting has gone.
-  assert.equal(tabPlaceholder('app', 'starting', 'Downloading code-server 4.146.0 for WSL… 21 / 210 MB', false, 0.1).progress, 0.1);
-  assert.equal(tabPlaceholder('app', 'error', 'boom', false, 0.1).progress, null);
+  assert.equal(tabPlaceholder('app', 'starting', 'Downloading code-server 4.146.0 for WSL… 21 / 210 MB', false, 'Claude', 0.1).progress, 0.1);
+  assert.equal(tabPlaceholder('app', 'error', 'boom', false, 'Claude', 0.1).progress, null);
 });
 
 test('startup snapshots measure real transitions while byte updates preserve elapsed time', () => {

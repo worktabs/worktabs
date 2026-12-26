@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { presetActions } = require('./access');
+const { conversationIdOf } = require('../agents/providers');
 
 function discovery(tabs, sessions) {
   const key = crypto.randomBytes(32);
@@ -29,8 +30,8 @@ function discovery(tabs, sessions) {
     for (const { workspace, scope, tab } of workspaces(client, action)) {
       for (const row of sessions.displayRows(tab.id)) {
         if (row.subagent || row.ephemeral) continue;
-        const provider = row.agent || 'claude';
-        const target = provider === 'codex' ? row.threadId : row.id;
+        const provider = row.agent;
+        const target = conversationIdOf(row);
         if (!target || (scope.conversations !== '*' && !scope.conversations.includes(provider + ':' + target))) continue;
         const live = sessions.identity(tab.id, row.id);
         if (!live) continue;

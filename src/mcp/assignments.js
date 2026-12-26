@@ -5,10 +5,10 @@ const { addWorktree, mainWorktree, planCheckout, repoRoot, currentBranch } = req
 const { sameFolder, irreversible } = require('./delivery');
 const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
-const { inboxText } = require('./claude-inbox');
 const { withParent } = require('./agent-tokens');
 const { branchName } = require('./grants');
 const { parseWslPath } = require('../wsl/wsl');
+const { conversationIdOf, mcpAgents, mcpOf } = require('../agents/providers');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
 const request = { requestId: id, workspace: id };
@@ -43,7 +43,7 @@ function reachable(parent) {
 }
 
 function selector(target) {
-  return target.provider + ':' + (target.row.threadId || target.row.id);
+  return target.provider + ':' + conversationIdOf(target.row);
 }
 
 function identity(target) {
@@ -71,9 +71,9 @@ function titleOf(text) {
 }
 
 class Assignments {
-  // `timing`: how long a new Claude conversation's start must be quiet before its inbox is taken,
-  // how long to wait for one at most, and how long the posted assignment may take to show up in
-  // its transcript.
+  // `timing`, for a start without a draft: how long the conversations it opens must have been
+  // quiet before the last one is taken, how long to wait for a conversation at most, and how long
+  // the sent assignment may take to show up.
   constructor({ file, delivery, tabs, sessions, runtime, timing = { quiet: 1500, limit: 30000, confirm: 300000 } }) {
     this.timing = timing;
     this.ledger = new Ledger(file);
@@ -105,7 +105,8 @@ class Assignments {
       request, args => this.start(client, 'create_worktree', args)));
     if (allowed('start_conversation')) tools.push(operation('start_conversation',
       'Open a new conversation with an attributed first message. Claude receives it as a message from another session; Codex starts a new thread with it. When that cannot happen, as for a Claude whose settings hold those messages, the target gets a draft a human submits. Repeat the same request for its actual conversation reference.',
-      { ...request, provider: { type: 'string', enum: ['codex', 'claude'] }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
+      // Clients have always been told of Codex before Claude.
+      { ...request, provider: { type: 'string', enum: mcpAgents().reverse() }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
       args => this.start(client, 'start_conversation', args)));
     if (allowed('return_events')) tools.push(operation('cancel_assignment',
       'Stop tracking an assignment and suppress its unsent report. Does not interrupt the provider or undo work.',
@@ -182,7 +183,8 @@ class Assignments {
     // The parent runs on this machine or in WSL, whose report the distribution's agent delivers.
     if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
         !sameFolder(parent.row.cwd, parent.tab.folder) || !reachable(parent)) return { status: 'unavailable' };
-    if (args.provider && (!scope.providers?.includes(args.provider) || !this.runtime.providers().includes(args.provider))) {
+    if (args.provider && (!mcpOf(args.provider) || !scope.providers?.includes(args.provider) ||
+        !this.runtime.providers().includes(args.provider))) {
       return { status: 'unsupported_provider' };
     }
     const entry = { key, hash, owner, action, alias: scope.alias, scope: scopeKey(scope, client), provider: args.provider,
@@ -288,9 +290,8 @@ class Assignments {
     const active = () => this.tabs.get(tab.id) === tab && valid() && local(folder) &&
       this.runtime.providers().includes(entry.provider);
     const text = message.replace(/\r\n/g, '\n').trim();
-    // Codex renders newlines as paragraphs and can submit different spacing.
-    // Quote multiline content so the reviewed draft has an exact fingerprint.
-    const body = entry.provider === 'codex' && /[\r\n]/.test(text) ? JSON.stringify(text) : text;
+    const agent = mcpOf(entry.provider);
+    const body = agent.messageText ? agent.messageText(text) : text;
     const instruction = entry.returns
       ? 'Reply with one line "Worktabs ' + entry.id + ' result: your summary" (max 512 characters). Use question or failure instead of result when needed. '
       : '';
@@ -298,8 +299,7 @@ class Assignments {
     const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active, title: titleOf(text) };
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();
-    if (entry.provider === 'claude' && this.delivery.claude && await this.inboxStart(entry, pending, prompt, current)) return;
-    if (entry.provider === 'codex' && this.runtime.showCodex && await this.codexStart(entry, pending, prompt, current)) return;
+    if (agent.start && await agent.start(this, pending, prompt, current)) return;
     if (entry.status !== 'opening') return;
     const opened = await this.runtime.first(tab, prompt, entry.provider, current);
     if (entry.status !== 'opening') return;
@@ -309,102 +309,23 @@ class Assignments {
     this.ledger.save(entry, { status: 'review_required' });
   }
 
-  // A Claude child gets its assignment through the inbox of a new, empty conversation, so nobody
-  // has to submit a draft. Resolves false to fall back to the draft: when the folder's settings
-  // hold or refuse messages from other sessions, no new conversation turns up, or nothing could
-  // be written to its inbox. Only a conversation that started fresh after the request counts: a
-  // resumed one has a history the assignment was not meant to see.
-  async inboxStart(entry, pending, prompt, current) {
-    const { tab, client } = pending;
-    const claude = this.delivery.claude;
-    if (await this.delivery.policy(tab).catch(() => 'unknown') !== 'accept' || !current()) return false;
-    const known = new Set([...this.sessions.sessions.keys(), ...claude.sessions.keys()]);
-    const arrivals = [];
-    const listen = (tabId, proc, session, source) => {
-      if (tabId === tab.id && source === 'startup' && !known.has(session)) arrivals.push({ proc, session, at: Date.now() });
-    };
-    claude.on('session', listen);
-    let chosen = null;
-    try {
-      const opened = await this.runtime.fresh(tab, current);
-      if (opened === null) {
-        this.finish(entry, 'inspect_target');
-        return true;
-      }
-      if (!opened) return false;
-      // The chat of a tab just opened can start an empty conversation of its own as well. The one
-      // asked for starts last.
-      for (const end = Date.now() + this.timing.limit; current() && Date.now() < end;) {
-        const last = arrivals.at(-1);
-        if (last && Date.now() - last.at >= this.timing.quiet) { chosen = last; break; }
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-    } finally {
-      claude.off('session', listen);
-    }
-    if (!chosen || !current() || entry.status !== 'opening') return false;
-    const inbox = claude.get(chosen.session, tab.id, chosen.proc);
-    if (!inbox || this.sessions.sessions.get(chosen.session)?.turnId) return false;
-    Object.assign(pending, { session: chosen.session, proc: chosen.proc, marker: crypto.randomUUID() });
-    try {
-      await claude.post(inbox, inboxText({ source: 'Worktabs assignment', client: client.id, message: prompt }, pending.marker));
-    } catch {
-      delete pending.marker;
-      return false;
-    }
-    // The transcript may have confirmed it already.
-    if (entry.status !== 'opening') return true;
-    pending.timer = setTimeout(() => this.finish(entry, 'inspect_target'), this.timing.confirm);
-    pending.timer.unref();
-    this.ledger.save(entry, { status: 'pending' });
-    return true;
-  }
-
-  // A Codex child starts in a new thread that its wrapper opens (codex-delivery.js), with the
-  // assignment as its first message, so nobody has to submit a draft. Resolves false to fall back
-  // to the draft: when the tab's Codex is not connected to Worktabs, as with a wrapper from before
-  // this version or more than one Codex process, or when nothing could start.
-  async codexStart(entry, pending, prompt, current) {
-    const { tab } = pending;
-    const shown = await this.runtime.showCodex(tab, current);
-    if (shown === null) {
-      this.finish(entry, 'inspect_target');
-      return true;
-    }
-    if (!shown) return false;
-    let found = null;
+  // For an agent's start (McpRules.start): asks `found` every tenth of a second until it answers,
+  // the start may no longer happen (`current`), or the time limit passes.
+  async until(current, found) {
     for (const end = Date.now() + this.timing.limit; current() && Date.now() < end;) {
-      const links = this.delivery.links.runs.get(tab.id)?.links;
-      if (links && links.size > 1) return false;
-      if (links?.size === 1) {
-        found = [...links][0];
-        break;
-      }
+      const value = found();
+      if (value !== undefined) return value;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    if (!found || !current() || entry.status !== 'opening') return false;
-    const [proc, link] = found;
-    const result = await link.send({ type: 'start', cwd: tab.folder, text: prompt, title: pending.title });
-    if (entry.status !== 'opening') {
-      // Its prompt can turn up before the receipt and start the assignment first: show it all the same.
-      if (entry.status === 'started' && result.status === 'delivered' && result.thread) this.runtime.reveal?.(tab, result.thread);
-      return true;
-    }
-    if (['unavailable', 'busy'].includes(result.status)) return false;
-    // It may have started: a draft could start the same work twice.
-    if (result.status !== 'delivered' || !result.thread || !current()) {
-      this.finish(entry, 'inspect_target');
-      return true;
-    }
-    // The conversation store keys a Codex thread by its tab as well.
-    Object.assign(pending, { session: `codex:${tab.id}:${result.thread}`, proc, turn: result.turn, direct: true });
-    this.runtime.reveal?.(tab, result.thread);
-    this.claim(pending);
-    if (entry.status !== 'opening') return true;
+    return undefined;
+  }
+
+  // For an agent's start: the message is on its way, and its turn has a while to show up.
+  sent(pending) {
+    const { entry } = pending;
     pending.timer = setTimeout(() => this.finish(entry, 'inspect_target'), this.timing.confirm);
     pending.timer.unref();
     this.ledger.save(entry, { status: 'pending' });
-    return true;
   }
 
   // The thread of a Codex start turns up in the tab's conversations a little after its receipt.

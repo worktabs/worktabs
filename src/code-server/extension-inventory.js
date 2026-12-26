@@ -81,9 +81,9 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     return best;
   }
 
-  // Desktop imports do not record the members of the Codex pack.
+  // Desktop imports do not record the members of an agent's extension pack.
   function bundledIds(record) {
-    return record.bundled || (record.id === CODEX ? AGENTS.codex.pack : []);
+    return record.bundled || (Object.values(AGENTS).find((agent) => agent.extension.toLowerCase() === record.id)?.pack ?? []);
   }
 
   function packMembers(records) {

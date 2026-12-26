@@ -38,4 +38,13 @@ async function newCodexConversation(api) {
   }
 }
 
-module.exports = { codexActive, revealCodexThread, newCodexConversation };
+// Shows the Codex chat in the side bar and leaves the focus where it is.
+async function showCodexChat(api) {
+  try {
+    await api.commands.executeCommand('chatgpt.openSidebar', { preserveFocus: true });
+  } catch {
+    await api.commands.executeCommand('chatgpt.newChat');
+  }
+}
+
+module.exports = { codexActive, revealCodexThread, newCodexConversation, showCodexChat };

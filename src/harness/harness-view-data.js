@@ -1,8 +1,9 @@
 // What the Harness view (src/harness-view/) is sent for a repository: its record, its design read
-// from the files now, the day each of its hooks was added, and the other repositories with a
-// record to switch to. Runs no Electron code, so the tests can load it.
+// from the files now, the day each of its hooks was added, the agents it counts, and the other
+// repositories with a record to switch to. Runs no Electron code, so the tests can load it.
 const fs = require('fs');
 const path = require('path');
+const { harnessAgents } = require('../agents/providers');
 const { mapLimit } = require('../util');
 const { readDesign } = require('./harness-design');
 const { fileStat } = require('../wsl/wsl-files');
@@ -66,7 +67,7 @@ async function recordedRepos(dataDir) {
   await mapLimit(ids, 4, async (id) => {
     try {
       const record = JSON.parse(await fs.promises.readFile(path.join(dir, id, 'harness.json'), 'utf8'));
-      const days = [...Object.keys(record?.days || {}), ...Object.keys(record?.codexDays || {})].sort();
+      const days = harnessAgents().flatMap(({ daysKey }) => Object.keys(record?.[daysKey] || {})).sort();
       if (typeof record?.repo === 'string' && days.length) found.push({ repo: record.repo, label: repoLabel(record.repo), last: days.at(-1) });
     } catch {}
   });
@@ -97,7 +98,7 @@ function reportData(record) {
 async function harnessViewData({ repo, folder = repo, record, home, runGit, stat }) {
   const design = await readDesign(folder, { home });
   const [since, changes] = await Promise.all([hookSince(folder, design, { runGit, stat }), harnessChanges(folder, runGit)]);
-  return { repo, label: repoLabel(repo), ...reportData(record), design, hookSince: since, changes };
+  return { repo, label: repoLabel(repo), ...reportData(record), design, hookSince: since, changes, agents: harnessAgents() };
 }
 
 // Only send commit IDs and local dates. Subjects can contain user content.

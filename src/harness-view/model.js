@@ -1,6 +1,7 @@
 // What the Harness view shows, built from a repository's record (harness-record.js) and its
 // design. Shared by the page and the unit tests.
 const harnessModel = (() => {
+  const names = typeof module === 'object' ? require('../agents/agent-names').AGENT_NAMES : AGENT_NAMES;
   // The tool events whose hooks run once per matching tool call.
   const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied'];
   // Claude Code sometimes writes these in place of a hook's command; which hook it was is lost.
@@ -317,13 +318,13 @@ const harnessModel = (() => {
     return { claude: size, agents: design.nodes.find((n) => n.id === 'ctx:AGENTS.md')?.tokens ?? null };
   }
 
-  // A complete activity day needs both turn and tool counters from local midnight.
+  // A complete activity day needs its agent's counters from local midnight.
   // Keep earlier observations visible even when the start of either counter is unknown.
   // `excludedDays` (reportData in harness-view-data.js) can go after 2027-01-14. See #485.
-  function coverageFor(record, picked, provider, excludedDays) {
-    return ['claude', 'codex'].filter((agent) => provider === 'all' || agent === provider).map((agent) => {
-      const counters = agent === 'claude' ? ['turns', 'tools'] : ['codex'];
+  function coverageFor(record, picked, provider, excludedDays, agents) {
+    return agents.filter(({ id }) => provider === 'all' || id === provider).map(({ id: agent, counters }) => {
       const start = Math.max(...counters.map((key) => Date.parse(record.counting?.[key])));
+      // The old rebuild filled Claude Code's days only.
       const excluded = agent === 'claude' ? excludedDays.filter((day) => picked.includes(day)) : [];
       return { agent, start: Number.isFinite(start) ? start : null, excluded,
         days: 0, active: 0, comparable: 0, sessions: 0, startsOnly: 0, turns: 0, tools: 0,
@@ -355,21 +356,23 @@ const harnessModel = (() => {
 
   // A request, a denial and a question are independent signals. In particular
   // PermissionDenied need not have a corresponding PermissionRequest.
-  function activity(record, picked, provider, excludedDays = []) {
-    const coverage = coverageFor(record, picked, provider, excludedDays);
-    const usage = codexTokens(provider === 'claude' ? [] : picked.map((day) => record.codexDays?.[day]).filter(Boolean));
+  // `agents`: those the report counts, each with the record's key of its days (harnessAgents).
+  function activity(record, picked, provider, excludedDays = [], agents) {
+    const coverage = coverageFor(record, picked, provider, excludedDays, agents);
+    const daysKeys = new Map(agents.map((agent) => [agent.id, agent.daysKey]));
+    // What only one agent records is summed while that agent is shown: Codex's tokens and
+    // inventory, Claude Code's hook times and denial outcomes.
+    const shown = (id) => coverage.some((row) => row.agent === id);
+    const usage = codexTokens(shown('codex') ? picked.map((day) => record.codexDays?.[day]).filter(Boolean) : []);
     const a = { coverage, selected: picked.length, days: 0, active: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
-      tokens: usage.total, timing: hookTotals(record, provider === 'codex' ? [] : picked), approvals: {}, history: [], codex: { usage, days: 0, tools: {}, mcp: {}, skills: {} } };
+      tokens: usage.total, timing: hookTotals(record, shown('claude') ? picked : []), approvals: {}, history: [], codex: { usage, days: 0, tools: {}, mcp: {}, skills: {} } };
     for (const day of picked) {
-      const claude = provider !== 'codex' && record.days?.[day];
-      const codex = provider !== 'claude' && record.codexDays?.[day];
-      if (!claude && !codex) continue;
+      const recorded = coverage.map((row) => ({ row, source: record[daysKeys.get(row.agent)]?.[day] })).filter(({ source }) => source);
+      if (!recorded.length) continue;
       a.days++;
       const daily = { day, requests: 0, denials: 0, questions: 0 };
       let active = false;
-      for (const row of coverage) {
-        const source = row.agent === 'codex' ? codex : claude;
-        if (!source) continue;
+      for (const { row, source } of recorded) {
         row.days++;
         row.sessions += source.sessions || 0;
         for (const [name, n] of Object.entries(source.skills || {})) add(row.invocations, name, n);
@@ -388,11 +391,13 @@ const harnessModel = (() => {
         row.turns += source.turns || 0;
         row.tools += calls;
         for (const key of ['agents', 'skills', 'mcp']) row[key] += sum(Object.values(source[key] || {}));
-        for (const field of ['permissions', 'denials', 'questions']) {
+        // Only Claude Code records denial outcomes, and the report's column of them is its own.
+        const denies = row.agent === 'claude';
+        for (const field of denies ? ['permissions', 'denials', 'questions'] : ['permissions', 'questions']) {
           for (const [tool, count] of Object.entries(source[field] || {})) {
             const kind = field === 'permissions' ? (tool === 'AskUserQuestion' ? 'questions' : 'requests') : field;
-            const id = (source === codex ? 'Codex' : 'Claude Code') + ' · ' + tool;
-            const byTool = (a.approvals[id] ||= { requests: 0, denials: source === codex ? null : 0, questions: 0 });
+            const id = names[row.agent].label + ' · ' + tool;
+            const byTool = (a.approvals[id] ||= { requests: 0, denials: denies ? 0 : null, questions: 0 });
             if (kind === 'requests') row.requests += count;
             daily[kind] += count;
             byTool[kind] += count;
@@ -400,6 +405,7 @@ const harnessModel = (() => {
         }
       }
       if (active) a.active++;
+      const codex = shown('codex') && record.codexDays?.[day];
       if (codex) {
         a.codex.days++;
         for (const key of ['tools', 'skills', 'mcp']) {
@@ -420,12 +426,12 @@ const harnessModel = (() => {
 
   // Compare at most a week on either side. The commit day may contain
   // activity under both versions. Today is still incomplete.
-  function aroundChange(record, change, now, provider, excludedDays = []) {
+  function aroundChange(record, change, now, provider, excludedDays = [], agents) {
     const days = periodDays(30, now).slice(0, -1);
     const i = days.indexOf(change);
     const width = Math.min(7, i, days.length - i - 1);
     if (width < 1) return null;
-    const window = (picked) => ({ from: picked[0], to: picked.at(-1), ...activity(record, picked, provider, excludedDays) });
+    const window = (picked) => ({ from: picked[0], to: picked.at(-1), ...activity(record, picked, provider, excludedDays, agents) });
     const before = window(days.slice(i - width, i));
     const after = window(days.slice(i + 1, i + 1 + width));
     // A single active date on either side gives no evidence of repeatability.

@@ -159,9 +159,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
 
   /** @param {string} agent */
   function agentLabel(agent) {
-    if (agent === 'claude') return 'Claude';
-    if (agent === 'codex') return 'Codex';
-    return t('Not known');
+    return AGENT_NAMES[agent]?.short ?? t('Not known');
   }
 
   /** @param {string} key @param {string} value */

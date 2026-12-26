@@ -2,21 +2,21 @@
 // written to local-mcp.json at once. The listener reads that file on each
 // request, so turning access off, revoking a token or changing what a
 // client may do applies without a restart. Only starting the listener or
-// moving it to another port needs one. Claude Code and Codex get their own
-// switches: Worktabs connects the processes it launches (agent-tokens.js).
+// moving it to another port needs one. Each agent with local MCP gets its own
+// switch: Worktabs connects the processes it launches (agent-tokens.js).
 const crypto = require('node:crypto');
 const http = require('node:http');
 const { inspectGrants, validGrants, presets, agentPresets } = require('./grants');
 const { expandGrants, presetActions } = require('./access');
 const { replaceFileSync } = require('../replace-file');
-const { agents, isAgent } = require('./agent-tokens');
+const { mcpAgents, mcpOf } = require('../agents/providers');
 
 const defaultPort = 48741;
 
 /**
  * @typedef {{ port: number, state: 'starting' | 'listening' | 'failed', code: string | null }} ListenerStatus
  * @typedef {{ id: string, token: string }} Issued
- * @typedef {{ agent: 'claude' | 'codex', tabId: string, procId: string }} AgentProc
+ * @typedef {{ agent: string, tabId: string, procId: string }} AgentProc
  */
 
 /** @param {string} value */
@@ -156,15 +156,28 @@ class LocalMcpSettings {
         exclude: client.access?.exclude ?? [],
         visible: this.visible(expanded.clients.find(/** @param {any} c */ c => c.id === client.id)),
       })),
-      agents: Object.fromEntries(agents.map(agent => [agent, this.agentStatus(config, agent)])),
+      agents: Object.fromEntries(mcpAgents().map(agent => [agent, this.agentStatus(config, agent)])),
     };
+  }
+
+  /**
+   * The words of each agent's card and setup help, for the page to show with `status`: a page
+   * cannot ask an agent's module. It puts the token in place of {token} in `setup`.
+   * @param {{ endpoint: string, agents: Record<string, { earlier: number }> }} status
+   */
+  agentWords({ endpoint, agents }) {
+    return Object.fromEntries(Object.entries(agents).map(([agent, { earlier }]) => {
+      const { settings, setup } = mcpOf(agent);
+      return [agent, { allow: settings.allow(), off: settings.off(), earlier: settings.earlier(earlier), none: settings.none(),
+        where: setup.where(), setup: setup.text(endpoint, '{token}') }];
+    }));
   }
 
   /**
    * An agent's switch, and which of its processes have access. A process started before the
    * agent was turned on has none until it starts again: Claude Code in a new conversation,
    * Codex when its tab restarts.
-   * @param {any} config @param {'claude' | 'codex'} agent
+   * @param {any} config @param {string} agent
    */
   agentStatus(config, agent) {
     const saved = config?.agents?.[agent];
@@ -225,12 +238,12 @@ class LocalMcpSettings {
    * @param {{ enabled?: boolean, preset?: string, exclude?: string[] }} changes
    */
   setAgent(agent, changes) {
-    if (!isAgent(agent)) throw new Error('invalid');
+    if (!mcpOf(agent)) throw new Error('invalid');
     const config = this.load();
     const saved = config.agents?.[agent];
     const preset = changes.preset ?? saved?.access.preset ?? 'view';
     const exclude = changes.exclude ?? saved?.access.exclude ?? [];
-    if (!agentPresets[agent].includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');
+    if (!agentPresets.includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');
     const enabled = changes.enabled ?? saved?.enabled ?? false;
     config.agents = { ...config.agents, [agent]: { enabled: !!enabled, access: { preset, exclude: [...new Set(exclude)] } } };
     this.save(config);
