@@ -4,6 +4,17 @@ const { hostKeyAction } = require('../src/window/host-keys');
 
 const key = (input) => ({ type: 'keyDown', control: false, alt: false, shift: false, meta: false, ...input });
 
+test('plain Escape in a Home viewer returns to the work view', () => {
+  const escape = key({ key: 'Escape' });
+  assert.equal(hostKeyAction(escape, { viewerFocused: true }), 'back');
+  assert.equal(hostKeyAction(escape), null);
+  assert.equal(hostKeyAction(escape, { viewerFocused: true, dialogOpen: true }), null);
+  for (const modifier of ['control', 'alt', 'meta', 'shift', 'isAutoRepeat']) {
+    assert.equal(hostKeyAction({ ...escape, [modifier]: true }, { viewerFocused: true }), null);
+  }
+  assert.equal(hostKeyAction({ ...escape, type: 'keyUp' }, { viewerFocused: true }), null);
+});
+
 test('only an active startup panel can take F6 outside dialogs', () => {
   const f6 = key({ key: 'F6' });
   assert.equal(hostKeyAction(f6), null);

@@ -141,10 +141,10 @@ test('stalled items leave out the main and current worktrees, busy conversations
 });
 
 test('the card shows the items of the scope and the chips of what each one holds', () => {
-  const items = [{ key: 'a', sameRepo: true }, { key: 'b', sameRepo: false }];
+  const items = [{ key: 'a', sameRepo: true }, { key: 'b', sameRepo: false, current: true }];
   assert.deepEqual(stalledModel.visible(items, 'all').map((item) => item.key), ['a', 'b']);
   assert.deepEqual(stalledModel.visible(items, 'repo').map((item) => item.key), ['a']);
-  assert.deepEqual(stalledModel.visible(items, 'worktree'), []);
+  assert.deepEqual(stalledModel.visible(items, 'worktree').map((item) => item.key), ['b']);
   assert.equal(stalledModel.ageDays(daysAgo(9) - 1000, NOW), 9);
 
   const { chips, chipText } = stalledModel;
@@ -242,6 +242,23 @@ test('the card\'s actions go through the existing paths, for listed items only',
   old.background = true;
   await feed.command({ type: 'stalled-archive', key: 'old' }, active);
   assert.deepEqual(calls, []);
+});
+
+test('the stalled scope can include another open worktree and still protects the active one', async () => {
+  const { feed, calls, at, active } = feedSetup();
+  const target = { folder: at('a'), repo: active.repo };
+  const otherRepo = { folder: at('x'), repo: path.resolve('/other') };
+  const { items } = await feed.data(active, target);
+  assert.deepEqual(stalledModel.visible(items, 'worktree').map((item) => item.key), [at('a'), 'old']);
+  assert.ok(!items.some((item) => item.folder === active.folder));
+  const { items: otherItems } = await feed.data(active, otherRepo);
+  assert.deepEqual(stalledModel.visible(otherItems, 'repo').map((item) => item.key), [at('x')]);
+  await feed.command({ type: 'stalled-remove', key: at('a') }, active, otherRepo, 'repo');
+  await feed.command({ type: 'stalled-remove', key: at('a') }, target, target, 'worktree');
+  await feed.command({ type: 'stalled-archive', key: 'old' }, target, target, 'all');
+  assert.deepEqual(calls, [], 'stale actions cannot target an active worktree or a different scope');
+  await feed.command({ type: 'stalled-remove', key: at('a') }, active, target, 'worktree');
+  assert.deepEqual(calls, [['confirmRemove', at('a'), active.repo]]);
 });
 
 test('a pull request chip opens the pull request of a listed item', async () => {

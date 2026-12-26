@@ -2,6 +2,7 @@ const { posix } = require('node:path');
 const { chatAgent } = require('./chat-frames');
 const { firstAnswer } = require('./secondary-sidebar');
 
+const LINK_AGE_MS = 3000;
 const CHAT_FILE_LINKS = `(() => {
   if (window.worktabsTakeFileLink) return;
   let pending;
@@ -40,18 +41,28 @@ function filePath(value, folder = '/', reference = false) {
 }
 
 // The workbench can reveal the previous model while Monaco loads the linked file.
-async function openedChatFile(contents, since) {
+async function openedChatFile(contents, since, activeCustomEditor) {
   const frames = contents.mainFrame.framesInSubtree.filter(chatAgent);
   const links = await Promise.all(frames.map((frame) => frame.executeJavaScript('window.worktabsTakeFileLink?.()').catch(() => null)));
   const now = Date.now();
-  const link = links.filter((entry) => entry?.at >= since && entry.at <= now && now - entry.at < 3000)
+  const link = links.filter((entry) => entry?.at >= since && entry.at <= now && now - entry.at < LINK_AGE_MS)
     .sort((a, b) => b.at - a.at)[0];
   if (!link) return false;
   const folder = new URL(contents.getURL()).searchParams.get('folder');
   const target = filePath(link.target, folder, link.reference);
   if (!target) return false;
-  const matches = async () => filePath(await contents.executeJavaScript(EDITOR_FILE_SCRIPT)) === target;
-  return Boolean(await firstAnswer(matches, Boolean, { attempts: 10, interval: 100 }));
+  // Image previews have no Monaco model. Only the extension knows their full path.
+  const recent = () => Date.now() - link.at < LINK_AGE_MS;
+  let helperAvailable = true;
+  const matches = async () => {
+    let uri = await contents.executeJavaScript(EDITOR_FILE_SCRIPT);
+    if (!uri && helperAvailable && recent()) {
+      uri = await activeCustomEditor();
+      helperAvailable = uri !== false;
+    }
+    return recent() && filePath(uri) === target;
+  };
+  return Boolean(await firstAnswer(matches, (match) => match || !recent(), { attempts: 10, interval: 100 }));
 }
 
 module.exports = { CHAT_FILE_LINKS, EDITOR_FILE_SCRIPT, openedChatFile };

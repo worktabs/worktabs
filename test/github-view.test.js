@@ -161,19 +161,24 @@ test('switching repositories while sign-in help is open drops the answer', async
   assert.deepEqual(calls, ['create', url, 'remove', 'close', 'create', url + '-other']);
 });
 
-test('GitHub follows the active tab even if a different report is open', () => {
-  const { github, calls } = setup();
+function setupHarness(options = {}) {
+  const { github, calls, states } = setup();
   let remote;
-  const tab = { repo: '/active', view: { setVisible: (on) => calls.push(on), webContents: { focus: () => calls.push('code') } } };
+  const tab = { repo: '/active', folder: '/active', view: { setVisible: (on) => calls.push(on), webContents: { focus: () => calls.push('code') } } };
   const harnessView = { webContents: { isDestroyed: () => false, send: () => {}, focus: () => {} } };
   const harness = createHarnessView({
     views: () => ({ win: {}, harnessView }), activeTab: () => tab, github,
     visualizer: { sync() {}, command() {} },
-    remote: (repo) => repo === tab.repo && remote, changed: () => {}, load: assert.fail,
+    remote: (repo) => repo === tab.repo && remote, changed: () => {}, theme: () => null, load: assert.fail, ...options,
   });
+  return { harness, github, calls, states, tab, setRemote: (value) => { remote = value; } };
+}
+
+test('GitHub follows the active tab even if a different report is open', () => {
+  const { harness, github, calls, setRemote } = setupHarness();
   harness.githubCommand('show');
   assert.equal(harness.isOpen(), false);
-  remote = { url };
+  setRemote({ url });
   harness.sync();
   assert.equal(harness.header().canBrowse, true);
   harness.open('/elsewhere');
@@ -189,9 +194,71 @@ test('GitHub follows the active tab even if a different report is open', () => {
   harness.tabActivated();
   assert.equal(harness.header().mode, 'code');
   harness.githubCommand('show');
-  remote = null;
+  setRemote(null);
   harness.sync();
   assert.equal(harness.isOpen(), false);
   assert.equal(github.view(), null);
   assert.ok(calls.includes(true));
+});
+
+test('Back from either Home tool restores the same GitHub page and its history', () => {
+  const layouts = [];
+  const { harness, github, calls, states, setRemote } = setupHarness({ layout: () => layouts.push(harness.header().mode) });
+  setRemote({ url });
+  harness.githubCommand('show');
+  const view = github.view();
+  view.webContents.url = issue;
+  for (const report of [false, true]) {
+    harness.graphCommand({ type: 'show' });
+    if (report) harness.open('/elsewhere');
+    assert.equal(harness.isHome(), true);
+    assert.equal(view.getVisible(), false);
+    harness.close();
+    assert.equal(harness.header().mode, 'github');
+    assert.equal(harness.isHome(), false);
+    assert.equal(github.view(), view);
+    assert.equal(view.getVisible(), true);
+    assert.equal(states.at(-1).address, issue);
+    assert.equal(states.at(-1).back, true);
+    assert.equal(calls.at(-1), 'focus');
+  }
+  assert.deepEqual(layouts, ['github', 'viewer', 'github', 'viewer', 'github']);
+  assert.deepEqual(calls, [false, 'create', url, 'focus', 'focus', 'focus']);
+});
+
+test('Back falls back to the active workbench if the covered browser is invalid', () => {
+  for (const sync of [false, true]) {
+    const { harness, github, calls, setRemote } = setupHarness();
+    setRemote({ url });
+    harness.githubCommand('show');
+    harness.open('/elsewhere');
+    setRemote({ url: url + '-new' });
+    if (sync) harness.sync();
+    harness.close();
+    assert.equal(harness.header().mode, 'code');
+    assert.equal(github.view(), null);
+    assert.deepEqual(calls.slice(-4), ['remove', 'close', true, 'code']);
+  }
+});
+
+test('explicit workbench actions skip the covered browser and preserve immersed Chat', async () => {
+  const { harness, github, calls, tab, setRemote } = setupHarness({
+    load: async () => ({ design: { nodes: [{ scope: 'repo', key: 'AGENTS.md' }] } }),
+    callHelper: async () => true,
+  });
+  tab.immersive = { insets: {} };
+  setRemote({ url });
+  for (const action of ['editor', 'file', 'tab']) {
+    harness.githubCommand('show');
+    harness.open(tab.repo);
+    if (action === 'editor') harness.showCode();
+    else if (action === 'file') {
+      const { revision } = await harness.get();
+      assert.equal(await harness.openFile(revision, 'AGENTS.md'), true);
+    } else harness.tabActivated();
+    assert.equal(harness.header().mode, 'code');
+    assert.equal(harness.header().immersive, true);
+    assert.equal(github.view().getVisible(), false);
+    if (action !== 'tab') assert.deepEqual(calls.slice(-2), [true, 'code']);
+  }
 });

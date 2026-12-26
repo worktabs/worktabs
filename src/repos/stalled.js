@@ -104,21 +104,24 @@ function holdsOf(facts, pull) {
  * A conversation as Activity lists it (sessionOverview), with its tab's folder and repository.
  */
 
+const same = (a, b) => Boolean(a && b) && samePath(a, b);
+
 /**
  * The stalled items, newest first. Leaves out the main worktrees, the active tab's worktree, the
  * conversations that work or wait (or run background commands), and what was touched within the
  * period, with the worktrees those busy conversations are in. A conversation counts its worktree's
  * commits and file changes too; a worktree counts the prompts of the conversations in it.
  * @param {{ now: number, days: number, active: { folder?: string, repo?: string | null } | null,
+ *   target?: { folder?: string, repo?: string | null } | null,
  *   worktrees: StalledWorktree[], conversations: StalledConversation[],
  *   facts: (folder: string) => WorktreeFacts | null | undefined,
  *   pull: (repo: string, branch: string) => { number: number, state: string } | null | undefined }} input
  */
-function selectStalled({ now, days, active, worktrees, conversations, facts, pull }) {
+function selectStalled({ now, days, active, target = active, worktrees, conversations, facts, pull }) {
   const before = now - days * DAY;
-  const same = (a, b) => Boolean(a && b) && samePath(a, b);
-  const current = (folder) => same(folder, active?.folder);
-  const sameRepo = (repo) => same(repo, active?.repo);
+  const activeFolder = (folder) => same(folder, active?.folder);
+  const current = (folder) => same(folder, target?.folder);
+  const sameRepo = (repo) => same(repo, target?.repo);
   const repoName = (repo, folder) => (repo || folder).split(/[\\/]/).filter(Boolean).pop() || '';
   const pullOf = (repo, branch) => (repo && branch ? pull(repo, branch) : null);
   const busy = (entry) => entry.card.state === 'working' || entry.card.state === 'waiting' || Boolean(entry.background);
@@ -131,7 +134,7 @@ function selectStalled({ now, days, active, worktrees, conversations, facts, pul
     if (busy(entry)) occupied.add(key);
   }
   for (const worktree of worktrees) {
-    if (worktree.main || current(worktree.folder) || same(worktree.folder, worktree.repo)) continue;
+    if (worktree.main || activeFolder(worktree.folder) || same(worktree.folder, worktree.repo)) continue;
     if (occupied.has(worktree.folder.toLowerCase())) continue;
     const known = facts(worktree.folder);
     if (!known) continue;
@@ -140,20 +143,20 @@ function selectStalled({ now, days, active, worktrees, conversations, facts, pul
     items.push({
       kind: 'worktree', key: worktree.folder, folder: worktree.folder, repo: worktree.repo,
       name: worktree.branch || path.basename(worktree.folder), repoName: repoName(worktree.repo, worktree.folder),
-      at: touch.at, by: touch.by, sameRepo: sameRepo(worktree.repo),
+      at: touch.at, by: touch.by, sameRepo: sameRepo(worktree.repo), current: current(worktree.folder),
       holds: holdsOf(known, pullOf(worktree.repo, worktree.branch)),
     });
   }
   for (const entry of conversations) {
     const { card } = entry;
     if (busy(entry)) continue;
-    if (current(entry.folder) || same(entry.folder, entry.repo) || parseSshPath(entry.folder)) continue;
+    if (activeFolder(entry.folder) || same(entry.folder, entry.repo) || parseSshPath(entry.folder)) continue;
     const known = entry.repo ? facts(entry.folder) : null;
     const touch = lastTouch(card.lastPromptAt || 0, known);
     if (!touch.at || touch.at >= before) continue;
     items.push({
-      kind: 'conversation', key: card.key, repo: entry.repo, title: card.title, repoName: card.repo, branch: card.branch,
-      provider: card.provider, at: touch.at, by: touch.by, sameRepo: Boolean(card.sameRepo),
+      kind: 'conversation', key: card.key, folder: entry.folder, repo: entry.repo, title: card.title, repoName: card.repo, branch: card.branch,
+      provider: card.provider, at: touch.at, by: touch.by, sameRepo: sameRepo(entry.repo), current: current(entry.folder),
       holds: holdsOf(known, pullOf(entry.repo, card.branch)),
     });
   }
@@ -235,19 +238,21 @@ function createStalledFeed(deps) {
     return reading;
   }
 
-  async function data(active) {
+  async function data(active, target = active, isCurrent = () => true) {
     await refresh(active);
     const days = stalledDays(deps.days());
-    listed = selectStalled({
-      now: now(), days, active, worktrees: deps.worktrees(), conversations: deps.conversations(active),
+    const items = selectStalled({
+      now: now(), days, active, target, worktrees: deps.worktrees(), conversations: deps.conversations(active),
       facts: (folder) => known.get(folder.toLowerCase())?.facts, pull: deps.pull,
     });
-    return { days, items: listed };
+    if (isCurrent()) listed = items;
+    return { days, items };
   }
 
-  // Each action names its item; one that is no longer listed (or never was) does nothing.
-  async function command(message, active) {
-    const item = (kind) => listed.find((each) => each.kind === kind && each.key === message.key);
+  async function command(message, active, target = active, mode = 'all') {
+    const inScope = (each) => mode === 'all' || (mode === 'repo' ? same(each.repo, target?.repo) : same(each.folder, target?.folder));
+    const item = (kind) => listed.find((each) => each.kind === kind && each.key === message.key &&
+      !same(each.folder, active?.folder) && inScope(each));
     if (message.type === 'stalled-settings') return deps.openSettings();
     if (message.type === 'stalled-open') {
       const worktree = item('worktree');

@@ -709,8 +709,6 @@ const windowLayout = createWindowLayout({
 });
 const layout = (force = false) => windowLayout.layout(force);
 
-// Keep the title bar above every workbench and below the sidebar. Expanding its report
-// must never cover the sidebar or its resize handle.
 function addView(view) {
   view.setBackgroundColor(theme.background());
   win.contentView.addChildView(view, win.contentView.children.indexOf(harnessView));
@@ -1449,9 +1447,14 @@ const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu,
 function handleHostKeys(event, input, contents) {
   const tab = tabs.get(lifecycle.activeId);
   const startupVisible = !harness.isOpen() && Boolean(tab?.startup || tab?.pendingReveal);
-  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible });
+  // A viewer frame does not bubble Escape to the header. Leave the header's own
+  // key handling alone so a native picker can consume Escape first.
+  const viewerFocused = input.key === 'Escape' && contents === harnessView.webContents && harness.isHome()
+    && Boolean(contents.focusedFrame && contents.focusedFrame !== contents.mainFrame);
+  const action = hostKeyAction(input, { dialogOpen: Boolean(dialogs.current), startupVisible, viewerFocused });
   if (!action) return;
   event.preventDefault();
+  if (action === 'back') return harness.close();
   if (action === 'startup') {
     const header = harnessView.webContents;
     if (contents === header) tab.view.webContents.focus();
@@ -1506,7 +1509,7 @@ const immersiveChat = createImmersiveChat({
 
 // Chat or Code in the header.
 function showChat(shown) {
-  harness.close();
+  harness.showCode();
   return immersiveChat.choose(shown);
 }
 
@@ -1629,6 +1632,7 @@ const stalled = createStalledFeed({
 });
 
 const visualizer = createVisualizer({
+  tabs: () => lifecycle.order.map((id) => tabs.get(id)),
   dismissSubagent,
   revealSession,
   stalled,
@@ -1656,7 +1660,7 @@ const visualizer = createVisualizer({
   },
 });
 // A repository's harness as designed (its files) over what its sessions used (harness-record.js),
-// in the tab area, opened from the title bar (src/harness-view/).
+// opened from Home in the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
   layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), chatChosen: tabStore.chatChosen,

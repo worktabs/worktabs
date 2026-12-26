@@ -2,6 +2,7 @@
 // side by side, the side bar's width as its edge is dragged, and the window's place and size kept
 // in window.json for the next start. The window, its views and the displays are injected.
 const fs = require('fs');
+const { isHomePage } = require('./harness-view');
 const { DEFAULT_WIDTH, fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
 
 const DEFAULT_WINDOW_SIZE = { width: 1500, height: 950 };
@@ -52,7 +53,7 @@ function restoredWindowState(saved, screen) {
 }
 
 // `views()`: { win, sidebar, dialogView, harnessView }, once the window is made.
-function createWindowLayout({ file, screen, views, tabs, chatChosen = () => false, header = () => ({ open: false, empty: null, startup: null, reveal: null }) }) {
+function createWindowLayout({ file, screen, views, tabs, chatChosen = () => false, header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the default one, which a double
@@ -167,13 +168,17 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
     const { win, sidebar, dialogView, harnessView, githubView } = views();
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
+    const state = header();
+    const { open, empty, startup, reveal } = state;
+    const home = isHomePage(state);
+    if (home) drag = null;
     const side = shownWidth(width);
-    const { open, empty, startup, reveal } = header();
     const top = Math.min(height, HEADER_HEIGHT);
     // Below 520 DIPs the strip puts the controls on their own row (startup.css).
     const strip = width - side < 520 ? 68 : 44;
     const y = Math.min(height, top + (reveal && !startup ? strip : 0));
     content = { x: side, y, width: Math.max(0, width - side), height: height - y };
+    sidebar.setVisible(!home);
     // While its edge is dragged, the side bar covers the workbench: see startResize.
     sidebar.setBounds({ x: 0, y: top, width: drag === null ? side : width, height: height - top });
     // Collapse to the header only when the workbench needs the space.
@@ -183,7 +188,6 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
       const y = Math.min(height, HEADER_HEIGHT * 2);
       githubView.setBounds({ ...content, y, height: height - y });
     }
-    // The sidebar sits in front of the report. Its width also aligns the view switch.
     if (harnessView && (force === true || side !== lastWidth)) {
       lastWidth = side;
       harnessView.webContents.send('header:width', side);

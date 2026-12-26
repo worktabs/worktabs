@@ -11,8 +11,10 @@ function showTeamScope({ sources, unavailable }) {
   const single = window.host.platform === 'win32' ? 'Windows' : t('This host');
   host.textContent = sources.length === 1 ? t('{host} · 24 hours', { host: single })
     : t('{count} environments · 24 hours', { count: sources.length });
-  host.closest('button').title = [t('All projects on {host} in the last 24 hours', { host: label }),
+  const team = /** @type {HTMLButtonElement} */ (document.getElementById('office'));
+  team.dataset.title = [t('All projects on {host} in the last 24 hours', { host: label }),
     status.textContent].filter(Boolean).join('\n');
+  if (!team.disabled) team.title = team.dataset.title;
 }
 
 // The header stays mounted across workbench, agent and browser switches.
@@ -84,6 +86,16 @@ function attachHeader(closeReport) {
     const { empty, visible, mode, canBrowse, canGraph, chat, canChat, immersive } = header;
     const browsing = mode === 'github';
     const graph = mode === 'viewer';
+    const showing = mode === 'harness';
+    const home = graph || showing;
+    const homeButton = $('home');
+    const label = home ? t('Back') : t('Home');
+    homeButton.hidden = !home && !visible;
+    homeButton.dataset.back = String(home);
+    homeButton.setAttribute('aria-label', label);
+    homeButton.title = home ? label : t('Agent activity and Harness reports');
+    $('home-label').textContent = label;
+    $('tools').hidden = !home;
     $('empty').hidden = !empty;
     if (empty) {
       $('empty-title').textContent = empty.title;
@@ -92,27 +104,25 @@ function attachHeader(closeReport) {
       bar.hidden = !Number.isFinite(empty.progress);
       if (!bar.hidden) bar.value = empty.progress;
     }
-    $('chat').hidden = !chat;
+    $('chat').hidden = home || !chat;
     /** @type {HTMLButtonElement} */ ($('chat')).disabled = !canChat;
     $('chat').title = canChat ? t('Chat') : t('Chat is available once VS Code has started and the folder is trusted');
     $('chat').setAttribute('aria-pressed', String(mode === 'code' && Boolean(immersive)));
-    $('code').hidden = !visible && !canBrowse && !chat && !(security && header.canSecurity);
-    $('agents').hidden = !visible;
-    $('github').hidden = !canBrowse;
+    $('code').hidden = home || (!visible && !canBrowse && !chat && !(security && header.canSecurity));
+    $('github').hidden = home || !canBrowse;
     $('github').setAttribute('aria-pressed', String(browsing));
     $('github-bar').hidden = !browsing;
-    const showing = mode === 'harness';
     $('code').setAttribute('aria-pressed', String(mode === 'code' && !immersive));
-    $('security').hidden = !security || !header.canSecurity;
-    $('security').setAttribute('aria-pressed', String(mode === 'security'));
     // The approvals waiting (src/network/prompts.js): one count per card, the answers needed.
     const pending = security && header.canSecurity ? header.securityPending || 0 : 0;
+    // Home keeps the button only while an answer is needed, so that one is not missed there.
+    $('security').hidden = !security || !header.canSecurity || (home && !pending);
+    $('security').setAttribute('aria-pressed', String(mode === 'security'));
     const count = $('security-pending');
     count.hidden = !pending;
     count.textContent = String(pending);
     $('security').setAttribute('aria-label', pending ? t('Security, {count} waiting for approval', { count: pending }) : t('Security'));
     security?.show(mode === 'security');
-    $('agents').setAttribute('aria-pressed', String(showing || graph));
     if (!showing) closeReport();
     showAgents({ visible: graph, report: showing, available: canGraph });
   });

@@ -174,7 +174,7 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 
 ## Security view
 
-**Security** in the title bar opens the Security view in the tab area, like Dashboard. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. Its **Report** tab shows the [history](#history) of a period. Above both, the [status chips](#status) show the mode, the rules and what each environment can apply, and the Live tab shows the [approvals](#answering) waiting.
+**Security** in the title bar opens the Security view in the tab area, beside the side bar. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. Its **Report** tab shows the [history](#history) of a period. Above both, the [status chips](#status) show the mode, the rules and what each environment can apply, and the Live tab shows the [approvals](#answering) waiting.
 
 - **Recording of tabs** says whether the core records the tabs' connections: on, on with no tab recorded yet, interrupted, or off. When it is off, only Worktabs' own requests appear.
 - **Tiles:** active connections with how many wait for an answer, the current upload and download rates, the count of each outcome, and the bytes sent and received.

@@ -41,7 +41,7 @@ function setup(t, { width = 1200, header } = {}) {
   const views = { win, sidebar: view('sidebar'), dialogView: view('dialog'), harnessView: view('harness'), githubView: view('github') };
   const tabs = new Map([['shown', { view: view('shown') }], ['hidden', { view: view('hidden', false) }]]);
   const layout = createWindowLayout({ file, screen: screenOf([display(0, 0, 1920, 1040)]), views: () => views, tabs, header });
-  return { layout, bounds, file, widths, tabs };
+  return { layout, bounds, file, widths, tabs, sidebar: views.sidebar };
 }
 
 function changingWindow(t, initial = {}, chat = false) {
@@ -60,7 +60,7 @@ function changingWindow(t, initial = {}, chat = false) {
   const { EventEmitter } = require('node:events');
   const screen = Object.assign(new EventEmitter(), screenOf(screens));
   Object.assign(win, { on() {}, contentView: new EventEmitter() });
-  const views = () => ({ win, sidebar: { setBounds() {} } });
+  const views = () => ({ win, sidebar: { setBounds() {}, setVisible() {} } });
   const restart = () => {
     const layout = createWindowLayout({ file, screen, views, tabs, chatChosen: () => chat });
     frame = layout.restore().bounds;
@@ -268,7 +268,7 @@ test('the views follow the window when it resizes, its content is laid out, or a
   let width = 1200;
   let destroyed = false;
   const bounds = {};
-  const view = (name) => ({ setBounds: (b) => { bounds[name] = b; }, getVisible: () => true });
+  const view = (name) => ({ setBounds: (b) => { bounds[name] = b; }, getVisible: () => true, setVisible() {} });
   const win = Object.assign(new EventEmitter(), {
     contentView: new EventEmitter(),
     isDestroyed: () => destroyed,
@@ -343,6 +343,39 @@ test('startup fills the work area and the helper strip leaves the editor and sid
   layout.layout();
   assert.equal(bounds.shown.y, 36);
   assert.deepEqual(bounds.sidebar, sidebar);
+});
+
+test('Home hides the sidebar and keeps its width across full-height views', (t) => {
+  const state = { mode: 'github', open: true };
+  const { layout, bounds, sidebar, widths, file } = setup(t, { header: () => state });
+  layout.startResize();
+  layout.resize(365);
+  layout.endResize(365);
+  assert.equal(sidebar.getVisible(), true);
+  assert.deepEqual(bounds.github, { x: 365, y: 72, width: 835, height: 728 });
+  assert.deepEqual(widths.at(-1), ['header:width', 365]);
+
+  layout.startResize();
+  layout.resize(410);
+  for (const mode of ['viewer', 'harness']) {
+    state.mode = mode;
+    layout.layout();
+    assert.equal(sidebar.getVisible(), false);
+    assert.deepEqual(bounds.harness, { x: 0, y: 0, width: 1200, height: 800 });
+    assert.deepEqual(widths.at(-1), ['header:width', 365]);
+  }
+
+  state.mode = 'github';
+  layout.layout();
+  assert.equal(sidebar.getVisible(), true);
+  assert.equal(bounds.sidebar.width, 365);
+  assert.equal(bounds.harness.height, 800);
+
+  Object.assign(state, { mode: 'code', open: false, empty: {} });
+  layout.layout();
+  assert.equal(sidebar.getVisible(), true);
+  assert.equal(bounds.harness.height, 800);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).sidebarWidth, 365);
 });
 
 test('an immersive chat grows only its own view past its place, by its insets', (t) => {

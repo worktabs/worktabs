@@ -200,8 +200,10 @@ test('the Usage column draws tiles, a chart with keyboard access and lists, and 
   assert.match($('usage-models').textContent, /claude-opus2\.1k 95%/);
 
   scope.children[2].click();
+  view.update(data);
   assert.equal($('usage-tiles').children[2].textContent, 'Last 30 days1kClaude Code 100% · Codex 0%');
   scope.children[0].click();
+  view.update(data);
   // Models: grouped by provider behind its mark, in the provider's shade; the list has the marks too.
   breakdown.children[1].click();
   const groups = $('usage-legend').children;
@@ -268,6 +270,7 @@ test('the Time view shares the period and the scope, and the chosen view is reme
   assert.equal($('time-chart-title').textContent, 'Time · Last 12 months');
   assert.equal($('time-chart').querySelectorAll('.col').length, 12);
   scope.children[1].click();
+  view.update({ ...data, time });
   assert.equal($('time-tiles').children[0].textContent, 'Work · Last 12 months2.0h0.0 h a day on average');
 
   view.update({ ...data, time: { repos: [], rows: [] } });

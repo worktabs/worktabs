@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, fallbackRepo, callHelper, canChat, chatChosen, security, securityPending, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, fallbackRepo, callHelper, canChat, chatChosen, security, securityPending, layout, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    fallbackRepo, callHelper, canChat, chatChosen, security, securityPending, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    fallbackRepo, callHelper, canChat, chatChosen, security, securityPending, layout, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -273,6 +273,22 @@ test('the Security view covers the whole app', async () => {
   harness.close();
   assert.equal(harness.header().mode, 'code');
   assert.deepEqual(log.filter(([what]) => what === 'tab:visible'), [['tab:visible', false], ['tab:visible', true]]);
+});
+
+test('the Security view takes the whole tab area beside the side bar, from Code and from Home', () => {
+  const layouts = [];
+  const { harness, active } = setup({ security: true, layout: () => layouts.push(harness.header().mode) });
+  Object.assign(active, { repo: '/repo', folder: '/repo' });
+  harness.sync();
+  layouts.length = 0;
+  harness.openSecurity();
+  assert.equal(harness.isHome(), false);
+  harness.openCurrent();
+  assert.equal(harness.isHome(), true);
+  harness.openSecurity();
+  harness.close();
+  assert.equal(harness.header().mode, 'code');
+  assert.deepEqual(layouts, ['security', 'harness', 'security', 'code']);
 });
 
 test('the Security button counts the approvals waiting, only where the view exists', () => {

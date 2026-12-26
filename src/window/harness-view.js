@@ -16,6 +16,11 @@ function sourceFiles(design) {
   return files;
 }
 
+/** @param {{ mode?: string }} state */
+function isHomePage(state) {
+  return state.mode === 'viewer' || state.mode === 'harness';
+}
+
 /**
  * @param {{ views: () => { win: any, sidebar: any, harnessView: any }, activeTab: () => any,
  *   load: (repo: string, folder: string) => Promise<any>, theme: () => any,
@@ -34,8 +39,11 @@ function sourceFiles(design) {
  * `securityPending`: the approval cards waiting (src/network/prompts.js), for the count on its button.
  */
 function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, chatChosen = () => false, security = false, securityPending = () => 0 }) {
-  // Only a report owns a repository. The other pages follow the active tab.
-  /** @typedef {{ mode: 'code' | 'viewer' | 'github' | 'security', repo: null } | { mode: 'harness', repo: string }} Page */
+  /**
+   * @typedef {{ mode: 'code' | 'github' | 'security', repo: null } |
+   *   (({ mode: 'viewer', repo: null } | { mode: 'harness', repo: string }) &
+   *   { returnTo: Electron.WebContentsView | null })} Page
+   */
   /** @type {Page} */
   let page = { mode: 'code', repo: null };
   let previous = null;
@@ -57,12 +65,12 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
   }
 
   const isOpen = () => page.mode !== 'code';
-  const home = () => {
+  const githubRepoURL = () => {
     const folder = activeTab()?.repo;
     return folder && github ? githubHome(remote?.(folder)) : null;
   };
 
-  function header(url = home()) {
+  function header(url = githubRepoURL()) {
     const tab = activeTab();
     const target = page.repo || tab?.repo || null;
     const status = !isOpen() && (tab?.startup || tab?.revealStatus)
@@ -82,7 +90,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
   function sync(force = false) {
     const { win, harnessView } = views();
     if (!win || !harnessView || harnessView.webContents.isDestroyed()) return;
-    const url = home();
+    const url = githubRepoURL();
     if ((page.mode === 'viewer' && !activeTab()?.repo) || (page.mode === 'github' && !url)) {
       select({ mode: 'code', repo: null });
       activeTab()?.view.setVisible(true);
@@ -90,7 +98,11 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const oldView = github?.view();
     github?.sync(url, page.mode === 'github', force);
     const next = header(url);
-    const expanded = (state) => state.mode !== 'code' || state.empty || state.startup ? 'full' : state.reveal ? 'strip' : 'header';
+    const expanded = (state) => {
+      if (isHomePage(state)) return 'home';
+      if (state.mode !== 'code' || state.empty || state.startup) return 'full';
+      return state.reveal ? 'strip' : 'header';
+    };
     if (force || !previous || oldView !== github?.view() || expanded(previous) !== expanded(next)) layout(force);
     if (force || !previous || next.accountLabel !== previous.accountLabel || Object.keys(next).some((key) => next[key] !== previous[key])) {
       harnessView.webContents.send('harness:header', next);
@@ -113,9 +125,13 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const { win, harnessView } = views();
     if (!win || !harnessView) return;
     // The Security view follows no repository: it covers the whole app.
-    if (mode === 'security' ? !security : typeof next !== 'string' || !next || (mode === 'github' && !home())) return;
+    if (mode === 'security' ? !security : typeof next !== 'string' || !next) return;
+    if (mode === 'github' && !githubRepoURL()) return;
     const wasOpen = isOpen();
-    select(mode === 'harness' ? { mode, repo: next } : { mode, repo: null });
+    const returnTo = 'returnTo' in page ? page.returnTo : page.mode === 'github' ? github.view() : null;
+    if (mode === 'github' || mode === 'security') select({ mode, repo: null });
+    else if (mode === 'viewer') select({ mode, repo: null, returnTo });
+    else select({ mode, repo: next, returnTo });
     if (!wasOpen) {
       // The tab under it is hidden, so it does not count as in view (seen-conversations.js).
       activeTab()?.view.setVisible(false);
@@ -145,8 +161,18 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     if (page.mode === 'viewer') return visualizer.command(message);
   }
 
-  // Closed by Code or Esc: the tab in front comes back, with the focus.
+  function canRestoreGitHubView() {
+    if (!('returnTo' in page) || !page.returnTo) return false;
+    github.sync(githubRepoURL(), false);
+    return page.returnTo === github.view();
+  }
+
   function close() {
+    if (canRestoreGitHubView()) return show(activeTab()?.repo, 'github');
+    showCode();
+  }
+
+  function showCode() {
     const { win, sidebar } = views();
     if (!win) return;
     if (!isOpen()) {
@@ -195,7 +221,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     if (!await callHelper(tab.id, '/harness-file', { root, file })) return false;
     // The user may already have switched back, or picked a different repository.
     if (request !== revision || tab !== activeTab()) return false;
-    close();
+    showCode();
     return true;
   }
 
@@ -204,7 +230,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, openCurrent, showEmpty, close, tabActivated, get, openFile, graphCommand, githubCommand, openSecurity, header, sync, sendTheme, current: () => page.repo, isOpen };
+  return { open, openCurrent, showEmpty, close, showCode, tabActivated, get, openFile, graphCommand, githubCommand, openSecurity, header, sync, sendTheme,
+    current: () => page.repo, isOpen, isHome: () => isHomePage(page) };
 }
 
-module.exports = { createHarnessView };
+module.exports = { createHarnessView, isHomePage };
