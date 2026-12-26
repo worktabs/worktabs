@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
-const { PROVIDERS } = require('../src/agents/providers');
 const { WEBVIEW_FRAME, agentChatFrames, chatAgent, shownConversations } = require('../src/conversations/chat-frames');
 const { CHAT_FILE_LINKS } = require('../src/conversations/chat-file-links');
 const { CHAT_IME_RESYNC } = require('../src/conversations/chat-ime');
@@ -13,8 +12,9 @@ const { createConversationOpening } = require('../src/conversations/conversation
 const { SeenConversations, VISIBLE_CHAT_FRAMES_SCRIPT, conversationProbe } = require('../src/conversations/seen-conversations');
 const { CHAT_WIDTH_SCRIPT, ChatWidths } = require('../src/conversations/secondary-sidebar');
 const { createTabViews } = require('../src/tabs/tab-view');
+const { addSampleAgent } = require('./support/sample-agent');
 
-PROVIDERS.sample = /** @type {any} */ ({ chat: { extensionId: 'sample.agent' } });
+addSampleAgent(test);
 
 // Its chat's frame in a page, recording the scripts it is given.
 function samplePage() {

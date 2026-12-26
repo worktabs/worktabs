@@ -10,9 +10,10 @@ const { TokenUsage } = require('../src/usage/token-usage');
 const { guessRepo, usageRows } = require('../src/usage/usage-view');
 const { bridgeArgs } = require('../src/harness/visualizer-tools');
 const { tempDir } = require('./support');
+const { addSampleAgent } = require('./support/sample-agent');
 
 PROVIDERS.bare = /** @type {any} */ ({});
-PROVIDERS.sample = /** @type {any} */ ({
+addSampleAgent(test, {
   logs: {
     home: { variable: 'SAMPLE_HOME', folder: '.sample' },
     folders: ['talks'],

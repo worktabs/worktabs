@@ -7,7 +7,6 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { PROVIDERS } = require('../src/agents/providers');
-const { AGENTS } = require('../src/agents/agents');
 const { resolveAgentCli } = require('../src/agents/agent-cli');
 const { checkedAccountEnv } = require('../src/agents/account-env');
 const { createAccountProfiles } = require('../src/agents/account-profiles');
@@ -19,9 +18,9 @@ const { suggestBranch, suggestsBranches } = require('../src/repos/task');
 const { worktreeDialog } = require('../src/window/message-box');
 const { Document } = require('./support/sidebar-dom');
 const { tempDir } = require('./support');
+const { addSampleAgent } = require('./support/sample-agent');
 
-AGENTS.sample = { id: 'sample', label: 'Sample', short: 'Sample', extension: 'sample.agent', pack: [] };
-PROVIDERS.sample = /** @type {any} */ ({ chat: { extensionId: 'sample.agent' } });
+addSampleAgent(test);
 
 const never = (what) => () => assert.fail(what);
 
