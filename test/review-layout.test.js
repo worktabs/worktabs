@@ -78,6 +78,22 @@ test('leaving closes the diffs it opened, but not a dirty one', async () => {
   assert.deepEqual(code.tabs(), ['changes']);
 });
 
+test('leaving keeps a diff that was already open in Code, however often Review was entered', async () => {
+  const code = fakeVsCode({ staged: 1, unstaged: 1 });
+  await code.vscode.commands.executeCommand('git.viewChanges');
+  await code.vscode.commands.executeCommand('workbench.action.keepEditor');
+  await enter(code);
+  await enter(code);
+  assert.deepEqual(code.tabs(), ['changes', 'staged']);
+  await leave(code);
+  assert.deepEqual(code.tabs(), ['changes']);
+  // Closed in Code, the next one is Review's.
+  await code.vscode.window.tabGroups.close([...code.group.tabs]);
+  await enter(code);
+  await leave(code);
+  assert.deepEqual(code.tabs(), []);
+});
+
 test('leaving without anything kept changes nothing, and a view that is not one is not run', async () => {
   const code = fakeVsCode();
   await leave(code);

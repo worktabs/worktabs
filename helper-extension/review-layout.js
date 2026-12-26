@@ -8,7 +8,8 @@ const LAYOUT_SAVED_MS = 10000;
 // The app waits 5 seconds for an answer: for the repository to open, then for git status.
 const WAITS = { open: 2000, status: 1500, step: 100, saved: LAYOUT_SAVED_MS };
 let dropping = null;
-// The diff tabs this run opened, by command: to close them again, and to tell which are in view.
+// The diff tabs Review showed in this run, by command: to close them again, and to tell which are in
+// view.
 const opened = new Map();
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -39,6 +40,7 @@ async function readGroups(vscode, waits) {
 }
 
 const activeTab = (vscode) => vscode.window.tabGroups.activeTabGroup.activeTab;
+const openTabs = (vscode) => new Set(vscode.window.tabGroups.all.flatMap((group) => group.tabs));
 
 // Resolves whether there is anything to review. A git.view* command with nothing to show raises a
 // notification, so each is run only with something for it.
@@ -69,12 +71,19 @@ async function setReviewLayout(vscode, state, { shown = false, sidebar = null, p
   const run = (command, ...args) => vscode.commands.executeCommand(command, ...args);
   if (shown) {
     // Entering again must not take Review's own layout for Code's.
-    if (dropping || !state.get(KEPT)) await state.update(KEPT, { sidebar, panel });
+    const entering = dropping || !state.get(KEPT);
+    if (entering) await state.update(KEPT, { sidebar, panel });
     clearTimeout(dropping);
     dropping = null;
     await run('workbench.view.scm');
     await run('workbench.action.closePanel');
-    return { diffs: await openDiffs(vscode, waits).catch(() => false) };
+    const before = openTabs(vscode);
+    const diffs = await openDiffs(vscode, waits).catch(() => false);
+    // VS Code shows a diff editor that is already open instead of a second one. Those opened in Code
+    // stay open there.
+    const own = [...opened].filter(([, tab]) => before.has(tab)).map(([command]) => command);
+    if (entering && own.length) await state.update(KEPT, { sidebar, panel, own });
+    return { diffs };
   }
   const kept = state.get(KEPT);
   if (!kept) return { diffs: false };
@@ -82,8 +91,8 @@ async function setReviewLayout(vscode, state, { shown = false, sidebar = null, p
     try { await action(); } catch { /* The rest is still put back. */ }
   };
   await step(() => {
-    const open = new Set(vscode.window.tabGroups.all.flatMap((group) => group.tabs));
-    const tabs = [...opened.values()].filter((tab) => open.has(tab) && !tab.isDirty);
+    const open = openTabs(vscode);
+    const tabs = [...opened].filter(([command, tab]) => open.has(tab) && !tab.isDirty && !kept.own?.includes(command)).map(([, tab]) => tab);
     opened.clear();
     return tabs.length ? vscode.window.tabGroups.close(tabs, true) : undefined;
   });
