@@ -133,9 +133,8 @@ function createIcons({ document }) {
   }
 
   function agentIcon(agent) {
-    const name = agent === 'codex' ? 'codex' : 'claude';
-    const mark = logo(name);
-    mark.classList.add('agent-icon', name);
+    const mark = logo(agent);
+    mark.classList.add('agent-icon', agent);
     return mark;
   }
 

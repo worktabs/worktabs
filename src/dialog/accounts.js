@@ -71,7 +71,7 @@ function showAccountProfiles(dialog) {
    *  @param {HTMLElement} row
    *  @param {AccountProfile} [profile] */
   function edit(agent, row, profile) {
-    const label = AGENT_LABELS[agent];
+    const label = AGENT_NAMES[agent].label;
     const cancel = button(t('Cancel'), () => render(profile?.id || agent));
     cancel.classList.add('account-cancel');
     const input = document.createElement('input');
@@ -122,7 +122,7 @@ function showAccountProfiles(dialog) {
     list.replaceChildren();
     error.hidden = true;
     for (const agent of /** @type {const} */ (['claude', 'codex'])) {
-      const label = AGENT_LABELS[agent];
+      const label = AGENT_NAMES[agent].label;
       const group = document.createElement('section');
       group.className = 'account-group';
       group.setAttribute('aria-label', label);

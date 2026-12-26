@@ -140,11 +140,6 @@ const state = {
   repoSeq: 0,
 };
 
-const AGENT_LABELS = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-};
-
 const updateEl = document.getElementById('update');
 const appUpdateEl = document.getElementById('app-update');
 const newDistroEl = document.getElementById('new-distro');
@@ -675,7 +670,7 @@ const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchiv
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
     movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf },
   actions: { closeAll, toggle, unfoldOpenSection, endSearch },
-  text: { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_LABELS }, t,
+  text: { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_NAMES }, t,
 });
 
 // The section of the repositories not cloned (uncloned.js).
@@ -693,7 +688,7 @@ let pending = new Set();
 const sidebarSessions = createSidebarSessions({
   state, filterEl, githubBar, render, el, icon, logo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName,
   repoLogo: (key) => providerOf({ key, git: true })?.logo,
-  text: { LABELS, WSL_PATH, AGENT_LABELS },
+  text: { LABELS, WSL_PATH, AGENT_NAMES },
 });
 
 function render() {

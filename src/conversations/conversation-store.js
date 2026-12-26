@@ -2,6 +2,7 @@
 const { EventEmitter } = require('events');
 const { STALL_MS, claudeActivity, codexActivity, codexProgress, describeActivity, estimate, childView, quietChildren, settledParent } = require('./live-activity');
 const { nestConversations } = require('../sidebar/model');
+const { AGENTS } = require('../agents/agents');
 const { ActivityHistory } = require('./activity-history');
 const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
 // The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
@@ -667,7 +668,7 @@ class ConversationStore extends EventEmitter {
         id,
         title: titleOf(session),
         ...(session.restored && !session.subagent && !titleOf(session) && !session.lastPrompt
-          ? { savedLabel: `${session.provider === 'codex' ? 'Codex' : 'Claude'} · ${(session.threadId || id).slice(-8)}` } : {}),
+          ? { savedLabel: `${AGENTS[session.provider].short} · ${(session.threadId || id).slice(-8)}` } : {}),
         prompt: session.lastPrompt || null,
         state: session.state,
         since: session.since,

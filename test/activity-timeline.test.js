@@ -147,6 +147,7 @@ function fixture(DateClass = Date, stored = {}) {
   const context = vm.createContext({
     document, Date: DateClass, createSessionDates: require('../src/sidebar/session-dates').createSessionDates, pageLanguage: 'en',
     activityAxis, activityText, t, createIcons: () => ({ agentIcon: () => document.createElement('i') }),
+    AGENT_NAMES: require('../src/agents/agent-names').AGENT_NAMES,
     setInterval: (tick) => { clock = tick; return 42; }, clearInterval: () => { clock = undefined; },
     requestAnimationFrame: (fn) => fn(),
     localStorage, ResizeObserver: class {

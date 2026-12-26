@@ -75,7 +75,8 @@ function createStalledCard(request, send) {
   function row(item, now) {
     const worktree = item.kind === 'worktree';
     const name = worktree ? item.name : item.title || t('New conversation');
-    const agent = item.provider === 'codex' ? 'Codex' : 'Claude Code';
+    // A worktree has no agent.
+    const agent = worktree ? '' : AGENT_NAMES[item.provider].label;
     const where = worktree ? t('Worktree · {repo}', { repo: item.repoName })
       : item.branch ? t('{repo} / {branch} · {agent}', { repo: item.repoName, branch: item.branch, agent })
         : t('{repo} · {agent}', { repo: item.repoName, agent });

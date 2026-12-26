@@ -4,7 +4,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   const { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
     movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf } = select;
-  const { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_LABELS } = text;
+  const { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_NAMES } = text;
 
   // Marks a row whose folder is in WSL, so it is not taken for one on Windows. A repository row
   // carries it for its worktrees; a folder outside any repository carries its own.
@@ -382,7 +382,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const { display } = conversation;
     const row = el('div', `row conversation${conversation.shown ? ' active' : ''}${badge === 'waiting' ? ' attention' : ''}`);
     row.dataset.focusId = JSON.stringify([tab.id, conversation.id]);
-    const provider = AGENT_LABELS[conversation.agent === 'codex' ? 'codex' : 'claude'];
+    const provider = AGENT_NAMES[conversation.agent].label;
     row.setAttribute('role', 'treeitem');
     const description = [
       name,

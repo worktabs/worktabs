@@ -1,7 +1,7 @@
 // Sessions uses the same tab snapshots and reveal action as Projects. Its
 // filter and disclosure choices are independent of the repository tree.
 function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, logo, repoLogo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName, text }) {
-  const { LABELS, WSL_PATH, AGENT_LABELS } = text;
+  const { LABELS, WSL_PATH, AGENT_NAMES } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
   const counts = document.getElementById('session-counts');
@@ -66,7 +66,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
     const now = Date.now();
     const { agent } = conversation;
     const host = hostOf(tab.folder);
-    const provider = AGENT_LABELS[agent];
+    const provider = AGENT_NAMES[agent].label;
     button.classList.toggle('active', !!(tab.active && conversation.shown));
     button.setAttribute('aria-current', String(button.classList.contains('active')));
     const line = el('span', 'session-line');

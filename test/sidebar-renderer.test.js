@@ -560,8 +560,8 @@ test('the Codex mark uses its gradient without a background', () => {
 test('conversation providers and labels stay separate from state badges across updates', async () => {
   const folder = path.join(path.parse(process.cwd()).root, 'repos', 'worktabs');
   const states = ['idle', 'working', 'waiting', 'done', 'error'];
-  const conversations = ['claude', 'codex', undefined].flatMap((agent) => states.map((state) => ({
-    id: `${agent || 'legacy'}-${state}`, agent, state, unread: true, since: Date.now(),
+  const conversations = ['claude', 'codex'].flatMap((agent) => states.map((state) => ({
+    id: `${agent}-${state}`, agent, state, unread: true, since: Date.now(),
     title: 'Shared title', prompt: '<img src=x onerror=alert(1)>', cwd: folder,
   })));
   let update;
@@ -580,7 +580,7 @@ test('conversation providers and labels stay separate from state badges across u
     const rows = document.querySelectorAll('.row.conversation');
     assert.equal(rows.length, conversations.length);
     rows.forEach((row, index) => {
-      const agent = conversations[index].agent === 'codex' ? 'codex' : 'claude';
+      const { agent } = conversations[index];
       const label = agent === 'codex' ? 'Codex' : 'Claude Code';
       const mark = row.querySelector('.agent-icon');
       const badge = row.querySelector('.dot');
@@ -742,7 +742,7 @@ test('a failure before an update starts leaves the tree and dismiss button usabl
 test('identical snapshots skip frames and card and usage bursts preserve filtered rows and clicks', async (t) => {
   const folder = path.resolve('test-repos', 'tool');
   const snapshot = { tabs: [{ id: 'tab', repo: null, folder, agent: 'working', server: 'running',
-    conversations: [{ id: 'one', title: 'Review', state: 'working', since: Date.now() - 120000 }] }], repoUsed: {} };
+    conversations: [{ id: 'one', agent: 'claude', title: 'Review', state: 'working', since: Date.now() - 120000 }] }], repoUsed: {} };
   let update;
   const revealed = [], frames = [];
   const host = new Proxy({
@@ -1423,7 +1423,7 @@ test('Sessions archives only the eligible card in the filtered worktree without 
   const states = ['done', 'idle', 'error', 'working', 'waiting'];
   const tabs = states.map((state, index) => ({
     id: 'tab' + index, folder: path.join('src', 'demo' + index), branch: 'branch' + index, server: 'running',
-    conversations: [{ id: 'same', title: 'Review', state, unread: state === 'done', lastPromptAt: Date.now() }],
+    conversations: [{ id: 'same', agent: 'claude', title: 'Review', state, unread: state === 'done', lastPromptAt: Date.now() }],
   }));
   const archived = [];
   const opened = [];
@@ -1509,7 +1509,7 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   const now = new Date().setHours(12, 0, 0, 0);
   for (const [index, tab] of tabs.entries()) tab.conversations[0].lastPromptAt = now - index;
   tabs[1].conversations[0].unread = true;
-  for (let i = 0; i < 18; i++) tabs[0].conversations.push({ id: 'old' + i, title: 'Saved ' + i, state: 'idle' });
+  for (let i = 0; i < 18; i++) tabs[0].conversations.push({ id: 'old' + i, agent: 'claude', title: 'Saved ' + i, state: 'idle' });
   const revealed = [];
   let update;
   const snapshot = () => ({ tabs: structuredClone(tabs), repoUsed: {}, removing: [] });
@@ -1624,7 +1624,7 @@ test('Sessions filters across repositories and preserves search, folds, scroll a
   assert.equal(restored.document.querySelectorAll('.session-card').length, 21);
   assert.equal(restored.document.querySelectorAll('.session-group').length, 1);
   const past = new Date().setDate(new Date().getDate() - 46);
-  tabs[0].conversations = [{ id: 'need', title: 'Question', lastPromptAt: past, state: 'waiting' }];
+  tabs[0].conversations = [{ id: 'need', agent: 'claude', title: 'Question', lastPromptAt: past, state: 'waiting' }];
   update(snapshot());
   const sidebar = restored.document;
   assert.equal(sidebar.querySelectorAll('.session-card').length, 2);
