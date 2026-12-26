@@ -1418,5 +1418,10 @@
   "Invalid setting.": "設定値が正しくありません。",
   "Chat": "チャット",
   "Chat is available once VS Code has started and the folder is trusted": "チャットは、VS Code が起動してフォルダーを信頼すると使えます",
+  "Review": "レビュー",
+  "Review, 1 changed file": "レビュー、変更したファイル 1 件",
+  "Review, {count} changed files": "レビュー、変更したファイル {count} 件",
+  "Review is available once VS Code has started and the folder is trusted": "レビューは、VS Code が起動してフォルダーを信頼すると使えます",
+  "Could not show the changes. Try again once VS Code has finished loading.": "変更を表示できませんでした。VS Code の読み込みが終わってから、もう一度お試しください。",
   "Could not show the chat on its own. The full workbench is shown.": "チャットだけの表示にできませんでした。ワークベンチ全体を表示しています。"
 }

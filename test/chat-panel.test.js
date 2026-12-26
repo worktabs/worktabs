@@ -32,7 +32,7 @@ function setup(tabList, { agent = 'claude', helper = true, chatWidth = null } = 
   let known = chatWidth;
   const panelWidths = {
     get: () => known,
-    remember: (widths) => { known = widths.chat; calls.push(['remember', widths]); },
+    suggest: (widths) => { known = widths.chat; calls.push(['remember', widths]); },
   };
   const panel = createChatPanel({
     tabs: new Map(tabList.map((tab) => [tab.id, tab])),

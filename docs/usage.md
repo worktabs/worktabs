@@ -285,7 +285,7 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 - To the right of "Worktabs", badges show the number of conversations waiting for input (magenta exclamation mark) and working (blue ring). A badge with 0 is hidden.
   - The badges count conversations, not tabs. Two conversations waiting for approval in one tab count as 2. The count in the window title works the same way.
   - Press a badge to move to a conversation in that state. Each press moves to the next one, and after the last it goes back to the first (in the order tabs were opened, and within a tab, the order conversations started).
-- Drag a blank part of the title bar to move the window. Choose [**Home**](#visualizer) for activity, usage and the Harness report. Choose **Chat** to show only the agent chat in every tab, and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs.
+- Drag a blank part of the title bar to move the window. Choose [**Home**](#visualizer) for activity, usage and the Harness report. Choose **Chat** to show only the agent chat in every tab, **Review** for the chat beside the changes ([Review](#review)), and **Code** for the whole VS Code ([Immersive chat](#immersive-chat)). [**GitHub**](#github-pages) opens the active repository in Worktabs.
 - Click the gear on the right to open **Worktabs settings**. The title shows the installed version and whether it is a stable release or a preview. In release builds, click **Check for Worktabs updates** to see the result in settings.
 - In **Worktabs settings**, **Agents**, **Appearance**, **VS Code** and **Locations** share the **Save** button. **Extensions and updates** has its own actions and saves each change at once. **Open settings file** opens the file in your default editor.
   - **Agents** also sets the permission mode new Claude Code conversations start in (shown while Claude Code is enabled; open tabs use it for their next new conversation) and **Suspend unused tabs after (minutes)** (`0` never suspends; a new value applies at once). See [config.md](config.md) for `permissionMode` and `idleSuspendMinutes`.
@@ -299,19 +299,29 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 **Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
 
-In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. All tabs share one chat width and one side bar width: a width you drag in one tab applies to the others and is kept across restarts. A narrow window may narrow them for a while, and a closed side bar stays closed ([architecture.md](architecture.md#width-of-the-right-chat-panel)). The terminal opens below the editor in the default layout.
+In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. All tabs share one chat width and one side bar width ([Review](#review) keeps its own): a width you drag in one tab applies to the others and is kept across restarts. A narrow window may narrow them for a while, and a closed side bar stays closed ([architecture.md](architecture.md#width-of-the-right-chat-panel)). The terminal opens below the editor in the default layout.
 
 Worktabs moves the chat only when VS Code shows the agent in its secondary sidebar beside the editor. Other views and unsupported layouts keep VS Code's usual arrangement. Switching back to **Chat** hides the editor and restores the chat to the full area beside Sessions.
 
-- Chat or Code is one choice for all tabs. Worktabs starts in Code and remembers your choice across restarts. Switching tabs, or opening a conversation or a new chat, keeps the view.
-- Chat and Code remember separate window widths across restarts. They start at the same width. Resize the window in either view to change just that width. The two views share the height and position. Worktabs moves the window left if the wider view would run off the display. Switching views leaves maximized, minimized, full-screen and snapped windows alone.
+- Chat, Review or Code is one choice for all tabs. Worktabs starts in Code and remembers your choice across restarts. Switching tabs, or opening a conversation or a new chat, keeps the view.
+- Chat, Review and Code remember separate window widths across restarts. They start at the same width, and Review follows Code's until you resize the window in Review. Resize the window in any view to change just that width. The views share the height and position. Worktabs moves the window left if the wider view would run off the display. Switching views leaves maximized, minimized, full-screen and snapped windows alone.
 - A tab that you open, resume or restart in Chat stays covered by its startup screen until the chat is ready, so the editor does not show first. The cover comes off early if the folder is not trusted yet, and after 15 seconds at the latest. Press **Code** meanwhile to start in Code.
 - **Chat** can be pressed once VS Code has started and you trust the folder. A folder you have not trusted shows the whole workbench, and follows the choice once you trust it.
 - When a file link in a Claude Code or Codex response, or a file name in a Claude Code tool row such as **Read** or **Edit**, opens in the active tab's editor or image preview, Worktabs switches all tabs to **Code** and restores its window width. Press **Chat** to return to the previous Chat width. External links and links that fail to open a file leave the choice and width alone.
 - Showing the editor another way brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
 - If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
 - If the secondary sidebar is closed or shows something else, **Chat** shows the tab's agent first.
-- In **Home**, choose **Back** or press Esc to return to Chat, Code or GitHub.
+- In **Home**, choose **Back** or press Esc to return to Chat, Review, Code or GitHub.
+
+### Review
+
+**Review**, between **Chat** and **Code**, shows what an agent changed: the chat, Source Control and the diffs of all changed files, without the panel. Staged and unstaged changes each get their own diff tab, and you can ask about them or commit them right there.
+
+- Review covers uncommitted changes. After a commit it has nothing to show.
+- The tab in front opens its diffs when you press **Review**, and another tab when you switch to it. Coming back to a tab leaves it as you left it, unless it has new changes to review. Press **Review** again to open the diffs again.
+- When a conversation in a tab finishes or fails, a number beside **Review** shows how many files have changes you have not reviewed. It clears when you open Review in that tab, or when you commit and come back to the tab. No number appears while the diff tab in front holds all the changes. Numbers are not kept across restarts.
+- **Chat** and **Code** close the diff tabs Review opened, except ones with unsaved edits. Tabs you had open before stay open, and Review pins a preview tab so that a diff does not replace it. They also put the side bar and the panel back as they were.
+- Review keeps its own chat and side bar widths. Until you drag a divider in Review, it uses Code's.
 
 ### Width
 
@@ -393,7 +403,7 @@ Open the Claude panel with "New session" from the Claude icon (Session Manager) 
 
 In a tab opened for the first time (such as a new worktree), the app shows the Claude Code chat panel in VS Code's secondary sidebar. The focus stays in the editor. VS Code first shows its built-in chat there, but it is empty because the AI features are turned off. Tabs where you closed the secondary sidebar or switched it to another view are left as they are ([architecture.md](architecture.md#helper-extension)).
 
-All tabs share one chat panel width. Until you set one, the editor and the chat panel are about 2:1. Drag a divider to change it ([Immersive chat](#immersive-chat)).
+All tabs share one chat panel width, and [Review](#review) can keep another. Until you set one, the editor and the chat panel are about 2:1. Drag a divider to change it ([Immersive chat](#immersive-chat)).
 
 ### VS Code settings
 

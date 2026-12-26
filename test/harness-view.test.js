@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, fallbackRepo, callHelper, canChat, chatChosen, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    fallbackRepo, callHelper, canChat, chatChosen, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -137,7 +137,7 @@ test('the header follows a late repository and host', () => {
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', canGraph: true, chat: true, canChat: false, immersive: false, canBrowse: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', canGraph: true, chat: true, canChat: false, view: 'code', unreviewed: 0, canBrowse: false });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -219,7 +219,7 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', canGraph: true, chat: true, canChat: false, immersive: false, repo: '/repo', distro: '', canBrowse: false });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', canGraph: true, chat: true, canChat: false, view: 'code', unreviewed: 0, repo: '/repo', distro: '', canBrowse: false });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
@@ -266,17 +266,19 @@ test('the header says whether the tab in front can show its chat alone, and does
   harness.sync();
   active.immersive = { insets: {} };
   harness.sync();
-  assert.deepEqual(log.map(([, , { chat, canChat, immersive }]) => [chat, canChat, immersive]),
-    [[true, false, false], [true, true, false], [true, true, true]]);
+  assert.deepEqual(log.map(([, , { chat, canChat, view }]) => [chat, canChat, view]),
+    [[true, false, 'code'], [true, true, 'code'], [true, true, 'chat']]);
   assert.equal(setup({ tab: false }).harness.header().chat, false);
 });
 
-test('Chat shows as pressed while a tab that starts in Chat is covered', () => {
-  for (const chosen of [true, false]) {
-    const { harness, active } = setup({ chatChosen: () => chosen });
+test('the header shows the chosen view, also while a tab that starts in it is covered', () => {
+  for (const chosen of ['chat', 'review', 'code']) {
+    const { harness, active } = setup({ view: () => chosen, unreviewed: () => 3 });
     active.startup = { since: 1, step: 1, stage: { phase: 'chat' }, history: [] };
-    assert.equal(harness.header().immersive, chosen);
+    assert.equal(harness.header().view, chosen);
     active.startup = null;
-    assert.equal(harness.header().immersive, false);
+    // A tab in the workbench although Chat is chosen shows as Code.
+    assert.equal(harness.header().view, chosen === 'chat' ? 'code' : chosen);
+    assert.equal(harness.header().unreviewed, 3);
   }
 });

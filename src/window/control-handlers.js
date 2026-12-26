@@ -2,6 +2,7 @@
 // handler name -> async ({ ...arguments }) => result. The app's operations and its views come in
 // from main.js, so the table and its checks of the arguments do not need Electron.
 const path = require('path');
+const { VIEWS } = require('../views');
 const { stringList, stringOrNull } = require('./ipc-routes');
 
 function createControlHandlers({
@@ -11,7 +12,7 @@ function createControlHandlers({
   addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, openUrlDialog = async () => {}, startClone,
   startFirstConversation, firstPrompt, describeTask, suggestBranch, removalCheck, removeWorktreeNow,
   messageBox, callHelper, quit, closeWindow, screenshotDir, writeFile, webviewFrame,
-  openHarness = (_repo) => {}, closeHarness = () => {}, chatView = async (_shown) => {},
+  openHarness = (_repo) => {}, closeHarness = () => {}, showView = async (_view) => {},
 }) {
   // The page `id` names: 'sidebar', 'dialog', 'harness', or a tab's id.
   const contentsOf = (id) => {
@@ -114,8 +115,11 @@ function createControlHandlers({
     mouse: ({ id, event }) => {
       contentsOf(id).sendInputEvent(event);
     },
-    // As Chat (`shown`) and Code in the header do, for all tabs.
-    chatView: ({ shown = true } = {}) => chatView(shown),
+    // As Chat, Review and Code in the header do, for all tabs.
+    showView: ({ view }) => {
+      if (!VIEWS.includes(view)) throw new Error(`unknown view: ${view}`);
+      return showView(view);
+    },
     quit: () => quit(),
     // As the window's close button does: the app may ask first.
     closeWindow: () => {

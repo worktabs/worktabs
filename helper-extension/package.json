@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.12.4",
+  "version": "0.13.0",
   "l10n": "./l10n",
   "license": "MIT",
   "repository": {

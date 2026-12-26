@@ -838,7 +838,7 @@ function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}
   }));
   const repo = folder('primary').toLowerCase();
   const saved = { tabs, active: tabs.at(-1)?.folder || null, ports: { [folder('closed')]: 4900 },
-    panelWidths: { chat: 420, sidebar: 260 }, repoUsed: { [repo]: 123 } };
+    panelWidths: { code: { chat: 420, sidebar: 260 }, review: { chat: null, sidebar: null } }, repoUsed: { [repo]: 123 } };
   fs.writeFileSync(file, JSON.stringify(saved));
   const { lifecycle, deps } = setup({ canStart: () => false });
   const writes = [];

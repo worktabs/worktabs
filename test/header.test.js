@@ -5,6 +5,13 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { runPending } = require('../src/button-feedback');
 
+// The header and the report share one page, so an id used twice hands one the other's element.
+test('every id on the page is used once', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../src/harness-view/index.html'), 'utf8');
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(([, id]) => id);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});
+
 test('the header follows page changes and leaves report data alone while it is open', async () => {
   const elements = new Map();
   const tabIds = ['overview', 'office', 'rungraph', 'harness'];
@@ -28,7 +35,7 @@ test('the header follows page changes and leaves report data alone while it is o
   const host = {
     platform: 'win32', onWidth(fn) { resize = fn; }, onCounts(fn) { counts = fn; }, onTheme() {},
     revealNext(state) { events.push(state); }, openSettings() { events.push('settings'); },
-    onHeader(fn) { header = fn; }, close() { events.push('close'); }, showChat(shown) { events.push(['chat', shown]); },
+    onHeader(fn) { header = fn; }, close() { events.push('close'); }, showView(view) { events.push(['view', view]); },
     openCurrent() { events.push('open report'); }, onGraph() {}, graph(message) { events.push(message.type); },
   };
   const document = {
@@ -128,7 +135,7 @@ test('the header follows page changes and leaves report data alone while it is o
   assert.equal(get('overview').getAttribute('aria-pressed'), 'true');
   assert.equal(get('overview').disabled, false);
   assert.match(get('office').title, /macOS/);
-  for (const id of ['chat', 'code', 'github', 'github-bar']) assert.equal(get(id).hidden, true);
+  for (const id of ['chat', 'review', 'code', 'github', 'github-bar']) assert.equal(get(id).hidden, true);
   get('harness').onclick();
   assert.equal(events.pop(), 'open report');
   header({ mode: 'harness', visible: true, canGraph: true });
@@ -137,7 +144,7 @@ test('the header follows page changes and leaves report data alone while it is o
   get('home').onclick();
   assert.equal(events.pop(), 'close');
 
-  header({ mode: 'code', visible: true, canGraph: true });
+  header({ mode: 'code', visible: true, canGraph: true, view: 'code' });
   get('home').onclick();
   assert.equal(events.pop(), 'open report');
   assert.equal(get('tools').hidden, true);
@@ -145,26 +152,40 @@ test('the header follows page changes and leaves report data alone while it is o
   assert.equal(get('code')['aria-pressed'], 'true');
   events.length = 0;
   // Chat and Code: pressed by what the tab shows, and Code shows whenever Chat does.
-  header({ mode: 'code', chat: true, canChat: false, immersive: false });
+  header({ mode: 'code', chat: true, canChat: false, view: 'code', unreviewed: 0 });
   assert.equal(get('chat').hidden, false);
   assert.equal(get('chat').disabled, true);
   assert.equal(get('code').hidden, false);
   assert.match(get('chat').title, /folder is trusted/);
-  header({ mode: 'code', visible: true, chat: true, canChat: true, immersive: true });
+  assert.equal(get('review').disabled, true);
+  assert.match(get('review').title, /folder is trusted/);
+  assert.equal(get('review').count.hidden, true);
+  header({ mode: 'code', visible: true, chat: true, canChat: true, view: 'review', unreviewed: 3 });
+  assert.equal(get('review')['aria-pressed'], 'true');
+  assert.equal(get('code')['aria-pressed'], 'false');
+  assert.equal(get('review')['aria-label'], 'Review, 3 changed files');
+  assert.equal(get('review').title, 'Review, 3 changed files');
+  assert.equal(get('review').count.textContent, '3');
+  assert.equal(get('review').count.hidden, false);
+  header({ mode: 'code', visible: true, chat: true, canChat: true, view: 'code', unreviewed: 1 });
+  assert.equal(get('review')['aria-label'], 'Review, 1 changed file');
+  header({ mode: 'code', visible: true, chat: true, canChat: true, view: 'chat', unreviewed: 0 });
   assert.equal(get('chat').disabled, false);
   assert.equal(get('chat')['aria-pressed'], 'true');
   assert.equal(get('code')['aria-pressed'], 'false');
-  header({ mode: 'harness', visible: true, chat: true, canChat: true, immersive: true });
+  header({ mode: 'harness', visible: true, chat: true, canChat: true, view: 'chat' });
   assert.equal(get('chat')['aria-pressed'], 'false');
-  assert.deepEqual(events.splice(0), ['release', 'release']);
+  assert.deepEqual(events.splice(0), ['release', 'release', 'release', 'release']);
   header({ mode: 'code', visible: true });
   assert.equal(get('chat').hidden, true);
   const clicks = events.length;
   get('chat').click();
   await new Promise((resolve) => setImmediate(resolve));
+  get('review').click();
+  await new Promise((resolve) => setImmediate(resolve));
   get('code').click();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(events.splice(clicks), [['chat', true], ['chat', false]]);
+  assert.deepEqual(events.splice(clicks), [['view', 'chat'], ['view', 'review'], ['view', 'code']]);
   assert.deepEqual(events.splice(0), ['release']);
   keydown({ key: 'Escape', defaultPrevented: true });
   keydown({ key: 'Escape' });

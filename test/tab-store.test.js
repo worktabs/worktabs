@@ -32,7 +32,7 @@ test('the tabs, the repositories used, and the panel widths are saved together',
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(saved.tabs, [{ folder: '/src/app' }]);
   assert.deepEqual(saved.repoUsed, { '/notes': 2, '/src/app': 1 });
-  assert.deepEqual(saved.panelWidths, { chat: 420, sidebar: 260 });
+  assert.deepEqual(saved.panelWidths, { code: { chat: 420, sidebar: 260 }, review: { chat: null, sidebar: null } });
 });
 
 test('only the repositories used last are kept', async (t) => {
@@ -77,12 +77,12 @@ test('restoring takes back what was saved, and a missing or broken file changes 
   fs.writeFileSync(file, '{ broken');
   store.restore();
   assert.equal(restored.length, 0);
-  fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, repoPrompted: { '/src/app': 4, '/bad': null }, panelWidths: { chat: 300, sidebar: 250 }, chatWidths: { '/src/app': 500 } }));
+  fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, repoPrompted: { '/src/app': 4, '/bad': null }, panelWidths: { code: { chat: 300, sidebar: 250 } }, chatWidths: { '/src/app': 500 } }));
   store.restore();
   assert.equal(restored.length, 1);
   assert.deepEqual(store.repoUsed(), { '/src/app': 5 });
   assert.deepEqual(store.repoPrompted(), { '/src/app': 4 });
-  assert.deepEqual(panelWidths.toJSON(), { chat: 300, sidebar: 250 });
+  assert.deepEqual(panelWidths.toJSON().code, { chat: 300, sidebar: 250 });
 });
 
 test('the last save waits for a slow write, survives a failed save and restores on restart', async (t) => {
@@ -127,23 +127,23 @@ test('a failed replacement cleans up its temporary file and the next save retrie
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tabs.length, 1);
 });
 
-test('Chat or Code is saved, and read before the tabs are restored', async (t) => {
+test('the chosen view is saved, and read before the tabs are restored', async (t) => {
   const { store, file, restored } = setup(t);
-  assert.equal(store.chatChosen(), false);
-  await store.chooseChat(true);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).view, 'chat');
+  assert.equal(store.view(), 'code');
+  await store.chooseView('review');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).view, 'review');
   let atRestore;
-  const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.chatChosen(); } },
+  const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.view(); } },
     panelWidths: { load() {}, toJSON: () => ({}) }, present: () => true });
   next.readSession();
-  assert.equal(next.chatChosen(), true);
+  assert.equal(next.view(), 'review');
   assert.equal(atRestore, undefined, 'the window can choose a width without starting any tabs');
   next.restore();
-  assert.equal(atRestore, true);
+  assert.equal(atRestore, 'review');
   assert.equal(restored.length, 0);
-  for (const view of ['code', 'nonsense', 3, undefined]) {
+  for (const view of ['chat', 'code', 'nonsense', 3, undefined]) {
     fs.writeFileSync(file, JSON.stringify({ view }));
     next.restore();
-    assert.equal(next.chatChosen(), false, String(view));
+    assert.equal(next.view(), view === 'chat' ? 'chat' : 'code', String(view));
   }
 });

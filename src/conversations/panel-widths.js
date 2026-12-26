@@ -1,8 +1,8 @@
 // One width for the chat (the secondary side bar) and one for the primary side bar, shared by all
-// tabs and kept in tabs.json. VS Code keeps widths per origin (port), so left to itself they would
-// change from one project to the next. Only a drag of the person's changes the shared widths: one
-// VS Code reduced for a narrow window is not kept, and comes back when there is room again. The
-// tabs are injected.
+// tabs and kept in tabs.json, with a pair of their own for Review. VS Code keeps widths per origin
+// (port), so left to itself they would change from one project to the next. Only a drag of the
+// person's changes the shared widths: one VS Code reduced for a narrow window is not kept, and
+// comes back when there is room again. The tabs are injected.
 const { EDITOR_PART, RESIZE_PANEL } = require('./secondary-sidebar');
 
 const PARTS = ['chat', 'sidebar'];
@@ -152,27 +152,36 @@ const NEXT_DRAG_SCRIPT = 'window.worktabsPanelWidths ? window.worktabsPanelWidth
 const isWidth = (width) => Number.isInteger(width) && width > 0;
 
 // `tabs`: the open tabs by id. `inFront(tab)`: whether it is the tab the person sees. `save()`:
-// saves tabs.json, where toJSON() goes.
-function createPanelWidths({ tabs, inFront, save }) {
+// saves tabs.json, where toJSON() goes. `view()`: the header's choice (views.js).
+function createPanelWidths({ tabs, inFront, save, view = () => 'code' }) {
   // In CSS pixels, as VS Code keeps the width of a side bar; null while not known.
-  const widths = { chat: null, sidebar: null };
+  const widths = { code: { chat: null, sidebar: null }, review: { chat: null, sidebar: null } };
+  const kind = () => (view() === 'review' ? 'review' : 'code');
+  // Review takes Code's width until the person has set one there.
+  const get = (part) => widths[kind()][part] ?? widths.code[part];
+  const shown = () => ({ chat: get('chat'), sidebar: get('sidebar') });
 
   const alive = (tab) => tabs.get(tab.id) === tab && !tab.view.webContents.isDestroyed();
   const run = async (tab, script) => tab.view.webContents.executeJavaScript(script);
 
+  // Sends the widths of the chosen view to the running tabs. `from`: the tab that has them.
+  function apply(from) {
+    for (const tab of tabs.values()) {
+      if (tab !== from && tab.server === 'running' && alive(tab)) run(tab, panelWidthsScript(shown())).catch(() => {});
+    }
+  }
+
   // Takes the widths among `next` that are valid. `from`: the tab whose page has them already.
-  function remember(next, from) {
+  function remember(next, from, into = kind()) {
     let changed = false;
     for (const part of PARTS) {
-      if (!isWidth(next?.[part]) || next[part] === widths[part]) continue;
-      widths[part] = next[part];
+      if (!isWidth(next?.[part]) || next[part] === widths[into][part]) continue;
+      widths[into][part] = next[part];
       changed = true;
     }
     if (!changed) return;
     save();
-    for (const tab of tabs.values()) {
-      if (tab !== from && tab.server === 'running' && alive(tab)) run(tab, panelWidthsScript(widths)).catch(() => {});
-    }
+    apply(from);
   }
 
   // The tab's VS Code page has loaded: gives it the widths, then takes its drags until the page
@@ -180,7 +189,7 @@ function createPanelWidths({ tabs, inFront, save }) {
   async function follow(tab) {
     try {
       if (!alive(tab)) return;
-      await run(tab, panelWidthsScript(widths));
+      await run(tab, panelWidthsScript(shown()));
       while (alive(tab)) {
         const report = await run(tab, NEXT_DRAG_SCRIPT);
         if (!report || !alive(tab)) return;
@@ -191,24 +200,27 @@ function createPanelWidths({ tabs, inFront, save }) {
 
   // The first widths, as after an update: those the tab in front shows.
   async function seed(tab) {
-    if (PARTS.every((part) => widths[part] !== null) || !inFront(tab) || !alive(tab)) return;
+    if (PARTS.every((part) => widths.code[part] !== null) || !inFront(tab) || !alive(tab)) return;
     suggest(await run(tab, PANEL_WIDTHS_SCRIPT).catch(() => null));
   }
 
-  // Takes only the widths not known yet.
+  // Takes only the widths not known yet. First widths are Code's, which Review follows.
   function suggest(next) {
-    remember(Object.fromEntries(PARTS.filter((part) => widths[part] === null).map((part) => [part, next?.[part]])));
+    remember(Object.fromEntries(PARTS.filter((part) => widths.code[part] === null).map((part) => [part, next?.[part]])), undefined, 'code');
   }
 
   return {
     // Takes panelWidths from tabs.json. `chatWidths`: the chat's width in each repository's primary,
     // the one read last at the end, kept instead before #596. Remove after 2027-06-26. See #485.
     load(saved, chatWidths) {
-      const known = saved || { chat: Object.values(chatWidths || {}).at(-1) };
-      for (const part of PARTS) widths[part] = isWidth(known[part]) ? known[part] : null;
+      const known = saved || { code: { chat: Object.values(chatWidths || {}).at(-1) } };
+      for (const [into, parts] of Object.entries(widths)) {
+        for (const part of PARTS) parts[part] = isWidth(known[into]?.[part]) ? known[into][part] : null;
+      }
     },
-    toJSON: () => ({ ...widths }),
-    get: (part) => widths[part],
+    toJSON: () => ({ code: { ...widths.code }, review: { ...widths.review } }),
+    get,
+    apply,
     remember,
     suggest,
     follow,

@@ -1,8 +1,10 @@
 // tabs.json: the open tabs, the port each tab last used (closed ones too, so a tab's VS Code
 // workbench state survives), when each repository was last used and last prompted,
-// the widths of the chat and the side bar that the tabs share, and whether Chat or Code is chosen.
+// the widths of the chat and the side bar that the tabs share, and whether Chat, Review or Code is
+// chosen.
 const fs = require('fs');
 const { replaceFile } = require('../replace-file');
+const { VIEWS } = require('../views');
 
 // Repositories whose times are kept, for each kind; older ones sort by name like those never opened.
 const REPO_USED_LIMIT = 200;
@@ -15,11 +17,11 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
   let repoUsed = new Map();
   let repoPrompted = new Map();
 
-  // Chat or Code in the header, one choice for all tabs (immersive-chat.js).
+  // Chat, Review or Code in the header, one choice for all tabs (immersive-chat.js).
   let view = 'code';
 
-  function chooseChat(chat) {
-    view = chat ? 'chat' : 'code';
+  function chooseView(next) {
+    view = next;
     return save();
   }
 
@@ -72,7 +74,7 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
     } catch {
       session = null;
     }
-    view = session?.view === 'chat' ? 'chat' : 'code';
+    view = VIEWS.includes(session?.view) ? session.view : 'code';
   }
 
   function restore() {
@@ -87,7 +89,7 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
   }
 
   return {
-    save, readSession, restore, markTabUsed, markTabPrompted, chooseChat, chatChosen: () => view === 'chat',
+    save, readSession, restore, markTabUsed, markTabPrompted, chooseView, view: () => view,
     repoUsed: () => Object.fromEntries(repoUsed), repoPrompted: () => Object.fromEntries(repoPrompted),
   };
 }
