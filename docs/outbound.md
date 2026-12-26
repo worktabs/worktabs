@@ -217,7 +217,7 @@ While a changed or invalid rules file waits for your review, no rule can be adde
 
 ### Report
 
-The **Report** tab reads the history of the last 24 hours, 7 days or 30 days, and adds what is recorded while it is open:
+The **Report** tab reads the history of the last 24 hours, 7, 30 or 90 days, and adds what is recorded while it is open. A long period arrives in parts, newest first; while older ones are still being read, the number of records at the top ends with `…`:
 
 - **Tiles:** the connections in the period, the count and share of each outcome, the destinations (hosts), and the bytes sent and received, with the connections that were not measured counted apart.
 - **Connections per day**, **by hour of the day** and **by weekday**, stacked by OK, CLOSED, REJECTED and ERROR, and a **weekday × hour** heatmap, in local time.
@@ -230,13 +230,14 @@ A connection the core holds for an answer is listed in the Live tab as PENDING. 
 
 ## History
 
-Worktabs keeps every decision the [activity](#activity) records, and how its connection ended, in `outbound-history.jsonl` in the [data folder](config.md). Electron's requests and the core's `core-local` connections are both in it. It stays on this machine: Worktabs never sends it anywhere.
+Worktabs keeps every decision the [activity](#activity) records, and how its connection ended, in the [data folder](config.md): the newest in `outbound-history.jsonl`, older ones compressed in the `outbound-history` folder. Electron's requests and the core's `core-local` connections are both in it. It stays on this machine: Worktabs never sends it anywhere.
 
 - **What a record holds:** the time, the path, the source (its kind, repository and worktree folder, and the environment), the protocol, host and port, the outcome, the action and reason, the rule, the mode, what the rules would have done in Monitor, whether it went through your proxy or to another app, the kind of request, and for the core's connections its reason code, the bytes each way and how long it lasted.
-- **What it never holds:** a URL's path or query, user names or passwords, headers, cookies, request or response bodies, command arguments, a process's path, or the addresses a name resolved to. A link opened by another app keeps only its scheme. Each record is built from a fixed list of fields, each checked for its form, and the file is read back the same way, so a damaged or edited file adds no fields. A line that does not fit is dropped.
-- **Limits:** the newest 20,000 records, none older than 30 days. Older records leave the Report at once, and the file is rewritten without them at the next start, or once it holds a quarter more than the limit or a record a day past the age limit.
+- **What it never holds:** a URL's path or query, user names or passwords, headers, cookies, request or response bodies, command arguments, a process's path, or the addresses a name resolved to. A link opened by another app keeps only its scheme. Each record is built from a fixed list of fields, each checked for its form, and the files are read back the same way, so a damaged or edited file adds no fields. A line that does not fit is dropped, and so is a compressed file that cannot be read.
+- **Rotation:** at 10,000 records, `outbound-history.jsonl` is compressed into the folder, to about a thirtieth of its size, and starts again. The name of a compressed file says which records and times it holds.
+- **Limits:** at most 1,000,000 records, none older than 90 days. Older records leave the Report at once. A compressed file is removed once its newest record is past the age limit, or when there are too many records, the oldest file first. `outbound-history.jsonl` is rewritten without its old records at the next start, or once it holds one a day past the age limit.
 - **Writing:** records are written within a second, and what waits is written when Worktabs quits.
-- **Clearing:** **Clear history…** in the Report asks first, then removes the file and every record. The Live tab keeps what it shows. To clear it by hand, quit Worktabs and delete the file.
+- **Clearing:** **Clear history…** in the Report asks first, then removes the files and every record. The Live tab keeps what it shows. To clear it by hand, quit Worktabs and delete the file and the folder.
 
 Open connections are counted per run of the core. When the core restarts, the connections it had are gone (they were reset with it), and the new run's connections are new ones, so nothing is counted twice. The core lists its open connections once a second; one it no longer lists, for example because its end was among the events the core dropped, leaves the list within a few seconds. When the core reports nothing for 3 seconds, its connections are hidden, and they come back if it lists them again. The view reads everything again each time it opens.
 
@@ -347,7 +348,7 @@ On local tabs the core observes; it does not enforce. Its path (`core-local`) re
 - `activity.js`: the bounded history of decisions, and listeners for new ones.
 - `connections.js`: the connections the core relays that are still open, by run of the core, with their bytes and rates.
 - `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, the open connections, what the history adds or clears, the approval cards and the status chips, sent in batches.
-- `history.js`: the [history](#history): records built from a fixed list of fields, the file, its limits and clearing.
+- `history.js`: the [history](#history): records built from a fixed list of fields, the files, their rotation, limits and clearing.
 - `rules-store.js`: the rules file, the trusted copy and the confirmation dialog, and the rules Worktabs writes itself (`write`).
 - `prompts.js`: the approval cards: the core's questions grouped by launch and destination, their expiry, and the answers.
 - `rule-draft.js`: the rule a dialog's choices make, its preview against the rules file, and the file with it added.

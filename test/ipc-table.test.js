@@ -273,7 +273,7 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
   for (const event of others) {
     assert.equal(await handlers['security:get'](event), null);
     assert.equal(await handlers['security:open'](event), null);
-    assert.deepEqual(await handlers['security:history'](event, { since: 0, until: 1 }), []);
+    assert.deepEqual(await handlers['security:history'](event, { since: 0, until: 1 }), { records: [], before: null });
     assert.equal(await handlers['security:clear-history'](event), false);
     // Nothing but the view's own page answers a card or saves a rule.
     assert.deepEqual(await handlers['security:answer'](event, 'card', 'allowOnce'), { answered: 0 });
@@ -283,13 +283,13 @@ test('only the Harness view’s own main frame reaches the Security view’s cha
   assert.deepEqual(calls, []);
   assert.equal(await handlers['security:get'](trusted), 'securitySnapshot done');
   await handlers['security:open'](trusted);
-  // The history is asked for by two times alone; anything else in the request is dropped.
-  await handlers['security:history'](trusted, { since: 5, until: 9, path: 'C:/elsewhere', limit: 1e9 });
+  // The history is asked for by two times and a record's number alone; anything else in the request is dropped.
+  await handlers['security:history'](trusted, { since: 5, until: 9, before: 70, path: 'C:/elsewhere', limit: 1e9 });
   await handlers['security:history'](trusted, { since: '5', until: Infinity });
   await handlers['security:history'](trusted, null);
   await handlers['security:clear-history'](trusted);
-  assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity'], ['securityHistory', { since: 5, until: 9 }],
-    ['securityHistory', { since: undefined, until: undefined }], ['securityHistory', { since: undefined, until: undefined }], ['clearSecurityHistory']]);
+  assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity'], ['securityHistory', { since: 5, until: 9, before: 70 }],
+    ['securityHistory', { since: undefined, until: undefined, before: undefined }], ['securityHistory', { since: undefined, until: undefined, before: undefined }], ['clearSecurityHistory']]);
   calls.length = 0;
   await handlers['security:answer'](trusted, 'card', 'allowOnce');
   await handlers['security:rule-preview'](trusted, { prompt: 'card' }, { action: 'allow' });

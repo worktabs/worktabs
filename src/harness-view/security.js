@@ -20,7 +20,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // The Report's detail table, a page at a time.
   const PAGE_SIZE = 100;
   // As many records as the history keeps (src/network/history.js).
-  const HISTORY_LIMIT = 20000;
+  const HISTORY_LIMIT = 1_000_000;
   const SVG = 'http://www.w3.org/2000/svg';
   const whole = new Intl.NumberFormat(pageLanguage, { maximumFractionDigits: 0 });
   const percent = new Intl.NumberFormat(pageLanguage, { style: 'percent', maximumFractionDigits: 1 });
@@ -49,7 +49,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     last: 0, cleared: 0,
     // The Report: the history of a period, read when the tab opens or the period changes, and
     // what the history adds while it is shown.
-    report: { period: '7d', /** @type {any[]} */ records: [], since: 0, until: 0, loaded: false, failed: false },
+    report: { period: '7d', /** @type {any[]} */ records: [], since: 0, until: 0, loaded: false, reading: false, failed: false },
     sort: { key: 'time', descending: true },
     page: 0,
     /** @type {any[]} the approval cards (src/network/prompts.js), oldest first */
@@ -66,6 +66,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   let arrived = null;
   let clearedWhileReading = false;
   let renderTimer = null;
+  // How long the last drawing took, in milliseconds.
+  let drawing = 0;
   let tickTimer = null;
   // Counts the rule dialogs asked for, so that only the last one opens.
   let opening = 0;
@@ -324,18 +326,35 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     render();
   }
 
-  // Reads the history of the period chosen, up to now.
+  // Reads the history of the period chosen, up to now. It comes in parts, newest first, and the
+  // Report shows what it has while the older ones arrive.
   async function loadReport() {
     const read = ++reportRead;
     arrived = [];
     clearedWhileReading = false;
     const until = now();
     const since = model.periodStart(state.report.period, until);
-    const records = host.securityHistory ? await host.securityHistory({ since, until }).catch(() => null) : null;
-    if (read !== reportRead) return;
-    const failed = !Array.isArray(records);
-    state.report = { ...state.report, records: failed || clearedWhileReading ? [] : records, since, until, loaded: true, failed };
+    const share = model.sharer();
+    /** @type {any[][]} */
+    const parts = [];
+    /** @type {number | null | undefined} */
+    let before;
+    let failed;
     state.page = 0;
+    do {
+      const part = host.securityHistory ? await host.securityHistory({ since, until, before }).catch(() => null) : null;
+      if (read !== reportRead) return;
+      failed = !Array.isArray(part?.records);
+      if (failed || clearedWhileReading) {
+        parts.length = 0;
+        break;
+      }
+      parts.unshift(share(part.records));
+      before = part.before;
+      state.report = { ...state.report, records: parts.flat(), since, until, loaded: true, reading: before !== null, failed };
+      if (before !== null) soon();
+    } while (before !== null);
+    state.report = { ...state.report, records: parts.flat(), since, until, loaded: true, reading: false, failed };
     const later = arrived;
     arrived = null;
     if (!failed) addHistory(later);
@@ -390,10 +409,14 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
 
   function soon() {
     if (!state.visible || renderTimer) return;
+    // A long Report takes longer to draw, so it is drawn less often, and the page stays free
+    // between.
     renderTimer = schedule(() => {
       renderTimer = null;
+      const start = performance.now();
       render();
-    }, 120);
+      drawing = performance.now() - start;
+    }, Math.max(120, drawing * 8));
   }
 
   // ---- Header and filters ------------------------------------------------------------------------
@@ -416,7 +439,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     $('sec-report-actions').hidden = !report;
     if (report) {
       $('sec-report-range').textContent = state.report.loaded ? `${shortDay.format(state.report.since)} – ${shortDay.format(state.report.until)}` : '—';
-      $('sec-report-records').textContent = state.report.loaded ? whole.format(state.report.records.length) : '—';
+      $('sec-report-records').textContent = state.report.loaded ? `${whole.format(state.report.records.length)}${state.report.reading ? '…' : ''}` : '—';
     }
     const beacon = $('sec-beacon');
     beacon.textContent = state.paused ? 'PAUSED' : 'LIVE';
@@ -1066,8 +1089,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
    * @param {number} [every] label every nth bar; by default as many as fit
    */
   function drawBars(target, items, label, title, height, every = 0) {
-    const width = widthOf(target), left = 36, bottom = 20, top = 8;
     const { top: max, ticks } = model.axis(Math.max(0, ...items.map((item) => item.total)));
+    // Room for the longest number of the axis, at about 7 px a character.
+    const left = Math.max(36, 8 + 7 * Math.max(...ticks.map((tick) => whole.format(tick).length)));
+    const width = widthOf(target), bottom = 20, top = 8;
     const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', 'aria-label': title });
     const plot = height - bottom - top;
     for (const tick of ticks) {

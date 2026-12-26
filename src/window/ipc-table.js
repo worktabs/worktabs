@@ -7,13 +7,13 @@ const { checkedTask } = require('../repos/task');
 const { stringList, stringOrNull, withEvent } = require('./ipc-routes');
 
 /**
- * A period the page asks the history for, from its two times alone.
+ * A part of a period the page asks the history for: its two times and the number of a record.
  * @param {unknown} range
  */
 function timeRange(range) {
   const value = range && typeof range === 'object' ? /** @type {Record<string, unknown>} */ (range) : {};
   const time = (/** @type {unknown} */ n) => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
-  return { since: time(value.since), until: time(value.until) };
+  return { since: time(value.since), until: time(value.until), before: time(value.before) };
 }
 
 function appIpcRoutes(app) {
@@ -101,8 +101,9 @@ function appIpcRoutes(app) {
       // ---- The Security view (src/network/security-feed.js)
       'security:open': fromSecurity(() => app.openSecurity()),
       'security:get': fromSecurity(() => app.securitySnapshot()),
-      // The history of a period, for the Report tab: two times in milliseconds, nothing else.
-      'security:history': fromSecurity((range) => app.securityHistory(timeRange(range)), []),
+      // A part of the history of a period, for the Report tab: two times in milliseconds and the
+      // record the part comes before, nothing else.
+      'security:history': fromSecurity((range) => app.securityHistory(timeRange(range)), { records: [], before: null }),
       'security:clear-history': fromSecurity(() => app.clearSecurityHistory(), false),
       // Approvals and rules (src/network/security-actions.js): a card's id or a row's number, and
       // the choices of the rule dialog. The main process reads the destination itself.
