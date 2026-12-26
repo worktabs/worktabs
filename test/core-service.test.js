@@ -17,7 +17,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
  * @param {{ enabled?: boolean, blocks?: boolean, answer?: (request: any) => any, platform?: NodeJS.Platform, fail?: boolean, rules?: string | null,
  *   ask?: (question: any) => Promise<'allowOnce' | 'deny' | null> }} [options]
  */
-function harness({ enabled = true, blocks = false, answer = () => undefined, platform = 'win32', fail = false, rules = '{"version":1}', ask = undefined } = {}) {
+function harness({ enabled = true, blocks = false, answer = () => undefined, platform = 'win32', fail = false, rules = '{"version":1}', ask = undefined, first = undefined } = {}) {
   const state = { enabled, blocks, fail, answer, rules, hosts: ['192.168.1.5'] };
   /** @type {any[]} */
   const children = [];
@@ -28,7 +28,7 @@ function harness({ enabled = true, blocks = false, answer = () => undefined, pla
   /** @type {string[]} */
   const logs = [];
   let tokens = 0;
-  const activity = createActivity();
+  const activity = createActivity({ first });
   const connections = createConnections();
   /** @type {string[]} */
   const statuses = [];
@@ -299,6 +299,27 @@ test('a connection the core holds is asked about, and the answer goes back to th
   silent.children[0].stdout.write(`${JSON.stringify({ event: 'pending', id: 'pending-1', scope: 'a:1', protocol: 'https', host: 'x.example', port: 443 })}\n`);
   await tick();
   assert.deepEqual(silent.children[0].requests.at(-1), { op: 'answer', id: 4, pending: 'pending-1', answer: 'deny' });
+});
+
+test('of two open connections, a finished one is told by the key its open one had', async () => {
+  /** @type {(string | null)[]} */
+  const keys = [];
+  const h = harness({ first: (/** @type {any} */ _event, /** @type {string | null} */ connection) => { keys.push(connection); return keys.length === 2; } });
+  assert.ok(await h.service.open(tab('a'), {}));
+  const send = (/** @type {object} */ event) => h.children[0].stdout.write(`${JSON.stringify({ scope: 'a:1', method: 'CONNECT', host: 'x.example', port: 443, ...event })}\n`);
+  for (const conn of [1, 2]) {
+    send({ event: 'opened', conn });
+    send({ event: 'dest', conn });
+  }
+  await tick();
+  const [one, two] = h.connections.list().map((item) => item.key);
+  for (const conn of [2, 1]) {
+    send({ event: 'finished', conn, via: 'direct', outcome: 'ok', reason: null, up: 1, down: 1, ms: 1, token: 'valid',
+      decision: { action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app', addresses: [], unresolved: false, approval: null, via: null } });
+  }
+  await tick();
+  assert.deepEqual(keys, [two, one]);
+  assert.deepEqual(h.activity.recent().map((event) => event.first), [false, true]);
 });
 
 test('an upstream that asks for NTLM leaves later tabs unrecorded', async () => {

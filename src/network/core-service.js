@@ -20,6 +20,7 @@ const { CoreProcess } = require('./core-process');
 
 /** @typedef {InstanceType<typeof CoreProcess>} Core */
 const { proxyAddress, proxyEnv, readUpstream, upstreamLabel } = require('./core-env');
+const { keyOf } = require('./connections');
 const { parseDestination } = require('./destinations');
 
 /** @typedef {import('./policy').Source} Source */
@@ -374,7 +375,7 @@ function createCoreService({
       decision: upstream ? { ...decision, via: 'upstream-proxy', unresolved: true } : decision,
       // A connection refused for its token or by the rules was never relayed.
       action: event.outcome === 'rejected' ? 'deny' : 'allow',
-      kind: KINDS[event.method] || null,
+      kind: KINDS[event.method] || null, connection: keyOf(run, event.conn),
       outcome: {
         result: event.outcome, reason: event.reason, up: event.up, down: event.down, ms: event.ms,
         token: event.token, challenged: event.challenged === true,

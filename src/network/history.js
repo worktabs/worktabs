@@ -91,7 +91,7 @@ function historyRecord(input) {
     reason: code(input.reason) || 'unknown', rule: text(input.rule, 128), mode: code(input.mode), matched,
     via: input.via === 'upstream-proxy' ? 'upstream-proxy' : null,
     handoff: input.handoff === 'browser' || input.handoff === 'app' ? input.handoff : null,
-    unresolved: input.unresolved === true, prompt: input.prompt === 'unavailable' ? 'unavailable' : null,
+    unresolved: input.unresolved === true, first: input.first === true, prompt: input.prompt === 'unavailable' ? 'unavailable' : null,
     protocol: input.protocol, host, port,
     // Electron's resource type (mainFrame, xhr) or the core's request kind (connect, http, socks).
     kind: typeof input.kind === 'string' && /^[A-Za-z]{1,32}$/.test(input.kind) ? input.kind : null,
@@ -320,6 +320,13 @@ function createHistory({ dir, limit = LIMIT, rotateAt = ROTATE, maxAge = MAX_AGE
     return { records: from.filter((record) => record.time >= start && record.time <= until), before: next ? next.last + 1 : null };
   }
 
+  /** Every record, oldest first, one file at a time. */
+  function* all() {
+    if (!loaded) load();
+    for (const item of rotated) yield* readRotated(item).filter(fresh);
+    yield* records.filter(fresh);
+  }
+
   /**
    * One record by its number, while it is kept: a rule made from a Report row reads its
    * destination and source here, not from the page.
@@ -353,7 +360,7 @@ function createHistory({ dir, limit = LIMIT, rotateAt = ROTATE, maxAge = MAX_AGE
   }
 
   // close: writes what waits, for a quit.
-  return { load, add, read, get, clear, flush, close: flush, subscribe, file, folder };
+  return { load, add, read, all, get, clear, flush, close: flush, subscribe, file, folder };
 }
 
 module.exports = { FILE, FOLDER, LIMIT, MAX_AGE, createHistory, historyRecord };

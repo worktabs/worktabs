@@ -22,10 +22,18 @@ test('an event keeps where the connection went and what was decided, and nothing
     seq: 1, time: 1000, path: 'electron-tabs', source: { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a' },
     protocol: 'https', host: 'example.com', port: 443, action: 'deny', reason: 'rule-deny', rule: 'r1', mode: 'standard', scope: 'app',
     matched: { action: 'deny', reason: 'rule-deny', rule: 'r1' }, via: null, unresolved: false, prompt: null, handoff: null, kind: 'xhr',
-    outcome: null,
+    outcome: null, first: false,
   });
   assert.ok(!JSON.stringify(activity.recent()).includes('SECRET'));
   assert.ok(!JSON.stringify(activity.recent()).includes('secret-launch'));
+});
+
+test('an event says whether it is the first to its host, and is recorded though that cannot be told', () => {
+  const input = /** @type {any} */ ({ path: 'core-local', source: { kind: 'workload', worktree: 'w' }, destination, decision: decision() });
+  assert.equal(createActivity({ first: (event) => event.host === 'example.com' }).record(input).first, true);
+  const activity = createActivity({ first: () => { throw new Error('no'); } });
+  assert.equal(activity.record(input).first, false);
+  assert.equal(activity.recent().length, 1);
 });
 
 test('a decision that would ask is recorded as denied, with no place to ask', () => {

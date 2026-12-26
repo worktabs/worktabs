@@ -1,0 +1,230 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const { createNewHosts, NEW, SHOWN } = require('../src/network/new-hosts');
+
+/** @param {import('node:test').TestContext} t */
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-hosts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const source = { kind: 'workload', repository: 'C:/repos/api', worktree: 'C:/repos/api-fix', environment: 'windows', agent: null, process: null };
+/** @param {string | null} host @param {any} [fields] @returns {any} */
+const row = (host, fields = {}) => ({
+  id: 1, time: 1000, path: 'core-local', outcome: 'ok', action: 'allow', reason: 'monitor', rule: null, mode: 'monitor', matched: null,
+  via: null, handoff: null, unresolved: false, first: false, prompt: null, protocol: 'https', host, port: 443, kind: 'connect',
+  source, result: null, bytesUp: 100, bytesDown: 200, duration: 5, ...fields,
+});
+/** @param {string} dir @param {any} [options] */
+const open = (dir, options = {}) => createNewHosts({ dir, schedule: () => 1, cancel: () => {}, ...options });
+const names = (/** @type {ReturnType<typeof open>} */ hosts) => hosts.list().items.map((item) => item.host);
+
+test('the first connection to a host is told once, and the host stays listed until it is checked', (t) => {
+  const dir = tempDir(t);
+  const hosts = open(dir);
+  hosts.load();
+  const matched = { action: 'deny', reason: 'internal-address', rule: null };
+  assert.equal(hosts.seen(row('api.x.com', { time: 5, matched, unresolved: true })), true);
+  assert.equal(hosts.seen(row('API.x.com', { port: 8443, source: { ...source, worktree: 'C:/other' } })), false, 'by its name, for the whole computer');
+  assert.equal(hosts.seen(row('pypi.org')), true);
+  assert.deepEqual(names(hosts), ['pypi.org', 'api.x.com']);
+  const [, first] = hosts.list().items;
+  assert.deepEqual([first.time, first.port, first.count, first.up, first.source.worktree], [5, 443, 2, 200, 'C:/repos/api-fix']);
+  // A rule is made from what the list keeps, whatever became of the history, also after a new start.
+  hosts.close();
+  const kept = open(dir);
+  kept.load();
+  for (const list of [hosts, kept]) {
+    const found = list.get('api.x.com');
+    assert.deepEqual([found?.path, found?.port, found?.reason, found?.matched, found?.unresolved, found?.source], ['core-local', 443, 'monitor', matched, true, source]);
+  }
+  hosts.check({ host: 'api.x.com' });
+  assert.equal(hosts.get('api.x.com'), null);
+  assert.deepEqual(names(hosts), ['pypi.org']);
+  assert.equal(hosts.seen(row('api.x.com')), false);
+  hosts.close();
+  // A new start keeps both.
+  const again = open(dir);
+  again.load();
+  assert.deepEqual(names(again), ['pypi.org']);
+  assert.equal(again.seen(row('api.x.com')), false);
+  assert.equal(again.seen(row('pypi.org')), false);
+  assert.equal(again.list().items[0].count, 2);
+});
+
+test('only what a tab sends counts, however it ended', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  for (const path of ['electron-app', 'electron-header', 'electron-github', 'external-links']) assert.equal(hosts.seen(row('github.com', { path })), false, path);
+  assert.equal(hosts.seen(row(null, { protocol: 'mailto', port: null, handoff: 'app' })), false);
+  assert.equal(hosts.list().total, 0);
+  // A host Worktabs uses is still new to a tab.
+  assert.equal(hosts.seen(row('github.com')), true);
+  assert.equal(hosts.seen(row('cdn.example', { path: 'electron-tabs', bytesUp: null })), true);
+  assert.equal(hosts.list().items[0].up, null, 'not measured is not 0 B');
+  assert.equal(hosts.seen(row('refused.example', { outcome: 'rejected', action: 'deny', bytesUp: 0 })), true);
+});
+
+test('a connection still open lists its host, and is still the first when it ends', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
+  hosts.opened([item]);
+  hosts.opened([item]);
+  assert.deepEqual(hosts.list().items.map(({ host, time, count, reason }) => [host, time, count, reason]), [['upload.example', 700, 0, null]]);
+  assert.equal(hosts.get('upload.example'), null, 'how it was decided is not known yet');
+  // Another tab connects later and ends sooner: it is not the first.
+  hosts.opened([item, { ...item, key: '1:2', since: 800, source: { ...source, worktree: 'C:/other' } }]);
+  assert.equal(hosts.seen(row('upload.example', { source: { ...source, worktree: 'C:/other' } }), '1:2'), false);
+  assert.equal(hosts.seen(row('upload.example', { path: 'electron-tabs' })), false);
+  assert.equal(hosts.seen(row('upload.example'), '1:1'), true);
+  assert.equal(hosts.seen(row('upload.example'), '1:3'), false);
+  assert.equal(hosts.get('upload.example')?.source.worktree, 'C:/repos/api-fix');
+});
+
+test('a first connection that goes without ending leaves its host listed, and no other is marked', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
+  const other = { ...source, worktree: 'C:/other' };
+  hosts.opened([item]);
+  assert.equal(hosts.seen(row('upload.example', { source: other }), '1:2'), false);
+  assert.equal(hosts.get('upload.example')?.source.worktree, 'C:/repos/api-fix', 'a rule for the first one');
+  // The core exited: its connections are gone, and none of them ends.
+  hosts.opened([]);
+  assert.equal(hosts.seen(row('upload.example', { source: other }), '2:1'), false, 'not the first');
+  const found = hosts.get('upload.example');
+  assert.deepEqual([found?.time, found?.reason, found?.source.worktree], [700, 'monitor', 'C:/repos/api-fix']);
+  // One that ends leaves the open ones just before its event comes, and is still the first.
+  hosts.opened([{ ...item, key: '2:2', host: 'normal.example' }]);
+  hosts.opened([]);
+  assert.equal(hosts.seen(row('normal.example'), '2:2'), true);
+});
+
+test('whatever order connections start, end, get lost and Worktabs restarts in, only the first to start is ever marked', (t) => {
+  // Two tabs reach one host. Every order of these steps, each used at most once, up to all of them.
+  const steps = ['start A', 'start B', 'end A', 'end B', 'core exits', 'restart'];
+  /** @type {string[][]} */
+  const orders = [];
+  const grow = (/** @type {string[]} */ order) => {
+    if (order.length) orders.push(order);
+    for (const step of steps) {
+      if (order.includes(step) || (step.startsWith('end') && !order.includes(step.replace('end', 'start')))) continue;
+      grow([...order, step]);
+    }
+  };
+  grow([]);
+  assert.ok(orders.length > 300);
+  const root = tempDir(t);
+  orders.forEach((order, number) => {
+    const dir = path.join(root, String(number));
+    let hosts = open(dir);
+    hosts.load();
+    /** @type {Map<string, any>} */
+    const live = new Map();
+    /** @type {string[]} */
+    const marked = [];
+    let ended = false;
+    let time = 0;
+    for (const step of order) {
+      time++;
+      const name = step.at(-1) || '';
+      if (step.startsWith('start')) {
+        live.set(name, { key: `1:${name}`, since: time, protocol: 'https', host: 'a.example', port: 443, kind: 'connect', source: { ...source, worktree: name }, up: 0, down: 0 });
+        hosts.opened([...live.values()]);
+      } else if (step.startsWith('end') && live.delete(name)) {
+        hosts.opened([...live.values()]);
+        if (hosts.seen(row('a.example', { source: { ...source, worktree: name } }), `1:${name}`)) marked.push(name);
+        ended = true;
+      } else if (step === 'core exits') {
+        live.clear();
+        hosts.opened([]);
+      } else if (step === 'restart') {
+        live.clear();
+        hosts.close();
+        hosts = open(dir);
+        hosts.load();
+      }
+    }
+    const what = order.join(', ');
+    const started = order.find((step) => step.startsWith('start'))?.at(-1);
+    if (!started) return assert.equal(hosts.list().total, 0, what);
+    assert.equal(hosts.list().items[0].source.worktree, started, `${what}: the first to start is listed`);
+    assert.ok(marked.every((name) => name === started) && marked.length <= 1, `${what}: marked ${marked}`);
+    assert.equal(hosts.get('a.example') !== null, ended, `${what}: a rule can be made once one ended`);
+    // The first one that ends in its own session is marked.
+    const end = order.indexOf(`end ${started}`);
+    const lost = order.slice(order.indexOf(`start ${started}`), Math.max(end, 0)).some((step) => ['core exits', 'restart'].includes(step));
+    assert.equal(marked.length, end >= 0 && !lost ? 1 : 0, `${what}: marked ${marked}`);
+  });
+});
+
+test('checking all leaves what was found after the page was drawn', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  for (const host of ['a.example', 'b.example']) hosts.seen(row(host));
+  const drawn = hosts.list();
+  hosts.seen(row('c.example'));
+  hosts.check({ through: drawn.last });
+  assert.deepEqual(names(hosts), ['c.example']);
+  // Anything else a page sends checks nothing.
+  for (const choice of [null, undefined, 'c.example', {}, { through: '9' }, { host: null }]) hosts.check(choice);
+  assert.deepEqual(names(hosts), ['c.example']);
+});
+
+test('a flood of names keeps what came before it, and the page gets a bounded list', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  hosts.seen(row('first.example'));
+  for (let i = 0; i < NEW + 50; i++) hosts.seen(row(`h${i}.example`));
+  const { total, items } = hosts.list();
+  assert.deepEqual([total, items.length], [NEW, SHOWN]);
+  hosts.check({ host: `h${NEW - 2}.example` });
+  hosts.close();
+  const file = JSON.parse(fs.readFileSync(hosts.file, 'utf8'));
+  assert.equal(file.new[0].host, 'first.example');
+});
+
+test('with no file, or a damaged one, the list is made from the history; clearing forgets every host', (t) => {
+  const dir = tempDir(t);
+  const history = [row('api.github.com', { id: 7, time: 10 }), row('api.x.com', { id: 8, time: 20 }), row('api.github.com', { id: 9, time: 30 })];
+  const replay = () => history;
+  const hosts = open(dir, { replay });
+  hosts.load();
+  assert.deepEqual(hosts.list().items.map(({ host, time, count }) => [host, time, count]), [['api.x.com', 20, 1], ['api.github.com', 10, 2]]);
+  hosts.check({ host: 'api.github.com' });
+  hosts.close();
+  const later = open(dir, { replay });
+  later.load();
+  assert.deepEqual(names(later), ['api.x.com']);
+  fs.writeFileSync(hosts.file, '{"version":1,"checked":');
+  /** @type {string[]} */
+  const log = [];
+  const damaged = open(dir, { replay, log: (/** @type {string} */ line) => log.push(line) });
+  damaged.load();
+  assert.equal(damaged.list().total, 2);
+  assert.equal(log.length, 1);
+  damaged.clear();
+  assert.deepEqual(damaged.list(), { total: 0, last: 2, items: [] });
+  assert.doesNotMatch(fs.readFileSync(hosts.file, 'utf8'), /github|x\.com/);
+  assert.equal(damaged.seen(row('api.github.com')), true);
+});
+
+test('an edited file adds no fields and no host that is not one', (t) => {
+  const dir = tempDir(t);
+  const entry = { number: 1, time: 5, path: 'core-local', protocol: 'https', host: 'ok.example', port: 443, source: { ...source, password: 'SYNTHETIC' }, count: 1, up: 1, reason: 'monitor', matched: null, unresolved: false, cookie: 'SYNTHETIC' };
+  fs.writeFileSync(path.join(dir, 'outbound-hosts.json'), JSON.stringify({ version: 1, checked: ['known.example', 5, null], new: [
+    entry, entry, { ...entry, host: 'user:SYNTHETIC@example.com' }, { ...entry, host: 'known.example' }, { ...entry, host: 'app.example', path: 'electron-app' }, null, 'x',
+  ] }));
+  const hosts = open(dir);
+  hosts.load();
+  assert.deepEqual(names(hosts), ['ok.example']);
+  assert.doesNotMatch(JSON.stringify(hosts.list()), /SYNTHETIC/);
+});

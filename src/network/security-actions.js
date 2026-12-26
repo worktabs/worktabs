@@ -14,8 +14,9 @@ const { draftOptions, previewRule } = require('./rule-draft');
 /** @typedef {import('./rule-draft').DraftFrom} DraftFrom */
 /** @typedef {import('./rule-draft').DraftChoice} DraftChoice */
 /**
- * What a button acts on: an approval card, or a row of the Live feed or of the Report.
- * @typedef {{ prompt: string } | { live: number } | { report: number }} Ref
+ * What a button acts on: an approval card, a row of the Live feed or of the Report, or a new
+ * destination (new-hosts.js) by its host.
+ * @typedef {{ prompt: string } | { live: number } | { report: number } | { newHost: string }} Ref
  */
 /**
  * A row as the feed and the history keep it (security-feed.js FeedRecord, history.js).
@@ -27,10 +28,10 @@ const { draftOptions, previewRule } = require('./rule-draft');
  * @param {{
  *   rules: { current: () => import('./rules-store').RulesState, text: () => string | null, write: (text: string) => true | { error: string } },
  *   prompts: ReturnType<typeof import('./prompts').createPrompts>,
- *   row: (ref: { live: number } | { report: number }) => Row | null,
+ *   row: (ref: { live: number } | { report: number } | { newHost: string }) => Row | null,
  *   enforced: (from: { path: string | null, source: DraftFrom['source'] }) => boolean,
  * }} options
- * `row`: the row a number names, or null. `enforced`: whether the way the connection went can
+ * `row`: the row a number or a host names, or null. `enforced`: whether the way the connection went can
  * block, so a rule there does more than record. `path` is the row's (an Electron path, or the
  * core's), or null for a card, which the core holds only where it enforces.
  */
@@ -47,9 +48,10 @@ function createSecurityActions({ rules, prompts, row, enforced }) {
       if (!card) return { error: t('This approval has ended. Make a rule from its row instead.') };
       return { path: null, protocol: card.protocol, host: card.host, port: card.port, source: card.source };
     }
-    const number = Number.isSafeInteger(value.live) ? { live: /** @type {number} */ (value.live) }
-      : Number.isSafeInteger(value.report) ? { report: /** @type {number} */ (value.report) } : null;
-    const found = number && row(number);
+    const named = Number.isSafeInteger(value.live) ? { live: /** @type {number} */ (value.live) }
+      : Number.isSafeInteger(value.report) ? { report: /** @type {number} */ (value.report) }
+        : typeof value.newHost === 'string' ? { newHost: value.newHost } : null;
+    const found = named && row(named);
     if (!found) return { error: t('This row is no longer kept. Make the rule from a newer one.') };
     // A link handed to another app by its scheme has no destination a rule can name.
     if (found.host === null || found.port === null) return { error: t('This connection has no destination a rule can name.') };

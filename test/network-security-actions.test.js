@@ -30,13 +30,14 @@ function setup({ text = STRICT, pending = null, enforced = true } = {}) {
     ['report:3', { protocol: 'https', host: 'db.internal', port: 5432, reason: 'internal-address', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['live:8', { protocol: 'https', host: 'user.github.io', port: 443, reason: 'not-allowed', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:5', { protocol: 'https', host: 'db.corp.example', port: 443, reason: 'monitor', matched: { action: 'deny', reason: 'offline' }, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
+    ['host:evil.example', { path: 'core-local', protocol: 'https', host: 'evil.example', port: 443, reason: 'monitor', matched: null, source: { kind: 'workload', repository: REPO, worktree: FIX } }],
     ['report:4', { protocol: 'mailto', host: null, port: null, reason: 'default-allow', matched: null, source: { kind: 'app', repository: null, worktree: null } }],
   ]);
   /** @type {any[]} */
   const asked = [];
   const actions = createSecurityActions({
     rules, prompts, enforced: (from) => { asked.push(from.path); return enforced; },
-    row: (ref) => rows.get('live' in ref ? `live:${ref.live}` : `report:${ref.report}`) || null,
+    row: (ref) => rows.get('live' in ref ? `live:${ref.live}` : 'report' in ref ? `report:${ref.report}` : `host:${ref.newHost}`) || null,
   });
   return { actions, prompts, store, asked };
 }
@@ -54,6 +55,16 @@ function hold(prompts, timeoutMs = 60000) {
   }, { environment: 'windows', mode: 'strict', scope: 'app' });
   return { answer, id: prompts.list()[0].id };
 }
+
+test('a rule from a new destination is made by its host, from what the main process holds', () => {
+  const { actions, store } = setup();
+  const deny = { ...choice, action: 'deny', scope: 'app' };
+  const { from, rule } = /** @type {any} */ (actions.preview({ newHost: 'evil.example' }, deny));
+  assert.deepEqual([from.host, from.port, from.source.worktree, rule.action], ['evil.example', 443, FIX, 'deny']);
+  assert.equal(/** @type {any} */ (actions.save({ newHost: 'evil.example' }, deny, rule)).saved, true);
+  assert.match(store.written[0], /evil\.example/);
+  assert.ok('error' in actions.preview({ newHost: 'other.example' }, deny));
+});
 
 test('a rule from a Live row: the main process reads the row, previews the rule and saves it', () => {
   const { actions, store } = setup();

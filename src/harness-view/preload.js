@@ -54,6 +54,7 @@ if (!process.isMainFrame) {
     securityGet: () => ipcRenderer.invoke('security:get'),
     securityHistory: (range) => ipcRenderer.invoke('security:history', range),
     securityClearHistory: () => ipcRenderer.invoke('security:clear-history'),
+    securityCheckHosts: (choice) => ipcRenderer.invoke('security:check-hosts', choice),
     // Approvals and rules made from a card or a row: the main process answers the core and saves.
     securityAnswer: (id, answer) => ipcRenderer.invoke('security:answer', id, answer),
     securityRulePreview: (ref, choice) => ipcRenderer.invoke('security:rule-preview', ref, choice),

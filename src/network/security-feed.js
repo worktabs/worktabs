@@ -32,7 +32,7 @@
  * @typedef {{
  *   id: number, time: number, path: string, outcome: 'ok' | 'closed' | 'rejected' | 'error' | 'handoff',
  *   action: 'allow' | 'deny', reason: string, rule: string | null, mode: string | null, matched: ActivityEvent['matched'],
- *   via: string | null, handoff: string | null, unresolved: boolean, prompt: string | null,
+ *   via: string | null, handoff: string | null, unresolved: boolean, first: boolean, prompt: string | null,
  *   protocol: string, host: string | null, port: number | null, kind: string | null,
  *   source: FeedSource, result: string | null, bytesUp: number | null, bytesDown: number | null, duration: number | null,
  * }} FeedRecord
@@ -100,7 +100,7 @@ function feedRecord(event, where) {
   return {
     id: event.seq, time: event.time, path: event.path, outcome: outcomeOf(event), action: event.action,
     reason: event.reason, rule: event.rule, mode: event.mode, matched: event.matched ? { ...event.matched } : null,
-    via: event.via, handoff: event.handoff, unresolved: event.unresolved, prompt: event.prompt,
+    via: event.via, handoff: event.handoff, unresolved: event.unresolved, first: event.first, prompt: event.prompt,
     protocol: event.protocol, host: event.host, port: event.port, kind: event.kind,
     source: feedSource(event.source, where),
     result: measured ? measured.reason : null,
@@ -116,17 +116,19 @@ function feedRecord(event, where) {
  *   environmentOf?: EnvironmentOf,
  *   recording: () => { state: string },
  *   prompts?: { list: () => import('./prompts').PromptView[], subscribe: (listener: () => void) => unknown },
+ *   newHosts?: { list: () => import('./new-hosts').NewHosts, subscribe: (listener: () => void) => unknown },
  *   status?: () => unknown,
  *   send: (type: 'update', data: any) => void,
  *   schedule?: (fn: () => void, ms: number) => any,
  * }} options
  * `recording`: the core's state (core-service.js status), so the page can say when workloads are
  * not recorded. `prompts`: the approval cards (prompts.js), sent whole when they change.
+ * `newHosts`: the destinations not checked yet (new-hosts.js), sent whole when they change.
  * `status`: the mode, rules and coverage chips (security-status.js), sent when they change.
  * `send` reaches the page; it may drop what it gets while the view is closed, since the page
  * reads a snapshot when it opens.
  */
-function createSecurityFeed({ activity, connections, history, environmentOf: where = environmentOf, recording, prompts, status = () => null, send, schedule = setTimeout }) {
+function createSecurityFeed({ activity, connections, history, environmentOf: where = environmentOf, recording, prompts, newHosts, status = () => null, send, schedule = setTimeout }) {
   /** @type {FeedRecord[]} */
   let queued = [];
   /** @type {FeedRecord[]} records the history added, numbered by it */
@@ -134,6 +136,7 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
   let cleared = false;
   let openChanged = false;
   let promptsChanged = false;
+  let hostsChanged = false;
   let timer = null;
   // The chips last sent, as text, so only a change is sent again.
   let sentStatus = '';
@@ -152,6 +155,7 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     const data = {
       records: queued, core, ...(openChanged ? { open: openRows() } : {}),
       ...(promptsChanged && prompts ? { prompts: prompts.list() } : {}),
+      ...(hostsChanged && newHosts ? { newHosts: newHosts.list() } : {}),
       ...(chipsText !== sentStatus ? { status: chips } : {}),
       // A clearing comes before what was added after it, in the same batch.
       ...(cleared ? { historyCleared: true } : {}), ...(added.length ? { history: added } : {}),
@@ -161,6 +165,7 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     cleared = false;
     openChanged = false;
     promptsChanged = false;
+    hostsChanged = false;
     sentStatus = chipsText;
     send('update', data);
   }
@@ -183,6 +188,10 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     promptsChanged = true;
     soon();
   });
+  newHosts?.subscribe(() => {
+    hostsChanged = true;
+    soon();
+  });
   history?.subscribe((change) => {
     if (change.type === 'clear') {
       added = [];
@@ -199,7 +208,7 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
     sentState = core.state;
     const chips = status();
     sentStatus = JSON.stringify(chips);
-    return { records: activity.recent().map((event) => feedRecord(event, where)), open: openRows(), core, prompts: prompts ? prompts.list() : [], status: chips };
+    return { records: activity.recent().map((event) => feedRecord(event, where)), open: openRows(), core, prompts: prompts ? prompts.list() : [], newHosts: newHosts ? newHosts.list() : null, status: chips };
   }
 
   // The recording state or the chips may have changed: send them if they did.
@@ -210,4 +219,4 @@ function createSecurityFeed({ activity, connections, history, environmentOf: whe
   return { snapshot, refresh };
 }
 
-module.exports = { createSecurityFeed, environmentOf, feedRecord, outcomeOf };
+module.exports = { createSecurityFeed, environmentOf, feedRecord, feedSource, outcomeOf };

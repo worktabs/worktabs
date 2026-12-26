@@ -177,9 +177,11 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 **Security** in the title bar opens the Security view in the tab area, beside the side bar. It follows the VS Code theme of the tab in front. Its **Live** tab shows what the [activity](#activity) holds and the connections [the core](#the-core) relays that are still open. Its **Report** tab shows the [history](#history) of a period. Above both, the [status chips](#status) show the mode, the rules and what each environment can apply, and the Live tab shows the [approvals](#answering) waiting.
 
 - **Recording of tabs** says whether the core records the tabs' connections: on, on with no tab recorded yet, interrupted, or off. When it is off, only Worktabs' own requests appear.
+- **New destinations:** the hosts your tabs reached for the first time, at the top of the Live tab whatever the filters ([below](#new-destinations)).
 - **Tiles:** active connections with how many wait for an answer, the current upload and download rates, the count of each outcome, and the bytes sent and received.
 - **Active connections:** each open connection relayed by the core, with its destination, source, how long it has been open and its bytes so far. One the core holds for an answer is marked PENDING and listed first; its card above the filters is where you answer.
 - **Live feed:** the connections that ended, newest first: time, source, destination and protocol, outcome, bytes each way and duration. A second line says how the rules decided and how the connection ended (with the core's reason code). A connection with nothing to explain has no second line: in Monitor, no rule names it, and it completed, or the program closed it after data went both ways, as `gh` does. One that ended with nothing received always keeps its second line, which says so. A narrow window leaves the environment, and then what sent it, out of one-line rows; hover over the source to see them.
+- **Repeated connections:** one-line rows from the same source to the same destination, each within a minute of the next, share a row with their number (`×28`), the bytes of all and the longest duration. Its time opens and closes it. A connection with a second line, and the first one to a host, always has a row of its own.
 - **Outcomes:** OK (completed), CLOSED (closed by either side), REJECTED (refused), ERROR (failed) and HANDOFF (handed to the system browser, another app or your own upstream proxy, whose next step is outside Worktabs). Each is written out on its badge as well as colored. Electron does not say how a request ended, so an allowed one is OK.
 - **Monitored connections:** a connection that was only recorded (in Monitor, or on a path that cannot block) says so, and says what the rules would have done. A denial that would have applied is highlighted.
 - **Sources:** a tab's repository and worktree. Worktabs' own requests are labelled **Shared**, and a request Worktabs cannot attribute is labelled **Unknown source**. The agent and the process are not known yet; their filter, chart and columns appear once one is.
@@ -188,6 +190,16 @@ Each decision is kept in memory for the [Security view](#security-view), the las
 - **Filters:** what sent it, repository, worktree, agent, environment (Windows, macOS, WSL or SSH, from the worktree's folder) and destination above the tabs, and the outcome toggles and a text search in the feed's heading (in the Report, beside the period). Both tabs share them, and switching tabs keeps them. They apply to the tiles, the charts and the rows alike.
 - **Clear** empties the feed in the view (open connections stay), and **LIVE** pauses the feed until you click it again.
 - **Results of asking:** a connection refused at an approval says why: not approved, no answer in time, too many waiting, or its tab closed.
+
+### New destinations
+
+A first connection is marked **NEW** in the Live feed and in the Report's details, and its host is listed at the top of the Live tab with the time, the tab, how many connections followed and what they sent. It is there so that you notice when an agent goes somewhere it has no reason to, for example because a web page or a file it read told it to. A new host is not a sign of harm by itself: a new package or website is new too. Nothing is blocked.
+
+- **Which count:** what a tab sends, from its tools and its VS Code page, by host name and for the whole computer. A refused or failed connection counts, and one still open is listed before it ends. The first is the one that started first, also when a later one ends sooner. If it is cut off with no end recorded, its host is listed and no connection is marked. Worktabs' own requests and the links you open do not count, and do not make a host known: an agent's first connection to a host Worktabs also uses is new.
+- **Checked** takes a host off the list, and it is never new again. **Mark all as checked** does so for all that the page has been told of. **Make a rule…** makes a [rule](#rules-from-a-row) from the first connection, once one to that host has ended. It works after the history no longer has that connection.
+- **The first time:** after the update that brought this, the hosts already in the history are listed, so you can go through them once.
+- **Where it is kept:** in `outbound-hosts.json` in the [data folder](config.md), apart from the history, so a host stays known after its records are gone. **Clear history…** empties it too, and every host is new again. At most 5,000 new hosts are listed, the first ones found, and at most 20,000 checked ones, the latest.
+- **What it cannot show:** programs that go around the core ([limits](#coverage-and-limits)), and data sent to a host you already know. A program that can write to the data folder can edit this file as well as the history.
 
 ### Status
 
@@ -237,7 +249,7 @@ Worktabs keeps every decision the [activity](#activity) records, and how its con
 - **Rotation:** at 10,000 records, `outbound-history.jsonl` is compressed into the folder, to about a thirtieth of its size, and starts again. The name of a compressed file says which records and times it holds.
 - **Limits:** at most 1,000,000 records, none older than 90 days. Older records leave the Report at once. A compressed file is removed once its newest record is past the age limit, or when there are too many records, the oldest file first. `outbound-history.jsonl` is rewritten without its old records at the next start, or once it holds one a day past the age limit.
 - **Writing:** records are written within a second, and what waits is written when Worktabs quits.
-- **Clearing:** **Clear history…** in the Report asks first, then removes the files and every record. The Live tab keeps what it shows. To clear it by hand, quit Worktabs and delete the file and the folder.
+- **Clearing:** **Clear history…** in the Report asks first, then removes the files and every record, and forgets which [destinations](#new-destinations) are known. The Live tab keeps what it shows. To clear it by hand, quit Worktabs and delete the file and the folder.
 
 Open connections are counted per run of the core. When the core restarts, the connections it had are gone (they were reset with it), and the new run's connections are new ones, so nothing is counted twice. The core lists its open connections once a second; one it no longer lists, for example because its end was among the events the core dropped, leaves the list within a few seconds. When the core reports nothing for 3 seconds, its connections are hidden, and they come back if it lists them again. The view reads everything again each time it opens.
 
@@ -349,6 +361,7 @@ On local tabs the core observes; it does not enforce. Its path (`core-local`) re
 - `connections.js`: the connections the core relays that are still open, by run of the core, with their bytes and rates.
 - `security-feed.js`: what the Security view reads: the activity as rows with their outcome and environment, the open connections, what the history adds or clears, the approval cards and the status chips, sent in batches.
 - `history.js`: the [history](#history): records built from a fixed list of fields, the files, their rotation, limits and clearing.
+- `new-hosts.js`: the [new destinations](#new-destinations) and the hosts marked as checked.
 - `rules-store.js`: the rules file, the trusted copy and the confirmation dialog, and the rules Worktabs writes itself (`write`).
 - `prompts.js`: the approval cards: the core's questions grouped by launch and destination, their expiry, and the answers.
 - `rule-draft.js`: the rule a dialog's choices make, its preview against the rules file, and the file with it added.

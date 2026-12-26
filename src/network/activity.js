@@ -19,13 +19,14 @@
  * - `outcome`: how a connection the core relayed ended, when the path reports it (`core-local`):
  *   the result and its reason code, bytes each way, how long it lasted, and whether it carried
  *   its scope's token. Counts and codes only.
+ * - `first`: the first connection a tab made to its host on this computer (new-hosts.js).
  * @typedef {{
  *   seq: number, time: number, path: string,
  *   source: { kind: Source['kind'], repository?: string, worktree?: string },
  *   protocol: string, host: string | null, port: number | null,
  *   action: 'allow' | 'deny', reason: Decision['reason'], rule: string | null, mode: Decision['mode'], scope: string | null,
  *   matched: Decision['matched'] | null, via: Decision['via'], unresolved: boolean,
- *   prompt: 'unavailable' | null, handoff: Handoff | null, kind: string | null, outcome: Outcome | null,
+ *   prompt: 'unavailable' | null, handoff: Handoff | null, kind: string | null, outcome: Outcome | null, first: boolean,
  * }} ActivityEvent
  */
 /**
@@ -35,7 +36,8 @@
 /** @typedef {'browser' | 'app'} Handoff */
 /**
  * @typedef {{ path: string, source: Source, destination: Destination | { protocol: string, host: null, port: null },
- *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null, outcome?: Partial<Record<keyof Outcome, unknown>> | null }} ActivityInput
+ *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null, connection?: string | null,
+ *   outcome?: Partial<Record<keyof Outcome, unknown>> | null }} ActivityInput
  */
 
 const LIMIT = 1000;
@@ -63,9 +65,11 @@ function cleanOutcome(outcome) {
 }
 
 /**
- * @param {{ limit?: number, now?: () => number }} [options]
+ * @param {{ limit?: number, now?: () => number, first?: (event: ActivityEvent, connection: string | null) => boolean }} [options]
+ * `first`: whether an event is the first connection to its host. It also gets the connection's key
+ * (connections.js), which the event does not keep.
  */
-function createActivity({ limit = LIMIT, now = Date.now } = {}) {
+function createActivity({ limit = LIMIT, now = Date.now, first = () => false } = {}) {
   /** @type {ActivityEvent[]} */
   let events = [];
   /** @type {Set<(event: ActivityEvent) => void>} */
@@ -76,7 +80,7 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
    * @param {ActivityInput} input
    * @returns {ActivityEvent}
    */
-  function record({ path, source, destination, decision, action, handoff = null, kind = null, outcome = null }) {
+  function record({ path, source, destination, decision, action, handoff = null, kind = null, connection = null, outcome = null }) {
     const final = action || (decision.action === 'allow' ? 'allow' : 'deny');
     /** @type {ActivityEvent['source']} */
     const who = { kind: source.kind };
@@ -95,8 +99,12 @@ function createActivity({ limit = LIMIT, now = Date.now } = {}) {
       prompt: decision.action === 'prompt' ? 'unavailable' : null, handoff,
       // The kind of request (Electron's resource type, such as mainFrame or xhr), when known.
       kind: typeof kind === 'string' && /^[A-Za-z]{1,32}$/.test(kind) ? kind : null,
-      outcome: cleanOutcome(outcome),
+      outcome: cleanOutcome(outcome), first: false,
     };
+    // As with a listener, a failure must not stop the request.
+    try {
+      event.first = first(event, connection);
+    } catch {}
     events.push(event);
     if (events.length > limit) events = events.slice(-limit);
     for (const listener of listeners) {

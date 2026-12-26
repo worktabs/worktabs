@@ -176,3 +176,17 @@ test('only a connection with nothing to explain is routine', () => {
   };
   for (const [what, fields] of Object.entries(explained)) assert.equal(model.routine(row(fields)), false, what);
 });
+
+test('routine rows of one source and destination within a minute are one group; anything to notice stays alone', () => {
+  const plain = { mode: 'monitor', matched: { action: 'allow', reason: 'default-allow', rule: null } };
+  const at = (/** @type {number} */ seconds, /** @type {any} */ fields = {}) => row({ ...plain, time: seconds * 1000, ...fields });
+  // Newest first, as the feed draws them.
+  const rows = [
+    at(300, { id: 9 }), at(290, { id: 8, host: 'github.com' }), at(250, { id: 7, outcome: 'closed', result: 'client_reset' }), at(190, { id: 6 }),
+    at(129, { id: 5 }), at(128, { id: 4, port: 8443 }), at(127, { id: 3, source: { worktree: B } }), at(126, { id: 2, outcome: 'error', result: 'dns_error' }), at(125, { id: 1, first: true }),
+  ];
+  assert.deepEqual(model.groupRows(rows).map((group) => group.map((item) => item.id)), [[9, 7, 6], [8], [5], [4], [3], [2], [1]]);
+  const joined = model.groupRow([row({ id: 2, bytesUp: 5, bytesDown: 1, duration: 10 }), row({ id: 1, bytesUp: null, bytesDown: null, duration: 90 })]);
+  assert.deepEqual([joined.id, joined.bytesUp, joined.bytesDown, joined.duration], [2, 5, 1, 90]);
+  assert.equal(model.groupRow([row({ bytesUp: null }), row({ bytesUp: null })]).bytesUp, null, 'not measured is not 0 B');
+});
