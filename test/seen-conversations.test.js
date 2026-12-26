@@ -8,7 +8,7 @@ const { SeenConversations, seenConversationIds, composerProps, shownConversation
   shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
 
 const conversations = [
-  { id: 'claude-one', unread: true }, { id: 'claude-two', unread: true },
+  { agent: 'claude', id: 'claude-one', unread: true }, { agent: 'claude', id: 'claude-two', unread: true },
   { id: 'codex:tab:one', agent: 'codex', threadId: 'one', unread: true },
   { id: 'codex:tab:two', agent: 'codex', threadId: 'two', unread: true },
 ];

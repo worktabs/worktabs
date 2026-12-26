@@ -506,7 +506,7 @@ test('Codex navigation metadata survives JSON persistence without reviving busy 
   const restored = new ConversationStore();
   restored.restoreHistory('tab', saved);
   const [row, claude] = restored.conversations('tab');
-  assert.deepEqual([claude.id, claude.state, claude.agent], ['claude', 'idle', undefined]);
+  assert.deepEqual([claude.id, claude.state, claude.agent], ['claude', 'idle', 'claude']);
   assert.equal(row.id, 'codex:tab:thread');
   assert.equal(row.title, 'Saved conversation');
   assert.equal(row.prompt, null);

@@ -240,7 +240,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
 
   // Whether a conversation of `agent` works or waits in the tab.
   function agentTurn(tab, agent) {
-    return conversations(tab.id).some((conversation) => (conversation.agent || 'claude') === agent
+    return conversations(tab.id).some((conversation) => conversation.agent === agent
       && (conversation.state === 'working' || conversation.state === 'waiting'));
   }
 

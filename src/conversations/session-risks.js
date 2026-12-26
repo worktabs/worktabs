@@ -5,7 +5,7 @@ const { t } = require('../i18n');
 // Background commands that outlive a finished turn stop with the tab too.
 function sessionRisks(conversations) {
   const seen = new Set();
-  const risks = conversations.flatMap(({ agent = 'claude', state }) => {
+  const risks = conversations.flatMap(({ agent, state }) => {
     if (state !== 'working' && state !== 'waiting') return [];
     const key = `${agent}:${state}`;
     if (seen.has(key)) return [];

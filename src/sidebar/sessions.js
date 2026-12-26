@@ -64,7 +64,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
   function showCard(button, card, shortcut) {
     const { tab, repo, conversation, title, children, state, since, branch } = card;
     const now = Date.now();
-    const agent = conversation.agent || 'claude';
+    const { agent } = conversation;
     const host = hostOf(tab.folder);
     const provider = AGENT_LABELS[agent];
     button.classList.toggle('active', !!(tab.active && conversation.shown));

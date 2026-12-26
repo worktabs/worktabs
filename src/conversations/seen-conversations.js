@@ -5,7 +5,7 @@ const { reactAncestors, reactMountedProps, webviewReactScript } = require('./web
 function seenConversationIds(conversations, shown) {
   if (!Array.isArray(shown)) return [];
   return conversations.filter((conversation) => shown.some((view) =>
-    view?.agent === (conversation.agent || 'claude') && typeof view.id === 'string' && view.id.length > 0 &&
+    view?.agent === conversation.agent && typeof view.id === 'string' && view.id.length > 0 &&
     view.id === (conversation.threadId || conversation.id),
   )).map((conversation) => conversation.id);
 }

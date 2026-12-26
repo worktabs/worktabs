@@ -15,7 +15,7 @@ const { WINDOW_MS } = require('./activity-history');
 // whether work is live also need the explicit outcome, independently of unread.
 function activitySnapshot(session) {
   return {
-    agent: session.provider || 'claude',
+    agent: session.provider,
     threadId: session.threadId || null,
     turnId: session.turnId || null,
     owner: session.owner || null,
@@ -169,7 +169,7 @@ class ConversationStore extends EventEmitter {
     const now = this.now();
     let session = previous;
     if (!session) {
-      session = { tabId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
+      session = { tabId, provider: 'claude', state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
       this.sessions.set(id, session);
       this.restoreTimeline(id, session);
     }
@@ -674,7 +674,8 @@ class ConversationStore extends EventEmitter {
         unread: session.unread,
         cwd: session.cwd || null,
         ...(session.background?.size ? { background: session.background.size } : {}),
-        ...(session.provider ? { agent: session.provider, threadId: session.threadId, turnId: session.turnId || null,
+        agent: session.provider,
+        ...(session.provider === 'codex' ? { threadId: session.threadId, turnId: session.turnId || null,
           ...(session.subagent ? { subagent: true, parentThreadId: session.parentThreadId,
             agentNickname: session.agentNickname, agentRole: session.agentRole, agentPath: session.agentPath } : {}),
           ...(session.ephemeral ? { ephemeral: true } : {}) } : {}),
@@ -795,7 +796,9 @@ class ConversationStore extends EventEmitter {
       this.lastPromptAt = Math.max(this.lastPromptAt, lastPromptAt);
       const row = { tabId, lastPromptAt, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
         state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false, unobserved: true };
-      if (item.agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
+      // A saved row that names no agent is Claude's. This is the one place that reads one so.
+      const agent = item.agent ?? 'claude';
+      if (agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
         const id = `codex:${tabId}:${item.threadId}`;
         if (this.sessions.has(id)) continue;
         this.sessions.set(id, { ...row, provider: 'codex', threadId: item.threadId, turnId: text('turnId'),
@@ -803,10 +806,10 @@ class ConversationStore extends EventEmitter {
             agentNickname: text('agentNickname'), agentRole: text('agentRole'), agentPath: text('agentPath') } : {}),
           customTitle: text('title'), seq: ++this.seq });
         this.restoreTimeline(id, this.sessions.get(id));
-      } else if (item.agent === 'claude' && typeof item.sessionId === 'string' && SAVED_ID.test(item.sessionId)) {
+      } else if (agent === 'claude' && typeof item.sessionId === 'string' && SAVED_ID.test(item.sessionId)) {
         // A Claude session is one tab's at a time: the last tab whose claude ran it.
         if (this.sessions.has(item.sessionId)) continue;
-        this.sessions.set(item.sessionId, { ...row, customTitle: text('title'), aiTitle: text('aiTitle'), seq: ++this.seq });
+        this.sessions.set(item.sessionId, { ...row, provider: agent, customTitle: text('title'), aiTitle: text('aiTitle'), seq: ++this.seq });
         this.restoreTimeline(item.sessionId, this.sessions.get(item.sessionId));
       }
     }

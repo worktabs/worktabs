@@ -63,7 +63,7 @@ test('a conversation goes through working, waiting and done', (t) => {
 
   assert.deepEqual(states, [['s1', 'working'], ['s1', 'waiting'], ['s1', 'working'], ['s1', 'done']]);
   assert.deepEqual(tracker.conversations('tab1'), [
-    { id: 's1', title: null, prompt: null, state: 'done', since: 1000, unread: false, cwd: '/work' },
+    { id: 's1', title: null, prompt: null, state: 'done', since: 1000, unread: false, cwd: '/work', agent: 'claude' },
   ]);
 });
 
