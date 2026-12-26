@@ -1,6 +1,37 @@
+// What the page of Codex's chat shows: the thread in view, and the wait for one asked for.
 const { webviewReactScript } = require('./webview-react');
-const { shownSubagent, visibleCodexThread } = require('./seen-conversations');
 const { waitInPage } = require('./page-wait');
+
+// The subagent that Codex's subagents panel shows beside its parent's thread, whose composer stays
+// in view. Null unless one visible panel has one selected.
+function shownSubagent(element, mountedOf) {
+  const panels = mountedOf(element, (props) => Object.hasOwn(props, 'parentConversationId') && Object.hasOwn(props, 'requestedConversationId'))
+    .filter((panel) => panel.visible && typeof panel.props.requestedConversationId === 'string' && panel.props.requestedConversationId);
+  return panels.length === 1 ? panels[0].props.requestedConversationId : null;
+}
+
+// A pending question hides the permission picker or replaces it altogether. The visible
+// transcript still has the mounted local thread context. Navigation can also confirm a busy
+// thread whose picker is disabled, while automatic unread checks wait for it to be enabled.
+function visibleCodexThread(document, propsOf, mountedOf = () => [], requireEnabledPicker = false) {
+  try {
+    const visible = (node) => node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+    const all = [...document.querySelectorAll('[data-composer-navigation-target="permissions"]')];
+    const pickers = all.filter(visible);
+    const nodes = pickers.length ? pickers : [...document.querySelectorAll('[data-thread-find-target="conversation"]')].filter(visible);
+    const anchor = nodes[0] || all[0];
+    const subagent = anchor && shownSubagent(anchor, mountedOf);
+    if (subagent) return subagent;
+    if (nodes.length !== 1) return null;
+    const props = propsOf(nodes[0]);
+    if (pickers.length && requireEnabledPicker) {
+      const picker = props.find((value) => value?.triggerButton);
+      if (!picker || picker.disabled === true || nodes[0].disabled === true) return null;
+    }
+    const context = props.find((value) => value && Object.hasOwn(value, 'conversationId') && Object.hasOwn(value, 'hostId'));
+    return context?.hostId === 'local' && typeof context.conversationId === 'string' ? context.conversationId : null;
+  } catch { return null; }
+}
 
 // How long a check waits in the chat's page for the thread, before the app asks again.
 const PAGE_WAIT = 5000;
@@ -40,4 +71,4 @@ async function confirmCodexThread({ threadId, current, read, pause, timeout = 15
   } finally { stopped = true; clearTimer(timer); }
 }
 
-module.exports = { visibleCodexThread, codexNavigationScript, confirmCodexThread };
+module.exports = { shownSubagent, visibleCodexThread, codexNavigationScript, confirmCodexThread };

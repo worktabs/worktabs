@@ -102,6 +102,7 @@ const { displayLocale, language, messages, resolveLanguage, setLanguage, t, with
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
 const { installWrapper } = require('./agents/mac-claude-wrap');
 const { AGENTS, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
+const { providerOf } = require('./agents/providers');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
 const { createHarnessView } = require('./window/harness-view');
@@ -111,7 +112,7 @@ const { createThemeState } = require('./window/theme-state');
 const { createViewState } = require('./window/view-state');
 const { parseLaunchArgs } = require('./conversations/notifications');
 const { ChatWidths } = require('./conversations/secondary-sidebar');
-const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleCodexFrames } = require('./conversations/chat-frames');
+const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleAgentFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
 const { createImmersiveChat } = require('./conversations/immersive-chat');
 const { createHelperClient, helperAgent } = require('./tabs/helper-client');
@@ -148,7 +149,6 @@ const { AccountUsage } = require('./agents/usage-accounts');
 const { UsageTracker } = require('./agents/usage');
 const { CodexUsageTracker } = require('./codex/codex-usage');
 const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings, createCodexGuidance } = require('./agents/agent-onboarding');
-const { codexNavigationScript } = require('./conversations/conversation-navigation');
 const { createConversationOpening } = require('./conversations/conversation-opening');
 const { REFRESH_EVERY } = require('./agents/usage-refresh');
 const { UsagePolling } = require('./agents/usage-polling');
@@ -1311,9 +1311,11 @@ const conversationOpening = createConversationOpening({
   reload: (tab, needed) => lifecycle.reload(tab, needed),
   log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),
   focused: () => Boolean(win?.isFocused()), messageBox, pushState, refreshSeen: () => seenConversations.refresh(),
-  read: async (tab, threadId) => {
-    const frames = await visibleCodexFrames(tab.view.webContents);
-    return Promise.all(frames.map((frame) => frame.executeJavaScript(codexNavigationScript(threadId)).catch(() => null)));
+  // What the agent's chats in view show, each waiting in its page for the thread a while.
+  read: async (tab, threadId, agent) => {
+    const frames = await visibleAgentFrames(tab.view.webContents, agent);
+    const script = providerOf(agent).chat.confirm.script(threadId);
+    return Promise.all(frames.map((frame) => frame.executeJavaScript(script).catch(() => null)));
   },
 });
 

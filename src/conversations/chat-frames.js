@@ -1,9 +1,9 @@
-// The chat webviews of the agent extensions (Claude Code, Codex) in a tab's VS Code, found among
-// the frames of its page. Takes Electron's frames and web contents as they are, so fakes test it.
+// The chat webviews of the agent extensions in a tab's VS Code, found among the frames of its
+// page. Takes Electron's frames and web contents as they are, so fakes test it.
+const { PROVIDERS } = require('../agents/providers');
 const { VISIBLE_CHAT_FRAMES_SCRIPT, shownConversationScript } = require('./seen-conversations');
 
 const WEBVIEW_FRAME = '/contrib/webview/browser/pre/';
-const CHAT_EXTENSIONS = { claude: 'anthropic.claude-code', codex: 'openai.chatgpt' };
 
 // Claude Code's chat moves the focus to its input a moment after its window gets the focus,
 // without checking that it still has it. With a chat in the side bar and one on an editor tab,
@@ -50,23 +50,12 @@ function isAgentChatFrame(frame, extensionId) {
   }
 }
 
-const isClaudeChatFrame = (frame) => isAgentChatFrame(frame, CHAT_EXTENSIONS.claude);
-const isCodexChatFrame = (frame) => isAgentChatFrame(frame, CHAT_EXTENSIONS.codex);
-
-// 'claude' or 'codex' for a chat's frame, null for any other frame.
+// The agent whose chat `frame` is, null for any other frame.
 function chatAgent(frame) {
-  if (isClaudeChatFrame(frame)) return 'claude';
-  if (isCodexChatFrame(frame)) return 'codex';
-  return null;
+  return Object.keys(PROVIDERS).find((agent) => isAgentChatFrame(frame, PROVIDERS[agent].chat.extensionId)) ?? null;
 }
 
-// The Codex chats of the page, in view or not.
-function codexChatFrames(contents) {
-  return contents.mainFrame.framesInSubtree.filter(isCodexChatFrame);
-}
-
-// The chats of `agent` ('claude' or 'codex') in the page, in view or not; none once the page has
-// gone.
+// The chats of `agent` in the page, in view or not; none once the page has gone.
 function agentChatFrames(contents, agent) {
   try {
     return contents.mainFrame.framesInSubtree.filter((frame) => chatAgent(frame) === agent);
@@ -82,17 +71,19 @@ async function visibleFrames(contents) {
   return contents.mainFrame.framesInSubtree.filter((frame) => visible.includes(frame.parent?.url));
 }
 
-async function visibleCodexFrames(contents) {
-  return (await visibleFrames(contents)).filter(isCodexChatFrame);
+// The chats of `agent` in view. Rejects when the page cannot be asked.
+async function visibleAgentFrames(contents, agent) {
+  return (await visibleFrames(contents)).filter((frame) => chatAgent(frame) === agent);
 }
 
 // The conversations the chats in view show, as each chat's page tells (see
-// shownConversationScript). A chat that left the view while it was asked does not count.
+// shownConversationScript). A chat that left the view while it was asked does not count, nor one
+// whose agent cannot tell (no probe).
 async function shownPanels(contents) {
   const frames = await visibleFrames(contents);
   const shown = await Promise.all(frames.map(async (frame) => {
     const agent = chatAgent(frame);
-    if (!agent) return null;
+    if (!PROVIDERS[agent]?.chat.probe) return null;
     const conversation = await frame.executeJavaScript(shownConversationScript(agent)).catch(() => null);
     return { frame, conversation };
   }));
@@ -109,12 +100,8 @@ module.exports = {
   WEBVIEW_FRAME,
   agentChatFrames,
   chatAgent,
-  codexChatFrames,
-  isAgentChatFrame,
-  isClaudeChatFrame,
-  isCodexChatFrame,
   pageFocusScript,
   shownConversations,
   shownPanels,
-  visibleCodexFrames,
+  visibleAgentFrames,
 };

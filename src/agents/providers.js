@@ -32,7 +32,45 @@
  * }} ConversationRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules }>} */
+/**
+ * What the shared chat modules ask of the agent's chat panel. `extensionId`, in lower case, names
+ * the panel's webview frames (chat-frames.js). The rest is what an agent may be able to do:
+ *
+ * - `probe`: which conversation the panel shows. `id` reads it in the chat's page, with the
+ *   functions in `uses`. Without it, no row is marked as in view, and unread marks do not clear by
+ *   themselves.
+ * - `focusGuard`: the panel needs CHAT_FOCUS_GUARD (chat-frames.js).
+ * - `loaded`: what else its frame gets as it loads. `current` says whether the tab is open and
+ *   the frame still this agent's chat.
+ * - `opened`: reads what the helper answered to /new-conversation. Without it, the call's success
+ *   is the answer.
+ * - `firstTask`: the app puts a new worktree's task in by `script`, which resolves
+ *   { filled, reason }, and tries no more after a reason in `rejected`. Without it, the helper
+ *   puts the task in as it opens the chat.
+ * - `confirm`: the helper's answer to /reveal does not mean that the conversation is in view:
+ *   `script` waits for it in the chat's page, and `wait` until a chat shows it. Without it,
+ *   SeenConversations clears the unread mark once the conversation is in view.
+ * - `messages`: the agent's words for why a conversation is not shown, which come with its panel
+ *   shown. Without `openFailed`, the general message. `restoreFailed` is for an agent that
+ *   reports a failed restore later (the store's 'restore-failed').
+ *
+ * @typedef {{ message: string, detail: string }} Words
+ * @typedef {{
+ *   extensionId: string,
+ *   probe?: { id: (document: any, propsOf: (element: any) => any[], mountedOf: Function) => string | null, uses?: Function[] },
+ *   focusGuard?: boolean,
+ *   loaded?: (frame: any, app: { current: () => boolean, guidance: any, approvalMode: () => string }) => void,
+ *   opened?: (answer: any) => boolean,
+ *   firstTask?: { script: (prompt: string, wait?: number) => string, rejected: string[] },
+ *   confirm?: {
+ *     script: (threadId: string) => string,
+ *     wait: (options: { threadId: string, current: () => boolean, read: () => Promise<any[]>, pause: () => Promise<any> }) => Promise<boolean>,
+ *   },
+ *   messages?: { temporary?: () => Words, openFailed?: (reason?: string) => Words, restoreFailed?: () => Words },
+ * }} ChatRules
+ */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */
@@ -50,4 +88,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { providerOf, conversationIdOf };
+module.exports = { PROVIDERS, providerOf, conversationIdOf };
