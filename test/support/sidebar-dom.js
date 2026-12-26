@@ -112,6 +112,12 @@ class Element {
     }
   }
 
+  prepend(...nodes) {
+    const before = this.children;
+    this.children = [];
+    this.append(...nodes, ...before);
+  }
+
   replaceWith(node) {
     if (!this.parentNode) return;
     const siblings = this.parentNode.children;
