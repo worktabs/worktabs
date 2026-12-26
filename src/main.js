@@ -1235,12 +1235,14 @@ function handleHostKeys(event, input, contents) {
   } else cycleTab(action === 'next' ? 1 : -1);
 }
 
+// Whether the person sees the tab: GitHub, Home and the report cover it.
+const inView = (tab) => tab.id === lifecycle.activeId && !harness.isOpen();
+
 const reviewCount = createReviewCount({
   tabs, changed: pushState,
   // Git names the files from the worktree's root, which a tab may open a folder of.
   read: (tab) => readChanges(tab.root || tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file), limit: 500 }),
-  // GitHub, Home and the report cover the tab.
-  watching: async (tab) => tab.id === lifecycle.activeId && !harness.isOpen() && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
+  watching: async (tab) => inView(tab) && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
 });
 
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({
@@ -1284,7 +1286,7 @@ const immersiveChat = createImmersiveChat({
   tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
-  chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId, count: reviewCount,
+  chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId, inView, count: reviewCount,
   keep: (view) => {
     tabStore.chooseView(view);
     panelWidths.apply();

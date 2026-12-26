@@ -55,7 +55,7 @@ function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = 
     changed: () => calls.push(['changed']),
     messageBox: (options) => calls.push(['box', options.type]),
     chosen: () => choice.view, keep: (value) => { choice.view = value; },
-    inFront: (of) => of === tab, coverLimit, count: { read: () => async () => {}, refresh() {}, unreviewed: () => 0 },
+    inFront: (of) => of === tab, inView: (of) => of === tab, coverLimit, count: { read: () => async () => {}, refresh() {}, unreviewed: () => 0 },
   });
   // The immersive chat as the person's presses do it, for this tab alone.
   // What the press publishes at once, before any tab has followed, is left out of `calls`.

@@ -91,10 +91,10 @@ function blockedScript(limit) {
 // extension has registered. `layout` lays the views out from `tab.immersive`; `changed` publishes.
 // `seedWidths(tab)` and `suggestWidths(widths)`: fill in the shared panel widths while not known (panel-widths.js).
 // `chosen()` reads the choice (views.js) and `keep(view)` saves it; `inFront(tab)`: whether
-// it is the tab the person sees. `count`: createReviewCount().
+// it is the active tab, `inView(tab)`: whether no page of the app covers it either. `count`: createReviewCount().
 function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWidths, suggestWidths, layout, changed, messageBox,
-  chosen, keep, switchWidth = (_view) => () => {}, inFront, count, coverLimit = COVER_LIMIT_MS }) {
-  const review = createReviewView({ callHelper, tabAgent, messageBox, inFront, count });
+  chosen, keep, switchWidth = (_view) => () => {}, inFront, inView, count, coverLimit = COVER_LIMIT_MS }) {
+  const review = createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, count });
   // Per tab, for one server start and page: the last request's number, the queue the requests run
   // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
   // is Chat, until the next press), `ready` (what has to happen before the editor may be hidden),

@@ -40,9 +40,12 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
     },
   } } }]));
   const inFront = (tab) => tab.id === active.id;
+  // A page of the app, such as Home, over the tabs.
+  const cover = { open: false };
+  const inView = (tab) => inFront(tab) && !cover.open;
   let chat;
   const count = createReviewCount({ tabs, changed: () => {}, read: async (tab) => ({ ...changes[tab.id] }),
-    watching: async (tab) => inFront(tab) && chosen.view === 'review' && chat.diffsShown(tab) });
+    watching: async (tab) => inView(tab) && chosen.view === 'review' && chat.diffsShown(tab) });
   chat = createImmersiveChat({
     tabs, runs: () => 'run', helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
     async callHelper(id, route, body) {
@@ -55,7 +58,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
     },
     seedWidths: async () => {}, suggestWidths: () => {}, layout: () => {}, changed: () => {},
     messageBox: (options) => boxes.push(options.message),
-    chosen: () => chosen.view, keep: (next) => { chosen.view = next; }, inFront, count,
+    chosen: () => chosen.view, keep: (next) => { chosen.view = next; }, inFront, inView, count,
   });
   const activate = async (id) => {
     active.id = id;
@@ -68,7 +71,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
     held = new Promise((resolve) => { release = resolve; });
     return () => { held = null; release(); };
   };
-  return { chat, chosen, code, changes, tabs, count, boxes, failing, activate, hold, tab: (id) => tabs.get(id) };
+  return { chat, chosen, code, changes, tabs, count, boxes, failing, activate, cover, hold, tab: (id) => tabs.get(id) };
 }
 
 const layoutOf = ({ workbench }) => workbench.sidebar;
@@ -123,6 +126,19 @@ test('diffs that open behind another tab do not count as reviewed', async () => 
   await pressed;
   assert.equal(count.unreviewed(tab('a')), 1);
   await activate('a');
+  assert.equal(count.unreviewed(tab('a')), 0);
+});
+
+test('diffs that open behind a page of the app do not count as reviewed', async () => {
+  const { chat, count, tab, cover, hold } = setup();
+  const release = hold();
+  const pressed = chat.choose('review');
+  cover.open = true;
+  release();
+  await pressed;
+  assert.equal(count.unreviewed(tab('a')), 1);
+  cover.open = false;
+  await chat.choose('review');
   assert.equal(count.unreviewed(tab('a')), 0);
 });
 
