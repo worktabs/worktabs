@@ -3,6 +3,8 @@ const { chatAgent } = require('./chat-frames');
 const { firstAnswer } = require('./secondary-sidebar');
 
 const LINK_AGE_MS = 3000;
+// Claude Code's tool rows (Read, Edit, Write) link to "#!" and open the file by script, so the
+// click only tells its name, after its parent folders when files of the row share it.
 const CHAT_FILE_LINKS = `(() => {
   if (window.worktabsTakeFileLink) return;
   let pending;
@@ -13,8 +15,10 @@ const CHAT_FILE_LINKS = `(() => {
     const link = event.target.closest('a[href], [data-file-reference]');
     if (!link) return;
     const reference = link.hasAttribute('data-file-reference');
-    const target = link.getAttribute(reference ? 'data-markdown-copy-text' : 'href');
-    if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, at: Date.now() };
+    const address = link.getAttribute(reference ? 'data-markdown-copy-text' : 'href');
+    const named = !reference && address === '#!';
+    const target = named ? link.textContent : address;
+    if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, named, at: Date.now() };
   }, true);
   window.worktabsTakeFileLink = () => {
     const link = pending;
@@ -49,8 +53,9 @@ async function openedChatFile(contents, since, activeCustomEditor) {
     .sort((a, b) => b.at - a.at)[0];
   if (!link) return false;
   const folder = new URL(contents.getURL()).searchParams.get('folder');
-  const target = filePath(link.target, folder, link.reference);
+  const target = link.named ? filePath(link.target, '/', true) : filePath(link.target, folder, link.reference);
   if (!target) return false;
+  const isTarget = (path) => link.named ? Boolean(path?.toLowerCase().endsWith(target.toLowerCase())) : path === target;
   // Image previews have no Monaco model. Only the extension knows their full path.
   const recent = () => Date.now() - link.at < LINK_AGE_MS;
   let helperAvailable = true;
@@ -60,7 +65,7 @@ async function openedChatFile(contents, since, activeCustomEditor) {
       uri = await activeCustomEditor();
       helperAvailable = uri !== false;
     }
-    return recent() && filePath(uri) === target;
+    return recent() && isTarget(filePath(uri));
   };
   return Boolean(await firstAnswer(matches, (match) => match || !recent(), { attempts: 10, interval: 100 }));
 }
