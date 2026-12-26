@@ -2,11 +2,11 @@
 // header's presses, switching tabs and an agent finishing.
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { setReviewLayout } = require('../helper-extension/review-layout');
+const { allDiffsInView, setReviewLayout } = require('../helper-extension/review-layout');
 const { createImmersiveChat, PAGE_STATE_SCRIPT } = require('../src/conversations/immersive-chat');
 const { PANEL_WIDTHS_SCRIPT } = require('../src/conversations/panel-widths');
 const { createReviewCount } = require('../src/conversations/review-count');
-const { DIFFS_FOCUSED_SCRIPT, DIFFS_SHOWN_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversations/review-view');
+const { DIFFS_FOCUSED_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversations/review-view');
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { fakeVsCode } = require('./support/vscode');
 
@@ -26,7 +26,6 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
     async executeJavaScript(js) {
       const { sidebar, panel } = code[id].workbench;
       if (js === REVIEW_STATE_SCRIPT) return { sidebar, panel };
-      if (js === DIFFS_SHOWN_SCRIPT) return ['staged', 'untracked', 'changes'].includes(code[id].group.activeTab?.label);
       if (js === DIFFS_FOCUSED_SCRIPT) {
         // The diff editor takes the focus late, once its contents have loaded.
         await settle();
@@ -46,6 +45,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
   chat = createImmersiveChat({
     tabs, runs: () => 'run', helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
     async callHelper(id, route, body) {
+      if (route === '/review-in-view') return allDiffsInView(code[id].vscode, { open: 5, status: 5, step: 1 });
       if (route === '/focus-chat') return code[id].vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar').then(() => true);
       if (route !== '/review-layout') return route === '/chat-layout' && body.leftover ? { sidebar: null } : true;
       if (held) await held;
@@ -90,6 +90,27 @@ test('changes count in Review too while its diffs are not in view', async () => 
   changes.a = { count: 3, changeAt: 3 };
   await count.finished(tab('a'));
   assert.equal(count.unreviewed(tab('a')), 3);
+});
+
+test('changes in another group than the diffs in view count', async () => {
+  const { chat, code, changes, count, tab } = setup();
+  Object.assign(code.a.changes, { staged: 1, unstaged: 0 });
+  await chat.choose('review');
+  code.a.changes.unstaged = 1;
+  changes.a = { count: 2, changeAt: 2 };
+  await count.finished(tab('a'));
+  assert.equal(count.unreviewed(tab('a')), 2);
+});
+
+test('changes whose diffs did not open keep their number, and the next activation tries again', async () => {
+  const { chat, code, count, tab, activate } = setup();
+  code.a.git.open = false;
+  await chat.choose('review');
+  assert.equal(count.unreviewed(tab('a')), 1);
+  code.a.git.open = true;
+  await activate('b');
+  await activate('a');
+  assert.deepEqual([count.unreviewed(tab('a')), code.a.tabs()], [0, ['changes']]);
 });
 
 test('a press is over once another replaces it, so that its button takes the next one', async () => {

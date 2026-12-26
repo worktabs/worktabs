@@ -8,7 +8,7 @@
 const { t } = require('../i18n');
 const { openedChatFile } = require('./chat-file-links');
 const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
-const { DIFFS_SHOWN_SCRIPT, createReviewView } = require('./review-view');
+const { createReviewView } = require('./review-view');
 const { ensureAgentChat, firstAnswer } = require('./secondary-sidebar');
 
 // Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
@@ -345,9 +345,10 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     return Promise.race([settled, replaced]);
   }
 
-  // Whether the tab shows diffs now: the person may have closed them or opened a file over them.
+  // Whether the tab has every change in view now: the person may have closed the diffs or opened a
+  // file over them.
   const diffsShown = async (tab) => states.get(tab)?.review === 'shown'
-    && tab.view.webContents.executeJavaScript(DIFFS_SHOWN_SCRIPT);
+    && (await callHelper(tab.id, '/review-in-view', {}, { result: true })) === true;
 
   // What TabLifecycle awaits before it takes the cover off a tab whose page has loaded, so that a
   // tab starting in Chat does not show the editor first. Null when there is nothing to wait for.

@@ -7,6 +7,7 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
   const group = { tabs: [], activeTab: undefined };
   const workspace = new Map();
   let asked = 0;
+  const git = { open: true };
   const list = (count) => Array.from({ length: count }, () => ({}));
   const repository = {
     rootUri: 'file:///repo',
@@ -47,7 +48,7 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
     extensions: {
       getExtension: () => ({ activate: async () => ({ getAPI: () => ({
         get state() { return 'initialized'; },
-        getRepository: () => (asked++ < opensAfter ? null : repository),
+        getRepository: () => (asked++ < opensAfter || !git.open ? null : repository),
       }) }) }),
     },
     window: { tabGroups: {
@@ -61,7 +62,7 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
     } },
   };
   const state = { get: (key) => workspace.get(key), update: async (key, value) => { workspace.set(key, value); } };
-  return { vscode, state, workbench, commands, changes, tabs: () => group.tabs.map((tab) => tab.label), group };
+  return { vscode, git, state, workbench, commands, changes, tabs: () => group.tabs.map((tab) => tab.label), group };
 }
 
 module.exports = { fakeVsCode };

@@ -319,7 +319,7 @@ Worktabs moves the chat only when VS Code shows the agent in its secondary sideb
 
 - Review covers uncommitted changes. After a commit it has nothing to show.
 - The tab in front opens its diffs when you press **Review**, and another tab when you switch to it. Coming back to a tab leaves it as you left it, unless it has new changes to review. Press **Review** again to open the diffs again.
-- When a conversation in a tab finishes or fails, a number beside **Review** shows how many files have changes you have not reviewed. It clears when you open Review in that tab, or when you commit and come back to the tab. With the diffs already in view, no number appears. Numbers are not kept across restarts.
+- When a conversation in a tab finishes or fails, a number beside **Review** shows how many files have changes you have not reviewed. It clears when you open Review in that tab, or when you commit and come back to the tab. No number appears while the diff tab in front holds all the changes. Numbers are not kept across restarts.
 - **Chat** and **Code** close the diff tabs Review opened, except ones with unsaved edits, and put the side bar and the panel back as they were.
 - Review keeps its own chat and side bar widths. Until you drag a divider in Review, it uses Code's.
 

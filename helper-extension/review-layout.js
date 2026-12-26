@@ -8,8 +8,8 @@ const LAYOUT_SAVED_MS = 10000;
 // The app waits 5 seconds for an answer: for the repository to open, then for git status.
 const WAITS = { open: 2000, status: 1500, step: 100, saved: LAYOUT_SAVED_MS };
 let dropping = null;
-// The diff tabs this run opened, to close them again.
-const opened = new Set();
+// The diff tabs this run opened, by command: to close them again, and to tell which are in view.
+const opened = new Map();
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,28 +26,41 @@ async function repositoryOf(vscode, waits) {
   }
 }
 
-// Resolves whether there is anything to review. A git.view* command with nothing to show raises a
-// notification, so each is run only with something for it.
-async function openDiffs(vscode, waits) {
+// The repository and the commands that show its changes, one for each group that has any.
+async function readGroups(vscode, waits) {
   const repository = await repositoryOf(vscode, waits);
-  if (!repository) return false;
+  if (!repository) return { commands: [] };
   // Git does not refresh in a tab that was hidden.
   await Promise.race([repository.status(), delay(waits.status)]).catch(() => {});
-  const open = async (command) => {
-    await vscode.commands.executeCommand(command, repository.rootUri);
-    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-    if (tab) opened.add(tab);
-  };
   const { indexChanges, workingTreeChanges, untrackedChanges = [] } = repository.state;
   // Untracked files are a group of their own only with "git.untrackedChanges": "separate".
   const groups = [['git.viewStagedChanges', indexChanges], ['git.viewUntrackedChanges', untrackedChanges], ['git.viewChanges', workingTreeChanges]];
-  const commands = groups.filter(([, changes]) => changes.length).map(([command]) => command);
+  return { repository, commands: groups.filter(([, changes]) => changes.length).map(([command]) => command) };
+}
+
+const activeTab = (vscode) => vscode.window.tabGroups.activeTabGroup.activeTab;
+
+// Resolves whether there is anything to review. A git.view* command with nothing to show raises a
+// notification, so each is run only with something for it.
+async function openDiffs(vscode, waits) {
+  const { repository, commands } = await readGroups(vscode, waits);
   for (const command of commands) {
-    await open(command);
+    await vscode.commands.executeCommand(command, repository.rootUri);
+    const tab = activeTab(vscode);
+    if (tab) opened.set(command, tab);
     // Each opens as a preview tab, which the next one would replace.
     if (command !== commands.at(-1)) await vscode.commands.executeCommand('workbench.action.keepEditor');
   }
   return commands.length > 0;
+}
+
+// Whether the diffs in view hold every change. Each group has an editor of its own, so with changes
+// in several, some are out of view.
+async function allDiffsInView(vscode, waits = WAITS) {
+  const { repository, commands } = await readGroups(vscode, waits);
+  const tab = activeTab(vscode);
+  // Source Control lists merge conflicts, but Review opens no diffs for them.
+  return commands.length === 1 && !repository.state.mergeChanges?.length && Boolean(tab) && opened.get(commands[0]) === tab;
 }
 
 // { shown: true, sidebar, panel }: the view the side bar shows (null while closed) and whether the
@@ -70,7 +83,7 @@ async function setReviewLayout(vscode, state, { shown = false, sidebar = null, p
   };
   await step(() => {
     const open = new Set(vscode.window.tabGroups.all.flatMap((group) => group.tabs));
-    const tabs = [...opened].filter((tab) => open.has(tab) && !tab.isDirty);
+    const tabs = [...opened.values()].filter((tab) => open.has(tab) && !tab.isDirty);
     opened.clear();
     return tabs.length ? vscode.window.tabGroups.close(tabs, true) : undefined;
   });
@@ -86,4 +99,4 @@ async function setReviewLayout(vscode, state, { shown = false, sidebar = null, p
   return { diffs: false };
 }
 
-module.exports = { setReviewLayout };
+module.exports = { allDiffsInView, setReviewLayout };
