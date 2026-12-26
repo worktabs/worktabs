@@ -35,4 +35,8 @@ function waitInPage(check, done, wait, environment) {
   });
 }
 
-module.exports = { waitInPage };
+// How long the script that puts a first task in a chat waits in the chat's page at most, before
+// the app asks again: a frame that VS Code replaced meanwhile no longer answers.
+const TASK_WAIT = 10000;
+
+module.exports = { waitInPage, TASK_WAIT };

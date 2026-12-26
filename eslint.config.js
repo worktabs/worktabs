@@ -37,12 +37,15 @@ const AGENT_FALLBACKS = [
 }));
 
 // Modules that ask an agent's own module (src/agents/providers.js) instead of comparing agent names
-// (#581). Add a module here once it compares none.
+// (#581, #582). Add a module here once it compares none.
 const AGENT_NEUTRAL = [
   'src/agents/providers.js',
   'src/conversations/conversation-store.js', 'src/conversations/claude-observer.js',
   'src/conversations/activity-recovery.js', 'src/conversations/session-risks.js',
   'src/window/session-overview.js', 'src/mcp/discovery.js',
+  'src/conversations/chat-frames.js', 'src/conversations/chat-file-links.js', 'src/conversations/chat-panel.js',
+  'src/conversations/conversation-opening.js', 'src/conversations/first-conversation.js',
+  'src/conversations/seen-conversations.js', 'src/tabs/tab-view.js', 'helper-extension/extension.js',
 ];
 const AGENT_COMPARISONS = [
   `BinaryExpression[operator=/^[!=]==?$/] > Literal[value=${AGENT_NAME}]`,

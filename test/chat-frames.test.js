@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
 const { VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
-const { CHAT_FOCUS_GUARD, agentChatFrames, chatAgent, codexChatFrames, isClaudeChatFrame, isCodexChatFrame, pageFocusScript, shownConversations, visibleCodexFrames } = require('../src/conversations/chat-frames');
+const { CHAT_FOCUS_GUARD, agentChatFrames, chatAgent, pageFocusScript, shownConversations, visibleAgentFrames } = require('../src/conversations/chat-frames');
 
 // A chat frame for the focus guard to run in. `top`: what window.top.document.hasFocus() answers,
 // or 'cross-site' for a chat that may not read the page.
@@ -67,8 +67,6 @@ function page(frames, visible) {
 test('a chat frame is known by the extension its host frame names', () => {
   const claude = chat(host('Anthropic.claude-code'));
   const codex = chat(host('openai.chatgpt'));
-  assert.equal(isClaudeChatFrame(claude), true);
-  assert.equal(isCodexChatFrame(codex), true);
   assert.equal(chatAgent(claude), 'claude');
   assert.equal(chatAgent(codex), 'codex');
   assert.equal(chatAgent(chat(host('other.extension'))), null);
@@ -85,8 +83,7 @@ test('only the Codex chats in view are found', async () => {
   const hidden = chat(hiddenHost);
   const claude = chat(host('anthropic.claude-code', 3));
   const contents = page([shownHost, shown, hiddenHost, hidden, claude], [shownHost.url, claude.parent.url]);
-  assert.deepEqual(await visibleCodexFrames(contents), [shown]);
-  assert.deepEqual(codexChatFrames(contents), [shown, hidden]);
+  assert.deepEqual(await visibleAgentFrames(contents, 'codex'), [shown]);
   assert.deepEqual(agentChatFrames(contents, 'codex'), [shown, hidden]);
   assert.deepEqual(agentChatFrames(contents, 'claude'), [claude]);
   assert.deepEqual(agentChatFrames({ get mainFrame() { throw new Error('Object has been destroyed'); } }, 'codex'), []);

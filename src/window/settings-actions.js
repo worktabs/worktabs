@@ -11,7 +11,7 @@ const { codexSetupWarnings, extensionListForAgents, normalizeAgent, normalizeAge
 const { normalizeCodexApproval } = require('../codex/codex-approval');
 const { LOCATION, effectiveEditorSettings, editorOverrides } = require('../code-server/editor-defaults');
 const { changedSettings } = require('../code-server/settings-sync');
-const { codexChatFrames } = require('../conversations/chat-frames');
+const { agentChatFrames } = require('../conversations/chat-frames');
 const { saveRepository } = require('../repos/save-repository');
 const { normalizeFolder } = require('../wsl/wsl');
 const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-sources');
@@ -115,7 +115,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // Updating the preference affects the next empty composer, not an explicit choice in one
     // already open. New webview frames get the current value at load.
     for (const tab of tabs.values()) {
-      for (const frame of codexChatFrames(tab.view.webContents)) {
+      for (const frame of agentChatFrames(tab.view.webContents, 'codex')) {
         frame.executeJavaScript(`window.worktabsCodexApproval?.setPreference(${JSON.stringify(config.codexApprovalMode)})`).catch(() => {});
       }
     }

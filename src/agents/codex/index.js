@@ -1,2 +1,2 @@
 // Codex, as the shared modules ask about it: a section per area (providers.js).
-module.exports = { conversations: require('./conversations') };
+module.exports = { conversations: require('./conversations'), chat: require('./chat') };

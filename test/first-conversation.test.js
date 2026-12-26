@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
-const { prefillCodexTask, codexTaskScript, startTaskConversation } = require('../src/conversations/first-conversation');
+const { codexTaskScript, prefillCodexTask } = require('../src/agents/codex/first-task');
+const { startTaskConversation } = require('../src/conversations/first-conversation');
 const { firstPrompt } = require('../src/repos/task');
 
 function composer({ text = '', id = null, hostId = 'local', hidden = false, focused = true, accepted = true } = {}) {
