@@ -64,7 +64,7 @@
   "Reloading {name} will have these effects.": "{name} を再読み込みすると、次の影響があります。",
   "Cancel": "キャンセル",
   "Closing all the tabs of {name} will have these effects.": "{name} のタブをすべて閉じると、次の影響があります。",
-  "Suspended. Click the tab to start it. Claude conversations can be resumed from the history.": "休止中です。タブをクリックすると起動し、Claude の会話は履歴から再開できます。",
+  "Suspended. Click the tab to start it. {agent} conversations can be resumed from the history.": "休止中です。タブをクリックすると起動し、{agent} の会話は履歴から再開できます。",
   "Add repository…": "リポジトリを追加…",
   "Open folder…": "フォルダを開く…",
   "Open settings file": "設定ファイルを開く",

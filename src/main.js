@@ -656,7 +656,7 @@ function tabDependencies() {
 }
 
 function showTabPlaceholder(tab, state, detail, progress) {
-  const page = tabPlaceholder(tab.name, state, detail, startup.status === 'pending', progress);
+  const page = tabPlaceholder(tab.name, state, detail, startup.status === 'pending', AGENTS[tabAgent(tab)].short, progress);
   tab.view.webContents.loadURL(placeholderUrl(page.title, page.detail, page.progress));
 }
 
