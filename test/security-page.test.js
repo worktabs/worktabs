@@ -95,15 +95,21 @@ function setup({ core = 'active' } = {}) {
   };
   // The history behind the Report: a few days of connections, with the periods it was asked for.
   const history = {
-    records: reportRecords(), /** @type {any[]} */ asked: [], clear: true, clears: 0, /** @type {Promise<void> | null} */ gate: null,
+    // `split`: the numbers of the records the parts of a read start at, newest first.
+    records: reportRecords(), /** @type {number[]} */ split: [], /** @type {any[]} */ asked: [], clear: true, clears: 0, /** @type {Promise<void> | null} */ gate: null,
   };
   const host = {
     securityGet: async () => { gets++; return JSON.parse(JSON.stringify(data)); },
-    securityHistory: async (/** @type {{ since: number, until: number }} */ range) => {
+    securityHistory: async (/** @type {{ since: number, until: number, before?: number }} */ range) => {
       history.asked.push(range);
       // A test can hold the answer to send batches while the read is on its way.
       if (history.gate) await history.gate;
-      return history.records.filter((/** @type {any} */ item) => item.time >= range.since && item.time <= range.until);
+      const { since, until, before = Infinity } = range;
+      const start = history.split.find((id) => id < before) ?? 0;
+      return {
+        records: history.records.filter((/** @type {any} */ item) => item.time >= since && item.time <= until && item.id >= start && item.id < before),
+        before: start || null,
+      };
     },
     securityClearHistory: async () => { history.clears++; return history.clear; },
     securityAnswer: async (/** @type {string} */ id, /** @type {string} */ answer) => { actions.calls.push(['answer', id, answer]); return { answered: actions.answered }; },
@@ -114,7 +120,7 @@ function setup({ core = 'active' } = {}) {
   /** @type {(() => void)[]} */
   const timers = [];
   const context = vm.createContext({
-    document, Intl, Math, Date, Object, String, Number, Array, Map, Set, Boolean, JSON, Promise,
+    document, Intl, Math, Date, Object, String, Number, Array, Map, Set, Boolean, JSON, Promise, performance,
     pageLanguage: 'en', t: (/** @type {string} */ text, /** @type {any} */ args = {}) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]),
     module: undefined,
   });
@@ -553,12 +559,52 @@ test('what the history adds while the period is read joins it once; the Report k
   assert.equal($('sec-report-records').textContent, '1');
   // Past the history's limit, the oldest leave the Report as they leave the history.
   history.gate = null;
-  history.records = Array.from({ length: 19999 }, (_, i) => record(1000 + i, { time: NOW - HOUR + i }));
+  history.records = Array.from({ length: 999_999 }, (_, i) => record(1000 + i, { time: NOW - HOUR + i }));
   $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '7d').click();
   await flush();
-  emit('update', { records: [], core: { state: 'active' }, history: [record(30000, { time: NOW }), record(30001, { time: NOW })] });
+  emit('update', { records: [], core: { state: 'active' }, history: [record(2_000_000, { time: NOW }), record(2_000_001, { time: NOW })] });
   await flush();
-  assert.equal($('sec-report-records').textContent, '20,000');
+  assert.equal($('sec-report-records').textContent, '1,000,000');
+});
+
+test('a long period arrives in parts: the Report shows the newest first and says that it is still reading', async () => {
+  const { view, flush, $, history, emit } = setup();
+  history.split = [15, 8];
+  view.show(true);
+  selectTab($, 'report');
+  /** @type {(() => void)[]} */
+  const gates = [];
+  const hold = () => { history.gate = new Promise((resolve) => { gates.push(() => resolve(undefined)); }); };
+  await flush();
+  assert.equal($('sec-report-records').textContent, '16');
+  assert.deepEqual(history.asked.slice(-3).map((range) => range.before), [undefined, 15, 8]);
+  // The first part answers and the second is held.
+  hold();
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '90d').click();
+  await flush();
+  hold();
+  gates[0]();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '3…');
+  // What the history adds meanwhile joins at the end, once.
+  emit('update', { records: [], core: { state: 'active' }, history: [record(700, { time: NOW, host: 'late.example' })] });
+  history.gate = null;
+  gates[1]();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '18');
+  assert.ok(NOW - history.asked.at(-1).since > 89 * 24 * HOUR - HOUR);
+  // Cleared between two parts: nothing read before or after it stays.
+  hold();
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '7d').click();
+  await flush();
+  hold();
+  gates[2]();
+  await flush();
+  emit('update', { records: [], core: { state: 'active' }, historyCleared: true });
+  history.gate = null;
+  gates[3]();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '0');
 });
 
 // The dialog's first preview names the connection and its choices; later ones the rule.

@@ -166,9 +166,34 @@ const securityModel = (() => {
     return { counts, up, down, measured, unmeasured, upRate, downRate, active: open.length, pending };
   }
 
+  /**
+   * Makes equal texts and sources of the rows it is given one value. Each part of the history
+   * arrives with its own copies, and a period can have hundreds of thousands of rows that name a
+   * few hundred hosts.
+   */
+  function sharer() {
+    /** @type {Map<string, any>} */
+    const known = new Map();
+    /** @template T @param {string} key @param {T} value @returns {T} */
+    const share = (key, value) => {
+      if (!known.has(key)) known.set(key, value);
+      return known.get(key);
+    };
+    return (/** @type {any[]} */ rows) => {
+      for (const row of rows) {
+        for (const key of Object.keys(row)) {
+          const value = row[key];
+          if (typeof value === 'string') row[key] = share(value, value);
+          else if (value && typeof value === 'object') row[key] = share(JSON.stringify(value), value);
+        }
+      }
+      return rows;
+    };
+  }
+
   const DAY = 24 * 60 * 60 * 1000;
   // The Report's periods, in days.
-  const PERIODS = /** @type {Record<string, number>} */ ({ '1d': 1, '7d': 7, '30d': 30 });
+  const PERIODS = /** @type {Record<string, number>} */ ({ '1d': 1, '7d': 7, '30d': 30, '90d': 90 });
 
   // A destination as the Report groups it: its host, whatever the port; a link handed to
   // another app by its scheme alone.
@@ -359,7 +384,7 @@ const securityModel = (() => {
 
   return {
     OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, originOf, originCounts, routine, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
-    reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
+    sharer, reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
   };
 })();
 if (typeof module === 'object') module.exports = securityModel;

@@ -1744,7 +1744,7 @@ registerIpc(ipcMain, appIpcRoutes({
   githubCommand: (sender, action) => sender === harnessView?.webContents && harness.githubCommand(action),
   isSecurityPage: (sender) => sender === harnessView?.webContents, openSecurity: () => harness.openSecurity(),
   securitySnapshot: () => securityFeed.snapshot(),
-  securityHistory: (range) => outboundHistory.list(range),
+  securityHistory: (range) => outboundHistory.read(range),
   securityAnswer: (id, answer) => securityActions.answer(id, answer),
   securityRulePreview: (ref, choice) => securityActions.preview(ref, choice),
   securityRuleSave: (ref, choice, shown) => securityActions.save(ref, choice, shown),
