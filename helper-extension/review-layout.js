@@ -1,0 +1,89 @@
+// The app's Review: Source Control beside the chat, the panel closed, and the diffs of the changed
+// files. The workspace state keeps what the side bar and the panel showed before, so that Code
+// comes back as it was, also after VS Code has restarted.
+const KEPT = 'worktabs.reviewLayout';
+// VS Code saves its layout every 5 seconds. Stopped sooner after leaving, it comes back in Review,
+// so what was kept is dropped only once the restored layout is saved.
+const LAYOUT_SAVED_MS = 10000;
+// The app waits 5 seconds for an answer: for the repository to open, then for git status.
+const WAITS = { open: 2000, status: 1500, step: 100, saved: LAYOUT_SAVED_MS };
+let dropping = null;
+// The diff tabs this run opened, to close them again.
+const opened = new Set();
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The workspace's repository. Right after a start the git extension may not have opened it yet.
+async function repositoryOf(vscode, waits) {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const extension = vscode.extensions.getExtension('vscode.git');
+  if (!root || !extension) return null;
+  const api = (await extension.activate()).getAPI(1);
+  for (let waited = 0; ; waited += waits.step) {
+    const repository = api.state === 'initialized' ? api.getRepository(root) : null;
+    if (repository || waited >= waits.open) return repository;
+    await delay(waits.step);
+  }
+}
+
+// Resolves whether there is anything to review. A git.view* command with nothing to show raises a
+// notification, so each is run only with something for it.
+async function openDiffs(vscode, waits) {
+  const repository = await repositoryOf(vscode, waits);
+  if (!repository) return false;
+  // Git does not refresh in a tab that was hidden.
+  await Promise.race([repository.status(), delay(waits.status)]).catch(() => {});
+  const open = async (command) => {
+    await vscode.commands.executeCommand(command, repository.rootUri);
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    if (tab) opened.add(tab);
+  };
+  const { indexChanges, workingTreeChanges, untrackedChanges = [] } = repository.state;
+  // Untracked files are a group of their own only with "git.untrackedChanges": "separate".
+  const groups = [['git.viewStagedChanges', indexChanges], ['git.viewUntrackedChanges', untrackedChanges], ['git.viewChanges', workingTreeChanges]];
+  const commands = groups.filter(([, changes]) => changes.length).map(([command]) => command);
+  for (const command of commands) {
+    await open(command);
+    // Each opens as a preview tab, which the next one would replace.
+    if (command !== commands.at(-1)) await vscode.commands.executeCommand('workbench.action.keepEditor');
+  }
+  return commands.length > 0;
+}
+
+// { shown: true, sidebar, panel }: the view the side bar shows (null while closed) and whether the
+// panel shows. { shown: false } puts them back, if anything is kept.
+async function setReviewLayout(vscode, state, { shown = false, sidebar = null, panel = false } = {}, waits = WAITS) {
+  const run = (command, ...args) => vscode.commands.executeCommand(command, ...args);
+  if (shown) {
+    // Entering again must not take Review's own layout for Code's.
+    if (dropping || !state.get(KEPT)) await state.update(KEPT, { sidebar, panel });
+    clearTimeout(dropping);
+    dropping = null;
+    await run('workbench.view.scm');
+    await run('workbench.action.closePanel');
+    return { diffs: await openDiffs(vscode, waits).catch(() => false) };
+  }
+  const kept = state.get(KEPT);
+  if (!kept) return { diffs: false };
+  const step = async (action) => {
+    try { await action(); } catch { /* The rest is still put back. */ }
+  };
+  await step(() => {
+    const open = new Set(vscode.window.tabGroups.all.flatMap((group) => group.tabs));
+    const tabs = [...opened].filter((tab) => open.has(tab) && !tab.isDirty);
+    opened.clear();
+    return tabs.length ? vscode.window.tabGroups.close(tabs, true) : undefined;
+  });
+  if (!kept.sidebar) await step(() => run('workbench.action.closeSidebar'));
+  else if (/^workbench\.view\.[\w.-]+$/.test(kept.sidebar)) await step(() => run(kept.sidebar));
+  if (kept.panel) await step(() => run('workbench.action.focusPanel'));
+  await step(() => run('workbench.action.focusActiveEditorGroup'));
+  clearTimeout(dropping);
+  dropping = setTimeout(() => {
+    dropping = null;
+    state.update(KEPT, undefined);
+  }, waits.saved);
+  return { diffs: false };
+}
+
+module.exports = { setReviewLayout };

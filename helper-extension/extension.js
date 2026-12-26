@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const http = require('http');
 const vscode = require('vscode');
 const { setChatLayout } = require('./chat-layout');
+const { setReviewLayout } = require('./review-layout');
 const { applySettings } = require('./settings');
 const { themeSettings } = require('./theme-settings');
 const { openHarnessFile } = require('./harness-file');
@@ -110,6 +111,7 @@ const ROUTES = {
   '/reveal': revealConversation,
   '/new-conversation': newConversation,
   '/show-chat': showSidebarChat,
+  '/focus-chat': () => vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar'),
   '/settings': setUserSettings,
   '/harness-file': (body) => openHarnessFile(vscode, body),
   '/codex-active': () => codexActive(vscode),
@@ -124,7 +126,8 @@ const ROUTES = {
 function startBridge(context) {
   if (!process.env.WORKTABS_HOOK_URL) return;
   const token = crypto.randomBytes(24).toString('hex');
-  const routes = { ...ROUTES, '/chat-layout': (body) => setChatLayout(vscode, context.workspaceState, body) };
+  const routes = { ...ROUTES, '/chat-layout': (body) => setChatLayout(vscode, context.workspaceState, body),
+    '/review-layout': (body) => setReviewLayout(vscode, context.workspaceState, body) };
   const server = http.createServer((req, res) => {
     const route = Object.hasOwn(routes, req.url) ? routes[req.url] : null;
     if (req.method !== 'POST' || !route || req.headers['x-helper-token'] !== token) {
