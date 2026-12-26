@@ -55,7 +55,7 @@ run(async () => {
   await until('control port', () => call('state'), 60000);
   const id = await call('open', { folder: FOLDER, activate: true });
   await until('server running', async () => (await tabOf(id))?.server === 'running');
-  await until('the helper extension', () => call('helper', { id, route: '/new-conversation' }), 60000, 1000);
+  await until('the helper extension', () => call('helper', { id, route: '/new-conversation', body: { agent: 'claude' } }), 60000, 1000);
   const settingsBefore = preferredLocation(id);
   log('tab', id, 'settings before', settingsBefore);
 
@@ -97,7 +97,7 @@ run(async () => {
   if (!archived?.archived || !archived.procs.length) throw new Error("B's claude should go on");
 
   // B in front again (as from the chat's history), and a prompt to it: its row comes back.
-  await call('helper', { id, route: '/reveal', body: { sessionId: b } });
+  await call('helper', { id, route: '/reveal', body: { agent: 'claude', sessionId: b } });
   await until('the chat to show B', async () => (await shown(id)) === 'CHECK-B', 15000, 300);
   await send(id, PROMPTS.C);
   await until("B's row to come back", async () => (await tabOf(id)).conversations.some((c) => c.id === b), 60000, 500);

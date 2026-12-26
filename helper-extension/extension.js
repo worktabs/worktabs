@@ -160,13 +160,30 @@ function oneAtATime(open) {
   return done;
 }
 
-function agentOf(body) {
-  return body?.agent === 'codex' ? 'codex' : 'claude';
+// What a request asks of each agent's chat.
+const CHATS = {
+  claude: {
+    reveal: (sessionId) => oneAtATime(() => openConversation(sessionId)),
+    start: newClaudeConversation,
+    show: showClaudeChat,
+  },
+  codex: {
+    reveal: (sessionId) => oneAtATime(() => revealCodexThread(vscode, sessionId)),
+    start: () => oneAtATime(() => newCodexConversation(vscode)),
+    show: () => focusCodexChat({ preserveFocus: true }),
+  },
+};
+
+// The chat of the agent that a request names. The app names one in each. Another, or none, is
+// refused (the app reads a failure) rather than treated as one of these. This extension cannot
+// require the app's list of agents.
+function chatOf(body) {
+  if (!Object.hasOwn(CHATS, body?.agent)) throw new Error(`Unknown agent: ${body?.agent}`);
+  return CHATS[body.agent];
 }
 
 function revealConversation(body = {}) {
-  if (agentOf(body) === 'codex') return oneAtATime(() => revealCodexThread(vscode, body.sessionId));
-  return oneAtATime(() => openConversation(body.sessionId));
+  return chatOf(body).reveal(body.sessionId);
 }
 
 // Brings a conversation to the front the way the Claude Code extension's session list opens one
@@ -230,17 +247,18 @@ async function setUserSettings(changes) {
   return { failed };
 }
 
+function newConversation(body = {}) {
+  return chatOf(body).start(body);
+}
+
 // The first conversation of a new worktree: { prompt }, the text its input starts with (not
 // sent), if any. Without one, the chat in the side bar. With one, a new conversation there, as
 // the extension's "New conversation tab" opens one with a prompt; the extension also shows the
 // chat. The chat starts a conversation of its own when it first shows, so an empty one, with
 // its claude, stays behind the prompt's; the extension has no way to stop it. When the
 // workspace's settings decide where conversations open, there.
-async function newConversation(body = {}) {
+async function newClaudeConversation(body) {
   const { prompt } = body;
-  if (agentOf(body) === 'codex') {
-    return oneAtATime(() => newCodexConversation(vscode));
-  }
   // { fresh: true }: an empty conversation in the side bar, in place of the one it shows, for
   // the app to give its first message through the session's inbox (local MCP assignments).
   if (body.fresh === true) {
@@ -272,16 +290,16 @@ async function focusSidebarChat() {
   }
 }
 
+function showSidebarChat(body = {}) {
+  return chatOf(body).show();
+}
+
 // Shows the Claude chat in the side bar, in place of the view there, and leaves the focus where
 // it is: the view's open command, which VS Code registers for every view, with preserveFocus.
 // Having it shown has the Claude Code extension build the chat, which brings back the
 // conversation it held. It opens the side bar when closed, so the app asks only when the side bar
 // shows VS Code's own chat.
-async function showSidebarChat(body = {}) {
-  if (agentOf(body) === 'codex') {
-    await focusCodexChat({ preserveFocus: true });
-    return;
-  }
+async function showClaudeChat() {
   try {
     await vscode.commands.executeCommand('claudeVSCodeSidebarSecondary.open', { preserveFocus: true });
   } catch {

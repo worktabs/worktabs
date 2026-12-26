@@ -51,7 +51,7 @@ run(async () => {
     const chats = await inChats(id, 'chat');
     return chats.includes('sidebar') && chats.includes('editor');
   }, 60000, 1000);
-  await until('the helper extension', () => call('helper', { id, route: '/new-conversation' }), 60000, 2000);
+  await until('the helper extension', () => call('helper', { id, route: '/new-conversation', body: { agent: 'claude' } }), 60000, 2000);
   // VS Code gives the side bar chat the focus, and the chat moves it to its input.
   await until('the focus in the side bar chat input', async () => {
     const { sidebar } = await focusState(id);

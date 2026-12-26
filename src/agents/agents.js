@@ -31,6 +31,12 @@ function validAgent(id) {
   return typeof id === 'string' && Object.hasOwn(AGENTS, id) ? id : null;
 }
 
+// The agent of `id`, for a lookup that must not fall back to another: an unknown one is refused.
+function requireAgent(id) {
+  if (!validAgent(id)) throw new Error(`Unknown agent: ${id}`);
+  return AGENTS[id];
+}
+
 function normalizeAgents(value) {
   const list = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
   const agents = unique(list.map(validAgent).filter(Boolean));
@@ -138,4 +144,5 @@ module.exports = {
   managedAgentSettings,
   normalizeAgent,
   normalizeAgents,
+  requireAgent,
 };

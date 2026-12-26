@@ -1,6 +1,9 @@
 const path = require('path');
 const { t } = require('../i18n');
 
+// The variable that selects each agent's account.
+const HOME_VARIABLES = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' };
+
 /**
  * @param {Record<string, string> | undefined} env
  * @param {boolean} linux
@@ -21,7 +24,7 @@ function checkedAccountEnv(env, linux, agent = '') {
     dirs[key] = value;
   }
   if (!Object.keys(dirs).length) return;
-  if (agent && !(agent === 'codex' ? dirs.CODEX_HOME : dirs.CLAUDE_CONFIG_DIR)) throw invalid();
+  if (agent && !dirs[HOME_VARIABLES[agent]]) throw invalid();
   return dirs;
 }
 

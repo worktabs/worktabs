@@ -227,15 +227,15 @@ test('suggestBranch asks with the repository recent branches, and says why it co
     return output;
   };
   const issue = { kind: 'issue', number: 20, title: 'worktree を作る' };
-  assert.deepEqual(await task.suggestBranch(repo, issue, { ask: answer('feat/issue20-worktree\n') }), { name: 'feat/issue20-worktree' });
+  assert.deepEqual(await task.suggestBranch(repo, issue, { agent: 'claude', ask: answer('feat/issue20-worktree\n') }), { name: 'feat/issue20-worktree' });
   assert.match(prompts[0], /^GitHub issue #20: worktree を作る \(recent branches, newest first: (main, feat\/issue66|feat\/issue66, main)\)$/);
-  assert.deepEqual(await task.suggestBranch(repo, issue, { ask: answer('I would call it something nice.') }), {
+  assert.deepEqual(await task.suggestBranch(repo, issue, { agent: 'claude', ask: answer('I would call it something nice.') }), {
     error: 'Could not suggest a name: I would call it something nice.',
   });
   const missing = async () => {
     throw Object.assign(new Error('failed'), { code: 127, stderr: 'sh: 1: claude: not found\n' });
   };
-  assert.match((await task.suggestBranch(repo, issue, { ask: missing })).error, /Could not suggest a name: The Claude Code extension.*Settings > Extensions/);
+  assert.match((await task.suggestBranch(repo, issue, { agent: 'claude', ask: missing })).error, /Could not suggest a name: The Claude Code extension.*Settings > Extensions/);
 });
 
 test('suggestBranch reports the selected agent when branch naming cannot run', async (t) => {
