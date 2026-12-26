@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createViewState, windowTitle } = require('../src/window/view-state');
+const { AccountUsage } = require('../src/agents/usage-accounts');
 
 test('windowTitle counts the conversations waiting and working', () => {
   assert.equal(windowTitle({ waiting: 0, working: 0 }), 'Worktabs');
@@ -28,8 +29,9 @@ function setup({ agents = ['claude'], win = true, updates = {} } = {}) {
   const state = createViewState({
     lifecycle, sessions, tabAgent: (t) => t.provider, update: () => ({ status: 'none' }),
     removing: new Set(['/src/old']), cloning: new Set(), repoUsed: () => ({ '/src/app': 1 }), repoPrompted: () => ({ '/src/app': 2 }), agents: () => agents,
-    usage: { view: () => ['five-hour'], providerView: () => ({ provider: 'claude' }) },
-    codexUsage: { view: () => ({ provider: 'codex' }) }, shown: (t) => (t === tab ? ['s2'] : []),
+    accountUsage: new AccountUsage({ trackers: { claude: { providerView: () => ({ provider: 'claude' }) },
+      codex: { providerView: () => ({ provider: 'codex' }) } } }),
+    shown: (t) => (t === tab ? ['s2'] : []),
     ...updates, theme: () => null, views: () => views, schedule: (fn) => { scheduled = fn; },
   });
   return { state, tab, sent, header, sessions, run: () => { const fn = scheduled; scheduled = null; fn(); }, pending: () => Boolean(scheduled) };
@@ -102,13 +104,10 @@ test('viewState describes each tab and the usage of the agents turned on', () =>
   });
   assert.deepEqual(view.removing, ['/src/old']);
   assert.deepEqual([view.repoUsed, view.repoPrompted], [{ '/src/app': 1 }, { '/src/app': 2 }]);
-  assert.deepEqual(view.usage, ['five-hour']);
-  assert.equal(view.codexUsage, null);
+  assert.deepEqual(view.usage, [{ provider: 'claude', agent: 'claude', name: 'Claude' }]);
   assert.deepEqual(view.counts, { waiting: 0, working: 1 });
   const codexOnly = setup({ agents: ['codex'] }).state.viewState();
-  assert.deepEqual(codexOnly.usage, []);
-  assert.equal(codexOnly.claudeUsage, null);
-  assert.deepEqual(codexOnly.codexUsage, { provider: 'codex' });
+  assert.deepEqual(codexOnly.usage, [{ provider: 'codex', agent: 'codex', name: 'Codex' }]);
   // The extensions that could not be installed go to the side bar's card.
   assert.deepEqual(view.installFailures, []);
   const failures = [{ id: 'golang.go', target: 'win32-x64', local: true }];

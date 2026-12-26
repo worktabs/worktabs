@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
 const { localHookInput, localPath, wireHooks } = require('../src/conversations/hook-events');
+const { AccountUsage } = require('../src/agents/usage-accounts');
 
 const WSL = '\\\\wsl.localhost\\Ubuntu\\home\\me\\app';
 
@@ -26,7 +27,7 @@ function setup() {
   wireHooks({
     hooks, tabs,
     sessions: { handle: record('handle'), handleCodex: record('codex'), on: () => {} },
-    usage: { take: () => true }, codexUsage: { take: () => false },
+    accountUsage: new AccountUsage({ trackers: { claude: { take: () => true }, codex: { take: () => false } } }),
     usagePolling: { refresh: record('poll') }, pushState: record('push'), onToolUsed: record('tool'),
     conversationStarted: (tab) => calls.push(['started', tab.id]), helperRegistered: record('helper'), readTheme: (tab) => calls.push(['theme', tab.id]),
     reveal: record('reveal'), exists: (target) => target !== '/gone',

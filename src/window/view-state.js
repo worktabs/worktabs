@@ -21,11 +21,11 @@ function windowTitle(counts) {
 // `repoUsed()`, `repoPrompted()`: tab-store.js's. `harness()`: { open }: the
 // repository the Harness view shows (null while closed). `installFailures()`: the configured extensions
 // that could not be installed, for the side bar's card (failedInstalls in extension-management.js).
-// `agents()`: the agents turned on. `usage`, `codexUsage`: their trackers. `shown(tab)`: the IDs of the tab's conversations a chat in view shows
+// `agents()`: the agents turned on. `accountUsage`: their usage limits (AccountUsage). `shown(tab)`: the IDs of the tab's conversations a chat in view shows
 // (SeenConversations). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
 function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, repoPrompted, agents,
-  harness = () => ({ open: null }), installFailures = () => [], usage, codexUsage, accountUsage = new AccountUsage({ usage, codexUsage }), shown = (_tab) => [], theme, views, schedule = setImmediate }) {
+  harness = () => ({ open: null }), installFailures = () => [], accountUsage = new AccountUsage(), shown = (_tab) => [], theme, views, schedule = setImmediate }) {
   // The dialog gets just the update state, including on first load. Changing
   // where the cards appear never asks either updater to start work.
   function updates() {

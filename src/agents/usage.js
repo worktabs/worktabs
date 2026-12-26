@@ -140,6 +140,30 @@ class UsageTracker {
     return key === 'spend' ? this.spend.at : this.windows[key].at;
   }
 
+  // ---- What UsagePolling and AccountUsage ask (UsageTrackerRules in providers.js) -------------
+
+  // A background read starts at `attemptAt`; returns what takes its result and says how it went.
+  readStarted(attemptAt) {
+    this.refreshing();
+    return (snapshot, now) => {
+      const superseded = attemptAt < this.latest;
+      this.refresh(snapshot, attemptAt, now);
+      // A read that worked but found no window is not a failure: Claude Enterprise accounts
+      // may have only a monthly spend limit (spend-only), or no limit at all (no-windows).
+      return superseded ? { outcome: 'rejected', category: 'superseded' } : { outcome: 'success',
+        category: Object.keys(snapshot.windows || {}).length ? '' : this.spend ? 'spend-only' : 'no-windows' };
+    };
+  }
+
+  readFailed(attemptAt) {
+    if (attemptAt >= this.latest) this.status = 'Usage unavailable';
+  }
+
+  // The view of a sign-in that nothing reads in the background: null when it has nothing to show.
+  unpolledView(view) {
+    return view.windows.length ? view : null;
+  }
+
   save() {
     if (!this.file) return;
     try {

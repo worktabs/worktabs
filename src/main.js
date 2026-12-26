@@ -145,9 +145,7 @@ const { updateTarget } = require('./self-update/target');
 const { removeLeftovers, stageRelease, stagingPaths } = require('./self-update/stage');
 const { readSwapResult, swapCommand, swapScript } = require('./self-update/swap');
 const { ExtensionImports, installedExtensions: localExtensions, localTarget, readVsix } = require('./code-server/extension-imports');
-const { AccountUsage } = require('./agents/usage-accounts');
-const { UsageTracker } = require('./agents/usage');
-const { CodexUsageTracker } = require('./codex/codex-usage');
+const { AccountUsage, usageTrackers } = require('./agents/usage-accounts');
 const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings, createCodexGuidance } = require('./agents/agent-onboarding');
 const { createConversationOpening } = require('./conversations/conversation-opening');
 const { REFRESH_EVERY } = require('./agents/usage-refresh');
@@ -326,10 +324,10 @@ function syncActivity() {
     id: family.id, state: family.state, folder: family.cwd || tabs.get(family.tabId)?.folder || '',
   })));
 }
-const usage = new UsageTracker(path.join(dataDir, 'usage.json'));
-const codexUsage = new CodexUsageTracker();
+// The usage limits of the agents' default sign-ins.
+const usageLimits = usageTrackers(dataDir);
 const usagePolling = new UsagePolling({
-  usage, codexUsage,
+  trackers: usageLimits,
   enabled: () => config.agents,
   options: () => ({ extensionsDir: config.resolvedExtensionsDir, cwd: dataDir }),
   changed: () => pushState(),
@@ -357,7 +355,7 @@ try {
   accounts = projectAccounts;
 }
 
-const accountUsage = new AccountUsage({ usage, codexUsage, betaEnabled: () => Boolean(accounts) });
+const accountUsage = new AccountUsage({ trackers: usageLimits, betaEnabled: () => Boolean(accounts) });
 
 function setMultipleAccounts(enabled) {
   if (!accountProfiles) return { error: t('Project accounts are unavailable.') };
@@ -451,7 +449,7 @@ const stateView = createViewState({
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
-  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, usage, codexUsage, accountUsage,
+  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, accountUsage,
   harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
@@ -1793,7 +1791,7 @@ app.whenReady().then(async () => {
   }
   hooks.writeSettings(hookSettings, WRAP_EXE);
   wireHooks({
-    hooks, tabs, sessions, usage, codexUsage, accountUsage, usagePolling, pushState, onToolUsed,
+    hooks, tabs, sessions, accountUsage, usagePolling, pushState, onToolUsed,
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
   });
@@ -1801,7 +1799,7 @@ app.whenReady().then(async () => {
   hooks.on('helper', () => harness.sync());
   // Time labels, reset expiry and stale Codex snapshots must update even without a response.
   setInterval(() => {
-    const expired = usage.expire();
+    const expired = Object.values(usageLimits).map((tracker) => tracker.expire?.()).some(Boolean);
     if (expired || config.agents.length) pushState();
   }, 60 * 1000);
   sessions.on('state', onSessionState);

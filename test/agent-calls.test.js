@@ -237,7 +237,7 @@ test('a scheduled refresh reads the agents turned on in their order, and records
   const usage = new UsageTracker(), codexUsage = new CodexUsageTracker();
   const reads = [], records = [];
   let enabled = ['codex', 'claude'], now = 1000, finish = {};
-  const polling = new UsagePolling({ usage, codexUsage, enabled: () => enabled, options: () => ({}), changed: () => {},
+  const polling = new UsagePolling({ trackers: { claude: usage, codex: codexUsage }, enabled: () => enabled, options: () => ({}), changed: () => {},
     now: () => now, log: (record) => records.push(record),
     read: (agent) => new Promise((resolve, reject) => { reads.push(agent); finish[agent] = { resolve, reject }; }) });
   codexUsage.take('tab', '1', { type: 'codex-account', authMode: 'chatgpt', accountKey: 'a'.repeat(64), at: 1000, receivedAt: 1000, seq: 1 }, 1000);
@@ -304,7 +304,7 @@ const reportsOf = (accountUsage, tab, percent, key = KEY, authMode = 'chatgpt') 
 function footerSetup() {
   const usage = new UsageTracker(), codexUsage = new CodexUsageTracker();
   const state = { beta: true };
-  const accountUsage = new AccountUsage({ usage, codexUsage, betaEnabled: () => state.beta });
+  const accountUsage = new AccountUsage({ trackers: { claude: usage, codex: codexUsage }, betaEnabled: () => state.beta });
   const tab = (id, selection, names = {}, folder = `C:/project/${id}`) => ({ id, folder, accountNames: names,
     ...(selection !== undefined && { accountIds: { claude: selection, codex: selection } }) });
   return { accountUsage, state, tab };

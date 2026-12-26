@@ -3,7 +3,8 @@ const test = require('node:test');
 const { EventEmitter } = require('node:events');
 const { PassThrough, Writable } = require('node:stream');
 const path = require('node:path');
-const { readUsage, claudeSpend, claudeWindows } = require('../src/agents/usage-refresh');
+const { readUsage } = require('../src/agents/usage-refresh');
+const { claudeSpend, claudeWindows } = require('../src/agents/claude/usage');
 const { CodexUsageTracker } = require('../src/codex/codex-usage');
 const { UsagePolling } = require('../src/agents/usage-polling');
 const { UsageTracker } = require('../src/agents/usage');
@@ -62,7 +63,7 @@ test('the quota-only protocol read reaches the footer through polling and tracke
       : request.id === 'quota' ? { rateLimits: { secondary: { usedPercent: 1, windowDurationMins: 10080, resetsAt: RESET } } } : {} };
   });
   const codexUsage = new CodexUsageTracker(), logs = [];
-  const polling = new UsagePolling({ codexUsage, usage: {}, enabled: () => ['codex'], options: () => ({}),
+  const polling = new UsagePolling({ trackers: { claude: {}, codex: codexUsage }, enabled: () => ['codex'], options: () => ({}),
     now: () => NOW, changed: () => {}, log: (record) => logs.push(record), read: (_agent, options) => fixture.read(options) });
   await polling.refresh('codex');
   assert.equal(codexUsage.view(NOW).windows[0].percent, 1);
@@ -191,7 +192,7 @@ test('a Claude Enterprise read has no window but a monthly spend limit, which re
   assert.equal(fixture.killed, true);
 
   const usage = new UsageTracker(path.join(tempDir(t), 'usage.json')), logs = [];
-  const polling = new UsagePolling({ usage, codexUsage: new CodexUsageTracker(), enabled: () => ['claude'], options: () => ({}),
+  const polling = new UsagePolling({ trackers: { claude: usage, codex: new CodexUsageTracker() }, enabled: () => ['claude'], options: () => ({}),
     now: () => NOW, changed: () => {}, log: (record) => logs.push(record), read: (_agent, options) => answer().read(options) });
   await polling.refresh('claude');
   const view = usage.providerView(NOW);
