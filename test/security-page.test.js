@@ -111,6 +111,7 @@ function setup({ core = 'active' } = {}) {
         before: start || null,
       };
     },
+    securityCheckHosts: async (/** @type {any} */ choice) => { actions.calls.push(['check', choice]); },
     securityClearHistory: async () => { history.clears++; return history.clear; },
     securityAnswer: async (/** @type {string} */ id, /** @type {string} */ answer) => { actions.calls.push(['answer', id, answer]); return { answered: actions.answered }; },
     securityRulePreview: async (/** @type {any} */ ref, /** @type {any} */ choice) => { actions.calls.push(['preview', ref, choice]); return actions.preview(ref, choice); },
@@ -207,7 +208,7 @@ test('a connection with nothing to explain takes one line, with its rule button;
   const plain = { mode: 'monitor', matched: { action: 'allow', reason: 'default-allow', rule: null } };
   data.records = [
     record(1, plain),
-    record(2, { ...plain, outcome: 'closed', result: 'client_reset' }),
+    record(2, { ...plain, host: 'api.github.com', outcome: 'closed', result: 'client_reset' }),
     record(3, { ...plain, outcome: 'closed', result: 'client_reset', bytesDown: 0 }),
     record(4, { ...plain, matched: { action: 'deny', reason: 'rule-deny', rule: 'no-paste' } }),
     record(5, { ...plain, bytesDown: 0 }),
@@ -226,6 +227,74 @@ test('a connection with nothing to explain takes one line, with its rule button;
   assert.match(ok.textContent, /Tools in tabs · Windows/);
   assert.equal(ok.querySelectorAll('td')[1].title, 'api / api-fix · Tools in tabs · Windows', 'whole where the column is cut short');
   for (const line of [closed, ok]) assert.equal(line.querySelectorAll('.sec-make').length, 1);
+});
+
+test('new destinations are listed above the tiles whatever the filters, until each is checked', async () => {
+  const { view, flush, $, data, emit, actions } = setup();
+  const item = (/** @type {number} */ number, /** @type {any} */ fields = {}) => ({
+    number, time: NOW - number * 1000, path: 'core-local', protocol: 'https', host: `h${number}.example`, port: 443,
+    source: { kind: 'workload', repository: REPO, worktree: FIX, environment: 'windows', agent: null, process: null }, count: 2, up: 7900, record: 40 + number, ...fields,
+  });
+  view.show(true);
+  await flush();
+  assert.equal($('sec-new').hidden, true, 'nothing is new');
+  /** @type {any} */ (data).newHosts = { total: 7, last: 9, items: [item(1, { count: 0, up: null, record: null }), ...[2, 3, 4, 5, 6, 7].map((n) => item(n))] };
+  emit('update', { records: [], core: { state: 'active' }, newHosts: /** @type {any} */ (data).newHosts });
+  const search = $('sec-filter-destination');
+  search.value = 'nothing-matches';
+  search.dispatchEvent({ type: 'input' });
+  await flush();
+  assert.equal($('sec-new').hidden, false);
+  assert.match($('sec-new-title').textContent, /NEW 7 destinations/);
+  const lines = () => $('sec-new-list').querySelectorAll('li');
+  assert.equal(lines().length, 6, 'five and the button for the rest');
+  assert.match(lines()[0].textContent, /api \/ api-fix.*h1\.example:443.*Still open/);
+  assert.equal(lines()[0].querySelectorAll('.sec-make').length, 0, 'no rule before its row is in the history');
+  assert.match(lines()[1].textContent, /h2\.example:443.*2 connections · ↑7\.71\s?KB/);
+  lines()[1].querySelector('.sec-make').click();
+  await flush();
+  assert.equal(JSON.stringify(actions.calls[0].slice(0, 2)), '["preview",{"report":42}]');
+  $('sec-dialog-cancel').click();
+  actions.calls.length = 0;
+  lines()[5].querySelector('button').click();
+  await flush();
+  assert.equal(lines().length, 8);
+  assert.match(lines()[7].textContent, /Show fewer/);
+  lines()[6].querySelector('.sec-ghost').click();
+  $('sec-new-all').click();
+  assert.equal(JSON.stringify(actions.calls), '[["check",{"host":"h7.example"}],["check",{"through":9}]]');
+  emit('update', { records: [], core: { state: 'active' }, newHosts: { total: 0, last: 9, items: [] } });
+  await flush();
+  assert.equal($('sec-new').hidden, true);
+});
+
+test('a first connection is marked NEW in both tabs, and repeated routine ones share a row that opens', async () => {
+  const { view, flush, $, data, history, emit } = setup();
+  const plain = { mode: 'monitor', matched: { action: 'allow', reason: 'default-allow', rule: null } };
+  data.records = [record(1, { ...plain, first: true }), record(2, plain), record(3, plain), record(4, plain)];
+  history.records = [record(1, { first: true }), record(2)];
+  view.show(true);
+  await flush();
+  const lines = () => $('sec-feed-body').querySelectorAll('tr');
+  assert.deepEqual(lines().map((/** @type {any} */ line) => line.querySelectorAll('.sec-new-badge').length), [0, 1]);
+  assert.match(lines()[0].textContent, /×3/);
+  assert.match(lines()[0].textContent, /12\.3 KB/, 'the bytes of all three');
+  const toggle = () => lines()[0].querySelector('.sec-toggle');
+  assert.equal(toggle().getAttribute('aria-expanded'), 'false');
+  toggle().click();
+  assert.equal(lines().length, 5);
+  assert.equal(toggle().getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(lines().map((/** @type {any} */ line) => line.querySelectorAll('.sec-make').length), [0, 1, 1, 1, 1], 'a rule is made from one row');
+  // It stays open while newer ones join it.
+  emit('update', { records: [record(5, plain)], core: { state: 'active' } });
+  await flush();
+  assert.match(lines()[0].textContent, /×4/);
+  assert.equal(lines().length, 6);
+  toggle().click();
+  assert.equal(lines().length, 2);
+  selectTab($, 'report');
+  await flush();
+  assert.equal($('sec-table-body').querySelectorAll('.sec-new-badge').length, 1);
 });
 
 test('the view can be narrowed to what sent the connections, and says nothing of agents while none is known', async () => {

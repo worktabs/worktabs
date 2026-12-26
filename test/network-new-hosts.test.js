@@ -1,0 +1,138 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const { createNewHosts, NEW, SHOWN } = require('../src/network/new-hosts');
+
+/** @param {import('node:test').TestContext} t */
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-hosts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const source = { kind: 'workload', repository: 'C:/repos/api', worktree: 'C:/repos/api-fix', environment: 'windows', agent: null, process: null };
+/** @param {string | null} host @param {any} [fields] @returns {any} */
+const row = (host, fields = {}) => ({
+  id: 1, time: 1000, path: 'core-local', outcome: 'ok', action: 'allow', reason: 'monitor', rule: null, mode: 'monitor', matched: null,
+  via: null, handoff: null, unresolved: false, first: false, prompt: null, protocol: 'https', host, port: 443, kind: 'connect',
+  source, result: null, bytesUp: 100, bytesDown: 200, duration: 5, ...fields,
+});
+/** @param {string} dir @param {any} [options] */
+const open = (dir, options = {}) => createNewHosts({ dir, schedule: () => 1, cancel: () => {}, ...options });
+const names = (/** @type {ReturnType<typeof open>} */ hosts) => hosts.list().items.map((item) => item.host);
+
+test('the first connection to a host is told once, and the host stays listed until it is checked', (t) => {
+  const dir = tempDir(t);
+  const hosts = open(dir);
+  hosts.load();
+  assert.equal(hosts.seen(row('api.x.com', { time: 5 })), true);
+  hosts.linked('api.x.com', 41);
+  assert.equal(hosts.seen(row('API.x.com', { port: 8443, source: { ...source, worktree: 'C:/other' } })), false, 'by its name, for the whole computer');
+  assert.equal(hosts.seen(row('pypi.org')), true);
+  assert.deepEqual(names(hosts), ['pypi.org', 'api.x.com']);
+  const [, first] = hosts.list().items;
+  assert.deepEqual([first.time, first.port, first.count, first.up, first.record, first.source.worktree], [5, 443, 2, 200, 41, 'C:/repos/api-fix']);
+  hosts.check({ host: 'api.x.com' });
+  assert.deepEqual(names(hosts), ['pypi.org']);
+  assert.equal(hosts.seen(row('api.x.com')), false);
+  hosts.close();
+  // A new start keeps both.
+  const again = open(dir);
+  again.load();
+  assert.deepEqual(names(again), ['pypi.org']);
+  assert.equal(again.seen(row('api.x.com')), false);
+  assert.equal(again.seen(row('pypi.org')), false);
+  assert.equal(again.list().items[0].count, 2);
+});
+
+test('only what a tab sends counts, however it ended', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  for (const path of ['electron-app', 'electron-header', 'electron-github', 'external-links']) assert.equal(hosts.seen(row('github.com', { path })), false, path);
+  assert.equal(hosts.seen(row(null, { protocol: 'mailto', port: null, handoff: 'app' })), false);
+  assert.equal(hosts.list().total, 0);
+  // A host Worktabs uses is still new to a tab.
+  assert.equal(hosts.seen(row('github.com')), true);
+  assert.equal(hosts.seen(row('cdn.example', { path: 'electron-tabs', bytesUp: null })), true);
+  assert.equal(hosts.list().items[0].up, null, 'not measured is not 0 B');
+  assert.equal(hosts.seen(row('refused.example', { outcome: 'rejected', action: 'deny', bytesUp: 0 })), true);
+});
+
+test('a connection still open lists its host, and is still the first when it ends', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
+  hosts.opened([item]);
+  hosts.opened([item]);
+  assert.deepEqual(hosts.list().items.map(({ host, time, count, record }) => [host, time, count, record]), [['upload.example', 700, 0, null]]);
+  assert.equal(hosts.seen(row('upload.example')), true);
+  assert.equal(hosts.seen(row('upload.example')), false);
+});
+
+test('checking all leaves what was found after the page was drawn', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  for (const host of ['a.example', 'b.example']) hosts.seen(row(host));
+  const drawn = hosts.list();
+  hosts.seen(row('c.example'));
+  hosts.check({ through: drawn.last });
+  assert.deepEqual(names(hosts), ['c.example']);
+  // Anything else a page sends checks nothing.
+  for (const choice of [null, undefined, 'c.example', {}, { through: '9' }, { host: null }]) hosts.check(choice);
+  assert.deepEqual(names(hosts), ['c.example']);
+});
+
+test('a flood of names keeps what came before it, and the page gets a bounded list', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  hosts.seen(row('first.example'));
+  for (let i = 0; i < NEW + 50; i++) hosts.seen(row(`h${i}.example`));
+  const { total, items } = hosts.list();
+  assert.deepEqual([total, items.length], [NEW, SHOWN]);
+  hosts.check({ host: `h${NEW - 2}.example` });
+  hosts.close();
+  const file = JSON.parse(fs.readFileSync(hosts.file, 'utf8'));
+  assert.equal(file.new[0].host, 'first.example');
+});
+
+test('with no file, or a damaged one, the list is made from the history; clearing forgets every host', (t) => {
+  const dir = tempDir(t);
+  const history = [row('api.github.com', { id: 7, time: 10 }), row('api.x.com', { id: 8, time: 20 }), row('api.github.com', { id: 9, time: 30 })];
+  const replay = () => history;
+  const hosts = open(dir, { replay });
+  hosts.load();
+  assert.deepEqual(hosts.list().items.map(({ host, time, count, record }) => [host, time, count, record]), [['api.x.com', 20, 1, 8], ['api.github.com', 10, 2, 7]]);
+  hosts.check({ host: 'api.github.com' });
+  hosts.close();
+  const later = open(dir, { replay });
+  later.load();
+  assert.deepEqual(names(later), ['api.x.com']);
+  fs.writeFileSync(hosts.file, '{"version":1,"checked":');
+  /** @type {string[]} */
+  const log = [];
+  const damaged = open(dir, { replay, log: (/** @type {string} */ line) => log.push(line) });
+  damaged.load();
+  assert.equal(damaged.list().total, 2);
+  assert.equal(log.length, 1);
+  damaged.clear();
+  assert.deepEqual(damaged.list(), { total: 0, last: 2, items: [] });
+  assert.doesNotMatch(fs.readFileSync(hosts.file, 'utf8'), /github|x\.com/);
+  assert.equal(damaged.seen(row('api.github.com')), true);
+});
+
+test('an edited file adds no fields and no host that is not one', (t) => {
+  const dir = tempDir(t);
+  const entry = { number: 1, time: 5, path: 'core-local', protocol: 'https', host: 'ok.example', port: 443, source: { ...source, password: 'SYNTHETIC' }, count: 1, up: 1, record: 3, cookie: 'SYNTHETIC' };
+  fs.writeFileSync(path.join(dir, 'outbound-hosts.json'), JSON.stringify({ version: 1, checked: ['known.example', 5, null], new: [
+    entry, entry, { ...entry, host: 'user:SYNTHETIC@example.com' }, { ...entry, host: 'known.example' }, { ...entry, host: 'app.example', path: 'electron-app' }, null, 'x',
+  ] }));
+  const hosts = open(dir);
+  hosts.load();
+  assert.deepEqual(names(hosts), ['ok.example']);
+  assert.doesNotMatch(JSON.stringify(hosts.list()), /SYNTHETIC/);
+});

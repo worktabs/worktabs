@@ -311,6 +311,14 @@
           <span class="sec-note" data-i18n="Applies to both tabs: totals, charts and rows"></span>
         </div>
         <div id="sec-live" role="tabpanel" aria-labelledby="sec-tab-live">
+          <section id="sec-new" class="sec-card" aria-labelledby="sec-new-title" hidden>
+            <header>
+              <h2 id="sec-new-title"></h2>
+              <span class="sec-note" data-i18n="Destinations your tabs had never connected to on this computer. If you don’t know one, look at what its tab is doing."></span>
+              <button id="sec-new-all" class="sec-ghost" type="button" data-i18n="Mark all as checked"></button>
+            </header>
+            <ul id="sec-new-list"></ul>
+          </section>
           <div class="sec-kpis">
             <div id="sec-live-active" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Active connections"></div>
             <div id="sec-live-outcomes" class="sec-card sec-tiles" role="group" data-i18n-aria-label="Outcomes"></div>

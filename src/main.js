@@ -27,8 +27,9 @@ const {
 const { createWindow, loadPages, followWindow } = require('./window/window-startup');
 const { createActivity } = require('./network/activity');
 const { createConnections } = require('./network/connections');
-const { createSecurityFeed, feedRecord, environmentOf } = require('./network/security-feed');
+const { createSecurityFeed, feedRecord, feedSource, environmentOf } = require('./network/security-feed');
 const { createHistory } = require('./network/history');
+const { createNewHosts } = require('./network/new-hosts');
 const { supportsEnvProxy } = require('./network/core-env');
 const { createCoreService } = require('./network/core-service');
 const { APP: APP_SOURCE, createElectronOutbound, electronPaths, hostAddressReader, workbenchServices } = require('./network/electron-outbound');
@@ -321,13 +322,20 @@ const outboundRules = createRulesStore({
   ask: (options) => messageBox(options), log: (line) => console.error(line), changed: () => outboundRulesChanged(),
 });
 outboundRules.load();
-const outboundActivity = createActivity();
+const outboundActivity = createActivity({ first: (event) => outboundHosts.seen(feedRecord(event, environmentOf)) });
 // Every decision, kept on this machine for the Security view's Report (docs/outbound.md#history).
 const outboundHistory = createHistory({ dir: dataDir, log: (line) => console.error(line) });
 outboundHistory.load();
-outboundActivity.subscribe((event) => outboundHistory.add(feedRecord(event, environmentOf)));
+// The hosts tabs reached for the first time, until the user marks them as checked.
+const outboundHosts = createNewHosts({ dir: dataDir, replay: () => outboundHistory.all(), log: (line) => console.error(line) });
+outboundHosts.load();
+outboundActivity.subscribe((event) => {
+  const record = outboundHistory.add(feedRecord(event, environmentOf));
+  if (record?.first) outboundHosts.linked(record.host, record.id);
+});
 // The connections the core relays that have not ended yet, for the Security view.
 const outboundConnections = createConnections();
+outboundConnections.subscribe(() => outboundHosts.opened(outboundConnections.list().map((item) => ({ ...item, source: feedSource(item.source, environmentOf) }))));
 // What the Security view reads (set up with the harness view below).
 let securityFeed = null;
 // The port of the code-server serving each folder in the workbench sessions (connectInstance):
@@ -1676,7 +1684,7 @@ const harness = createHarnessView({
 securityFeed = createSecurityFeed({
   activity: outboundActivity, connections: outboundConnections, history: outboundHistory,
   recording: () => ({ state: coreService.status().state }),
-  prompts: outboundPrompts, status: outboundStatus,
+  prompts: outboundPrompts, newHosts: outboundHosts, status: outboundStatus,
   send: (type, data) => {
     const page = harnessView?.webContents;
     if (page && !page.isDestroyed() && harness.header().mode === 'security') page.send('security:event', type, data);
@@ -1748,14 +1756,16 @@ registerIpc(ipcMain, appIpcRoutes({
   securityAnswer: (id, answer) => securityActions.answer(id, answer),
   securityRulePreview: (ref, choice) => securityActions.preview(ref, choice),
   securityRuleSave: (ref, choice, shown) => securityActions.save(ref, choice, shown),
+  checkSecurityHosts: (choice) => outboundHosts.check(choice),
   clearSecurityHistory: async () => {
     const { response } = await messageBox({
       type: 'warning', message: t('Clear the outbound history?'),
-      detail: t('This removes every recorded connection from this machine. The Live tab and the rules stay as they are.'),
+      detail: t('This removes every recorded connection from this machine, and every destination counts as new again. The Live tab and the rules stay as they are.'),
       buttons: [t('Clear history'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return false;
     outboundHistory.clear();
+    outboundHosts.clear();
     return true;
   },
   resizeSidebar: (width) => windowLayout.resize(width),
@@ -1869,6 +1879,7 @@ function finishQuit(event) {
   for (const manager of codeServers.all()) manager.shutdown();
   coreService.stop();
   outboundHistory.close();
+  outboundHosts.close();
   Promise.all([saved, userSettings.settled()]).catch(console.error).finally(() => {
     // Include worktree reads that finished while the session was being written.
     repositories.flush();

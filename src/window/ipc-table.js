@@ -105,6 +105,8 @@ function appIpcRoutes(app) {
       // record the part comes before, nothing else.
       'security:history': fromSecurity((range) => app.securityHistory(timeRange(range)), { records: [], before: null }),
       'security:clear-history': fromSecurity(() => app.clearSecurityHistory(), false),
+      // Marks new destinations as checked (src/network/new-hosts.js): a host, or all up to a number.
+      'security:check-hosts': fromSecurity((choice) => app.checkSecurityHosts(choice)),
       // Approvals and rules (src/network/security-actions.js): a card's id or a row's number, and
       // the choices of the rule dialog. The main process reads the destination itself.
       'security:answer': fromSecurity((id, answer) => app.securityAnswer(id, answer), { answered: 0 }),

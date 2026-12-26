@@ -11,7 +11,7 @@ const { createHistory, historyRecord } = require('../src/network/history');
 const { environmentOf, feedRecord } = require('../src/network/security-feed');
 
 // The fields a record has, and no others: the file holds exactly these.
-const FIELDS = ['action', 'bytesDown', 'bytesUp', 'duration', 'handoff', 'host', 'id', 'kind', 'matched', 'mode', 'outcome', 'path', 'port',
+const FIELDS = ['action', 'bytesDown', 'bytesUp', 'duration', 'first', 'handoff', 'host', 'id', 'kind', 'matched', 'mode', 'outcome', 'path', 'port',
   'prompt', 'protocol', 'reason', 'result', 'rule', 'source', 'time', 'unresolved', 'via'];
 const SOURCE_FIELDS = ['agent', 'environment', 'kind', 'process', 'repository', 'worktree'];
 
@@ -176,6 +176,7 @@ test('a full file is compressed and started again, and a period reads across the
   const again = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   again.load();
   assert.deepEqual(list(again), list(history));
+  assert.deepEqual([...again.all()], list(history));
   assert.equal(again.add(base)?.id, 26);
   // A period opens only the files that reach into it.
   fs.writeFileSync(path.join(history.folder, '1-10-10_101-110.jsonl.gz'), 'damaged');

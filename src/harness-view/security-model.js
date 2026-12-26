@@ -79,6 +79,47 @@ const securityModel = (() => {
       && row.matched?.reason === 'default-allow';
   }
 
+  // Rows of one source and destination no further apart than this are drawn as one.
+  const GROUP_GAP = 60_000;
+
+  /**
+   * The rows as the feed draws them: routine ones that repeat within a minute together, at the
+   * place of their newest. A row with something to explain, or the first to its host, always
+   * stands alone.
+   * @param {any[]} rows newest first
+   * @returns {any[][]} each group newest first
+   */
+  function groupRows(rows) {
+    /** @type {any[][]} */
+    const groups = [];
+    /** @type {Map<string, any[]>} */
+    const latest = new Map();
+    for (const row of rows) {
+      const alone = row.first || !routine(row);
+      const key = alone ? '' : JSON.stringify([row.path, row.source, row.protocol, row.host, row.port]);
+      const group = alone ? null : latest.get(key);
+      if (group && group[group.length - 1].time - row.time <= GROUP_GAP) {
+        group.push(row);
+        continue;
+      }
+      const next = [row];
+      groups.push(next);
+      if (!alone) latest.set(key, next);
+    }
+    return groups;
+  }
+
+  /**
+   * A group as one row: its newest, with the bytes of all and the longest duration.
+   * @param {any[]} group
+   */
+  function groupRow(group) {
+    /** @param {string} key @param {(a: number, b: number) => number} join */
+    const over = (key, join) => group.map((row) => row[key]).filter((value) => value !== null).reduce((sum, value) => sum === null ? value : join(sum, value), null);
+    const add = (/** @type {number} */ a, /** @type {number} */ b) => a + b;
+    return { ...group[0], bytesUp: over('bytesUp', add), bytesDown: over('bytesDown', add), duration: over('duration', Math.max) };
+  }
+
   /**
    * Whether a row or an open connection passes the source filters, the destination and the text
    * search. The outcome toggles are left to `passes`, since open connections have no outcome yet.
@@ -383,7 +424,7 @@ const securityModel = (() => {
   }
 
   return {
-    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, originOf, originCounts, routine, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
+    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, originOf, originCounts, routine, groupRows, groupRow, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
     sharer, reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
   };
 })();

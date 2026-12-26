@@ -1,0 +1,208 @@
+// @ts-check
+'use strict';
+
+// The destinations a tab reached for the first time on this computer (docs/outbound.md#new-destinations),
+// so that one an agent was talked into stands out from the many it uses every day. A host is new
+// until the user marks it as checked. That is a signal to look, not a verdict: nothing is blocked.
+//
+// Only what a tab sends counts: its tools and its VS Code page. Worktabs' own requests and the
+// links the user opens do not, and do not make a host known either, so an agent's first
+// connection to a host Worktabs also uses is still new.
+//
+// Kept apart from the history (history.js), whose records leave with age, in
+// <data folder>/outbound-hosts.json: the names of the hosts checked, and for each new one its
+// first connection. With no file to read, or a damaged one, the list is made again from the history.
+// Testable without Electron.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { replaceFileSync } = require('../replace-file');
+const { historyRecord } = require('./history');
+
+/** @typedef {import('./security-feed').FeedRecord} FeedRecord */
+/** @typedef {import('./security-feed').FeedOpen} FeedOpen */
+/**
+ * A host not checked yet, with its first connection. `count` and `up` add up what ended since; `up`
+ * is null while nothing was measured. `record` is the first connection's number in the history, for
+ * a rule made from it, once it ended. `number` grows with each host found.
+ * @typedef {{ number: number, time: number, path: string, protocol: string, host: string, port: number,
+ *   source: FeedRecord['source'], count: number, up: number | null, record: number | null }} NewHost
+ */
+/** @typedef {{ total: number, last: number, items: NewHost[] }} NewHosts newest first, at most SHOWN; `last` is the newest number */
+
+const FILE = 'outbound-hosts.json';
+const PATHS = ['core-local', 'electron-tabs'];
+const SHOWN = 100;
+// The hosts checked: the oldest go first, and are new again when they come back.
+const CHECKED = 20_000;
+// The new ones: past this, the first ones stay, so a flood of names cannot push out what came before it.
+const NEW = 5_000;
+const SAVE_DELAY = 1000;
+const COUNT_DELAY = 30_000;
+
+/** @param {any} value @param {number} number @returns {NewHost | null} */
+function newHost(value, number) {
+  // The same checks as a history record: nothing else in an edited file is taken over.
+  const row = historyRecord({ ...value, id: 0, outcome: 'ok', action: 'allow' });
+  if (!row || row.host === null || row.port === null || !PATHS.includes(row.path)) return null;
+  const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0 ? /** @type {number} */ (n) : null;
+  return {
+    number, time: row.time, path: row.path, protocol: row.protocol, host: row.host, port: row.port, source: row.source,
+    count: count(value.count) ?? 0, up: count(value.up), record: count(value.record),
+  };
+}
+
+/**
+ * @param {{ dir: string, replay?: () => Iterable<FeedRecord>, schedule?: (fn: () => void, ms: number) => any,
+ *   cancel?: (timer: any) => void, log?: (line: string) => void }} options
+ * `replay`: the history, oldest first, to make the list from when there is no file.
+ */
+function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel = clearTimeout, log = () => {} }) {
+  const file = path.join(dir, FILE);
+  /** @type {Set<string>} */
+  let checked = new Set();
+  /** @type {Map<string, NewHost>} in the order they were found */
+  let found = new Map();
+  let last = 0;
+  /** @type {{ handle: any, delay: number } | null} */
+  let timer = null;
+  /** @type {Set<() => void>} */
+  const listeners = new Set();
+
+  function changed(delay = SAVE_DELAY) {
+    // A new host is written soon; counts that only grow wait longer.
+    if (!timer || delay < timer.delay) {
+      if (timer) cancel(timer.handle);
+      timer = { delay, handle: schedule(save, delay) };
+    }
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {}
+    }
+  }
+
+  function save() {
+    if (!timer) return;
+    cancel(timer.handle);
+    timer = null;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      replaceFileSync(file, JSON.stringify({ version: 1, checked: [...checked], new: [...found.values()] }));
+    } catch (error) {
+      log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
+    }
+  }
+
+  function load() {
+    let value;
+    try {
+      value = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
+    }
+    if (value?.version !== 1 || !Array.isArray(value.checked) || !Array.isArray(value.new)) {
+      for (const row of replay()) if (seen(row)) linked(row.host, row.id);
+      return;
+    }
+    checked = new Set(value.checked.filter((/** @type {unknown} */ host) => typeof host === 'string' && host.length <= 253).slice(-CHECKED));
+    for (const item of value.new.slice(0, NEW)) {
+      const entry = newHost(item, last + 1);
+      if (!entry || checked.has(entry.host) || found.has(entry.host)) continue;
+      last++;
+      found.set(entry.host, entry);
+    }
+  }
+
+  /**
+   * The host's entry while it is new, made at its first connection.
+   * @param {any} row
+   */
+  function entryOf(row) {
+    if (row.host === null || !PATHS.includes(row.path)) return null;
+    const host = row.host.toLowerCase();
+    const known = found.get(host);
+    if (known || checked.has(host) || found.size >= NEW) return known ?? null;
+    const entry = newHost({ ...row, count: 0, up: null, record: null }, last + 1);
+    if (!entry) return null;
+    last++;
+    found.set(host, entry);
+    changed();
+    return entry;
+  }
+
+  /**
+   * A connection that ended, or a request that was decided.
+   * @param {FeedRecord} row
+   * @returns {boolean} whether it is the first one to its host
+   */
+  function seen(row) {
+    const entry = entryOf(row);
+    if (!entry) return false;
+    entry.count++;
+    if (row.bytesUp !== null) entry.up = (entry.up ?? 0) + row.bytesUp;
+    changed(COUNT_DELAY);
+    return entry.count === 1;
+  }
+
+  /**
+   * The connections not ended yet: a long one to a new host is listed while it still sends.
+   * @param {FeedOpen[]} open
+   */
+  function opened(open) {
+    // Only the core has open ones.
+    for (const item of open) entryOf({ ...item, time: item.since, path: 'core-local' });
+  }
+
+  /**
+   * The history's number of a host's first connection.
+   * @param {string | null} host
+   * @param {number} record
+   */
+  function linked(host, record) {
+    const entry = found.get(host ?? '');
+    if (!entry || entry.record !== null) return;
+    entry.record = record;
+    changed();
+  }
+
+  /**
+   * Marks one host as checked, or every one up to a number, so that one found after the page was
+   * drawn is not marked unseen.
+   * @param {unknown} choice
+   */
+  function check(choice) {
+    const { host, through } = choice && typeof choice === 'object' ? /** @type {Record<string, unknown>} */ (choice) : {};
+    for (const entry of [...found.values()]) {
+      if (entry.host !== host && !(typeof through === 'number' && entry.number <= through)) continue;
+      found.delete(entry.host);
+      checked.add(entry.host);
+    }
+    if (checked.size > CHECKED) checked = new Set([...checked].slice(-CHECKED));
+    changed();
+  }
+
+  /** @returns {NewHosts} */
+  function list() {
+    return { total: found.size, last, items: [...found.values()].slice(-SHOWN).reverse() };
+  }
+
+  /** Forgets every host, with the history: what comes next is new again. */
+  function clear() {
+    checked = new Set();
+    found = new Map();
+    changed();
+    save();
+  }
+
+  /** @param {() => void} listener */
+  function subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  // close: writes what waits, for a quit.
+  return { load, seen, opened, linked, check, list, clear, subscribe, close: save, file };
+}
+
+module.exports = { createNewHosts, CHECKED, NEW, SHOWN };

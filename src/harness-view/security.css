@@ -452,3 +452,32 @@
 .sec-feed .sec-plain .sec-make { position: absolute; right: 0; padding: 0 8px; background: var(--sec-card); opacity: 0; }
 .sec-feed .sec-plain:hover .sec-make { opacity: 1; }
 .sec-feed .sec-plain td { padding: 5px 8px; border-bottom: 1px solid var(--border); }
+
+/* New destinations: above the tiles, one line each */
+:root { --sec-new: #f38ba8; }
+:root[data-scheme='light'] { --sec-new: #b4235a; }
+.sec-new-badge { display: inline-block; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; color: var(--sec-new); background: color-mix(in srgb, currentColor 14%, transparent); font: 600 10.5px/1.6 Consolas, "Cascadia Mono", ui-monospace, monospace; letter-spacing: 0.05em; }
+#sec-new { padding: 10px 14px; border-color: color-mix(in srgb, var(--sec-new) 40%, var(--border)); }
+#sec-new header { display: flex; align-items: center; gap: 10px; height: auto; margin: 0 0 4px; padding: 0; border: 0; }
+#sec-new h2 { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#sec-new header .sec-note { flex: 1; min-width: 0; margin: 0; text-align: left; }
+#sec-new .sec-ghost { height: 22px; padding: 0 10px; font-size: 11.5px; white-space: nowrap; }
+#sec-new-list { display: grid; grid-template-columns: auto minmax(110px, 1fr) minmax(140px, 2fr) auto auto; column-gap: 12px; margin: 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; }
+#sec-new-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 26px; padding: 0; border: 0; font-size: 12px; }
+#sec-new-list .sec-new-more { display: block; padding-top: 3px; color: var(--text-muted); }
+#sec-new-list .sec-new-source, #sec-new-list .sec-dest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sec-new-list .sec-dest { font-weight: 600; }
+.sec-new-amount { color: var(--text-muted); font-size: 11.5px; text-align: right; white-space: nowrap; }
+.sec-new-actions { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }
+
+/* The feed: a first connection stands out, repeated ones share a row */
+.sec-feed .sec-first td { background: color-mix(in srgb, var(--sec-new) 9%, transparent); }
+.sec-times { margin-left: 8px; padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--text-muted) 22%, transparent); color: var(--text); font-size: 10.5px; }
+.sec-toggle { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* Room for the mark of a row that opens, also where a narrow feed tightens its cells. */
+.sec-feed th:first-child, .sec-feed .sec-row td:first-child { padding-left: 20px; }
+.sec-toggle::before { content: "▸"; position: absolute; left: -12px; }
+.sec-toggle[aria-expanded='true']::before { content: "▾"; }
+.sec-feed .sec-member td { background: color-mix(in srgb, var(--text-muted) 6%, transparent); }
+/* The destination takes the room the other columns leave and is cut short, so none is pushed out. */
+.sec-feed td.sec-dest { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }

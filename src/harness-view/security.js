@@ -17,6 +17,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // As many rows as activity.js keeps; the feed draws the newest of them.
   const KEPT = 1000;
   const DRAWN = 200;
+  // New destinations shown before the rest is asked for.
+  const NEW_SHOWN = 5;
   // The Report's detail table, a page at a time.
   const PAGE_SIZE = 100;
   // As many records as the history keeps (src/network/history.js).
@@ -52,6 +54,12 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     report: { period: '7d', /** @type {any[]} */ records: [], since: 0, until: 0, loaded: false, reading: false, failed: false },
     sort: { key: 'time', descending: true },
     page: 0,
+    // The destinations not checked yet (src/network/new-hosts.js), and whether all are shown.
+    /** @type {{ total: number, last: number, items: any[] }} */
+    newHosts: { total: 0, last: 0, items: [] },
+    allNew: false,
+    /** @type {Set<number>} the groups of the feed that are open, by the number of their oldest row */
+    openGroups: new Set(),
     /** @type {any[]} the approval cards (src/network/prompts.js), oldest first */
     prompts: [],
     /** @type {any} the status chips (src/network/security-status.js) */
@@ -321,6 +329,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     state.open = data.open || [];
     state.core = data.core || { state: 'off' };
     state.prompts = data.prompts || [];
+    if (data.newHosts) state.newHosts = data.newHosts;
     state.status = data.status || null;
     if (state.tab === 'report') await loadReport();
     render();
@@ -385,6 +394,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     if (data.open) state.open = data.open;
     if (data.core) state.core = data.core;
     if (data.prompts) state.prompts = data.prompts;
+    if (data.newHosts) state.newHosts = data.newHosts;
     if (data.status) state.status = data.status;
     if (data.historyCleared) {
       state.report.records = [];
@@ -955,8 +965,61 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     $('sec-live-active').replaceChildren(...activeTiles(sum));
     $('sec-live-outcomes').replaceChildren(...outcomeTiles(sum));
     $('sec-live-transfer').replaceChildren(...transferTiles(sum));
+    renderNew();
     renderActive(open);
     renderFeed(shown.reverse());
+  }
+
+  // The destinations no tab had reached before, above everything the filters change: a filter must
+  // not hide one.
+  function renderNew() {
+    const { total, items } = state.newHosts;
+    $('sec-new').hidden = !total;
+    $('sec-new-title').replaceChildren(el('span', 'sec-new-badge', 'NEW'), ` ${t('{count} destinations', { count: whole.format(total) })}`);
+    const list = $('sec-new-list');
+    keepFocus(list, () => {
+      list.replaceChildren();
+      for (const item of state.allNew ? items : items.slice(0, NEW_SHOWN)) list.append(newRow(item));
+      const more = total - NEW_SHOWN;
+      if (more <= 0) return;
+      const line = el('li', 'sec-new-more');
+      const toggle = button(state.allNew ? t('Show fewer') : t('Show {count} more', { count: whole.format(more) }), 'sec-make', () => {
+        state.allNew = !state.allNew;
+        render();
+      });
+      toggle.dataset.control = 'new:more';
+      toggle.setAttribute('aria-expanded', String(state.allNew));
+      line.append(toggle);
+      if (state.allNew && total > items.length) line.append(` ${t('The newest {count} are listed. Check them to see the others.', { count: whole.format(items.length) })}`);
+      list.append(line);
+    }, () => resting(total ? 'sec-new-title' : 'sec-title'));
+  }
+
+  /** @param {any} item */
+  function newRow(item) {
+    const row = el('li');
+    const today = new Date(item.time).toDateString() === new Date(now()).toDateString();
+    const source = el('span', 'sec-new-source');
+    source.append(sourceNode(item), el('span', 'sec-origin', originLabel(model.originOf(item))));
+    source.title = `${item.source.worktree || ''} · ${environmentLabel(item.source.environment)}`;
+    const destination = el('span', 'sec-dest', model.destinationText(item));
+    destination.title = model.destinationText(item);
+    const amount = el('span', 'sec-new-amount');
+    amount.append(item.count ? t('{count} connections', { count: whole.format(item.count) }) : t('Still open'));
+    if (item.up !== null) amount.append(' · ↑', bytesNode(item.up, 'up'));
+    const actions = el('span', 'sec-new-actions');
+    if (item.record !== null) actions.append(ruleButton(item, { report: item.record }, t('Make a rule…')));
+    const check = button(t('Checked'), 'sec-ghost', () => checkHosts({ host: item.host }));
+    check.dataset.control = `new:${item.host}`;
+    check.setAttribute('aria-label', t('Mark {destination} as checked', { destination: item.host }));
+    actions.append(check);
+    row.append(el('span', 'sec-time', (today ? clock : dayAndTime).format(item.time)), source, destination, amount, actions);
+    return row;
+  }
+
+  /** @param {{ host: string } | { through: number }} choice the main process sends the list again */
+  function checkHosts(choice) {
+    host.securityCheckHosts?.(choice).catch(() => {});
   }
 
   /** @param {any[]} open */
@@ -1005,48 +1068,86 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       body.append(row);
       return;
     }
-    for (const record of rows.slice(0, DRAWN)) {
-      const tone = record.outcome === 'rejected' || record.outcome === 'error' ? ` t-${record.outcome}` : '';
-      // A row with nothing to explain takes one line; its rule button joins it.
-      const plain = model.routine(record);
-      const top = el('tr', `sec-row${plain ? ' sec-plain' : ''}${tone}`);
-      const source = el('td');
-      source.append(sourceNode(record));
-      if (plain) {
-        const environment = environmentLabel(record.source.environment);
-        const label = originLabel(model.originOf(record));
-        // A narrow feed leaves some of this out and cuts a long name short (security.css).
-        source.title = `${source.textContent} · ${label} · ${environment}`;
-        const origin = el('span', 'sec-origin');
-        origin.append(label, el('span', 'sec-env', ` · ${environment}`));
-        source.append(origin);
-      }
-      const destination = el('td', 'sec-dest');
-      destination.append(model.destinationText(record));
-      // Port 443 already says https, so a narrow feed can leave the word out.
-      if (record.host !== null) destination.append(el('span', `sec-proto${record.protocol === 'https' && record.port === 443 ? ' sec-usual' : ''}`, record.protocol));
-      const outcome = el('td');
-      outcome.append(badge(record.outcome));
-      if (plain && record.result) outcome.title = t('Closed by the program');
-      const transfer = el('td', 'r');
-      transfer.append(transferNode(record));
-      top.append(el('td', 'sec-time', clock.format(record.time)), source, destination, outcome, transfer,
-        el('td', 'r sec-time', model.formatDuration(record.duration)));
-      if (plain) {
-        if (record.host !== null && record.port !== null) destination.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
-        body.append(top);
-        continue;
-      }
-      const meta = el('tr', `sec-meta-row${tone}`);
-      const cell = /** @type {HTMLTableCellElement} */ (el('td'));
-      cell.colSpan = 6;
-      detailParts(record).forEach((part, index) => cell.append(index ? ' · ' : '', part));
-      // A link handed to another app keeps only its scheme, which no rule can name.
-      if (record.host !== null && record.port !== null) cell.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
-      if (record.unresolved && !record.handoff) cell.title = t('The name was not resolved where it was decided, so address rules could not apply');
-      meta.append(cell);
-      body.append(top, meta);
+    for (const group of model.groupRows(rows).slice(0, DRAWN)) {
+      // The oldest row stays while newer ones join, so its number names the group.
+      const key = group[group.length - 1].id;
+      const shown = state.openGroups.has(key);
+      feedRow(body, model.groupRow(group), group.length > 1 ? { key, group, shown } : null);
+      if (group.length > 1 && shown) for (const record of group) feedRow(body, record, null, ' sec-member');
     }
+  }
+
+  /**
+   * @param {HTMLElement} body
+   * @param {any} record a row, or a group as one row
+   * @param {{ key: number, group: any[], shown: boolean } | null} [grouped]
+   * @param {string} [className]
+   */
+  function feedRow(body, record, grouped = null, className = '') {
+    const tone = record.outcome === 'rejected' || record.outcome === 'error' ? ` t-${record.outcome}` : '';
+    // A row with nothing to explain takes one line; its rule button joins it.
+    const plain = model.routine(record);
+    const top = el('tr', `sec-row${plain ? ' sec-plain' : ''}${record.first ? ' sec-first' : ''}${tone}${className}`);
+    const source = el('td');
+    source.append(sourceNode(record));
+    if (plain) {
+      const environment = environmentLabel(record.source.environment);
+      const label = originLabel(model.originOf(record));
+      // A narrow feed leaves some of this out and cuts a long name short (security.css).
+      source.title = `${source.textContent} · ${label} · ${environment}`;
+      const origin = el('span', 'sec-origin');
+      origin.append(label, el('span', 'sec-env', ` · ${environment}`));
+      source.append(origin);
+    }
+    const destination = el('td', 'sec-dest');
+    destination.title = model.destinationText(record);
+    if (record.first) {
+      const mark = el('span', 'sec-new-badge', 'NEW');
+      mark.title = t('The first connection to this destination on this computer');
+      destination.append(mark, ' ');
+    }
+    destination.append(model.destinationText(record));
+    if (grouped) destination.append(el('span', 'sec-times', `×${whole.format(grouped.group.length)}`));
+    // Port 443 already says https, so a narrow feed can leave the word out.
+    if (record.host !== null) destination.append(el('span', `sec-proto${record.protocol === 'https' && record.port === 443 ? ' sec-usual' : ''}`, record.protocol));
+    const outcome = el('td');
+    outcome.append(badge(record.outcome));
+    if (plain && record.result && !grouped) outcome.title = t('Closed by the program');
+    const transfer = el('td', 'r');
+    transfer.append(transferNode(record));
+    const time = el('td', 'sec-time');
+    if (grouped) time.append(groupToggle(grouped, clock.format(record.time)));
+    else time.append(clock.format(record.time));
+    top.append(time, source, destination, outcome, transfer,
+      el('td', 'r sec-time', model.formatDuration(record.duration)));
+    if (plain) {
+      // An open group's rows have the button themselves.
+      if (record.host !== null && record.port !== null && !grouped?.shown) destination.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
+      body.append(top);
+      return;
+    }
+    const meta = el('tr', `sec-meta-row${tone}`);
+    const cell = /** @type {HTMLTableCellElement} */ (el('td'));
+    cell.colSpan = 6;
+    detailParts(record).forEach((part, index) => cell.append(index ? ' · ' : '', part));
+    // A link handed to another app keeps only its scheme, which no rule can name.
+    if (record.host !== null && record.port !== null) cell.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
+    if (record.unresolved && !record.handoff) cell.title = t('The name was not resolved where it was decided, so address rules could not apply');
+    meta.append(cell);
+    body.append(top, meta);
+  }
+
+  /** @param {{ key: number, group: any[], shown: boolean }} grouped @param {string} time */
+  function groupToggle({ key, group, shown }, time) {
+    const node = button(time, 'sec-toggle', () => {
+      if (shown) state.openGroups.delete(key);
+      else state.openGroups.add(key);
+      render();
+    });
+    node.dataset.control = `group:${key}`;
+    node.setAttribute('aria-expanded', String(shown));
+    node.title = t('{count} connections to this destination, less than a minute apart', { count: whole.format(group.length) });
+    return node;
   }
 
   // ---- Report ------------------------------------------------------------------------------------
@@ -1315,6 +1416,14 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     keepFocus(body, () => buildTable(body, page.rows), () => resting('sec-table-title'));
   }
 
+  /** @param {any} row */
+  function detailDestination(row) {
+    const cell = el('td', 'sec-dest');
+    if (row.first) cell.append(el('span', 'sec-new-badge', 'NEW'), ' ');
+    cell.append(model.destinationText(row));
+    return cell;
+  }
+
   /** @param {HTMLElement} body @param {any[]} rows the page's */
   function buildTable(body, rows) {
     body.replaceChildren();
@@ -1328,7 +1437,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       outcome.append(badge(row.outcome));
       line.append(el('td', 'sec-time', dayAndTime.format(row.time)), source, agent, el('td', null, environmentLabel(row.source.environment)),
         row.source.process ? el('td', 'sec-agent-col', row.source.process) : el('td', 'sec-na sec-agent-col', t('Not known')),
-        el('td', 'sec-dest', model.destinationText(row)), outcome, reasonCell(row), bytesCell(row, row.bytesUp), bytesCell(row, row.bytesDown));
+        detailDestination(row), outcome, reasonCell(row), bytesCell(row, row.bytesUp), bytesCell(row, row.bytesDown));
       const act = el('td', 'sec-act');
       if (row.host !== null && row.port !== null) act.append(ruleButton(row, { report: row.id }, t('Rule…')));
       line.append(act);
@@ -1438,6 +1547,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     state.held = [];
     render();
   });
+  $('sec-new-all').addEventListener('click', () => checkHosts({ through: state.newHosts.last }));
   // Clearing asks first, in a dialog of the app; the history then tells the page.
   $('sec-clear-history').addEventListener('click', async () => {
     if (await host.securityClearHistory?.().catch(() => false)) {
