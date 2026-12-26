@@ -1008,7 +1008,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     amount.append(item.count ? t('{count} connections', { count: whole.format(item.count) }) : t('Still open'));
     if (item.up !== null) amount.append(' · ↑', bytesNode(item.up, 'up'));
     const actions = el('span', 'sec-new-actions');
-    // Until the first connection ended, how it was decided is not known.
+    // Until a connection ended, how it was decided is not known.
     if (item.reason !== null) actions.append(ruleButton(item, { newHost: item.host }, t('Make a rule…')));
     const check = button(t('Checked'), 'sec-ghost', () => checkHosts({ host: item.host }));
     check.dataset.control = `new:${item.host}`;

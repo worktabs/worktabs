@@ -249,7 +249,7 @@ test('new destinations are listed above the tiles whatever the filters, until ea
   const lines = () => $('sec-new-list').querySelectorAll('li');
   assert.equal(lines().length, 6, 'five and the button for the rest');
   assert.match(lines()[0].textContent, /api \/ api-fix.*h1\.example:443.*Still open/);
-  assert.equal(lines()[0].querySelectorAll('.sec-make').length, 0, 'no rule before its first connection ended');
+  assert.equal(lines()[0].querySelectorAll('.sec-make').length, 0, 'no rule before a connection ended');
   assert.match(lines()[1].textContent, /h2\.example:443.*2 connections · ↑7\.71\s?KB/);
   lines()[1].querySelector('.sec-make').click();
   await flush();

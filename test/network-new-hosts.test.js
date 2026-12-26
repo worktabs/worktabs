@@ -89,14 +89,14 @@ test('a connection still open lists its host, and is still the first when it end
   assert.equal(hosts.get('upload.example')?.source.worktree, 'C:/repos/api-fix');
 });
 
-test('a first connection that goes without ending leaves its host listed, and a rule can be made once another ends', (t) => {
+test('a first connection that goes without ending leaves its host listed, and no other is marked', (t) => {
   const hosts = open(tempDir(t));
   hosts.load();
   const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
   const other = { ...source, worktree: 'C:/other' };
   hosts.opened([item]);
   assert.equal(hosts.seen(row('upload.example', { source: other }), '1:2'), false);
-  assert.equal(hosts.get('upload.example'), null, 'the first is still open');
+  assert.equal(hosts.get('upload.example')?.source.worktree, 'C:/repos/api-fix', 'a rule for the first one');
   // The core exited: its connections are gone, and none of them ends.
   hosts.opened([]);
   assert.equal(hosts.seen(row('upload.example', { source: other }), '2:1'), false, 'not the first');
@@ -106,6 +106,64 @@ test('a first connection that goes without ending leaves its host listed, and a 
   hosts.opened([{ ...item, key: '2:2', host: 'normal.example' }]);
   hosts.opened([]);
   assert.equal(hosts.seen(row('normal.example'), '2:2'), true);
+});
+
+test('whatever order connections start, end, get lost and Worktabs restarts in, only the first to start is ever marked', (t) => {
+  // Two tabs reach one host. Every order of these steps, each used at most once, up to all of them.
+  const steps = ['start A', 'start B', 'end A', 'end B', 'core exits', 'restart'];
+  /** @type {string[][]} */
+  const orders = [];
+  const grow = (/** @type {string[]} */ order) => {
+    if (order.length) orders.push(order);
+    for (const step of steps) {
+      if (order.includes(step) || (step.startsWith('end') && !order.includes(step.replace('end', 'start')))) continue;
+      grow([...order, step]);
+    }
+  };
+  grow([]);
+  assert.ok(orders.length > 300);
+  const root = tempDir(t);
+  orders.forEach((order, number) => {
+    const dir = path.join(root, String(number));
+    let hosts = open(dir);
+    hosts.load();
+    /** @type {Map<string, any>} */
+    const live = new Map();
+    /** @type {string[]} */
+    const marked = [];
+    let ended = false;
+    let time = 0;
+    for (const step of order) {
+      time++;
+      const name = step.at(-1) || '';
+      if (step.startsWith('start')) {
+        live.set(name, { key: `1:${name}`, since: time, protocol: 'https', host: 'a.example', port: 443, kind: 'connect', source: { ...source, worktree: name }, up: 0, down: 0 });
+        hosts.opened([...live.values()]);
+      } else if (step.startsWith('end') && live.delete(name)) {
+        hosts.opened([...live.values()]);
+        if (hosts.seen(row('a.example', { source: { ...source, worktree: name } }), `1:${name}`)) marked.push(name);
+        ended = true;
+      } else if (step === 'core exits') {
+        live.clear();
+        hosts.opened([]);
+      } else if (step === 'restart') {
+        live.clear();
+        hosts.close();
+        hosts = open(dir);
+        hosts.load();
+      }
+    }
+    const what = order.join(', ');
+    const started = order.find((step) => step.startsWith('start'))?.at(-1);
+    if (!started) return assert.equal(hosts.list().total, 0, what);
+    assert.equal(hosts.list().items[0].source.worktree, started, `${what}: the first to start is listed`);
+    assert.ok(marked.every((name) => name === started) && marked.length <= 1, `${what}: marked ${marked}`);
+    assert.equal(hosts.get('a.example') !== null, ended, `${what}: a rule can be made once one ended`);
+    // The first one that ends in its own session is marked.
+    const end = order.indexOf(`end ${started}`);
+    const lost = order.slice(order.indexOf(`start ${started}`), Math.max(end, 0)).some((step) => ['core exits', 'restart'].includes(step));
+    assert.equal(marked.length, end >= 0 && !lost ? 1 : 0, `${what}: marked ${marked}`);
+  });
 });
 
 test('checking all leaves what was found after the page was drawn', (t) => {

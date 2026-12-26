@@ -23,9 +23,9 @@ const { historyRecord } = require('./history');
 /** @typedef {import('./security-feed').FeedOpen} FeedOpen */
 /**
  * A host not checked yet, with its first connection. `count` and `up` add up what ended since; `up`
- * is null while nothing was measured. `reason`, `matched` and `unresolved` are the decision on the
- * first connection, for a rule made from it; `reason` is null until that connection ended. They are
- * kept here because the history may no longer have its record. `number` grows with each host found.
+ * is null while nothing was measured. `reason`, `matched` and `unresolved` say how it was decided,
+ * for a rule made from it; `reason` is null until a connection to the host ended. They are kept
+ * here because the history may no longer have its record. `number` grows with each host found.
  * @typedef {{ number: number, time: number, path: string, protocol: string, host: string, port: number,
  *   source: FeedRecord['source'], count: number, up: number | null, reason: string | null, matched: FeedRecord['matched'], unresolved: boolean }} NewHost
  */
@@ -65,10 +65,8 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   let checked = new Set();
   /** @type {Map<string, NewHost>} in the order they were found */
   let found = new Map();
-  /** @type {Map<string, string>} the connection a host was found by, until its decision is known */
+  /** @type {Map<string, string>} the open connection a host was found by, until it ends */
   const openers = new Map();
-  /** @type {Set<string>} the connections open now */
-  let openNow = new Set();
   let last = 0;
   /** @type {{ handle: any, delay: number } | null} */
   let timer = null;
@@ -144,20 +142,19 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @returns {boolean} whether it is the first one to its host
    */
   function seen(row, connection = null) {
+    const known = found.has(row.host?.toLowerCase() ?? '');
     const entry = entryOf(row);
     if (!entry) return false;
     entry.count++;
     if (row.bytesUp !== null) entry.up = (entry.up ?? 0) + row.bytesUp;
-    changed(COUNT_DELAY);
-    // The first one to start: a later one that ends sooner is not it.
-    const opener = openers.get(entry.host);
-    const first = !opener || opener === connection;
-    if (entry.reason !== null || (!first && openNow.has(opener))) return false;
-    // The first one can go without a word: the core exited, or its last event was lost. It stays
-    // the one listed, and the next one to end says how the host was decided.
-    openers.delete(entry.host);
-    Object.assign(entry, { reason: row.reason, matched: row.matched, unresolved: row.unresolved });
-    changed();
+    // The first one to start, not the first to end. It can also go without a word (the core or
+    // Worktabs exited, or its last event was lost): then none is marked.
+    const first = !known || (connection !== null && openers.get(entry.host) === connection);
+    if (first) openers.delete(entry.host);
+    // The first one says how the host was decided. Until it ends, any other does.
+    const decides = first || entry.reason === null;
+    if (decides) Object.assign(entry, { reason: row.reason, matched: row.matched, unresolved: row.unresolved });
+    changed(decides ? SAVE_DELAY : COUNT_DELAY);
     return first;
   }
 
@@ -166,7 +163,6 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @param {FeedOpen[]} open
    */
   function opened(open) {
-    openNow = new Set(open.map((item) => item.key));
     // Only the core has open ones.
     for (const item of open) {
       const before = last;
@@ -176,7 +172,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   }
 
   /**
-   * A host's first connection, once it ended, for a rule made from it.
+   * A host's first connection, for a rule made from it, once it is known how it was decided.
    * @param {string} host
    */
   function get(host) {
