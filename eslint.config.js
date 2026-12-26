@@ -37,7 +37,7 @@ const AGENT_FALLBACKS = [
 }));
 
 // Modules that ask an agent's own module (src/agents/providers.js) instead of comparing agent names
-// (#581, #582). Add a module here once it compares none.
+// (#581, #582, #583). Add a module here once it compares none.
 const AGENT_NEUTRAL = [
   'src/agents/providers.js',
   'src/conversations/conversation-store.js', 'src/conversations/claude-observer.js',
@@ -46,13 +46,16 @@ const AGENT_NEUTRAL = [
   'src/conversations/chat-frames.js', 'src/conversations/chat-file-links.js', 'src/conversations/chat-panel.js',
   'src/conversations/conversation-opening.js', 'src/conversations/first-conversation.js',
   'src/conversations/seen-conversations.js', 'src/tabs/tab-view.js', 'helper-extension/extension.js',
+  'src/agents/agent-cli.js', 'src/agents/account-env.js', 'src/agents/account-profiles.js', 'src/agents/project-accounts.js',
+  'src/agents/usage-accounts.js', 'src/agents/usage-polling.js', 'src/agents/usage-refresh.js', 'src/repos/task.js',
+  'src/conversations/hook-events.js', 'src/window/view-state.js', 'src/sidebar/usage-footer.js',
 ];
 const AGENT_COMPARISONS = [
   `BinaryExpression[operator=/^[!=]==?$/] > Literal[value=${AGENT_NAME}]`,
   `SwitchCase > Literal.test[value=${AGENT_NAME}]`,
 ].map((selector) => ({
   selector,
-  message: 'Do not compare agent names here: ask the conversation\'s agent (providerOf in src/agents/providers.js), and give its module the ability if it has none.',
+  message: 'Do not compare agent names here: ask the agent\'s own module (providerOf in src/agents/providers.js), and give it the ability if it has none.',
 }));
 
 module.exports = [
