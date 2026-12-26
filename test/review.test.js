@@ -114,6 +114,18 @@ test('changes whose diffs did not open keep their number, and the next activatio
   assert.deepEqual([count.unreviewed(tab('a')), code.a.tabs()], [0, ['changes']]);
 });
 
+test('diffs that open behind another tab do not count as reviewed', async () => {
+  const { chat, count, tab, activate, hold } = setup();
+  const release = hold();
+  const pressed = chat.choose('review');
+  await activate('b');
+  release();
+  await pressed;
+  assert.equal(count.unreviewed(tab('a')), 1);
+  await activate('a');
+  assert.equal(count.unreviewed(tab('a')), 0);
+});
+
 test('a press is over once another replaces it, so that its button takes the next one', async () => {
   const { chat, hold } = setup();
   const release = hold();

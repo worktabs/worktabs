@@ -89,7 +89,7 @@ async function setReviewLayout(vscode, state, { shown = false, sidebar = null, p
   });
   if (!kept.sidebar) await step(() => run('workbench.action.closeSidebar'));
   else if (/^workbench\.view\.[\w.-]+$/.test(kept.sidebar)) await step(() => run(kept.sidebar));
-  if (kept.panel) await step(() => run('workbench.action.focusPanel'));
+  await step(() => run(kept.panel ? 'workbench.action.focusPanel' : 'workbench.action.closePanel'));
   await step(() => run('workbench.action.focusActiveEditorGroup'));
   clearTimeout(dropping);
   dropping = setTimeout(() => {

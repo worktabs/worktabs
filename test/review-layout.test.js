@@ -44,6 +44,8 @@ test('leaving puts back what the first entry found, however often Review was ent
     const code = fakeVsCode({ ...was, unstaged: 1 });
     await enter(code);
     await enter(code);
+    // The person opens the terminal meanwhile.
+    code.workbench.panel = true;
     await leave(code);
     assert.deepEqual({ sidebar: code.workbench.sidebar, panel: code.workbench.panel }, was);
     assert.deepEqual(code.tabs(), []);
@@ -83,5 +85,5 @@ test('leaving without anything kept changes nothing, and a view that is not one 
   await enter(code, { sidebar: 'workbench.action.quit', panel: false });
   code.commands.length = 0;
   await leave(code);
-  assert.deepEqual(code.commands, ['workbench.action.focusActiveEditorGroup']);
+  assert.deepEqual(code.commands, ['workbench.action.closePanel', 'workbench.action.focusActiveEditorGroup']);
 });

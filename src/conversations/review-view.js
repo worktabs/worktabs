@@ -40,8 +40,9 @@ function createReviewView({ callHelper, tabAgent, messageBox, inFront, count }) 
       if (!answer) throw new Error('no review layout');
       state.review = 'shown';
       if (!current()) return;
-      // Changes whose diffs did not open keep their number, which also has the next activation try again.
-      const counted = reviewed(() => Boolean(answer.diffs));
+      // Changes whose diffs did not open, or opened behind another tab, keep their number, which also
+      // has the next activation open them.
+      const counted = reviewed(() => Boolean(answer.diffs) && inFront(tab));
       if (answer.diffs) await run(DIFFS_FOCUSED_SCRIPT);
       if (current()) await callHelper(tab.id, '/focus-chat');
       await counted;
