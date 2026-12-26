@@ -5,8 +5,9 @@
 /**
  * @typedef {InstanceType<typeof import('../conversations/conversation-store').ConversationStore>} ConversationStore
  *
- * What the conversation store asks of the agent whose conversation it holds. `handle` applies what
- * the agent reports (store.report); `session` is the store's live row.
+ * What the conversation store, and what reads its rows, asks of the agent whose conversation it is.
+ * `handle` applies what the agent reports (store.report); `session` is the store's live row, and
+ * `row` one of its conversations().
  * @typedef {{
  *   handle: (store: ConversationStore, tabId: string, input: any, procId: string | null) => void,
  *   forgetProcess?: (session: any) => void,
@@ -23,6 +24,8 @@
  *     dismissQuiet: (store: ConversationStore, session: any) => boolean,
  *     dismiss: (store: ConversationStore, session: any, seq: number) => boolean,
  *   },
+ *   conversationId?: (row: any) => string | undefined,
+ *   rolloutOf?: (session: any) => string | null | undefined,
  *   rowFields?: (session: any) => object,
  *   save?: (id: string, session: any) => object,
  *   restore?: (tabId: string, item: any, text: (key: string) => string | null) => { id: string, fields: object } | null,
@@ -37,4 +40,14 @@ function providerOf(id) {
   return typeof id === 'string' && Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : null;
 }
 
-module.exports = { providerOf };
+/**
+ * The ID the agent knows a row's conversation by, to resume or address it: the row's own, unless
+ * the agent keeps another.
+ * @param {{ agent?: string, id?: string }} row
+ */
+function conversationIdOf(row) {
+  const own = providerOf(row.agent)?.conversations.conversationId;
+  return own ? own(row) : row.id;
+}
+
+module.exports = { providerOf, conversationIdOf };

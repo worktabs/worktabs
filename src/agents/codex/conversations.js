@@ -123,6 +123,13 @@ function subagentFields(session) {
     agentRole: session.agentRole, agentPath: session.agentPath };
 }
 
+// A thread is addressed by its thread ID: its row's ID names the tab too.
+const conversationId = (row) => row.threadId;
+
+// The file Codex writes a thread to as it goes, which activity-recovery.js reads to see that a
+// quiet turn still works.
+const rolloutOf = (session) => session.rollout;
+
 // What a thread's row has beyond any conversation's (store.conversations).
 function rowFields(session) {
   return { threadId: session.threadId, turnId: session.turnId || null,
@@ -147,4 +154,4 @@ function restore(tabId, item, text) {
     customTitle: text('title') } };
 }
 
-module.exports = { handle, forgetProcess, rowFields, save, restore };
+module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore };

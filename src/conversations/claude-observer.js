@@ -3,6 +3,7 @@
 const { fileStat, readRange } = require('../wsl/wsl-files');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
+const { providerOf } = require('../agents/providers');
 const { taskEnds } = require('./claude-events');
 const { META_TRIES, META_BYTES, parseMeta } = require('./claude-subagents');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
@@ -16,6 +17,9 @@ const QUEUED_TASK = /"type":"queue-operation".*<task-notification>/;
 const ATTACHMENT = /"attachment":\{"type":"(instructions|nested_memory|hook_[a-z_]+)"|"subtype":"stop_hook_summary"/;
 // The longest line read back for when the first tail starts inside it (wholeLine).
 const LINE_LIMIT = 8 * 1024 * 1024;
+
+// Whether the session's agent has its conversations follow a transcript, which is read here.
+const followsTranscript = (session) => Boolean(providerOf(session.provider).conversations.transcript);
 
 class ClaudeObserver {
   constructor(store, { alive = isAlive, size = fileSize, range = readRange,
@@ -75,7 +79,7 @@ class ClaudeObserver {
       for (const tabId of await this.nameSubagents()) changed.add(tabId);
       if (!this.running) return;
       await Promise.all([...this.store.sessions].map(async ([id, session]) => {
-        if (!session.conversation || session.provider === 'codex') return;
+        if (!session.conversation || !followsTranscript(session)) return;
         const title = titleOf(session);
         const work = session.work;
         const turn = session.turnId;
@@ -101,7 +105,7 @@ class ClaudeObserver {
     const tabs = new Set();
     const reads = [];
     for (const session of this.store.sessions.values()) {
-      if (session.provider === 'codex' || !session.subagents) continue;
+      if (!session.subagents) continue;
       for (const [id, record] of session.subagents) {
         if (record.description || !record.meta || record.end !== null || !session.children?.has(id) || record.metaTries >= META_TRIES) continue;
         record.metaTries++;
@@ -114,13 +118,13 @@ class ClaudeObserver {
     return tabs;
   }
 
-  // Reads what every Claude transcript gained since its last read, and waits for the reads still
+  // Reads what every transcript gained since its last read, and waits for the reads still
   // going, for at most `timeout` ms: quitting calls it, so the last lines before the window
   // closed are counted (harness-record.js), and a WSL distribution that does not answer cannot
   // hold the quit.
   drain(timeout = 2000) {
     const reads = [...this.store.sessions.values()]
-      .filter((session) => session.transcript && session.provider !== 'codex')
+      .filter((session) => session.transcript)
       .map((session) => this.readTranscript(session));
     let timer;
     const limit = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
@@ -131,7 +135,7 @@ class ClaudeObserver {
   // that has an interruption (with `markers`) while the session is working or waiting.
   // `transcript`: the path to read when the session has already let go of it (release).
   readTranscript(session, options = {}) {
-    if (!(options.transcript || session.transcript) || session.provider === 'codex') return Promise.resolve(false);
+    if (!(options.transcript || session.transcript) || !followsTranscript(session)) return Promise.resolve(false);
     let read = this.reads.get(session);
     if (!read) { read = { offset: null, pending: null, queue: Promise.resolve(false) }; this.reads.set(session, read); }
     read.queue = read.queue.then(() => this.readMore(session, read, options), () => false);
