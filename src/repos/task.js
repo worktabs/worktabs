@@ -1,14 +1,15 @@
 // What a new worktree is for, from the first field of the dialog that adds one: an issue of the
 // repository on GitHub (#20, 20 or its address), a pull request to review (by its number or
 // address), or the work in the user's own words (all there is for a repository that is not on
-// GitHub). It gives the branch its name (claude -p thinks of one; a pull request has its own)
-// and the new worktree's first Claude conversation its prompt. Runs no Electron code, so the
+// GitHub). It gives the branch its name (the default agent thinks of one; a pull request has its
+// own) and the new worktree's first conversation its prompt. Runs no Electron code, so the
 // tests can load it.
-const os = require('os');
 const { authenticationFailure, authenticationMessage, cliFailureMessage, resolveAgentCli } = require('../agents/agent-cli');
 const { githubRepo } = require('./github');
 const { t } = require('../i18n');
 const { checkedAccountEnv } = require('../agents/account-env');
+const { requireAgent } = require('../agents/agents');
+const { providerOf, suggestsBranches } = require('../agents/providers');
 const { recentBranches } = require('./worktrees');
 const { gitMessage, runAt } = require('../commands');
 const { parseLinuxPath } = require('../wsl/wsl');
@@ -163,12 +164,6 @@ function checkedTask(task) {
 
 // ---- A name for the branch -------------------------------------------------------------------
 
-// An alias, not a model ID: the extension's CLI maps it to the newest Sonnet, so names follow
-// new models with each extension update. Measured on 2026-10-11 (CLI 2.1.296), Haiku 5.5 was
-// at most a second faster, since CLI start-up takes most of the time, and it mixed up feat and
-// fix more often (#199).
-const NAMING_MODEL = 'sonnet';
-
 // The recent branches alone made names of the number and nothing else (fix/issue74), so the
 // form and the words are spelled out.
 const NAMING = [
@@ -183,7 +178,7 @@ const NAMING = [
   'Examples: feat/12-dark-mode-toggle, fix/31-reveal-long-titles, docs/install-steps.',
 ].join(' ');
 
-// What claude is told of the work and of the repository's branches. One line: it goes on
+// What the agent is told of the work and of the repository's branches. One line: it goes on
 // wsl.exe's command line for a repository in WSL.
 function namingPrompt(task, branches) {
   const work = {
@@ -194,7 +189,7 @@ function namingPrompt(task, branches) {
   return branches.length ? `${work} (recent branches, newest first: ${branches.join(', ')})` : work;
 }
 
-// The branch name in what claude answered: the first line that is a name alone, without the
+// The branch name in what the agent answered: the first line that is a name alone, without the
 // quotes or backticks a model may put around it; null when there is none.
 function branchNameIn(output) {
   for (const line of String(output).split(/\r?\n/)) {
@@ -204,32 +199,27 @@ function branchNameIn(output) {
   return null;
 }
 
-function runSuggestion(run, folder, binary, args, cwd, accountEnv) {
+function runSuggestion(run, folder, binary, { args, cwd }, accountEnv) {
   const options = { shellEnv: true, input: '', ...(accountEnv && { env: accountEnv }) };
   const wsl = parseLinuxPath(folder);
-  // runAt starts WSL commands in the user's home. Keep Claude away from project guides,
-  // and let Codex use the selected repository, just as the local invocation does.
+  // runAt starts WSL commands in the user's home, so go to the folder the agent asks in, as the
+  // local invocation does.
   if (wsl) return run(folder, 'sh', ['-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, binary, ...args], 90 * 1000, options);
   // The prompt is already in argv. Closing stdin avoids the CLI waiting for piped input.
   return run(folder, binary, args, 90 * 1000, { ...options, cwd });
 }
 
-// claude -p where the repository is (claude's login is there too): without tools, MCP servers,
-// slash commands or the user's settings (their hooks would run for it), and without keeping the
-// conversation, which would show among the user's Claude conversations. Here in the temporary
-// folder, so that no project's agent guide goes along.
-async function askClaude(folder, prompt, { resolve = resolveAgentCli, run = runAt, accountEnv = undefined, ...options } = {}) {
-  const binary = await resolve(folder, 'claude', options);
-  const args = ['-p', prompt, '--model', NAMING_MODEL, '--system-prompt', NAMING, '--no-session-persistence'];
-  args.push('--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', '');
-  return runSuggestion(run, folder, binary, args, parseLinuxPath(folder) ? '/tmp' : os.tmpdir(), accountEnv);
-}
-
-// codex exec where the repository is (Codex's login is there too): read-only sandbox, with the
-// naming instruction in the prompt so no project instructions need to be trusted for the format.
-async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt, accountEnv = undefined, ...options } = {}) {
-  const binary = await resolve(folder, 'codex', options);
-  return runSuggestion(run, folder, binary, ['exec', '--sandbox', 'read-only', `${NAMING}\n\n${prompt}`], parseLinuxPath(folder)?.path || folder, accountEnv);
+// Asks the agent's CLI where the repository is (its sign-in is there too), with the arguments and
+// in the folder its cli.js gives.
+/**
+ * @param {string} folder
+ * @param {string} agent
+ * @param {string} prompt
+ * @param {{ resolve?: Function, run?: Function, accountEnv?: Record<string, string>, [key: string]: any }} [options]
+ */
+async function askForName(folder, agent, prompt, { resolve = resolveAgentCli, run = runAt, accountEnv = undefined, ...options } = {}) {
+  const binary = await resolve(folder, agent, options);
+  return runSuggestion(run, folder, binary, providerOf(agent).cli.naming({ folder, instruction: NAMING, prompt }), accountEnv);
 }
 
 // A name for the task's branch, which the selected agent thinks of in the style of the
@@ -239,27 +229,30 @@ async function askCodex(folder, prompt, { resolve = resolveAgentCli, run = runAt
 /**
  * @param {string} folder
  * @param {{ kind: string, number?: number, title?: string, text?: string }} task
- * @param {{ ask?: Function | null, agent?: string, extensionsDir?: string,
- *   accountEnvFor?: (folder: string, agent: string) => Promise<Record<string, string> | undefined>, [key: string]: any }} [options]
+ * @param {{ ask?: Function | null, agent: string, extensionsDir?: string,
+ *   accountEnvFor?: (folder: string, agent: string) => Promise<Record<string, string> | undefined>, [key: string]: any }} options
  */
-async function suggestBranch(folder, task, { ask = null, agent = 'claude', accountEnvFor, ...options } = {}) {
+async function suggestBranch(folder, task, { ask = null, agent, accountEnvFor, ...options }) {
+  requireAgent(agent);
+  // The dialog offers no suggestion for such an agent; this answers what asks all the same.
+  if (!suggestsBranches(agent)) return { error: t('Enter a branch name') };
   const branches = await recentBranches(folder).catch(() => []);
   let output;
-  const command = agent === 'codex' ? 'codex' : 'claude';
   if (accountEnvFor || options.accountEnv !== undefined) {
     try {
-      const env = accountEnvFor ? await accountEnvFor(folder, command) : options.accountEnv;
-      options.accountEnv = checkedAccountEnv(env, Boolean(parseLinuxPath(folder)), command);
+      const env = accountEnvFor ? await accountEnvFor(folder, agent) : options.accountEnv;
+      options.accountEnv = checkedAccountEnv(env, Boolean(parseLinuxPath(folder)), agent);
     } catch (error) {
       return { error: error.message };
     }
   }
   try {
-    output = await (ask || (command === 'codex' ? askCodex : askClaude))(folder, namingPrompt(task, branches), options);
+    const prompt = namingPrompt(task, branches);
+    output = await (ask ? ask(folder, prompt, options) : askForName(folder, agent, prompt, options));
   } catch (error) {
-    return { error: t('Could not suggest a name: {reason}', { reason: cliFailureMessage(command, folder, error) }) };
+    return { error: t('Could not suggest a name: {reason}', { reason: cliFailureMessage(agent, folder, error) }) };
   }
-  if (authenticationFailure(output)) return { error: t('Could not suggest a name: {reason}', { reason: authenticationMessage(command, folder) }) };
+  if (authenticationFailure(output)) return { error: t('Could not suggest a name: {reason}', { reason: authenticationMessage(agent, folder) }) };
   const name = branchNameIn(output);
   if (name) return { name };
   const said = String(output).trim().split(/\r?\n/)[0] || t('(empty)');
@@ -268,7 +261,7 @@ async function suggestBranch(folder, task, { ask = null, agent = 'claude', accou
 
 // What the new worktree's first conversation starts with in its input, for the user to send
 // or change; null when there is no task. A worktree made from a pull request is for reviewing
-// it. In the UI language, which Claude then answers in.
+// it. In the UI language, which the agent then answers in.
 function firstPrompt(task) {
   if (!task) return null;
   const words = { number: task.number, title: task.title };
@@ -282,12 +275,12 @@ module.exports = {
   checkedTask,
   describeTask,
   firstPrompt,
-  askCodex,
-  askClaude,
+  askForName,
   issueOf,
   namingPrompt,
   parseTask,
   pullBranch,
   pullRequestOf,
   suggestBranch,
+  suggestsBranches,
 };

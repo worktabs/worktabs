@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { progressAt } = require('./live-activity');
+const { providerOf } = require('../agents/providers');
 const QUIET_MS = 60 * 1000;
 const RETRY_MS = 30 * 1000;
 const TAIL_BYTES = 64 * 1024;
@@ -90,12 +91,13 @@ class RolloutProgress {
     const reads = [];
     for (let i = 0; i < entries.length && reads.length < PER_POLL; i++) {
       const [id, session] = entries[this.next++ % entries.length];
-      if (session.provider !== 'codex' || !session.turnId || !session.work || session.state !== 'working' ||
+      // Only an agent that names a rollout file for a thread can be recovered from it.
+      const file = providerOf(session.provider).conversations.rolloutOf?.(session);
+      if (!file || !session.turnId || !session.work || session.state !== 'working' ||
         session.ephemeral || session.archived || now - progressAt(session) < QUIET_MS) continue;
       const home = this.homeOf(session.tabId);
       if (!localFile(session, home ? path.join(home, 'sessions') : this.root)) continue;
       const work = session.work;
-      const file = session.rollout;
       let cursor = this.cursors.get(work);
       if (cursor?.file !== file) {
         cursor = { file };

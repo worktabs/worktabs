@@ -366,7 +366,7 @@ test('the observer hands transcript attachments to the record through the hooks 
   const tabs = new Map([['t1', TAB]]);
   const hooks = new EventEmitter();
   wireHooks({
-    hooks, tabs, sessions: Object.assign(store, { handle: store.handle.bind(store) }), usage: {}, codexUsage: {}, usagePolling: {},
+    hooks, tabs, sessions: Object.assign(store, { handle: store.handle.bind(store) }), usagePolling: {},
     pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {}, readTheme: () => {}, reveal: () => {}, exists: () => false,
     harness: record,
   });
@@ -395,7 +395,7 @@ function wiredRecord(t) {
   const tabs = new Map([['t1', TAB]]);
   const hooks = new EventEmitter();
   wireHooks({
-    hooks, tabs, sessions: store, usage: {}, codexUsage: {}, usagePolling: {},
+    hooks, tabs, sessions: store, usagePolling: {},
     pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {}, readTheme: () => {}, reveal: () => {}, exists: () => false,
     harness: record,
   });

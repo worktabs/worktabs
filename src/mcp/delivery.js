@@ -2,8 +2,8 @@ const crypto = require('node:crypto');
 const { DeliveryLinks } = require('./links');
 const { shownPanels } = require('../conversations/chat-frames');
 const { t } = require('../i18n');
-const { tabInboundPolicy, inboxText } = require('./claude-inbox');
 const { withParent } = require('./agent-tokens');
+const { conversationIdOf, mcpOf } = require('../agents/providers');
 
 const inputSchema = {
   type: 'object', required: ['destination', 'requestId', 'message'], additionalProperties: false,
@@ -36,7 +36,7 @@ async function panel(target, probes = new Map()) {
   if (!probes.has(contents)) probes.set(contents, visible(contents));
   const panels = await probes.get(contents);
   const matches = panels.filter(({ conversation: c }) =>
-    c?.agent === target.provider && c?.id === (target.row.threadId || target.row.id));
+    c?.agent === target.provider && c?.id === conversationIdOf(target.row));
   return matches.length === 1 ? matches[0].frame : null;
 }
 
@@ -59,14 +59,15 @@ function eligible(target) {
 }
 
 // Whether a pending entry may already have reached its recipient, so it must not be cancelled or
-// sent again. A message posted to a Claude inbox cannot be recalled, even before the transcript
+// sent again. A message posted to a session's inbox cannot be recalled, even before the transcript
 // confirms it.
 function irreversible(entry) {
   return entry.status === 'uncertain' || entry.via === 'inbox';
 }
 
 class Delivery {
-  constructor({ read, port, discover, changed, ask, inspect = panel, claude = null, policy = tabInboundPolicy, wait = 300000 }) {
+  constructor({ read, port, discover, changed, ask, inspect = panel, inboxes = new Map(),
+    policy = (tab, agent) => mcpOf(agent).delivery.policy(tab), wait = 300000 }) {
     this.links = new DeliveryLinks();
     this.read = read;
     this.port = port;
@@ -79,20 +80,21 @@ class Delivery {
     this.inbox = new Map();
     this.frames = new WeakMap();
     this.key = crypto.randomBytes(32);
-    // Claude inboxes (claude-inbox.js), and how long a sent message may take to show up in the
-    // transcript before its receipt is uncertain.
-    this.claude = claude;
+    // By agent, the inboxes of the sessions that have one (McpRules.delivery.inboxes), and how
+    // long a message sent to one may take to show up in the transcript before its receipt is
+    // uncertain.
+    this.inboxes = inboxes;
     this.policy = policy;
     this.wait = wait;
-    // What reached each Claude session through its inbox, which its panel does not show.
-    /** @type {Map<string, { tabId: string, client: string, message: string, at: number, seen: boolean }[]>} */
+    // What reached each session through its inbox, which its panel does not show.
+    /** @type {Map<string, { tabId: string, agent: string, client: string, message: string, at: number, seen: boolean }[]>} */
     this.delivered = new Map();
   }
 
-  // A Claude conversation in the middle of a turn can still take a message through its inbox:
-  // Claude reads it between tool calls.
+  // A conversation in the middle of a turn can still take a message through its inbox, where its
+  // agent has one: Claude reads it between tool calls.
   inboxFor(target) {
-    return target.provider === 'claude' && this.claude?.get(target.row.id, target.tab.id, target.live.owner) || null;
+    return this.inboxes.get(target.provider)?.get(target.row.id, target.tab.id, target.live.owner) || null;
   }
 
   blocked(target) {
@@ -117,7 +119,7 @@ class Delivery {
 
   clear(tabId) {
     this.links.clear(tabId);
-    this.claude?.forget(tabId);
+    for (const inboxes of this.inboxes.values()) inboxes.forget(tabId);
     for (const [session, list] of this.delivered) {
       const rest = list.filter(item => item.tabId !== tabId);
       if (rest.length) this.delivered.set(session, rest); else this.delivered.delete(session);
@@ -134,7 +136,9 @@ class Delivery {
   address(target, frame) {
     if (!this.frames.has(frame)) this.frames.set(frame, crypto.randomUUID());
     const link = this.link(target);
-    if (target.provider === 'codex' && !link) return null;
+    // An agent that takes no message has no destination, nor one whose stream is not connected.
+    const delivery = mcpOf(target.provider)?.delivery;
+    if (!delivery || (delivery.send && !link)) return null;
     return crypto.createHmac('sha256', this.key).update(JSON.stringify([target.id, target.live.owner,
       target.live.turnId, this.frames.get(frame), link?.id])).digest('hex');
   }
@@ -190,18 +194,21 @@ class Delivery {
   }
 
   async dispatch(entry, client, args, target, frame) {
-    const { tab, row, live } = target;
+    const { tab, row } = target;
+    const delivery = mcpOf(target.provider)?.delivery;
+    if (!delivery) return this.finish(entry, 'unavailable');
+    entry.agent = target.provider;
     const content = { source: 'Worktabs agent', client: client.id, message: args.message };
-    if (target.provider === 'codex') {
+    if (delivery.send) {
       entry.status = 'pending';
-      const result = await this.link(target).send({ content, threadId: row.threadId, turnId: live.turnId })
-        .catch(() => ({ status: 'uncertain' }));
+      const result = await delivery.send(this.link(target), content, target).catch(() => ({ status: 'uncertain' }));
       return this.finish(entry, result.status, result.turn);
     }
+    // One message at a time waits for a session: to be reviewed, or to show up in its transcript.
     if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
     const inbox = this.inboxFor(target);
     if (inbox) {
-      const policy = await this.policy(tab).catch(() => 'unknown');
+      const policy = await this.policy(tab, entry.agent).catch(() => 'unknown');
       // While the settings were read, another request may have taken the session, or the tab,
       // its conversation or the grant may have changed: check them all again.
       if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
@@ -234,7 +241,7 @@ class Delivery {
     this.inbox.set(row.id, entry);
     this.changed();
     try {
-      await this.claude.post(inbox, inboxText(content, marker));
+      await mcpOf(entry.agent).delivery.post(this.inboxes.get(entry.agent), inbox, content, marker);
     } catch {
       // The lines were never written, so the message did not arrive.
       if (entry.status === 'pending' && this.inbox.get(row.id) === entry) return this.finish(entry, 'unavailable');
@@ -260,7 +267,7 @@ class Delivery {
 
   keep(entry) {
     const list = this.delivered.get(entry.session) || [];
-    list.push({ tabId: entry.tabId, client: entry.client.id, message: entry.content.message, at: Date.now(), seen: false });
+    list.push({ tabId: entry.tabId, agent: entry.agent, client: entry.client.id, message: entry.content.message, at: Date.now(), seen: false });
     this.delivered.set(entry.session, list.slice(-20));
     if (this.delivered.size > 256) this.delivered.delete(this.delivered.keys().next().value);
   }
@@ -311,7 +318,7 @@ class Delivery {
     const shown = (unread.length ? unread : items.slice(-1)).map(item =>
       t('From {client} through Worktabs:\n{message}', { client: item.client, message: item.message }));
     await this.ask({
-      type: 'info', message: t('Claude received these agent messages without your review'),
+      type: 'info', message: mcpOf(items[0].agent).delivery.words.taken(),
       detail: shown.join('\n\n'), buttons: [t('OK')], defaultId: 0, cancelId: 0,
     });
   }
@@ -324,10 +331,10 @@ class Delivery {
     entry.status = 'review_required';
     const target = await this.checked(entry);
     if (!target) return this.finish(entry, 'unavailable');
+    const { words } = mcpOf(entry.agent).delivery;
     const { response } = await this.ask({
-      type: 'question', message: t('Attach this agent message to your next Claude prompt in {workspace}?', { workspace: target.workspace.alias }),
-      detail: t('From {client}. Claude will receive this as additional context. This does not approve tools.\n\n{message}',
-        { client: entry.client.id, message: entry.content.message }),
+      type: 'question', message: words.attach({ workspace: target.workspace.alias }),
+      detail: words.context({ client: entry.client.id, message: entry.content.message }),
       buttons: [t('Discard'), t('Attach once')], defaultId: 0, cancelId: 0,
     });
     entry.reviewing = false;

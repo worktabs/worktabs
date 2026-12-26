@@ -2,8 +2,9 @@
 // first conversation of a worktree just added, and its width (see "The chat's width" in
 // secondary-sidebar.js). The tabs' pages and the helper extension are injected.
 const { t } = require('../i18n');
-const { startTaskConversation, codexTaskScript } = require('./first-conversation');
-const { visibleCodexFrames } = require('./chat-frames');
+const { providerOf } = require('../agents/providers');
+const { chatOpened, startTaskConversation } = require('./first-conversation');
+const { visibleAgentFrames } = require('./chat-frames');
 const {
   BUILT_IN_CHAT,
   CHAT_WIDTH_SCRIPT,
@@ -42,6 +43,7 @@ function createChatPanel({ tabs, runs, tabIdFor, tabAgent, chatWidths, saveTabs,
   // `sized` is called then, without waiting for the task, which may take a while.
   async function startFirstConversation(tab, prompt, assignment = null, sized = () => {}) {
     const agent = assignment?.provider || tabAgent(tab);
+    const { chat } = providerOf(agent);
     const run = runs(tab.id);
     const current = () => (!assignment || assignment.current()) && tabs.get(tab.id) === tab && runs(tab.id) === run && tab.server === 'running' && !tab.view.webContents.isDestroyed();
     let fitted = false;
@@ -52,18 +54,18 @@ function createChatPanel({ tabs, runs, tabIdFor, tabAgent, chatWidths, saveTabs,
     };
     const opened = await startTaskConversation({ agent, prompt, current,
       open: async () => {
-        const answer = await callHelper(tab.id, '/new-conversation', { agent, ...(prompt ? { prompt } : {}) }, { result: agent === 'codex' });
-        if (current() && (agent === 'codex' ? answer?.opened : answer)) await fit();
+        const answer = await callHelper(tab.id, '/new-conversation', { agent, ...(prompt ? { prompt } : {}) }, { result: Boolean(chat.opened) });
+        if (current() && chatOpened(chat, answer)) await fit();
         return answer;
       },
       // A page that stops answering, or a frame that goes without settling the script, gives up
       // after the wait.
       fill: async (wait) => {
-        const frames = await visibleCodexFrames(tab.view.webContents).catch(() => []);
+        const frames = await visibleAgentFrames(tab.view.webContents, agent).catch(() => []);
         if (frames.length !== 1 || !current()) return null;
         // A delayed page must not insert text after a grant is revoked.
         // Check once per probe, then yield before checking the grant again.
-        const result = await Promise.race([frames[0].executeJavaScript(codexTaskScript(prompt, assignment ? 0 : wait), true)
+        const result = await Promise.race([frames[0].executeJavaScript(chat.firstTask.script(prompt, assignment ? 0 : wait), true)
           .catch(() => null), late(wait + 5000)]);
         if (assignment && result && !result.filled) await late(200);
         return result;

@@ -4,9 +4,10 @@ const path = require('node:path');
 const { t } = require('../i18n');
 const { replaceFileSync } = require('../replace-file');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
+const { providerOf, standardAccounts } = require('./providers');
 
-/** @typedef {{id: string, agent: 'claude' | 'codex', name: string}} Profile */
-/** @typedef {{enabled?: boolean, profiles: Profile[], assignments: Record<string, {claude?: string, codex?: string}>}} Accounts */
+/** @typedef {{id: string, agent: string, name: string}} Profile */
+/** @typedef {{enabled?: boolean, profiles: Profile[], assignments: Record<string, Record<string, string>>}} Accounts */
 
 function projectKey(repo) {
   if (!repo) return '';
@@ -21,7 +22,8 @@ function projectKey(repo) {
   return path.resolve(repo);
 }
 
-const isAgent = (agent) => agent === 'claude' || agent === 'codex';
+// Whether the agent has accounts to choose from.
+const isAgent = (agent) => Boolean(providerOf(agent)?.accounts);
 const isId = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 const isName = (name) => typeof name === 'string' && name.trim() && name.length <= 40 && !/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(name);
 
@@ -125,7 +127,7 @@ function createAccountProfiles({ dataDir }) {
 
   /** @param {Accounts} state @param {string} repo */
   function selected(state, repo) {
-    return { claude: '', codex: '', ...state.assignments[projectKey(repo)] };
+    return { ...standardAccounts(), ...state.assignments[projectKey(repo)] };
   }
 
   function assign(repo, agent, id) {
@@ -158,7 +160,7 @@ function createAccountProfiles({ dataDir }) {
 
   function labels(repo) {
     const { profiles, assignments } = read();
-    /** @type {{claude?: string, codex?: string}} */
+    /** @type {Record<string, string>} */
     const result = {};
     for (const [agent, id] of Object.entries(assignments[projectKey(repo)] || {})) {
       result[agent] = profiles.find((item) => item.id === id)?.name ?? t('Choose an account');

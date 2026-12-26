@@ -15,7 +15,6 @@ const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.ge
 const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
 const settingsIdleMinutesEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-idle-minutes'));
 const settingsLocaleEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-locale'));
-const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
 // Each language by its own name, as language pickers show them.
 const LANGUAGE_NAMES = { en: 'English', ja: '日本語' };
 // What the permission mode and the language selects showed when Settings opened. Save sends each
@@ -30,6 +29,33 @@ let shownIdleMinutes = '';
 let settingsDialog = null;
 let editorInputs = [];
 
+// One checkbox of "Agents to use" per agent (agent-names.js).
+function agentRow(id) {
+  const svg = (name, attributes) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    return node;
+  };
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.name = 'settings-agents';
+  input.value = id;
+  const check = svg('svg', { class: 'check', viewBox: '0 0 16 16', 'aria-hidden': 'true' });
+  check.append(svg('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.75' }));
+  const box = document.createElement('span');
+  box.className = 'checkbox';
+  box.append(input, check);
+  const label = document.createElement('span');
+  label.textContent = AGENT_NAMES[id].label;
+  const row = document.createElement('label');
+  row.className = 'agent-row';
+  row.append(box, label);
+  return row;
+}
+
+// The rows that stand side by side are spaced by the space between them.
+document.getElementById('settings-agent-list').append(...Object.keys(AGENT_NAMES).flatMap((id) => [' ', agentRow(id)]));
+
 function agentInputs() {
   return /** @type {NodeListOf<HTMLInputElement>} */ (settingsEl.querySelectorAll('input[name="settings-agents"]'));
 }
@@ -42,7 +68,7 @@ function option(value, label) {
 }
 
 function fillAgentSelect(select, agents, selected) {
-  select.replaceChildren(...agents.map((agent) => option(agent, AGENT_LABELS[agent])));
+  select.replaceChildren(...agents.map((agent) => option(agent, AGENT_NAMES[agent].label)));
   select.value = agents.includes(selected) ? selected : agents[0];
 }
 
@@ -50,7 +76,17 @@ function updateSettingsChoices(required) {
   const inputs = agentInputs();
   const agents = readAgentChoices(inputs, required || inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, settingsDefaultAgentEl.value);
+  showBranchHint();
   showClaudeChoices(agents);
+}
+
+// Branch name suggestions ask the default agent, and the hint says so only for an agent that makes
+// them. A hidden hint would still be read out as the select's description.
+function showBranchHint() {
+  const hint = document.getElementById('settings-default-agent-hint');
+  hint.hidden = Boolean(settingsDialog?.noBranchNames?.includes(settingsDefaultAgentEl.value));
+  if (hint.hidden) settingsDefaultAgentEl.removeAttribute('aria-describedby');
+  else settingsDefaultAgentEl.setAttribute('aria-describedby', hint.id);
 }
 
 // Claude Code's permission mode is shown only while Claude Code is checked. It keeps its value
@@ -213,6 +249,7 @@ function showSettingsForm(dialog) {
   for (const input of inputs) input.checked = enabled.has(input.value);
   const agents = readAgentChoices(inputs, inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, dialog.defaultAgent);
+  showBranchHint();
   settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
   // An empty mode starts conversations in Manual, as does the extension's 'default'.
   shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
@@ -345,6 +382,7 @@ function settingsFormKey(event) {
 settingsEl.addEventListener('change', (event) => {
   const target = /** @type {HTMLInputElement | null} */ (event.target);
   if (target && target.name === 'settings-agents') updateSettingsChoices(target);
+  else if (target === /** @type {EventTarget} */ (settingsDefaultAgentEl)) showBranchHint();
 });
 settingsSaveEl.addEventListener('click', saveSettings);
 settingsCancelEl.addEventListener('click', () => {

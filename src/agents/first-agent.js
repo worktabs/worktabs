@@ -10,16 +10,18 @@ const { AGENTS, extensionListForAgents } = require('./agents');
  */
 async function chooseFirstAgent(config, ask, save) {
   if (!config.needsAgentChoice) return true;
+  // A button per agent, in this order, then the one that quits.
+  const offered = Object.keys(AGENTS);
   const { response, checkboxChecked } = await ask({
     message: t('Which agent should open in new tabs?'),
     detail: t('Worktabs installs extensions from Open VSX. You can change this later in Settings > Agents.'),
-    checkboxLabel: t('Enable both agents'),
-    buttons: [AGENTS.claude.label, AGENTS.codex.label, t('Quit')],
-    cancelId: 2,
+    checkboxLabel: offered.length === 2 ? t('Enable both agents') : t('Enable all agents'),
+    buttons: [...offered.map((id) => AGENTS[id].label), t('Quit')],
+    cancelId: offered.length,
   });
-  if (response !== 0 && response !== 1) return false;
-  const defaultAgent = response === 0 ? 'claude' : 'codex';
-  const agents = checkboxChecked ? ['claude', 'codex'] : [defaultAgent];
+  const defaultAgent = offered[response];
+  if (!defaultAgent) return false;
+  const agents = checkboxChecked ? offered : [defaultAgent];
   const choice = { agents, defaultAgent };
   try {
     save({ ...config, ...choice }, ['agents', 'defaultAgent']);

@@ -3,6 +3,7 @@ const { setTimeout: delay } = require('timers/promises');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const runNode = require('node:util').promisify(execFile);
+const { logAgents, logHomes } = require('../agents/providers');
 const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
 const { t } = require('../i18n');
 const { toolCredits } = require('../tool-credits');
@@ -45,23 +46,24 @@ function viewerEnvironment() {
 }
 
 // Query code-server's Node, which may be a different version from Electron.
-// In WSL, resolve both roots in the distribution's login environment.
+// In WSL, resolve the agents' folders in the distribution's login environment.
 async function viewerRuntime(manager) {
   const probe = "process.allowedNodeEnvironmentFlags.has('--allow-net')";
   const paths = manager.wsl ? path.posix : path;
   const home = manager.wsl ? manager.home : require('node:os').homedir();
-  let claude = process.env.CLAUDE_CONFIG_DIR;
-  let codex = process.env.CODEX_HOME;
+  const variables = logAgents().map(({ logs }) => logs.home.variable);
+  let env = process.env;
   let needsNetworkFlag;
   if (manager.wsl) {
-    const query = 'JSON.stringify([process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, ' + probe + '])';
-    [claude, codex, needsNetworkFlag] = JSON.parse(await manager.wsl.exec(manager.nodeExe, ['-p', query], { shellEnv: true }));
+    const query = 'JSON.stringify([' + [...variables.map((name) => 'process.env.' + name), probe].join(', ') + '])';
+    const values = JSON.parse(await manager.wsl.exec(manager.nodeExe, ['-p', query], { shellEnv: true }));
+    needsNetworkFlag = values.pop();
+    env = Object.fromEntries(variables.map((name, i) => [name, values[i]]));
   } else {
     const { stdout } = await runNode(manager.nodeExe, ['-p', probe], { windowsHide: true, env: viewerEnvironment(), timeout: 5000 });
     needsNetworkFlag = stdout.trim() === 'true';
   }
-  const root = (custom, fallback) => custom ? paths.resolve(home, custom) : paths.join(home, fallback);
-  return { claude: root(claude, '.claude'), codex: root(codex, '.codex'), needsNetworkFlag };
+  return { ...logHomes(env, home, paths), needsNetworkFlag };
 }
 
 // Both bridges run from -e because code-server's Node cannot load the
@@ -72,6 +74,8 @@ function bridgeArgs(manager, options) {
       fs.readFileSync(path.join(__dirname, 'team.js'), 'utf8') + '\nreturn module.exports; })()');
   const paths = manager.wsl ? path.posix : path;
   const { dir, tool, logs } = options;
+  // The pinned viewers read only Claude Code's and Codex's logs: another agent's folder is neither
+  // granted here nor shown (team.js, visualizer-server.js).
   const reads = [dir, paths.join(logs.claude, 'projects'), paths.join(logs.codex, 'sessions')];
   if (tool === 'office') reads.push(paths.join(logs.codex, 'session_index.jsonl'));
   if (reads.some(file => !paths.isAbsolute(file) || file.includes('*') || file.startsWith('\\\\') || file.startsWith('//'))) {

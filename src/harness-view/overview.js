@@ -281,7 +281,7 @@ function createSessionList(reveal, dismiss) {
     if (line.date) line.date.textContent = dates.stamp(row.lastPromptAt, today);
     if (child) line.node.style.setProperty('--depth', String(Math.min(3, child.depth)));
     line.location.textContent = line.location.title = !row.branch ? row.repo : t('{repo} / {branch}', row);
-    const agent = row.provider === 'codex' ? 'Codex' : 'Claude Code';
+    const agent = AGENT_NAMES[row.provider].label;
     const host = row.host?.startsWith('ssh:') ? t('SSH · {host}', { host: row.host.slice(4) })
       : row.host ? t('WSL · {distro}', { distro: row.host }) : t('Local');
     const identity = t('{agent} · {host}', { agent, host });
@@ -292,9 +292,10 @@ function createSessionList(reveal, dismiss) {
     line.button.setAttribute('aria-label', [line.button.textContent, ...(child ? [line.title.textContent, child.type || ''].filter(Boolean) : []), row.title || t('New conversation'),
       line.location.textContent, identity].join(' · '));
     if (line.hide) {
-      // Only a Claude subagent's own row: a Codex child is a conversation, and a row whose end is
-      // confirmed (done, failed, interrupted) stays until it leaves the period.
-      line.hide.hidden = row.provider === 'codex' || child.display?.state !== 'quiet' || !child.display.subagent;
+      // Only a subagent's own row, which says so (Claude Code's): a child conversation, such as
+      // Codex's, has none, and a row whose end is confirmed (done, failed, interrupted) stays until
+      // it leaves the period.
+      line.hide.hidden = child.display?.state !== 'quiet' || !child.display.subagent;
       line.hide.textContent = t('Dismiss');
       line.hide.title = t('Dismiss subagents not confirmed to end (stops nothing)');
       line.hide.setAttribute('aria-label', [line.hide.textContent, line.title.textContent, child.type || ''].filter(Boolean).join(' · '));

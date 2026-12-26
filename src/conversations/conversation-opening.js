@@ -1,7 +1,8 @@
 // A slow extension host can start long after the workbench. Only a user action may reload it.
 const { randomUUID } = require('node:crypto');
 const { t } = require('../i18n');
-const { confirmCodexThread } = require('./conversation-navigation');
+const { providerOf } = require('../agents/providers');
+const { chatOpened } = require('./first-conversation');
 
 const STALL_MS = 90000;
 const LIMIT_MS = 600000;
@@ -171,10 +172,10 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     // A worktree added just before this choice must not open its initial draft on a later reload.
     tab.newConversation = null;
     const agent = tabAgent(tab);
-    const codex = agent === 'codex';
-    const answer = await callHelper(tab.id, '/new-conversation', { agent, fresh: true }, { result: codex });
+    const { chat } = providerOf(agent);
+    const answer = await callHelper(tab.id, '/new-conversation', { agent, fresh: true }, { result: Boolean(chat.opened) });
     if (!current(tab, request) || tab.server !== 'running') return false;
-    if (codex ? answer?.opened : answer) return true;
+    if (chatOpened(chat, answer)) return true;
     await messageBox({ type: 'warning', message: t('The new chat could not be opened.') });
     return false;
   }
@@ -182,44 +183,43 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
   async function dispatch(tab, request, conversation) {
     const tabId = tab.id;
     const sessionId = conversation.id;
-    const codex = conversation.agent === 'codex';
+    const { agent } = conversation;
+    const { chat } = providerOf(agent);
+    // An agent that reports a failed restore later ends the wait for the conversation by it.
+    const restorable = Boolean(chat.messages?.restoreFailed);
     const valid = () => current(tab, request) && tab.server === 'running' &&
-      (!codex || tab.revealedThread === sessionId);
-    tab.revealedThread = codex ? sessionId : null;
-    if (codex && conversation.ephemeral) {
+      (!restorable || tab.revealedThread === sessionId);
+    tab.revealedThread = restorable ? sessionId : null;
+    tab.revealedAgent = agent;
+    // An agent's own words for a conversation that is not shown come with its panel shown.
+    const explain = async (words) => {
+      await callHelper(tabId, '/show-chat', { agent });
+      if (valid()) await messageBox({ type: 'warning', ...words });
+    };
+    if (conversation.ephemeral && chat.messages?.temporary) {
       request.trace('temporary');
-      await callHelper(tabId, '/show-chat', { agent: 'codex' });
-      if (valid()) await messageBox({ type: 'warning', message: t('The Codex conversation could not be restored.'),
-        detail: t('This is a temporary Codex thread without saved history. Return to the panel that created it.') });
-      return;
+      return explain(chat.messages.temporary());
     }
     request.trace('reveal');
     const answer = await callHelper(tabId, '/reveal', {
-      sessionId: conversation.threadId || sessionId, agent: conversation.agent || 'claude',
+      sessionId: conversation.threadId || sessionId, agent,
     }, { result: true });
     request.trace('helper-response');
-    const opened = codex && answer?.opened ? await confirmCodexThread({ threadId: conversation.threadId, current: valid,
-      read: () => read(tab, conversation.threadId), pause,
+    const opened = chat.confirm && answer?.opened ? await chat.confirm.wait({ threadId: conversation.threadId, current: valid,
+      read: () => read(tab, conversation.threadId, agent), pause,
     }) : answer?.opened;
     if (!valid()) return request.trace('stale');
     request.trace(opened ? 'opened' : 'failed');
-    // Claude can acknowledge the command before its panel switches. SeenConversations
-    // checks the actual visible session. Codex has already confirmed its thread above.
+    // Without a confirmation the helper's answer can come before the panel switches, so
+    // SeenConversations checks which conversation is in view. A confirmed one is in view.
     if (opened && focused()) {
-      if (codex && sessions.markSeen(tabId, sessionId)) pushState();
+      if (chat.confirm && sessions.markSeen(tabId, sessionId)) pushState();
       refreshSeen();
     }
-    if (!opened && !codex) {
-      await messageBox({ type: 'warning', message: t('The conversation could not be opened.'),
-        detail: t('Select the conversation from the chat history or try again.') });
-    }
-    if (codex && !opened) {
-      await callHelper(tabId, '/show-chat', { agent: 'codex' });
-      if (valid()) await messageBox({ type: 'warning', message: t('The Codex conversation could not be opened.'),
-        detail: answer?.reason === 'missing-extension'
-          ? t('The Codex extension is not installed in this tab. Import it in Settings, then try again.')
-          : t('Worktabs tried to open the Codex chat sidebar. Select the conversation from its history, or update the Codex extension and try again.') });
-    }
+    if (opened) return;
+    if (chat.messages?.openFailed) return explain(chat.messages.openFailed(answer?.reason));
+    await messageBox({ type: 'warning', message: t('The conversation could not be opened.'),
+      detail: t('Select the conversation from the chat history or try again.') });
   }
 
   function helperRegistered(tabId, endpoint) {
@@ -262,9 +262,10 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     const tab = tabs.get(tabId);
     if (activeId() !== tabId || tab?.revealedThread !== sessionId) return;
     tab.revealedThread = null;
-    callHelper(tabId, '/show-chat', { agent: 'codex' });
-    messageBox({ type: 'warning', message: t('The Codex conversation could not be restored.'),
-      detail: t('The saved thread may have been archived, deleted, or moved to another Codex home. Select an available conversation from the Codex chat history.') });
+    // The row may have been hidden meanwhile: the tab keeps whose it was.
+    const agent = target(tabId, sessionId)?.agent ?? tab.revealedAgent;
+    callHelper(tabId, '/show-chat', { agent });
+    messageBox({ type: 'warning', ...providerOf(agent).chat.messages.restoreFailed() });
   }
 
   return { progress, respond, newChat, revealSession, helperRegistered, restoreFailed, cancelPending };

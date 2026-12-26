@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { AGENT_NAMES } = require('../src/agents/agent-names');
 const { createSidebarRows } = require('../src/sidebar/rows');
 const model = require('../src/sidebar/model');
 const { activityText, elapsedText, sinceText } = require('../src/sidebar/time');
@@ -28,7 +29,7 @@ function setup({ select = {}, state = {} } = {}) {
     host: Object.fromEntries(['addWorktree', 'showRepoMenu', 'open', 'activate', 'close',
       'showWorktreeMenu', 'showTabMenu', 'openIssue', 'openPull', 'openChecks', 'openGithub',
       'removeWorktree', 'reviewMessage', 'archiveSession', 'dismissQuietChildren', 'revealSession'].map((name) => [name, action(name)])),
-    dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent || 'claude'), rowButton, activityClocks },
+    dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent), rowButton, activityClocks },
     select: {
       keyOf: (value) => value.toLowerCase(), sourceLabel: (value) => value,
       providerOf: () => undefined, approvedOf: () => [], approvedLines: () => [],
@@ -46,7 +47,7 @@ function setup({ select = {}, state = {} } = {}) {
       WAITING_SHORT: 'Waiting', WSL_PATH: /^\\\\wsl\.localhost\\([^\\]+)/i,
       VISIBILITIES: { private: { icon: 'lock', label: 'Private' } },
       PULL_STATES: { merged: { icon: 'pullMerged', label: 'Merged' } },
-      CHECK_ICONS: { success: 'checkPassed' }, AGENT_LABELS: { claude: 'Claude Code', codex: 'Codex' },
+      CHECK_ICONS: { success: 'checkPassed' }, AGENT_NAMES,
     },
     t: (text, values = {}) => text.replace(/\{(\w+)\}/g, (_match, key) => values[key]),
     clock: () => 1000,
@@ -76,7 +77,7 @@ test('Projects updates the inline time and keeps progress in the tooltip and acc
 test('idle Projects rows use the last result, then the saved prompt, never the restore time', () => {
   const { rows, activityClocks } = setup();
   const render = (lastPromptAt, outcome) => rows.renderConversation({ id: 'tab' }, {
-    id: 'thread', state: 'idle', title: 'Saved', since: 1000, lastPromptAt,
+    id: 'thread', agent: 'claude', state: 'idle', title: 'Saved', since: 1000, lastPromptAt,
     display: { state: 'idle', since: 1000, ...outcome },
   });
   const restored = render(500);
@@ -116,7 +117,7 @@ test('conversation rows keep provider labels and prevent archive clicks from rev
 
 test('an agent message can be reviewed without activating the tab or opening a chat', () => {
   const { rows, calls } = setup();
-  const conversation = { id: 'one', state: 'done', since: 0 };
+  const conversation = { id: 'one', agent: 'claude', state: 'done', since: 0 };
   const render = delivery => rows.renderConversation({ id: 'tab' }, { ...conversation, delivery }).querySelector('button.handoff');
   assert.equal(render(null), null);
   assert.equal(render('uncertain'), null);
@@ -135,7 +136,7 @@ test('an agent message can be reviewed without activating the tab or opening a c
 
 test('the conversation a chat in view shows is the row marked, and its worktree row keeps only its line', () => {
   const { rows } = setup();
-  const conversation = { id: 'one', title: 'Review', state: 'idle', since: 0 };
+  const conversation = { id: 'one', agent: 'claude', title: 'Review', state: 'idle', since: 0 };
   const shown = rows.renderConversation({ id: 'tab' }, { ...conversation, shown: true });
   assert.equal(shown.classList.contains('active'), true);
   assert.equal(shown.getAttribute('aria-selected'), 'true');
@@ -280,7 +281,7 @@ test('a repository row leaves its owner to the owner row above it', () => {
 test('a finished row with background commands keeps its outcome and shows a chip with their count', () => {
   const { rows } = setup();
   const row = rows.renderConversation({ id: 'tab' }, {
-    id: 'thread', title: 'Wait for CI', state: 'done', since: 1000, background: 2,
+    id: 'thread', agent: 'claude', title: 'Wait for CI', state: 'done', since: 1000, background: 2,
     display: { state: 'idle', since: 1000, outcome: 'completed', outcomeAt: 1000, background: 2 },
   });
   const chip = row.querySelector('.background-chip');
@@ -290,7 +291,7 @@ test('a finished row with background commands keeps its outcome and shows a chip
   assert.match(row.title, /Background commands: 2/);
   assert.equal(row.getAttribute('aria-label'), row.title);
   assert.equal(row.querySelector('.archive-session'), null);
-  const plain = rows.renderConversation({ id: 'tab' }, { id: 'other', title: 'Plain', state: 'done', display: { state: 'idle', since: 1000 } });
+  const plain = rows.renderConversation({ id: 'tab' }, { id: 'other', agent: 'claude', title: 'Plain', state: 'done', display: { state: 'idle', since: 1000 } });
   assert.equal(plain.querySelector('.background-chip'), null);
   assert.ok(plain.querySelector('.archive-session'));
 });
@@ -298,7 +299,7 @@ test('a finished row with background commands keeps its outcome and shows a chip
 test('a possible stall stops the spinner, and a settled row offers × for its silent children', () => {
   const { rows, calls } = setup();
   const stalled = rows.renderConversation({ id: 'tab' }, {
-    id: 'stalled', title: 'Refactor', state: 'working',
+    id: 'stalled', agent: 'claude', title: 'Refactor', state: 'working',
     display: { state: 'working', since: 0, progress: 0, possibleStall: true, children: 0, quietChildren: 2 },
   });
   assert.ok(stalled.querySelector('.dot.working.stalled'));
@@ -308,7 +309,7 @@ test('a possible stall stops the spinner, and a settled row offers × for its si
   assert.match(stalled.title, /Subagents not responding: 2/);
 
   const settled = rows.renderConversation({ id: 'tab' }, {
-    id: 'settled', title: 'Refactor', state: 'working',
+    id: 'settled', agent: 'claude', title: 'Refactor', state: 'working',
     display: { state: 'done', since: 0, progress: 0, settled: true, children: 0, quietChildren: 6 },
   });
   assert.ok(settled.querySelector('.dot.done'));
@@ -321,7 +322,7 @@ test('a possible stall stops the spinner, and a settled row offers × for its si
 
   // Once dismissed, the chip and × go and the tooltip says what was hidden.
   const dismissed = rows.renderConversation({ id: 'tab' }, {
-    id: 'settled', title: 'Refactor', state: 'working',
+    id: 'settled', agent: 'claude', title: 'Refactor', state: 'working',
     display: { state: 'done', since: 0, progress: 0, settled: true, children: 0, quietChildren: 0, hiddenChildren: 6 },
   });
   assert.equal(dismissed.querySelector('.quiet-chip'), null);

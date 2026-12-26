@@ -2,7 +2,8 @@
 // update or restore, so directory names and previously resolved paths are not authoritative.
 const fs = require('fs');
 const path = require('path');
-const { AGENTS } = require('./agents');
+const { AGENTS, requireAgent } = require('./agents');
+const { providerOf } = require('./providers');
 const { readExtensionIndex } = require('../code-server/extension-index');
 const { t } = require('../i18n');
 const { gitMessage } = require('../commands');
@@ -11,30 +12,33 @@ const { parseLinuxPath, wslDistro } = require('../wsl/wsl');
 const PLATFORMS = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 const ARCHS = { x64: 'x86_64', arm64: 'aarch64' };
 
+const executable = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
+
+// The agent's command line (cli.js in its folder).
+function cliOf(agent) {
+  const cli = providerOf(requireAgent(agent).id)?.cli;
+  if (!cli) throw new Error(`No command line for agent: ${agent}`);
+  return cli;
+}
+
 function setupMessage(agent, folder) {
+  const cli = cliOf(agent);
   const wsl = parseLinuxPath(folder);
   if (wsl?.distro.startsWith('ssh:')) return t('Open a tab on {host} to install the {name} extension before retrying.', { host: wsl.distro.slice(4), name: AGENTS[agent].label });
-  if (wsl) {
-    return agent === 'codex'
-      ? t('The Codex extension or its executable is missing or incompatible in WSL {distro}. Enable Codex in Settings and open a tab in that distribution to install it from Open VSX, or import a matching Linux Codex extension in Settings > Extensions and updates.', { distro: wsl.distro })
-      : t('The Claude Code extension or its executable is missing or incompatible in WSL {distro}. Enable Claude in Settings and open a tab in that distribution to install it, or import a matching Linux extension in Settings > Extensions and updates.', { distro: wsl.distro });
-  }
-  return agent === 'codex'
-    ? t('The Codex extension or its executable is missing or incompatible. Enable Codex in Settings to install it from Open VSX, or check for updates and select an Open VSX version or import Codex in Settings > Extensions and updates.')
-    : t('The Claude Code extension or its executable is missing or incompatible. Enable Claude in Settings and open a tab to install it, or reinstall it through Settings > Extensions and updates.');
+  return wsl ? cli.missingInWsl(wsl.distro) : cli.missing();
 }
 
 function setupError(agent, folder) {
   return Object.assign(new Error(setupMessage(agent, folder)), { code: 'AGENT_CLI_SETUP' });
 }
 
-// Both chat's Codex proxy and branch suggestions use this selection. Claude's native binary
-// is at a fixed location inside a platform-specific extension payload.
+// Both chat's Codex proxy and branch suggestions use this selection.
 /**
  * @param {{ files: AgentCliFiles, extensionsDir: string, agent: string, platform?: string, arch?: string }} options
  * @returns {Promise<string | null>}
  */
 async function extensionBinary({ files, extensionsDir, agent, platform = process.platform, arch = process.arch }) {
+  const cli = cliOf(agent);
   let installed;
   try { installed = await readExtensionIndex(files, extensionsDir); } catch (error) {
     if (error instanceof SyntaxError || ['ENOENT', 'INVALID_EXTENSION_INDEX'].includes(error.code)) return null;
@@ -45,9 +49,8 @@ async function extensionBinary({ files, extensionsDir, agent, platform = process
   const location = extension.relativeLocation;
   const target = extension.targetPlatform;
   if (target && target !== 'undefined' && target !== 'universal' && target !== `${platform}-${arch}` && !(platform === 'darwin' && target === 'darwin-universal')) return null;
-  return agent === 'codex'
-    ? files.join(extensionsDir, location, 'bin', `${PLATFORMS[platform]}-${ARCHS[arch]}`, platform === 'win32' ? 'codex.exe' : 'codex')
-    : files.join(extensionsDir, location, 'resources', 'native-binary', platform === 'win32' ? 'claude.exe' : 'claude');
+  const names = { system: PLATFORMS[platform], machine: ARCHS[arch], executable: (name) => executable(name, platform) };
+  return files.join(extensionsDir, location, ...cli.binary(names));
 }
 
 const localFiles = {
@@ -84,6 +87,8 @@ const localFiles = {
  * @returns {Promise<string>}
  */
 async function resolveAgentCli(folder, agent, { extensionsDir, files = localFiles, platform = process.platform, arch = process.arch, distro = wslDistro } = {}) {
+  // Before anything runs in a distribution, for an agent without a command line.
+  cliOf(agent);
   const wsl = parseLinuxPath(folder);
   if (wsl) {
     const linux = distro(wsl.distro);
@@ -124,7 +129,7 @@ function authenticationFailure(output) {
 }
 
 function authenticationMessage(agent, folder) {
-  const name = AGENTS[agent].label;
+  const name = requireAgent(agent).label;
   const wsl = parseLinuxPath(folder);
   if (wsl?.distro.startsWith('ssh:')) return t('Sign in to {name} in a tab on {host}, then retry.', { name, host: wsl.distro.slice(4) });
   return wsl

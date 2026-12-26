@@ -7,9 +7,11 @@
 // origin (port), so this happens on every new port: a tab opened for the first time (a new
 // worktree's), or one whose port was taken.
 
+const { PROVIDERS } = require('../agents/providers');
 const { sleep } = require('../util');
 
-const AGENT_CHAT_VIEWS = ['workbench.view.extension.claude-sidebar-secondary', 'workbench.view.extension.codexSecondaryViewContainer'];
+// The agents' chat views, by the id VS Code gives each.
+const AGENT_CHAT_VIEWS = Object.values(PROVIDERS).flatMap(({ chat }) => (chat.view ? [chat.view] : []));
 // VS Code's own chat, the view the secondary side bar shows first.
 const BUILT_IN_CHAT = 'workbench.panel.chat';
 

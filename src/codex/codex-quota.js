@@ -14,6 +14,7 @@ function quotaWindow(value) {
 function quotaBuckets(value) {
   const multiple = value?.rateLimitsByLimitId;
   const entries = multiple && typeof multiple === 'object' && !Array.isArray(multiple)
+    // eslint-disable-next-line no-restricted-syntax -- the limit's ID where the answer gives none, not an agent
     ? Object.entries(multiple) : value?.rateLimits ? [[value.rateLimits.limitId || 'codex', value.rateLimits]] : [];
   return entries.filter(([, bucket]) => bucket && typeof bucket === 'object').map(([id, bucket]) => ({
     id: typeof bucket.limitId === 'string' && bucket.limitId ? bucket.limitId : id,
