@@ -257,7 +257,7 @@ test('explicit workbench actions skip the covered browser and preserve immersed 
       assert.equal(await harness.openFile(revision, 'AGENTS.md'), true);
     } else harness.tabActivated();
     assert.equal(harness.header().mode, 'code');
-    assert.equal(harness.header().immersive, true);
+    assert.equal(harness.header().view, 'chat');
     assert.equal(github.view().getVisible(), false);
     if (action !== 'tab') assert.deepEqual(calls.slice(-2), [true, 'code']);
   }

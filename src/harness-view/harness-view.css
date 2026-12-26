@@ -169,7 +169,7 @@ nav [hidden] { display: none; }
 #navigation {
   display: flex;
   flex: 1;
-  min-width: 140px;
+  min-width: 170px;
   container: navigation / inline-size;
 }
 
@@ -202,25 +202,32 @@ nav [hidden] { display: none; }
   #tools button { padding-inline: 2px; }
 }
 
+#review b { color: var(--state-done); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Home's tools hide Chat, Review and Code, which leaves the state buttons more room. */
+@container navigation (max-width: 660px) {
+  #tools[hidden] ~ #summary button span { display: none; }
+}
+
 @container navigation (max-width: 560px) {
   #summary button span { display: none; }
 }
 
-@container navigation (max-width: 410px) {
+@container navigation (max-width: 510px) {
   #navigation > button[aria-pressed] span { display: none; }
 }
 
-@container navigation (max-width: 255px) {
+@container navigation (max-width: 305px) {
   #navigation > button[aria-pressed], #summary button, #settings { padding: 0 5px; gap: 3px; }
   #settings { margin-right: 2px; }
 }
 
-@container navigation (max-width: 195px) {
+@container navigation (max-width: 240px) {
   #navigation > button[aria-pressed], #summary button, #settings { padding: 0 3px; gap: 2px; }
   #summary button { font-size: 11px; }
 }
 
-@container navigation (max-width: 164px) {
+@container navigation (max-width: 205px) {
   #navigation > button[aria-pressed], #summary button, #settings { padding: 0 2px; }
 }
 
@@ -686,7 +693,7 @@ h2 {
 }
 
 #inventory { min-width: 0; container-type: inline-size; }
-#review { margin-bottom: 18px; }
+#report-review { margin-bottom: 18px; }
 .findings { border-top: 1px solid var(--border); }
 .finding .m { display: block; }
 .finding > span:last-child { color: var(--accent); white-space: nowrap; }
