@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const model = require('../src/harness-view/security-model');
+const { electronPaths } = require('../src/network/electron-outbound');
 
 const REPO = 'C:\\repos\\api';
 const A = 'C:\\repos\\api';
@@ -108,7 +109,7 @@ test('the Report counts outcomes, destinations and transfer, and leaves HANDOFF 
   const top = model.topDestinations(rows, 2);
   assert.equal(top.count, 5);
   assert.deepEqual(top.items.map((item) => [item.host, item.total, item.ok, item.handoff, item.measured]), [
-    ['github.com', 2, 1, 1, false], ['example.invalid', 1, 0, 0, true],
+    ['github.com', 2, 1, 1, 0], ['example.invalid', 1, 0, 0, 1],
   ]);
   assert.deepEqual(top.items[0].sources, ['app']);
   const { agents, environments } = model.breakdowns(rows);
@@ -131,4 +132,47 @@ test('the detail table sorts by a column and pages, with unmeasured bytes below 
   assert.equal(model.tablePage(rows, { key: 'time', descending: true }, 9, 2).page, 1);
   assert.deepEqual(model.axis(4812), { top: 6000, ticks: [0, 2000, 4000, 6000] });
   assert.deepEqual(model.axis(0), { top: 1, ticks: [0, 1] });
+});
+
+test('connections are told apart by what sent them, and the counts follow the other filters', () => {
+  const rows = [
+    row(), row({ host: 'github.com' }), row({ path: 'core-local', source: { worktree: B } }),
+    row({ path: 'electron-tabs' }), row({ path: 'electron-app', outcome: 'error' }), row({ path: 'external-links', outcome: 'handoff' }),
+  ];
+  assert.deepEqual(rows.map(model.originOf), ['tools', 'tools', 'tools', 'editor', 'app', 'links']);
+  // Every path Electron's part records, so that a new one is not counted as a tool in a tab unnoticed.
+  assert.deepEqual(electronPaths('win32').filter((path) => path.level === 'enforce').map((path) => [path.path, model.originOf(path)]), [
+    ['electron-app', 'app'], ['electron-tabs', 'editor'], ['electron-header', 'app'], ['electron-github', 'app'], ['external-links', 'links'],
+  ]);
+  const filters = model.defaultFilters();
+  assert.deepEqual(model.originCounts(rows, filters), { all: 6, tools: 3, editor: 1, app: 1, links: 1 });
+  // The chosen origin does not change the counts, so the other buttons still say what they would show.
+  assert.deepEqual(model.originCounts(rows, { ...filters, origin: 'editor' }), { all: 6, tools: 3, editor: 1, app: 1, links: 1 });
+  assert.deepEqual(model.originCounts([...rows, open()], { ...filters, worktree: A, outcomes: ['ok'] }), { all: 4, tools: 3, editor: 1, app: 0, links: 0 });
+  assert.equal(model.filterRows(rows, { ...filters, origin: 'tools' }).length, 3);
+  assert.equal(model.filterOpen([open()], { ...filters, origin: 'app' }).length, 0, 'only the tools\' open connections are known');
+  assert.deepEqual(model.breakdowns(rows).origins, [{ name: 'tools', total: 3 }, { name: 'editor', total: 1 }, { name: 'app', total: 1 }, { name: 'links', total: 1 }]);
+});
+
+test('only a connection with nothing to explain is routine', () => {
+  const plain = { mode: 'monitor', matched: { action: 'allow', reason: 'default-allow', rule: null } };
+  const closed = { ...plain, outcome: 'closed', result: 'client_reset' };
+  assert.equal(model.routine(row(plain)), true);
+  assert.equal(model.routine(row({ ...plain, path: 'electron-app', bytesUp: null, bytesDown: null })), true, 'Electron does not measure');
+  assert.equal(model.routine(row(closed)), true, 'the program had its answer and closed the connection');
+  const explained = {
+    'completed with nothing received': { ...plain, bytesDown: 0 },
+    'closed before anything came back': { ...closed, bytesDown: 0 },
+    'closed with nothing sent': { ...closed, bytesUp: 0 },
+    'closed by the other side': { ...closed, result: 'upstream_reset' },
+    'closed because the rules changed': { ...closed, result: 'policy_changed' },
+    'a rule names it': { ...plain, matched: { action: 'allow', reason: 'rule-allow', rule: 'npm' } },
+    'the rules would have denied it': { ...plain, matched: { action: 'deny', reason: 'rule-deny', rule: 'no-paste' } },
+    'another mode': { ...plain, mode: 'standard' },
+    'through a proxy': { ...plain, via: 'upstream-proxy' },
+    refused: { ...plain, outcome: 'rejected', result: 'token_missing' },
+    failed: { ...plain, outcome: 'error', result: 'dns_error' },
+    'no decision kept': { ...plain, matched: null },
+  };
+  for (const [what, fields] of Object.entries(explained)) assert.equal(model.routine(row(fields)), false, what);
 });

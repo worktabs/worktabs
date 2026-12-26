@@ -11,12 +11,15 @@ const securityModel = (() => {
   const OUTCOMES = /** @type {const} */ (['ok', 'closed', 'rejected', 'error']);
   const FEED_OUTCOMES = /** @type {const} */ (['ok', 'closed', 'rejected', 'error', 'handoff']);
   const SOURCE_KEYS = /** @type {const} */ (['repository', 'worktree', 'agent', 'environment']);
+  // What sent a connection, by the path it took: the programs in a tab (agents, terminals,
+  // extensions) through the core, the VS Code page of a tab, Worktabs itself, or a link.
+  const ORIGINS = /** @type {const} */ (['tools', 'editor', 'app', 'links']);
   // A select's value for "none": an app request has no worktree, and no agent is known yet.
   const NONE = '-';
 
   /**
    * @typedef {{ repository: string, worktree: string, agent: string, environment: string,
-   *   destination: string, outcomes: string[], search: string }} Filters
+   *   origin: string, destination: string, outcomes: string[], search: string }} Filters
    * @typedef {{ kind: string, repository: string | null, worktree: string | null, environment: string,
    *   agent: string | null, process: string | null }} Source
    * @typedef {{ id: number, time: number, outcome: string, reason: string, rule: string | null, result: string | null,
@@ -28,7 +31,7 @@ const securityModel = (() => {
 
   /** @returns {Filters} */
   function defaultFilters() {
-    return { repository: '', worktree: '', agent: '', environment: '', destination: '', outcomes: [...FEED_OUTCOMES], search: '' };
+    return { repository: '', worktree: '', agent: '', environment: '', origin: '', destination: '', outcomes: [...FEED_OUTCOMES], search: '' };
   }
 
   // A link handed to another app keeps only its scheme (mailto:), with no host or port.
@@ -41,6 +44,41 @@ const securityModel = (() => {
    */
   const valueOf = (row, key) => row.source[key] || NONE;
 
+  // The paths are listed in electron-outbound.js. Every Electron path but the tabs' pages is one of
+  // Worktabs' own. An open connection has no path: only the core has open ones.
+  /** @param {any} row @returns {typeof ORIGINS[number]} */
+  const originOf = (row) => row.path === 'electron-tabs' ? 'editor' : row.path === 'external-links' ? 'links'
+    : row.path?.startsWith('electron-') ? 'app' : 'tools';
+
+  /**
+   * How many connections each origin has under the other filters, for the origin buttons.
+   * @param {any[]} items
+   * @param {Filters} filters
+   */
+  function originCounts(items, filters) {
+    const counts = { all: 0, tools: 0, editor: 0, app: 0, links: 0 };
+    for (const item of items) {
+      if (!inScope(item, { ...filters, origin: '' }) || (item.outcome && !filters.outcomes.includes(item.outcome))) continue;
+      counts.all++;
+      counts[originOf(item)]++;
+    }
+    return counts;
+  }
+
+  /**
+   * A row with nothing to explain: Monitor let it through, no rule names it, and it ended as
+   * connections do. Many programs (gh, for one) reset the connection once they have their answer.
+   * One that ended with nothing received still gets its explanation, however it ended; Electron's
+   * requests are not measured, so nothing is known there.
+   * @param {any} row
+   */
+  function routine(row) {
+    const ended = row.outcome === 'ok' ? !row.result && row.bytesDown !== 0
+      : row.outcome === 'closed' && row.result === 'client_reset' && row.bytesUp > 0 && row.bytesDown > 0;
+    return ended && row.reason === 'monitor' && row.mode === 'monitor' && !row.via && !row.handoff && !row.prompt
+      && row.matched?.reason === 'default-allow';
+  }
+
   /**
    * Whether a row or an open connection passes the source filters, the destination and the text
    * search. The outcome toggles are left to `passes`, since open connections have no outcome yet.
@@ -51,6 +89,7 @@ const securityModel = (() => {
     for (const key of SOURCE_KEYS) {
       if (filters[key] && valueOf(row, key) !== filters[key]) return false;
     }
+    if (filters.origin && originOf(row) !== filters.origin) return false;
     const destination = filters.destination.trim().toLowerCase();
     if (destination && !destinationText(row).toLowerCase().includes(destination)) return false;
     const search = filters.search.trim().toLowerCase();
@@ -214,13 +253,15 @@ const securityModel = (() => {
     const byHost = new Map();
     for (const row of rows) {
       const key = hostKey(row);
-      const item = byHost.get(key) || { host: key, total: 0, ...emptyCounts(), handoff: 0, up: 0, down: 0, measured: false, sources: new Set() };
+      const item = byHost.get(key) || { host: key, total: 0, ...emptyCounts(), handoff: 0, up: 0, down: 0, measured: 0, unmeasured: 0, sources: new Set() };
       item.total++;
       if (row.outcome in item) item[row.outcome]++;
       if (row.bytesUp !== null || row.bytesDown !== null) {
-        item.measured = true;
+        item.measured++;
         item.up += row.bytesUp || 0;
         item.down += row.bytesDown || 0;
+      } else if (row.outcome !== 'rejected') {
+        item.unmeasured++;
       }
       item.sources.add(row.source.kind === 'workload' ? row.source.repository || row.source.worktree : row.source.kind);
       byHost.set(key, item);
@@ -241,7 +282,8 @@ const securityModel = (() => {
       for (const row of rows) counts.set(valueOf(row, key), (counts.get(valueOf(row, key)) || 0) + 1);
       return [...counts].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
     };
-    return { agents: count('agent'), environments: count('environment') };
+    const origins = ORIGINS.map((name) => ({ name, total: rows.filter((row) => originOf(row) === name).length })).filter((item) => item.total);
+    return { agents: count('agent'), environments: count('environment'), origins };
   }
 
   // What each sortable column of the detail table sorts by. Unmeasured bytes sort below 0 B.
@@ -316,7 +358,7 @@ const securityModel = (() => {
   }
 
   return {
-    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
+    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, originOf, originCounts, routine, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
     reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
   };
 })();
