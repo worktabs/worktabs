@@ -4,15 +4,15 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 
-const { proxyEnv, readUpstream, supportsEnvProxy, upstreamLabel } = require('../src/network/core-env');
+const { proxyAddress, proxyEnv, readUpstream, supportsEnvProxy, upstreamLabel } = require('../src/network/core-env');
 
 const TOKEN = 'ab'.repeat(24);
 
 test('proxy variables carry the token and keep loopback, local services and the user\'s NO_PROXY direct', () => {
-  const env = proxyEnv({ port: 4100, token: TOKEN, base: { no_proxy: 'corp.example, localhost', PATH: '/bin' }, local: ['tab.local:9000'] });
-  assert.equal(env.HTTPS_PROXY, `http://wt:${TOKEN}@127.0.0.1:4100`);
+  const env = proxyEnv({ address: '127.0.0.2', port: 4100, token: TOKEN, base: { no_proxy: 'corp.example, localhost', PATH: '/bin' }, local: ['tab.local:9000'] });
+  assert.equal(env.HTTPS_PROXY, `http://wt:${TOKEN}@127.0.0.2:4100`);
   assert.equal(env.HTTP_PROXY, env.HTTPS_PROXY);
-  assert.equal(env.ALL_PROXY, `socks5h://wt:${TOKEN}@127.0.0.1:4100`);
+  assert.equal(env.ALL_PROXY, `socks5h://wt:${TOKEN}@127.0.0.2:4100`);
   assert.equal(env.https_proxy, env.HTTPS_PROXY);
   assert.equal(env.all_proxy, env.ALL_PROXY);
   assert.equal(env.NO_PROXY, 'localhost,127.0.0.1,::1,tab.local:9000,corp.example');
@@ -21,8 +21,16 @@ test('proxy variables carry the token and keep loopback, local services and the 
   assert.equal(env.PATH, undefined, 'only the proxy variables');
 });
 
+test('on Windows the proxy is at a loopback address Codex\'s sandbox does not open its firewall for', () => {
+  // Codex opens the ports of proxy URLs whose host is one of these, to every loopback address.
+  const opened = ['127.0.0.1', 'localhost', '[::1]'];
+  assert.ok(!opened.includes(proxyAddress('win32')));
+  assert.match(proxyAddress('win32'), /^127\./, 'only this machine can reach it');
+  assert.equal(proxyAddress('darwin'), '127.0.0.1', 'the only loopback address macOS has');
+});
+
 test('every spelling the tab would have had is replaced, so no old proxy is left behind', () => {
-  const env = proxyEnv({ port: 1, token: TOKEN, base: { Https_Proxy: 'http://old:1', No_Proxy: 'a.example' }, nodeEnvProxy: true });
+  const env = proxyEnv({ address: '127.0.0.2', port: 1, token: TOKEN, base: { Https_Proxy: 'http://old:1', No_Proxy: 'a.example' }, nodeEnvProxy: true });
   assert.equal(env.Https_Proxy, env.HTTPS_PROXY);
   assert.equal(env.No_Proxy, 'localhost,127.0.0.1,::1,a.example');
   assert.equal(env.NODE_USE_ENV_PROXY, '1');

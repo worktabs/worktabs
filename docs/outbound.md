@@ -251,10 +251,10 @@ Recording is off by default. Turn it on in **Worktabs settings > Network > Outbo
 
 ### What a tab gets
 
-Each launch of a tab gets a scope: a listener on `127.0.0.1` with a port of its own and a random token. The tab's code-server starts with these variables, which its extensions, agents, terminals and their child processes inherit:
+Each launch of a tab gets a scope: a listener on this machine with a port of its own and a random token. The tab's code-server starts with these variables, which its extensions, agents, terminals and their child processes inherit:
 
-- `HTTP_PROXY` and `HTTPS_PROXY`: `http://wt:<token>@127.0.0.1:<port>`.
-- `ALL_PROXY`: `socks5h://wt:<token>@127.0.0.1:<port>`, for tools that speak SOCKS5 only.
+- `HTTP_PROXY` and `HTTPS_PROXY`: `http://wt:<token>@<address>:<port>`. The address is `127.0.0.2` on Windows ([why](#codexs-sandbox)) and `127.0.0.1` on macOS.
+- `ALL_PROXY`: `socks5h://wt:<token>@<address>:<port>`, for tools that speak SOCKS5 only.
 - `NO_PROXY`: `localhost`, `127.0.0.1`, `::1` and your own `NO_PROXY` entries. The tab's code-server, hooks, local MCP and any service on this machine stay direct, as do the hosts you already exempted.
 - `NODE_USE_ENV_PROXY=1`, when the code-server's Node supports it. Without it Node's `fetch` and `http.request` ignore the proxy variables. Worktabs reads the Node major version from code-server's `package.json` (`engines.node`) and sets the variable for Node 24 and later. code-server 4.139.1, the default, declares Node 24 (4.151.0 ships Node 24.22.3).
 
@@ -266,6 +266,17 @@ The token is how the core knows which worktree a connection belongs to. A connec
 - A wrong token, or still no token after the challenge, is refused. SOCKS5 clients must log in with the token (RFC 1929). One that offers no login is refused after its destination is read, so the attempt is still recorded.
 - Tokens are compared in constant time, and the listeners accept only loopback connections.
 - Any program on this machine, including other users', can reach a loopback port. A scope keeps at most 64 connections that have not shown its token, and the core at most 1,024 connections in all. A connection past either limit is closed at once, so someone who finds a scope's port can slow that scope but cannot exhaust the core or reach the other scopes. If Worktabs reads the core's events too slowly, the core drops events and counts them in its stats rather than holding them all.
+
+### Codex's sandbox
+
+On Windows, Codex can run commands with networking off. They run as a separate Windows user whose outgoing connections Codex's firewall rules block. The rules leave open the ports of proxy variables that name `127.0.0.1` or `localhost`. A core on such an address would cause two problems:
+
+- A command with networking off could reach the internet through the core.
+- The rules cover the whole machine, but each tab has a port of its own that changes at each start. Codex would ask Windows for administrator rights after every start and each time it runs in another tab.
+
+The core therefore listens on `127.0.0.2`, which only this machine can reach too. Codex keeps that address blocked for commands with networking off, so they do not reach the core and are not recorded. Commands Codex runs with networking on use the core and are recorded.
+
+After you update from a preview that used `127.0.0.1`, Codex asks once more, to remove the port it had opened.
 
 ### What is recorded
 
