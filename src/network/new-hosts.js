@@ -42,17 +42,18 @@ const SAVE_DELAY = 1000;
 const COUNT_DELAY = 30_000;
 
 /**
- * Whether it was sent by a tab. The update probe uses the tabs' paths too, but it is Worktabs
- * itself. An unknown source stays in: it is a tab's page that could not be told apart.
+ * Whether it counts. The update probe's page uses the tabs' paths too, but it is Worktabs itself.
+ * An unknown source counts: a tab's page that could not be told apart, or an extension that the
+ * update probe started.
  * @param {any} row
  */
-const byTab = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app';
+const counts = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app';
 
 /** @param {any} value @param {number} number @returns {NewHost | null} */
 function newHost(value, number) {
   // The same checks as a history record: nothing else in an edited file is taken over.
   const row = historyRecord({ ...value, id: 0, outcome: 'ok', action: 'allow' });
-  if (!row || row.host === null || row.port === null || !byTab(row)) return null;
+  if (!row || row.host === null || row.port === null || !counts(row)) return null;
   const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0 ? /** @type {number} */ (n) : null;
   return {
     number, time: row.time, path: row.path, protocol: row.protocol, host: row.host, port: row.port, source: row.source,
@@ -130,13 +131,17 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @param {any} row
    */
   function entryOf(row) {
-    if (row.host === null || !byTab(row)) return null;
+    if (row.host === null || !counts(row)) return null;
     const host = row.host.toLowerCase();
     const known = found.get(host);
-    if (known || checked.has(host) || found.size >= NEW) return known ?? null;
-    const entry = newHost({ ...row, count: 0, up: null, reason: null }, last + 1);
-    if (!entry) return null;
+    // Found by a source that is not known, a host is still new to the first tab that reaches it.
+    const byTab = known?.source?.kind === 'unknown' && row.source?.kind === 'workload';
+    if (known ? !byTab : checked.has(host) || found.size >= NEW) return known ?? null;
+    const entry = newHost({ ...row, count: known?.count ?? 0, up: known?.up ?? null, reason: null }, last + 1);
+    if (!entry) return known ?? null;
     last++;
+    found.delete(host);
+    openers.delete(host);
     found.set(host, entry);
     changed();
     return entry;
@@ -149,14 +154,14 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @returns {boolean} whether it is the first one to its host
    */
   function seen(row, connection = null) {
-    const known = found.has(row.host?.toLowerCase() ?? '');
+    const before = last;
     const entry = entryOf(row);
     if (!entry) return false;
     entry.count++;
     if (row.bytesUp !== null) entry.up = (entry.up ?? 0) + row.bytesUp;
     // The first one to start, not the first to end. It can also go without a word (the core or
     // Worktabs exited, or its last event was lost): then none is marked.
-    const first = !known || (connection !== null && openers.get(entry.host) === connection);
+    const first = entry.number > before || (connection !== null && openers.get(entry.host) === connection);
     if (first) openers.delete(entry.host);
     // The first one says how the host was decided. Until it ends, any other does.
     const decides = first || entry.reason === null;

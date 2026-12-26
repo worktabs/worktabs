@@ -2085,10 +2085,8 @@ app.whenReady().then(async () => {
         galleryInstallSpec: (id) => galleryInstallSpec(id),
         galleryInstalled: (id) => galleryInstalled(id, localTarget()),
         galleryFailed: (id, version, error) => galleryFailed(id, localTarget(), version, error),
-        // Recording, when the user turned it on: each launch gets a scope of the core. The update
-        // probe is Worktabs itself, as its page is (outboundSource).
-        outbound: (tabId, base) => coreService.open({ id: tabId,
-          source: tabs.has(tabId) ? tabSource(tabs.get(tabId)) : tabId === UPDATE_PROBE_ID ? APP_SOURCE : { kind: 'unknown' } },
+        // Recording, when the user turned it on: each launch gets a scope of the core.
+        outbound: (tabId, base) => coreService.open({ id: tabId, source: tabs.has(tabId) ? tabSource(tabs.get(tabId)) : { kind: 'unknown' } },
           base, { nodeEnvProxy: supportsEnvProxy(codeServerDir) }),
       });
       manager.on('exit', onServerExit);

@@ -72,7 +72,7 @@ test('only what a tab sends counts, however it ended', (t) => {
   assert.equal(hosts.seen(row('refused.example', { outcome: 'rejected', action: 'deny', bytesUp: 0 })), true);
 });
 
-test('what the update probe sends on the paths of a tab does not make a host known', (t) => {
+test('what Worktabs itself sends on the paths of a tab does not make a host known', (t) => {
   const app = { ...source, kind: 'app', repository: null, worktree: null };
   const probe = [row('open-vsx.org', { path: 'electron-tabs', source: app }), row('api.example', { source: app })];
   const still = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'long.example', port: 443, kind: 'connect', source: app, up: 9, down: 0 });
@@ -95,8 +95,39 @@ test('what the update probe sends on the paths of a tab does not make a host kno
     assert.equal(hosts.seen(probe[1]), false);
     assert.equal(hosts.get('api.example')?.count, 1);
   }
-  // A tab's page that cannot be told apart is listed: it is not Worktabs.
-  assert.equal(live.seen(row('odd.example', { path: 'electron-tabs', source: { ...app, kind: 'unknown' } })), true);
+});
+
+test('a host found by an unknown source is listed, and new again to the first tab that reaches it', (t) => {
+  const unknown = { ...source, kind: 'unknown', repository: null, worktree: null };
+  const dir = tempDir(t);
+  const hosts = open(dir);
+  hosts.load();
+  assert.equal(hosts.seen(row('odd.example', { source: unknown })), true);
+  assert.equal(hosts.seen(row('odd.example', { source: unknown })), false);
+  assert.equal(hosts.seen(row('other.example', { source: unknown })), true);
+  hosts.close();
+  // Also after a new start, and whether the tab's connection is seen open first or only ended.
+  const later = open(dir);
+  later.load();
+  assert.equal(later.seen(row('odd.example', { time: 9 }), '1:1'), true);
+  assert.deepEqual(names(later), ['odd.example', 'other.example']);
+  assert.deepEqual([later.get('odd.example')?.source, later.list().items[0].count, later.list().items[0].time], [source, 3, 9]);
+  assert.equal(later.seen(row('odd.example'), '1:2'), false, 'once');
+  assert.equal(later.seen(row('odd.example', { source: unknown }), '1:3'), false, 'the tab stays the first');
+  assert.deepEqual(later.get('odd.example')?.source, source);
+  later.opened([/** @type {any} */ ({ key: '1:4', since: 10, protocol: 'https', host: 'other.example', port: 443, kind: 'connect', source, up: 0, down: 0 })]);
+  assert.equal(later.seen(row('other.example', { source: unknown }), '1:5'), false);
+  assert.equal(later.seen(row('other.example'), '1:4'), true);
+  // Checked is checked, whoever found it. What a page drew before the tab came does not cover the tab.
+  const page = open(tempDir(t));
+  page.load();
+  page.seen(row('odd.example', { source: unknown }));
+  const { last } = page.list();
+  page.seen(row('odd.example'));
+  page.check({ through: last });
+  assert.deepEqual(names(page), ['odd.example']);
+  page.check({ host: 'odd.example' });
+  assert.equal(page.seen(row('odd.example')), false);
 });
 
 test('a connection still open lists its host, and is still the first when it ends', (t) => {
