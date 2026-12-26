@@ -2,6 +2,7 @@
 // side by side, the side bar's width as its edge is dragged, and the window's place and size kept
 // in window.json for the next start. The window, its views and the displays are injected.
 const fs = require('fs');
+const { VIEWS } = require('../views');
 const { isHomePage } = require('./harness-view');
 const { DEFAULT_WIDTH, fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
 
@@ -53,7 +54,7 @@ function restoredWindowState(saved, screen) {
 }
 
 // `views()`: { win, sidebar, dialogView, harnessView }, once the window is made.
-function createWindowLayout({ file, screen, views, tabs, chatChosen = () => false, header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }) }) {
+function createWindowLayout({ file, screen, views, tabs, view = () => 'code', header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the default one, which a double
@@ -63,7 +64,9 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
   let drag = null;
 
   const widths = {};
-  const slot = (chat) => chat ? 'chatWidth' : 'codeWidth';
+  const slot = (chosen) => `${chosen}Width`;
+  // Review takes Code's width until the person has set one there.
+  const preferredWidth = (chosen) => widths[slot(chosen)] ?? (chosen === 'review' ? widths.codeWidth : undefined);
   let observedWidth;
   let openingSize;
 
@@ -90,11 +93,11 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
     const restored = restoredWindowState(saved, screen);
     maximized = restored.maximized;
     sidebarWidth = restored.sidebarWidth;
-    for (const key of ['chatWidth', 'codeWidth']) {
+    for (const key of VIEWS.map(slot)) {
       const width = saved?.[key];
       if (Number.isSafeInteger(width) && width > 0) widths[key] = width;
     }
-    const preferred = widths[slot(chatChosen())];
+    const preferred = preferredWidth(view());
     if (preferred) {
       restored.bounds = fitWidth(restored.bounds, preferred);
       openingSize = { width: restored.bounds.width, height: restored.bounds.height };
@@ -106,8 +109,8 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
   function measure(win) {
     const bounds = win.getNormalBounds();
     if (normal(win) && bounds.width !== observedWidth) {
-      const key = slot(chatChosen());
-      const preferred = widths[key];
+      const key = slot(view());
+      const preferred = preferredWidth(view());
       // A display resize can clamp the frame before the delayed save runs.
       if (observedWidth !== undefined && (!preferred || bounds.width !== fitWidth(bounds, preferred).width)) {
         widths[key] = bounds.width;
@@ -130,7 +133,7 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
     observedWidth = win.getNormalBounds().width;
   }
 
-  function switchWidth(chat) {
+  function switchWidth(chosen) {
     const { win } = views();
     if (!win || win.isDestroyed()) return () => {};
     const bounds = measure(win);
@@ -142,7 +145,7 @@ function createWindowLayout({ file, screen, views, tabs, chatChosen = () => fals
     return () => {
       if (!free || win.isDestroyed() || !normal(win)) return;
       const current = measure(win);
-      const next = fitWidth(current, widths[slot(chat)]);
+      const next = fitWidth(current, preferredWidth(chosen));
       if (next.width === current.width) return;
       applyBounds(win, next);
       layout();

@@ -46,9 +46,9 @@ function attachHeader(closeReport) {
       button.querySelector('b').textContent = String(count);
     }
   });
-  for (const [id, shown] of /** @type {const} */ ([['chat', true], ['code', false]])) {
+  for (const id of /** @type {const} */ (['chat', 'review', 'code'])) {
     const button = /** @type {HTMLButtonElement} */ ($(id));
-    button.addEventListener('click', () => runPending(button, null, () => window.host.showChat(shown)));
+    button.addEventListener('click', () => runPending(button, null, () => window.host.showView(id)));
   }
   // The Security view lives in this page; only the main frame's bridge has its calls.
   const security = typeof createSecurityView === 'function' && window.host.securityGet ? createSecurityView({ host: window.host }) : null;
@@ -83,7 +83,7 @@ function attachHeader(closeReport) {
     const account = $('active-account');
     account.hidden = !header.accountLabel;
     account.title = account.textContent = header.accountLabel || '';
-    const { empty, visible, mode, canBrowse, canGraph, chat, canChat, immersive } = header;
+    const { empty, visible, mode, canBrowse, canGraph, chat, canChat, view, unreviewed } = header;
     const browsing = mode === 'github';
     const graph = mode === 'viewer';
     const showing = mode === 'harness';
@@ -107,12 +107,23 @@ function attachHeader(closeReport) {
     $('chat').hidden = home || !chat;
     /** @type {HTMLButtonElement} */ ($('chat')).disabled = !canChat;
     $('chat').title = canChat ? t('Chat') : t('Chat is available once VS Code has started and the folder is trusted');
-    $('chat').setAttribute('aria-pressed', String(mode === 'code' && Boolean(immersive)));
+    $('chat').setAttribute('aria-pressed', String(mode === 'code' && view === 'chat'));
+    const review = /** @type {HTMLButtonElement} */ ($('review'));
+    review.hidden = home || !chat;
+    review.disabled = !canChat;
+    const reviewLabel = !unreviewed ? t('Review')
+      : unreviewed === 1 ? t('Review, 1 changed file') : t('Review, {count} changed files', { count: unreviewed });
+    review.setAttribute('aria-label', reviewLabel);
+    review.title = canChat ? reviewLabel : t('Review is available once VS Code has started and the folder is trusted');
+    review.setAttribute('aria-pressed', String(mode === 'code' && view === 'review'));
+    const number = review.querySelector('b');
+    number.hidden = !unreviewed;
+    number.textContent = String(unreviewed || '');
     $('code').hidden = home || (!visible && !canBrowse && !chat && !(security && header.canSecurity));
     $('github').hidden = home || !canBrowse;
     $('github').setAttribute('aria-pressed', String(browsing));
     $('github-bar').hidden = !browsing;
-    $('code').setAttribute('aria-pressed', String(mode === 'code' && !immersive));
+    $('code').setAttribute('aria-pressed', String(mode === 'code' && view === 'code'));
     // The approvals waiting (src/network/prompts.js): one count per card, the answers needed.
     const pending = security && header.canSecurity ? header.securityPending || 0 : 0;
     // Home keeps the button only while an answer is needed, so that one is not missed there.

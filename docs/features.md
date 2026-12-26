@@ -108,6 +108,7 @@ The worktree you pick in the tree opens in a tab with VS Code itself (code-serve
 
 - Edit, search, and use the terminal, git, and extensions as in VS Code. The agent chat panel (5) is part of it too.
 - Press **Chat** in the title bar to show only the agent chat, and **Code** to bring the whole VS Code back ([usage.md, "Immersive chat"](usage.md#immersive-chat)).
+- Press **Review** after an agent finishes to see the chat, Source Control and the diffs of all changed files. A number beside it counts the changed files you have not reviewed ([usage.md, "Review"](usage.md#review)).
 - Switch between worktrees from the tree, or with Ctrl+Alt+PageUp and PageDown. Each worktree keeps its own VS Code, with its open files and layout.
 - Change a setting such as the theme or the font once: the tabs of one repository's worktrees share it.
 - Suspend the tabs you are not using to free memory, by hand or after a while (a setting). A suspended tab comes back when you select it, and the tabs open at exit come back on the next start.

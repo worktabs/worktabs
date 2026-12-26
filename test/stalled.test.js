@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { git, makeRepo, tempDir } = require('./support');
 const {
-  DAY, FACTS_TTL, createPullMemo, createStalledFeed, lastTouch, readWorktreeFacts, selectStalled, stalledDays, statusFiles,
+  DAY, FACTS_TTL, createPullMemo, createStalledFeed, lastTouch, readChanges, readWorktreeFacts, selectStalled, stalledDays, statusFiles,
 } = require('../src/repos/stalled');
 const stalledModel = require('../src/harness-view/stalled-model');
 const { createVisualizer } = require('../src/window/visualizer');
@@ -26,8 +26,17 @@ test('the period is a whole number of days from 1 to 365, else 7', () => {
 
 test('git status entries count every change and keep the paths whose times can be read', () => {
   const out = [' M a.js', 'R  new.js', 'old.js', ' D gone.js', '?? notes/', 'A  b c.js', ''].join('\0');
-  assert.deepEqual(statusFiles(out), { count: 5, files: ['a.js', 'new.js', 'notes/', 'b c.js'] });
-  assert.deepEqual(statusFiles(''), { count: 0, files: [] });
+  assert.deepEqual(statusFiles(out), { count: 5, files: ['a.js', 'new.js', 'notes/', 'b c.js'], deleted: ['gone.js'] });
+  assert.deepEqual(statusFiles(''), { count: 0, files: [], deleted: [] });
+});
+
+test('times are read where the worktree is: here, in WSL or on an SSH host', async () => {
+  const asked = [];
+  const deps = { git: async () => ' M src/a.js\0', stat: async (file) => { asked.push(file); return { mtimeMs: 5 }; } };
+  for (const folder of ['ssh://server/home/me/repo', '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo', path.join('work', 'repo')]) {
+    assert.equal((await readChanges(folder, deps)).changeAt, 5);
+  }
+  assert.deepEqual(asked, ['ssh://server/home/me/repo/src/a.js', '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo\\src\\a.js', path.join('work', 'repo', 'src', 'a.js')]);
 });
 
 test('a worktree\'s facts come from git and the times of its changed files', async (t) => {

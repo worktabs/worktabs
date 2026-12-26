@@ -18,6 +18,7 @@ function setup({ focused = false, active = 'other', subagent = false, supported 
   };
   const tab = { id: 't1', name: 'app', branch: 'fix', folder: '/src/app', repo: '/src/app' };
   const timers = [];
+  const finished = [];
   const notices = createSessionNotices({
     Notification, platform, window: () => win, tabs: new Map([['t1', tab]]),
     sessions: {
@@ -30,10 +31,11 @@ function setup({ focused = false, active = 'other', subagent = false, supported 
     revealSession: (...args) => calls.push(['reveal', ...args]),
     refreshGit: (...args) => calls.push(['git', ...args]),
     refreshApproved: () => calls.push('approved'),
+    finished: (of) => finished.push(of.id),
     schedule: (fn, delay) => { const timer = { fn, delay, cleared: false }; timers.push(timer); return timer; },
     cancel: (timer) => { if (timer) timer.cleared = true; },
   });
-  return { notices, calls, shown, tab, timers };
+  return { notices, calls, shown, tab, timers, finished };
 }
 
 test('a state names itself as the side bar does, and other words stay', () => {
@@ -116,4 +118,12 @@ test('an approval notification names the destination and leads to the Security v
   const off = setup({ supported: false });
   off.notices.notifyApproval({ host: 'h.example', port: 80, source: null }, () => {});
   assert.equal(off.shown.length, 0);
+});
+
+test('the changes are read once a conversation ends, not one of a subagent', () => {
+  for (const subagent of [false, true]) {
+    const { notices, finished } = setup({ subagent });
+    for (const state of ['working', 'waiting', 'done', 'error']) notices.onSessionState('t1', 's1', state);
+    assert.deepEqual(finished, subagent ? [] : ['t1', 't1']);
+  }
 });

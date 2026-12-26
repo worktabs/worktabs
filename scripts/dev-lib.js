@@ -210,6 +210,6 @@ async function appText() {
 }
 
 module.exports = {
-  appText, approveFirstOption, badges, call, inPanel, inSidebarChat, log, newSidebarSession, openClaudePanel, run,
+  appText, approveFirstOption, badges, call, dataDir, inPanel, inSidebarChat, log, newSidebarSession, openClaudePanel, run,
   sendInSidebarChat, sendPrompt, sidebarChatShows, sleep, tabNamed, until,
 };

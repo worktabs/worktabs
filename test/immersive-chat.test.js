@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
-const { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, PANEL_WIDTHS_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript } = require('../src/conversations/immersive-chat');
-const { SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
+const { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript } = require('../src/conversations/immersive-chat');
+const { PANEL_WIDTHS_SCRIPT } = require('../src/conversations/panel-widths');
+const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { setChatLayout } = require('../helper-extension/chat-layout');
 
 const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
@@ -18,7 +19,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
   others = [], chat: chosen = false, blocked = new Promise(() => {}), coverLimit } = {}) {
   const calls = [];
-  const choice = { chat: chosen };
+  const choice = { view: chosen ? 'chat' : 'code' };
   const watches = [];
   const state = { view, page };
   const contents = {
@@ -28,10 +29,7 @@ function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = 
       if (js === blockedScript(coverLimit ?? COVER_LIMIT_MS)) return blocked;
       if (js === SECONDARY_VIEW_SCRIPT) return Promise.resolve(state.view);
       if (js === PAGE_STATE_SCRIPT) return Promise.resolve(state.page);
-      if (js.includes('requestAnimationFrame')) return Promise.resolve();
-      if (js === PANEL_WIDTHS_SCRIPT) return Promise.resolve({ sidebar: 300, auxiliarybar: 330 });
-      if (js === resizeScript(300, 'sidebar') || js === resizeScript(330)) { calls.push(['panel', js]); return Promise.resolve({}); }
-      if (js === resizeScript(leftover, 'sidebar')) { calls.push(['drag', leftover]); return Promise.resolve({}); }
+      if (js === PANEL_WIDTHS_SCRIPT) return Promise.resolve({ sidebar: 300, chat: 330 });
       return new Promise((resolve, reject) => watches.push({ resolve, reject }));
     },
     async insertCSS(css) { calls.push(['css', css.match(/margin-top: (\d+)px/)[1]]); return `key${calls.length}`; },
@@ -45,23 +43,25 @@ function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = 
     tabs, runs: (id) => runs.get(id), helpers, switchWidth, tabAgent: () => 'codex',
     async callHelper(_id, route, body, options) {
       if (route === '/active-custom-editor' && options?.result) return customEditor();
+      // Review's side of these presses is in review.test.js.
+      if (route === '/review-layout') return true;
       const what = route === '/chat-layout' ? (body.maximized ? 'maximize' : body.leftover ? 'leftover' : 'restore') : `show ${body.agent}`;
       calls.push(what === 'maximize' ? [what, body.sidebar] : [what]);
       if (gate && what === 'maximize') await gate;
       return what === 'leftover' ? { sidebar: leftover } : !failing.includes(what);
     },
-    rememberChatWidth: async () => calls.push(['width']),
+    seedWidths: async () => calls.push(['seed']), suggestWidths: (widths) => calls.push(['suggest', widths]),
     layout: () => calls.push(['layout', tab.immersive?.insets.top ?? null]),
     changed: () => calls.push(['changed']),
     messageBox: (options) => calls.push(['box', options.type]),
-    chosen: () => choice.chat, keep: (value) => { choice.chat = value; },
-    inFront: (of) => of === tab, coverLimit,
+    chosen: () => choice.view, keep: (value) => { choice.view = value; },
+    inFront: (of) => of === tab, inView: (of) => of === tab, coverLimit, count: { read: () => async () => {}, refresh() {}, unreviewed: () => 0 },
   });
   // The immersive chat as the person's presses do it, for this tab alone.
   // What the press publishes at once, before any tab has followed, is left out of `calls`.
   const pressed = (value) => () => {
     const at = calls.length;
-    const done = chat.choose(value);
+    const done = chat.choose(value ? 'chat' : 'code');
     calls.splice(at);
     return done;
   };
@@ -74,12 +74,12 @@ const names = (calls) => calls.map(([name]) => name);
 test('entering keeps the chat shown, maximizes it and covers the rest; leaving restores', async () => {
   const { chat, tab, calls, watches } = setup({ view: CODEX });
   await chat.enter(tab);
-  assert.deepEqual(names(calls), ['width', 'maximize', 'css', 'layout', 'changed']);
+  assert.deepEqual(names(calls), ['maximize', 'css', 'layout', 'changed']);
   assert.deepEqual(tab.immersive, { insets: { left: 52, top: 35, right: 4, bottom: 32 } });
-  assert.deepEqual(calls[1], ['maximize', 300], 'the helper keeps the side bar width');
+  assert.deepEqual(calls[0], ['maximize', 300], 'the helper keeps the side bar width');
   assert.equal(watches.length, 1);
   await chat.enter(tab);
-  assert.equal(calls.length, 5, 'entering again does nothing');
+  assert.equal(calls.length, 4, 'entering again does nothing');
   calls.length = 0;
   await chat.leave(tab);
   assert.equal(tab.immersive, null);
@@ -93,7 +93,7 @@ test('a hidden side bar or another view gets the agent of the tab first', async 
   for (const view of ['hidden', 'workbench.panel.chat']) {
     const { chat, tab, calls } = setup({ view });
     await chat.enter(tab);
-    assert.deepEqual(names(calls).slice(0, 3), ['width', 'show codex', 'maximize']);
+    assert.deepEqual(names(calls).slice(0, 2), ['show codex', 'maximize']);
   }
 });
 
@@ -118,7 +118,7 @@ test('the last request wins over one still under way', async () => {
   release();
   await Promise.all([entering, leaving]);
   assert.equal(tab.immersive, undefined);
-  assert.deepEqual(names(calls), ['width', 'maximize', 'restore']);
+  assert.deepEqual(names(calls), ['maximize', 'restore']);
 });
 
 test('an answer after the tab closed, restarted or was forgotten changes nothing', async () => {
@@ -133,7 +133,7 @@ test('an answer after the tab closed, restarted or was forgotten changes nothing
     release();
     await entering;
     assert.equal(tab.immersive, undefined, gone);
-    assert.deepEqual(names(calls), ['width', 'maximize'], gone);
+    assert.deepEqual(names(calls), ['maximize'], gone);
   }
 });
 
@@ -204,11 +204,11 @@ test('the page scripts compile, and the CSS moves the command palette down', () 
 test('the layout an immersive chat left when VS Code stopped is undone before anything else', async () => {
   const { chat, tab, calls } = setup({ leftover: 280 });
   await chat.follow(tab, async () => calls.push(['start']));
-  assert.deepEqual(names(calls), ['leftover', 'drag', 'start']);
+  assert.deepEqual(names(calls), ['leftover', 'suggest', 'start', 'seed']);
 
   const clean = setup();
   await clean.chat.follow(clean.tab, () => {});
-  assert.deepEqual(clean.calls, [['leftover']]);
+  assert.deepEqual(clean.calls, [['leftover'], ['seed']]);
 });
 
 test('a tab that registers in Chat is restored, then sized, then entered', async () => {
@@ -216,14 +216,14 @@ test('a tab that registers in Chat is restored, then sized, then entered', async
   const { chat, tab, calls } = setup({ chat: true, leftover: 280 });
   const following = chat.follow(tab, (done) => new Promise(() => { sized = done; calls.push(['start']); }));
   await settle();
-  assert.deepEqual(names(calls), ['leftover', 'drag', 'start'], 'the editor stays while the chat is sized');
+  assert.deepEqual(names(calls), ['leftover', 'suggest', 'start'], 'the editor stays while the chat is sized');
   sized();
   await following;
-  assert.deepEqual(names(calls).slice(3, 5), ['width', 'maximize']);
+  assert.deepEqual(names(calls).slice(3, 5), ['seed', 'maximize']);
   assert.ok(tab.immersive);
   calls.length = 0;
   await chat.follow(tab, () => {});
-  assert.deepEqual(calls, [], 'an extension host that restarts leaves the immersive chat alone');
+  assert.deepEqual(names(calls), ['seed'], 'an extension host that restarts leaves the immersive chat alone');
 });
 
 test('a press while a tab is still starting waits for its sizing, and Code then stays', async () => {
@@ -249,25 +249,25 @@ test('capture every workbench at Code width, and make room for Code before resto
   const { chat, calls, choice, watches } = setup({
     others: ['hidden'], gate,
     switchWidth: (next) => {
-      calls.push(['capture', choice.chat]);
+      calls.push(['capture', choice.view]);
       return () => calls.push(['resize', next]);
     },
   });
-  const entering = chat.choose(true);
+  const entering = chat.choose('chat');
   await settle();
-  assert.deepEqual(calls[0], ['capture', false]);
+  assert.deepEqual(calls[0], ['capture', 'code']);
   assert.equal(names(calls).filter((name) => name === 'maximize').length, 2);
   assert.ok(!names(calls).includes('resize'));
   release();
   await entering;
-  assert.deepEqual(calls.at(-1), ['resize', true]);
+  assert.deepEqual(calls.at(-1), ['resize', 'chat']);
   calls.length = 0;
   watches[0].resolve(chatOnly({ maximized: false }));
   await settle();
   assert.ok(!names(calls).includes('resize'), 'opening a file keeps the window width');
   calls.length = 0;
-  await chat.choose(false);
-  assert.deepEqual(calls.slice(0, 2), [['capture', true], ['resize', false]]);
+  await chat.choose('code');
+  assert.deepEqual(calls.slice(0, 2), [['capture', 'chat'], ['resize', 'code']]);
   assert.ok(names(calls).includes('restore'));
 });
 
@@ -276,26 +276,26 @@ test('Code supersedes an unfinished Chat press without a late width change', asy
   const sizes = [];
   const { chat } = setup({ gate: new Promise((resolve) => { release = resolve; }),
     switchWidth: (next) => () => sizes.push(next) });
-  const first = chat.choose(true);
+  const first = chat.choose('chat');
   await settle();
-  const second = chat.choose(false);
+  const second = chat.choose('code');
   release();
   await Promise.all([first, second]);
-  assert.deepEqual(sizes, [false]);
+  assert.deepEqual(sizes, ['code']);
 });
 
 test('one press applies to every running tab, and only the tab in front says that it failed', async () => {
   const { chat, tab, tabs, choice } = setup({ others: ['t2', 't3'] });
-  await chat.choose(true);
-  assert.equal(choice.chat, true);
+  await chat.choose('chat');
+  assert.equal(choice.view, 'chat');
   assert.deepEqual([...tabs.values()].map((each) => Boolean(each.immersive)), [true, true, true]);
-  await chat.choose(false);
-  assert.equal(choice.chat, false);
+  await chat.choose('code');
+  assert.equal(choice.view, 'code');
   assert.deepEqual([...tabs.values()].map((each) => Boolean(each.immersive)), [false, false, false]);
   assert.ok(tab);
 
   const failing = setup({ others: ['t2'], failing: ['maximize'] });
-  await failing.chat.choose(true);
+  await failing.chat.choose('chat');
   assert.equal(names(failing.calls).filter((name) => name === 'box').length, 1);
 });
 
@@ -308,7 +308,7 @@ test('a tab entering by itself that fails says nothing and stays in the workbenc
   calls.length = 0;
   await chat.follow(tab, () => {});
   assert.ok(!names(calls).includes('maximize'), 'still aside');
-  await chat.choose(true);
+  await chat.choose('chat');
   assert.ok(tab.immersive);
 });
 
@@ -353,17 +353,16 @@ test('following a chat file link chooses Code for all tabs and restores its widt
     {},
   ]) {
     const widths = [];
-    const { chat, tab, tabs, choice, watches, calls } = setup({ others: ['other'], switchWidth: (next) => () => widths.push(next) });
-    await chat.choose(true);
+    const { chat, tab, tabs, choice, watches } = setup({ others: ['other'], switchWidth: (next) => () => widths.push(next) });
+    await chat.choose('chat');
     frameLink(tab, options);
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
-    assert.equal(choice.chat, false);
-    assert.deepEqual(widths, [true, false]);
-    assert.deepEqual(calls.filter(([name]) => name === 'panel').map(([, script]) => script), [resizeScript(300, 'sidebar'), resizeScript(330)]);
+    assert.equal(choice.view, 'code');
+    assert.deepEqual(widths, ['chat', 'code']);
     assert.ok(!tab.immersive && !tabs.get('other').immersive);
-    await chat.choose(true);
-    assert.deepEqual(widths, [true, false, true]);
+    await chat.choose('chat');
+    assert.deepEqual(widths, ['chat', 'code', 'chat']);
   }
 });
 
@@ -378,12 +377,12 @@ test('a file named in a Claude Code tool row restores Code width, as text and as
   ]) {
     const widths = [];
     const { chat, tab, choice, watches } = setup({ customEditor, switchWidth: (next) => () => widths.push(next) });
-    await chat.choose(true);
+    await chat.choose('chat');
     frameLink(tab, { agent: 'anthropic.claude-code', target: '#!', ...options });
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
-    assert.equal(choice.chat, false, options.text);
-    assert.deepEqual(widths, [true, false], options.text);
+    assert.equal(choice.view, 'code', options.text);
+    assert.deepEqual(widths, ['chat', 'code'], options.text);
   }
 });
 
@@ -391,11 +390,11 @@ test('a Claude Code action link or another file leaves the choice alone', async 
   t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
   for (const text of ['Retry', 'x.js', 'lib/index.js', '']) {
     const { chat, tab, choice, watches } = setup();
-    await chat.choose(true);
+    await chat.choose('chat');
     frameLink(tab, { agent: 'anthropic.claude-code', target: '#!', text });
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
-    assert.equal(choice.chat, true, text);
+    assert.equal(choice.view, 'chat', text);
   }
 });
 
@@ -404,11 +403,11 @@ test('an image preview without a Monaco editor restores Code width once the link
   const widths = [];
   const previews = [null, 'file:///c%3A/temp/idle.png'];
   const { chat, tab, watches } = setup({ customEditor: () => previews.shift(), switchWidth: (next) => () => widths.push(next) });
-  await chat.choose(true);
+  await chat.choose('chat');
   frameLink(tab, { agent: 'anthropic.claude-code', target: 'file:///C:/Temp/idle.png', editor: null });
   watches[0].resolve(chatOnly({ maximized: false }));
   await settle();
-  assert.deepEqual(widths, [true, false]);
+  assert.deepEqual(widths, ['chat', 'code']);
 });
 
 test('an unrelated, unavailable or late preview cannot switch the window to Code', async (t) => {
@@ -421,11 +420,11 @@ test('an unrelated, unavailable or late preview cannot switch the window to Code
       return preview;
     });
     const { chat, tab, watches, choice } = setup({ customEditor });
-    await chat.choose(true);
+    await chat.choose('chat');
     frameLink(tab, { target: 'idle.png', editor: null });
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
-    assert.equal(choice.chat, true);
+    assert.equal(choice.view, 'chat');
     if (preview === false) assert.equal(customEditor.mock.callCount(), 1);
   }
 });
@@ -435,18 +434,18 @@ test('a text editor appearing after a preview lookup times out cannot confirm a 
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
   const { chat, tab, watches, choice } = setup({ customEditor: () => { now += 5000; return false; } });
-  await chat.choose(true);
+  await chat.choose('chat');
   frameLink(tab, { initial: null });
   watches[0].resolve(chatOnly({ maximized: false }));
   await settle();
-  assert.equal(choice.chat, true);
+  assert.equal(choice.view, 'chat');
 });
 
 test('a newer click in the other agent takes precedence over a failed link', async (t) => {
   let now = 10000;
   t.mock.method(Date, 'now', () => now);
   const { chat, tab, choice, watches } = setup();
-  await chat.choose(true);
+  await chat.choose('chat');
   frameLink(tab, { target: '/repo/missing.js' });
   const [older] = tab.view.webContents.mainFrame.framesInSubtree;
   now++;
@@ -454,21 +453,21 @@ test('a newer click in the other agent takes precedence over a failed link', asy
   tab.view.webContents.mainFrame.framesInSubtree.unshift(older);
   watches[0].resolve(chatOnly({ maximized: false }));
   await settle();
-  assert.equal(choice.chat, false);
+  assert.equal(choice.view, 'code');
 });
 
 test('wait for the linked model if the editor first shows its previous file', async (t) => {
   let retry;
   t.mock.method(globalThis, 'setTimeout', (done) => { retry = done; });
   const { chat, tab, choice, watches } = setup();
-  await chat.choose(true);
+  await chat.choose('chat');
   frameLink(tab, { initial: 'file:///repo/old.js' });
   watches[0].resolve(chatOnly({ maximized: false }));
   await settle();
-  assert.equal(choice.chat, true);
+  assert.equal(choice.view, 'chat');
   retry();
   await settle();
-  assert.equal(choice.chat, false);
+  assert.equal(choice.view, 'code');
 });
 
 test('a reveal without a successful user file link only changes that tab', async (t) => {
@@ -480,11 +479,11 @@ test('a reveal without a successful user file link only changes that tab', async
     { target: 'file:///repo/%xx' }, { target: '/repo/hidden.js' }, { editor: null }, { background: true }, { banner: true },
   ]) {
     const { chat, tab, tabs, choice, watches } = setup({ others: ['other'] });
-    await chat.choose(true);
+    await chat.choose('chat');
     frameLink(tab, options);
     watches[options.background ? 1 : 0].resolve(chatOnly({ maximized: false, banner: Boolean(options.banner) }));
     await settle();
-    assert.equal(choice.chat, true, JSON.stringify(options));
+    assert.equal(choice.view, 'chat', JSON.stringify(options));
     assert.ok(options.background ? tab.immersive : tabs.get('other').immersive);
   }
 });
@@ -494,30 +493,30 @@ test('a late chat link confirmation does not override a new choice or follow a t
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     const { chat, tab, watches, choice, runs } = setup();
-    await chat.choose(true);
+    await chat.choose('chat');
     frameLink(tab, { gate });
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
-    if (action === 'press') await chat.choose(true);
+    if (action === 'press') await chat.choose('chat');
     if (action === 'activate') chat.activated();
     if (action === 'restart') runs.set(tab.id, {});
     if (action === 'forget') chat.forget(tab);
     release();
     await settle();
-    assert.equal(choice.chat, true, action);
+    assert.equal(choice.view, 'chat', action);
     if (action === 'press') assert.ok(tab.immersive);
   }
 });
 
 test('opening a file another way leaves only that tab in the workbench, until a press or a restart', async () => {
   const { chat, tab, tabs, watches, choice } = setup({ others: ['t2'] });
-  await chat.choose(true);
+  await chat.choose('chat');
   watches[0].resolve(chatOnly({ maximized: false }));
   await settle();
   const other = tabs.get('t2');
   assert.equal(tab.immersive, null);
   assert.ok(other.immersive);
-  assert.equal(choice.chat, true);
+  assert.equal(choice.view, 'chat');
   await chat.follow(tab, () => {});
   assert.ok(!tab.immersive);
   chat.forget(tab);
@@ -537,7 +536,7 @@ test('Restricted Mode does not leave a tab aside once the folder is trusted', as
 test('a press never applies to a tab closed meanwhile', async () => {
   let release;
   const { chat, tab, tabs, calls } = setup({ gate: new Promise((resolve) => { release = resolve; }) });
-  const done = [chat.choose(true), chat.choose(false), chat.choose(true)];
+  const done = [chat.choose('chat'), chat.choose('code'), chat.choose('chat')];
   await settle();
   tabs.clear();
   release();
@@ -555,7 +554,7 @@ test('the cover comes off once the tab is in Chat, or will not be', async () => 
   const cases = {
     entered: ({ chat, tab }) => chat.follow(tab, () => {}),
     failed: ({ chat, tab }) => chat.follow(tab, () => {}),
-    code: ({ chat }) => chat.choose(false),
+    code: ({ chat }) => chat.choose('code'),
     gone: ({ chat, tab }) => chat.forget(tab),
     blocked: () => {},
     limit: () => {},

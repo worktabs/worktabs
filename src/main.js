@@ -102,7 +102,7 @@ const { HarnessRecord } = require('./harness/harness-record');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
-const { createPullMemo, createStalledFeed, readWorktreeFacts } = require('./repos/stalled');
+const { createPullMemo, createStalledFeed, readChanges, readWorktreeFacts } = require('./repos/stalled');
 const { TokenUsage } = require('./usage/token-usage');
 const { PullUsage } = require('./usage/pull-usage');
 const { usageSources } = require('./usage/usage-sources');
@@ -125,10 +125,11 @@ const { placeholderUrl: placeholderPage, tabPlaceholder } = require('./window/pl
 const { createThemeState } = require('./window/theme-state');
 const { createViewState } = require('./window/view-state');
 const { parseLaunchArgs } = require('./conversations/notifications');
-const { ChatWidths } = require('./conversations/secondary-sidebar');
+const { createPanelWidths } = require('./conversations/panel-widths');
 const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleAgentFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
 const { createImmersiveChat } = require('./conversations/immersive-chat');
+const { createReviewCount } = require('./conversations/review-count');
 const { createHelperClient, helperAgent } = require('./tabs/helper-client');
 const { hostKeyAction } = require('./window/host-keys');
 const { createSessionNotices } = require('./conversations/session-notices');
@@ -672,11 +673,9 @@ function pushState() {
 let tabSaveTimer = null;
 let tabsRestored = false;
 
-// The width of the chat in each repository's primary, for the worktrees opened while it does not
-// run (see fitChat).
-const chatWidths = new ChatWidths();
+const panelWidths = createPanelWidths({ tabs, inFront: (tab) => tab.id === lifecycle.activeId, save: saveTabs, view: () => tabStore.view() });
 const tabStore = createTabStore({
-  file: path.join(dataDir, 'tabs.json'), lifecycle, chatWidths,
+  file: path.join(dataDir, 'tabs.json'), lifecycle, panelWidths,
   // Looking into a WSL folder would start its distribution, holding up the start here; a folder
   // that is gone shows when its tab starts.
   present: (folder) => configuredFolder(folder) && (Boolean(parseLinuxPath(folder)) || fs.existsSync(folder)),
@@ -708,7 +707,7 @@ function clearPortStorage(ports) {
 
 const windowLayout = createWindowLayout({
   header: () => ({ open: harness.isOpen(), ...harness.header() }),
-  file: path.join(dataDir, 'window.json'), screen, tabs, chatChosen: tabStore.chatChosen,
+  file: path.join(dataDir, 'window.json'), screen, tabs, view: tabStore.view,
   views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
@@ -749,7 +748,7 @@ function messageBox(options) {
 // ---- Tabs ----------------------------------------------------------------------------------
 
 const createTabView = createTabViews({
-  applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings),
+  applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings), vsCodeLoaded: (tab) => panelWidths.follow(tab),
   guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
   makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
     ...WORKBENCH_VIEW, partition: workbenchSession(tab.folder).partition,
@@ -846,7 +845,7 @@ function tabDependencies() {
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
-      immersiveChat.activated();
+      immersiveChat.activated(tab);
       for (const other of tabs.values()) other.view.setVisible(other === tab);
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
@@ -857,7 +856,6 @@ function tabDependencies() {
     confirm: (tab, action) => confirmStop(tab, action),
     confirmTogether: (tabList, name) => confirmCloseTogether(tabList, name),
     canClose: () => Boolean(win),
-    remember: (tab) => rememberChatWidth(tab),
     reload: (tab) => tab.view.webContents.reload(),
     metadata: (tab) => ({ provider: tabAgent(tab), conversations: sessions.history(tab.id) }),
     restoreMetadata: (tab, entry) => sessions.restoreHistory(tab.id, entry.conversations),
@@ -1455,9 +1453,20 @@ function handleHostKeys(event, input, contents) {
   } else cycleTab(action === 'next' ? 1 : -1);
 }
 
+// Whether the person sees the tab: GitHub, Home, Security and the report cover it.
+const inView = (tab) => tab.id === lifecycle.activeId && !harness.isOpen();
+
+const reviewCount = createReviewCount({
+  tabs, changed: pushState,
+  // Git names the files from the worktree's root, which a tab may open a folder of.
+  read: (tab) => readChanges(tab.root || tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file), limit: 500 }),
+  watching: async (tab) => inView(tab) && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
+});
+
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval } = createSessionNotices({
   Notification, window: () => win, tabs, sessions, activeId: () => lifecycle.activeId,
   refreshSeen: () => seenConversations.refresh(), revealSession, refreshGit, refreshApproved,
+  finished: (tab) => void reviewCount.finished(tab),
 });
 
 const seenConversations = new SeenConversations({
@@ -1487,20 +1496,25 @@ function onSessionsChange(tabId) {
   scheduleTabSave();
 }
 
-const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatPanel({
-  tabs, runs: (id) => lifecycle.runs.get(id), tabIdFor, tabAgent, chatWidths, saveTabs, callHelper,
+const { showAgentChat, startFirstConversation } = createChatPanel({
+  tabs, runs: (id) => lifecycle.runs.get(id), tabAgent, panelWidths, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
 const immersiveChat = createImmersiveChat({
-  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent, rememberChatWidth,
+  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
+  seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
-  chosen: tabStore.chatChosen, keep: tabStore.chooseChat, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId,
+  chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId, inView, count: reviewCount,
+  keep: (view) => {
+    tabStore.chooseView(view);
+    panelWidths.apply();
+  },
 });
 
-// Chat or Code in the header.
-function showChat(shown) {
+// Chat, Review or Code in the header.
+function showView(view) {
   harness.showCode();
-  return immersiveChat.choose(shown);
+  return immersiveChat.choose(view);
 }
 
 // Switches to the tab and brings one of its conversations to the front. The helper
@@ -1655,7 +1669,7 @@ const visualizer = createVisualizer({
 // opened from Home in the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), chatChosen: tabStore.chatChosen,
+  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), view: tabStore.view, unreviewed: reviewCount.unreviewed,
   security: true, securityPending: () => outboundPrompts.list().length,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
@@ -1725,7 +1739,7 @@ function controlHandlers() {
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
     openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
-    chatView: immersiveChat.choose,
+    showView: immersiveChat.choose,
   });
 }
 
@@ -1742,7 +1756,7 @@ registerIpc(ipcMain, appIpcRoutes({
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
   openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(), harnessData: () => harness.get(),
-  showChat,
+  showView,
   openHarnessFile: (sender, revision, file) => sender === harnessView?.webContents && harness.openFile(revision, file),
   canOpenToolLink: (sender) => sender === harnessView?.webContents
     ? harness.header().mode === 'viewer'
@@ -1917,10 +1931,8 @@ app.whenReady().then(async () => {
   const closeGuard = createCloseGuard({
     cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
     installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
-    // The primaries' chat widths, for the worktrees opened after the next start, and the last
-    // transcript lines for the harness record, which will-quit writes.
+    // The last transcript lines for the harness record, which will-quit writes.
     beforeClose: () => Promise.all([
-      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
       claudeObserver.drain(),
       harnessRecord.settle(),
     ]),

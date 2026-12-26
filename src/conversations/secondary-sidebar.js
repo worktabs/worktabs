@@ -51,17 +51,16 @@ function secondaryView(read, options) {
 // ---- The chat's width ----------------------------------------------------------------------
 //
 // VS Code shows the secondary side bar at its own width on a new port (300 pixels), narrow for
-// the chat. A tab opened for the first time takes the width of the chat in its repository's
-// primary, where the person sizes it to their liking; without one, the chat takes a third of the
-// width it shares with the editor. VS Code keeps the width per port from then on, as it keeps one
-// the person drags, so a tab opened before keeps its own.
+// the chat. Until a chat width is known (panel-widths.js), a tab's chat takes a third of the width
+// it shares with the editor.
 
 // The chat's part of the width it shares with the editor: the editor gets twice as much.
 const CHAT_SHARE = 1 / 3;
-// The chat stays as wide as VS Code's default at least, and leaves the editor room for code: a
-// width from the primary may have been read on a wider window, or set narrower than that.
+// The chat stays as wide as VS Code's default at least, and leaves the editor room for code.
 const MIN_CHAT_WIDTH = 300;
 const MIN_EDITOR_WIDTH = 400;
+// The Settings modal is an editor part too.
+const EDITOR_PART = '.monaco-workbench .part.editor:not([class*="modal-editor"])';
 
 // Run in a tab's page: { chat, shared }, the width of the secondary side bar and the width it
 // shares with the editor (the two together), or null when that side bar or the editor is not
@@ -69,25 +68,23 @@ const MIN_EDITOR_WIDTH = 400;
 // Code keeps the side bar's width: a pixel width it keeps whatever the size of the window.
 const CHAT_WIDTH_SCRIPT = `(() => {
   const bar = document.querySelector('.monaco-workbench .part.auxiliarybar');
-  const editor = document.querySelector('.monaco-workbench .part.editor');
+  const editor = document.querySelector('${EDITOR_PART}');
   if (!bar || !editor || !bar.checkVisibility() || !editor.checkVisibility()) return null;
   const chat = Math.round(bar.getBoundingClientRect().width);
   const shared = chat + Math.round(editor.getBoundingClientRect().width);
   return chat > 0 ? { chat, shared } : null;
 })()`;
 
-// Run in a tab's page: drags the sash between the editor and the secondary side bar, as the mouse
-// would, so that the side bar is `width` wide, and returns { chat, shared } as CHAT_WIDTH_SCRIPT
-// reads them after (VS Code keeps each part within its own limits), or null as it does. The
-// extension API has no way to size a part, and VS Code keeps a width a drag leaves as it keeps
-// one the person drags. A sash takes a mousedown on itself, then follows the mousemove and mouseup
-// on its window (VS Code 1.139); an event of a script does not move the focus. The side bar is on
-// the editor's right, or on its left when the primary side bar is on the right. `part`: 'sidebar'
-// drags the primary side bar's sash the same way.
-function resizeScript(width, part = 'auxiliarybar') {
-  return `((width) => {
-  const bar = document.querySelector('.monaco-workbench .part.${part}');
-  const editor = document.querySelector('.monaco-workbench .part.editor');
+// Page function: drags the sash between the editor and a side bar, as the mouse would, so that the
+// side bar is `width` wide, and returns { chat, shared } as CHAT_WIDTH_SCRIPT reads them after (VS
+// Code keeps each part within its own limits), or null as it does. The extension API has no way to
+// size a part, and VS Code keeps a width a drag leaves as it keeps one the person drags. A sash
+// takes a mousedown on itself, then follows the mousemove and mouseup on its window (VS Code
+// 1.139); an event of a script does not move the focus. The secondary side bar is on the editor's
+// right, or on its left when the primary side bar is on the right.
+const RESIZE_PANEL = `(width, part) => {
+  const bar = document.querySelector('.monaco-workbench .part.' + part);
+  const editor = document.querySelector('${EDITOR_PART}');
   if (!bar || !editor || !bar.checkVisibility() || !editor.checkVisibility()) return null;
   const barBox = bar.getBoundingClientRect();
   const right = barBox.left >= editor.getBoundingClientRect().left;
@@ -105,70 +102,42 @@ function resizeScript(width, part = 'auxiliarybar') {
   sash.dispatchEvent(new MouseEvent('mousedown', mouse(x, 1)));
   window.dispatchEvent(new MouseEvent('mousemove', mouse(to, 1)));
   window.dispatchEvent(new MouseEvent('mouseup', mouse(to, 0)));
+  // A hidden tab may not get its ResizeObserver calls before the next sash is looked for.
+  window.worktabsChatLeft?.();
   return ${CHAT_WIDTH_SCRIPT};
-})(${JSON.stringify(width)})`;
+}`;
+
+// RESIZE_PANEL run in a tab's page. `part`: 'sidebar' sizes the primary side bar.
+function resizeScript(width, part = 'auxiliarybar') {
+  return `(${RESIZE_PANEL})(${JSON.stringify(width)}, ${JSON.stringify(part)})`;
 }
 
-// The width the chat of a tab opened for the first time takes, out of `shared` (CHAT_WIDTH_SCRIPT):
-// `primary`, the width of the chat in the repository's primary, or a third of `shared` without
-// one, within the bounds. A window too narrow for both bounds is shared as without one.
-function chatWidth({ shared, primary = null }) {
+// The width a chat takes while none is known: a third of `shared` (CHAT_WIDTH_SCRIPT), within the
+// bounds. A window too narrow for both bounds is shared as without them.
+function chatWidth({ shared }) {
   const third = Math.round(shared * CHAT_SHARE);
   const max = shared - MIN_EDITOR_WIDTH;
-  if (max < MIN_CHAT_WIDTH) return third;
-  const wanted = Number.isFinite(primary) && primary > 0 ? primary : third;
-  return Math.round(Math.min(Math.max(wanted, MIN_CHAT_WIDTH), max));
+  return max < MIN_CHAT_WIDTH ? third : Math.min(Math.max(third, MIN_CHAT_WIDTH), max);
 }
 
-// Repositories whose primary's chat width is kept: those read last.
-const KEPT_WIDTHS = 200;
-
-const isWidth = (width) => Number.isInteger(width) && width > 0;
-
-// The width of the chat in each repository's primary, as last read from its tab, for the tabs
-// opened while it does not run (after the app starts again, say). Kept in tabs.json (chatWidths:
-// lowercase path of the main worktree -> CSS pixels), the one read longest ago first.
-class ChatWidths {
-  constructor({ limit = KEPT_WIDTHS } = {}) {
-    this.limit = limit;
-    this.widths = new Map();
-  }
-
-  // Takes chatWidths from tabs.json.
-  load(saved) {
-    this.widths.clear();
-    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
-    for (const [repo, width] of Object.entries(saved)) if (isWidth(width)) this.widths.set(repo.toLowerCase(), width);
-  }
-
-  // The width last read of the repository's primary, or null.
-  get(repo) {
-    return this.widths.get(repo.toLowerCase()) ?? null;
-  }
-
-  // Keeps `width` as the one read last. Returns whether it changed.
-  set(repo, width) {
-    if (!isWidth(width)) return false;
-    const key = repo.toLowerCase();
-    const changed = this.widths.get(key) !== width;
-    this.widths.delete(key);
-    this.widths.set(key, width);
-    return changed;
-  }
-
-  // chatWidths for tabs.json: the repositories read last, within the limit.
-  toJSON() {
-    return Object.fromEntries([...this.widths].slice(-this.limit));
-  }
+// The agent chat in the secondary side bar, which `show` asks the helper extension for when it is
+// closed or shows something else. Resolves false once `current` says the request is out of date.
+async function ensureAgentChat(run, current, show) {
+  const view = await secondaryView(() => run(SECONDARY_VIEW_SCRIPT));
+  if (!current()) return false;
+  if (!AGENT_CHAT_VIEWS.includes(view) && !(await show())) throw new Error('no chat');
+  return current();
 }
 
 module.exports = {
+  ensureAgentChat,
   AGENT_CHAT_VIEWS,
   BUILT_IN_CHAT,
   CHAT_WIDTH_SCRIPT,
-  ChatWidths,
+  EDITOR_PART,
   MIN_CHAT_WIDTH,
   MIN_EDITOR_WIDTH,
+  RESIZE_PANEL,
   SECONDARY_VIEW_SCRIPT,
   chatWidth,
   firstAnswer,

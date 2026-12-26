@@ -1,25 +1,27 @@
 // tabs.json: the open tabs, the port each tab last used (closed ones too, so a tab's VS Code
 // workbench state survives), when each repository was last used and last prompted,
-// the width of the chat in each repository's primary, and whether Chat or Code is chosen.
+// the widths of the chat and the side bar that the tabs share, and whether Chat, Review or Code is
+// chosen.
 const fs = require('fs');
 const { replaceFile } = require('../replace-file');
+const { VIEWS } = require('../views');
 
 // Repositories whose times are kept, for each kind; older ones sort by name like those never opened.
 const REPO_USED_LIMIT = 200;
 
-// `lifecycle`: the TabLifecycle whose snapshot is kept. `chatWidths`: ChatWidths. `present`:
-// whether a saved tab's folder is still there.
-function createTabStore({ file, lifecycle, chatWidths, present, write = replaceFile, onError = console.error }) {
+// `lifecycle`: the TabLifecycle whose snapshot is kept. `panelWidths`: createPanelWidths().
+// `present`: whether a saved tab's folder is still there.
+function createTabStore({ file, lifecycle, panelWidths, present, write = replaceFile, onError = console.error }) {
   // When the user last used each repository, and last prompted in it (lowercase path -> ms): the
   // New chat picker lists the recent ones first. Kept here as conversation rows go with their tab.
   let repoUsed = new Map();
   let repoPrompted = new Map();
 
-  // Chat or Code in the header, one choice for all tabs (immersive-chat.js).
+  // Chat, Review or Code in the header, one choice for all tabs (immersive-chat.js).
   let view = 'code';
 
-  function chooseChat(chat) {
-    view = chat ? 'chat' : 'code';
+  function chooseView(next) {
+    view = next;
     return save();
   }
 
@@ -55,7 +57,7 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
       ...lifecycle.snapshot(),
       repoUsed: latest(repoUsed),
       repoPrompted: latest(repoPrompted),
-      chatWidths: chatWidths.toJSON(),
+      panelWidths: panelWidths.toJSON(),
       view,
     };
     const text = `${JSON.stringify(data, null, 2)}\n`;
@@ -72,7 +74,7 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
     } catch {
       session = null;
     }
-    view = session?.view === 'chat' ? 'chat' : 'code';
+    view = VIEWS.includes(session?.view) ? session.view : 'code';
   }
 
   function restore() {
@@ -82,12 +84,12 @@ function createTabStore({ file, lifecycle, chatWidths, present, write = replaceF
     if (!saved) return;
     repoUsed = savedTimes(saved.repoUsed);
     repoPrompted = savedTimes(saved.repoPrompted);
-    chatWidths.load(saved.chatWidths);
+    panelWidths.load(saved.panelWidths, saved.chatWidths);
     lifecycle.restore(saved, present);
   }
 
   return {
-    save, readSession, restore, markTabUsed, markTabPrompted, chooseChat, chatChosen: () => view === 'chat',
+    save, readSession, restore, markTabUsed, markTabPrompted, chooseView, view: () => view,
     repoUsed: () => Object.fromEntries(repoUsed), repoPrompted: () => Object.fromEntries(repoPrompted),
   };
 }

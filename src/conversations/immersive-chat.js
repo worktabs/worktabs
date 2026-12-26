@@ -1,4 +1,5 @@
-// Chat or Code is one choice for the app, which only the person changes; every tab follows it. A
+// Chat, Review or Code is one choice for the app, which only the person changes; every tab follows
+// it, the tabs behind entering Review only once they come to the front (review-view.js). A
 // tab in Chat shows its immersive chat: VS Code's own maximize of the secondary side bar leaves
 // only the chat and what surrounds the grid (title, activity and status bars), and the app makes
 // the tab's view larger than its place by that much (window-layout.js), so those fall behind the
@@ -6,7 +7,9 @@
 // extension are injected.
 const { t } = require('../i18n');
 const { openedChatFile } = require('./chat-file-links');
-const { AGENT_CHAT_VIEWS, SECONDARY_VIEW_SCRIPT, firstAnswer, resizeScript, secondaryView } = require('./secondary-sidebar');
+const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
+const { createReviewView } = require('./review-view');
+const { ensureAgentChat, firstAnswer } = require('./secondary-sidebar');
 
 // Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
 // each edge of the page, in CSS pixels. The Settings modal is an editor part too, but not the one
@@ -23,14 +26,6 @@ const PAGE_STATE_SCRIPT = `(() => {
     insets: { left: box.left, top: box.top, right: innerWidth - box.right, bottom: innerHeight - box.bottom },
     ratio: devicePixelRatio,
   };
-})()`;
-
-const PANEL_WIDTHS_SCRIPT = `(() => {
-  const width = (part) => {
-    const bar = document.querySelector('.monaco-workbench .part.' + part);
-    return bar && bar.checkVisibility() ? Math.round(bar.getBoundingClientRect().width) : null;
-  };
-  return { sidebar: width('sidebar'), auxiliarybar: width('auxiliarybar') };
 })()`;
 
 // Run in a tab's page: resolves once PAGE_STATE_SCRIPT reads something other than `known`. It
@@ -94,23 +89,33 @@ function blockedScript(limit) {
 
 // `runs`: the tab's current server start (TabLifecycle.runs). `helpers`: the tabs whose helper
 // extension has registered. `layout` lays the views out from `tab.immersive`; `changed` publishes.
-// `chosen()` reads the choice (true for Chat) and `keep(chat)` saves it; `inFront(tab)`: whether
-// it is the tab the person sees.
-function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememberChatWidth, layout, changed, messageBox,
-  chosen, keep, switchWidth = (_chat) => () => {}, inFront, coverLimit = COVER_LIMIT_MS }) {
+// `seedWidths(tab)` and `suggestWidths(widths)`: fill in the shared panel widths while not known (panel-widths.js).
+// `chosen()` reads the choice (views.js) and `keep(view)` saves it; `inFront(tab)`: whether
+// it is the active tab, `inView(tab)`: whether no page of the app covers it either. `count`: createReviewCount().
+function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWidths, suggestWidths, layout, changed, messageBox,
+  chosen, keep, switchWidth = (_view) => () => {}, inFront, inView, count, coverLimit = COVER_LIMIT_MS }) {
+  const review = createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, count });
   // Per tab, for one server start and page: the last request's number, the queue the requests run
   // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
-  // is Chat, until the next press), `ready` (what has to happen before the editor may be hidden)
-  // and the covers waiting for Chat. Forgetting a tab drops it, which also outdates what runs.
+  // is Chat, until the next press), `ready` (what has to happen before the editor may be hidden),
+  // the covers waiting for Chat, and `review` (review-view.js).
+  // Forgetting a tab drops it, which also outdates what runs.
   const states = new WeakMap();
   let activation = { since: Date.now() };
-  function activated() {
+  // `tab` has come to the front. In Review it is left alone once shown, as the person may have
+  // opened a file there, unless there is something new to review.
+  function activated(tab) {
     activation = { since: Date.now() };
+    if (!tab) return;
+    void count.refresh(tab);
+    if (chosen() !== 'review' || !canEnter(tab)) return;
+    if (states.get(tab)?.review === 'shown' && !count.unreviewed(tab)) return;
+    void enterReview(tab, { quiet: true }).catch(() => {});
   }
   const stateOf = (tab) => {
     if (!states.has(tab)) {
-      states.set(tab, { request: 0, queue: Promise.resolve(), maximized: false, widths: null, css: null,
-        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set() });
+      states.set(tab, { request: 0, queue: Promise.resolve(), maximized: false, sidebar: null, css: null,
+        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set(), review: 'maybe' });
     }
     return states.get(tab);
   };
@@ -175,7 +180,8 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
   }
 
   async function enterStep(tab, state, current, superseded, { ready, quiet }) {
-    if (tab.immersive || !canEnter(tab)) return;
+    await review.leave(tab, state);
+    if (!current() || tab.immersive || !canEnter(tab)) return;
     // A later request must not wait for this.
     await Promise.race([ready, superseded]);
     if (!current()) return;
@@ -183,18 +189,14 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
     const run = (script) => contents.executeJavaScript(script);
     let banner = false;
     try {
-      // The width cannot be read while the editor is hidden.
-      await rememberChatWidth(tab);
-      const view = await secondaryView(() => run(SECONDARY_VIEW_SCRIPT));
-      if (!current()) return;
-      if (!AGENT_CHAT_VIEWS.includes(view) && !(await callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) }))) throw new Error('no chat');
-      if (!current()) return;
+      const showChat = () => callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) });
+      if (!(await ensureAgentChat(run, current, showChat))) return;
       // Already hidden by a request this one replaced: the width read then stands.
-      const widths = state.maximized ? state.widths : await run(PANEL_WIDTHS_SCRIPT);
+      const sidebar = state.maximized ? state.sidebar : (await run(PANEL_WIDTHS_SCRIPT))?.sidebar ?? null;
       if (!current()) return;
       state.maximized = true;
-      state.widths = widths;
-      if (!(await callHelper(tab.id, '/chat-layout', { maximized: true, sidebar: widths.sidebar }))) throw new Error('not maximized');
+      state.sidebar = sidebar;
+      if (!(await callHelper(tab.id, '/chat-layout', { maximized: true, sidebar }))) throw new Error('not maximized');
       const page = await firstAnswer(() => run(PAGE_STATE_SCRIPT), (now) => Boolean(now && (now.maximized || now.banner)), { attempts: 30, interval: 100 });
       if (!current()) return;
       // In Restricted Mode the banner carries the way to trust the folder.
@@ -214,30 +216,22 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
     }
   }
 
-  // VS Code has started again, maybe with the layout an immersive chat left when it stopped.
-  async function resumeStep(tab, _state, current) {
+  async function enterReviewStep(tab, state, current, superseded, { ready, quiet }) {
+    await leaveStep(tab, state);
+    if (!current() || !canEnter(tab)) return;
+    await Promise.race([ready, superseded]);
+    if (!current()) return;
+    await review.enter(tab, state, current, { quiet });
+  }
+
+  // VS Code has started again, maybe with the layout an immersive chat or Review left.
+  async function resumeStep(tab, state) {
     // Only the extension host restarted.
     if (tab.immersive) return;
     const { sidebar } = await callHelper(tab.id, '/chat-layout', { maximized: false, leftover: true }, { result: true }) || {};
-    if (!sidebar) return;
-    const drag = () => current() ? tab.view.webContents.executeJavaScript(resizeScript(sidebar, 'sidebar')) : 'gone';
-    await firstAnswer(drag, Boolean, { attempts: 10, interval: 200 });
-  }
-
-  // VS Code already restored its panels in the narrow Chat window. Wait for the wider
-  // workbench to lay out before moving either divider.
-  async function expandLinkedFile(tab, state, active) {
-    const contents = tab.view.webContents;
-    const done = choose(false);
-    const press = choice;
-    const current = () => choice === press && states.get(tab) === state && active === activation && inFront(tab) && !contents.isDestroyed();
-    await done;
-    if (!current()) return;
-    await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    for (const [part, width] of Object.entries(state.widths)) {
-      if (!current()) return;
-      if (width) await contents.executeJavaScript(resizeScript(width, part));
-    }
+    // The page fits the shared width by itself once the editor shows.
+    if (sidebar) suggestWidths({ sidebar });
+    if (chosen() !== 'review') await review.leave(tab, state);
   }
 
   // Follows the page while the chat is immersive. VS Code leaves its maximized state by itself
@@ -263,9 +257,9 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
           && openedChatFile(tab.view.webContents, Math.max(started, active.since), activeCustomEditor).catch(() => false);
         // The restore does nothing more to the workbench, but the helper must stop keeping it.
         await leaveStep(tab, state);
-        if (await linked && active === activation && inFront(tab) && chosen() && states.get(tab) === state
+        if (await linked && active === activation && inFront(tab) && chosen() === 'chat' && states.get(tab) === state
           && requested === state.request && tabs.get(tab.id) === tab && runs(tab.id) === run && !tab.view.webContents.isDestroyed()) {
-          await expandLinkedFile(tab, state, active).catch(() => {});
+          await choose('code').catch(() => {});
         }
         return;
       }
@@ -292,7 +286,15 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
     const { ready } = stateOf(tab);
     return request(tab, (...args) => enterStep(...args, { ready, quiet }));
   };
-  const leave = (tab) => request(tab, leaveStep);
+  const enterReview = (tab, { quiet = false } = {}) => {
+    const { ready } = stateOf(tab);
+    return request(tab, (...args) => enterReviewStep(...args, { ready, quiet }));
+  };
+  // For Review, only Chat is left: Review's own layout stays until the tab enters it again.
+  const leave = (tab, view) => request(tab, async (_tab, state, current) => {
+    if (view !== 'review') await review.leave(tab, state);
+    if (current()) await leaveStep(tab, state);
+  });
   const resume = (tab) => request(tab, resumeStep, { supersede: false });
 
   // The helper extension of a tab has registered. VS Code's leftover layout is undone, `start`
@@ -308,36 +310,50 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
       Promise.resolve().then(() => start(() => sized(undefined))).then(sized, sized);
     }));
     await state.ready;
+    await seedWidths(tab);
     // A press meanwhile has taken care of the tab.
-    if (current() && state.request === asked && !state.aside && chosen()) await enter(tab, { quiet: true });
+    if (!current() || state.request !== asked) return;
+    if (chosen() === 'chat' && !state.aside) await enter(tab, { quiet: true });
+    else if (chosen() === 'review' && inFront(tab) && state.review !== 'shown') await enterReview(tab, { quiet: true });
   }
 
-  // Chat or Code pressed: every tab follows, the hidden ones now, so that switching tabs shows no
-  // change of view.
+  // Chat, Review or Code pressed: every tab follows, the hidden ones now, so that switching tabs
+  // shows no change of view. Review opens its diffs in the tab in front only.
+  // Resolves as soon as another press replaces this one: a button takes no press while its last one
+  // is pending, so a quick Code, Review, Code would end in Review.
   let choice = 0;
-  function choose(chat) {
+  let replace = () => {};
+  function choose(view) {
     const press = ++choice;
-    const resize = switchWidth(chat);
-    keep(chat);
-    if (!chat) resize();
+    replace();
+    const replaced = new Promise((resolve) => { replace = () => resolve(undefined); });
+    const resize = switchWidth(view);
+    keep(view);
+    if (view !== 'chat') resize();
     const done = [...tabs.values()].map((tab) => {
       const state = stateOf(tab);
       state.aside = false;
-      if (chat) return enter(tab);
+      if (view === 'chat') return enter(tab);
       uncoverStart(state);
-      return leave(tab);
+      return view === 'review' && inFront(tab) ? enterReview(tab) : leave(tab, view);
     });
     changed();
-    return Promise.all(done).then(() => {
+    const settled = Promise.all(done).then(() => {
       // VS Code saves panel sizes when it maximizes chat. Narrowing earlier can shrink them.
-      if (chat && press === choice) resize();
+      if (view === 'chat' && press === choice) resize();
     });
+    return Promise.race([settled, replaced]);
   }
+
+  // Whether the tab has every change in view now: the person may have closed the diffs or opened a
+  // file over them.
+  const diffsShown = async (tab) => states.get(tab)?.review === 'shown'
+    && (await callHelper(tab.id, '/review-in-view', {}, { result: true })) === true;
 
   // What TabLifecycle awaits before it takes the cover off a tab whose page has loaded, so that a
   // tab starting in Chat does not show the editor first. Null when there is nothing to wait for.
   function hold(tab) {
-    if (!chosen() || tab.immersive || states.get(tab)?.aside) return null;
+    if (chosen() !== 'chat' || tab.immersive || states.get(tab)?.aside) return null;
     const state = stateOf(tab);
     return new Promise((resolve) => {
       const done = () => {
@@ -351,7 +367,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
     });
   }
 
-  return { canEnter, choose, follow, hold, forget, activated };
+  return { canEnter, choose, follow, hold, forget, activated, diffsShown };
 }
 
-module.exports = { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, PANEL_WIDTHS_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript };
+module.exports = { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript };

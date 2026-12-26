@@ -11,7 +11,7 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 const { PAGE_STATE_SCRIPT } = require('../src/conversations/immersive-chat');
-const { CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
+const { CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { call, inSidebarChat, log, run, sleep, until } = require('./dev-lib');
 
 const FOLDER = path.resolve(process.argv[2]);
@@ -79,7 +79,7 @@ async function agent(id, name, view) {
 }
 
 async function enter(id) {
-  await call('chatView', {});
+  await call('showView', { view: 'chat' });
   await until('the immersive chat', () => immersive(id), 20000, 300);
   await sleep(1000);
 }
@@ -91,7 +91,7 @@ async function ready(id) {
   await until('the Claude chat', () => inSidebarChat(id, 'true'), 90000);
 }
 
-const code = () => call('chatView', { shown: false });
+const code = () => call('showView', { view: 'code' });
 
 run(async () => {
   await code();
@@ -155,11 +155,9 @@ run(async () => {
 
   // Wider than VS Code's minimum, which the side bar would come back at.
   await code();
-  await sleep(1000);
-  await main(id, resizeScript(280, 'sidebar'));
-  await sleep(500);
+  await sleep(1500);
   const kept = (await rects(id)).sidebar;
-  expect('the side bar is wide before the suspend', kept.split(',')[2] === '280', kept);
+  expect('the side bar is wide before the suspend', Number(kept.split(',')[2]) > 170, kept);
   await enter(id);
   // VS Code saves its layout every 5 seconds.
   await sleep(6500);
@@ -174,9 +172,9 @@ run(async () => {
   expect('with its side bar as wide once Code is pressed', resumed === kept, `${resumed}, was ${kept}`);
 
   // VS Code still has the maximized layout saved when it stops right after Code is pressed.
-  await call('chatView', { shown: true });
+  await call('showView', { view: 'chat' });
   await sleep(6500);
-  await call('chatView', { shown: false });
+  await call('showView', { view: 'code' });
   await sleep(500);
   await call('suspend', { id });
   await call('activate', { id });

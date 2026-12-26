@@ -30,7 +30,8 @@ function isHomePage(state) {
  *   github?: ReturnType<typeof import('./github-view').createGithubView>,
  *   remote?: (repo: string) => { url: string | null } | undefined,
  *   canChat?: (tab: any) => boolean,
- *   chatChosen?: () => boolean,
+ *   view?: () => string,
+ *   unreviewed?: (tab: any) => number,
  *   security?: boolean, securityPending?: () => number,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
@@ -38,7 +39,7 @@ function isHomePage(state) {
  * `security`: the Security view (outbound connections) can open.
  * `securityPending`: the approval cards waiting (src/network/prompts.js), for the count on its button.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, chatChosen = () => false, security = false, securityPending = () => 0 }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0, security = false, securityPending = () => 0 }) {
   /**
    * @typedef {{ mode: 'code' | 'github' | 'security', repo: null } |
    *   (({ mode: 'viewer', repo: null } | { mode: 'harness', repo: string }) &
@@ -70,6 +71,11 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     return folder && github ? githubHome(remote?.(folder)) : null;
   };
 
+  const shownView = (tab) => {
+    if (tab?.immersive || (tab?.startup && view() === 'chat')) return 'chat';
+    return view() === 'review' ? 'review' : 'code';
+  };
+
   function header(url = githubRepoURL()) {
     const tab = activeTab();
     const target = page.repo || tab?.repo || null;
@@ -80,8 +86,9 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     return { ...status, ...(accountLabel ? { accountLabel } : {}), visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
       canSecurity: security, securityPending: security ? securityPending() : 0,
       canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
-      // Chat shows as pressed while a tab starting in Chat is still covered.
-      chat: Boolean(tab), canChat: canChat(tab), immersive: Boolean(tab?.immersive || (tab?.startup && chatChosen())),
+      // Chat shows as pressed while a tab starting in Chat is still covered, and Code while a tab
+      // is in the workbench although Chat is chosen.
+      chat: Boolean(tab), canChat: canChat(tab), view: shownView(tab), unreviewed: tab ? unreviewed(tab) : 0,
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 

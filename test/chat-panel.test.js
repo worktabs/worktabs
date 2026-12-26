@@ -3,7 +3,7 @@ const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
 const { createChatPanel } = require('../src/conversations/chat-panel');
-const { BUILT_IN_CHAT, CHAT_WIDTH_SCRIPT, ChatWidths, SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
+const { BUILT_IN_CHAT, CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
 const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
 const { VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
 
@@ -27,43 +27,40 @@ function tabOf(id, folder, answers = {}) {
   };
 }
 
-function setup(tabList, { agent = 'claude', helper = true } = {}) {
+function setup(tabList, { agent = 'claude', helper = true, chatWidth = null } = {}) {
   const calls = [];
-  const chatWidths = new ChatWidths();
+  let known = chatWidth;
+  const panelWidths = {
+    get: () => known,
+    suggest: (widths) => { known = widths.chat; calls.push(['remember', widths]); },
+  };
   const panel = createChatPanel({
     tabs: new Map(tabList.map((tab) => [tab.id, tab])),
     runs: () => 'run',
-    tabIdFor: (folder) => (folder === repo ? 'primary' : folder),
     tabAgent: () => agent,
-    chatWidths,
-    saveTabs: () => calls.push('save'),
+    panelWidths,
     callHelper: async (...args) => { calls.push(['helper', ...args]); return helper; },
     messageBox: async (options) => { calls.push(['dialog', options.detail]); return { response: 0 }; },
     copy: (text) => calls.push(['copy', text]),
     late: () => new Promise(() => {}),
   });
-  return { panel, calls, chatWidths };
+  return { panel, calls };
 }
 
-test("a primary's chat width is kept for its repository; another tab's is not", async () => {
-  const primary = tabOf('primary', repo, { width: { chat: 420, shared: 1200 } });
-  const worktree = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 } });
-  const { panel, calls, chatWidths } = setup([primary, worktree]);
-  assert.deepEqual(await panel.rememberChatWidth(primary), { chat: 420, shared: 1200 });
-  assert.equal(chatWidths.get(repo), 420);
-  assert.deepEqual(calls, ['save']);
-  assert.equal(await panel.rememberChatWidth(worktree), null);
-  // The same width again saves nothing.
-  await panel.rememberChatWidth(primary);
-  assert.deepEqual(calls, ['save']);
+test('the first chat takes a third, which is remembered', async () => {
+  const tab = tabOf('w', repo, { width: { chat: 300, shared: 1200 }, resized: { chat: 400, shared: 1200 } });
+  const { panel, calls } = setup([tab]);
+  await panel.fitChat(tab);
+  assert.equal(tab.scripts.at(-1), resizeScript(400));
+  assert.deepEqual(calls, [['remember', { chat: 400 }]]);
 });
 
-test("a worktree's chat is sized as wide as its primary's", async () => {
-  const primary = tabOf('primary', repo, { width: { chat: 420, shared: 1200 } });
-  const worktree = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 }, resized: { chat: 420, shared: 1200 } });
-  const { panel } = setup([primary, worktree]);
-  await panel.fitChat(worktree);
-  assert.match(worktree.scripts.at(-1), /420/);
+test('a chat whose width is known is left to its page', async () => {
+  const tab = tabOf('w', repo, { width: { chat: 300, shared: 1200 } });
+  const { panel, calls } = setup([tab], { chatWidth: 420 });
+  await panel.fitChat(tab);
+  assert.deepEqual(tab.scripts, []);
+  assert.deepEqual(calls, []);
 });
 
 test('the agent chat replaces only the built-in chat', async () => {

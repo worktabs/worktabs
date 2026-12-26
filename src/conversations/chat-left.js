@@ -7,7 +7,6 @@ const CHAT_LEFT_SCRIPT = `(() => {
   const bar = document.querySelector('.monaco-workbench .part.auxiliarybar');
   const editor = document.querySelector('.monaco-workbench .part.editor:not([class*="modal-editor"])');
   if (!workbench || !bar || !editor) return;
-  window.worktabsChatLeft = true;
 
   let moved = [];
   let divider;
@@ -41,6 +40,8 @@ const CHAT_LEFT_SCRIPT = `(() => {
       cell.style.translate = shift + 'px';
     }
   };
+  // Also tells that this has run; a drag of the app's (secondary-sidebar.js) calls it.
+  window.worktabsChatLeft = update;
   const sizes = new ResizeObserver(update);
   sizes.observe(workbench);
   sizes.observe(bar);
