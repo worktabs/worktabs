@@ -65,8 +65,10 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   let checked = new Set();
   /** @type {Map<string, NewHost>} in the order they were found */
   let found = new Map();
-  /** @type {Map<string, string>} the connection a host was found by, while it is open */
+  /** @type {Map<string, string>} the connection a host was found by, until its decision is known */
   const openers = new Map();
+  /** @type {Set<string>} the connections open now */
+  let openNow = new Set();
   let last = 0;
   /** @type {{ handle: any, delay: number } | null} */
   let timer = null;
@@ -148,11 +150,15 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     if (row.bytesUp !== null) entry.up = (entry.up ?? 0) + row.bytesUp;
     changed(COUNT_DELAY);
     // The first one to start: a later one that ends sooner is not it.
-    if (entry.reason !== null || (openers.has(entry.host) && openers.get(entry.host) !== connection)) return false;
+    const opener = openers.get(entry.host);
+    const first = !opener || opener === connection;
+    if (entry.reason !== null || (!first && openNow.has(opener))) return false;
+    // The first one can go without a word: the core exited, or its last event was lost. It stays
+    // the one listed, and the next one to end says how the host was decided.
     openers.delete(entry.host);
     Object.assign(entry, { reason: row.reason, matched: row.matched, unresolved: row.unresolved });
     changed();
-    return true;
+    return first;
   }
 
   /**
@@ -160,6 +166,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @param {FeedOpen[]} open
    */
   function opened(open) {
+    openNow = new Set(open.map((item) => item.key));
     // Only the core has open ones.
     for (const item of open) {
       const before = last;

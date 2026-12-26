@@ -89,6 +89,25 @@ test('a connection still open lists its host, and is still the first when it end
   assert.equal(hosts.get('upload.example')?.source.worktree, 'C:/repos/api-fix');
 });
 
+test('a first connection that goes without ending leaves its host listed, and a rule can be made once another ends', (t) => {
+  const hosts = open(tempDir(t));
+  hosts.load();
+  const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
+  const other = { ...source, worktree: 'C:/other' };
+  hosts.opened([item]);
+  assert.equal(hosts.seen(row('upload.example', { source: other }), '1:2'), false);
+  assert.equal(hosts.get('upload.example'), null, 'the first is still open');
+  // The core exited: its connections are gone, and none of them ends.
+  hosts.opened([]);
+  assert.equal(hosts.seen(row('upload.example', { source: other }), '2:1'), false, 'not the first');
+  const found = hosts.get('upload.example');
+  assert.deepEqual([found?.time, found?.reason, found?.source.worktree], [700, 'monitor', 'C:/repos/api-fix']);
+  // One that ends leaves the open ones just before its event comes, and is still the first.
+  hosts.opened([{ ...item, key: '2:2', host: 'normal.example' }]);
+  hosts.opened([]);
+  assert.equal(hosts.seen(row('normal.example'), '2:2'), true);
+});
+
 test('checking all leaves what was found after the page was drawn', (t) => {
   const hosts = open(tempDir(t));
   hosts.load();
