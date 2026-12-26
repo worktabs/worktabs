@@ -324,6 +324,13 @@ function timingFields() {
   ];
 }
 const providerValue = () => /** @type {HTMLSelectElement} */ ($('provider')).value;
+// Whether to show the parts that explain one agent's own records: it, or all agents, is chosen.
+const shows = (agent) => ['all', agent].includes(providerValue());
+// What each agent's tool calls count.
+const TOOL_NOTES = {
+  claude: () => t('Claude Code counts tool starts.'),
+  codex: () => t('Codex counts completed tool items.'),
+};
 
 const agentName = (row) => AGENT_NAMES[row.agent].label;
 const counterDate = new Intl.DateTimeFormat(pageLanguage, { dateStyle: 'short', timeStyle: 'short' });
@@ -334,7 +341,7 @@ function changeReport() {
   const picker = /** @type {HTMLSelectElement} */ ($('change'));
   selection.change = picker.selectedOptions[0]?.textContent;
   const day = picker.value;
-  const comparison = harnessModel.aroundChange(data.record, day, data.now, providerValue(), data.excludedDays);
+  const comparison = harnessModel.aroundChange(data.record, day, data.now, providerValue(), data.excludedDays, data.agents);
   const out = $('change-results');
   if (!comparison) {
     out.textContent = !data.changes ? t('Git history is unavailable.') : !day ? t('No recent harness commits.')
@@ -366,8 +373,8 @@ function changeReport() {
       ];
     }),
     pair(t('Skill events'), (a) => a.skills),
-    ...(providerValue() === 'codex' ? [] : timingFields().map(([label, read]) =>
-      pair(t('Claude hooks · {label}', { label }), (a) => read(a.timing.total)))),
+    ...(shows('claude') ? timingFields().map(([label, read]) =>
+      pair(t('Claude hooks · {label}', { label }), (a) => read(a.timing.total))) : []),
   ]) + (comparison.limited ? '<p><b>' + esc(t('Too little evidence to compare. Each selected agent needs at least two active days on each side with both counters running from midnight.')) + '</b></p>' : '')
     + '<p>' + esc(t('Up to seven full days on each side, across all worktrees. The change day and today are excluded. Workloads and recording coverage may differ.')) + '</p>';
 }
@@ -424,7 +431,7 @@ function providerComparison(a) {
     turns: num(a.turns), calls: num(a.tools),
   })) + '</b></p>' : '';
   const notes = [
-    ...rows.map((r) => r.agent === 'claude' ? t('Claude Code counts tool starts.') : t('Codex counts completed tool items.')),
+    ...rows.map((r) => TOOL_NOTES[r.agent]?.()),
     t('Tool calls include MCP calls. Each rate uses that agent’s turns. A dash means no records or no denominator.'),
     t('Active days include a turn or tool call. Missing dates tell us nothing about activity.'),
     rows.length > 1 && t('Overlapping dates count once.'),
@@ -455,10 +462,10 @@ function recordingDetails(rows) {
 function renderInsights() {
   const provider = providerValue();
   const { period } = view;
-  const a = harnessModel.activity(data.record, harnessModel.periodDays(period.days, data.now), provider, data.excludedDays);
+  const a = harnessModel.activity(data.record, harnessModel.periodDays(period.days, data.now), provider, data.excludedDays, data.agents);
   const size = harnessModel.footprint(data.design);
-  const claude = provider !== 'codex';
-  const codex = provider !== 'claude';
+  const claude = shows('claude');
+  const codex = shows('codex');
   $('totals').textContent = date(period.from) + ' – ' + date(period.to) + ' · '
     + t('{n} of {days} days with records', { n: num(a.days), days: period.days }) + ' · ' + t('Active days {count}', { count: num(a.active) });
   $('coverage').innerHTML = providerComparison(a);
@@ -570,12 +577,12 @@ function render() {
     since ? t('Load reasons, reads, and subagent loads are counted since {day}.', { day: since }) : '',
   ].filter(Boolean).join(' ');
 
-  if (providerValue() === 'codex' || (!period.recorded.length && !fromMap)) {
+  if (!shows('claude') || (!period.recorded.length && !fromMap)) {
     selection.card = selection.finding = null;
     fromMap = false;
   }
-  if (!view.instructions.has(selection.card)) drawMap(providerValue() === 'codex' ? null : view.instructions, null);
-  if (providerValue() !== 'codex') select(selection.card, selection.finding, false, fromMap);
+  if (!view.instructions.has(selection.card)) drawMap(shows('claude') ? view.instructions : null, null);
+  if (shows('claude')) select(selection.card, selection.finding, false, fromMap);
 }
 
 function fillRepos() {
@@ -584,6 +591,14 @@ function fillRepos() {
   picker.innerHTML = repos.map((r) => `<option value="${esc(r.repo)}">${esc(r.label)}</option>`).join('');
   picker.value = data.repo;
   picker.title = data.label;
+}
+
+// "All agents" is the page's own; the others are the agents the data names. The choice stays.
+function fillAgents() {
+  const picker = /** @type {HTMLSelectElement} */ ($('provider'));
+  const chosen = picker.value;
+  picker.replaceChildren(picker.options[0], ...data.agents.map(({ id }) => new Option(AGENT_NAMES[id].label, id)));
+  picker.value = data.agents.some(({ id }) => id === chosen) ? chosen : 'all';
 }
 
 let pending = 0;
@@ -620,6 +635,7 @@ async function load() {
   }
   data = next;
   fillRepos();
+  fillAgents();
   render();
   $('loading').hidden = true;
   $('report').hidden = false;

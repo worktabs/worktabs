@@ -13,6 +13,7 @@ const { replaceFileSync } = require('../replace-file');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { harnessAgents } = require('../agents/providers');
 const { repoIdFor } = require('../code-server/settings-sync');
 const { parseLinuxPath } = require('../wsl/wsl');
 const { readRange } = require('../wsl/wsl-files');
@@ -433,7 +434,8 @@ class HarnessRecord {
     const oldest = dayOf(this.now() - (KEEP_DAYS - 1) * 24 * 60 * 60 * 1000);
     for (const entry of this.repos.values()) {
       if (!entry.dirty) continue;
-      for (const days of [entry.record.days, entry.record.codexDays || {}]) {
+      for (const { daysKey } of harnessAgents()) {
+        const days = entry.record[daysKey] || {};
         for (const day of Object.keys(days)) if (day < oldest) delete days[day];
       }
       try {

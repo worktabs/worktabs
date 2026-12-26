@@ -8,8 +8,8 @@ const usageModel = (() => {
   const COLUMN = { input: 5, output: 6, cacheRead: 7, cacheWrite: 8 };
   // The chart names four models or repositories at most. The rest share one "Other".
   const SLOTS = 4;
-  // A model takes a shade of its provider's color (usage.css), and each provider has two. A
-  // provider's further models, and those of a provider without colors, join "Other".
+  // A model takes a shade of its provider's color (usage.css), and each provider with colors there
+  // has two. A provider's further models, and those of a provider without colors, join "Other".
   const SHADES = { claude: 2, codex: 2 };
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -94,7 +94,8 @@ const usageModel = (() => {
     const monthSum = rows.filter((row) => row[0] >= monthStart && row[0] <= today).reduce(addRow, emptySum());
     const elapsed = Number(today.slice(8, 10));
     const recentSum = recent.reduce(addRow, emptySum());
-    const providers = data.providers || ['claude', 'codex'];
+    // The agents the rows name by index (usage-view.js).
+    const providers = data.providers;
     const byAgent = (index) => recent.filter((row) => row[3] === index).reduce(addRow, emptySum()).total;
     const agents = Object.fromEntries(providers.map((name, i) => [name, byAgent(i)]));
     // A model's provider: the agent that spent most of its tokens in the period.
