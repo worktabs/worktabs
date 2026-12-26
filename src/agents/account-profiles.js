@@ -4,7 +4,7 @@ const path = require('node:path');
 const { t } = require('../i18n');
 const { replaceFileSync } = require('../replace-file');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
-const { PROVIDERS, providerOf } = require('./providers');
+const { providerOf, standardAccounts } = require('./providers');
 
 /** @typedef {{id: string, agent: string, name: string}} Profile */
 /** @typedef {{enabled?: boolean, profiles: Profile[], assignments: Record<string, Record<string, string>>}} Accounts */
@@ -127,8 +127,7 @@ function createAccountProfiles({ dataDir }) {
 
   /** @param {Accounts} state @param {string} repo */
   function selected(state, repo) {
-    const defaults = Object.fromEntries(Object.keys(PROVIDERS).filter(isAgent).map((agent) => [agent, '']));
-    return { ...defaults, ...state.assignments[projectKey(repo)] };
+    return { ...standardAccounts(), ...state.assignments[projectKey(repo)] };
   }
 
   function assign(repo, agent, id) {

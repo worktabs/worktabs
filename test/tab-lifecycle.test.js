@@ -10,6 +10,8 @@ const { TabLifecycle } = require('../src/tabs/tab-lifecycle');
 const { RepositoryService } = require('../src/repos/repository-service');
 const { parseWslPath } = require('../src/wsl/wsl');
 const { StartupGate } = require('../src/tabs/startup-gate');
+const { AccountUsage, usageTrackers } = require('../src/agents/usage-accounts');
+const { addSampleAgent } = require('./support/sample-agent');
 
 function deferred() {
   let resolve, reject;
@@ -1101,4 +1103,19 @@ test('the first load of a page and a reload in Code get no cover of their own', 
   assert.equal(tab.startup, null);
   f.lifecycle.reloaded(tab);
   assert.equal(tab.startup, null);
+});
+
+test('a tab that chose no account shows the standard sign-in of every agent with accounts', async (t) => {
+  addSampleAgent(t, {
+    accounts: { home: 'SAMPLE_HOME', conflicts: [], statusArgs: [], isSignedIn: () => true },
+    usage: { label: () => 'Sample', tracker: () => ({ providerView: () => ({ windows: ['own'], status: '' }), unpolledView: () => null }) },
+  });
+  const accountUsage = new AccountUsage({ trackers: usageTrackers(), betaEnabled: () => true });
+  const shown = (tab) => accountUsage.view(tab, ['sample']).usage[0].windows;
+  const f = setup();
+  f.lifecycle.restore({ tabs: [{ folder: folder('restored'), conversations: [{ agent: 'claude', sessionId: 'old' }] }] }, () => true);
+  assert.deepEqual(shown(f.lifecycle.tabs.get(folder('restored').toLowerCase())), ['own']);
+  const started = f.open('app');
+  await f.lifecycle.start(started);
+  assert.deepEqual(shown(started), ['own']);
 });

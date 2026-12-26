@@ -238,6 +238,12 @@ const mcpOf = (id) => providerOf(id)?.mcp || null;
 /** The agents that take part in local MCP, as PROVIDERS lists them. */
 const mcpAgents = () => Object.keys(PROVIDERS).filter((id) => mcpOf(id));
 
+/** The agents with sign-ins of their own, which project accounts choose between. */
+const accountAgents = () => Object.keys(PROVIDERS).filter((id) => PROVIDERS[id].accounts);
+
+/** The account ids of a tab that chose none: each of those agents' standard sign-in. */
+const standardAccounts = () => Object.fromEntries(accountAgents().map((id) => [id, '']));
+
 /** Whether the agent's CLI is asked for branch names. @param {unknown} id */
 const suggestsBranches = (id) => Boolean(providerOf(id)?.cli?.naming);
 
@@ -278,4 +284,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, suggestsBranches, logAgents, logHomes, harnessAgents };
+module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, accountAgents, standardAccounts, suggestsBranches, logAgents, logHomes, harnessAgents };
