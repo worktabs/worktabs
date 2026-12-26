@@ -312,7 +312,7 @@ test('a tab entering by itself that fails says nothing and stays in the workbenc
   assert.ok(tab.immersive);
 });
 
-function frameLink(tab, { target = 'file:///repo/src/index.js#L20', editor = 'vscode-remote://localhost/repo/src/index.js',
+function frameLink(tab, { target = 'file:///repo/src/index.js#L20', text = 'link', editor = 'vscode-remote://localhost/repo/src/index.js',
   agent = 'openai.chatgpt', trusted = true, focused = true, activated = Date.now(), gate, initial } = {}) {
   const contents = tab.view.webContents;
   let click;
@@ -320,7 +320,7 @@ function frameLink(tab, { target = 'file:///repo/src/index.js#L20', editor = 'vs
   const context = vm.createContext({ window, Date: { now: () => activated } });
   vm.runInContext(CHAT_FILE_LINKS, context);
   const attrs = agent === 'openai.chatgpt' ? { 'data-file-reference': '', 'data-markdown-copy-text': target } : { href: target };
-  const element = { hasAttribute: (name) => Object.hasOwn(attrs, name), getAttribute: (name) => attrs[name] };
+  const element = { textContent: text, hasAttribute: (name) => Object.hasOwn(attrs, name), getAttribute: (name) => attrs[name] };
   click({ isTrusted: trusted, target: { closest: () => element }, button: 0 });
   const base = 'http://localhost' + WEBVIEW_FRAME;
   const frame = { url: base + 'fake.html', parent: { url: base + 'index.html?extensionId=' + agent },
@@ -364,6 +364,38 @@ test('following a chat file link chooses Code for all tabs and restores its widt
     assert.ok(!tab.immersive && !tabs.get('other').immersive);
     await chat.choose(true);
     assert.deepEqual(widths, [true, false, true]);
+  }
+});
+
+// Claude Code's tool rows (Read, Edit, Write) link to "#!" and open the file by script.
+test('a file named in a Claude Code tool row restores Code width, as text and as an image', async () => {
+  for (const { customEditor, ...options } of [
+    { text: 'index.js' },
+    { text: 'src/index.js' },
+    { text: 'src\\Index.js', editor: 'file:///c%3A/repo/src/Index.js' },
+    { text: '100%20.js', editor: 'file:///repo/100%2520.js' },
+    { text: 'all-1400.png', editor: null, customEditor: () => 'file:///c%3A/temp/bar/all-1400.png' },
+  ]) {
+    const widths = [];
+    const { chat, tab, choice, watches } = setup({ customEditor, switchWidth: (next) => () => widths.push(next) });
+    await chat.choose(true);
+    frameLink(tab, { agent: 'anthropic.claude-code', target: '#!', ...options });
+    watches[0].resolve(chatOnly({ maximized: false }));
+    await settle();
+    assert.equal(choice.chat, false, options.text);
+    assert.deepEqual(widths, [true, false], options.text);
+  }
+});
+
+test('a Claude Code action link or another file leaves the choice alone', async (t) => {
+  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  for (const text of ['Retry', 'x.js', 'lib/index.js', '']) {
+    const { chat, tab, choice, watches } = setup();
+    await chat.choose(true);
+    frameLink(tab, { agent: 'anthropic.claude-code', target: '#!', text });
+    watches[0].resolve(chatOnly({ maximized: false }));
+    await settle();
+    assert.equal(choice.chat, true, text);
   }
 });
 
