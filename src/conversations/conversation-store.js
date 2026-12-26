@@ -1,16 +1,18 @@
-// Conversation state and provider ownership, without timers, files, or process probes.
+// Conversation state and provider ownership, without timers, files, or process probes. The rows of
+// every agent are kept here; what differs between agents is asked of the row's agent
+// (agents/providers.js).
 const { EventEmitter } = require('events');
-const { STALL_MS, claudeActivity, codexActivity, codexProgress, describeActivity, estimate, childView, quietChildren, settledParent } = require('./live-activity');
+const { claudeActivity, codexActivity, codexProgress, describeActivity, estimate, childView, settledParent } = require('./live-activity');
 const { nestConversations } = require('../sidebar/model');
 const { AGENTS } = require('../agents/agents');
+const { providerOf } = require('../agents/providers');
 const { ActivityHistory } = require('./activity-history');
-const PRIORITY = ['waiting', 'error', 'working', 'done', 'idle'];
-// The IDs a saved Claude session or Codex thread may have (Claude's are UUIDs).
-const SAVED_ID = /^[A-Za-z0-9_-]{1,200}$/;
+const { PRIORITY } = require('./conversation-values');
 
-const { nextState, claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, endBackground, claudeBackground, resetBackground } = require('./claude-events');
-const { AGENT_ID, nameText, metaPath, toolNames, nameRecord, endStatus, trimRecords, recordDisplay, recordTimeline } = require('./claude-subagents');
-const { WINDOW_MS } = require('./activity-history');
+const { nextState, claudeState, claudeChildren, claudeBackground } = require('./claude-events');
+
+// The rules of the agent whose conversation `session` is (agents/providers.js).
+const rulesOf = (session) => providerOf(session.provider).conversations;
 
 // The existing badges show done/error even after work stops. Callers deciding
 // whether work is live also need the explicit outcome, independently of unread.
@@ -68,11 +70,7 @@ function claim(session, procId) {
   if (session.owner && procId !== session.owner) {
     (session.retiredOwners ??= new Set()).add(session.owner);
     session.work = null;
-    session.rollout = null;
-    if (session.provider !== 'codex') {
-      resetClaudeWork(session);
-      resetBackground(session);
-    }
+    rulesOf(session).forgetProcess?.(session);
   }
   session.owner = procId;
 }
@@ -125,9 +123,13 @@ class ConversationStore extends EventEmitter {
     this.recall = null;
   }
 
-  // A new row takes back the Activity intervals its conversation had before the restart.
-  restoreTimeline(id, session) {
+  // Adds a conversation's row, numbered in the order rows start. It takes back the Activity
+  // intervals its conversation had before the restart.
+  add(id, session) {
+    session.seq = ++this.seq;
+    this.sessions.set(id, session);
     if (this.recall) this.timeline.restore(session.seq, this.recall(id), this.now());
+    return session;
   }
 
   // Two provider hooks can arrive in the same millisecond. Keep their order
@@ -169,11 +171,7 @@ class ConversationStore extends EventEmitter {
 
     const now = this.now();
     let session = previous;
-    if (!session) {
-      session = { tabId, provider: 'claude', state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
-      this.sessions.set(id, session);
-      this.restoreTimeline(id, session);
-    }
+    session ??= this.add(id, { tabId, provider: 'claude', state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, unread: false, archived: false });
     const moved = session.tabId !== tabId;
     if (moved) this.forgetTimeline(session);
     session.tabId = tabId;
@@ -204,7 +202,7 @@ class ConversationStore extends EventEmitter {
     claudeBackground(session, input);
     claudeChildren(session, input, now);
     const state = claudeState(session, input);
-    this.trackSubagents(session, input, now);
+    rulesOf(session).subagents?.track(this, session, input, now);
     if (!input.agent_id && ['Stop', 'StopFailure', 'UserPromptSubmit'].includes(input.hook_event_name)) {
       session.parentEndedAt = input.hook_event_name === 'UserPromptSubmit' ? null : now;
     }
@@ -239,114 +237,15 @@ class ConversationStore extends EventEmitter {
     session.subagents = null;
   }
 
-  // What a hook says of the session's subagents, for their rows in Activity (#486): a start
-  // (named by its type until a description is known), a description from the parent's Agent tool
-  // result, when each was last heard from, whether it waits for a decision, and a confirmed end.
-  trackSubagents(session, input, now) {
-    if (session.provider === 'codex') return;
-    const agent = typeof input.agent_id === 'string' && AGENT_ID.test(input.agent_id) ? input.agent_id : null;
-    let records = session.subagents;
-    if (input.hook_event_name === 'SubagentStart' && agent && session.children?.has(agent)) {
-      records = session.subagents ??= new Map();
-      let record = records.get(agent);
-      if (!record) {
-        record = { seq: ++this.subagentSeq, type: null, description: null, metaTries: 0,
-          meta: metaPath(session.transcript || input.transcript_path, agent),
-          start: now, seen: now, end: null, status: null, state: null, changed: now, dismissed: false };
-        records.set(agent, record);
-        for (const old of trimRecords(records)) this.subagentTimeline.forget(old.seq);
-      } else if (record.end !== null) {
-        // A resumed subagent runs again under its ID.
-        Object.assign(record, { end: null, status: null, state: null });
-      }
-      nameRecord(record, { type: nameText(input.agent_type) });
-    }
-    if (!records) return;
-    const named = toolNames(input);
-    if (named) nameRecord(records.get(named.id), named);
-    const record = agent && records.get(agent);
-    if (record && record.end === null) {
-      record.seen = now;
-      record.dismissed = false;
-    }
-    const ends = childEnds(input);
-    if (input.hook_event_name === 'SubagentStop' && agent) ends.push({ id: agent, status: 'completed' });
-    this.endSubagents(session, ends, now);
-    for (const [id, child] of records) {
-      if (child.end !== null || !session.children?.has(id)) continue;
-      const state = [...(session.requests?.values() || [])].some((request) => request.agent === id) ? 'waiting' : 'working';
-      if (child.state === state) continue;
-      child.state = state;
-      child.changed = now;
-      this.subagentTimeline.observe(child.seq, state, now);
-    }
-  }
-
-  // Ends of subagents that a record confirmed, once the store no longer counts them as running.
-  /** @param {{ id: string, status: string }[]} ends */
-  endSubagents(session, ends, now) {
-    for (const { id, status } of ends) {
-      const record = session.subagents?.get(id);
-      if (!record || record.end !== null || session.children?.has(id)) continue;
-      record.end = now;
-      record.status = endStatus(status);
-      record.dismissed = false;
-      this.subagentTimeline.observe(record.seq, record.status === 'completed' ? 'done' : record.status === 'failed' ? 'error' : 'idle', now);
-    }
-  }
-
-  // When a child was last heard from: by its own hooks, or by transcript records with its agentId
-  // (activity-recovery.js), which the side bar counts too. Kept in the record, which outlives the
-  // store's count of running children.
-  heardFrom(session, id, record) {
-    const seen = session.childSeen?.get(id);
-    if (record.end === null && Number.isFinite(seen) && seen > record.seen) {
-      record.seen = seen;
-      // Heard from again: shown again if dismissed, as in the side bar.
-      record.dismissed = false;
-    }
-    return record.seen;
-  }
-
-  // Names from Claude's own record of a subagent (its meta file, read by claude-observer.js).
-  // Returns whether a name changed.
+  // Names a subagent from the agent's own record of it. Returns whether a name changed.
   nameSubagent(session, id, names) {
-    return nameRecord(session.subagents?.get(id), names);
-  }
-
-  // The Claude session's subagents as Activity's rows show them, in the order they started.
-  // Dismissed ones are left out, as in the side bar. Records whose intervals have left the
-  // longest period are dropped.
-  subagentRows(session, now) {
-    const rows = [];
-    for (const [id, record] of session.subagents || []) {
-      this.heardFrom(session, id, record);
-      const running = record.end === null && !!session.children?.has(id);
-      if (!running && (record.end ?? record.seen) < now - WINDOW_MS) {
-        this.subagentTimeline.forget(record.seq);
-        session.subagents.delete(id);
-        continue;
-      }
-      if (record.dismissed) continue;
-      const requests = [...(session.requests?.values() || [])].filter((request) => request.agent === id);
-      const items = [...(session.work?.items.values() || [])].filter((item) => item.agent === id);
-      const display = recordDisplay(record, {
-        running, kind: items.at(-1)?.kind, waitingSince: record.changed,
-        approvals: requests.filter((request) => request.kind === 'approval').length,
-        questions: requests.filter((request) => request.kind === 'question').length,
-      }, now, STALL_MS);
-      rows.push({ seq: record.seq, type: record.type, description: record.description, display,
-        timeline: recordTimeline(this.subagentTimeline.read(record.seq, now), display) });
-    }
-    return rows;
+    return rulesOf(session).subagents?.name(session, id, names) ?? false;
   }
 
   // Moves a session into a state, which it has been in since `now`.
   setState(id, session, state, now = this.now()) {
-    if (session.provider !== 'codex') {
-      if (state === 'idle') resetClaudeWork(session);
-      if (state === 'done' || state === 'error') recordOutcome(session, state === 'done' ? 'completed' : 'failed', now);
-    }
+    const outcome = rulesOf(session).enterState?.(session, state);
+    if (outcome) recordOutcome(session, outcome, now);
     if (!['working', 'waiting'].includes(state)) session.work = null;
     session.state = state;
     session.since = now;
@@ -407,11 +306,7 @@ class ConversationStore extends EventEmitter {
     if (turn && previous?.lastOutcome?.turnId === turn && (input.outcome || input.started)) return;
     const now = this.now();
     let session = previous;
-    if (!session) {
-      session = { tabId, provider: 'codex', threadId: input.threadId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, seq: ++this.seq, unread: false, archived: false };
-      this.sessions.set(id, session);
-      this.restoreTimeline(id, session);
-    }
+    session ??= this.add(id, { tabId, provider: 'codex', threadId: input.threadId, state: 'idle', since: now, procs: new Set(), transcript: null, conversation: false, unread: false, archived: false });
     if (session.tabId !== tabId) return;
     if (!this.codexProcs.has(procId)) this.codexProcs.set(procId, new Set());
     this.codexProcs.get(procId).add(id);
@@ -468,7 +363,7 @@ class ConversationStore extends EventEmitter {
     if (!session) return false;
     if (procId) {
       session.procs.delete(procId);
-      if (session.provider !== 'codex') (session.retiredOwners ??= new Set()).add(procId);
+      rulesOf(session).retireProcess?.(session, procId);
     }
     if (session.procs.size && session.owner !== procId) return false;
     if (this.resumable(session)) {
@@ -494,15 +389,11 @@ class ConversationStore extends EventEmitter {
   // and reading one in WSL would wake the distribution.
   rest(session) {
     this.release(session);
-    if (session.provider !== 'codex') {
-      resetClaudeWork(session);
-      resetBackground(session);
-      // Its subagents went with the process.
-      this.forgetSubagents(session);
-    }
+    rulesOf(session).forgetProcess?.(session);
+    // Its subagents went with the process.
+    this.forgetSubagents(session);
     session.requests = null;
     session.work = null;
-    session.rollout = null;
     session.owner = null;
     session.state = 'idle';
     session.since = this.now();
@@ -513,10 +404,9 @@ class ConversationStore extends EventEmitter {
     session.transcript = null;
   }
 
-  // The session's transcript is let go. What was written since the last read (the attachments
-  // of the last turn, say) is read once more first (release-claude, claude-observer.js).
+  // The session lets go of its transcript, if its agent follows one.
   release(session) {
-    if (session.transcript && session.provider !== 'codex') this.emit('release-claude', session, session.transcript);
+    rulesOf(session).transcript?.release(this, session);
   }
 
   // A wrapper process ended. Returns the tab whose conversations ended with it, if any.
@@ -553,70 +443,30 @@ class ConversationStore extends EventEmitter {
     this.endTasks(session, ids.map((id) => ({ id, status: 'completed' })));
   }
 
-  // The same for tasks with the status each ended in. A background subagent's notification
-  // settles that child (#457). When it was the last child of a parent that already finished,
-  // the conversation takes the parent's result, as the child's SubagentStop would have done.
+  // The same for tasks with the status each ended in.
   /** @param {{ id: string, status: string }[]} ends */
   endTasks(session, ends) {
-    if (!ends.length || session.provider === 'codex') return;
-    const background = endBackground(session, ends.map((end) => end.id));
-    const children = settleChildren(session, ends);
-    this.endSubagents(session, ends, this.now());
-    // As claudeState would after the child's SubagentStop: its decisions went with it.
-    const next = session.requests?.size ? 'waiting' : session.children?.size ? 'working' : session.parentState;
-    if (children && next && next !== session.state && ['working', 'waiting'].includes(session.state)) {
-      const id = [...this.sessions].find(([, s]) => s === session)?.[0];
-      if (id) this.setState(id, session, next);
-    }
-    if (background || children) this.emit('change', session.tabId);
+    if (ends.length) rulesOf(session).transcript?.endTasks(this, session, ends);
   }
 
-  // Hides the indicators of the children nobody has heard from for the stall window (#457). It
-  // stops nothing, settles nothing and keeps the stop warnings: the session still works. A child
-  // heard from again is shown again (claudeChildren). Returns true when any was hidden.
+  // Hides the subagents of a conversation that nobody has heard from. Returns true when any was
+  // hidden.
   dismissQuietChildren(tabId, sessionId) {
     const session = this.sessions.get(sessionId);
-    if (!session || session.tabId !== tabId || session.provider === 'codex') return false;
-    const now = this.now();
-    const quiet = quietChildren(session, now);
-    // Activity's rows of subagents not confirmed to end go too (#486), including those no longer
-    // counted as running after an interruption.
-    const rows = [...(session.subagents || [])].filter(([id, record]) => record.end === null && !record.dismissed &&
-      (!session.children?.has(id) || now - this.heardFrom(session, id, record) >= STALL_MS));
-    if (!quiet.length && !rows.length) return false;
-    for (const child of quiet) (session.dismissedChildren ??= new Set()).add(child);
-    for (const [, record] of rows) record.dismissed = true;
-    this.emit('change', tabId);
-    return true;
+    if (!session || session.tabId !== tabId) return false;
+    return rulesOf(session).subagents?.dismissQuiet(this, session) ?? false;
   }
 
-  // Hides one Activity row of a Claude subagent not confirmed to end, by its record's `seq`
-  // (#504). After an interruption its parent offers no dismissal in the side bar. Like
-  // dismissQuietChildren it stops, settles and counts nothing, and a child heard from again
-  // shows again. Its siblings keep their rows. Returns true when the row was hidden.
+  // Hides one Activity row of a subagent, by its record's `seq`. Returns true when it was hidden.
   dismissSubagent(tabId, sessionId, seq) {
     const session = this.sessions.get(sessionId);
-    if (!session || session.tabId !== tabId || session.provider === 'codex' || !Number.isSafeInteger(seq)) return false;
-    const now = this.now();
-    for (const [id, record] of session.subagents || []) {
-      if (record.seq !== seq) continue;
-      // Only a row that shows "not confirmed to end" (recordDisplay's quiet state).
-      if (record.end !== null || record.dismissed) return false;
-      if (session.children?.has(id) && now - this.heardFrom(session, id, record) < STALL_MS) return false;
-      record.dismissed = true;
-      this.emit('change', tabId);
-      return true;
-    }
-    return false;
+    if (!session || session.tabId !== tabId || !Number.isSafeInteger(seq)) return false;
+    return rulesOf(session).subagents?.dismiss(this, session, seq) ?? false;
   }
 
-  // The observer supplies complete title records; the store owns navigation metadata.
+  // The observer supplies the records; the agent knows which of them name the conversation.
   updateTranscript(session, records) {
-    for (const record of records) {
-      if (record.type === 'custom-title' && record.customTitle) session.customTitle = record.customTitle;
-      else if (record.type === 'ai-title' && record.aiTitle) session.aiTitle = record.aiTitle;
-      else if (record.type === 'last-prompt' && record.lastPrompt) session.lastPrompt = record.lastPrompt;
-    }
+    rulesOf(session).transcript?.update(session, records);
   }
 
   // The tab's processes are gone. `keepRows`: the tab stays open (suspended, stopped for an
@@ -676,10 +526,7 @@ class ConversationStore extends EventEmitter {
         cwd: session.cwd || null,
         ...(session.background?.size ? { background: session.background.size } : {}),
         agent: session.provider,
-        ...(session.provider === 'codex' ? { threadId: session.threadId, turnId: session.turnId || null,
-          ...(session.subagent ? { subagent: true, parentThreadId: session.parentThreadId,
-            agentNickname: session.agentNickname, agentRole: session.agentRole, agentPath: session.agentPath } : {}),
-          ...(session.ephemeral ? { ephemeral: true } : {}) } : {}),
+        ...rulesOf(session).rowFields?.(session),
       }));
   }
 
@@ -693,8 +540,8 @@ class ConversationStore extends EventEmitter {
         ...row, lastPromptAt: session.lastPromptAt || 0, display: displayActivity(session, now),
         ...(session.work?.pendingPromptAt ? { pendingPromptAt: session.work.pendingPromptAt } : {}),
         ...(timeline ? { timeline: this.timeline.read(session.seq, now) } : {}),
-        // Activity's rows for the Claude session's subagents, which are no conversations of their own.
-        ...(timeline && session.subagents?.size ? { subagents: this.subagentRows(session, now) } : {}),
+        // Activity's rows for the session's subagents, which are no conversations of their own.
+        ...(timeline && session.subagents?.size ? { subagents: rulesOf(session).subagents.rows(this, session, now) } : {}),
       };
     });
     let parent;
@@ -769,21 +616,13 @@ class ConversationStore extends EventEmitter {
   }
 
   // The tab's rows for tabs.json, in the order they started. Store only navigation metadata,
-  // never process IDs, live state, unread marks, transcripts, or credentials. A Claude row keeps
-  // its two titles apart, so that a title given by hand still beats a newer AI one.
+  // never process IDs, live state, unread marks, transcripts, or credentials. Each agent writes
+  // its own rows.
   history(tabId) {
     return [...this.sessions]
       .filter(([, s]) => s.tabId === tabId && this.resumable(s))
       .sort(([, a], [, b]) => a.seq - b.seq)
-      .map(([id, s]) => (s.provider === 'codex'
-        ? { agent: 'codex', threadId: s.threadId, turnId: s.turnId || null,
-          ...(s.lastPromptAt ? { lastPromptAt: s.lastPromptAt } : {}),
-          title: titleOf(s), cwd: s.cwd || null, archived: s.archived,
-          ...(s.subagent ? { subagent: true, parentThreadId: s.parentThreadId,
-            agentNickname: s.agentNickname, agentRole: s.agentRole, agentPath: s.agentPath } : {}) }
-        : { agent: 'claude', sessionId: id, title: s.customTitle || null, aiTitle: s.aiTitle || null,
-          ...(s.lastPromptAt ? { lastPromptAt: s.lastPromptAt } : {}),
-          cwd: s.cwd || null, archived: s.archived }));
+      .flatMap(([id, s]) => rulesOf(s).save?.(id, s) ?? []);
   }
 
   // Brings back what history() saved, as idle rows that run nothing until one is clicked.
@@ -800,20 +639,10 @@ class ConversationStore extends EventEmitter {
       // A saved row that names no agent is Claude's. This is the one place that reads one so.
       // eslint-disable-next-line no-restricted-syntax -- saved data is the one place to fill it in
       const agent = item.agent ?? 'claude';
-      if (agent === 'codex' && typeof item.threadId === 'string' && SAVED_ID.test(item.threadId)) {
-        const id = `codex:${tabId}:${item.threadId}`;
-        if (this.sessions.has(id)) continue;
-        this.sessions.set(id, { ...row, provider: 'codex', threadId: item.threadId, turnId: text('turnId'),
-          ...(item.subagent === true ? { subagent: true, parentThreadId: text('parentThreadId'),
-            agentNickname: text('agentNickname'), agentRole: text('agentRole'), agentPath: text('agentPath') } : {}),
-          customTitle: text('title'), seq: ++this.seq });
-        this.restoreTimeline(id, this.sessions.get(id));
-      } else if (agent === 'claude' && typeof item.sessionId === 'string' && SAVED_ID.test(item.sessionId)) {
-        // A Claude session is one tab's at a time: the last tab whose claude ran it.
-        if (this.sessions.has(item.sessionId)) continue;
-        this.sessions.set(item.sessionId, { ...row, provider: agent, customTitle: text('title'), aiTitle: text('aiTitle'), seq: ++this.seq });
-        this.restoreTimeline(item.sessionId, this.sessions.get(item.sessionId));
-      }
+      // A row of an unknown agent, or one whose ID its agent cannot read, is left out.
+      const saved = providerOf(agent)?.conversations.restore?.(tabId, item, text);
+      if (!saved || this.sessions.has(saved.id)) continue;
+      this.add(saved.id, { ...row, provider: agent, ...saved.fields });
     }
     this.emit('change', tabId);
   }
