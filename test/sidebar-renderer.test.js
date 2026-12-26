@@ -2,7 +2,6 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const vm = require('vm');
 
 const { ICONS, LOGOS } = require('../src/sidebar/icons');
 const { sidebarTheme } = require('../src/window/theme');
@@ -11,51 +10,7 @@ const { CodexUsageTracker } = require('../src/codex/codex-usage');
 const { quotaBuckets } = require('../src/codex/codex-quota');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 
-const { makeDocument, makeLocalStorage } = require('./support/sidebar-dom');
-
-async function loadSidebar({ localStorageValues = {}, host, frames = null, ResizeObserver }) {
-  const document = makeDocument();
-  const windowListeners = new Map();
-  const window = {
-    document,
-    host,
-    innerHeight: 800,
-    addEventListener(type, fn) { windowListeners.set(type, [...(windowListeners.get(type) || []), fn]); },
-    dispatchEvent(event) { for (const fn of windowListeners.get(event.type) || []) fn(event); },
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-  };
-  // Node timers accept a controller as their receiver, but browser timers reject it.
-  const browserTimer = (timer) => function () {
-    'use strict';
-    if (this !== undefined && this !== window) throw new TypeError('Illegal invocation');
-    return timer(...arguments);
-  };
-  const context = {
-    console,
-    document,
-    window,
-    localStorage: makeLocalStorage(localStorageValues),
-    setTimeout: browserTimer(setTimeout),
-    clearTimeout: browserTimer(clearTimeout),
-    setInterval: browserTimer(() => 0),
-    clearInterval: browserTimer(clearInterval),
-    // At once, so a test reads what an update rendered; press.test.js covers the frames.
-    // With `frames`, they wait there for the test to run them.
-    requestAnimationFrame: (fn) => { if (frames) frames.push(fn); else fn(); return 0; },
-    // Only when a test gives one, as the fake DOM lays nothing out.
-    ...(ResizeObserver ? { ResizeObserver } : {}),
-  };
-  vm.createContext(context);
-  const sidebarDir = path.join(__dirname, '..', 'src', 'sidebar');
-  const html = fs.readFileSync(path.join(sidebarDir, 'index.html'), 'utf8');
-  // Load the page's scripts together, in its own order, rather than injecting required helpers.
-  for (const [, file] of html.matchAll(/<script src="([^"]+)"[^>]*><\/script>/g)) {
-    const filename = path.resolve(sidebarDir, file);
-    vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
-  }
-  await new Promise((resolve) => setImmediate(resolve));
-  return { document, window, localStorage: context.localStorage };
-}
+const { loadSidebar } = require('./support/sidebar-page');
 
 // A section's repository rows, without its owners' rows (.row.repo too, as in the section of the
 // repositories not cloned).
