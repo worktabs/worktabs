@@ -70,7 +70,24 @@
  * }} ChatRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules }>} */
+/**
+ * The agent's command line, which its extension bundles. Without it, nothing is run for the agent.
+ *
+ * - `missing`, `missingInWsl`: what to say when it cannot be run.
+ * - `binary`: its path inside the extension, from the platform's names; `executable` adds .exe on
+ *   Windows.
+ * - `naming`: the arguments and working folder that ask it for a branch name. Without it, no name
+ *   is suggested for the agent.
+ *
+ * @typedef {{
+ *   missing: () => string,
+ *   missingInWsl: (distro: string) => string,
+ *   binary: (names: { system: string, machine: string, executable: (name: string) => string }) => string[],
+ *   naming?: (question: { folder: string, instruction: string, prompt: string }) => { args: string[], cwd: string },
+ * }} CliRules
+ */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */

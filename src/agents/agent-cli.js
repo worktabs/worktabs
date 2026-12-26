@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { AGENTS, requireAgent } = require('./agents');
+const { providerOf } = require('./providers');
 const { readExtensionIndex } = require('../code-server/extension-index');
 const { t } = require('../i18n');
 const { gitMessage } = require('../commands');
@@ -13,22 +14,12 @@ const ARCHS = { x64: 'x86_64', arm64: 'aarch64' };
 
 const executable = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
 
-// What differs between the agents' CLIs: what to say when one cannot be run, and where its
-// binary is inside its platform-specific extension.
-const CLIS = {
-  claude: {
-    missing: () => t('The Claude Code extension or its executable is missing or incompatible. Enable Claude in Settings and open a tab to install it, or reinstall it through Settings > Extensions and updates.'),
-    missingInWsl: (distro) => t('The Claude Code extension or its executable is missing or incompatible in WSL {distro}. Enable Claude in Settings and open a tab in that distribution to install it, or import a matching Linux extension in Settings > Extensions and updates.', { distro }),
-    binary: (platform) => ['resources', 'native-binary', executable('claude', platform)],
-  },
-  codex: {
-    missing: () => t('The Codex extension or its executable is missing or incompatible. Enable Codex in Settings to install it from Open VSX, or check for updates and select an Open VSX version or import Codex in Settings > Extensions and updates.'),
-    missingInWsl: (distro) => t('The Codex extension or its executable is missing or incompatible in WSL {distro}. Enable Codex in Settings and open a tab in that distribution to install it from Open VSX, or import a matching Linux Codex extension in Settings > Extensions and updates.', { distro }),
-    binary: (platform, arch) => ['bin', `${PLATFORMS[platform]}-${ARCHS[arch]}`, executable('codex', platform)],
-  },
-};
-
-const cliOf = (agent) => CLIS[requireAgent(agent).id];
+// The agent's command line (cli.js in its folder).
+function cliOf(agent) {
+  const cli = providerOf(requireAgent(agent).id)?.cli;
+  if (!cli) throw new Error(`No command line for agent: ${agent}`);
+  return cli;
+}
 
 function setupMessage(agent, folder) {
   const cli = cliOf(agent);
@@ -58,7 +49,8 @@ async function extensionBinary({ files, extensionsDir, agent, platform = process
   const location = extension.relativeLocation;
   const target = extension.targetPlatform;
   if (target && target !== 'undefined' && target !== 'universal' && target !== `${platform}-${arch}` && !(platform === 'darwin' && target === 'darwin-universal')) return null;
-  return files.join(extensionsDir, location, ...cli.binary(platform, arch));
+  const names = { system: PLATFORMS[platform], machine: ARCHS[arch], executable: (name) => executable(name, platform) };
+  return files.join(extensionsDir, location, ...cli.binary(names));
 }
 
 const localFiles = {
@@ -95,7 +87,8 @@ const localFiles = {
  * @returns {Promise<string>}
  */
 async function resolveAgentCli(folder, agent, { extensionsDir, files = localFiles, platform = process.platform, arch = process.arch, distro = wslDistro } = {}) {
-  requireAgent(agent);
+  // Before anything runs in a distribution, for an agent without a command line.
+  cliOf(agent);
   const wsl = parseLinuxPath(folder);
   if (wsl) {
     const linux = distro(wsl.distro);

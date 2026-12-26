@@ -334,9 +334,8 @@ test('WSL suggestions execute Linux binaries in the matching repository or tempo
       optionsUsed.push(options);
       return 'fix/184-bundled-clis';
     };
-    const ask = agent === 'claude' ? task.askClaude : task.askCodex;
-    assert.equal(await ask(folder, 'Name a branch', { resolve, run, accountEnv }), 'fix/184-bundled-clis');
-    assert.equal(await ask(folder, 'Name a branch', { resolve, run }), 'fix/184-bundled-clis');
+    assert.equal(await task.askForName(folder, agent, 'Name a branch', { resolve, run, accountEnv }), 'fix/184-bundled-clis');
+    assert.equal(await task.askForName(folder, agent, 'Name a branch', { resolve, run }), 'fix/184-bundled-clis');
     assert.deepEqual(optionsUsed, [{ shellEnv: true, input: '', env: accountEnv }, { shellEnv: true, input: '' }]);
   }
 });
@@ -347,8 +346,8 @@ test('suggestions close stdin so bundled CLIs do not wait for additional input',
   // A real child that cannot answer until it receives EOF reproduces Codex's input wait.
   const run = (repo, command, _args, _timeout, options) => runAt(repo, command,
     ['-e', "process.stdin.on('end', () => console.log('fix/184-bundled-clis')); process.stdin.resume()"], 3000, options);
-  for (const ask of [task.askClaude, task.askCodex]) {
-    assert.equal((await ask(folder, 'Name a branch', { resolve, run })).trim(), 'fix/184-bundled-clis');
+  for (const agent of ['claude', 'codex']) {
+    assert.equal((await task.askForName(folder, agent, 'Name a branch', { resolve, run })).trim(), 'fix/184-bundled-clis');
   }
 });
 
