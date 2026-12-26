@@ -36,6 +36,22 @@ const AGENT_FALLBACKS = [
   message: 'Do not fall back to an agent: another one would pass as it. Use the agent that the conversation or request names, refuse an unknown one (requireAgent), and look up what differs by its id (AGENTS, AGENT_NAMES).',
 }));
 
+// Modules that ask an agent's own module (src/agents/providers.js) instead of comparing agent names
+// (#581). Add a module here once it compares none.
+const AGENT_NEUTRAL = [
+  'src/agents/providers.js',
+  'src/conversations/conversation-store.js', 'src/conversations/claude-observer.js',
+  'src/conversations/activity-recovery.js', 'src/conversations/session-risks.js',
+  'src/window/session-overview.js', 'src/mcp/discovery.js',
+];
+const AGENT_COMPARISONS = [
+  `BinaryExpression[operator=/^[!=]==?$/] > Literal[value=${AGENT_NAME}]`,
+  `SwitchCase > Literal.test[value=${AGENT_NAME}]`,
+].map((selector) => ({
+  selector,
+  message: 'Do not compare agent names here: ask the conversation\'s agent (providerOf in src/agents/providers.js), and give its module the ability if it has none.',
+}));
+
 module.exports = [
   { ignores: ['node_modules/', 'dist/'] },
   js.configs.recommended,
@@ -51,6 +67,8 @@ module.exports = [
     },
   },
   { files: ['src/**/*.js', 'helper-extension/**/*.js'], rules: { 'no-restricted-syntax': ['error', ...AGENT_FALLBACKS] } },
+  // A later entry replaces the rule's options, so the fallbacks are listed again.
+  { files: AGENT_NEUTRAL, rules: { 'no-restricted-syntax': ['error', ...AGENT_FALLBACKS, ...AGENT_COMPARISONS] } },
   {
     files: ['src/sidebar/**/*.js', 'src/dialog/**/*.js', 'src/harness-view/**/*.js', 'src/i18n/**/*.js'],
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node, ...readonly(PAGE_SHARED) } },
