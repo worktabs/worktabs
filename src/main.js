@@ -1238,7 +1238,7 @@ function handleHostKeys(event, input, contents) {
 const reviewCount = createReviewCount({
   tabs, changed: pushState,
   read: (tab) => readChanges(tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file) }),
-  watching: (tab) => tab.id === lifecycle.activeId && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
+  watching: async (tab) => tab.id === lifecycle.activeId && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
 });
 
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({

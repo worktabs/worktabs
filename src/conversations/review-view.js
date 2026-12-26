@@ -12,6 +12,9 @@ const REVIEW_STATE_SCRIPT = `(() => {
   return { sidebar: view?.id ?? null, panel: Boolean(document.querySelector('.monaco-workbench .part.panel')?.checkVisibility()) };
 })()`;
 
+// Run in a tab's page: whether the editor in view is one with the diffs of several files.
+const DIFFS_SHOWN_SCRIPT = `[...document.querySelectorAll('.monaco-workbench .part.editor .multiDiffEntry')].some((entry) => entry.checkVisibility())`;
+
 // Run in a tab's page: resolves once an open diff has the focus. The diff editor takes it when its
 // contents have loaded, after the helper has answered, and would take the person's typing from the
 // chat.
@@ -36,14 +39,12 @@ function createReviewView({ callHelper, tabAgent, messageBox, inFront, count }) 
       const reviewed = count.read(tab);
       // A request that replaces this one has to undo it, however far it got.
       state.review = 'maybe';
-      state.diffs = false;
       const answer = await callHelper(tab.id, '/review-layout', { shown: true, ...layout }, { result: true });
       if (!answer) throw new Error('no review layout');
       state.review = 'shown';
-      state.diffs = Boolean(answer.diffs);
       if (!current()) return;
       const counted = reviewed(() => true);
-      if (state.diffs) await run(DIFFS_FOCUSED_SCRIPT);
+      if (answer.diffs) await run(DIFFS_FOCUSED_SCRIPT);
       if (current()) await callHelper(tab.id, '/focus-chat');
       await counted;
     } catch {
@@ -56,11 +57,10 @@ function createReviewView({ callHelper, tabAgent, messageBox, inFront, count }) 
   async function leave(tab, state) {
     if (state.review === 'none') return;
     state.review = 'maybe';
-    state.diffs = false;
     if (await callHelper(tab.id, '/review-layout', { shown: false })) state.review = 'none';
   }
 
   return { enter, leave };
 }
 
-module.exports = { DIFFS_FOCUSED_SCRIPT, REVIEW_STATE_SCRIPT, createReviewView };
+module.exports = { DIFFS_FOCUSED_SCRIPT, DIFFS_SHOWN_SCRIPT, REVIEW_STATE_SCRIPT, createReviewView };

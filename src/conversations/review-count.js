@@ -2,7 +2,7 @@
 // Not saved: a restart starts without numbers. Reading the changes and the tabs are injected.
 
 // `read(tab)`: { count, changeAt } of its worktree (readChanges in repos/stalled.js).
-// `watching(tab)`: whether the person has its diffs in view. `changed` publishes.
+// `watching(tab)`: resolves whether the person has its diffs in view. `changed` publishes.
 function createReviewCount({ tabs, read, watching, changed }) {
   const states = new WeakMap();
   const stateOf = (tab) => {
@@ -19,10 +19,11 @@ function createReviewCount({ tabs, read, watching, changed }) {
     const reading = Promise.resolve().then(() => read(tab)).catch(() => null);
     return async (reviewed = () => false) => {
       const changes = await reading;
+      const seenNow = Boolean(changes) && await reviewed();
       if (!changes || asked < state.applied || tabs.get(tab.id) !== tab) return;
       state.applied = asked;
       // Once the worktree is clean, the next change is new whatever was reviewed before.
-      if (reviewed() || !changes.count) state.reviewed = changes.count ? changes : null;
+      if (seenNow || !changes.count) state.reviewed = changes.count ? changes : null;
       const seen = state.reviewed;
       const next = changes.count && (!seen || changes.changeAt > seen.changeAt || changes.count > seen.count) ? changes.count : 0;
       if (next === state.unreviewed) return;
@@ -31,7 +32,8 @@ function createReviewCount({ tabs, read, watching, changed }) {
     };
   }
 
-  const finished = (tab) => start(tab)(() => watching(tab));
+  // A page that cannot tell shows the number rather than hide a change.
+  const finished = (tab) => start(tab)(() => watching(tab).catch(() => false));
   // A commit made since the number showed clears it.
   const refresh = (tab) => (unreviewed(tab) ? start(tab)() : Promise.resolve());
 

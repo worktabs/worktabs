@@ -8,7 +8,7 @@
 const { t } = require('../i18n');
 const { openedChatFile } = require('./chat-file-links');
 const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
-const { createReviewView } = require('./review-view');
+const { DIFFS_SHOWN_SCRIPT, createReviewView } = require('./review-view');
 const { ensureAgentChat, firstAnswer } = require('./secondary-sidebar');
 
 // Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
@@ -98,7 +98,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
   // Per tab, for one server start and page: the last request's number, the queue the requests run
   // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
   // is Chat, until the next press), `ready` (what has to happen before the editor may be hidden),
-  // the covers waiting for Chat, and Review's `review` and `diffs` (whether it opened any).
+  // the covers waiting for Chat, and `review` (review-view.js).
   // Forgetting a tab drops it, which also outdates what runs.
   const states = new WeakMap();
   let activation = { since: Date.now() };
@@ -115,7 +115,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
   const stateOf = (tab) => {
     if (!states.has(tab)) {
       states.set(tab, { request: 0, queue: Promise.resolve(), maximized: false, sidebar: null, css: null,
-        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set(), review: 'maybe', diffs: false });
+        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set(), review: 'maybe' });
     }
     return states.get(tab);
   };
@@ -345,7 +345,9 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     return Promise.race([settled, replaced]);
   }
 
-  const diffsShown = (tab) => states.get(tab)?.review === 'shown' && states.get(tab).diffs;
+  // Whether the tab shows diffs now: the person may have closed them or opened a file over them.
+  const diffsShown = async (tab) => states.get(tab)?.review === 'shown'
+    && tab.view.webContents.executeJavaScript(DIFFS_SHOWN_SCRIPT);
 
   // What TabLifecycle awaits before it takes the cover off a tab whose page has loaded, so that a
   // tab starting in Chat does not show the editor first. Null when there is nothing to wait for.

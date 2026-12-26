@@ -6,7 +6,7 @@ const { setReviewLayout } = require('../helper-extension/review-layout');
 const { createImmersiveChat, PAGE_STATE_SCRIPT } = require('../src/conversations/immersive-chat');
 const { PANEL_WIDTHS_SCRIPT } = require('../src/conversations/panel-widths');
 const { createReviewCount } = require('../src/conversations/review-count');
-const { DIFFS_FOCUSED_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversations/review-view');
+const { DIFFS_FOCUSED_SCRIPT, DIFFS_SHOWN_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversations/review-view');
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { fakeVsCode } = require('./support/vscode');
 
@@ -26,6 +26,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
     async executeJavaScript(js) {
       const { sidebar, panel } = code[id].workbench;
       if (js === REVIEW_STATE_SCRIPT) return { sidebar, panel };
+      if (js === DIFFS_SHOWN_SCRIPT) return ['staged', 'untracked', 'changes'].includes(code[id].group.activeTab?.label);
       if (js === DIFFS_FOCUSED_SCRIPT) {
         // The diff editor takes the focus late, once its contents have loaded.
         await settle();
@@ -41,7 +42,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
   const inFront = (tab) => tab.id === active.id;
   let chat;
   const count = createReviewCount({ tabs, changed: () => {}, read: async (tab) => ({ ...changes[tab.id] }),
-    watching: (tab) => inFront(tab) && chosen.view === 'review' && chat.diffsShown(tab) });
+    watching: async (tab) => inFront(tab) && chosen.view === 'review' && chat.diffsShown(tab) });
   chat = createImmersiveChat({
     tabs, runs: () => 'run', helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
     async callHelper(id, route, body) {
@@ -77,6 +78,18 @@ test('typing goes to the chat, although the diffs take the focus late', async ()
   const { chat, code } = setup();
   await chat.choose('review');
   assert.equal(code.a.workbench.focus, 'chat');
+});
+
+test('changes count in Review too while its diffs are not in view', async () => {
+  const { chat, code, changes, count, tab } = setup();
+  await chat.choose('review');
+  changes.a = { count: 2, changeAt: 2 };
+  await count.finished(tab('a'));
+  assert.equal(count.unreviewed(tab('a')), 0, 'the diffs are in view');
+  code.a.group.activeTab = { label: 'README.md' };
+  changes.a = { count: 3, changeAt: 3 };
+  await count.finished(tab('a'));
+  assert.equal(count.unreviewed(tab('a')), 3);
 });
 
 test('a press is over once another replaces it, so that its button takes the next one', async () => {

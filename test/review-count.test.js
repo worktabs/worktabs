@@ -8,7 +8,7 @@ function setup() {
   const reads = [];
   let watching = false;
   let published = 0;
-  const count = createReviewCount({ tabs, changed: () => published++, watching: () => watching,
+  const count = createReviewCount({ tabs, changed: () => published++, watching: async () => watching,
     read: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) });
   // One read, answered with `changes`.
   const answer = async (run, changes) => {
