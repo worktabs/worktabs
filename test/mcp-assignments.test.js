@@ -578,6 +578,12 @@ test('a Codex child is titled with the first line of its message, shortened', as
   }
 });
 
+test('a Codex child takes a first message with line breaks as JSON text', async t => {
+  const { send, args, starts } = codexSetup(t);
+  const { assignment } = await send.run({ ...args('app', 'codex'), message: 'one\ntwo' });
+  assert.equal(starts[0][1].text, `[Worktabs assignment ${assignment} from main] ${JSON.stringify('one\ntwo')}`);
+});
+
 test('a Codex child gets a draft when its wrapper cannot start it, and asks for inspection when it may have started', async t => {
   for (const options of [{ answer: { status: 'unavailable' } }, { answer: { status: 'busy' } }, { procs: [] }, { procs: ['51', '52'] }, { shown: false }]) {
     const { send, args, opened } = codexSetup(t, options);

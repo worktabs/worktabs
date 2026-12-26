@@ -71,6 +71,12 @@ test('MCP sending needs a separate action, bound panel and a stable request ID',
   assert.equal((await send.run(next)).status, 'uncertain');
 });
 
+test('a Codex conversation whose wrapper has no delivery stream is not a destination', async t => {
+  const { delivery, list } = await fixture(t);
+  delivery.link = () => null;
+  assert.ok((await list.run()).every(row => !row.destination));
+});
+
 test('a new turn, waiting child, stale process, replaced panel or revoked permission blocks delivery', async t => {
   for (const change of [
     f => f.emit({ state: 'working' }),

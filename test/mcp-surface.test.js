@@ -227,3 +227,13 @@ test('Settings reads both agents, Claude Code first, whether or not the file nam
   assert.deepEqual(Object.entries(settings.status().agents), [['claude', off],
     ['codex', { enabled: true, preset: 'delegate', exclude: [notes], connected: 0, earlier: 0 }]]);
 });
+
+test('only the report of a process that holds a Codex token is taken as a tool call\'s', () => {
+  const tokens = new AgentTokens();
+  const launcher = agentLauncher({ tokens, read: () => null, listener: () => null, tabKind: () => 'local' });
+  tokens.issue('claude', 'a', '1');
+  tokens.issue('codex', 'a', '2');
+  for (const proc of ['1', '2', '3']) launcher.call('a', proc, { callId: 'c', threadId: 't', turnId: 'u' });
+  assert.deepEqual(['1', '2', '3'].map(proc => !!tokens.callOf('a', proc, 'c')), [false, true, false]);
+});
+
