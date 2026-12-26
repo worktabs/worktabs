@@ -15,7 +15,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // A tab whose page answers with `page` and `view`; `watches` holds the watcher's open promises.
 // `others`: more tabs like it, sharing the choice.
-function setup({ switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
+function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
   others = [], chat: chosen = false, blocked = new Promise(() => {}), coverLimit } = {}) {
   const calls = [];
   const choice = { chat: chosen };
@@ -43,7 +43,8 @@ function setup({ switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failin
   const helpers = new Map([...tabs.keys()].map((id) => [id, {}]));
   const chat = createImmersiveChat({
     tabs, runs: (id) => runs.get(id), helpers, switchWidth, tabAgent: () => 'codex',
-    async callHelper(_id, route, body) {
+    async callHelper(_id, route, body, options) {
+      if (route === '/active-custom-editor' && options?.result) return customEditor();
       const what = route === '/chat-layout' ? (body.maximized ? 'maximize' : body.leftover ? 'leftover' : 'restore') : `show ${body.agent}`;
       calls.push(what === 'maximize' ? [what, body.sidebar] : [what]);
       if (gate && what === 'maximize') await gate;
@@ -329,8 +330,8 @@ function frameLink(tab, { target = 'file:///repo/src/index.js#L20', editor = 'vs
   contents.getURL = () => 'http://localhost/?folder=/repo';
   contents.executeJavaScript = (js) => {
     if (js !== EDITOR_FILE_SCRIPT) return run(js);
-    const path = initial || editor;
-    initial = null;
+    const path = initial === undefined ? editor : initial;
+    initial = undefined;
     const document = { querySelectorAll: () => [
       { checkVisibility: () => false, getAttribute: () => 'file:///repo/hidden.js' },
       { checkVisibility: () => true, getAttribute: () => path },
@@ -364,6 +365,49 @@ test('following a chat file link chooses Code for all tabs and restores its widt
     await chat.choose(true);
     assert.deepEqual(widths, [true, false, true]);
   }
+});
+
+test('an image preview without a Monaco editor restores Code width once the linked file opens', async (t) => {
+  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  const widths = [];
+  const previews = [null, 'file:///c%3A/temp/idle.png'];
+  const { chat, tab, watches } = setup({ customEditor: () => previews.shift(), switchWidth: (next) => () => widths.push(next) });
+  await chat.choose(true);
+  frameLink(tab, { agent: 'anthropic.claude-code', target: 'file:///C:/Temp/idle.png', editor: null });
+  watches[0].resolve(chatOnly({ maximized: false }));
+  await settle();
+  assert.deepEqual(widths, [true, false]);
+});
+
+test('an unrelated, unavailable or late preview cannot switch the window to Code', async (t) => {
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  for (const preview of ['file:///other/idle.png', false, 'file:///repo/idle.png']) {
+    const customEditor = t.mock.fn(() => {
+      if (preview === 'file:///repo/idle.png') now += 5000;
+      return preview;
+    });
+    const { chat, tab, watches, choice } = setup({ customEditor });
+    await chat.choose(true);
+    frameLink(tab, { target: 'idle.png', editor: null });
+    watches[0].resolve(chatOnly({ maximized: false }));
+    await settle();
+    assert.equal(choice.chat, true);
+    if (preview === false) assert.equal(customEditor.mock.callCount(), 1);
+  }
+});
+
+test('a text editor appearing after a preview lookup times out cannot confirm a stale click', async (t) => {
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  const { chat, tab, watches, choice } = setup({ customEditor: () => { now += 5000; return false; } });
+  await chat.choose(true);
+  frameLink(tab, { initial: null });
+  watches[0].resolve(chatOnly({ maximized: false }));
+  await settle();
+  assert.equal(choice.chat, true);
 });
 
 test('a newer click in the other agent takes precedence over a failed link', async (t) => {
