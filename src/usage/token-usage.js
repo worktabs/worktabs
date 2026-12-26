@@ -1,5 +1,5 @@
 // Token usage per day, working folder, git branch, agent and model, read from the agents' own logs
-// (usage-logs.js) and kept in <dataDir>/token-usage.json. Only numbers, model names, dates, folders,
+// (each agent's logs.js) and kept in <dataDir>/token-usage.json. Only numbers, model names, dates, folders,
 // branch names and the log files' read positions are kept, never a prompt, a reply or a tool's
 // contents. The branch ties tokens to pull requests (pull-usage.js); '' is a call outside git, on
 // a detached HEAD, or from a Codex rollout that does not say.
@@ -34,7 +34,7 @@
 // that read ran can be later than when it started and still be counted by it. Once every source
 // the old file had read has been read again, that is kept for good and `legacy` goes.
 //
-// Fix rounds (prompts the user sent after a turn ended, usage-logs.js) are counted beside the
+// Fix rounds (prompts the user sent after a turn ended, usage-logs.js Prompt) are counted beside the
 // tokens, in `rounds` by day, folder, branch and agent, placed as calls are and counted once by
 // their IDs. Only their number is kept. `roundsSince` says when they started counting: 0 when the
 // logs were read from the start, or when a version 1 file was read again, since the days kept from
@@ -48,8 +48,9 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { providerOf } = require('../agents/providers');
 const { replaceFileSync } = require('../replace-file');
-const { PARTS, claudeCalls, codexCalls } = require('./usage-logs');
+const { PARTS } = require('./usage-logs');
 const { folderKey, worktreeFinder } = require('./worktree-paths');
 
 // usage.json is Claude's limits (usage.js).
@@ -68,7 +69,8 @@ const SAVE_EVERY = 128 * 1024 * 1024;
 const KEEP_MONTHS = 13;
 
 /** @typedef {import('./usage-logs').Call} Call */
-/** @typedef {{ file: string, size: number, mtimeMs: number, kind: 'claude' | 'codex' }} LogFile */
+/** @typedef {import('../agents/providers').LogRules} LogRules */
+/** @typedef {{ file: string, size: number, mtimeMs: number, kind: string }} LogFile `kind`: the agent's id */
 /**
  * Where logs are read: this machine, or a connected WSL distribution (usage-sources.js).
  * `folder` turns a call's working folder, or a path in a tool call, into the folder the app uses
@@ -78,15 +80,16 @@ const KEEP_MONTHS = 13;
  *   read: (file: string, start: number, end: number) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
  */
 /**
- * Where a Claude reply was counted: its hash (as in `seen`), place and counts, so a later block of
+ * Where a reply read on several lines (LogRules' splitsReplies) was counted: its hash (as in `seen`), place and counts, so a later block of
  * the reply, read after it, can still move it to the worktree its tool call names.
  * `fresh`: whether it was also counted among the calls an older file cannot have counted.
  * @typedef {{ hash: string, day: string, folder: string, branch: string, model: string, counts: number[], fresh?: boolean }} CountedReply
  */
 /**
- * A log file's read position, with what Codex said before it (CodexState), the worktree its
- * conversation works in (WorktreeState) and the last Claude reply counted.
- * @typedef {{ offset: number, reply?: CountedReply } & import('./usage-logs').CodexState} FileState
+ * A log file's read position, with what its agent's reader keeps for later lines (such as the
+ * model and running total), the worktree its conversation works in (WorktreeState) and the last
+ * reply counted, when the agent's replies can be read apart.
+ * @typedef {{ offset: number, reply?: CountedReply } & import('./usage-logs').WorktreeState} FileState
  */
 /** @typedef {[number, number, number, number, number]} Counts input, output, cache read, cache write, calls */
 /** @typedef {Record<string, Record<string, Counts>>} AgentCounts agent -> model -> counts */
@@ -339,32 +342,32 @@ class TokenUsage {
   }
 
   /**
-   * @param {string} day @param {string} folder @param {string} branch @param {'claude' | 'codex'} provider
+   * @param {string} day @param {string} folder @param {string} branch @param {string} provider the agent's id
    * @param {Call} call
    */
   add(day, folder, branch, provider, call) {
     addCounts(this.state.days, day, folder, branch || '', provider, call.model, [...PARTS.map((part) => call[part]), 1]);
   }
 
-  /** @param {string} day @param {Worktree} place @param {'claude' | 'codex'} provider */
+  /** @param {string} day @param {Worktree} place @param {string} provider */
   addRound(day, place, provider) {
     const agents = (((this.state.rounds[day] ||= {})[place.folder] ||= {})[place.branch || ''] ||= {});
     agents[provider] = (agents[provider] || 0) + 1;
   }
 
   /**
-   * Moves a Claude reply counted before to where a later block of it goes, when its tool call
-   * names another worktree (the blocks of a reply can be read apart).
-   * @param {CountedReply} reply @param {Worktree} to
+   * Moves a reply counted before to where a later block of it goes, when its tool call names
+   * another worktree (the blocks of a reply can be read apart).
+   * @param {string} agent @param {CountedReply} reply @param {Worktree} to
    */
-  moveReply(reply, to) {
+  moveReply(agent, reply, to) {
     const legacy = this.state.legacy;
     for (const days of [this.state.days, ...(reply.fresh && legacy ? [legacy.fresh] : [])]) {
-      const cell = days[reply.day]?.[reply.folder]?.[reply.branch]?.claude;
+      const cell = days[reply.day]?.[reply.folder]?.[reply.branch]?.[agent];
       if (!cell?.[reply.model]) continue;
       reply.counts.forEach((value, i) => { cell[reply.model][i] -= value; });
       if (!cell[reply.model].some(Boolean)) delete cell[reply.model];
-      addCounts(days, reply.day, to.folder, to.branch || '', 'claude', reply.model, reply.counts);
+      addCounts(days, reply.day, to.folder, to.branch || '', agent, reply.model, reply.counts);
     }
     reply.folder = to.folder;
     reply.branch = to.branch || '';
@@ -534,17 +537,18 @@ class TokenUsage {
   }
 
   /**
-   * How far an older file had read a log file, while its counts are kept aside. Codex moves a
-   * rollout to archived_sessions under the same name (rollout-<time>-<id>.jsonl), so a rollout not
-   * found at its path takes the offset of the one file of that name the older file had read in the
-   * same source. With none, or more than one, the older file's read time decides (see the top).
+   * How far an older file had read a log file, while its counts are kept aside. An agent may move
+   * a log under the same name (LogRules' movesLogs: a Codex rollout, rollout-<time>-<id>.jsonl,
+   * goes to archived_sessions), so such a log not found at its path takes the offset of the one
+   * file of that name the older file had read in the same source. With none, or more than one, the
+   * older file's read time decides (see the top).
    * @param {UsageSource} source @param {LogFile} entry @returns {number | undefined}
    */
   oldOffset(source, entry) {
     const offsets = this.state.legacy?.offsets[source.id];
     if (!isObject(offsets)) return undefined;
     const own = offsets[entry.file];
-    if (Number.isFinite(own) || entry.kind !== 'codex') return own;
+    if (Number.isFinite(own) || !providerOf(entry.kind)?.logs?.movesLogs) return own;
     let names = this.offsetNames.get(offsets);
     if (!names) {
       names = new Map();
@@ -558,7 +562,7 @@ class TokenUsage {
   }
 
   /**
-   * @param {UsageSource} source @param {'claude' | 'codex'} kind @param {string} text
+   * @param {UsageSource} source @param {string} kind the agent's id @param {string} text
    * @param {FileState} known @param {number} after @param {number} keepFrom
    * @param {boolean} [past] whether the lines lie past an older file's read of this file, when it
    * had read it
@@ -567,7 +571,9 @@ class TokenUsage {
     const resolve = (paths) => this.resolve(source, paths);
     /** @type {import('./usage-logs').Prompt[]} */
     const prompts = [];
-    const calls = kind === 'claude' ? claudeCalls(text, known, resolve, prompts) : codexCalls(text, known, resolve, prompts);
+    // Sources list the logs of agents that have these rules only (usage-sources.js).
+    const rules = /** @type {LogRules} */ (providerOf(kind)?.logs);
+    const calls = rules.read(text, known, resolve, prompts);
     let counted = false;
     for (const prompt of prompts) {
       if (prompt.time < after || prompt.time < keepFrom) continue;
@@ -583,7 +589,7 @@ class TokenUsage {
       const hash = call.key ? crypto.createHash('sha1').update(call.key).digest('hex').slice(0, 16) : '';
       if (hash && this.seen.has(hash)) {
         const reply = known.reply;
-        if (reply?.hash === hash && (reply.folder !== place.folder || reply.branch !== (place.branch || ''))) this.moveReply(reply, place);
+        if (reply?.hash === hash && (reply.folder !== place.folder || reply.branch !== (place.branch || ''))) this.moveReply(kind, reply, place);
         continue;
       }
       if (hash) this.seen.set(hash, call.time);
@@ -595,7 +601,7 @@ class TokenUsage {
       const fresh = Boolean(legacy) && (past ?? call.time >= readAt);
       const counts = [...PARTS.map((part) => call[part]), 1];
       if (fresh && legacy) addCounts(legacy.fresh, day, place.folder, place.branch || '', kind, call.model, counts);
-      if (hash && kind === 'claude') known.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts, fresh };
+      if (hash && rules.splitsReplies) known.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts, fresh };
       counted = true;
     }
     if (counted) this.dirty = true;

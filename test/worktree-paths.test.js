@@ -4,8 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { git, makeRepo, tempDir } = require('./support');
 const {
-  claudeToolPaths, codexToolPaths, commandPaths, folderKey, gitBashPath, toolPaths, worktreeFinder, worktreeLister,
+  commandPaths, folderKey, gitBashPath, worktreeFinder, worktreeLister,
 } = require('../src/usage/worktree-paths');
+const { claudeToolPaths, toolPaths } = require('../src/agents/claude/logs');
+const { codexToolPaths } = require('../src/agents/codex/logs');
 const { gitWorktrees } = require('../src/repos/worktrees');
 
 test('Claude Code tool calls give their file, folder and notebook paths and the absolute paths in commands', () => {

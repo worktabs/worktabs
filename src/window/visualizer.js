@@ -1,3 +1,4 @@
+const { providerOf } = require('../agents/providers');
 const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
 const { repoKey } = require('./session-overview');
@@ -311,7 +312,7 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     }
   }
 
-  // The Claude subagent row a dismissal names, resolved against live rows as `reveal` does. The
+  // The subagent row a dismissal names, resolved against live rows as `reveal` does. The
   // key is page input: it must have the shape sessionOverview gives a subagent's row,
   // [tabId, sessionId, 'agent', seq], name one shown now, and that row must still offer the
   // action (not confirmed to end). Anything else is ignored.
@@ -327,7 +328,8 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     if (!Array.isArray(parts) || parts.length !== 4 || parts[2] !== 'agent' || !Number.isSafeInteger(parts[3]) || parts[3] < 1) return null;
     const [tabId, sessionId, , seq] = parts;
     const entry = overview?.(owner).find((item) => item.tabId === tabId && item.sessionId === sessionId);
-    if (!entry || entry.card.provider !== 'claude') return null;
+    // Of an agent whose subagents have rows of their own: another's children are conversations.
+    if (!entry || !providerOf(entry.card.provider)?.conversations.subagents) return null;
     const child = entry.card.children?.find((item) => item.key === key);
     if (child?.display?.state !== 'quiet' || !child.display.subagent) return null;
     return { tabId, sessionId, seq };

@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
 const { harnessViewData, harnessRepos, hookSince, recordedRepos, repoLabel } = require('../src/harness/harness-view-data');
-const { activity, aroundChange, buildHarness, skillUse } = require('../src/harness-view/model');
+const model = require('../src/harness-view/model');
+const { buildHarness, skillUse } = model;
 const { createCommandRunner } = require('../src/commands');
 const { git, makeRepo, tempDir } = require('./support');
 
@@ -111,8 +112,8 @@ test('the report excludes old and mixed Claude days once without changing saved 
   assert.deepEqual(view.totals, { sessions: 1, turns: 2, tools: 3 });
   assert.equal(view.lanes.commands.length, 0);
   assert.equal(skillUse(data.record, { name: 'deploy' }, 30, now).count, 1);
-  assert.equal(activity(data.record, ['2026-12-10'], 'codex').turns, 5);
-  const comparison = aroundChange(data.record, '2026-12-11', now, 'all');
+  assert.equal(model.activity(data.record, ['2026-12-10'], 'codex', [], data.agents).turns, 5);
+  const comparison = model.aroundChange(data.record, '2026-12-11', now, 'all', [], data.agents);
   assert.equal(comparison.before.turns, 5);
   assert.equal(comparison.after.turns, 2);
   assert.deepEqual(record, original);

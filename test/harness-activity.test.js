@@ -7,7 +7,13 @@ const { EventEmitter } = require('events');
 const { tempDir } = require('./support');
 const { HarnessRecord } = require('../src/harness/harness-record');
 const { overlappingActivity, hookSample } = require('./support/harness-activity');
-const { activity, callsPerTurn, periodDays, aroundChange, footprint, buildHarness, dayOf } = require('../src/harness-view/model');
+const model = require('../src/harness-view/model');
+const { harnessAgents } = require('../src/agents/providers');
+
+const { callsPerTurn, periodDays, footprint, buildHarness, dayOf } = model;
+// The model is told which agents the report counts, as the main process tells the page.
+const activity = (record, picked, provider, excluded) => model.activity(record, picked, provider, excluded, harnessAgents());
+const aroundChange = (record, change, when, provider, excluded) => model.aroundChange(record, change, when, provider, excluded, harnessAgents());
 
 const now = new Date(2026, 11, 14, 12).getTime();
 const today = dayOf(now);

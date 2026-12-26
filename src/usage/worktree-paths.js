@@ -75,48 +75,6 @@ function commandPaths(text) {
 
 const direct = (value) => (typeof value === 'string' && ABSOLUTE.test(value) ? [cleanPath(value)] : []);
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const commandText = (value) => (Array.isArray(value) ? value.filter((part) => typeof part === 'string').join(' ') : value);
-
-/**
- * The paths a Claude Code tool call names: `file_path` (Read, Edit, Write), `path` (Grep, Glob),
- * `notebook_path`, and the absolute paths in a shell `command` (Bash, PowerShell, Monitor).
- * @param {unknown} input @returns {string[]}
- */
-function toolPaths(input) {
-  if (!isObject(input)) return [];
-  const item = /** @type {Record<string, unknown>} */ (input);
-  return [...direct(item.file_path), ...direct(item.notebook_path), ...direct(item.path), ...commandPaths(item.command)];
-}
-
-/**
- * The paths of each tool call in a Claude Code assistant message's content, one list per call.
- * @param {unknown} content @returns {string[][]}
- */
-function claudeToolPaths(content) {
-  if (!Array.isArray(content)) return [];
-  return content.filter((block) => block?.type === 'tool_use').map((block) => toolPaths(block.input)).filter((list) => list.length);
-}
-
-/**
- * The paths a Codex tool call names, its `workdir` first: a function call's JSON arguments
- * (`shell` with `command` and `workdir`, `exec_command` with `cmd`), a custom tool's input (code
- * mode's script, an apply_patch patch), or a local shell call's action.
- * @param {any} payload a rollout line's payload @returns {string[]}
- */
-function codexToolPaths(payload) {
-  if (payload?.type === 'function_call') {
-    let args;
-    try { args = JSON.parse(payload.arguments); } catch { return commandPaths(payload.arguments); }
-    if (!isObject(args)) return [];
-    return [...direct(args.workdir), ...direct(args.path), ...commandPaths(commandText(args.command ?? args.cmd))];
-  }
-  if (payload?.type === 'custom_tool_call') return commandPaths(payload.input);
-  if (payload?.type === 'local_shell_call') {
-    return [...direct(payload.action?.working_directory), ...commandPaths(commandText(payload.action?.command))];
-  }
-  return [];
-}
-
 /**
  * Finds the worktree a folder lies in: the longest of `worktrees` that holds it, so a nested
  * worktree (.claude/worktrees/<task>) wins over the main worktree around it.
@@ -167,5 +125,5 @@ function worktreeLister({ repos, cached, read, now = Date.now, ttl = LIST_TTL })
 }
 
 module.exports = {
-  claudeToolPaths, codexToolPaths, commandPaths, folderKey, gitBashPath, toolPaths, within, worktreeFinder, worktreeLister,
+  commandPaths, direct, folderKey, gitBashPath, isObject, within, worktreeFinder, worktreeLister,
 };

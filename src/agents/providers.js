@@ -189,7 +189,38 @@
  * }} McpRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules }>} */
+/**
+ * The agent's logs of what its sessions used. Without it, no log folder is looked for, the
+ * Dashboard has no usage for the agent and the Harness report does not list it.
+ *
+ * - `home`: its folder in the user's home, and the variable that names another one.
+ * - `folders`: the folders under it that hold logs, which are .jsonl files.
+ * - `isLog`: whether a file there is a log, by its name.
+ * - `read`: the API calls in complete lines of one, keeping in `state` what later lines need, and
+ *   the fix rounds into `prompts` (usage-logs.js).
+ * - `splitsReplies`: one reply's usage comes on several lines, which may be read apart, so the
+ *   last one counted is kept with the file, to move it (token-usage.js).
+ * - `movesLogs`: it moves a log to another folder under the same name.
+ * - `isOwnWorktree`: whether a folder (in lower case) is a worktree the agent made for itself,
+ *   named after the repository.
+ * - `harness`: the Harness report's counts of it (harness-record.js): the record's key that holds
+ *   them by day, and the counts (the record's `counting`) a day needs from midnight to be
+ *   compared. Without it, the report does not list the agent.
+ *
+ * @typedef {{
+ *   home: { variable: string, folder: string },
+ *   folders: string[],
+ *   isLog: (name: string) => boolean,
+ *   read: (chunk: string, state: any, resolve: import('../usage/usage-logs').Resolve | null,
+ *     prompts: import('../usage/usage-logs').Prompt[]) => import('../usage/usage-logs').Call[],
+ *   splitsReplies?: boolean,
+ *   movesLogs?: boolean,
+ *   isOwnWorktree?: (folder: string) => boolean,
+ *   harness?: { daysKey: string, counters: string[] },
+ * }} LogRules
+ */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules, logs?: LogRules }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */
@@ -208,6 +239,33 @@ const mcpOf = (id) => providerOf(id)?.mcp || null;
 const mcpAgents = () => Object.keys(PROVIDERS).filter((id) => mcpOf(id));
 
 /**
+ * The agents that keep logs, each with its rules, in the agents' order.
+ * @returns {{ id: string, logs: LogRules }[]}
+ */
+function logAgents() {
+  return Object.entries(PROVIDERS).flatMap(([id, { logs }]) => (logs ? [{ id, logs }] : []));
+}
+
+/**
+ * Each of those agents' own folder, by id: the one its variable names in `env`, from `home`, else
+ * its default there.
+ * @param {Record<string, string | null | undefined>} env @param {string} home
+ * @param {Pick<typeof import('path'), 'join' | 'resolve'>} paths of the system the folders are on
+ * @returns {Record<string, string>}
+ */
+function logHomes(env, home, paths) {
+  return Object.fromEntries(logAgents().map(({ id, logs }) => {
+    const custom = env[logs.home.variable];
+    return [id, custom ? paths.resolve(home, custom) : paths.join(home, logs.home.folder)];
+  }));
+}
+
+/** The agents the Harness report counts, with where each one's counts are (LogRules' `harness`). */
+function harnessAgents() {
+  return logAgents().flatMap(({ id, logs }) => (logs.harness ? [{ id, ...logs.harness }] : []));
+}
+
+/**
  * The ID the agent knows a row's conversation by, to resume or address it: the row's own, unless
  * the agent keeps another.
  * @param {{ agent?: string, id?: string }} row
@@ -217,4 +275,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents };
+module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, logAgents, logHomes, harnessAgents };

@@ -295,14 +295,17 @@ function createUsagePanel(request, send) {
 
   function drawUsageTiles(view) {
     const { today, month, recent, hitRate } = view.tiles;
-    const total = recent.agents.claude + recent.agents.codex;
+    const total = Object.values(recent.agents).reduce((sum, n) => sum + n, 0);
     const part = (n) => share.format(total ? n / total : 0);
+    // Claude Code's and Codex's shares are one string to translate; another agent's follows it.
+    const { claude, codex, ...others } = recent.agents;
+    const shares = [t('Claude Code {claude} · Codex {codex}', { claude: part(claude), codex: part(codex) }),
+      ...Object.entries(others).map(([agent, n]) => `${AGENT_NAMES[agent].label} ${part(n)}`)].join(' · ');
     byId('usage-tiles').replaceChildren(
       tile(t('Today'), tokens(today.total), t('Excluding cache reads {tokens}', { tokens: tokens(today.total - today.cacheRead) })),
       tile(t('This month ({from}–{to})', { from: shortDate.format(usageModel.dateOf(month.from)), to: shortDate.format(usageModel.dateOf(view.today)) }),
         tokens(month.total), t('Daily average {tokens}', { tokens: tokens(month.average) })),
-      tile(periodText(view), tokens(recent.total),
-        t('Claude Code {claude} · Codex {codex}', { claude: part(recent.agents.claude), codex: part(recent.agents.codex) })),
+      tile(periodText(view), tokens(recent.total), shares),
       tile(t('Cache hit rate'), hitRate === null ? '—' : rate.format(hitRate * 100), t('Share of input read from the cache'), hitRate === null ? '' : '%'),
     );
   }

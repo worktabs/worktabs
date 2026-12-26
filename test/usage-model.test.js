@@ -107,7 +107,7 @@ test('models take two shades of their provider at most, grouped by provider', ()
   assert.deepEqual(byModel.models.map((item) => item.provider), ['codex', 'codex', 'codex', null, 'claude', 'claude', 'claude']);
 });
 
-function panel({ storage = new Map() } = {}) {
+function panel({ storage = new Map(), names = {} } = {}) {
   const document = new Document();
   const add = (parent, tag, id, attrs = {}) => {
     const node = document.createElement(tag);
@@ -147,7 +147,7 @@ function panel({ storage = new Map() } = {}) {
   let clock;
   const sent = [];
   const context = vm.createContext({
-    document, t, pageLanguage: 'en', usageModel, timeModel, pullModel, createIcons, Intl, JSON, Object, Math,
+    document, t, pageLanguage: 'en', AGENT_NAMES: names, usageModel, timeModel, pullModel, createIcons, Intl, JSON, Object, Math,
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     setInterval: (fn) => { clock = fn; return 1; }, clearInterval: () => { clock = null; },
   });
@@ -236,6 +236,14 @@ test('the Usage column draws tiles, a chart with keyboard access and lists, and 
   view.watch(false);
   assert.equal(clock(), null);
   view.watch(false);
+});
+
+test('another agent the data names has its share under its own name, apart from Claude Code\'s and Codex\'s', () => {
+  const { view, $ } = panel({ names: { sample: { label: 'Sample Agent' } } });
+  view.watch(true);
+  view.update({ ...data, providers: [...data.providers, 'sample'], models: [...data.models, 'sample-model'],
+    rows: [...data.rows, ['2026-12-20', 0, 2, 2, 0, 2200, 0, 0, 0]] });
+  assert.equal($('usage-tiles').children[2].textContent, 'Last 30 days4.4kClaude Code 48% · Codex 2% · Sample Agent 50%');
 });
 
 test('the Time view shares the period and the scope, and the chosen view is remembered', () => {

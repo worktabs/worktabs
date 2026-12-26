@@ -6,13 +6,13 @@
 // Testable without Electron.
 const fs = require('node:fs');
 const path = require('node:path');
+const { logAgents } = require('../agents/providers');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
 const { dayOf } = require('./token-usage');
 const { pullOf } = require('./pull-usage');
 // Whether a folder is another or inside it, both keys (keyOf).
 const { within } = require('./worktree-paths');
 
-const PROVIDERS = ['claude', 'codex'];
 // Twelve months, this one included, for the Monthly view.
 const MONTHS = 12;
 
@@ -29,7 +29,8 @@ const repoName = (repo) => path.basename(normalizeFolder(repo).replace(/[\\/]+$/
 /**
  * The folder of a removed worktree that git can no longer place: one made next to its repository
  * with the repository's name and a suffix (`<repo>-<task>`, as Worktabs and many scripts make
- * them), or Codex's own worktree, a folder named after the repository under ~/.codex/worktrees.
+ * them), or an agent's own worktree, a folder named after the repository (LogRules'
+ * isOwnWorktree: Codex's are under ~/.codex/worktrees).
  * @param {string} folder @param {string[]} repos
  */
 function guessRepo(folder, repos) {
@@ -47,7 +48,7 @@ function guessRepo(folder, repos) {
     }
   }
   if (best) return best;
-  if (/[\\/]\.codex[\\/]worktrees[\\/][^\\/]+[\\/][^\\/]+$/.test(key)) {
+  if (logAgents().some(({ logs }) => logs.isOwnWorktree?.(key))) {
     const named = repos.filter((repo) => path.basename(keyOf(repo)) === base);
     if (named.length === 1) return named[0];
   }
@@ -156,6 +157,8 @@ function firstDay(now) {
  * @param {number} now
  */
 function usageRows(days, places, active, now) {
+  // The agents whose logs are read: the order of the page's colors and shares.
+  const agents = logAgents().map(({ id }) => id);
   const first = firstDay(now);
   const placed = repoIndex(active);
   /** @type {string[]} */
@@ -171,10 +174,10 @@ function usageRows(days, places, active, now) {
     for (const [folder, branches] of Object.entries(days[day])) {
       const { repo, flags } = placed.place(places.get(folder) || { repo: '', worktree: folder });
       for (const providers of Object.values(branches)) {
-        for (const provider of PROVIDERS) {
+        for (const provider of agents) {
           for (const [model, counts] of Object.entries(providers[provider] || {})) {
             const id = JSON.stringify([day, repo, model, provider, flags]);
-            const row = rows.get(id) || [day, repo, index(modelIndex, models, model), PROVIDERS.indexOf(provider), flags, 0, 0, 0, 0];
+            const row = rows.get(id) || [day, repo, index(modelIndex, models, model), agents.indexOf(provider), flags, 0, 0, 0, 0];
             for (let i = 0; i < 4; i++) row[5 + i] += Number(counts[i]) || 0;
             rows.set(id, row);
           }
@@ -182,7 +185,7 @@ function usageRows(days, places, active, now) {
       }
     }
   }
-  return { today: dayOf(now), repos: placed.labels(), models, providers: PROVIDERS, rows: [...rows.values()] };
+  return { today: dayOf(now), repos: placed.labels(), models, providers: agents, rows: [...rows.values()] };
 }
 
 /**

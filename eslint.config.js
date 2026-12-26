@@ -36,14 +36,16 @@ const AGENT_FALLBACKS = [
   message: 'Do not fall back to an agent: another one would pass as it. Use the agent that the conversation or request names, refuse an unknown one (requireAgent), and look up what differs by its id (AGENTS, AGENT_NAMES).',
 }));
 
-// The CLI, account, usage and local MCP modules kept tables and lists of the agents, which a third
-// agent would have been missing from (#583, #584).
+// The CLI, account, usage, local MCP and log modules kept tables and lists of the agents, which a
+// third agent would have been missing from (#583, #584).
 const AGENT_LISTLESS = [
   'src/agents/agent-cli.js', 'src/agents/account-env.js', 'src/agents/account-profiles.js', 'src/agents/project-accounts.js',
   'src/agents/usage-accounts.js', 'src/agents/usage-polling.js', 'src/agents/usage-refresh.js', 'src/repos/task.js',
   'src/conversations/hook-events.js', 'src/window/view-state.js', 'src/sidebar/usage-footer.js',
   'src/mcp/access.js', 'src/mcp/agent-tokens.js', 'src/mcp/assignments.js', 'src/mcp/delivery.js', 'src/mcp/grants.js',
   'src/mcp/server.js', 'src/mcp/settings.js', 'src/dialog/local-mcp.js', 'src/dialog/mcp-setup.js',
+  'src/usage/usage-logs.js', 'src/usage/worktree-paths.js', 'src/usage/usage-sources.js', 'src/usage/token-usage.js',
+  'src/usage/usage-view.js', 'src/harness/harness-view-data.js', 'src/window/visualizer.js', 'src/harness-view/overview.js',
 ];
 const AGENT_TABLES = [
   'Property[key.name=/^(claude|codex)$/]',
@@ -57,7 +59,7 @@ const AGENT_TABLES = [
 }));
 
 // Modules that ask an agent's own module (src/agents/providers.js) instead of comparing agent names
-// (#581, #582, #583). Add a module here once it compares none.
+// (#581, #582, #583, #584). Add a module here once it compares none.
 const AGENT_NEUTRAL = [
   'src/agents/providers.js',
   'src/conversations/conversation-store.js', 'src/conversations/claude-observer.js',
@@ -66,6 +68,9 @@ const AGENT_NEUTRAL = [
   'src/conversations/chat-frames.js', 'src/conversations/chat-file-links.js', 'src/conversations/chat-panel.js',
   'src/conversations/conversation-opening.js', 'src/conversations/first-conversation.js',
   'src/conversations/seen-conversations.js', 'src/tabs/tab-view.js', 'helper-extension/extension.js',
+  // These still name Claude Code's and Codex's data: the pinned viewers' grants, the colors of
+  // their models and the one string of their shares.
+  'src/harness/visualizer-tools.js', 'src/harness-view/usage-model.js', 'src/harness-view/usage.js',
   ...AGENT_LISTLESS,
 ];
 const AGENT_COMPARISONS = [
