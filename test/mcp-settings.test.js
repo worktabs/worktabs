@@ -11,6 +11,7 @@ const { readGrants, inspectGrants } = require('../src/mcp/grants');
 const { expandGrants, exclusionTargets } = require('../src/mcp/access');
 const { Delivery } = require('../src/mcp/delivery');
 const { mcpSetup } = require('../src/dialog/mcp-setup');
+const { PROVIDERS } = require('../src/agents/providers');
 const { discovery } = require('../src/mcp/discovery');
 const { LocalMcpSettings, defaultPort } = require('../src/mcp/settings');
 const { startLocalMcp, listenerStatus } = require('../src/mcp/server');
@@ -276,7 +277,9 @@ test('Settings offers known repositories, open folders and past exclusions to ex
 
 test('client setup puts the endpoint and token where each client reads them', () => {
   const url = 'http://127.0.0.1:48741/mcp';
-  assert.deepEqual(JSON.parse(mcpSetup('claude', url, 'TOKEN')), { worktabs: { type: 'http', url, headers: { Authorization: 'Bearer TOKEN' } } });
-  assert.equal(mcpSetup('codex', url, 'TOKEN'), `[mcp_servers.worktabs]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer TOKEN" }`);
-  assert.equal(mcpSetup('other', url, 'TOKEN'), `URL: ${url}\nAuthorization: Bearer TOKEN`);
+  // As the page gets it: each agent's own form, with a place for the token.
+  const setup = agent => mcpSetup(PROVIDERS[agent].mcp.setup.text(url, '{token}'), url, 'TOKEN');
+  assert.deepEqual(JSON.parse(setup('claude')), { worktabs: { type: 'http', url, headers: { Authorization: 'Bearer TOKEN' } } });
+  assert.equal(setup('codex'), `[mcp_servers.worktabs]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer TOKEN" }`);
+  assert.equal(mcpSetup(undefined, url, 'TOKEN'), `URL: ${url}\nAuthorization: Bearer TOKEN`);
 });

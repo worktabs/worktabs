@@ -139,13 +139,73 @@
  * }} UsageRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules }>} */
+/**
+ * The agent's part in local MCP. Without it, the agent gets no key and no token, has no card in
+ * Settings, takes no message and is not started by another conversation, and a grant that names it
+ * is invalid. Whether a call, a message or a start is allowed is decided by the shared modules
+ * (src/mcp/), never here.
+ *
+ * - `keyEnv`: the variable of the key its wrapper proves itself with. `client`: what its processes'
+ *   client is called, before '@worktabs'. `launchArgs`: what the wrapper puts before the agent's
+ *   own arguments.
+ * - `caller`: the conversation that made a request, with the store's row for it. The shared module
+ *   checks that the row is this agent's, in the token's tab and run by its process. `awaitCaller`:
+ *   waits for the wrapper to report which conversation made a tool call. Without it, a wrapper's
+ *   reports are not taken.
+ * - `processes`: [process ID, tab ID] of its processes that run now, for Settings.
+ * - `delivery`: how a message reaches a conversation. Without it, none is sent. With `send`, it
+ *   goes at once over the wrapper's delivery stream, without which there is nowhere to send it.
+ *   Otherwise `inboxes` keeps the sessions' own inboxes, which the hook server's `event` fills. A
+ *   message is posted there without review only when `policy` says 'accept'; else the person
+ *   reviews it, in `words`.
+ * - `messageText`: a first message's text as a draft gets it.
+ * - `start`: starts a conversation with its first message, so that nobody has to submit a draft.
+ *   It resolves false to leave the draft. `router` is the assignments (mcp/assignments.js), and
+ *   `current` says whether the start may still happen.
+ * - `settings`: the words of its card in Settings. `setup`: the help for another program that is
+ *   set up like this agent.
+ *
+ * @typedef {{
+ *   send?: (link: any, content: object, target: any) => Promise<any>,
+ *   inboxes?: () => any,
+ *   event?: string,
+ *   policy?: (tab: any, app?: { server?: () => any }) => Promise<string>,
+ *   post?: (inboxes: any, inbox: any, content: object, marker: string) => Promise<unknown>,
+ *   words?: { attach: (params: object) => string, context: (params: object) => string, taken: () => string },
+ * }} DeliveryRules
+ *
+ * @typedef {{
+ *   keyEnv: string,
+ *   client: string,
+ *   launchArgs: (server: { name: string, url: string, tokenEnv: string }) => string[],
+ *   caller: (sessions: any, holder: { tabId: string, procId: string }, message: any, tokens: any) => { id: string, session: any } | null,
+ *   awaitCaller?: (tokens: any, holder: { tabId: string, procId: string }, message: any) => Promise<unknown>,
+ *   processes: (sessions: any) => [string, string | undefined][],
+ *   delivery?: DeliveryRules,
+ *   messageText?: (text: string) => string,
+ *   start?: (router: any, pending: any, prompt: string, current: () => boolean) => Promise<boolean>,
+ *   settings: { allow: () => string, off: () => string, earlier: (count: number) => string, none: () => string },
+ *   setup: { where: () => string, text: (endpoint: string, token: string) => string },
+ * }} McpRules
+ */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */
 function providerOf(id) {
   return typeof id === 'string' && Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : null;
 }
+
+/**
+ * The local MCP rules of the agent `id` names, or null for one without them. Every grant, token
+ * and delivery asks this, so that no name reaches them that no module stands for.
+ * @param {unknown} id
+ */
+const mcpOf = (id) => providerOf(id)?.mcp || null;
+
+/** The agents that take part in local MCP, as PROVIDERS lists them. */
+const mcpAgents = () => Object.keys(PROVIDERS).filter((id) => mcpOf(id));
 
 /**
  * The ID the agent knows a row's conversation by, to resume or address it: the row's own, unless
@@ -157,4 +217,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { PROVIDERS, providerOf, conversationIdOf };
+module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents };

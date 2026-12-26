@@ -573,7 +573,7 @@ function delegating(t, agent = 'claude', away = null) {
     post: async (inbox, text) => { posted.push([inbox, text]); },
     forget: () => {},
   });
-  const delivery = new Delivery({ read, port: 4000, discover, changed: () => {}, claude, policy: async () => 'accept', inspect: async () => frame });
+  const delivery = new Delivery({ read, port: 4000, discover, changed: () => {}, inboxes: new Map([['claude', claude]]), policy: async () => 'accept', inspect: async () => frame });
   // A posted report waits for its transcript record, which never comes here.
   t.after(() => delivery.clear('b'));
   const opened = [];

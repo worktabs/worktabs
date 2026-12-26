@@ -40,11 +40,10 @@ const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources')
 const { createSourcesPane } = require('./repos/sources-pane');
 const { readSshHosts } = require('./wsl/ssh-config');
 const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
-const { tabInboundPolicy } = require('./mcp/claude-inbox');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
-const { AgentTokens, agentLauncher, keyEnv: agentKeyEnv } = require('./mcp/agent-tokens');
+const { AgentTokens, agentLauncher, agentProcs } = require('./mcp/agent-tokens');
 const { readGrants } = require('./mcp/grants');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
 const { createControlHandlers } = require('./window/control-handlers');
@@ -102,7 +101,7 @@ const { displayLocale, language, messages, resolveLanguage, setLanguage, t, with
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
 const { installWrapper } = require('./agents/mac-claude-wrap');
 const { AGENTS, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
-const { providerOf } = require('./agents/providers');
+const { mcpOf, providerOf } = require('./agents/providers');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
 const { createHarnessView } = require('./window/harness-view');
@@ -705,7 +704,7 @@ function createWslServers(distro) {
     managedSettings: managedSettings(),
     log: logUpdate,
     // Local MCP reaches WSL tabs through their WSL agent. SSH tabs are not connected.
-    agentEnv: host ? undefined : { [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
+    agentEnv: host ? undefined : agentTokens.env(),
     // Codex in WSL gets its messages through the agent (wslRelay). SSH tabs get no delivery.
     deliveryKey: host ? undefined : (id) => tabs.has(id) ? hooks.delivery?.prepare(tabs.get(id)) : undefined,
   });
@@ -1067,23 +1066,9 @@ const agentTabKind = (tabId) => {
   return parseLinuxPath(tab.folder) ? 'wsl' : 'local';
 };
 const agentTab = (/** @type {string} */ tabId) => !!agentTabKind(tabId);
-// The agents' processes that run in those tabs now, as their hooks and events name them.
-function agentProcs() {
-  /** @type {import('./mcp/settings').AgentProc[]} */
-  const procs = [];
-  for (const [procId, sessionId] of sessions.procs) {
-    const tabId = sessions.sessions.get(sessionId)?.tabId;
-    if (tabId && agentTab(tabId)) procs.push({ agent: 'claude', tabId, procId: String(procId) });
-  }
-  for (const [procId, threads] of sessions.codexProcs) {
-    const tabId = [...threads].map((id) => sessions.sessions.get(id)?.tabId).find(Boolean);
-    if (tabId && agentTab(tabId)) procs.push({ agent: 'codex', tabId, procId: String(procId) });
-  }
-  return procs;
-}
 const localMcp = new LocalMcpSettings({
   file: LOCAL_MCP_FILE, controlPort: config.controlPort, tabs, discover: mcpDiscovery(tabs, sessions),
-  listener: () => listenerStatus(localMcpServer), tokens: agentTokens, agentProcs,
+  listener: () => listenerStatus(localMcpServer), tokens: agentTokens, agentProcs: () => agentProcs(sessions, agentTab),
 });
 hooks.agentTokens = agentLauncher({
   tokens: agentTokens, read: () => readGrants(LOCAL_MCP_FILE), listener: () => listenerStatus(localMcpServer), tabKind: agentTabKind,
@@ -1107,7 +1092,7 @@ const localMcpAction = (action) => async (...args) => {
 function localMcpState() {
   const state = localMcp.status();
   const exclude = [...state.clients.flatMap((client) => client.exclude), ...Object.values(state.agents).flatMap((agent) => agent.exclude)];
-  return { ...state, targets: exclusionTargets(repositories.list || [], tabs, exclude) };
+  return { ...state, agentWords: localMcp.agentWords(state), targets: exclusionTargets(repositories.list || [], tabs, exclude) };
 }
 
 // Quits like closing the window, then starts again. With an update ready, the update's own
@@ -1724,15 +1709,13 @@ app.whenReady().then(async () => {
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
-      policy: async tab => {
+      policy: async (tab, agent) => {
         // A child assignment can arrive before its new tab has a launch profile.
         if (accounts) {
           await lifecycle.starts.get(tab.id);
           if (tab.server !== 'running') return 'unknown';
         }
-        return tabInboundPolicy(tab, {
-          wslClaudeDir: () => /** @type {any} */ (codeServers.forFolder(tab.folder)).claudeConfigDir(),
-        });
+        return mcpOf(agent).delivery.policy(tab, { server: () => codeServers.forFolder(tab.folder) });
       },
       open: (folder, provider) => tabs.get(openTab(folder, { provider })),
       // A worktree an agent created, in a tab of its own so that it can start a conversation
@@ -1746,21 +1729,22 @@ app.whenReady().then(async () => {
         const ready = await helperReady(tab, current);
         return ready ? startFirstConversation(tab, prompt, { provider, current: ready }) : false;
       },
-      // An empty Claude conversation in the tab's side bar, whose first message comes through its
-      // inbox. Null when the tab's VS Code never got ready, which a draft would wait for in vain.
-      fresh: async (tab, current) => {
+      // An empty conversation of an agent in the tab's side bar, whose first message the agent's
+      // module sends. Null when the tab's VS Code never got ready, which a draft would wait for in
+      // vain.
+      fresh: async (tab, current, agent) => {
         const ready = await helperReady(tab, current);
         if (!ready) return null;
-        return await callHelper(tab.id, '/new-conversation', { agent: 'claude', fresh: true }) && ready();
+        return await callHelper(tab.id, '/new-conversation', { agent, fresh: true }) && ready();
       },
-      // The tab's Codex chat, shown so that its process starts and connects to Worktabs. Null
-      // when the tab's VS Code never got ready.
-      showCodex: async (tab, current) => {
+      // An agent's chat in the tab, shown so that its process starts and connects to Worktabs.
+      // Null when the tab's VS Code never got ready.
+      show: async (tab, current, agent) => {
         const ready = await helperReady(tab, current);
         if (!ready) return null;
-        return await callHelper(tab.id, '/show-chat', { agent: 'codex' }) && ready();
+        return await callHelper(tab.id, '/show-chat', { agent }) && ready();
       },
-      reveal: (tab, threadId) => callHelper(tab.id, '/reveal', { agent: 'codex', sessionId: threadId }),
+      reveal: (tab, threadId, agent) => callHelper(tab.id, '/reveal', { agent, sessionId: threadId }),
     }, agentTokens);
     localMcpServer = mcp;
     if (mcp) app.once('will-quit', () => { mcp.close(); mcp.closeAllConnections(); });
@@ -1821,7 +1805,7 @@ app.whenReady().then(async () => {
         // Each agent's wrapper proves which agent asks for a local MCP token with its key, and
         // removes both from its agent's environment (agent-tokens.js).
         env: { WORKTABS_HOOK_URL: hooks.url, WORKTABS_HOOK_TOKEN: hooks.token, WORKTABS_CLAUDE_SETTINGS: hookSettings, EXTENSIONS_GALLERY: undefined,
-          [agentKeyEnv.claude]: agentTokens.keys.claude, [agentKeyEnv.codex]: agentTokens.keys.codex },
+          ...agentTokens.env() },
         locale: config.resolvedLocale,
         managedSettings: managedSettings(),
         gallerySpecs: () => extensionSpecs(localTarget()),

@@ -154,4 +154,4 @@ function restore(tabId, item, text) {
     customTitle: text('title') } };
 }
 
-module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore };
+module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore, rowId };

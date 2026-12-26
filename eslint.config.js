@@ -36,17 +36,21 @@ const AGENT_FALLBACKS = [
   message: 'Do not fall back to an agent: another one would pass as it. Use the agent that the conversation or request names, refuse an unknown one (requireAgent), and look up what differs by its id (AGENTS, AGENT_NAMES).',
 }));
 
-// The CLI, account and usage modules kept tables and lists of the agents, which a third agent
-// would have been missing from (#583).
+// The CLI, account, usage and local MCP modules kept tables and lists of the agents, which a third
+// agent would have been missing from (#583, #584).
 const AGENT_LISTLESS = [
   'src/agents/agent-cli.js', 'src/agents/account-env.js', 'src/agents/account-profiles.js', 'src/agents/project-accounts.js',
   'src/agents/usage-accounts.js', 'src/agents/usage-polling.js', 'src/agents/usage-refresh.js', 'src/repos/task.js',
   'src/conversations/hook-events.js', 'src/window/view-state.js', 'src/sidebar/usage-footer.js',
+  'src/mcp/access.js', 'src/mcp/agent-tokens.js', 'src/mcp/assignments.js', 'src/mcp/delivery.js', 'src/mcp/grants.js',
+  'src/mcp/server.js', 'src/mcp/settings.js', 'src/dialog/local-mcp.js', 'src/dialog/mcp-setup.js',
 ];
 const AGENT_TABLES = [
   'Property[key.name=/^(claude|codex)$/]',
   'Property[key.value=/^(claude|codex)$/]',
   'ArrayExpression > Literal[value=/^(claude|codex)$/]',
+  // /^(claude|codex):/ lists them as well.
+  'Literal[regex.pattern=/claude|codex/]',
 ].map((selector) => ({
   selector,
   message: 'Do not list the agents here: go through PROVIDERS in src/agents/providers.js, and put what differs in the agent\'s own module.',
