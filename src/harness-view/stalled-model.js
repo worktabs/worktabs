@@ -9,11 +9,9 @@ const stalledModel = (() => {
    * @typedef {{ kind: 'uncommitted' | 'unpushed' | 'pull' | 'clean', count?: number, number?: number, state?: string }} Chip
    */
 
-  // The items a scope shows. The active tab's worktree is never listed, so "Current worktree"
-  // shows none.
   /** @param {any[]} items @param {string} scope */
   function visible(items, scope) {
-    if (scope === 'worktree') return [];
+    if (scope === 'worktree') return items.filter((item) => item.current);
     return scope === 'repo' ? items.filter((item) => item.sameRepo) : items;
   }
 

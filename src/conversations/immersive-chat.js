@@ -258,7 +258,9 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, rememb
         state.aside = !page.banner;
         const active = activation;
         const requested = state.request;
-        const linked = state.aside && inFront(tab) && openedChatFile(tab.view.webContents, Math.max(started, active.since)).catch(() => false);
+        const activeCustomEditor = () => callHelper(tab.id, '/active-custom-editor', {}, { result: true });
+        const linked = state.aside && inFront(tab)
+          && openedChatFile(tab.view.webContents, Math.max(started, active.since), activeCustomEditor).catch(() => false);
         // The restore does nothing more to the workbench, but the helper must stop keeping it.
         await leaveStep(tab, state);
         if (await linked && active === activation && inFront(tab) && chosen() && states.get(tab) === state

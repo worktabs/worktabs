@@ -132,6 +132,8 @@ function fixture(DateClass = Date, stored = {}) {
   }
   const list = add('list');
   const scope = add('scope');
+  const target = add('target');
+  target.selectedOptions = [];
   for (const value of ['all', 'repo', 'worktree']) {
     const button = document.createElement('button');
     button.value = value;
@@ -160,7 +162,7 @@ function fixture(DateClass = Date, stored = {}) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/overview.js'), 'utf8'), context);
   const view = context.createSessionList((key) => opened.push(key), (key) => dismissed.push(key));
   const show = (count = running.size) => observer([...running].slice(0, count).map((target) => ({ target, isIntersecting: true })));
-  return { document, list, scope, periods, opened, dismissed, view, show, localStorage, clock: () => clock, resize: () => resized() };
+  return { document, list, scope, periods, createScopeControls: context.createScopeControls, opened, dismissed, view, show, localStorage, clock: () => clock, resize: () => resized() };
 }
 
 const prompt = Date.now();
@@ -174,7 +176,7 @@ function row(key, extra = {}) {
 }
 
 test('inspection, nested parent actions, scopes, disabled reasons and focus use stable keys', () => {
-  const { view, document, list, show, opened, scope } = fixture();
+  const { view, document, list, show, opened, scope, createScopeControls } = fixture();
   const child = { ...row('child'), depth: 1, name: 'Review tests' };
   const parent = row('p', { sameRepo: true, current: true, children: [child] });
   const other = row('other', { sameRepo: true, host: 'Ubuntu' });
@@ -211,6 +213,11 @@ test('inspection, nested parent actions, scopes, disabled reasons and focus use 
   const disabled = list.querySelectorAll('button').at(-1);
   assert.equal(disabled.disabled, true);
   assert.equal(disabled.textContent, 'No saved session');
+  const setScope = createScopeControls(({ type, mode }) => {
+    assert.equal(type, 'dashboard-scope');
+    setScope({ mode, options: [], selectedId: '' });
+    view.update(rows, true);
+  });
   scope.children[1].click();
   assert.equal(list.querySelectorAll('.family').length, 2);
   scope.children[2].click();

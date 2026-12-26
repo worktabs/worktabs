@@ -17,6 +17,13 @@
       <div id="brand">
         <img src="../assets/icon.png" alt="" width="19" height="19" draggable="false" />
         <strong>Worktabs</strong>
+        <button id="home" hidden type="button" data-i18n-aria-label="Home" data-i18n-title="Agent activity and Harness reports">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path class="home-icon" d="m2 7 6-5 6 5M4 6v8h3v-4h2v4h3V6" />
+            <path class="back-icon" d="M14 8H2m5-5L2 8l5 5" />
+          </svg>
+          <span id="home-label" data-i18n="Home"></span>
+        </button>
       </div>
       <div id="navigation">
         <button id="chat" hidden type="button" data-i18n-aria-label="Chat" data-i18n-title="Chat" aria-pressed="false">
@@ -27,10 +34,6 @@
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3-5 5 5 5m4-10 5 5-5 5" /></svg>
           <span data-i18n="Code"></span>
         </button>
-        <button id="agents" hidden type="button" data-i18n-aria-label="Agents" aria-pressed="false" data-i18n-title="Agent activity and Harness reports">
-          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="12" cy="13" r="2"/><path d="m5 7 5-3M5 9l5 3"/></svg>
-          <span data-i18n="Agents"></span>
-        </button>
         <button id="github" hidden type="button" aria-pressed="false" data-i18n-aria-label="GitHub" data-i18n-title="Browse the active repository on GitHub">
           <span data-i18n="GitHub"></span>
         </button>
@@ -39,6 +42,24 @@
           <span data-i18n="Security"></span>
           <b id="security-pending" class="sec-count" hidden></b>
         </button>
+        <div id="tools" hidden role="group" data-i18n-aria-label="Home">
+          <button type="button" value="overview" aria-pressed="true" data-i18n-aria-label="Dashboard" data-i18n-title="Activity and usage">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M6 17v-5m5 5V7m5 10v-8m5 8V4"/></svg>
+            <span data-i18n="Dashboard"></span>
+          </button>
+          <button type="button" id="office" value="office" aria-pressed="false" data-i18n-aria-label="Team">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
+            <span data-i18n="Team"></span>
+          </button>
+          <button type="button" value="rungraph" aria-pressed="false" aria-label="Rungraph" data-i18n-title="Current worktree">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 6.5h6M6.5 9v8.5H15"/></svg>
+            <span>Rungraph</span>
+          </button>
+          <button type="button" id="harness" value="harness" aria-pressed="false" data-i18n-aria-label="Harness" data-i18n-title="See which instructions, hooks and tools agents used in this repository">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 16v-3m4 3V7m4 9v-6"/></svg>
+            <span data-i18n="Harness"></span>
+          </button>
+        </div>
         <span id="active-account" hidden></span>
         <div id="summary" aria-live="polite">
           <button id="waiting" type="button" hidden><span data-i18n="Waiting for input"></span><b></b></button>
@@ -91,44 +112,27 @@
       <progress id="empty-progress" data-i18n-aria-label="In progress" hidden></progress>
     </section>
     <section id="graph" hidden>
-      <header>
-        <div id="tools" role="group" data-i18n-aria-label="Agents">
-          <button type="button" value="overview" aria-pressed="true">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M6 17v-5m5 5V7m5 10v-8m5 8V4"/></svg>
-            <span><strong data-i18n="Dashboard"></strong><small data-i18n="Activity and usage"></small></span>
-          </button>
-          <button type="button" value="office" aria-pressed="false">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"/></svg>
-            <span><strong data-i18n="Team"></strong><small id="office-scope"></small></span>
-          </button>
-          <button type="button" value="rungraph" aria-pressed="false">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 6.5h6M6.5 9v8.5H15"/></svg>
-            <span><strong>Rungraph</strong><small data-i18n="Current worktree"></small></span>
-          </button>
-          <button type="button" id="harness" value="harness" aria-pressed="false" data-i18n-title="See which instructions, hooks and tools agents used in this repository">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 16v-3m4 3V7m4 9v-6"/></svg>
-            <span><strong data-i18n="Harness"></strong><small data-i18n="Repository"></small></span>
-          </button>
-        </div>
-        <div id="tool-credit" hidden>
-          <span id="tool-owner"></span>
-          <button type="button" id="tool-star" data-i18n="☆ Star on GitHub ↗"></button>
-          <button type="button" id="tool-sponsor" data-i18n="♡ Sponsor ↗" hidden></button>
-          <button type="button" id="stop" data-i18n="Stop viewing"></button>
-        </div>
+      <header id="tool-credit" hidden>
+        <span id="tool-owner"></span>
+        <button type="button" id="tool-star" data-i18n="☆ Star on GitHub ↗"></button>
+        <button type="button" id="tool-sponsor" data-i18n="♡ Sponsor ↗" hidden></button>
+        <button type="button" id="stop" data-i18n="Stop viewing"></button>
       </header>
       <div id="team-scope" hidden>
+        <span id="office-scope"></span>
         <span id="team-hosts"></span>
         <span id="team-unavailable" role="status" hidden></span>
       </div>
       <div id="graph-stage">
         <div id="overview" hidden>
           <div id="overview-controls">
-            <div id="overview-scope" role="group" data-i18n-aria-label="Scope">
+            <span id="overview-scope-label" data-i18n="Display scope"></span>
+            <div id="overview-scope" role="group" aria-labelledby="overview-scope-label">
               <button type="button" value="all" aria-pressed="true" data-i18n="All"></button>
-              <button type="button" value="repo" aria-pressed="false" data-i18n="Current repository"></button>
-              <button type="button" value="worktree" aria-pressed="false" data-i18n="Current worktree"></button>
+              <button type="button" value="repo" aria-pressed="false" data-i18n="Repository"></button>
+              <button type="button" value="worktree" aria-pressed="false" data-i18n="Worktree"></button>
             </div>
+            <select id="overview-target" hidden></select>
           </div>
           <div id="dashboard">
             <section id="activity" class="pane" aria-labelledby="activity-title">

@@ -111,12 +111,13 @@ const showAgents = (() => {
     download.hidden = false;
   }
 
-  button('agents').onclick = () => {
-    if (reporting || viewing) return;
-    if (preferReport || !canView) window.host.openCurrent();
+  button('home').onclick = () => {
+    if (reporting || viewing) window.host.close();
+    else if (preferReport || !canView) window.host.openCurrent();
     else window.host.graph({ type: 'show' });
   };
   for (const tab of tabs) {
+    tab.dataset.title = tab.title;
     tab.onclick = () => {
       if (tab.value === 'harness') {
         if (!reporting) window.host.openCurrent();
@@ -130,7 +131,17 @@ const showAgents = (() => {
     };
   }
   stop.onclick = () => select('overview');
+  const updateScope = createScopeControls((message) => window.host.graph(message));
   window.host.onGraph((type, data) => {
+    if (type === 'dashboard-scope') {
+      updateScope(data);
+      if (data.reset) {
+        overview.update([], true);
+        usage.update({});
+        stalled.update(null);
+      }
+      return;
+    }
     if (type === 'team-scope') return showTeamScope(data);
     if (type === 'overview') return overview.update(data);
     if (type === 'usage') return usage.update(data);
@@ -159,15 +170,13 @@ const showAgents = (() => {
     viewing = visible;
     reporting = report;
     canView = available;
-    graph.hidden = !visible && !report;
-    graph.classList.toggle('report-mode', report);
+    graph.hidden = !visible;
     // A fallback report without a Git tab should not replace a chosen tab.
     if (available && (visible || report)) preferReport = report;
     for (const tab of tabs) {
       if (tab.value === 'harness') continue;
       tab.disabled = !available;
-      if (!available) tab.title = t('Open a Git worktree to use this tab.');
-      else if (tab.value !== 'office') tab.removeAttribute('title');
+      tab.title = available ? tab.dataset.title : t('Open a Git worktree to use this tab.');
     }
     if (visible && requested && (requested !== tool || next)) select(requested);
     requested = '';
