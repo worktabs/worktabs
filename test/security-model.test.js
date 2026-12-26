@@ -158,8 +158,10 @@ test('only a connection with nothing to explain is routine', () => {
   const plain = { mode: 'monitor', matched: { action: 'allow', reason: 'default-allow', rule: null } };
   const closed = { ...plain, outcome: 'closed', result: 'client_reset' };
   assert.equal(model.routine(row(plain)), true);
+  assert.equal(model.routine(row({ ...plain, path: 'electron-app', bytesUp: null, bytesDown: null })), true, 'Electron does not measure');
   assert.equal(model.routine(row(closed)), true, 'the program had its answer and closed the connection');
   const explained = {
+    'completed with nothing received': { ...plain, bytesDown: 0 },
     'closed before anything came back': { ...closed, bytesDown: 0 },
     'closed with nothing sent': { ...closed, bytesUp: 0 },
     'closed by the other side': { ...closed, result: 'upstream_reset' },

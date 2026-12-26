@@ -264,6 +264,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       result.append(text ? `${text} ` : '', el('code', 'sec-code', row.result));
       parts.push(result);
     }
+    if ((row.outcome === 'ok' || row.outcome === 'closed') && row.bytesDown === 0) parts.push(t('Ended with nothing received'));
     if (row.handoff === 'browser') parts.push(t('Handed to the system browser. What it loads is outside Worktabs.'));
     else if (row.handoff === 'app') parts.push(t('Handed to another app by its scheme. What it opens is outside Worktabs.'));
     else if (row.via === 'upstream-proxy') parts.push(t('Through your upstream proxy. What it connects to is outside Worktabs.'));

@@ -204,13 +204,17 @@ test('a connection with nothing to explain takes one line, with its rule button;
     record(2, { ...plain, outcome: 'closed', result: 'client_reset' }),
     record(3, { ...plain, outcome: 'closed', result: 'client_reset', bytesDown: 0 }),
     record(4, { ...plain, matched: { action: 'deny', reason: 'rule-deny', rule: 'no-paste' } }),
+    record(5, { ...plain, bytesDown: 0 }),
   ];
   view.show(true);
   await flush();
   const lines = $('sec-feed-body').querySelectorAll('tr');
   assert.deepEqual(lines.map((/** @type {any} */ line) => line.classList.contains('sec-plain') ? 'one' : line.classList.contains('sec-meta-row') ? 'explained' : 'first'),
-    ['first', 'explained', 'first', 'explained', 'one', 'one']);
-  const [closed, ok] = lines.slice(4);
+    ['first', 'explained', 'first', 'explained', 'first', 'explained', 'one', 'one']);
+  assert.match(lines[1].textContent, /Ended with nothing received/, 'though it completed');
+  assert.match(lines[5].textContent, /client_reset · Ended with nothing received/);
+  assert.doesNotMatch(lines[3].textContent, /nothing received/);
+  const [closed, ok] = lines.slice(6);
   assert.match(closed.textContent, /CLOSED/, 'the outcome still shows');
   assert.equal(closed.querySelectorAll('td')[3].title, 'Closed by the program');
   assert.match(ok.textContent, /Tools in tabs · Windows/);

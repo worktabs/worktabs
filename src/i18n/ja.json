@@ -1480,6 +1480,7 @@
   "The rules would deny it: {reason}": "ルールでは拒否: {reason}",
   "It would ask, but there is no place to answer yet, so it was denied": "確認が必要ですが、まだ応答する場所がないため拒否しました",
   "Handed to the system browser. What it loads is outside Worktabs.": "既定のブラウザーに引き渡しました。そこで読み込まれるものは Worktabs の外です。",
+  "Ended with nothing received": "何も受信せずに終了",
   "Handed to another app by its scheme. What it opens is outside Worktabs.": "スキームで別のアプリに引き渡しました。そのアプリが開く先は Worktabs の外です。",
   "Through your upstream proxy. What it connects to is outside Worktabs.": "上流プロキシに引き渡しました。プロキシの接続先は Worktabs の外です。",
   "Not measured": "計測外",

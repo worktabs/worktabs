@@ -67,12 +67,13 @@ const securityModel = (() => {
 
   /**
    * A row with nothing to explain: Monitor let it through, no rule names it, and it ended as
-   * connections do. Many programs (gh, for one) reset the connection once they have their answer;
-   * one that ended with nothing received still gets its explanation.
+   * connections do. Many programs (gh, for one) reset the connection once they have their answer.
+   * One that ended with nothing received still gets its explanation, however it ended; Electron's
+   * requests are not measured, so nothing is known there.
    * @param {any} row
    */
   function routine(row) {
-    const ended = row.outcome === 'ok' ? !row.result
+    const ended = row.outcome === 'ok' ? !row.result && row.bytesDown !== 0
       : row.outcome === 'closed' && row.result === 'client_reset' && row.bytesUp > 0 && row.bytesDown > 0;
     return ended && row.reason === 'monitor' && row.mode === 'monitor' && !row.via && !row.handoff && !row.prompt
       && row.matched?.reason === 'default-allow';
