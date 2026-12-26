@@ -31,7 +31,7 @@ const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
 // chat in view may show another one (SeenConversations reads it again). `harness`: the
 // HarnessRecord that counts what the sessions use (always kept, #517).
-function wireHooks({ hooks, tabs, sessions, usage, codexUsage, accountUsage = new AccountUsage({ usage, codexUsage }), usagePolling, pushState, onToolUsed,
+function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), usagePolling, pushState, onToolUsed,
   conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness }) {
   // The tab of each session the record counts for, kept past the tab's closing: a closing tab
   // leaves the list before its sessions' last transcript lines are read (release-claude).
@@ -86,7 +86,8 @@ function wireHooks({ hooks, tabs, sessions, usage, codexUsage, accountUsage = ne
     if (!live(tab)) return;
     const tracker = accountUsage.source(tab, 'codex', procId);
     if (tracker?.take(tabId, procId, input)) pushState();
-    if (tracker === codexUsage && input.type === 'codex-account') usagePolling.refresh('codex');
+    // The default sign-in's account changed, so its limits are read again.
+    if (tracker && tracker === accountUsage.defaults.codex && input.type === 'codex-account') usagePolling.refresh('codex');
   });
   hooks.on('helper', helperRegistered);
   hooks.on('theme', (tabId) => {

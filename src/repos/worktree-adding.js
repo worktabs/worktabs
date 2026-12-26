@@ -9,9 +9,10 @@ const { samePath } = require('../util');
 // `dialogs`: the DialogQueue. `windowOpen()`: whether there is a window to show a dialog in.
 // `remotes()`: the remotes read for the side bar (lowercase path -> { url }). `forgetFocus()`:
 // the new tab takes the focus as the dialog closes (dialog-view.js). `send(channel, ...args)`:
-// to the side bar's page.
+// to the side bar's page. `suggests()`: whether the default agent can be asked for a branch name
+// (suggestsBranches in task.js).
 function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWorktree, setBranchLink, gitMessage,
-  firstPrompt, openTab, tabs, forgetFocus, send, refreshGit, messageBox, accountLabel = null }) {
+  firstPrompt, openTab, tabs, forgetFocus, send, refreshGit, messageBox, accountLabel = null, suggests = () => true }) {
   // Asks for a new worktree of the repository in the dialog that adds one. One is enough:
   // clicking "+" again while it is up does not queue another. It offers issues and pull requests
   // only for a repository on GitHub: as the remotes read for the side bar say
@@ -29,7 +30,7 @@ function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWor
       messageBox({ type: 'error', message: error.message });
       return;
     }
-    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github, accountLabel: label });
+    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github, accountLabel: label, suggests: suggests() });
   }
 
   // Whether `repo` is the repository of the dialog that adds a worktree, which is in front: what

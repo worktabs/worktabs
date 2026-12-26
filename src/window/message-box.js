@@ -40,13 +40,15 @@ function dialogOptions(options = {}) {
 // GitHub, so that the form offers issues and pull requests; unless told it is not, it is. It
 // waits its turn with the others. Its page answers 0 once it has made the worktree; closed
 // without one, it answers 1.
-/** @param {{ repo?: string, name?: string, github?: boolean, accountLabel?: string }} [options] */
-function worktreeDialog({ repo, name, github, accountLabel } = {}) {
+/** @param {{ repo?: string, name?: string, github?: boolean, accountLabel?: string, suggests?: boolean }} [options] */
+function worktreeDialog({ repo, name, github, accountLabel, suggests } = {}) {
   return {
     kind: 'worktree',
     repo: text(repo),
     name: text(name),
     github: github !== false,
+    // Only an agent that cannot be asked for a branch name is noted: the form then offers none.
+    ...(suggests === false ? { suggests: false } : {}),
     ...(accountLabel ? { accountLabel: text(accountLabel) } : {}),
     buttons: [t('Create'), t('Cancel')],
     defaultId: 0,

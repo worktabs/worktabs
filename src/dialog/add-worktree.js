@@ -1,10 +1,10 @@
 // The form of the dialog that adds a worktree (see worktreeDialog in message-box.js): what the
 // worktree is for, an issue, a pull request to review or the work in words (optional; words
-// alone for a repository that is not on GitHub), and the name of its branch, which the default agent can
-// think of from that (a pull request has its own). The main process reads the issue or pull
-// request (describeTask in task.js), says what adding the branch would do (planWorktree), thinks
-// of a name (suggestBranch) and makes the worktree. formKey comes from keys.js, answer from
-// dialog.js.
+// alone for a repository that is not on GitHub), and the name of its branch, which the default agent
+// can think of from that, if it can be asked (a pull request has its own). The main process reads
+// the issue or pull request (describeTask in task.js), says what adding the branch would do
+// (planWorktree), thinks of a name (suggestBranch) and makes the worktree. formKey comes from
+// keys.js, answer from dialog.js.
 
 const addEl = document.getElementById('add');
 const addRepoEl = document.getElementById('add-repo');
@@ -22,7 +22,8 @@ const cancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('add-
 const ISSUE_LIKE = /^#?\d+$|^https?:\/\/\S+\/(issues|pull)\/\d+/i;
 
 // The form of the dialog on the page, null while none is:
-//   dialog: the dialog ({ id, repo, name, github })
+//   dialog: the dialog ({ id, repo, name, github }, with suggests false for an agent that cannot
+//     be asked for a branch name)
 //   taskRead: the last read of the task field, { text, read, result } (result undefined until
 //     it is read; describeTask's otherwise)
 //   plan, planFor: what adding the branch would do (planWorktree's), and for what (planKey)
@@ -108,16 +109,28 @@ const TEXT_HINT = t('Your task is used for branch name suggestions and as a chat
 const NUMBER_HINT = t('Without a GitHub remote, issues cannot be read. Write what to do in a sentence, and a branch name can be suggested.');
 const PULL_STATES = { MERGED: t('merged'), CLOSED: t('closed') };
 
+// Whether the default agent can be asked for a branch name.
+const suggestsNames = () => form.dialog.suggests !== false;
+
+// The hints that speak of a suggestion are left out for an agent that cannot be asked for one.
+const ofSuggestions = (hint) => (suggestsNames() ? hint : '');
+
+// Whether the button has something to put in the branch field: a name the default agent thinks
+// of, or a pull request's branch.
+function canFill() {
+  return suggestsNames() || readTask()?.kind === 'pull';
+}
+
 // What the task field's text is taken for, under it. A pull request says which branch it
 // comes from, owner:branch for one in a fork, as GitHub writes it.
 function taskHint() {
   const text = taskEl.value.trim();
-  if (!text) return [t('Enter a task and press Enter to suggest a branch name. The task also appears as a chat draft in the new worktree.'), false];
+  if (!text) return [ofSuggestions(t('Enter a task and press Enter to suggest a branch name. The task also appears as a chat draft in the new worktree.')), false];
   const result = readTask();
-  if (result === undefined) return readsGithub(text) ? [t('Reading from GitHub…'), false] : [TEXT_HINT, false];
+  if (result === undefined) return readsGithub(text) ? [t('Reading from GitHub…'), false] : [ofSuggestions(TEXT_HINT), false];
   if (result.error) return [result.error, true];
   // Not an error: the worktree is made all the same, with the number in the conversation's input.
-  if (result.numberOnly) return [NUMBER_HINT, false];
+  if (result.numberOnly) return [ofSuggestions(NUMBER_HINT), false];
   if (result.kind === 'issue') {
     const words = { number: result.number, title: result.title };
     return [result.state === 'CLOSED' ? t('#{number} {title} (closed)', words) : `#${result.number} ${result.title}`, false];
@@ -127,7 +140,7 @@ function taskHint() {
     const notes = [t('branch {branch}', { branch: from }), PULL_STATES[result.state]].filter(Boolean).join(t(', '));
     return [t('PR #{number} {title} ({notes})', { number: result.number, title: result.title, notes }), false];
   }
-  return [TEXT_HINT, false];
+  return [ofSuggestions(TEXT_HINT), false];
 }
 
 // ---- The branch ---------------------------------------------------------------------------
@@ -167,7 +180,7 @@ function branchHint() {
   const { plan } = form;
   if (form.busy) return [t('Creating…'), false];
   if (form.error) return [form.error, true];
-  if (form.suggesting !== null) return [t('Thinking of a branch name…'), false];
+  if (form.suggesting !== null && suggestsNames()) return [t('Thinking of a branch name…'), false];
   if (!branchEl.value.trim()) return [t('It is made in a folder next to the repository.'), false];
   if (form.planFor !== planKey(branchEl.value)) return [t('Checking…'), false];
   if (plan.error) return [plan.error, true];
@@ -198,8 +211,10 @@ async function suggest() {
   const task = await currentTask(current);
   let result;
   if (task.error || task.kind === 'none') result = { error: task.error || t('Enter an issue, a PR, or what to do') };
-  else if (task.numberOnly) result = { error: t('A number alone is not enough to suggest a branch name. Enter a branch name') };
   else if (task.kind === 'pull') result = { name: task.branch };
+  // An agent that cannot be asked: the name is the user's to type.
+  else if (!suggestsNames()) result = { error: t('Enter a branch name') };
+  else if (task.numberOnly) result = { error: t('A number alone is not enough to suggest a branch name. Enter a branch name') };
   else result = await window.host.worktree.suggest(current.dialog.repo, task).catch((error) => ({ error: String(error.message || error) }));
   if (form !== current) return;
   current.suggesting = null;
@@ -227,8 +242,10 @@ suggestEl.addEventListener('click', () => suggest());
 async function submit() {
   const current = form;
   if (!current || current.busy) return;
-  // Without a name yet, Enter after the task asks for one: there is nothing to make yet.
-  if (!branchEl.value.trim() && taskEl.value.trim() && current.suggesting === null) {
+  // Without a name yet, Enter after the task asks for one: there is nothing to make yet. Without
+  // suggestions, only a pull request's branch can be filled in.
+  const asks = suggestsNames() || readsGithub(taskEl.value.trim());
+  if (asks && !branchEl.value.trim() && taskEl.value.trim() && current.suggesting === null) {
     suggest();
     return;
   }
@@ -303,7 +320,8 @@ function update() {
   branchHintEl.textContent = branchText;
   branchHintEl.classList.toggle('error', branchError);
   suggestEl.textContent = form.suggesting !== null ? t('Thinking…') : readTask()?.kind === 'pull' ? t("Use the PR's branch name") : t('Suggest a branch name');
-  suggestEl.disabled = form.busy || form.suggesting !== null || !taskEl.value.trim() || Boolean(readTask()?.numberOnly);
+  suggestEl.hidden = !canFill();
+  suggestEl.disabled = suggestEl.hidden || form.busy || form.suggesting !== null || !taskEl.value.trim() || Boolean(readTask()?.numberOnly);
   taskEl.disabled = form.busy;
   branchEl.disabled = form.busy;
   createEl.disabled = form.busy;

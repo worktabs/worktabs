@@ -70,7 +70,76 @@
  * }} ChatRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules }>} */
+/**
+ * The agent's command line, which its extension bundles. Without it, nothing is run for the agent.
+ *
+ * - `missing`, `missingInWsl`: what to say when it cannot be run.
+ * - `binary`: its path inside the extension, from the platform's names; `executable` adds .exe on
+ *   Windows.
+ * - `naming`: the arguments and working folder that ask it for a branch name. Without it, no name
+ *   is suggested for the agent.
+ *
+ * @typedef {{
+ *   missing: () => string,
+ *   missingInWsl: (distro: string) => string,
+ *   binary: (names: { system: string, machine: string, executable: (name: string) => string }) => string[],
+ *   naming?: (question: { folder: string, instruction: string, prompt: string }) => { args: string[], cwd: string },
+ * }} CliRules
+ */
+
+/**
+ * The agent's sign-ins, for project accounts. Without it, the agent has no account menu, keeps the
+ * sign-in it has, and needs no variable.
+ *
+ * - `home`: the variable that selects an account's folder.
+ * - `conflicts`: variables that sign in another way, which keep a named account from being used.
+ * - `statusArgs`: the CLI's arguments that ask for the sign-in state, and `isSignedIn` what its
+ *   output says. A CLI that fails says signed out.
+ *
+ * @typedef {{ home: string, conflicts: string[], statusArgs: string[], isSignedIn: (output: string) => boolean }} AccountRules
+ */
+
+/**
+ * The agent's subscription usage limits. Without it, the footer has no section for the agent and
+ * nothing reads its limits.
+ *
+ * - `label`: what the footer calls it.
+ * - `tracker`: keeps one sign-in's limits; in `dataDir`, if given, across restarts.
+ * - `args`: the CLI's arguments for a read, and `converse` the talk with it (usage-refresh.js):
+ *   `start` sends the first message and `receive` takes each of the CLI's, until `finish` ends the
+ *   read with a failure's diagnostic category or with the result.
+ *
+ * What the shared usage modules ask of a tracker: `providerView` is what the footer shows, and
+ * `unpolledView` the same for a sign-in that nothing reads in the background, or null when it
+ * cannot be shown. A read starts with `readStarted`, which returns what takes its result and says
+ * how it went. The rest it may be asked or told: why it cannot be read now (`readBlocked`), a
+ * read that failed or ended, the next one's time, a closed tab, when its limits last came, and to
+ * forget those that have reset (`expire`, true when it did).
+ *
+ * @typedef {{ outcome: string, category: string }} ReadResult
+ * @typedef {{
+ *   providerView: (now?: number) => { windows: any[], status: string },
+ *   unpolledView: (view: any) => any,
+ *   readStarted: (attemptAt: number, nextAt: number) => (snapshot: any, now: number) => ReadResult,
+ *   readBlocked?: () => string | null,
+ *   readFailed?: (attemptAt: number) => void,
+ *   readFinished?: (result: ReadResult, attemptAt: number, completedAt: number, nextAt: number) => void,
+ *   rescheduled?: (nextAt: number) => void,
+ *   clearTab?: (tabId: string) => void,
+ *   lastReceivedAt?: () => number | null,
+ *   expire?: () => boolean,
+ *   take: (...report: any[]) => boolean,
+ * }} UsageTrackerRules
+ * @typedef {{
+ *   label: () => string,
+ *   tracker: (dataDir?: string) => UsageTrackerRules,
+ *   args: string[],
+ *   converse: (read: { send: (message: object) => void, finish: (failure: string | null, result?: object) => void, now: () => number }) =>
+ *     { start: () => void, receive: (message: any) => void },
+ * }} UsageRules
+ */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */

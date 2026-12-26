@@ -36,8 +36,24 @@ const AGENT_FALLBACKS = [
   message: 'Do not fall back to an agent: another one would pass as it. Use the agent that the conversation or request names, refuse an unknown one (requireAgent), and look up what differs by its id (AGENTS, AGENT_NAMES).',
 }));
 
+// The CLI, account and usage modules kept tables and lists of the agents, which a third agent
+// would have been missing from (#583).
+const AGENT_LISTLESS = [
+  'src/agents/agent-cli.js', 'src/agents/account-env.js', 'src/agents/account-profiles.js', 'src/agents/project-accounts.js',
+  'src/agents/usage-accounts.js', 'src/agents/usage-polling.js', 'src/agents/usage-refresh.js', 'src/repos/task.js',
+  'src/conversations/hook-events.js', 'src/window/view-state.js', 'src/sidebar/usage-footer.js',
+];
+const AGENT_TABLES = [
+  'Property[key.name=/^(claude|codex)$/]',
+  'Property[key.value=/^(claude|codex)$/]',
+  'ArrayExpression > Literal[value=/^(claude|codex)$/]',
+].map((selector) => ({
+  selector,
+  message: 'Do not list the agents here: go through PROVIDERS in src/agents/providers.js, and put what differs in the agent\'s own module.',
+}));
+
 // Modules that ask an agent's own module (src/agents/providers.js) instead of comparing agent names
-// (#581, #582). Add a module here once it compares none.
+// (#581, #582, #583). Add a module here once it compares none.
 const AGENT_NEUTRAL = [
   'src/agents/providers.js',
   'src/conversations/conversation-store.js', 'src/conversations/claude-observer.js',
@@ -46,13 +62,14 @@ const AGENT_NEUTRAL = [
   'src/conversations/chat-frames.js', 'src/conversations/chat-file-links.js', 'src/conversations/chat-panel.js',
   'src/conversations/conversation-opening.js', 'src/conversations/first-conversation.js',
   'src/conversations/seen-conversations.js', 'src/tabs/tab-view.js', 'helper-extension/extension.js',
+  ...AGENT_LISTLESS,
 ];
 const AGENT_COMPARISONS = [
   `BinaryExpression[operator=/^[!=]==?$/] > Literal[value=${AGENT_NAME}]`,
   `SwitchCase > Literal.test[value=${AGENT_NAME}]`,
 ].map((selector) => ({
   selector,
-  message: 'Do not compare agent names here: ask the conversation\'s agent (providerOf in src/agents/providers.js), and give its module the ability if it has none.',
+  message: 'Do not compare agent names here: ask the agent\'s own module (providerOf in src/agents/providers.js), and give it the ability if it has none.',
 }));
 
 module.exports = [
@@ -72,6 +89,7 @@ module.exports = [
   { files: ['src/**/*.js', 'helper-extension/**/*.js'], rules: { 'no-restricted-syntax': ['error', ...AGENT_FALLBACKS] } },
   // A later entry replaces the rule's options, so the fallbacks are listed again.
   { files: AGENT_NEUTRAL, rules: { 'no-restricted-syntax': ['error', ...AGENT_FALLBACKS, ...AGENT_COMPARISONS] } },
+  { files: AGENT_LISTLESS, rules: { 'no-restricted-syntax': ['error', ...AGENT_FALLBACKS, ...AGENT_COMPARISONS, ...AGENT_TABLES] } },
   {
     files: ['src/sidebar/**/*.js', 'src/dialog/**/*.js', 'src/harness-view/**/*.js', 'src/i18n/**/*.js'],
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node, ...readonly(PAGE_SHARED) } },

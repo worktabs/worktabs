@@ -379,7 +379,10 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
     } }),
   }, now);
   let update;
-  const state = { tabs: [], update: null, removing: [], repoUsed: {}, usage: claude, codexUsage: codex.view(now) };
+  const claudeEntry = (view) => ({ agent: 'claude', name: 'Claude', ...view });
+  const codexEntry = (view) => ({ agent: 'codex', name: 'Codex', ...view });
+  const both = [claudeEntry({ windows: claude, status: '' }), codexEntry(codex.view(now))];
+  const state = { tabs: [], update: null, removing: [], repoUsed: {}, usage: both };
   const host = new Proxy({
     getState: async () => state,
     getRepos: async () => ({ seq: 1, repos: [], reading: false }),
@@ -421,39 +424,39 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
   weekOnly.take('tab', '1', { type: 'codex-usage', at: now, receivedAt: now, seq: 1, accountKey: null, complete: true,
     buckets: quotaBuckets({ rateLimits: { primary: { usedPercent: 13, windowDurationMins: 10080, resetsAt }, secondary: null } }),
   }, now);
-  update({ ...state, codexUsage: weekOnly.view(now) });
+  update({ ...state, usage: [both[0], codexEntry(weekOnly.view(now))] });
   assert.deepEqual(footer.querySelectorAll('.usage-label').map((element) => element.textContent), ['5 hours', 'Week']);
   assert.equal(footer.querySelectorAll('.usage-bucket').length, 0);
   assert.deepEqual(footer.querySelectorAll('.usage-percent').map((element) => element.textContent), ['84%', '13%']);
 
-  update({ ...state, codexUsage: null });
+  update({ ...state, usage: [both[0]] });
   assert.deepEqual(footer.querySelectorAll('.usage-heading').map((e) => e.textContent), ['Claude · Used']);
-  update({ ...state, usage: [] });
+  update({ ...state, usage: [both[1]] });
   assert.deepEqual(footer.querySelectorAll('.usage-heading').map((e) => e.textContent), ['Codex · Used']);
-  update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
+  update({ ...state, usage: [codexEntry(codex.view(now + 15 * 60000))] });
   assert.equal(footer.querySelectorAll('.usage-fill').length, 0);
   assert.equal(footer.querySelectorAll('.usage-pace').length, 0);
   assert.match(footer.textContent, /Stale usage/);
   codex.refreshStatus = 'Usage unavailable';
   codex.refresh = { active: false, attemptAt: now + 14 * 60000, nextAt: now + 19 * 60000 };
-  update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
+  update({ ...state, usage: [codexEntry(codex.view(now + 15 * 60000))] });
   assert.match(footer.textContent, /Usage unavailable/);
   assert.match(footer.textContent, /Stale usage/);
   assert.match(footer.querySelector('.usage-provider').title, /Last refresh attempt.*\nNext refresh/);
   assert.match(footer.querySelector('.usage-row').title, /Usage unavailable/);
   footer.querySelectorAll('.usage-row')[1].focus();
   codex.refresh.active = true;
-  update({ ...state, usage: [], codexUsage: codex.view(now + 15 * 60000) });
+  update({ ...state, usage: [codexEntry(codex.view(now + 15 * 60000))] });
   assert.match(footer.textContent, /Refreshing usage/);
   assert.equal(document.activeElement, footer.querySelectorAll('.usage-row')[1]);
   assert.match(document.activeElement.getAttribute('aria-label'), /Refreshing usage/);
-  update({ ...state, usage: [], codexUsage: { windows: [], status: 'Usage unavailable with API key', received: '' } });
+  update({ ...state, usage: [codexEntry({ windows: [], status: 'Usage unavailable with API key', received: '' })] });
   assert.match(footer.textContent, /Codex · UsedUsage unavailable with API key/);
   assert.equal(footer.querySelectorAll('.usage-percent').length, 0);
-  update({ ...state, usage: [], codexUsage: null });
+  update({ ...state, usage: [] });
   assert.equal(footer.hidden, true);
   for (const status of ['Waiting for refresh', 'Usage unavailable']) {
-    update({ ...state, usage: [], codexUsage: null, claudeUsage: { windows: [], status } });
+    update({ ...state, usage: [claudeEntry({ windows: [], status })] });
     assert.equal(footer.hidden, false);
     assert.equal(footer.querySelectorAll('.usage-heading').length, 1);
     assert.match(footer.textContent, /Claude/);
@@ -463,7 +466,7 @@ test('the footer distinguishes Claude, Codex and both, with used percentages and
 
   // A Claude Enterprise account with only a monthly spend limit: the amounts go where a reset time goes.
   const month = spendView({ used: 8500, limit: 10000, places: 2, currency: 'USD', reached: false, at: now }, now);
-  update({ ...state, usage: [], codexUsage: null, claudeUsage: { windows: month, status: '' } });
+  update({ ...state, usage: [claudeEntry({ windows: month, status: '' })] });
   assert.deepEqual(footer.querySelectorAll('.usage-label').map((e) => e.textContent), ['Month']);
   assert.deepEqual(footer.querySelectorAll('.usage-percent').map((e) => e.textContent), ['85%']);
   assert.equal(footer.querySelectorAll('.usage-row.warn').length, 1);
@@ -480,7 +483,7 @@ test('usage rows distinguish zero from unknown and keep unrounded thresholds and
   const usage = usageView({ five_hour: { utilization: 0, resetsAt }, seven_day: { utilization: 0.799, resetsAt } }, now);
   usage.push(...spendView({ used: 123000, limit: 10000, places: 2, currency: 'USD', reached: true, at: now }, now));
   const host = new Proxy({
-    getState: async () => ({ tabs: [], repoUsed: {}, usage }),
+    getState: async () => ({ tabs: [], repoUsed: {}, usage: [{ agent: 'claude', name: 'Claude', windows: usage }] }),
     getRepos: async () => ({ seq: 1, repos: [], reading: false }),
   }, { get: (target, key) => target[key] || (() => {}) });
   const { document } = await loadSidebar({ host });
@@ -763,7 +766,7 @@ test('identical snapshots skip frames and card and usage bursts preserve filtere
   assert.equal(row.querySelector('.elapsed').textContent, '2 min');
   update(structuredClone(snapshot));
   assert.equal(frames.length, 0);
-  snapshot.usage = [{ label: '5h', level: 'ok', percent: 14 }];
+  snapshot.usage = [{ agent: 'claude', name: 'Claude', windows: [{ label: '5h', level: 'ok', percent: 14 }] }];
   update(structuredClone(snapshot));
   snapshot.update = { status: 'applying', progress: 0.5 };
   update(structuredClone(snapshot));
@@ -777,7 +780,7 @@ test('identical snapshots skip frames and card and usage bursts preserve filtere
   close.focus();
   snapshot.tabs[0].conversations[0].state = 'waiting';
   update(structuredClone(snapshot));
-  snapshot.usage[0].percent++;
+  snapshot.usage[0].windows[0].percent++;
   update(structuredClone(snapshot));
   draw();
   assert.equal(document.querySelector('#update .update-progress'), bar);

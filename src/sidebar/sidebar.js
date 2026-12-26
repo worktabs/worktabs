@@ -128,10 +128,8 @@ const state = {
   appUpdate: null,
   // Worktrees being removed (lowercase folder paths).
   removing: new Set(),
-  // Provider-specific usage views from the main process. Both percentages mean used.
+  // Each agent's subscription usage from the main process (AccountUsage.view). Percentages mean used.
   usage: [],
-  codexUsage: null,
-  claudeUsage: null,
   // Whether the refresh button is reading the lists again.
   refreshing: false,
   // Whether the main process is reading the repository list again (at start, after adding a
@@ -752,18 +750,14 @@ function changedInputs(part, inputs) {
 }
 
 function takeTabState(tabState) {
-  const { tabs, removing, cloning, repoUsed, repoPrompted, harness, usage, codexUsage, claudeUsage, update, appUpdate, installFailures, theme } = tabState;
+  const { tabs, removing, cloning, repoUsed, repoPrompted, harness, usage, update, appUpdate, installFailures, theme } = tabState;
   if (changedInputs('layout', [theme])) {
     applyTheme(theme || null);
   }
   if (changedInputs('update', update)) state.update = update;
   if (changedInputs('appUpdate', appUpdate)) state.appUpdate = appUpdate || null;
   if (changedInputs('installFailures', installFailures || [])) state.installFailures = installFailures || [];
-  if (changedInputs('usage', [usage, codexUsage, claudeUsage])) {
-    state.usage = usage || [];
-    state.codexUsage = codexUsage || null;
-    state.claudeUsage = claudeUsage || null;
-  }
+  if (changedInputs('usage', usage || [])) state.usage = usage || [];
   if (changedInputs('tree', [tabs, removing, cloning, repoUsed, repoPrompted, harness])) {
     state.tabsKnown = true;
     Object.assign(state, sidebarModel.tabSnapshot(tabs));

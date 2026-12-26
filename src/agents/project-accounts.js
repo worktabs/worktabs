@@ -3,17 +3,12 @@ const path = require('node:path');
 const { t } = require('../i18n');
 const { AGENTS } = require('./agents');
 const { resolveAgentCli } = require('./agent-cli');
+const { PROVIDERS, providerOf } = require('./providers');
 const { projectKey } = require('./account-profiles');
 const { runAt, runGit, hostPath } = require('../commands');
 const { repositoryOf, repoRoot } = require('../repos/worktrees');
 const { parseSshPath } = require('../wsl/ssh');
 const { parseWslPath, wslDistro } = require('../wsl/wsl');
-
-const PROVIDERS = {
-  claude: { home: 'CLAUDE_CONFIG_DIR', conflicts: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
-    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL'] },
-  codex: { home: 'CODEX_HOME', conflicts: ['CODEX_API_KEY', 'OPENAI_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_BASE_URL'] },
-};
 
 function conflict() {
   return new Error(t('An authentication setting in the environment conflicts with the selected account. Clear it and restart before continuing.'));
@@ -57,24 +52,23 @@ async function registeredWorktree(repo, folder) {
 }
 
 async function signedIn(folder, agent, env, extensionsDir) {
+  const { statusArgs, isSignedIn } = providerOf(agent).accounts;
   const binary = await resolveAgentCli(folder, agent, { extensionsDir });
-  const args = agent === 'claude' ? ['auth', 'status', '--json'] : ['login', 'status'];
-  const output = await runAt(folder, binary, args, 15000, { shellEnv: true, input: '', env });
-  // Codex reports status on stderr and uses a nonzero exit when signed out.
-  return agent === 'codex' || JSON.parse(output).loggedIn === true;
+  return isSignedIn(await runAt(folder, binary, [...statusArgs], 15000, { shellEnv: true, input: '', env }));
 }
 
 function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extensionsDir = '',
   env = process.env, linuxHome = wslHome, checkLogin = signedIn, member = registeredWorktree,
   makeLinuxDir = (distro, dir) => wslDistro(distro).exec('mkdir', ['-p', '-m', '700', '--', dir]) }) {
-  const providers = Object.keys(PROVIDERS);
+  // The agents with accounts, in the order menus and labels list them.
+  const agents = Object.keys(PROVIDERS).filter((agent) => PROVIDERS[agent].accounts);
 
   async function environment(repo, folder, selected) {
     if (!await member(repo, folder).catch(() => false)) {
       throw new Error(t('Could not verify this worktree. Open a registered worktree of the project to use its account.'));
     }
     const wsl = parseWslPath(folder);
-    const keys = selected.flatMap(p => PROVIDERS[p.agent].conflicts);
+    const keys = selected.flatMap(p => PROVIDERS[p.agent].accounts.conflicts);
     let root;
     if (wsl) {
       const home = await linuxHome(wsl.distro, keys);
@@ -88,7 +82,7 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
       const home = (wsl ? path.posix : path).join(root, profile.id);
       if (wsl) await makeLinuxDir(wsl.distro, home);
       else await fs.promises.mkdir(home, { recursive: true, mode: 0o700 });
-      overrides[PROVIDERS[profile.agent].home] = home;
+      overrides[PROVIDERS[profile.agent].accounts.home] = home;
     }
     return overrides;
   }
@@ -96,8 +90,8 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
   function label(repo, agent = '') {
     const names = profiles.labels(repo);
     if (!Object.keys(names).length) return '';
-    if (agent) return AGENTS[agent].label + ' · ' + (names[agent] || t('Default'));
-    return providers.filter(a => names[a]).map(a => AGENTS[a].short + ' · ' + names[a]).join('   /   ');
+    if (agent) return agents.includes(agent) ? AGENTS[agent].label + ' · ' + (names[agent] || t('Default')) : '';
+    return agents.filter(a => names[a]).map(a => AGENTS[a].short + ' · ' + names[a]).join('   /   ');
   }
 
   async function tabOptions(tab) {
@@ -106,19 +100,20 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
       if (tab.outsideGit && !Object.values(profiles.selection(tab.folder)).some(Boolean)) return {};
       throw new Error(t('Could not identify the repository. Check its account assignment before opening this tab.'));
     }
-    const selected = providers.map(a => profiles.resolve(tab.repo, a)).filter(Boolean);
+    const selected = agents.map(a => profiles.resolve(tab.repo, a)).filter(Boolean);
     if (!selected.length) return {};
     const accountLabel = label(tab.repo);
     const accountEnv = await environment(tab.repo, tab.folder, selected);
     return {
       accountEnv, accountLabel,
-      accountIds: Object.fromEntries(providers.map(a => [a, selected.find(p => p.agent === a)?.id || ''])),
+      accountIds: Object.fromEntries(agents.map(a => [a, selected.find(p => p.agent === a)?.id || ''])),
       accountNames: Object.fromEntries(selected.map(p => [p.agent, p.name])),
     };
   }
 
   async function suggestionEnv(folder, agent) {
-    if (parseSshPath(folder) || !profiles.hasAssignments()) return;
+    // An agent without accounts is asked with the sign-in it has.
+    if (!agents.includes(agent) || parseSshPath(folder) || !profiles.hasAssignments()) return;
     const { repo } = await repositoryOf(folder);
     if (!repo || projectKey(repo) !== projectKey(folder)) {
       throw new Error(t('Could not confirm the project for this suggestion. Enter a branch name manually.'));
@@ -163,7 +158,7 @@ function createProjectAccounts({ dataDir, profiles, openTabs, busy, warn, extens
       return [{ label: t('Project accounts'), click: () => warn(error.message) }];
     }
     const submenu = [];
-    for (const agent of providers) {
+    for (const agent of agents) {
       const items = all.filter(p => p.agent === agent);
       const current = selection[agent];
       if (!items.length && !current) continue;

@@ -1,7 +1,5 @@
 // Keep scheduling and replay independent of Electron so races can be checked with real trackers.
-const { randomUUID } = require('crypto');
 const { REFRESH_EVERY, readUsage } = require('./usage-refresh');
-const { t } = require('../i18n');
 
 const FAILURE_CATEGORIES = new Set(['timeout', 'cancelled', 'resolution', 'process', 'initialization', 'account-read', 'quota-read']);
 const CATEGORIES = new Set([...FAILURE_CATEGORIES, '', 'read-failed', 'account-changing', 'read-in-progress', 'empty-quota', 'missing-quota', 'spend-only', 'no-windows',
@@ -9,8 +7,8 @@ const CATEGORIES = new Set([...FAILURE_CATEGORIES, '', 'read-failed', 'account-c
 
 /**
  * @typedef {object} UsagePollingOptions
- * @property {InstanceType<typeof import('./usage').UsageTracker>} usage
- * @property {InstanceType<typeof import('../codex/codex-usage').CodexUsageTracker>} codexUsage
+ * @property {Record<string, import('./providers').UsageTrackerRules>} trackers The default
+ *   sign-ins' trackers, by agent id (usageTrackers).
  * @property {() => string[]} enabled
  * @property {() => object} options Extra options for each read (extensionsDir, cwd).
  * @property {() => void} changed
@@ -21,9 +19,8 @@ const CATEGORIES = new Set([...FAILURE_CATEGORIES, '', 'read-failed', 'account-c
 
 class UsagePolling {
   /** @param {UsagePollingOptions} options */
-  constructor({ usage, codexUsage, enabled, options, changed, log = () => {}, read = readUsage, now = Date.now }) {
-    this.usage = usage;
-    this.codexUsage = codexUsage;
+  constructor({ trackers, enabled, options, changed, log = () => {}, read = readUsage, now = Date.now }) {
+    this.trackers = trackers;
     this.enabled = enabled;
     this.options = options;
     this.changed = changed;
@@ -44,20 +41,23 @@ class UsagePolling {
       this.log({ provider, attemptAt, completedAt, durationMs: completedAt - attemptAt,
         outcome: result.outcome, category: CATEGORIES.has(result.category) ? result.category : 'read-failed',
         acceptedAccount: result.acceptedAccount ?? 0, acceptedQuota: result.acceptedQuota ?? 0, rejectedEvents: result.rejectedEvents ?? 0,
-        nextAt: this.nextAt, lastReceivedAt: provider === 'codex' ? this.codexUsage.latest?.receivedAt ?? null : null });
+        nextAt: this.nextAt, lastReceivedAt: this.trackers[provider].lastReceivedAt?.() ?? null });
     } catch { /* A diagnostic write must not stop the next refresh. */ }
   }
 
   refreshAll() {
     this.nextAt = this.now() + REFRESH_EVERY;
-    if (this.codexUsage.refresh) this.codexUsage.refresh.nextAt = this.nextAt;
+    for (const tracker of Object.values(this.trackers)) tracker.rescheduled?.(this.nextAt);
     for (const agent of this.enabled()) this.refresh(agent);
   }
 
   async refresh(agent) {
-    if (this.stopped || !this.enabled().includes(agent)) return;
-    if (agent === 'codex' && this.codexUsage.mode === 'changing') {
-      this.record(agent, this.now(), { outcome: 'skipped', category: 'account-changing' });
+    // An agent without a tracker has no usage limits to read.
+    if (this.stopped || !this.enabled().includes(agent) || !Object.hasOwn(this.trackers, agent)) return;
+    const tracker = this.trackers[agent];
+    const blocked = tracker.readBlocked?.();
+    if (blocked) {
+      this.record(agent, this.now(), { outcome: 'skipped', category: blocked });
       return;
     }
     if (this.reads.has(agent)) {
@@ -68,39 +68,19 @@ class UsagePolling {
     const controller = new AbortController();
     this.reads.set(agent, controller);
     const at = this.now();
-    const epoch = this.codexUsage.accountEpoch;
-    if (agent === 'claude') this.usage.refreshing();
-    else {
-      this.codexUsage.refresh = { active: true, attemptAt: at, nextAt: this.nextAt };
-      this.codexUsage.refreshStatus = '';
-    }
+    const take = tracker.readStarted(at, this.nextAt);
     this.record(agent, at, { outcome: 'started', category: '' });
     this.changed();
     let result;
     try {
       const snapshot = await this.read(agent, { ...this.options(), signal: controller.signal });
-      if (this.stopped || !this.enabled().includes(agent)) {
-        result = { outcome: 'cancelled', category: 'cancelled' };
-      } else if (agent === 'claude') {
-        const superseded = at < this.usage.latest;
-        this.usage.refresh(snapshot, at, this.now());
-        // A read that worked but found no window is not a failure: Claude Enterprise accounts
-        // may have only a monthly spend limit (spend-only), or no limit at all (no-windows).
-        result = superseded ? { outcome: 'rejected', category: 'superseded' } : { outcome: 'success',
-          category: Object.keys(snapshot.windows || {}).length ? '' : this.usage.spend ? 'spend-only' : 'no-windows' };
-      } else {
-        result = this.codexUsage.applyRefresh(snapshot, randomUUID(), epoch, this.now());
-      }
+      result = this.stopped || !this.enabled().includes(agent) ? { outcome: 'cancelled', category: 'cancelled' } : take(snapshot, this.now());
     } catch (error) {
       result = { outcome: 'failed', category: FAILURE_CATEGORIES.has(error?.category) ? error.category : 'read-failed' };
       if (this.stopped) result.outcome = 'cancelled';
-      if (agent === 'claude' && at >= this.usage.latest) this.usage.status = 'Usage unavailable';
+      tracker.readFailed?.(at);
     } finally {
-      if (agent === 'codex') {
-        this.codexUsage.refresh = { active: false, attemptAt: at, completedAt: this.now(), nextAt: this.nextAt, ...result };
-        this.codexUsage.refreshStatus = result.outcome === 'success' ? '' : result.category === 'timeout' ? t('Usage refresh timed out')
-          : result.outcome === 'rejected' ? t('Usage refresh rejected') : t('Usage unavailable');
-      }
+      tracker.readFinished?.(result, at, this.now(), this.nextAt);
       this.record(agent, at, result);
       this.reads.delete(agent);
       if (!this.stopped) this.changed();
