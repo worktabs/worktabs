@@ -250,7 +250,6 @@ class ConversationStore extends EventEmitter {
     if (tabId) this.emit('change', tabId);
   }
 
-
   // The transcript reports background tasks that ended (claude-observer.js). A mid-turn
   // notification sends no hook, so this is the only end signal for it.
   endBackground(session, ids) {
