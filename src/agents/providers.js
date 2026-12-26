@@ -87,7 +87,19 @@
  * }} CliRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules }>} */
+/**
+ * The agent's sign-ins, for project accounts. Without it, the agent has no account menu, keeps the
+ * sign-in it has, and needs no variable.
+ *
+ * - `home`: the variable that selects an account's folder.
+ * - `conflicts`: variables that sign in another way, which keep a named account from being used.
+ * - `statusArgs`: the CLI's arguments that ask for the sign-in state, and `isSignedIn` what its
+ *   output says. A CLI that fails says signed out.
+ *
+ * @typedef {{ home: string, conflicts: string[], statusArgs: string[], isSignedIn: (output: string) => boolean }} AccountRules
+ */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */
