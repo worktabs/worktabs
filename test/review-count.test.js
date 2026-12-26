@@ -5,7 +5,7 @@ const { createReviewCount } = require('../src/conversations/review-count');
 // Changes of `count` files, f1 and so on, the last ones `deleted`.
 function changed(count, changeAt, deleted = 0) {
   const names = Array.from({ length: count }, (_, i) => `f${i + 1}`);
-  return { count, changeAt, files: names.slice(0, count - deleted), deleted: names.slice(count - deleted) };
+  return { count, changeAt, files: names.slice(0, count - deleted), deleted: names.slice(count - deleted), staged: [] };
 }
 
 function setup() {
@@ -49,7 +49,18 @@ test('a reviewed file that is deleted later, or another file in its place, is ne
   assert.equal(await finished(changed(1, 0, 1)), 1);
   await review(changed(1, 0, 1));
   assert.equal(await finished(changed(1, 0, 1)), 0);
-  assert.equal(await finished({ count: 1, changeAt: 0, files: [], deleted: ['other'] }), 1);
+  assert.equal(await finished({ count: 1, changeAt: 0, files: [], deleted: ['other'], staged: [] }), 1);
+});
+
+test('content staged apart from a reviewed file is new, but not staging the file itself', async () => {
+  const { finished, review } = setup();
+  const staged = (...blobs) => ({ ...changed(1, 10), staged: blobs.map((blob) => `${blob} f1`) });
+  await review(staged());
+  assert.equal(await finished(staged('one')), 1);
+  await review(staged('one'));
+  assert.equal(await finished(staged('one')), 0);
+  assert.equal(await finished(staged('two')), 1);
+  assert.equal(await finished(staged()), 0);
 });
 
 test('changes seen in view are recorded as reviewed', async () => {
