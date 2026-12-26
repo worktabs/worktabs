@@ -22,7 +22,11 @@ function page(settings) {
   const root = document.createElement('div');
   root.setAttribute('id', 'settings-mcp');
   document.body.append(root);
-  const state = () => structuredClone({ ...settings.status(), targets: [] });
+  // What main.js answers (localMcpState).
+  const state = () => {
+    const status = settings.status();
+    return structuredClone({ ...status, agentWords: settings.agentWords(status), targets: [] });
+  };
   const issued = action => async (...args) => ({ ...action(...args), state: state() });
   const context = vm.createContext({
     document, setTimeout: () => 0, clearTimeout: () => {},

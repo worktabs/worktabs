@@ -3,6 +3,7 @@
 // worktree or clone opened later is included without saving again.
 const crypto = require('node:crypto');
 const path = require('node:path');
+const { mcpAgents } = require('../agents/providers');
 
 const presetActions = {
   view: ['list_workspaces', 'list_conversations'],
@@ -66,7 +67,7 @@ function expandGrants(config, tabs) {
     // client first lists them.
     const { access } = client;
     const actions = presetActions[/** @type {keyof typeof presetActions} */ (access.preset)];
-    const providers = actions.includes('start_conversation') ? { providers: ['claude', 'codex'] } : {};
+    const providers = actions.includes('start_conversation') ? { providers: mcpAgents() } : {};
     return { ...client, workspaces: folders.filter(folder => !excluded(byFolder.get(folder), access.exclude))
       .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*', ...providers })) };
   }) };

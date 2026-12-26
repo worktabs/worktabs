@@ -1,12 +1,13 @@
-// Local MCP access for the Claude Code and Codex processes Worktabs launches. Settings turns an
+// Local MCP access for the agent processes Worktabs launches. Settings turns an
 // agent on in local-mcp.json, which holds no token. Each wrapper asks the hook server for a token
 // when it starts its agent and puts it only in that process's environment. Worktabs keeps only
 // the token's digest, in memory, bound to the tab, the wrapper process and the agent: turning
 // the agent off, turning local MCP off or stopping the tab drops it, so access stops at once.
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
+const { AGENTS } = require('../agents/agents');
+const { mcpAgents, mcpOf } = require('../agents/providers');
 
-const agents = /** @type {const} */ (['claude', 'codex']);
 // Not "worktabs": the setup help names a hand-made entry that way. --mcp-config replaces a user
 // entry of the same name (checked with claude 2.1.353), and Codex merges dotted -c keys into
 // one, so the managed connection must never share its name.
@@ -15,13 +16,12 @@ const serverName = 'worktabs-app';
 const tokenEnv = 'WORKTABS_AGENT_MCP_TOKEN';
 // Every process in a tab inherits the hook token, including the agents and the commands they
 // run, so it cannot tell which agent asks. Each agent's wrapper proves it with its own key,
-// given in the tab's environment, and removes both keys from its agent's environment: neither
-// agent, nor anything it runs, can get a token for the other one.
-const keyEnv = { claude: 'WORKTABS_CLAUDE_MCP_KEY', codex: 'WORKTABS_CODEX_MCP_KEY' };
+// given in the tab's environment, and removes every agent's key from its agent's environment: no
+// agent, nor anything it runs, can get a token for another one. The variable of each key:
+const keyEnv = Object.fromEntries(mcpAgents().map(agent => [agent, mcpOf(agent).keyEnv]));
 // What the tools see as the client. Hand-made client IDs cannot contain "@", so these never
 // match one in local-mcp.json.
-const clientIds = { claude: 'claude-code@worktabs', codex: 'codex@worktabs' };
-const names = { claude: 'Claude Code', codex: 'Codex' };
+const clientId = agent => mcpOf(agent).client + '@worktabs';
 // A wrapper that crashed never releases its token. Its tab stopping does, and this bounds what
 // a tab holds until then.
 const perTab = 64;
@@ -33,32 +33,18 @@ const callAge = 10 * 60 * 1000;
 // it, and its report takes another hop to Worktabs.
 const callWait = 3000;
 
-/** @typedef {'claude' | 'codex'} Agent */
+/** @typedef {string} Agent an agent with local MCP rules (mcpOf in agents/providers.js) */
 /** @typedef {{ agent: Agent, tabId: string, procId: string }} Holder */
 /** @typedef {{ threadId: string, turnId: string, at: number }} Call */
 
-/** @param {unknown} value @returns {value is Agent} */
-function isAgent(value) {
-  return agents.includes(/** @type {any} */ (value));
-}
-
 /**
- * The arguments a wrapper puts in front of its agent's own. Neither holds the token: Claude Code
- * expands ${VAR} in an --mcp-config header, and Codex reads the bearer token from the variable
- * that bearer_token_env_var names.
+ * The arguments a wrapper puts in front of its agent's own. They name the variable that holds the
+ * token and never hold it.
  * @param {Agent} agent
  * @param {string} url
  */
 function launchArgs(agent, url) {
-  if (agent === 'claude') {
-    // One argument with "=": --mcp-config takes several values, and the separate form would take
-    // a subcommand after it ("auth status") for one.
-    return ['--mcp-config=' + JSON.stringify({ mcpServers: { [serverName]: {
-      type: 'http', url, headers: { Authorization: 'Bearer ${' + tokenEnv + '}' },
-    } } })];
-  }
-  return ['-c', `mcp_servers.${serverName}.url=${JSON.stringify(url)}`,
-    '-c', `mcp_servers.${serverName}.bearer_token_env_var=${JSON.stringify(tokenEnv)}`];
+  return mcpOf(agent).launchArgs({ name: serverName, url, tokenEnv });
 }
 
 class AgentTokens extends EventEmitter {
@@ -73,10 +59,16 @@ class AgentTokens extends EventEmitter {
     this.held = new Map();
     // Discovery and delivery bind their references to a client's tokenHash. Each agent's
     // processes share one client, so they share a value no token hashes to.
+    const secrets = () => Object.fromEntries(mcpAgents().map(agent => [agent, random(32).toString('hex')]));
     /** @type {Record<Agent, string>} */
-    this.hashes = { claude: random(32).toString('hex'), codex: random(32).toString('hex') };
-    /** @type {Record<Agent, string>} each wrapper's key, for the tabs' environment (keyEnv) */
-    this.keys = { claude: random(32).toString('hex'), codex: random(32).toString('hex') };
+    this.hashes = secrets();
+    /** @type {Record<Agent, string>} each wrapper's key, for the tabs' environment (env) */
+    this.keys = secrets();
+  }
+
+  /** The tabs' variables: each agent's key, for its wrapper (keyEnv). */
+  env() {
+    return Object.fromEntries(Object.entries(this.keys).map(([agent, key]) => [mcpOf(agent).keyEnv, key]));
   }
 
   /** @param {Agent} agent @param {unknown} key */
@@ -193,8 +185,8 @@ class AgentTokens extends EventEmitter {
  */
 function withAgents(config, tokens) {
   if (!config || !tokens || !config.agents) return config;
-  const extra = agents.filter(agent => config.agents[agent]?.enabled).map(agent => ({
-    id: clientIds[agent], name: names[agent], agent, tokenHash: tokens.hashes[agent],
+  const extra = mcpAgents().filter(agent => config.agents[agent]?.enabled).map(agent => ({
+    id: clientId(agent), name: AGENTS[agent].label, agent, tokenHash: tokens.hashes[agent],
     access: config.agents[agent].access,
   }));
   return extra.length ? { ...config, clients: [...config.clients, ...extra] } : config;
@@ -203,14 +195,9 @@ function withAgents(config, tokens) {
 /** @typedef {{ folder: string, conversation: string }} Caller */
 
 /**
- * The conversation that makes a request.
- * - Claude Code: the one its process runs now, as its hooks report it (X-Wrapper-Proc). One
- *   claude process runs one conversation at a time, so its token names that one.
- * - Codex: one app-server runs many threads, so its token names none. A tool call carries its
- *   call ID (_meta.callId), and the wrapper reports which thread started that call
- *   (AgentTokens.call). The thread must be the one Codex names in the call as well, run by that
- *   process, in the turn that made the call.
- * Requests other than a tool call name no conversation for Codex.
+ * The conversation that makes a request, as the token's agent tells it (McpRules.caller). What it
+ * finds stays bound to the token's tab and process: a row of that agent, in that tab, run by that
+ * process.
  * @param {{ procs: Map<string, string>, sessions: Map<string, any> }} sessions the conversation store
  * @param {Map<string, { folder: string }>} tabs
  * @param {Holder} holder
@@ -220,20 +207,11 @@ function withAgents(config, tokens) {
  */
 function callerOf(sessions, tabs, holder, message = null, tokens = null) {
   const tab = tabs.get(holder.tabId);
-  if (!tab) return null;
-  if (holder.agent === 'codex') {
-    const meta = message?.method === 'tools/call' ? message.params?._meta : null;
-    const call = meta && tokens?.callOf(holder.tabId, holder.procId, meta.callId);
-    if (!call || meta['x-codex-turn-metadata']?.thread_id !== call.threadId || !/^[a-zA-Z0-9_-]{1,200}$/.test(call.threadId)) return null;
-    const session = sessions.sessions.get(`codex:${holder.tabId}:${call.threadId}`);
-    if (!session || session.tabId !== holder.tabId || session.owner !== holder.procId || session.turnId !== call.turnId) return null;
-    return { folder: tab.folder, conversation: 'codex:' + call.threadId };
-  }
-  const id = sessions.procs.get(holder.procId);
-  const session = id && sessions.sessions.get(id);
-  if (!session || session.provider === 'codex' || session.tabId !== holder.tabId ||
-      session.owner !== holder.procId || !/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return null;
-  return { folder: tab.folder, conversation: 'claude:' + id };
+  const found = tab && mcpOf(holder.agent)?.caller(sessions, holder, message, tokens);
+  const session = found && found.session;
+  if (!session || session.provider !== holder.agent || session.tabId !== holder.tabId ||
+      session.owner !== holder.procId || !/^[a-zA-Z0-9_-]{1,200}$/.test(found.id)) return null;
+  return { folder: tab.folder, conversation: holder.agent + ':' + found.id };
 }
 
 /**
@@ -266,7 +244,7 @@ function agentLauncher({ tokens, read, listener, tabKind }) {
      * @param {string | null} [url] where a WSL agent relays local MCP; null from this machine
      */
     issue(agent, tabId, procId, key, url = null) {
-      if (!isAgent(agent) || !tokens.keyOf(agent, key) || tabKind(tabId) !== (url ? 'wsl' : 'local')) return null;
+      if (!mcpOf(agent) || !tokens.keyOf(agent, key) || tabKind(tabId) !== (url ? 'wsl' : 'local')) return null;
       const config = read();
       if (!config?.agents?.[agent]?.enabled) return null;
       const status = listener();
@@ -275,18 +253,31 @@ function agentLauncher({ tokens, read, listener, tabKind }) {
     },
     /** @param {string} agent @param {string} tabId @param {string} procId @param {unknown} key */
     release(agent, tabId, procId, key) {
-      if (isAgent(agent) && tokens.keyOf(agent, key)) tokens.release(agent, tabId, procId);
+      if (mcpOf(agent) && tokens.keyOf(agent, key)) tokens.release(agent, tabId, procId);
     },
     /**
-     * A Codex wrapper saw one of its threads start a Worktabs tool call. Only a process holding a
-     * Codex token can make that call, so only its reports count.
+     * A wrapper saw one of its agent's threads start a Worktabs tool call. Only a process holding a
+     * token of an agent whose calls are reported can make that call, so only its reports count.
      * @param {string} tabId @param {string} procId @param {any} input
      */
     call(tabId, procId, input) {
-      if (tokens.holders('codex').some(h => h.tabId === tabId && h.procId === procId)) tokens.call(tabId, procId, input);
+      const reports = (/** @type {Agent} */ agent) => mcpOf(agent).awaitCaller &&
+        tokens.holders(agent).some(h => h.tabId === tabId && h.procId === procId);
+      if (mcpAgents().some(reports)) tokens.call(tabId, procId, input);
     },
   };
 }
 
-module.exports = { AgentTokens, agentLauncher, agents, callerOf, clientIds, isAgent, keyEnv, launchArgs, names, perTab,
-  serverName, tokenEnv, withAgents, withParent };
+/**
+ * The agents' processes that run now in the tabs whose agents Worktabs connects, as their hooks
+ * and events name them, for Settings.
+ * @param {any} sessions the conversation store
+ * @param {(tabId: string) => boolean} connects
+ */
+function agentProcs(sessions, connects) {
+  return mcpAgents().flatMap(agent => mcpOf(agent).processes(sessions).flatMap(([procId, tabId]) =>
+    tabId && connects(tabId) ? [{ agent, tabId, procId: String(procId) }] : []));
+}
+
+module.exports = { AgentTokens, agentLauncher, agentProcs, callerOf, keyEnv, launchArgs, perTab, serverName, tokenEnv,
+  withAgents, withParent };
