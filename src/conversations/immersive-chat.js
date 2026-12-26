@@ -345,10 +345,12 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     return Promise.race([settled, replaced]);
   }
 
-  // Whether the tab has every change in view now: the person may have closed the diffs or opened a
-  // file over them.
-  const diffsShown = async (tab) => states.get(tab)?.review === 'shown'
-    && (await callHelper(tab.id, '/review-in-view', {}, { result: true })) === true;
+  // Whether the person has every change of the tab in view: they may have closed the diffs or opened
+  // a file over them. They may also leave while VS Code answers, and it cannot tell.
+  async function watching(tab) {
+    const inReview = () => inView(tab) && chosen() === 'review' && states.get(tab)?.review === 'shown';
+    return inReview() && (await callHelper(tab.id, '/review-in-view', {}, { result: true })) === true && inReview();
+  }
 
   // What TabLifecycle awaits before it takes the cover off a tab whose page has loaded, so that a
   // tab starting in Chat does not show the editor first. Null when there is nothing to wait for.
@@ -367,7 +369,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     });
   }
 
-  return { canEnter, choose, follow, hold, forget, activated, diffsShown };
+  return { canEnter, choose, follow, hold, forget, activated, watching };
 }
 
 module.exports = { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript };

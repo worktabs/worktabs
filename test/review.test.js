@@ -10,7 +10,7 @@ const { DIFFS_FOCUSED_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversati
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { fakeVsCode } = require('./support/vscode');
 
-const changed = (count, changeAt) => ({ count, changeAt, files: Array.from({ length: count }, (_, i) => `f${i}`), deleted: [] });
+const changed = (count, changeAt) => ({ count, changeAt, files: Array.from({ length: count }, (_, i) => `f${i}`), deleted: [], staged: [] });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
@@ -45,10 +45,11 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
   const inView = (tab) => inFront(tab) && !cover.open;
   let chat;
   const count = createReviewCount({ tabs, changed: () => {}, read: async (tab) => ({ ...changes[tab.id] }),
-    watching: async (tab) => inView(tab) && chosen.view === 'review' && chat.diffsShown(tab) });
+    watching: (tab) => chat.watching(tab) });
   chat = createImmersiveChat({
     tabs, runs: () => 'run', helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
     async callHelper(id, route, body) {
+      if (route === '/review-in-view' && held) await held;
       if (route === '/review-in-view') return allDiffsInView(code[id].vscode, { open: 5, status: 5, step: 1 });
       if (route === '/focus-chat') return code[id].vscode.commands.executeCommand('workbench.action.focusAuxiliaryBar').then(() => true);
       if (route !== '/review-layout') return route === '/chat-layout' && body.leftover ? { sidebar: null } : true;
@@ -140,6 +141,27 @@ test('diffs that open behind a page of the app do not count as reviewed', async 
   cover.open = false;
   await chat.choose('review');
   assert.equal(count.unreviewed(tab('a')), 0);
+});
+
+test('leaving a tab while its VS Code tells what is in view keeps the number', async () => {
+  const leaving = {
+    'another tab': ({ activate }) => activate('b'),
+    'a page of the app': ({ cover }) => { cover.open = true; },
+    Code: ({ chat }) => void chat.choose('code'),
+  };
+  for (const [where, leave] of Object.entries(leaving)) {
+    const all = setup();
+    const { chat, count, tab, changes, hold } = all;
+    await chat.choose('review');
+    changes.a = changed(1, 2);
+    const release = hold();
+    const finished = count.finished(tab('a'));
+    await settle();
+    await leave(all);
+    release();
+    await finished;
+    assert.equal(count.unreviewed(tab('a')), 1, where);
+  }
 });
 
 test('a press is over once another replaces it, so that its button takes the next one', async () => {
