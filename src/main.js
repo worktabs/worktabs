@@ -110,7 +110,7 @@ const { placeholderUrl: placeholderPage, tabPlaceholder } = require('./window/pl
 const { createThemeState } = require('./window/theme-state');
 const { createViewState } = require('./window/view-state');
 const { parseLaunchArgs } = require('./conversations/notifications');
-const { ChatWidths } = require('./conversations/secondary-sidebar');
+const { createPanelWidths } = require('./conversations/panel-widths');
 const { WEBVIEW_FRAME, agentChatFrames, shownConversations, visibleAgentFrames } = require('./conversations/chat-frames');
 const { createChatPanel } = require('./conversations/chat-panel');
 const { createImmersiveChat } = require('./conversations/immersive-chat');
@@ -464,11 +464,9 @@ function pushState() {
 let tabSaveTimer = null;
 let tabsRestored = false;
 
-// The width of the chat in each repository's primary, for the worktrees opened while it does not
-// run (see fitChat).
-const chatWidths = new ChatWidths();
+const panelWidths = createPanelWidths({ tabs, inFront: (tab) => tab.id === lifecycle.activeId, save: saveTabs });
 const tabStore = createTabStore({
-  file: path.join(dataDir, 'tabs.json'), lifecycle, chatWidths,
+  file: path.join(dataDir, 'tabs.json'), lifecycle, panelWidths,
   // Looking into a WSL folder would start its distribution, holding up the start here; a folder
   // that is gone shows when its tab starts.
   present: (folder) => configuredFolder(folder) && (Boolean(parseLinuxPath(folder)) || fs.existsSync(folder)),
@@ -541,7 +539,7 @@ function messageBox(options) {
 // ---- Tabs ----------------------------------------------------------------------------------
 
 const createTabView = createTabViews({
-  applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings),
+  applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings), vsCodeLoaded: (tab) => panelWidths.follow(tab),
   guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
   makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
     ...WORKBENCH_VIEW, partition: workbenchSession(tab.folder).partition,
@@ -644,7 +642,6 @@ function tabDependencies() {
     confirm: (tab, action) => confirmStop(tab, action),
     confirmTogether: (tabList, name) => confirmCloseTogether(tabList, name),
     canClose: () => Boolean(win),
-    remember: (tab) => rememberChatWidth(tab),
     reload: (tab) => tab.view.webContents.reload(),
     metadata: (tab) => ({ provider: tabAgent(tab), conversations: sessions.history(tab.id) }),
     restoreMetadata: (tab, entry) => sessions.restoreHistory(tab.id, entry.conversations),
@@ -1269,12 +1266,13 @@ function onSessionsChange(tabId) {
   scheduleTabSave();
 }
 
-const { showAgentChat, startFirstConversation, rememberChatWidth } = createChatPanel({
-  tabs, runs: (id) => lifecycle.runs.get(id), tabIdFor, tabAgent, chatWidths, saveTabs, callHelper,
+const { showAgentChat, startFirstConversation } = createChatPanel({
+  tabs, runs: (id) => lifecycle.runs.get(id), tabAgent, panelWidths, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
 const immersiveChat = createImmersiveChat({
-  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent, rememberChatWidth,
+  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
+  seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
   chosen: tabStore.chatChosen, keep: tabStore.chooseChat, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId,
 });
@@ -1659,10 +1657,8 @@ app.whenReady().then(async () => {
   const closeGuard = createCloseGuard({
     cancelDialogs: () => dialogs.cancelAll(), risks: () => riskLines(lifecycle.order), messageBox,
     installing: () => codeServers.all().some((manager) => manager.extensionInstalls > 0),
-    // The primaries' chat widths, for the worktrees opened after the next start, and the last
-    // transcript lines for the harness record, which will-quit writes.
+    // The last transcript lines for the harness record, which will-quit writes.
     beforeClose: () => Promise.all([
-      ...[...tabs.values()].map((tab) => rememberChatWidth(tab)),
       claudeObserver.drain(),
       harnessRecord.settle(),
     ]),

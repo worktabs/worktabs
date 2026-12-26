@@ -10,7 +10,7 @@ const { CHAT_IME_RESYNC } = require('../src/conversations/chat-ime');
 const { createChatPanel } = require('../src/conversations/chat-panel');
 const { createConversationOpening } = require('../src/conversations/conversation-opening');
 const { SeenConversations, VISIBLE_CHAT_FRAMES_SCRIPT, conversationProbe } = require('../src/conversations/seen-conversations');
-const { CHAT_WIDTH_SCRIPT, ChatWidths } = require('../src/conversations/secondary-sidebar');
+const { CHAT_WIDTH_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { createTabViews } = require('../src/tabs/tab-view');
 const { addSampleAgent } = require('./support/sample-agent');
 
@@ -103,7 +103,7 @@ test('a new worktree\'s task goes to its helper', async () => {
   const tab = { id: 'w', folder: path.resolve('repo-fix'), server: 'running', repoLookup: Promise.resolve(null), view: { webContents: contents } };
   const panel = createChatPanel({
     tabs: new Map([['w', tab]]), runs: () => 'run', tabIdFor: (folder) => folder, tabAgent: () => 'sample',
-    chatWidths: new ChatWidths(), saveTabs: () => {}, callHelper: async (...args) => { calls.push(args); return true; },
+    panelWidths: { get: () => null, remember() {} }, callHelper: async (...args) => { calls.push(args); return true; },
     messageBox: () => assert.fail('No failure'), copy: () => {}, late: () => new Promise(() => {}),
   });
   await panel.startFirstConversation(tab, 'Task');

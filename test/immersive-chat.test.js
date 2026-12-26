@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
-const { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, PANEL_WIDTHS_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript } = require('../src/conversations/immersive-chat');
-const { SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
+const { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript } = require('../src/conversations/immersive-chat');
+const { PANEL_WIDTHS_SCRIPT } = require('../src/conversations/panel-widths');
+const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { setChatLayout } = require('../helper-extension/chat-layout');
 
 const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
@@ -28,10 +29,7 @@ function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = 
       if (js === blockedScript(coverLimit ?? COVER_LIMIT_MS)) return blocked;
       if (js === SECONDARY_VIEW_SCRIPT) return Promise.resolve(state.view);
       if (js === PAGE_STATE_SCRIPT) return Promise.resolve(state.page);
-      if (js.includes('requestAnimationFrame')) return Promise.resolve();
-      if (js === PANEL_WIDTHS_SCRIPT) return Promise.resolve({ sidebar: 300, auxiliarybar: 330 });
-      if (js === resizeScript(300, 'sidebar') || js === resizeScript(330)) { calls.push(['panel', js]); return Promise.resolve({}); }
-      if (js === resizeScript(leftover, 'sidebar')) { calls.push(['drag', leftover]); return Promise.resolve({}); }
+      if (js === PANEL_WIDTHS_SCRIPT) return Promise.resolve({ sidebar: 300, chat: 330 });
       return new Promise((resolve, reject) => watches.push({ resolve, reject }));
     },
     async insertCSS(css) { calls.push(['css', css.match(/margin-top: (\d+)px/)[1]]); return `key${calls.length}`; },
@@ -50,7 +48,7 @@ function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = 
       if (gate && what === 'maximize') await gate;
       return what === 'leftover' ? { sidebar: leftover } : !failing.includes(what);
     },
-    rememberChatWidth: async () => calls.push(['width']),
+    seedWidths: async () => calls.push(['seed']), suggestWidths: (widths) => calls.push(['suggest', widths]),
     layout: () => calls.push(['layout', tab.immersive?.insets.top ?? null]),
     changed: () => calls.push(['changed']),
     messageBox: (options) => calls.push(['box', options.type]),
@@ -74,12 +72,12 @@ const names = (calls) => calls.map(([name]) => name);
 test('entering keeps the chat shown, maximizes it and covers the rest; leaving restores', async () => {
   const { chat, tab, calls, watches } = setup({ view: CODEX });
   await chat.enter(tab);
-  assert.deepEqual(names(calls), ['width', 'maximize', 'css', 'layout', 'changed']);
+  assert.deepEqual(names(calls), ['maximize', 'css', 'layout', 'changed']);
   assert.deepEqual(tab.immersive, { insets: { left: 52, top: 35, right: 4, bottom: 32 } });
-  assert.deepEqual(calls[1], ['maximize', 300], 'the helper keeps the side bar width');
+  assert.deepEqual(calls[0], ['maximize', 300], 'the helper keeps the side bar width');
   assert.equal(watches.length, 1);
   await chat.enter(tab);
-  assert.equal(calls.length, 5, 'entering again does nothing');
+  assert.equal(calls.length, 4, 'entering again does nothing');
   calls.length = 0;
   await chat.leave(tab);
   assert.equal(tab.immersive, null);
@@ -93,7 +91,7 @@ test('a hidden side bar or another view gets the agent of the tab first', async 
   for (const view of ['hidden', 'workbench.panel.chat']) {
     const { chat, tab, calls } = setup({ view });
     await chat.enter(tab);
-    assert.deepEqual(names(calls).slice(0, 3), ['width', 'show codex', 'maximize']);
+    assert.deepEqual(names(calls).slice(0, 2), ['show codex', 'maximize']);
   }
 });
 
@@ -118,7 +116,7 @@ test('the last request wins over one still under way', async () => {
   release();
   await Promise.all([entering, leaving]);
   assert.equal(tab.immersive, undefined);
-  assert.deepEqual(names(calls), ['width', 'maximize', 'restore']);
+  assert.deepEqual(names(calls), ['maximize', 'restore']);
 });
 
 test('an answer after the tab closed, restarted or was forgotten changes nothing', async () => {
@@ -133,7 +131,7 @@ test('an answer after the tab closed, restarted or was forgotten changes nothing
     release();
     await entering;
     assert.equal(tab.immersive, undefined, gone);
-    assert.deepEqual(names(calls), ['width', 'maximize'], gone);
+    assert.deepEqual(names(calls), ['maximize'], gone);
   }
 });
 
@@ -204,11 +202,11 @@ test('the page scripts compile, and the CSS moves the command palette down', () 
 test('the layout an immersive chat left when VS Code stopped is undone before anything else', async () => {
   const { chat, tab, calls } = setup({ leftover: 280 });
   await chat.follow(tab, async () => calls.push(['start']));
-  assert.deepEqual(names(calls), ['leftover', 'drag', 'start']);
+  assert.deepEqual(names(calls), ['leftover', 'suggest', 'start', 'seed']);
 
   const clean = setup();
   await clean.chat.follow(clean.tab, () => {});
-  assert.deepEqual(clean.calls, [['leftover']]);
+  assert.deepEqual(clean.calls, [['leftover'], ['seed']]);
 });
 
 test('a tab that registers in Chat is restored, then sized, then entered', async () => {
@@ -216,14 +214,14 @@ test('a tab that registers in Chat is restored, then sized, then entered', async
   const { chat, tab, calls } = setup({ chat: true, leftover: 280 });
   const following = chat.follow(tab, (done) => new Promise(() => { sized = done; calls.push(['start']); }));
   await settle();
-  assert.deepEqual(names(calls), ['leftover', 'drag', 'start'], 'the editor stays while the chat is sized');
+  assert.deepEqual(names(calls), ['leftover', 'suggest', 'start'], 'the editor stays while the chat is sized');
   sized();
   await following;
-  assert.deepEqual(names(calls).slice(3, 5), ['width', 'maximize']);
+  assert.deepEqual(names(calls).slice(3, 5), ['seed', 'maximize']);
   assert.ok(tab.immersive);
   calls.length = 0;
   await chat.follow(tab, () => {});
-  assert.deepEqual(calls, [], 'an extension host that restarts leaves the immersive chat alone');
+  assert.deepEqual(names(calls), ['seed'], 'an extension host that restarts leaves the immersive chat alone');
 });
 
 test('a press while a tab is still starting waits for its sizing, and Code then stays', async () => {
@@ -353,14 +351,13 @@ test('following a chat file link chooses Code for all tabs and restores its widt
     {},
   ]) {
     const widths = [];
-    const { chat, tab, tabs, choice, watches, calls } = setup({ others: ['other'], switchWidth: (next) => () => widths.push(next) });
+    const { chat, tab, tabs, choice, watches } = setup({ others: ['other'], switchWidth: (next) => () => widths.push(next) });
     await chat.choose(true);
     frameLink(tab, options);
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
     assert.equal(choice.chat, false);
     assert.deepEqual(widths, [true, false]);
-    assert.deepEqual(calls.filter(([name]) => name === 'panel').map(([, script]) => script), [resizeScript(300, 'sidebar'), resizeScript(330)]);
     assert.ok(!tab.immersive && !tabs.get('other').immersive);
     await chat.choose(true);
     assert.deepEqual(widths, [true, false, true]);

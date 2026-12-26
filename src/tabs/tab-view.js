@@ -20,9 +20,11 @@ function switchingKey(input) {
 // contents)`: the keys the app keeps (host-keys.js). `current(tab)`: whether the tab is still
 // open (TabLifecycle). `approvalMode()`: the Codex approval mode in the settings. `chatLoaded(tab,
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `pageGone(tab)`:
-// its page was replaced (`{ replaced: true }`) or its process ended. `input(tab)`: a click or a key that may switch the conversation in view (SeenConversations reads it again).
+// its page was replaced (`{ replaced: true }`) or its process ended. `vsCodeLoaded(tab)`: the page
+// of its running VS Code has loaded. `input(tab)`: a click or a key that may switch the
+// conversation in view (SeenConversations reads it again).
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
-  applyButtons = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
+  applyButtons = (_tab) => {}, vsCodeLoaded = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
     const contents = view.webContents;
@@ -39,7 +41,10 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     // VS Code asks for close confirmation through beforeunload; the tab bar decides instead.
     contents.on('will-prevent-unload', (event) => event.preventDefault());
     contents.on('did-finish-load', () => {
-      if (current(tab)) applyButtons(tab);
+      if (!current(tab)) return;
+      applyButtons(tab);
+      // Not a placeholder.
+      if (tab.server === 'running' && contents.getURL().startsWith('http://127.0.0.1:')) vsCodeLoaded(tab);
     });
     // The page keeps no history to go back to. Before VS Code, the tab showed its placeholders,
     // and a mouse's back button takes the page back (Electron 45 does it in the page, without an

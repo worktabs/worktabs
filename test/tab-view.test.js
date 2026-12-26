@@ -33,6 +33,7 @@ function setup({ open = true, guidance = { seen: () => false, remember() {} }, f
     hostKeys: (_event, input, target) => calls.push(['keys', input.key, target === contents]),
     current: () => open,
     applyButtons: (tab) => calls.push(['buttons', tab.id]),
+    vsCodeLoaded: (tab) => calls.push(['vscode', tab.id]),
     approvalMode: () => 'manual',
     changed: () => calls.push(['changed']),
     chatLoaded: (tab, agent) => loaded.push([tab.id, agent]),
@@ -49,6 +50,20 @@ test('apply the menu preference on load and resume while the tab is still open',
     contents.emit('did-finish-load');
     contents.emit('did-finish-load');
     assert.deepEqual(calls, open ? [['buttons', 't1'], ['buttons', 't1']] : []);
+  }
+});
+
+test('only the page of a running VS Code is followed, not a placeholder', () => {
+  for (const [server, url, followed] of [
+    ['running', 'http://127.0.0.1:5001/?folder=/src/app', true],
+    ['running', 'data:text/html,suspended', false],
+    ['starting', 'http://127.0.0.1:5001/?folder=/src/app', false],
+  ]) {
+    const { createTabView, contents, calls } = setup();
+    contents.getURL = () => url;
+    createTabView({ id: 't1', server });
+    contents.emit('did-finish-load');
+    assert.equal(calls.some(([name]) => name === 'vscode'), followed, `${server} ${url}`);
   }
 });
 

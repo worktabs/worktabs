@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { ChatWidths } = require('../src/conversations/secondary-sidebar');
+const { createPanelWidths } = require('../src/conversations/panel-widths');
 const { createTabStore } = require('../src/tabs/tab-store');
 const test = require('node:test');
 const { ConversationStore } = require('../src/conversations/conversation-store');
@@ -59,7 +59,6 @@ function setup(overrides = {}) {
     confirm: async () => true,
     confirmTogether: async () => true,
     canClose: () => true,
-    remember: async (tab) => events.push(['remember', tab.id]),
     reload: (tab) => events.push(['reload', tab.id]),
     metadata: (tab) => ({ provider: tab.provider, conversations: sessions.history(tab.id) }),
     restoreMetadata: (tab, entry) => sessions.restoreHistory(tab.id, entry.conversations),
@@ -719,34 +718,6 @@ test('canceling a risk confirmation leaves the running server and tab intact', a
   assert.ok(events.every(([name]) => !['stop', 'unmount', 'reload', 'cleanup'].includes(name)));
 });
 
-test('a suspend waiting for chat width cannot stop a newer run on the same tab', async () => {
-  const width = deferred();
-  const { lifecycle, events, open } = setup({ remember: () => width.promise });
-  const tab = open('a');
-  await lifecycle.start(tab);
-  const pending = lifecycle.suspend(tab, { force: true });
-  await flush();
-  await lifecycle.restartNow(tab);
-  const before = events.length;
-  width.resolve();
-  await pending;
-  assert.equal(events.length, before);
-  assert.equal(tab.server, 'running');
-});
-
-test('forced worktree removal closes the same tab even if it restarts during a width read', async () => {
-  const width = deferred();
-  const { lifecycle, open } = setup({ remember: () => width.promise });
-  const tab = open('a');
-  await lifecycle.start(tab);
-  const pending = lifecycle.close(tab.id, { force: true });
-  await flush();
-  await lifecycle.restartNow(tab);
-  width.resolve();
-  await pending;
-  assert.equal(lifecycle.tabs.size, 0);
-});
-
 test('close clears the reveal timer of the captured tab after it leaves the map', async () => {
   const { lifecycle, open } = setup();
   const tab = open('a');
@@ -867,11 +838,12 @@ function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}
   }));
   const repo = folder('primary').toLowerCase();
   const saved = { tabs, active: tabs.at(-1)?.folder || null, ports: { [folder('closed')]: 4900 },
-    chatWidths: { [repo]: 420 }, repoUsed: { [repo]: 123 } };
+    panelWidths: { chat: 420, sidebar: 260 }, repoUsed: { [repo]: 123 } };
   fs.writeFileSync(file, JSON.stringify(saved));
   const { lifecycle, deps } = setup({ canStart: () => false });
   const writes = [];
-  const store = createTabStore({ file, lifecycle, chatWidths: new ChatWidths(), present,
+  const panelWidths = createPanelWidths({ tabs: lifecycle.tabs, inFront: () => false, save: () => {} });
+  const store = createTabStore({ file, lifecycle, panelWidths, present,
     write: async (name, text) => {
       writes.push(JSON.parse(text));
       fs.writeFileSync(name, text);
@@ -897,7 +869,7 @@ test('restoring 60 tabs publishes one complete session before normal saves resum
     [tab.folder, tab.port, tab.provider, tab.conversations[0].threadId]));
   assert.equal(snapshot.active, saved.active);
   assert.deepEqual(snapshot.ports, saved.ports);
-  assert.deepEqual(snapshot.chatWidths, saved.chatWidths);
+  assert.deepEqual(snapshot.panelWidths, saved.panelWidths);
   assert.deepEqual(snapshot.repoUsed, saved.repoUsed);
   lifecycle.activate(lifecycle.order[0]);
   await flush();
