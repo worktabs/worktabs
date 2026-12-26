@@ -7,12 +7,18 @@ const { runPending } = require('../src/button-feedback');
 
 test('the header follows page changes and leaves report data alone while it is open', async () => {
   const elements = new Map();
+  const tabIds = ['overview', 'office', 'rungraph', 'harness'];
   function get(id) {
     if (!elements.has(id)) elements.set(id, {
-      dataset: {}, prepend() {}, addEventListener(type, fn) { this[type] = fn; }, querySelectorAll: () => [],
+      dataset: {}, prepend() {}, addEventListener(type, fn) { this[type] = fn; },
+      querySelectorAll() { return id === 'tools' ? tabIds.map(get) : []; },
       querySelector() { return this.count ??= {}; },
+      get value() { return id; },
+      focus() { document.activeElement = this; },
+      remove() {},
+      sandbox: { add() {} },
       style: { setProperty(key, value) { this[key] = value; } },
-      setAttribute(name, value) { this[name] = value; }, closest() { return this; },
+      setAttribute(name, value) { this[name] = value; }, closest() { return get('office'); },
       getAttribute(name) { return this[name] ?? null; }, removeAttribute(name) { delete this[name]; },
     });
     return elements.get(id);
@@ -23,26 +29,35 @@ test('the header follows page changes and leaves report data alone while it is o
     platform: 'win32', onWidth(fn) { resize = fn; }, onCounts(fn) { counts = fn; }, onTheme() {},
     revealNext(state) { events.push(state); }, openSettings() { events.push('settings'); },
     onHeader(fn) { header = fn; }, close() { events.push('close'); }, showChat(shown) { events.push(['chat', shown]); },
+    openCurrent() { events.push('open report'); }, onGraph() {}, graph(message) { events.push(message.type); },
+  };
+  const document = {
+    body: get('body'), activeElement: null, getElementById: get, createElement: get,
+    addEventListener(name, fn) { if (name === 'keydown') keydown = fn; },
   };
   const context = vm.createContext({
-    window: { host, githubBrowser: { onState() {} } },
-    document: { body: get('body'), getElementById: get, addEventListener(name, fn) { if (name === 'keydown') keydown = fn; } },
+    window: { host, githubBrowser: { onState() {} } }, document,
     attachStartup: () => () => {},
     createPageTheme: () => () => {}, createIcons: () => ({ logo() {} }), runPending, showKeyPresses: () => {},
-    t: (text, args) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]), showAgents: ({ report }) => events.push(report ? 'report' : 'other'),
+    createScopeControls: () => () => {},
+    createSessionList: () => ({ watch() {}, show() {} }),
+    createUsagePanel: () => ({ watch() {} }), createStalledCard: () => ({ watch() {} }), toolCredits: {},
+    t: (text, args) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]),
   });
-  const file = path.join(__dirname, '../src/harness-view/header.js');
-  vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+  for (const script of ['visualizer.js', 'header.js']) {
+    const file = path.join(__dirname, '../src/harness-view', script);
+    vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+  }
   context.attachHeader(() => events.push('release'));
   assert.equal(get('office-scope').textContent, 'Windows · 24 hours');
   const sources = ['Windows', 'WSL · Ubuntu'];
   context.showTeamScope({ sources, unavailable: [] });
   assert.equal(get('office-scope').textContent, '2 environments · 24 hours');
-  assert.match(get('office-scope').title, /Windows, WSL · Ubuntu/);
+  assert.match(get('office').title, /Windows, WSL · Ubuntu/);
   assert.equal(get('team-hosts').dataset.scopeId, JSON.stringify(sources));
   context.showTeamScope({ sources, unavailable: sources.slice(1) });
   assert.match(get('team-unavailable').textContent, /Unavailable: WSL · Ubuntu/);
-  header({ mode: 'viewer', distro: 'Fedora', visible: true });
+  header({ mode: 'viewer', distro: 'Fedora', visible: true, canGraph: true });
   assert.equal(get('team-hosts').textContent, sources.join(', '));
   context.showTeamScope({ sources, unavailable: [] });
   assert.equal(get('team-unavailable').hidden, true);
@@ -50,7 +65,7 @@ test('the header follows page changes and leaves report data alone while it is o
   host.platform = 'darwin';
   context.showTeamScope({ sources: ['macOS'], unavailable: [] });
   assert.equal(get('office-scope').textContent, 'This host · 24 hours');
-  assert.match(get('office-scope').title, /macOS/);
+  assert.match(get('office').title, /macOS/);
   host.platform = 'win32';
   events.length = 0;
   for (const width of [180, 260, 600]) {
@@ -82,15 +97,53 @@ test('the header follows page changes and leaves report data alone while it is o
   counts({ waiting: 0, working: 2 });
   assert.equal(get('waiting').hidden, true);
   assert.equal(get('working').hidden, false);
-  header({ mode: 'harness', visible: true });
-  assert.equal(get('agents')['aria-pressed'], 'true');
-  header({ mode: 'github', canBrowse: true });
+  header({ mode: 'code', visible: false, canGraph: false });
+  assert.equal(get('home').hidden, true);
+  assert.equal(get('tools').hidden, true);
+  header({ mode: 'code', visible: true, canGraph: false });
+  assert.equal(get('home').hidden, false);
+  assert.equal(get('home').getAttribute('aria-label'), 'Home');
+  get('home').onclick();
+  assert.equal(events.pop(), 'open report');
+  header({ mode: 'harness', visible: true, canGraph: false });
+  assert.equal(get('home-label').textContent, 'Back');
+  assert.equal(get('tools').hidden, false);
+  assert.equal(get('harness').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.activeElement, get('harness'));
+  assert.equal(get('overview').disabled, true);
+  assert.match(get('overview').title, /Open a Git worktree/);
+  get('home').onclick();
+  assert.equal(events.pop(), 'close');
+
+  header({ mode: 'github', visible: true, canBrowse: true, canGraph: true });
   assert.equal(get('github-bar').hidden, false);
   assert.equal(get('github')['aria-pressed'], 'true');
-  header({ mode: 'code', visible: true });
+  assert.equal(get('home-label').textContent, 'Home');
+  get('home').onclick();
+  assert.equal(events.pop(), 'show');
+  header({ mode: 'viewer', visible: true, chat: true, canChat: true, canBrowse: true, canGraph: true });
+  assert.equal(get('home-label').textContent, 'Back');
+  assert.equal(get('graph').hidden, false);
+  assert.equal(get('tools').hidden, false);
+  assert.equal(get('overview').getAttribute('aria-pressed'), 'true');
+  assert.equal(get('overview').disabled, false);
+  assert.match(get('office').title, /macOS/);
+  for (const id of ['chat', 'code', 'github', 'github-bar']) assert.equal(get(id).hidden, true);
+  get('harness').onclick();
+  assert.equal(events.pop(), 'open report');
+  header({ mode: 'harness', visible: true, canGraph: true });
+  assert.equal(get('graph').hidden, true);
+  assert.equal(get('tools').hidden, false);
+  get('home').onclick();
+  assert.equal(events.pop(), 'close');
+
+  header({ mode: 'code', visible: true, canGraph: true });
+  get('home').onclick();
+  assert.equal(events.pop(), 'open report');
+  assert.equal(get('tools').hidden, true);
   assert.equal(get('github-bar').hidden, true);
   assert.equal(get('code')['aria-pressed'], 'true');
-  const start = events.length;
+  events.length = 0;
   // Chat and Code: pressed by what the tab shows, and Code shows whenever Chat does.
   header({ mode: 'code', chat: true, canChat: false, immersive: false });
   assert.equal(get('chat').hidden, false);
@@ -103,6 +156,7 @@ test('the header follows page changes and leaves report data alone while it is o
   assert.equal(get('code')['aria-pressed'], 'false');
   header({ mode: 'harness', visible: true, chat: true, canChat: true, immersive: true });
   assert.equal(get('chat')['aria-pressed'], 'false');
+  assert.deepEqual(events.splice(0), ['release', 'release']);
   header({ mode: 'code', visible: true });
   assert.equal(get('chat').hidden, true);
   const clicks = events.length;
@@ -111,8 +165,8 @@ test('the header follows page changes and leaves report data alone while it is o
   get('code').click();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(events.splice(clicks), [['chat', true], ['chat', false]]);
-  events.splice(start);
+  assert.deepEqual(events.splice(0), ['release']);
   keydown({ key: 'Escape', defaultPrevented: true });
   keydown({ key: 'Escape' });
-  assert.deepEqual(events, ['report', 'release', 'other', 'release', 'other', 'close']);
+  assert.deepEqual(events, ['close']);
 });

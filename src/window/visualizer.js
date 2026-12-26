@@ -1,5 +1,29 @@
 const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
+const { repoKey } = require('./session-overview');
+
+/** @typedef {'all' | 'repo' | 'worktree'} DashboardMode */
+/** @typedef {{ id: string, folder: string, repo?: string | null, branch?: string | null, name?: string }} DashboardTab */
+
+const folderName = (folder) => folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+
+/** @param {DashboardTab[]} tabs @param {'repo' | 'worktree'} mode */
+function scopeOptions(tabs, mode) {
+  const options = new Map();
+  const counts = new Map();
+  for (const tab of tabs) {
+    const key = mode === 'repo' ? repoKey(tab.repo) : tab.id;
+    if (options.has(key)) continue;
+    const repo = folderName(tab.repo);
+    const name = mode === 'repo' ? repo : t('{repo} / {branch}', { repo, branch: tab.branch || tab.name || folderName(tab.folder) });
+    options.set(key, { id: tab.id, name, path: mode === 'repo' ? tab.repo : tab.folder });
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  for (const option of options.values()) {
+    if (counts.get(option.name) > 1) option.name = t('{name} ({path})', option);
+  }
+  return options;
+}
 
 /**
  * @typedef {{ refresh: () => Promise<boolean>, data: (tab: any) => Promise<any>,
@@ -13,15 +37,16 @@ const { parseSshPath } = require('../wsl/ssh');
 // Team belongs to the window. Rungraph and pending launches still belong
 // to one worktree, including the download confirmation.
 /**
- * @typedef {{ data: (tab: any) => Promise<any>, command: (message: any, tab: any) => Promise<void> }} StalledFeed
+ * @typedef {{ data: (active: any, target: any, isCurrent: () => boolean) => Promise<any>,
+ *   command: (message: any, active: any, target: any, mode: DashboardMode) => Promise<void> }} StalledFeed
  * The Dashboard's stalled conversations and worktrees (createStalledFeed in src/repos/stalled.js).
  */
 
 /**
  * dismissSubagent hides one Activity row of a Claude subagent not confirmed to end (#504).
- * @param {{ revealSession: any, dismissSubagent?: (tabId: any, sessionId: any, seq: number) => void, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed, stalled?: StalledFeed }} options
+ * @param {{ revealSession: any, dismissSubagent?: (tabId: any, sessionId: any, seq: number) => void, prepareWeb: any, startWeb: any, send: (type: string, data?: any) => void, teamSources?: () => string[], usage?: UsageFeed, stalled?: StalledFeed, tabs?: () => DashboardTab[] }} options
  */
-function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb, send, teamSources = () => [], usage, stalled }) {
+function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb, send, teamSources = () => [], usage, stalled, tabs = () => [] }) {
   let lastScope = '';
   function scope() {
     const sources = run?.sources || teamSources();
@@ -36,6 +61,14 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
   let visible = false;
   let overview;
   let previousCards = '';
+  let previousControls = '';
+  /** @type {DashboardMode} */
+  let mode = 'all';
+  /** @type {{ repo?: { id: string, key: string }, worktree?: string }} */
+  const selection = {};
+  let dashboard = null;
+  let usageRequest = 0;
+  let stalledRequest = 0;
   let run = null;
   let request = 0;
   // Whether the page showed the Dashboard's usage (and its stalled list) since the view was last shown.
@@ -82,35 +115,88 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     send('stopped', error);
   }
 
-  // The usage of the page's tab, then again after reading the logs when that counted anything
-  // (or was still reading the first time). Dropped when another tab took its place.
+  const gitTabs = () => tabs().filter((tab) => tab?.repo);
+  const inRepository = (tab, key) => repoKey(tab.repo) === key;
+  function scopeTarget(open) {
+    if (mode === 'repo' && selection.repo) {
+      const { id, key } = selection.repo;
+      open ||= gitTabs();
+      return open.find((tab) => tab.id === id && inRepository(tab, key)) ||
+        open.find((tab) => inRepository(tab, key)) || owner;
+    }
+    if (mode === 'worktree' && selection.worktree) {
+      return (open || gitTabs()).find((tab) => tab.id === selection.worktree) || owner;
+    }
+    return owner;
+  }
+  const isCurrentDashboard = (snapshot) => dashboard === snapshot && scopeTarget() === snapshot.target && snapshot.target.repo === snapshot.repo;
+
   async function sendUsage() {
-    const tab = owner;
-    if (!usage || !visible || !tab) return;
+    const snapshot = dashboard;
+    if (!usage || !snapshot) return;
     usageShown = true;
+    const id = ++usageRequest;
+    const current = () => isCurrentDashboard(snapshot) && id === usageRequest;
     const push = async () => {
-      const data = await usage.data(tab);
-      if (visible && owner === tab) send('usage', data);
+      const data = await usage.data(snapshot.target);
+      if (current()) send('usage', data);
       return data;
     };
     try {
       const first = await push();
-      if ((await usage.refresh()) || first.reading) await push();
+      if (!current()) return;
+      const refreshed = await usage.refresh();
+      if (current() && (refreshed || first.reading)) await push();
     } catch (error) {
-      if (visible && owner === tab) send('usage', { error: error.message });
+      if (current()) send('usage', { error: error.message });
     }
   }
 
-  // The stalled list for the page's tab, dropped when another tab took its place.
   async function sendStalled() {
-    const tab = owner;
-    if (!stalled || !visible || !tab) return;
+    const snapshot = dashboard;
+    if (!stalled || !snapshot) return;
     stalledShown = true;
+    const id = ++stalledRequest;
+    const current = () => isCurrentDashboard(snapshot) && id === stalledRequest;
     try {
-      const data = await stalled.data(tab);
-      if (visible && owner === tab) send('stalled', data);
+      const data = await stalled.data(snapshot.owner, snapshot.target, current);
+      if (current()) send('stalled', data);
     } catch (error) {
-      if (visible && owner === tab) send('stalled', { error: error.message });
+      if (current()) send('stalled', { error: error.message });
+    }
+  }
+
+  function syncDashboard(force = false) {
+    if (!visible) {
+      dashboard = null;
+      previousCards = previousControls = '';
+      usageShown = stalledShown = false;
+      return;
+    }
+    const open = gitTabs();
+    if (selection.repo && !open.some((tab) => inRepository(tab, selection.repo.key))) delete selection.repo;
+    if (selection.worktree && !open.some((tab) => tab.id === selection.worktree)) delete selection.worktree;
+    const target = scopeTarget(open);
+    const changed = !dashboard || dashboard.mode !== mode || dashboard.owner !== owner ||
+      dashboard.target !== target || dashboard.repo !== target.repo;
+    if (changed) dashboard = { mode, owner, target, repo: target.repo };
+    const options = mode === 'all' ? new Map() : scopeOptions(open, mode);
+    const selectedId = options.get(mode === 'repo' && target.repo ? repoKey(target.repo) : target.id)?.id || '';
+    const controls = { mode, options: [...options.values()].map(({ id, name }) => ({ id, name })), selectedId };
+    const serialized = JSON.stringify(controls);
+    if (owner.repo && (force || changed || serialized !== previousControls)) {
+      send('dashboard-scope', { ...controls, reset: force || changed });
+    }
+    previousControls = serialized;
+    if (overview) {
+      const cards = overview(target).map((entry) => entry.card);
+      const serialized = JSON.stringify(cards);
+      if (force || changed || serialized !== previousCards) send('overview', cards);
+      previousCards = serialized;
+    }
+    if (force || changed) {
+      if (usageShown) void sendUsage();
+      if (stalledShown) void sendStalled();
     }
   }
 
@@ -120,23 +206,9 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     if ((tab !== owner && !team) || (!showing && !run?.viewer)) stop();
     scope();
     overview = list;
-    const moved = tab !== owner;
     owner = tab;
     visible = Boolean(tab && showing);
-    if (!visible) usageShown = stalledShown = false;
-    // The scopes follow the active tab.
-    else if (moved) {
-      if (usageShown) void sendUsage();
-      if (stalledShown) void sendStalled();
-    }
-    if (!visible || !overview) {
-      previousCards = '';
-      return;
-    }
-    const cards = overview(tab).map((entry) => entry.card);
-    const serialized = JSON.stringify(cards);
-    if (serialized !== previousCards) send('overview', cards);
-    previousCards = serialized;
+    syncDashboard(force);
   }
 
   // Only the header has this in-memory partition. Keep the capability out of the
@@ -196,6 +268,18 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     if (!visible || !message) return;
     if (message.type === 'web') return openWeb(message.tool, message.scopeId);
     if (message.type === 'stop') return stop();
+    if (message.type === 'dashboard-scope') {
+      const next = message.mode;
+      if (!owner.repo || (next !== 'all' && next !== 'repo' && next !== 'worktree')) return;
+      if (next !== 'all' && typeof message.tabId === 'string') {
+        const tab = gitTabs().find((tab) => tab.id === message.tabId);
+        if (!tab) return syncDashboard();
+        if (next === 'repo') selection.repo = { id: tab.id, key: repoKey(tab.repo) };
+        else selection.worktree = tab.id;
+      }
+      mode = next;
+      return syncDashboard();
+    }
     if (message.type === 'usage') return sendUsage();
     if (message.type === 'usage-pulls' && usage?.refreshPulls) {
       await usage.refreshPulls();
@@ -205,7 +289,7 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     if (message.type === 'stalled') return sendStalled();
     // The card's actions, then the list again: an archived conversation or a removed worktree goes.
     if (stalled && typeof message.type === 'string' && message.type.startsWith('stalled-')) {
-      await stalled.command(message, owner);
+      await stalled.command(message, owner, scopeTarget(), mode);
       return sendStalled();
     }
     if (message.type === 'download') {

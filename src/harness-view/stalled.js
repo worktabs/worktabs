@@ -122,7 +122,6 @@ function createStalledCard(request, send) {
 
   toggle.addEventListener('click', () => setCollapsed(!collapsed));
   byId('stalled-settings').addEventListener('click', () => send({ type: 'stalled-settings' }));
-  for (const button of scopes) button.addEventListener('click', draw);
   setCollapsed(collapsed);
 
   return {

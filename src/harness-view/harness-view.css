@@ -112,6 +112,17 @@ nav [hidden] { display: none; }
 }
 
 #brand strong { font-weight: 600; }
+#home {
+  align-self: center;
+  height: var(--control-height);
+  min-width: 74px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: var(--control-radius);
+}
+#home:not([data-back=true]) .back-icon,
+#home[data-back=true] .home-icon { display: none; }
+
 #active-account {
   align-self: center;
   overflow: hidden;
@@ -138,7 +149,7 @@ nav [hidden] { display: none; }
 
 #settings { align-self: center; margin: 0 7px 0 2px; }
 #settings .icon { width: 18px; height: 18px; stroke-width: 1.9; }
-#report, #loading, #graph, #empty { margin-left: var(--side); }
+#empty { margin-left: var(--side); }
 #empty:not([hidden]) {
   flex: 1;
   display: grid;
@@ -162,26 +173,64 @@ nav [hidden] { display: none; }
   container: navigation / inline-size;
 }
 
+#tools:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  container: tools / inline-size;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+@container navigation (max-width: 640px) {
+  #tools:not([hidden]) ~ #summary button span { display: none; }
+}
+
+@container tools (max-width: 400px) {
+  #tools button { padding-inline: 5px; gap: 4px; }
+}
+
+@container tools (max-width: 325px) {
+  #tools button { padding-inline: 3px; gap: 3px; }
+}
+
+@container tools (max-width: 295px) {
+  #tools button span { display: none; }
+}
+
+@container tools (max-width: 105px) {
+  #tools button { padding-inline: 2px; }
+}
+
 @container navigation (max-width: 560px) {
   #summary button span { display: none; }
 }
 
 @container navigation (max-width: 410px) {
-  #navigation button[aria-pressed] span { display: none; }
+  #navigation > button[aria-pressed] span { display: none; }
 }
 
 @container navigation (max-width: 255px) {
-  #navigation button[aria-pressed], #summary button, #settings { padding: 0 5px; gap: 3px; }
+  #navigation > button[aria-pressed], #summary button, #settings { padding: 0 5px; gap: 3px; }
   #settings { margin-right: 2px; }
 }
 
 @container navigation (max-width: 195px) {
-  #navigation button[aria-pressed], #summary button, #settings { padding: 0 3px; gap: 2px; }
+  #navigation > button[aria-pressed], #summary button, #settings { padding: 0 3px; gap: 2px; }
   #summary button { font-size: 11px; }
 }
 
 @container navigation (max-width: 164px) {
-  #navigation button[aria-pressed], #summary button, #settings { padding: 0 2px; }
+  #navigation > button[aria-pressed], #summary button, #settings { padding: 0 2px; }
+}
+
+@container brand (max-width: 155px) {
+  #brand:has(#home:not([hidden])) strong { display: none; }
+}
+
+@container brand (max-width: 100px) {
+  #home { min-width: 0; }
+  #home-label { display: none; }
 }
 
 @container brand (max-width: 92px) {
@@ -207,7 +256,7 @@ nav button {
   cursor: pointer;
 }
 
-nav button:hover {
+nav button:enabled:hover {
   color: var(--text);
   background-color: var(--row-hover);
 }
@@ -266,7 +315,6 @@ nav button:focus-visible {
 }
 
 #report {
-  /* Breakpoints follow the space beside the sidebar, even on a wide window. */
   container-type: inline-size;
   min-height: 0;
   overflow: auto;
@@ -770,9 +818,12 @@ nav button:disabled {
   background-color: var(--button-hover, var(--button-bg));
 }
 
+#tool-credit[hidden] { display: none; }
 #tool-credit:not([hidden]) {
   display: flex;
+  min-height: 0;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px;
   color: var(--text-muted);
