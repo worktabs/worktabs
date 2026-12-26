@@ -238,6 +238,9 @@ const mcpOf = (id) => providerOf(id)?.mcp || null;
 /** The agents that take part in local MCP, as PROVIDERS lists them. */
 const mcpAgents = () => Object.keys(PROVIDERS).filter((id) => mcpOf(id));
 
+/** Whether the agent's CLI is asked for branch names. @param {unknown} id */
+const suggestsBranches = (id) => Boolean(providerOf(id)?.cli?.naming);
+
 /**
  * The agents that keep logs, each with its rules, in the agents' order.
  * @returns {{ id: string, logs: LogRules }[]}
@@ -275,4 +278,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, logAgents, logHomes, harnessAgents };
+module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, suggestsBranches, logAgents, logHomes, harnessAgents };

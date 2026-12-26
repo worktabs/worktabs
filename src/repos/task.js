@@ -9,7 +9,7 @@ const { githubRepo } = require('./github');
 const { t } = require('../i18n');
 const { checkedAccountEnv } = require('../agents/account-env');
 const { requireAgent } = require('../agents/agents');
-const { providerOf } = require('../agents/providers');
+const { providerOf, suggestsBranches } = require('../agents/providers');
 const { recentBranches } = require('./worktrees');
 const { gitMessage, runAt } = require('../commands');
 const { parseLinuxPath } = require('../wsl/wsl');
@@ -208,9 +208,6 @@ function runSuggestion(run, folder, binary, { args, cwd }, accountEnv) {
   // The prompt is already in argv. Closing stdin avoids the CLI waiting for piped input.
   return run(folder, binary, args, 90 * 1000, { ...options, cwd });
 }
-
-// Whether the agent's command line can be asked for a branch name.
-const suggestsBranches = (agent) => Boolean(providerOf(agent)?.cli?.naming);
 
 // Asks the agent's CLI where the repository is (its sign-in is there too), with the arguments and
 // in the folder its cli.js gives.

@@ -90,6 +90,7 @@
   "Which agent should open in new tabs?": "新しいタブでどちらのエージェントを使いますか？",
   "Worktabs installs extensions from Open VSX. You can change this later in Settings > Agents.": "拡張は Open VSX からインストールします。後から「設定 > エージェント」で変更できます。",
   "Enable both agents": "両方のエージェントを有効にする",
+  "Enable all agents": "すべてのエージェントを有効にする",
   "Could not save the agent choice.": "エージェントの選択を保存できませんでした。",
   "Default agent for new tabs": "新しいタブの既定エージェント",
   "Branch name suggestions use this agent too.": "ブランチ名の提案にも、このエージェントを使います。",
