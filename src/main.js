@@ -1237,8 +1237,10 @@ function handleHostKeys(event, input, contents) {
 
 const reviewCount = createReviewCount({
   tabs, changed: pushState,
-  read: (tab) => readChanges(tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file) }),
-  watching: async (tab) => tab.id === lifecycle.activeId && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
+  // Git names the files from the worktree's root, which a tab may open a folder of.
+  read: (tab) => readChanges(tab.root || tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file), limit: 500 }),
+  // GitHub, Home and the report cover the tab.
+  watching: async (tab) => tab.id === lifecycle.activeId && !harness.isOpen() && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
 });
 
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted } = createSessionNotices({

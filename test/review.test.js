@@ -10,6 +10,7 @@ const { DIFFS_FOCUSED_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversati
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { fakeVsCode } = require('./support/vscode');
 
+const changed = (count, changeAt) => ({ count, changeAt, files: Array.from({ length: count }, (_, i) => `f${i}`), deleted: [] });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
@@ -17,7 +18,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
   const active = { id: ids[0] };
   const boxes = [];
   const code = Object.fromEntries(ids.map((id) => [id, fakeVsCode({ unstaged: 1 })]));
-  const changes = Object.fromEntries(ids.map((id) => [id, { count: 1, changeAt: 1 }]));
+  const changes = Object.fromEntries(ids.map((id) => [id, changed(1, 1)]));
   const failing = new Set();
   let held = null;
   const tabs = new Map(ids.map((id) => [id, { id, server: 'running', view: { webContents: {
@@ -83,11 +84,11 @@ test('typing goes to the chat, although the diffs take the focus late', async ()
 test('changes count in Review too while its diffs are not in view', async () => {
   const { chat, code, changes, count, tab } = setup();
   await chat.choose('review');
-  changes.a = { count: 2, changeAt: 2 };
+  changes.a = changed(2, 2);
   await count.finished(tab('a'));
   assert.equal(count.unreviewed(tab('a')), 0, 'the diffs are in view');
   code.a.group.activeTab = { label: 'README.md' };
-  changes.a = { count: 3, changeAt: 3 };
+  changes.a = changed(3, 3);
   await count.finished(tab('a'));
   assert.equal(count.unreviewed(tab('a')), 3);
 });
@@ -97,7 +98,7 @@ test('changes in another group than the diffs in view count', async () => {
   Object.assign(code.a.changes, { staged: 1, unstaged: 0 });
   await chat.choose('review');
   code.a.changes.unstaged = 1;
-  changes.a = { count: 2, changeAt: 2 };
+  changes.a = changed(2, 2);
   await count.finished(tab('a'));
   assert.equal(count.unreviewed(tab('a')), 2);
 });
@@ -166,7 +167,7 @@ test('coming back to a tab leaves it alone unless there is something new to revi
   await activate('a');
   assert.equal(layoutOf(code.a), EXPLORER);
   await activate('b');
-  changes.a = { count: 2, changeAt: 2 };
+  changes.a = changed(2, 2);
   await count.finished(tab('a'));
   assert.equal(count.unreviewed(tab('a')), 2);
   await activate('a');
@@ -185,7 +186,7 @@ test('pressing Review again opens the diffs again', async () => {
 test('an agent finishing in view records the changes as reviewed, elsewhere it shows their number', async () => {
   const { chat, changes, count, tab } = setup();
   await chat.choose('review');
-  changes.a = { count: 3, changeAt: 2 };
+  changes.a = changed(3, 2);
   await count.finished(tab('a'));
   await count.finished(tab('b'));
   assert.deepEqual([count.unreviewed(tab('a')), count.unreviewed(tab('b'))], [0, 1]);

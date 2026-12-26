@@ -1,7 +1,17 @@
 // The number on Review in the header: the changed files of a tab the person has not reviewed yet.
 // Not saved: a restart starts without numbers. Reading the changes and the tabs are injected.
 
-// `read(tab)`: { count, changeAt } of its worktree (readChanges in repos/stalled.js).
+// Whether `changes` hold something that `seen` did not: a file edited since, or one that was not
+// changed, or not deleted, then.
+function hasNew(changes, seen) {
+  const beyond = (kind) => {
+    const known = new Set(seen[kind]);
+    return changes[kind].some((file) => !known.has(file));
+  };
+  return changes.changeAt > seen.changeAt || beyond('files') || beyond('deleted');
+}
+
+// `read(tab)`: the changes of its worktree (readChanges in repos/stalled.js).
 // `watching(tab)`: resolves whether the person has all its changes in view. `changed` publishes.
 function createReviewCount({ tabs, read, watching, changed }) {
   const states = new WeakMap();
@@ -24,8 +34,7 @@ function createReviewCount({ tabs, read, watching, changed }) {
       state.applied = asked;
       // Once the worktree is clean, the next change is new whatever was reviewed before.
       if (seenNow || !changes.count) state.reviewed = changes.count ? changes : null;
-      const seen = state.reviewed;
-      const next = changes.count && (!seen || changes.changeAt > seen.changeAt || changes.count > seen.count) ? changes.count : 0;
+      const next = changes.count && (!state.reviewed || hasNew(changes, state.reviewed)) ? changes.count : 0;
       if (next === state.unreviewed) return;
       state.unreviewed = next;
       changed();
