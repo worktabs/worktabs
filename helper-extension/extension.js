@@ -113,6 +113,10 @@ const ROUTES = {
   '/settings': setUserSettings,
   '/harness-file': (body) => openHarnessFile(vscode, body),
   '/codex-active': () => codexActive(vscode),
+  '/active-custom-editor': () => {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return input instanceof vscode.TabInputCustom ? input.uri.toString() : null;
+  },
 };
 
 // A loopback endpoint the app calls for ROUTES. The extension tells the app its port and a
