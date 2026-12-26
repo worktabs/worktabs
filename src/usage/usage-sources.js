@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { logAgents, logHomes } = require('../agents/providers');
 const { normalizeFolder, windowsPath } = require('../wsl/wsl');
 const { viewerRuntime } = require('../harness/visualizer-tools');
 const { gitBashPath } = require('./worktree-paths');
@@ -11,21 +12,16 @@ const { gitBashPath } = require('./worktree-paths');
 /** @typedef {import('./token-usage').LogFile} LogFile */
 /** @typedef {import('./token-usage').UsageSource} UsageSource */
 
-// The folders that hold the logs under Claude Code's and Codex's own folders. Codex moves an
-// archived conversation's file to archived_sessions.
-function logFolders(claude, codex, join = path.join) {
-  return [
-    { dir: join(claude, 'projects'), kind: /** @type {const} */ ('claude') },
-    { dir: join(codex, 'sessions'), kind: /** @type {const} */ ('codex') },
-    { dir: join(codex, 'archived_sessions'), kind: /** @type {const} */ ('codex') },
-  ];
+/** @typedef {{ dir: string, kind: string, isLog: (name: string) => boolean }} LogFolder */
+
+// The folders that hold the logs under each agent's own folder (`homes`, by agent id).
+/** @param {Record<string, string>} homes @returns {LogFolder[]} */
+function logFolders(homes, join = path.join) {
+  return logAgents().flatMap(({ id, logs }) => logs.folders.map((folder) => ({ dir: join(homes[id], folder), kind: id, isLog: logs.isLog })));
 }
 
-// A transcript, with subagents' transcripts under <session>/subagents/; or a rollout file.
-const isLog = (kind, name) => (kind === 'claude' ? name.endsWith('.jsonl') : /^rollout-.*\.jsonl$/.test(name));
-
-/** @param {string} dir @param {'claude' | 'codex'} kind @param {LogFile[]} out */
-async function walk(dir, kind, out) {
+/** @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out */
+async function walk(dir, folder, out) {
   let entries;
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -34,32 +30,31 @@ async function walk(dir, kind, out) {
   }
   for (const entry of entries) {
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walk(file, kind, out);
-    else if (entry.isFile() && isLog(kind, entry.name)) {
+    if (entry.isDirectory()) await walk(file, folder, out);
+    else if (entry.isFile() && folder.isLog(entry.name)) {
       try {
         const { size, mtimeMs } = await fs.promises.stat(file);
-        out.push({ file, size, mtimeMs, kind });
+        out.push({ file, size, mtimeMs, kind: folder.kind });
       } catch {}
     }
   }
 }
 
 /**
- * This machine's logs, where Claude Code and Codex look for them (CLAUDE_CONFIG_DIR, CODEX_HOME).
+ * This machine's logs, where each agent looks for them (its folder's variable, LogRules).
  * On Windows, `folder` also reads Git Bash's /c/... paths, which shell commands use.
  * @param {{ env?: NodeJS.ProcessEnv, home?: string }} [options]
  * @returns {UsageSource & { dirs: string[] }} `dirs`: the log folders it reads
  */
 function localSource({ env = process.env, home = os.homedir() } = {}) {
-  const root = (custom, fallback) => (custom ? path.resolve(home, custom) : path.join(home, fallback));
-  const folders = logFolders(root(env.CLAUDE_CONFIG_DIR, '.claude'), root(env.CODEX_HOME, '.codex'));
+  const folders = logFolders(logHomes(env, home, path));
   return {
     id: 'local',
     dirs: folders.map(({ dir }) => dir),
     label: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux',
     async list() {
       const out = [];
-      for (const { dir, kind } of folders) await walk(dir, kind, out);
+      for (const folder of folders) await walk(folder.dir, folder, out);
       return out;
     },
     async read(file, start, end) {
@@ -104,8 +99,8 @@ function wslSource(manager, { runtime = viewerRuntime, local = localSource().dir
     id: `wsl:${distro.toLowerCase()}`,
     label: `WSL · ${distro}`,
     async list() {
-      const logs = await runtime(manager);
-      const folders = logFolders(logs.claude, logs.codex, path.posix.join).filter(({ dir }) => !localKeys.has(windowsKey(mountedPath(dir))));
+      const homes = await runtime(manager);
+      const folders = logFolders(homes, path.posix.join).filter(({ dir }) => !localKeys.has(windowsKey(mountedPath(dir))));
       if (!folders.length) return [];
       const out = await wsl.exec('sh', ['-c', LIST_SCRIPT, 'sh', ...folders.map(({ dir }) => dir)], { timeout: 60000 });
       /** @type {LogFile[]} */
@@ -115,7 +110,7 @@ function wslSource(manager, { runtime = viewerRuntime, local = localSource().dir
         if (!match) continue;
         const file = match[3];
         const folder = folders.find(({ dir }) => file.startsWith(dir + '/'));
-        if (folder && isLog(folder.kind, path.posix.basename(file))) {
+        if (folder?.isLog(path.posix.basename(file))) {
           files.push({ file, size: Number(match[1]), mtimeMs: Number(match[2]) * 1000, kind: folder.kind });
         }
       }
