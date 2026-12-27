@@ -103,7 +103,8 @@ function createActivity({ limit = LIMIT, now = Date.now, first = () => false } =
     };
     // As with a listener, a failure must not stop the request.
     try {
-      event.first = first(event, connection);
+      // Without its scope's token it may come from any program on this machine, not from the tab.
+      if (!event.outcome || event.outcome.token === 'valid') event.first = first(event, connection);
     } catch {}
     events.push(event);
     if (events.length > limit) events = events.slice(-limit);

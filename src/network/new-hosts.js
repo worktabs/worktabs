@@ -41,13 +41,17 @@ const NEW = 5_000;
 const SAVE_DELAY = 1000;
 const COUNT_DELAY = 30_000;
 
+// How the core ends a connection that never showed its scope's token (activity.js tells such a
+// connection apart as it happens; the history has the result alone).
+const NO_TOKEN = ['token_missing', 'token_invalid', 'auth_challenge'];
+
 /**
  * Whether it counts. The update probe's page uses the tabs' paths too, but it is Worktabs itself.
  * An unknown source counts: a tab's page that could not be told apart, or an extension that the
  * update probe started.
  * @param {any} row
  */
-const counts = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app';
+const counts = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app' && !NO_TOKEN.includes(row.result);
 
 /** @param {any} value @param {number} number @returns {NewHost | null} */
 function newHost(value, number) {
