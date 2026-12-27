@@ -36,9 +36,10 @@
           <div id="worktree-account" class="hint notice" hidden></div>
           <label id="add-task-label" class="label" for="add-task"></label>
           <div class="field-row">
-            <input id="add-task" aria-describedby="worktree-account" class="field" type="text" autocomplete="off" spellcheck="false" />
-            <button id="add-suggest" class="button" type="button" data-i18n="Suggest a branch name"></button>
+            <input id="add-task" aria-describedby="worktree-account add-suggestion-hint" class="field" type="text" autocomplete="off" spellcheck="false" />
+            <button id="add-suggest" aria-describedby="add-suggestion-hint" class="button" type="button" data-i18n="Suggest a branch name"></button>
           </div>
+          <div id="add-suggestion-hint" class="hint notice" hidden></div>
           <div id="add-task-hint" class="hint" aria-live="polite"></div>
           <label class="label" for="add-branch" data-i18n="Branch name"></label>
           <input id="add-branch" class="field" type="text" autocomplete="off" spellcheck="false" placeholder="feat/x" />

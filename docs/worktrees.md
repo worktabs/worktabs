@@ -22,18 +22,22 @@ The "＋" on a repository row, or "Add worktree…" in its right-click menu, ope
     - Whether the repository is on GitHub is decided from the remote the sidebar read ([architecture.md](architecture.md#github-buttons)).
 - **Branch name**: while you type, a description of what will happen appears below.
 
-Enter creates the worktree. Esc cancels.
+With a branch name, Enter creates the worktree. Esc cancels.
 
 ### Suggesting a branch name
 
-Pressing "Suggest a branch name" next to the top field makes the default agent for new tabs (**Worktabs settings > Agents**) pick a branch name from the issue or task in the top field and put it into the bottom field. You can edit the name before creating. The notes below are for Claude (`claude -p`, Sonnet); Codex runs `codex exec` in a read-only sandbox instead ([architecture.md](architecture.md#dialogs)).
+The dialog shows which agent will receive the request. Choose the default agent for new tabs in **Worktabs settings > Agents**.
 
-- If you fill in the top field and press Enter with the branch name empty, the app also suggests a name.
+- **To skip the request**, type a branch name before you press Enter or choose **Create**. For a PR, Worktabs uses the PR branch without asking an agent.
+- **To request a suggestion**, choose **Suggest a branch name**. With a task or issue and an empty branch name, pressing Enter or choosing **Create** also requests a suggestion. Worktabs sends the agent your task text or the issue number and title, plus up to 15 recent local and remote branch names as examples. You can edit the result before creating the worktree.
+
+This request is separate from the first chat message. After you create the worktree, the message stays in the new conversation as an editable draft until you send it.
+
+Claude Code uses `claude -p` with Sonnet. Codex runs `codex exec` in a read-only sandbox ([architecture.md](architecture.md#dialogs)).
+
 - It takes about 5 to 10 seconds (about 3 seconds of that is starting claude). If you change the top field while it is working, the suggested name is not used.
-- The app passes recent branch names (local and remote, the 15 newest) as examples, so the name follows the repository's convention, such as `feat/issue66`. For an issue, the number goes into the name.
 - claude runs where the repository is (for a WSL repository, the claude inside WSL, which must be signed in there). It uses no tools, no MCP servers, and none of your user settings (hooks and so on), and it does not keep the conversation (`--no-session-persistence`). The conversation that picked the name does not appear in Claude's conversation list.
 - Usage comes out of the same limits as your normal Claude use (about 1,000 tokens per call).
-- For a PR, the app does not ask Claude. It puts in the name of the PR's branch (the button becomes "Use the PR's branch name").
 
 ### Creating from a PR
 
@@ -56,7 +60,7 @@ From a PR number or URL, the app creates a worktree for reviewing someone's PR o
 - When created from a PR, the app writes the PR number and title the same way (`branch.<branch name>.worktabs-pull` and `branch.<branch name>.worktabs-pull-title`). The worktree row shows that PR with its state color and CI result ([usage.md, "PRs and CI"](usage.md#prs-and-ci)). This works for PRs from forks and for branches whose name differs from the PR's.
 - If you filled in the top field, the app puts text into the input box of the new conversation: for an issue, `Implement GitHub issue #20 "title"`; for a PR, `Review GitHub PR #71 "title"`; for a task, the sentence itself. It is not sent, so you can edit it before sending.
   - This conversation opens in the chat panel on the right. It opens there even if the Claude Code extension setting `claudeCode.preferredLocation` is `panel` (an editor tab). Only when the workspace settings (`.vscode/settings.json`) set `preferredLocation` does it open in that place.
-  - Both Claude Code and Codex receive an editable draft. Worktabs never sends the task automatically. Review it and send it yourself.
+  - In both Claude Code and Codex, review the draft and send it yourself.
   - Codex input depends on the installed extension's composer. Worktabs waits briefly for a visible, empty, local new-conversation input. It leaves existing threads and drafts alone. If opening or filling fails, a warning shows the task and offers **Copy task** so you can paste it into a new conversation.
   - With Claude Code, the empty conversation created when the right chat panel first appears stays in the background, and one extra claude runs for it ([limitations.md](limitations.md#claude-code-extension)).
   - If the top field is empty, the app just shows the right chat panel.

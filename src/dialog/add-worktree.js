@@ -10,6 +10,7 @@ const addEl = document.getElementById('add');
 const addRepoEl = document.getElementById('add-repo');
 const taskLabelEl = document.getElementById('add-task-label');
 const taskEl = /** @type {HTMLInputElement} */ (document.getElementById('add-task'));
+const suggestionHintEl = document.getElementById('add-suggestion-hint');
 const taskHintEl = document.getElementById('add-task-hint');
 const branchEl = /** @type {HTMLInputElement} */ (document.getElementById('add-branch'));
 const branchHintEl = document.getElementById('add-branch-hint');
@@ -22,8 +23,7 @@ const cancelEl = /** @type {HTMLButtonElement} */ (document.getElementById('add-
 const ISSUE_LIKE = /^#?\d+$|^https?:\/\/\S+\/(issues|pull)\/\d+/i;
 
 // The form of the dialog on the page, null while none is:
-//   dialog: the dialog ({ id, repo, name, github }, with suggests false for an agent that cannot
-//     be asked for a branch name)
+//   dialog: the dialog ({ id, repo, name, github }, with suggestionAgent when available)
 //   taskRead: the last read of the task field, { text, read, result } (result undefined until
 //     it is read; describeTask's otherwise)
 //   plan, planFor: what adding the branch would do (planWorktree's), and for what (planKey)
@@ -105,12 +105,12 @@ function readTask() {
   return read && read.text === taskEl.value ? read.result : undefined;
 }
 
-const TEXT_HINT = t('Your task is used for branch name suggestions and as a chat draft in the new worktree.');
+const TEXT_HINT = t('Your task becomes an editable chat draft in the new worktree.');
 const NUMBER_HINT = t('Without a GitHub remote, issues cannot be read. Write what to do in a sentence, and a branch name can be suggested.');
 const PULL_STATES = { MERGED: t('merged'), CLOSED: t('closed') };
 
 // Whether the default agent can be asked for a branch name.
-const suggestsNames = () => form.dialog.suggests !== false;
+const suggestsNames = () => Boolean(form.dialog.suggestionAgent);
 
 // The hints that speak of a suggestion are left out for an agent that cannot be asked for one.
 const ofSuggestions = (hint) => (suggestsNames() ? hint : '');
@@ -121,11 +121,21 @@ function canFill() {
   return suggestsNames() || readTask()?.kind === 'pull';
 }
 
+function suggestionHint() {
+  const task = readTask();
+  if (task?.kind === 'pull') return t('Worktabs uses the PR branch without asking an agent for a name.');
+  if (!suggestsNames() || task?.numberOnly || task?.error) return '';
+  const agent = AGENT_NAMES[form.dialog.suggestionAgent].label;
+  const data = form.dialog.github
+    ? t('For a suggestion, {agent} receives your task text or the issue number and title, plus up to 15 recent local and remote branch names.', { agent })
+    : t('For a suggestion, {agent} receives your task text and up to 15 recent local and remote branch names.', { agent });
+  return [data, t('With no branch name, Enter or Create also requests a suggestion. Type a branch name first to skip it.')].join(' ');
+}
+
 // What the task field's text is taken for, under it. A pull request says which branch it
 // comes from, owner:branch for one in a fork, as GitHub writes it.
 function taskHint() {
   const text = taskEl.value.trim();
-  if (!text) return [ofSuggestions(t('Enter a task and press Enter to suggest a branch name. The task also appears as a chat draft in the new worktree.')), false];
   const result = readTask();
   if (result === undefined) return readsGithub(text) ? [t('Reading from GitHub…'), false] : [ofSuggestions(TEXT_HINT), false];
   if (result.error) return [result.error, true];
@@ -209,6 +219,12 @@ async function suggest() {
   current.error = null;
   update();
   const task = await currentTask(current);
+  if (form !== current) return;
+  if (taskEl.value !== text) {
+    current.suggesting = null;
+    update();
+    return;
+  }
   let result;
   if (task.error || task.kind === 'none') result = { error: task.error || t('Enter an issue, a PR, or what to do') };
   else if (task.kind === 'pull') result = { name: task.branch };
@@ -313,6 +329,8 @@ function addFormKey(event) {
 
 function update() {
   if (!form) return;
+  suggestionHintEl.textContent = suggestionHint();
+  suggestionHintEl.hidden = !suggestionHintEl.textContent;
   const [taskText, taskError] = taskHint();
   taskHintEl.textContent = taskText;
   taskHintEl.classList.toggle('error', taskError);

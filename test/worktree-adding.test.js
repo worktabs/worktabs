@@ -14,6 +14,7 @@ function setup(overrides = {}) {
   const dialogs = new DialogQueue({ show: () => {}, hide: () => {} });
   const state = { window: true, remotes: new Map() };
   const adding = createWorktreeAdding({
+    defaultAgent: () => 'codex', suggestBranch: (...args) => calls.push(['suggest', ...args]),
     dialogs, windowOpen: () => state.window, remotes: () => state.remotes,
     githubRepo: async () => { calls.push(['github']); return { owner: 'me', name: 'app' }; },
     addWorktree: async (...args) => { calls.push(['add', ...args]); return { folder, branch: 'task', copied: ['.env'], failed: [] }; },
@@ -34,6 +35,25 @@ test('shows the branch suggestion account before a task is entered', async () =>
   const { adding, dialogs } = setup({ accountLabel: folder => folder === repo ? 'Codex · Work' : '' });
   await adding.addWorktreeDialog(repo);
   assert.equal(dialogs.current.accountLabel, 'Codex · Work');
+});
+
+test('a queued dialog cannot send a task to a different default agent', async () => {
+  let agent = 'codex';
+  const { adding, dialogs, calls } = setup({ defaultAgent: () => agent });
+  dialogs.open({ message: 'Settings' });
+  await adding.addWorktreeDialog(repo);
+  agent = 'claude';
+  dialogs.answer(dialogs.current.id, 0);
+  assert.equal(dialogs.current.suggestionAgent, 'codex');
+  const task = { kind: 'text', text: 'Widen' };
+  assert.match(adding.suggestWorktreeBranch(repo, task).error, /Reopen Add worktree/);
+  assert.deepEqual(calls, [['github']]);
+
+  dialogs.answer(dialogs.current.id, 1);
+  await adding.addWorktreeDialog(repo);
+  assert.equal(dialogs.current.suggestionAgent, 'claude');
+  adding.suggestWorktreeBranch(repo, task);
+  assert.deepEqual(calls.slice(1), [['github'], ['suggest', repo, task]]);
 });
 
 test('an unreadable assignment reports the problem before asking for task text', async () => {
