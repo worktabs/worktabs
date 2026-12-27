@@ -1,5 +1,5 @@
 // The preload script of the views that show code-server's workbench (the tabs and the update
-// probe). It runs in a sandbox before the page does, so it requires nothing.
+// probe). It runs in a sandbox before the page does, so it requires nothing but electron.
 //
 // code-server serves the webviews (the Claude Code and Codex chats, and every other extension's)
 // from the workbench's own origin, so Chromium runs them in the workbench's renderer process, on
@@ -49,7 +49,40 @@ function watchConfiguration(doc, page, Observer) {
   doc.addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
 }
 
+// Takes WebRTC and WebTransport from a frame and from the frames a script makes in it, before their
+// pages run. Where the mode cuts WebRTC, Chromium ends the page that uses it (electron-outbound.js);
+// a page that does not find it says so instead, as Codex's voice chat does. Runs in the frame's own
+// world (it is serialized there); `scope` is for the tests.
+//
+// Electron runs no preload in a frame made by a script, such as the one VS Code writes an
+// extension's page into (codex-frame-preload.js says more), so the frame around it does this, once
+// that frame has loaded.
+function withoutPeers(scope = globalThis) {
+  const remove = (win) => {
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
+      win.Object.defineProperty(win, name, { value: undefined, writable: false, configurable: false });
+    }
+  };
+  remove(scope);
+  const watch = (frame) => {
+    frame.contentWindow?.addEventListener('DOMContentLoaded', () => {
+      try { remove(frame.contentWindow); } catch { /* Gone, or another site. */ }
+    });
+  };
+  new scope.MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) if (node instanceof scope.HTMLIFrameElement) watch(node);
+    }
+  }).observe(scope.document, { childList: true, subtree: true });
+}
+
 const scope = /** @type {any} */ (globalThis);
 if (scope.document && scope.location && scope.MutationObserver) watchConfiguration(scope.document, scope.location.href, scope.MutationObserver);
 
-if (typeof module !== 'undefined') module.exports = { WEBVIEW_HOST, WEBVIEW_PATH, crossSiteSettings, watchConfiguration };
+// Only the frames in the workbench: extensions' pages run there, and the workbench does not wait.
+if (scope.document && process.isMainFrame === false) {
+  const { contextBridge, ipcRenderer } = require('electron');
+  if (ipcRenderer.sendSync('outbound:cuts-webrtc') !== false) contextBridge.executeInMainWorld({ func: withoutPeers });
+}
+
+if (typeof module !== 'undefined') module.exports = { WEBVIEW_HOST, WEBVIEW_PATH, crossSiteSettings, watchConfiguration, withoutPeers };

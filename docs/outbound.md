@@ -157,12 +157,22 @@ Every session of the app is checked before its first request: the side bar and d
 - **Local services:** while a tab's code-server runs, the tab may reach its port on `127.0.0.1` and `localhost`, and its webviews' sites (`<hash>.localhost`) on that port. The update probe may reach its own code-server, and the title bar the visualizer it opened. A request with no page may go back to the running code-server it came from: a webview's service worker is loaded that way. Another tab's code-server and a stopped tab's old port are not local services. These are allowed without asking the core, so a tab's workbench does not depend on it.
 - **External links:** every link Worktabs opens in the system browser is checked first, as a handoff to another app. A denied link never starts the browser. What the browser connects to after that is outside Worktabs. A link another app opens by its scheme (`mailto:`, `vscode:`, `file:` or a custom one) is checked as well, as a handoff to that app, and recorded with its scheme alone: no address, path or query. No rule can name such a link, so Standard and Monitor open it, and Strict and Offline deny it. A link with a destination the rules can read, such as `wss:`, is decided by that destination.
 - **Asking:** Electron cannot hold a request while you answer. In Strict, a request that would ask is denied, and its activity says it could not be held for an answer.
+- **WebRTC and WebTransport:** a page in a tab can open both without passing this check. What Worktabs does depends on the tab's mode:
+
+  | | Monitor, Standard | Strict, Offline |
+  |---|---|---|
+  | WebRTC | Works, not recorded | Blocked, not recorded |
+  | WebTransport | Works, not recorded | Removed from extensions' pages; a worker or an empty frame made by a script can still open it, not recorded |
+
+  - In Strict and Offline each page of the tab is loaded with a policy (`Connection-Allowlist`) under which Chromium opens no WebRTC connection, in the page or in a frame its scripts make. An allow rule does not bring it back.
+  - Extensions' pages do not find the two APIs there, so a feature that needs them says that it is unavailable. In the extensions Worktabs installs, that is Codex's voice chat. If a page's script gets hold of WebRTC another way and uses it, Chromium ends that page.
+  - A page keeps what it was loaded with. After you change a tab's mode, reload the tab.
 - **Existing restrictions stay:** the rules run before the other request handlers of a session, and a request they allow still goes through those. The webview cookie, the visualizer's single origin and the GitHub view's limits keep working as before.
 
 Limits:
 
 - Chromium resolves names itself, so these decisions are `unresolved`: a range rule or an internal address check applies to IP literals only, not to a name that resolves to such an address.
-- WebRTC peer connections and WebTransport of a page in a tab do not pass this check. They are neither recorded nor blocked, in any mode ([#614](https://github.com/worktabs/worktabs/issues/614)). Extensions can use them, for example for voice.
+- WebRTC and WebTransport of a page in a tab are never recorded, and only partly blocked (see the table above). The coverage report lists them as a path of their own (`tab-page-peers`) with the level `none`.
 - A request is decided when it starts. An open WebSocket or download keeps going when the rules change.
 - A service worker can outlive its tab. Once the tab is closed, its worktree's rules no longer apply to the worker's requests; the app's and the open tabs' do.
 - A tab in Strict or Offline also limits what the service workers of the other tabs may reach outside this machine.
@@ -209,7 +219,7 @@ The chips above the tabs:
 
 - **Mode:** the app's mode, and how many worktrees and repositories are set to another one. While no version of the rules file is trusted, no mode applies and only local services are allowed.
 - **Rules:** how many rules apply, or that there are none and the default (Monitor) applies. A changed or invalid file waiting for your review is shown with what applies meanwhile: the rules applied before, or only local services.
-- **Environments:** Worktabs itself (its Electron requests) and each environment of the open tabs, with what it can do: blocks, records only, or not covered, and whether it is unverified or interrupted. In Monitor, one that could block says it records and can also block, and a local environment that no tab is recorded in yet says it records from the next tab started. Where the tabs ask for a mode the environment cannot apply, the chip says which mode is unavailable. It is never shown as Monitor. Where a tab's mode is Strict and the environment can hold its connections for an answer, the chip says Strict asks. Worktabs' own chip never does: Electron cannot hold a request.
+- **Environments:** Worktabs itself (its Electron requests) and each environment of the open tabs, with what it can do: blocks, records only, or not covered, and whether it is unverified or interrupted. In Monitor, one that could block says it records and can also block, and a local environment that no tab is recorded in yet says it records from the next tab started. Where the tabs ask for a mode the environment cannot apply, the chip says which mode is unavailable. It is never shown as Monitor. The tooltip of Worktabs' own chip names what the pages in tabs can send unseen ([WebRTC and WebTransport](#electron)). Where a tab's mode is Strict and the environment can hold its connections for an answer, the chip says Strict asks. Worktabs' own chip never does: Electron cannot hold a request.
 
 The chips follow the rules file and the tabs as they change. The **Recording of tabs** cell stays beside them until the chips take it over ([#374](https://github.com/worktabs/worktabs/issues/374)).
 

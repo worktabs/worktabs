@@ -39,6 +39,11 @@ const APP = Object.freeze({ kind: /** @type {const} */ ('app') });
 // The order of the outbound check among a session's request handlers: first, so a denied request
 // reaches no other handler (request-hooks.js).
 const ORDER = -100;
+// Sent with the pages of a tab whose mode denies what it does not know: Chromium then opens no
+// WebRTC connection for the page or any frame a script makes in it. The pattern lets every other
+// address through, since the request filter decides those and must see a denied one to record it.
+// It covers WebTransport's addresses too, which look like any other https one.
+const NO_WEBRTC = '("*://*:*/*"); redirects=allow; webrtc=block';
 
 /**
  * The ways out that Electron's part of Worktabs covers, and those it does not. Electron's own
@@ -58,6 +63,9 @@ function electronPaths(platform = process.platform) {
     // The tabs' workbench pages, their webviews and the hidden update probe, in the browser. The
     // code-server behind them runs outside Electron (`workloads`).
     { path: 'electron-tabs', environment: 'app', level: 'enforce', state },
+    // What those pages can send past the request filter: WebRTC in Monitor and Standard, and
+    // WebTransport in every mode, since a worker can open it (docs/outbound.md#electron).
+    { path: 'tab-page-peers', environment: 'app', level: 'none', state: 'active' },
     // The title bar, Dashboard and the visualizers.
     { path: 'electron-header', environment: 'app', level: 'enforce', state },
     { path: 'electron-github', environment: 'app', level: 'enforce', state },
@@ -229,6 +237,17 @@ function createElectronOutbound({ rules, activity, ask, sourceOf, localServices,
   }
 
   /**
+   * Whether the pages of this owner lose WebRTC: neither the rules nor the record ever see such a
+   * connection, so a mode that denies unknown destinations cannot let a page open one. Monitor and
+   * Standard leave it, as extensions use it for voice.
+   * @param {Source | Source[]} source
+   */
+  function cutsWebRtc(source) {
+    const { policy } = rules();
+    return !policy || [source].flat().some(who => ['strict', 'offline'].includes(modeOf(policy, who)));
+  }
+
+  /**
    * Applies the rules to a session before its first request. Call it once per session, before
    * any other module adds request handlers, though the order of the handlers does not depend on it.
    * A download is a request too, decided hop by hop here.
@@ -244,6 +263,14 @@ function createElectronOutbound({ rules, activity, ask, sourceOf, localServices,
       const request = { webContentsId: details.webContentsId, initiatorOrigin: details.initiatorOrigin };
       const result = decide({ path: `electron-${name}`, name, source: sourceOf(name, request), url: details.url, kind: details.resourceType, request });
       return result instanceof Promise ? result.then(answer) : answer(result);
+    }, { order: ORDER });
+    requestHooks(session).add('headersReceived', NETWORK_FILTER, details => {
+      if (details.resourceType !== 'mainFrame' && details.resourceType !== 'subFrame') return undefined;
+      const name = nameOf();
+      if (!cutsWebRtc(sourceOf(name, { webContentsId: details.webContentsId }))) return undefined;
+      // In place of the page's own header: Chromium reads only the first, and ignores a broken one.
+      const kept = Object.entries(details.responseHeaders || {}).filter(([key]) => key.toLowerCase() !== 'connection-allowlist');
+      return { responseHeaders: { ...Object.fromEntries(kept), 'Connection-Allowlist': [NO_WEBRTC] } };
     }, { order: ORDER });
   }
 
@@ -292,7 +319,7 @@ function createElectronOutbound({ rules, activity, ask, sourceOf, localServices,
     };
   }
 
-  return { attach, decide, opener };
+  return { attach, cutsWebRtc, decide, opener };
 }
 
 module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices };

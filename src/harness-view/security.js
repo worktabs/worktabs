@@ -567,17 +567,19 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       // Works, but was not tested on this system: said in every mode.
       const unverified = item.state === 'unverified' ? [' · ', i(t('unverified'))] : [];
       const dashed = unverified.length ? ' unverified' : '';
+      // The tabs' pages are Electron's too, and can send past its request filter (docs/outbound.md#electron).
+      const unseen = item.environment === 'app' ? `\n${t('Not seen: WebTransport of the pages in tabs, and their WebRTC, which Strict and Offline block.')}` : '';
       if (item.state === 'interrupted') {
         chips.push(chip('interrupted', [name, ' ', i(t('interrupted'))], t('This path stopped working. Worktabs is starting it again.')));
       } else if (item.level === 'enforce' && only) {
-        chips.push(chip(`observe${dashed}`, [name, ' ', t('records (can also block)'), ...unverified], t('Monitor blocks nothing. In Standard, Strict and Offline, Worktabs decides each connection here before anything is sent.')));
+        chips.push(chip(`observe${dashed}`, [name, ' ', t('records (can also block)'), ...unverified], t('Monitor blocks nothing. In Standard, Strict and Offline, Worktabs decides each connection here before anything is sent.') + unseen));
       } else if (item.level === 'none' && local && state.core.state === 'idle' && !missing) {
         chips.push(chip('quiet', [name, ' ', t('records from the next tab started')], t('Local tabs started from now on are recorded.')));
       } else if (item.level === 'enforce') {
         const parts = [name, ' ', t('blocks')];
         if (item.asks) parts.push(' · ', t('Strict asks'));
         parts.push(...unverified);
-        chips.push(chip(`enforce${dashed}`, parts, t('Worktabs decides each connection here before anything is sent.')));
+        chips.push(chip(`enforce${dashed}`, parts, t('Worktabs decides each connection here before anything is sent.') + unseen));
       } else if (item.level === 'observe') {
         chips.push(chip(missing ? 'observe quiet' : 'observe', missing ? [name, ' ', t('records only'), ' · ', missing] : [name, ' ', t('records (Monitor)')],
           t('Worktabs sees these connections but cannot stop them. A stricter mode is not applied here, and not treated as Monitor either.')));
