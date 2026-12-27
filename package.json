@@ -148,12 +148,12 @@
     "@resvg/resvg-js": "2.6.2",
     "@types/node": "^22.20.8",
     "@types/yauzl": "^3.4.0",
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "27.0.0-alpha.17",
     "eslint": "^10.17.0",
     "git-cliff": "^2.14.2",
-    "globals": "^17.15.0",
-    "typescript": "^7.0.2"
+    "globals": "^17.15.1",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
