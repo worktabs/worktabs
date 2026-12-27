@@ -2,6 +2,94 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.40.0-preview.5] - 2026-12-27
+
+### Features
+- detect connections that bypass the core ([#644](https://github.com/worktabs/worktabs/pull/644))
+- ask before reading agent logs for Dashboard usage ([#647](https://github.com/worktabs/worktabs/pull/647))
+- let users choose approvals when enabling an agent ([#643](https://github.com/worktabs/worktabs/pull/643))
+- show what the agent receives for branch name suggestions ([#633](https://github.com/worktabs/worktabs/pull/633))
+- explain unavailable conversation destinations in local MCP ([#632](https://github.com/worktabs/worktabs/pull/632))
+- block WebRTC of tab pages in Strict and Offline ([#634](https://github.com/worktabs/worktabs/pull/634))
+- let an agent look into new destinations and mark them as checked ([#622](https://github.com/worktabs/worktabs/pull/622))
+- add a Review view with the chat, the changes and their diffs ([#602](https://github.com/worktabs/worktabs/pull/602))
+- share the chat and side bar widths across all tabs ([#598](https://github.com/worktabs/worktabs/pull/598))
+- mark first connections as NEW and group repeated ones ([#605](https://github.com/worktabs/worktabs/pull/605))
+- rotate the outbound history and keep 90 days of it ([#603](https://github.com/worktabs/worktabs/pull/603))
+- open a full-width Home dashboard from the title bar ([#570](https://github.com/worktabs/worktabs/pull/570))
+- offer project accounts as an opt-in beta on Windows and WSL ([#568](https://github.com/worktabs/worktabs/pull/568))
+- keep chat to the left of Explorer and the editor in Code ([#565](https://github.com/worktabs/worktabs/pull/565))
+- choose Claude Code and Codex accounts per project in development builds ([#567](https://github.com/worktabs/worktabs/pull/567))
+- show active projects first in New chat ([#566](https://github.com/worktabs/worktabs/pull/566))
+- open files with the default desktop app ([#564](https://github.com/worktabs/worktabs/pull/564))
+- restore the Code layout when a chat link opens a file ([#560](https://github.com/worktabs/worktabs/pull/560))
+- approve held connections and make rules in the Security view ([#522](https://github.com/worktabs/worktabs/pull/522))
+- report outbound activity from a local history in the Security view ([#513](https://github.com/worktabs/worktabs/pull/513))
+- show outbound connections live in a Security view ([#508](https://github.com/worktabs/worktabs/pull/508))
+- move the outbound policy into the Rust core ([#482](https://github.com/worktabs/worktabs/pull/482))
+- add the Rust core with a recording proxy for local tabs ([#469](https://github.com/worktabs/worktabs/pull/469))
+
+### Bug fixes
+- leave addresses inside this computer out of the new destinations ([#629](https://github.com/worktabs/worktabs/pull/629))
+- show missed changes in the number on Review ([#613](https://github.com/worktabs/worktabs/pull/613))
+- leave connections without a tab's token out of NEW ([#615](https://github.com/worktabs/worktabs/pull/615))
+- keep the update probe from using up NEW ([#612](https://github.com/worktabs/worktabs/pull/612))
+- name the tab's agent on a suspended tab ([#594](https://github.com/worktabs/worktabs/pull/594))
+- restore Code width when a Claude Code tool row opens a file ([#578](https://github.com/worktabs/worktabs/pull/578))
+- make the Security view easier to read ([#576](https://github.com/worktabs/worktabs/pull/576))
+- restore Code width when a chat link opens an image preview ([#573](https://github.com/worktabs/worktabs/pull/573))
+- keep Codex's network-off commands away from the core ([#574](https://github.com/worktabs/worktabs/pull/574))
+- keep new Codex chats in Today until the first prompt arrives ([#562](https://github.com/worktabs/worktabs/pull/562))
+
+### Performance
+- shorten local token usage scans and skip small worker launches ([#657](https://github.com/worktabs/worktabs/pull/657))
+- join a long Report history once instead of after every part ([#652](https://github.com/worktabs/worktabs/pull/652))
+- offload outbound history and local usage log parsing to the Rust core ([#648](https://github.com/worktabs/worktabs/pull/648))
+
+### Refactoring
+- move the Report's charts out of the Security view script ([#654](https://github.com/worktabs/worktabs/pull/654))
+- share the round axis steps of Usage and Security ([#655](https://github.com/worktabs/worktabs/pull/655))
+- share the listeners of the five sources of the Security feed ([#653](https://github.com/worktabs/worktabs/pull/653))
+- share text element creation across dialogs and the sidebar ([#650](https://github.com/worktabs/worktabs/pull/650))
+- share Dashboard period and scope rules across Usage, Time and PRs ([#649](https://github.com/worktabs/worktabs/pull/649))
+- isolate extension install failure tracking ([#631](https://github.com/worktabs/worktabs/pull/631))
+- share Codex turn cleanup across matching transitions ([#630](https://github.com/worktabs/worktabs/pull/630))
+- share text button creation across sidebar cards ([#628](https://github.com/worktabs/worktabs/pull/628))
+- require the development control actions ([#626](https://github.com/worktabs/worktabs/pull/626))
+- use the shared page theme in dialogs ([#627](https://github.com/worktabs/worktabs/pull/627))
+- reuse Dashboard calendar helpers in the Time view ([#625](https://github.com/worktabs/worktabs/pull/625))
+- ask each agent's module where its logs are and what they count ([#591](https://github.com/worktabs/worktabs/pull/591))
+- ask each agent's module about its part in local MCP ([#590](https://github.com/worktabs/worktabs/pull/590))
+- ask each agent's module about its CLI, accounts and usage ([#589](https://github.com/worktabs/worktabs/pull/589))
+- ask each agent's module how its chat panel works ([#588](https://github.com/worktabs/worktabs/pull/588))
+- move each agent's conversation rules into its own module ([#587](https://github.com/worktabs/worktabs/pull/587))
+- stop falling back to Claude for an unknown agent ([#586](https://github.com/worktabs/worktabs/pull/586))
+- have the core decide Electron's requests and links ([#554](https://github.com/worktabs/worktabs/pull/554))
+
+### Documentation
+- explain what looking for direct connections reads ([#651](https://github.com/worktabs/worktabs/pull/651))
+- explain what Worktabs reads, stores and sends before installation ([#645](https://github.com/worktabs/worktabs/pull/645))
+
+### Tests
+- run shared modules with a sample third agent ([#592](https://github.com/worktabs/worktabs/pull/592))
+
+### CI
+- accept a base from before pstack was adopted
+
+### Chores
+- sync main into outbound
+- sync main into outbound
+- sync main into outbound
+- sync main into outbound ([#571](https://github.com/worktabs/worktabs/pull/571))
+- sync main into outbound
+- sync main into outbound ([#559](https://github.com/worktabs/worktabs/pull/559))
+- sync main into outbound
+- sync main into outbound ([#550](https://github.com/worktabs/worktabs/pull/550))
+- sync main into outbound, with #547
+- sync main into outbound
+- sync main into outbound
+- record the main revert of the outbound series as merged
+
 ## [0.30.0] - 2026-12-24
 
 ### Features
