@@ -114,19 +114,20 @@ test('the real core records a tab\'s connection with what the rules decide, and 
   opened.close();
 });
 
-test('the real core sees a program of the tab that connects without the proxy', { skip: (!exe && 'native/core is not built') || (process.platform === 'linux' && 'local tabs run on Windows and macOS') }, async (t) => {
+test('the real core sees a program of the tab that goes around the proxy', { skip: (!exe && 'native/core is not built') || (process.platform === 'linux' && 'local tabs run on Windows and macOS') }, async (t) => {
   const activity = createActivity();
   const service = createCoreService({ exe: /** @type {string} */ (exe), enabled: () => true, activity });
   t.after(() => service.stop());
   const opened = await service.open({ id: 'tab', source: { kind: 'workload', worktree: 'C:/repo-a' } }, {});
   assert.ok(opened);
-  // Nothing answers at TEST-NET-1, so the attempt stays open. The parent plays code-server.
-  const tool = "require('node:net').connect(4468, '192.0.2.1').on('error', () => {}); setTimeout(() => process.exit(), 2500)";
+  // A UDP socket stays open whatever the network does. The parent plays code-server, in a process
+  // group of its own as Worktabs starts it.
+  const tool = "require('node:dgram').createSocket('udp4').bind(); setTimeout(() => process.exit(), 2500)";
   const server = childProcess.spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(tool)}], { stdio: 'ignore' })`],
-    { stdio: 'ignore', env: { ...process.env, ...opened.env } });
+    { stdio: 'ignore', detached: process.platform !== 'win32', env: { ...process.env, ...opened.env } });
   opened.watch(/** @type {number} */ (server.pid));
-  const event = await recorded(activity, (e) => e.port === 4468);
-  assert.deepEqual([event.path, event.host, event.source.worktree, event.reason], ['core-bypass', '192.0.2.1', 'C:/repo-a', 'bypass']);
+  const event = await recorded(activity, (e) => e.path === 'core-bypass');
+  assert.deepEqual([event.protocol, event.host, event.source.worktree, event.reason], ['udp', null, 'C:/repo-a', 'bypass']);
   assert.match(event.source.process ?? '', /^node/);
   assert.equal(service.coverage('tab').watched, true);
   opened.close();

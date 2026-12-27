@@ -1323,8 +1323,15 @@ async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
     let core = Core::new(tx);
     open(&core, "wt-a", TOKEN_A, None).await;
     open(&core, "wt-b", TOKEN_B, None).await;
-    let mut server = again("server").spawn().unwrap();
-    let mut other = again("server").spawn().unwrap();
+    let server = || {
+        let mut command = again("server");
+        // As Worktabs starts code-server. In the group of this test, whatever else runs in it,
+        // such as the CI runner, would count as the tab's.
+        #[cfg(unix)]
+        command.process_group(0);
+        command.spawn().unwrap()
+    };
+    let (mut server, mut other) = (server(), server());
     for (scope, child) in [("wt-a", &server), ("wt-b", &other)] {
         let line = serde_json::json!({ "id": 2, "op": "watch", "scope": scope, "pid": child.id() });
         assert_eq!(core.handle_line(&line.to_string()).await["ok"], true);
@@ -1334,7 +1341,7 @@ async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
     let second = bypass_event(&mut events, "bypassOpened").await;
     let mut scopes = [first["scope"].clone(), second["scope"].clone()];
     scopes.sort_by_key(|s| s.to_string());
-    assert_eq!(scopes, ["wt-a", "wt-b"]);
+    assert_eq!(scopes, ["wt-a", "wt-b"], "{first} {second}");
     assert_eq!(
         (&first["host"], &first["protocol"]),
         (&Value::Null, &"udp".into())
