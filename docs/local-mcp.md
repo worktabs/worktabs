@@ -58,10 +58,23 @@ Use the client's secret store where available. Keep the token out of shared sett
 
 Choose one of these for each client:
 
-- **View only**: `list_workspaces` and `list_conversations`.
-- **View and send**: also `send_message`. Sending can start work with the recipient's tools and access. See [Send to an existing conversation](#send-to-an-existing-conversation).
+- **View only**: `list_workspaces`, `list_conversations` and `list_new_destinations`.
+- **View and send**: also `send_message` and `mark_destinations_checked`. Sending can start work with the recipient's tools and access. See [Send to an existing conversation](#send-to-an-existing-conversation).
 
 A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees. While the client has any exclusion, a tab stays hidden until Worktabs knows its repository, and a folder outside Git shows only once Git has said so. A folder whose Git lookup failed stays hidden. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
+
+## Look into new destinations
+
+The Security view lists the hosts your tabs reached for the first time ([New destinations](outbound.md#new-destinations)). Ask an agent to look into them, for example: “Check the new destinations in Worktabs and tell me what each one was for.”
+
+1. The agent calls `list_new_destinations`. For each host it gets the port, the time of the first connection, the workspace, whether a tool or a page of the tab connected, how many connections followed and how many bytes were sent. It gets at most the 200 newest, with the total. `recording` says whether [outbound recording](outbound.md#the-core) is on.
+2. It compares them with what ran in those workspaces and reports what it found. Worktabs records no command and no URL, so this is the agent's judgment.
+3. Tell it which ones to mark. It calls `mark_destinations_checked` with up to 50 hosts, as in `{"hosts":["pypi.org"]}`. The reply says which were `checked` and which were `notListed`.
+
+- Marking is the same as **Checked** in the Security view. It is not an approval and changes no rule.
+- The tool tells the agent to report first and to mark only what you agreed to. Worktabs cannot check that it did. Keep your agent's own question before this tool on, so that a page or file that misleads an agent cannot take its own host off the list. The connections stay in the Report either way.
+- Destinations of excluded repositories and folders are not listed and cannot be marked. While anything is excluded, this also applies to destinations with no known tab, and `connections` and `bytesSent` are `null`: they add up all tabs that reached the host, excluded ones too.
+- Both tools come only with access set in Settings, not with [grants made by hand](#grants-made-by-hand).
 
 ## Test a connection
 

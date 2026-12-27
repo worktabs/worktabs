@@ -1982,6 +1982,7 @@ app.whenReady().then(async () => {
   if (primaryInstance) {
     const mcp = startLocalMcp(LOCAL_MCP_FILE, config.controlPort, tabs, sessions, {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
+      destinations: { hosts: outboundHosts, recording: () => config.outboundRecording },
       policy: async (tab, agent) => {
         // A child assignment can arrive before its new tab has a launch profile.
         if (accounts) {

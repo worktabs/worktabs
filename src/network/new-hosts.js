@@ -29,7 +29,7 @@ const { historyRecord } = require('./history');
  * @typedef {{ number: number, time: number, path: string, protocol: string, host: string, port: number,
  *   source: FeedRecord['source'], count: number, up: number | null, reason: string | null, matched: FeedRecord['matched'], unresolved: boolean }} NewHost
  */
-/** @typedef {{ total: number, last: number, items: NewHost[] }} NewHosts newest first, at most SHOWN; `last` is the newest number */
+/** @typedef {{ total: number, last: number, items: NewHost[] }} NewHosts newest first, at most SHOWN unless asked for more; `last` is the newest number */
 
 const FILE = 'outbound-hosts.json';
 const PATHS = ['core-local', 'electron-tabs'];
@@ -197,14 +197,14 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   }
 
   /**
-   * Marks one host as checked, or every one up to a number, so that one found after the page was
-   * drawn is not marked unseen.
+   * Marks one host as checked, several by name, or every one up to a number, so that one found
+   * after the page was drawn is not marked unseen.
    * @param {unknown} choice
    */
   function check(choice) {
-    const { host, through } = choice && typeof choice === 'object' ? /** @type {Record<string, unknown>} */ (choice) : {};
+    const { host, hosts, through } = choice && typeof choice === 'object' ? /** @type {Record<string, unknown>} */ (choice) : {};
     for (const entry of [...found.values()]) {
-      if (entry.host !== host && !(typeof through === 'number' && entry.number <= through)) continue;
+      if (entry.host !== host && !(Array.isArray(hosts) && hosts.includes(entry.host)) && !(typeof through === 'number' && entry.number <= through)) continue;
       found.delete(entry.host);
       openers.delete(entry.host);
       checked.add(entry.host);
@@ -213,9 +213,9 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     changed();
   }
 
-  /** @returns {NewHosts} */
-  function list() {
-    return { total: found.size, last, items: [...found.values()].slice(-SHOWN).reverse() };
+  /** @param {number} [limit] @returns {NewHosts} */
+  function list(limit = SHOWN) {
+    return { total: found.size, last, items: [...found.values()].slice(-limit).reverse() };
   }
 
   /** Forgets every host, with the history: what comes next is new again. */
