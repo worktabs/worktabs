@@ -10,10 +10,7 @@ const { createAnalysisService } = require('../src/analysis-service');
 const { createHistory } = require('../src/network/history');
 const { createNewHosts } = require('../src/network/new-hosts');
 
-const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
-const target = path.join(__dirname, '..', 'native', 'core', 'target');
-const exe = [process.env.WORKTABS_CORE_EXE, path.join(target, 'release', name), path.join(target, 'debug', name)]
-  .find((file) => file && fs.existsSync(file));
+const exe = require('./support').coreBinary();
 const requiresCore = { skip: !exe && 'native/core is not built' };
 
 function folder(t) {
@@ -100,7 +97,7 @@ test('a declined archive recovers valid records and leaves the worker usable', r
 
 test('a missing binary still gives the Report and the host list their history', async (t) => {
   const dir = folder(t);
-  const service = createAnalysisService({ exe: path.join(dir, name) });
+  const service = createAnalysisService({ exe: path.join(dir, 'missing-core') });
   t.after(service.stop);
   const history = fixture(dir, service.analyze);
   const hosts = createNewHosts({ dir, recover: history.recoverHosts, replay: history.all });

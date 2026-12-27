@@ -3,15 +3,12 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { tempDir } = require('./support');
+const { coreBinary, tempDir } = require('./support');
 const { createAnalysisService } = require('../src/analysis-service');
 const { TokenUsage } = require('../src/usage/token-usage');
 const { localSource } = require('../src/usage/usage-sources');
 
-const target = path.join(__dirname, '..', 'native', 'core', 'target');
-const binary = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
-const exe = [process.env.WORKTABS_CORE_EXE, path.join(target, 'release', binary), path.join(target, 'debug', binary)]
-  .find((file) => file && fs.existsSync(file));
+const exe = coreBinary();
 
 const line = (value) => JSON.stringify(value) + '\n';
 const filler = line({ type: 'tool_result', content: 'private'.repeat(40000) });
