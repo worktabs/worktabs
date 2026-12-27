@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { t, listText } = require('../i18n');
+const { waitDetail } = require('./update-wait');
 const { AGENTS } = require('../agents/agents');
 const { UpdateCoordinator } = require('./update-coordinator');
 const { applyGalleryUpdate } = require('./update-strategies');
@@ -40,7 +41,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     changed,
     busyError: () => t('Another update is in progress.'),
     startingError: () => t('A tab started during the update check. Try applying again.'),
-    waitDetail: (unobserved) => unobserved ? t('Close the tabs where Worktabs cannot see whether Codex is working.') : t('Wait for work to finish and save changes before applying updates.'),
+    waitDetail: (busy, unobserved) => waitDetail(busy, unobserved, t('Wait for work to finish and save changes before applying updates.')),
     resumeDetail: () => t('Restarting the tabs…'),
     restartDetail: (names) => t('Updated. These tabs restart once their work finishes: {tabs}', { tabs: listText(names) }),
     settleDetail: (names) => t('Going back to the previous versions once these tabs finish: {tabs}', { tabs: listText(names) }),
@@ -212,17 +213,18 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
   // Running Codex tabs whose turns cannot be observed still block the shared extension switch.
   // `agent`: the switch changes only that agent's extensions. A running tab that is busy, but has
   // no turn of that agent in progress, does not hold it up: it is `deferrable`, and goes on with
-  // the old versions until it is idle (#62). `busyTabs`: the tabs named in `busy`.
+  // the old versions until it is idle (#62). `busyTabs`: the tabs named in `busy`. `unobserved`:
+  // the names among them of the tabs whose Codex cannot be observed.
   async function updateRisks({ agent = null } = {}) {
     const busy = [];
     const busyTabs = [];
     const deferrable = [];
-    let unobserved = false;
+    const unobserved = [];
     const codexInstalled = config.agents.includes('codex') || localExtensions(config.resolvedExtensionsDir).some((item) => item.id === 'openai.chatgpt');
     for (const tab of tabs.values()) {
       const running = tab.server === 'running';
       const risks = running ? await stopRisks(tab) : [];
-      const codexActive = running && codexInstalled && !tab.codexObserved
+      const codexActive = running && codexInstalled && !tab.codexObserved && !tab.codexOff
         ? ((await callHelper(tab.id, '/codex-active', {}, { result: true }))?.active ?? null)
         : false;
       const reason = idleWaitReason(tab, { risks, codexActive });
@@ -233,7 +235,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
       }
       busy.push(tab.name);
       busyTabs.push(tab);
-      if (reason === 'unobserved') unobserved = true;
+      if (reason === 'unobserved') unobserved.push(tab.name);
     }
     return { busy, busyTabs, deferrable, unobserved };
   }

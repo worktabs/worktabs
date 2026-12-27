@@ -623,10 +623,12 @@ test('writeSettings sends every hook to the server, and SessionStart through the
 test('HookServer takes the requests that WSL agents pass on', () => {
   const server = new HookServer();
   const events = [];
-  for (const name of ['hook', 'helper', 'explore', 'theme']) server.on(name, (...args) => events.push([name, ...args]));
+  for (const name of ['hook', 'helper', 'codex-off', 'explore', 'theme']) server.on(name, (...args) => events.push([name, ...args]));
   server.receive('hook', 'tab1', 'wsl:Ubuntu:42', JSON.stringify(hook('Stop')));
   server.receive('explore', 'tab1', null, '{"path":"/home/me/a.txt"}');
   server.receive('theme', 'tab1', null, '{}');
+  server.receive('helper', 'tab1', null, '{"codexOff":true}');
+  server.receive('helper', 'tab1', null, '{"codexOff":"yes"}');
   server.receive('hook', '', null, JSON.stringify(hook('Stop')));
   server.receive('other', 'tab1', null, '{}');
   server.receive('hook', 'tab1', null, 'null');
@@ -634,6 +636,7 @@ test('HookServer takes the requests that WSL agents pass on', () => {
     ['hook', 'tab1', hook('Stop'), 'wsl:Ubuntu:42'],
     ['explore', 'tab1', '/home/me/a.txt'],
     ['theme', 'tab1'],
+    ['codex-off', 'tab1'],
   ]);
 });
 

@@ -901,7 +901,7 @@
   "No previous version is available.": "以前のバージョンはありません。",
   "Extensions and updates": "拡張と更新",
   "A tab started during the update check. Try applying again.": "更新の確認中にタブが起動しました。もう一度適用してください。",
-  "Close the tabs where Worktabs cannot see whether Codex is working.": "Codex が作業中か確認できないタブを閉じてください。",
+  "Close the tabs where Worktabs cannot see whether Codex is working: {tabs}": "Codex が作業中か確認できないタブを閉じてください: {tabs}",
   "Wait for work to finish and save changes before applying updates.": "更新を適用する前に作業の完了を待ち、変更を保存してください。",
   "Updating extensions": "拡張を更新中",
   "Could not check app-managed updates: {error}": "アプリが管理する更新を確認できませんでした: {error}",
