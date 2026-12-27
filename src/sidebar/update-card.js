@@ -29,8 +29,18 @@ function updateProgressBar({ el, t, progress = null, clock = Date.now }) {
   return bar;
 }
 
+function textButtonFor(el) {
+  return function textButton(label, className, onClick) {
+    const button = el('button', className, label);
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    return button;
+  };
+}
+
 function createUpdateCard({ element, host, dom, t, listText, settings = false, clock = Date.now }) {
   const { el } = dom;
+  const textButton = textButtonFor(el);
   const titles = {
     available: t('Update available'),
     preparing: t('Preparing the update'),
@@ -61,13 +71,6 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
   let blocked = false;
   /** @type {HTMLButtonElement | null} */
   let apply = null;
-
-  function textButton(label, className, onClick) {
-    const button = el('button', className, label);
-    button.type = 'button';
-    button.addEventListener('click', onClick);
-    return button;
-  }
 
   function render(update) {
     apply = null;
@@ -138,4 +141,4 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
   return { render, block };
 }
 
-if (typeof module === 'object') module.exports = { PROGRESS_CYCLE_MS, createUpdateCard, updateProgressBar };
+if (typeof module === 'object') module.exports = { PROGRESS_CYCLE_MS, createUpdateCard, textButtonFor, updateProgressBar };

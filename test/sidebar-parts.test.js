@@ -28,6 +28,12 @@ function dom() {
   return { document, el, icon };
 }
 
+function assertCardButtons(element, classes) {
+  const buttons = element.querySelectorAll('button');
+  for (const button of buttons) assert.equal(button.type, 'button');
+  assert.deepEqual(buttons.map((button) => button.className), classes);
+}
+
 function fakeWindow(extra = {}) {
   const listeners = new Map();
   return {
@@ -60,6 +66,7 @@ test('the update card hides without an update, and offers what each state allows
   assert.match(element.textContent, /Update available.*code-server.*1 → 2/);
   const labels = element.querySelectorAll('.update-actions button').map((button) => button.textContent);
   assert.deepEqual(labels, ['Update', 'Later', 'Extensions and updates']);
+  assertCardButtons(element, ['close', 'text-button primary', 'text-button', 'text-button']);
   for (const button of element.querySelectorAll('button')) button.click();
   assert.deepEqual(calls, ['dismissUpdate', 'startUpdate', 'dismissUpdate', 'showExtensions']);
 
@@ -252,6 +259,7 @@ test('the Worktabs update card offers what each state allows', () => {
   assert.equal(element.className, 'update available');
   assert.match(element.textContent, /Worktabs 0\.6\.0 is available.*Worktabs.*0\.5\.2 → 0\.6\.0/);
   assert.deepEqual(labels(), ['Update', 'Release notes', 'Skip this version']);
+  assertCardButtons(element, ['close', 'text-button primary', 'text-button', 'text-button']);
   for (const button of element.querySelectorAll('button')) button.click();
   assert.deepEqual(calls, ['dismissAppUpdate', 'startAppUpdate', 'openAppReleaseNotes', 'skipAppUpdate']);
 
@@ -498,6 +506,7 @@ test('the new distribution card asks about one at a time and says how many more 
   assert.equal(element.querySelector('.distro-items .detail').textContent, '2 more');
   const buttons = element.querySelectorAll('.update-actions button');
   assert.deepEqual(buttons.map((button) => button.textContent), ['Scan', "Don't scan"]);
+  assertCardButtons(element, ['close', 'text-button primary', 'text-button']);
   buttons[0].click();
   buttons[1].click();
   element.querySelector('.close').click();

@@ -3,18 +3,14 @@
 // one is answered. "Scan" adds it to repoSources and "Don't scan" to ignoredRepoSources, so that
 // it is not asked about again; × asks again at the next start.
 
+if (typeof module === 'object') var { textButtonFor } = require('./update-card');
+
 /**
  * @param {{ element: HTMLElement, host: { answerDistro: (name: string, scan: boolean) => unknown, putOffDistros: () => unknown }, dom: { el: Function }, t: Function }} options
  */
 function createDistroCard({ element, host, dom, t }) {
   const { el } = dom;
-
-  function textButton(label, className, onClick) {
-    const button = el('button', className, label);
-    button.type = 'button';
-    button.addEventListener('click', onClick);
-    return button;
-  }
+  const textButton = textButtonFor(el);
 
   /** @param {string[] | null | undefined} names */
   function render(names) {
