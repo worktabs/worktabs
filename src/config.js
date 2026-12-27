@@ -104,6 +104,7 @@ const SAVED_KEYS = [
  * @typedef {typeof DEFAULTS & {
  *   file: string,
  *   needsAgentChoice: boolean,
+ *   unsetApprovals: string[],
  *   devCodeServerDir: string,
  *   resolvedExtensionsDir: string,
  *   resolvedLocale?: string,
@@ -134,6 +135,8 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.needsAgentChoice = !user.agents?.length && !user.defaultAgent
     && !extensionAgents(Array.isArray(user.extensions) ? user.extensions : []).length
     && !fs.existsSync(path.join(userDataDir, 'tabs.json'));
+  // A compatibility default is not a choice for an agent the user has yet to enable.
+  config.unsetApprovals = ['permissionMode', 'codexApprovalMode'].filter(key => !Object.hasOwn(user, key));
   config.agents = normalizeAgents(config.agents);
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
@@ -179,7 +182,10 @@ function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};
   const file = settingsTarget(config.file);
   if (fs.existsSync(file)) current = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const key of keys) current[key] = config[key];
+  for (const key of keys) {
+    if (keys === SAVED_KEYS && config.unsetApprovals?.includes(key) && config[key] === DEFAULTS[key]) continue;
+    current[key] = config[key];
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   replaceFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
 }

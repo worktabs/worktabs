@@ -46,15 +46,22 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   let agentSetupPending = false;
 
   async function saveSettings(input) {
+    const agents = normalizeAgents(input?.agents);
+    const firstCodex = agents.includes('codex') && !config.agents.includes('codex') && config.unsetApprovals?.includes('codexApprovalMode');
+    const firstClaude = agents.includes('claude') && !config.agents.includes('claude') && config.unsetApprovals?.includes('permissionMode');
+    const permissionMode = checkedPermissionMode(input?.permissionMode);
+    if ((firstCodex && !['manual', 'auto-review'].includes(input?.codexApprovalMode)) || (firstClaude && !permissionMode)) {
+      return { error: t('Choose how to handle approvals for each new agent.') };
+    }
     // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
     // host that is not a host name) stops the whole Save, and the dialog shows why.
     const sources = checkedSourceChoices(input?.sources);
     const lists = checkedLocationChanges(input?.locations);
     if (sources || lists) saveSources(sources, lists);
-    const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
     const codexApprovalMode = normalizeCodexApproval(input?.codexApprovalMode ?? config.codexApprovalMode);
-    const agentSettings = { agents, defaultAgent, codexApprovalMode };
+    const agentSettings = { agents, defaultAgent };
+    if (firstCodex || codexApprovalMode !== config.codexApprovalMode) agentSettings.codexApprovalMode = codexApprovalMode;
     const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
     const changes = agentsChanged ? { ...agentSettings } : {};
     const previous = effectiveEditorSettings(config.editorSettings);
@@ -70,8 +77,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // language (Appearance page). The page sends the first and the last only when they were
     // changed, so that a value written by hand that it does not offer stays; one it does not
     // offer is not taken.
-    const permissionMode = checkedPermissionMode(input?.permissionMode);
-    if (permissionMode !== null && permissionMode !== config.permissionMode) changes.permissionMode = permissionMode;
+    if (permissionMode !== null && (firstClaude || permissionMode !== config.permissionMode)) changes.permissionMode = permissionMode;
     const idleMinutes = checkedIdleMinutes(input?.idleSuspendMinutes);
     if (idleMinutes !== null && idleMinutes !== config.idleSuspendMinutes) changes.idleSuspendMinutes = idleMinutes;
     const locale = checkedLocale(input?.locale);
@@ -83,6 +89,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
+    if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();
     // The Security view says whether tabs are recorded.
     if ('outboundRecording' in changes) outboundChanged();

@@ -132,21 +132,26 @@
           <label class="label" for="settings-default-agent" data-i18n="Default agent for new tabs"></label>
           <select id="settings-default-agent" class="field" aria-describedby="settings-default-agent-hint"></select>
           <div id="settings-default-agent-hint" class="hint" data-i18n="Branch name suggestions use this agent too."></div>
-          <label class="label" for="settings-codex-approval" data-i18n="Codex approval for new conversations"></label>
-          <select id="settings-codex-approval" class="field">
-            <option value="auto-review" data-i18n="Approve for me when available"></option>
+          <label id="settings-codex-label" class="label" for="settings-codex-approval" data-i18n="Codex approval for new conversations"></label>
+          <select id="settings-codex-approval" class="field" aria-describedby="settings-codex-hint">
+            <option value="" disabled hidden data-i18n="Choose a mode…"></option>
             <option value="manual" data-i18n="Ask for approval"></option>
+            <option value="auto-review" data-i18n="Approve for me when available"></option>
           </select>
-          <div class="hint" data-i18n="Codex keeps manual approval when automatic review is unavailable."></div>
-          <div class="hint" data-i18n="Existing conversations keep their selected mode."></div>
+          <div id="settings-codex-hint" class="hint" data-i18n="Ask for approval lets you decide. Approve for me lets a reviewer allow or deny eligible requests. It keeps the sandbox and does not grant Full Access. If unavailable, Codex keeps its current mode, usually Ask for approval."></div>
           <label id="settings-permission-label" class="label" for="settings-permission-mode" data-i18n="Permission mode for new Claude Code conversations"></label>
           <select id="settings-permission-mode" class="field" aria-describedby="settings-permission-hint">
-            <option value="auto" data-i18n="Auto"></option>
+            <option value="" disabled hidden data-i18n="Choose a mode…"></option>
             <option value="manual" data-i18n="Manual"></option>
+            <option value="auto" data-i18n="Auto"></option>
             <option value="acceptEdits" data-i18n="Accept edits"></option>
             <option value="plan" data-i18n="Plan"></option>
           </select>
-          <div id="settings-permission-hint" class="hint" data-i18n="Existing conversations keep their selected mode."></div>
+          <div id="settings-permission-hint" class="hint" data-i18n="Manual asks you before edits or commands that need permission. In Auto, Claude Code can allow or block actions without asking you."></div>
+          <div id="settings-approval-hint" class="hint">
+            <span data-i18n="Check the mode next to the chat input. Your organization's rules still apply."></span>
+            <span data-i18n="Existing conversations keep their selected mode."></span>
+          </div>
           <label class="label" for="settings-stalled-days" data-i18n="Dashboard: stalled after (days)"></label>
           <input id="settings-stalled-days" class="field" type="number" min="1" max="365" step="1" required />
           <div class="hint" data-i18n="Conversations and worktrees with no prompt, commit or file change for this many days are listed on the Dashboard."></div>

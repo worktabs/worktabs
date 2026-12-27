@@ -659,7 +659,7 @@ What the app waits for in an agent chat's page, it waits for there (`waitInPage`
 
 ## Codex approval preference
 
-- `codexApprovalMode` in the Worktabs config is independent of Claude's `permissionMode`. Settings save `auto-review` or `manual`; the default is automatic review when available.
+- `codexApprovalMode` in the Worktabs config is independent of Claude's `permissionMode`. Setup saves `auto-review` or `manual` when a user enables Codex. Existing installations with Codex already enabled and no saved preference continue to request automatic review when available.
 - At an `openai.chatgpt` webview's frame load, `src/main.js` installs the observer from `src/codex/codex-approval.js`. It reads the React permission picker's rendered element props, rather than localized labels or an extension version. The legacy callback shape and the profile-selection shape were inspected in extension 26.1007.21434. The picker resolves account feature availability, app-server capabilities, config, and managed requirements before exposing enabled options.
 - The observer selects only an enabled option through the extension's own guarded callback. That callback updates the remembered selection and the permission overrides together. Worktabs sends no app-server fields, reviewer enum values, approval responses, or extra user turns. It does not write `config.toml`, alter the CLI proxy, or access other applications' extension storage.
 - Only a known, empty composer on the local extension host is eligible. Existing threads, remote hosts, Full Access, and custom profiles retain their selections. A trusted pointer or keyboard interaction stops initial setup. A successful selection is confirmed from the picker before being reported as effective.

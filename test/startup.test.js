@@ -33,7 +33,10 @@ test('first launch uses the chosen agent before preparing extensions', {
   });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).agents, ['codex']);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.agents, ['codex']);
+  assert.equal(saved.codexApprovalMode, 'manual');
+  assert.equal('permissionMode' in saved, false);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'prepared.json'), 'utf8')), ['OpenAI.chatgpt']);
 });
 

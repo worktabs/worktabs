@@ -11,6 +11,7 @@ app.on('web-contents-created', (_, contents) => {
     // A hidden window may not get the animation frame that follows a button click.
     void contents.executeJavaScript(`window.host.ready().then(({ dialog }) => {
       if (dialog.buttons[1] === 'Codex') window.host.answer(dialog.id, 1, false);
+      if (dialog.buttons[0] === 'Ask for approval') window.host.answer(dialog.id, 0, false);
     })`);
   });
 });

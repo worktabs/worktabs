@@ -51,6 +51,39 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
 });
 
+test('enabling a second agent requires its own choice and preserves it through restart', async (t) => {
+  const previous = process.env.WORKTABS_CONFIG;
+  delete process.env.WORKTABS_CONFIG;
+  t.after(() => { if (previous !== undefined) process.env.WORKTABS_CONFIG = previous; });
+  for (const [first, second, key, mode] of [
+    ['claude', 'codex', 'codexApprovalMode', 'auto-review'],
+    ['codex', 'claude', 'permissionMode', 'auto'],
+  ]) {
+    const dir = tempDir(t);
+    const file = path.join(dir, 'config.local.json');
+    fs.writeFileSync(file, JSON.stringify({ agents: [first], defaultAgent: first }));
+    const config = loadConfig(dir, dir, false);
+    const { actions } = setup({ config, saveConfig, servers: () => null, wslServers: new Map(), tabs: new Map() });
+    const agents = [first, second];
+    const input = { agents, defaultAgent: first };
+    const original = fs.readFileSync(file, 'utf8');
+    for (const value of [undefined, '', 'full-access']) {
+      assert.match((await actions.saveSettings({ ...input, [key]: value })).error, /Choose how/);
+      assert.equal(fs.readFileSync(file, 'utf8'), original);
+    }
+    await actions.saveSettings({ ...input, [key]: mode });
+    assert.deepEqual(config.agents, agents);
+    assert.ok(!config.unsetApprovals.includes(key));
+    await actions.saveSettings({ agents: [first], defaultAgent: first });
+    const again = loadConfig(dir, dir, false);
+    assert.equal(again[key], mode);
+    assert.deepEqual(again.unsetApprovals, [first === 'codex' ? 'codexApprovalMode' : 'permissionMode']);
+    const { actions: restarted } = setup({ config: again, saveConfig, servers: () => null, wslServers: new Map(), tabs: new Map() });
+    assert.deepEqual(await restarted.saveSettings(input), { ok: true });
+    assert.deepEqual(again.agents, agents);
+  }
+});
+
 test('switching agents replaces agent IDs once and keeps custom extensions', async () => {
   const { actions, config, calls } = setup();
   config.extensions = ['acme.tools', 'anthropic.claude-code', 'acme.tools'];
