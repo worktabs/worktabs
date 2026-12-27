@@ -5,17 +5,13 @@ const { createSidebarRows } = require('../src/sidebar/rows');
 const model = require('../src/sidebar/model');
 const { activityText, elapsedText, sinceText } = require('../src/sidebar/time');
 const { Document } = require('./support/sidebar-dom');
+const { textElementFor } = require('../src/text-element');
 
 function setup({ select = {}, state = {} } = {}) {
   const document = new Document();
   const activityClocks = new WeakMap();
   const calls = [];
-  const el = (tag, className, text) => {
-    const node = document.createElement(tag);
-    node.className = className || '';
-    if (text !== undefined) node.textContent = text;
-    return node;
-  };
+  const el = textElementFor(document);
   const icon = (name) => el('span', `icon ${name}`);
   const rowButton = (name, title, click) => {
     const button = el('button', name);

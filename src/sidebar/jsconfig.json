@@ -13,6 +13,7 @@
     "../i18n/page.js",
     "../agents/agent-names.js",
     "../button-feedback.js",
+    "../text-element.js",
     "time.js",
     "session-dates.js",
     "checks.js",

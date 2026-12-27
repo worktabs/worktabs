@@ -13,6 +13,7 @@ const worktrees = require('../src/repos/worktrees');
 const agentCli = require('../src/agents/agent-cli');
 const { tempDir } = require('./support');
 const { makeDocument } = require('./support/sidebar-dom');
+const { textElementFor } = require('../src/text-element');
 
 // The modules below take these as they load, so the fakes go in first. Nothing here runs git,
 // wsl.exe or a CLI.
@@ -270,12 +271,7 @@ test('a scheduled refresh reads the agents turned on in their order, and records
 function shownBy(state) {
   const document = makeDocument();
   const element = document.createElement('footer');
-  const el = (tag, className, text) => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  };
+  const el = textElementFor(document);
   const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (_, name) => params[name]);
   createUsageFooter({ element, dom: { el, agentIcon: (agent) => el('span', `agent-icon ${agent}`) }, t }).render(state);
   assert.equal(element.hidden, !element.children.length);

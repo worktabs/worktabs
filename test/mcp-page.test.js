@@ -13,7 +13,7 @@ const { LocalMcpSettings } = require('../src/mcp/settings');
 const { AgentTokens } = require('../src/mcp/agent-tokens');
 
 const src = path.join(__dirname, '..', 'src');
-const SCRIPTS = ['i18n/translate.js', 'agents/agent-names.js', 'button-feedback.js', 'dialog/mcp-setup.js', 'dialog/local-mcp.js'];
+const SCRIPTS = ['i18n/translate.js', 'agents/agent-names.js', 'button-feedback.js', 'text-element.js', 'dialog/mcp-setup.js', 'dialog/local-mcp.js'];
 const ENDPOINT = 'http://127.0.0.1:48741/mcp';
 
 /** The page over `settings`, as index.html loads it. */

@@ -96,17 +96,7 @@ async function changeLocalMcp(change) {
   return reply;
 }
 
-/**
- * @param {string} tag
- * @param {string} [className]
- * @param {string} [text]
- */
-function mcpEl(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+const mcpEl = textElementFor(document);
 
 /**
  * @param {string} label
@@ -114,7 +104,7 @@ function mcpEl(tag, className, text) {
  * @param {string} [className]
  */
 function mcpButton(label, onClick, className = 'button') {
-  const button = /** @type {HTMLButtonElement} */ (mcpEl('button', className, label));
+  const button = mcpEl('button', className, label);
   button.type = 'button';
   button.addEventListener('click', () => onClick(button));
   return button;
@@ -123,7 +113,7 @@ function mcpButton(label, onClick, className = 'button') {
 /** @param {boolean} checked @param {(checked: boolean) => void} onChange */
 function mcpCheckbox(checked, onChange) {
   const box = mcpEl('span', 'checkbox');
-  const input = /** @type {HTMLInputElement} */ (mcpEl('input'));
+  const input = mcpEl('input');
   input.type = 'checkbox';
   input.checked = checked;
   input.addEventListener('change', () => onChange(input.checked));
@@ -300,7 +290,7 @@ function mcpBanner(state) {
 /** @param {McpState} state */
 function mcpPortRow(state) {
   const row = mcpEl('div', 'mcp-row');
-  const input = /** @type {HTMLInputElement} */ (mcpEl('input', 'field port'));
+  const input = mcpEl('input', 'field port');
   input.type = 'number';
   input.min = '1024';
   input.max = '65535';
@@ -309,7 +299,7 @@ function mcpPortRow(state) {
   input.addEventListener('change', () => {
     if (Number(input.value) !== state.port) changeLocalMcp(() => window.host.mcp.port(Number(input.value)));
   });
-  const label = /** @type {HTMLLabelElement} */ (mcpEl('label', 'label', t('Port')));
+  const label = mcpEl('label', 'label', t('Port'));
   label.htmlFor = input.id;
   row.append(label, input, mcpEl('span', 'hint', state.enabled
     ? t('A new port takes effect after a restart.')
@@ -318,9 +308,9 @@ function mcpPortRow(state) {
 }
 
 function mcpPresetSelect(value, onChange, presets = ['view', 'send']) {
-  const select = /** @type {HTMLSelectElement} */ (mcpEl('select', 'field'));
+  const select = mcpEl('select', 'field');
   for (const preset of presets) {
-    const item = /** @type {HTMLOptionElement} */ (mcpEl('option', '', mcpPresetLabel(preset)));
+    const item = mcpEl('option', '', mcpPresetLabel(preset));
     item.value = preset;
     select.append(item);
   }
@@ -332,7 +322,7 @@ function mcpPresetSelect(value, onChange, presets = ['view', 'send']) {
 function mcpAddForm() {
   const card = mcpEl('div', 'mcp-card');
   const grid = mcpEl('div', 'mcp-grid');
-  const name = /** @type {HTMLInputElement} */ (mcpEl('input', 'field'));
+  const name = mcpEl('input', 'field');
   name.maxLength = 64;
   name.placeholder = t('Program name');
   const help = mcpEl('div', 'hint mcp-indent', mcpPresetHelp('view'));
@@ -471,7 +461,7 @@ function mcpResult(client, result) {
 /** @param {McpClient} client */
 function mcpPasteRow(client) {
   const row = mcpEl('div', 'mcp-row');
-  const input = /** @type {HTMLInputElement} */ (mcpEl('input', 'field mcp-paste'));
+  const input = mcpEl('input', 'field mcp-paste');
   input.type = 'password';
   input.autocomplete = 'off';
   input.placeholder = t('Paste the token this client uses');
@@ -489,7 +479,7 @@ function mcpPasteRow(client) {
 function mcpEditCard(client) {
   const card = mcpEl('div', 'mcp-card');
   const grid = mcpEl('div', 'mcp-grid');
-  const name = /** @type {HTMLInputElement} */ (mcpEl('input', 'field'));
+  const name = mcpEl('input', 'field');
   name.value = client.name;
   name.maxLength = 64;
   name.addEventListener('change', () => changeLocalMcp(() => window.host.mcp.update(client.id, { name: name.value })));

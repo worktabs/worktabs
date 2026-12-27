@@ -108,21 +108,11 @@ function repoLocationChanges() {
   return state ? changedLocations(state, sourcesPage.draft) : null;
 }
 
-/**
- * @param {string} tag
- * @param {string} [className]
- * @param {string} [text]
- */
-function srcEl(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+const srcEl = textElementFor(document);
 
 /** @param {string} label @param {(event: MouseEvent) => any} onClick @param {string} [className] */
 function srcButton(label, onClick, className = 'button') {
-  const button = /** @type {HTMLButtonElement} */ (srcEl('button', className, label));
+  const button = srcEl('button', className, label);
   button.type = 'button';
   button.addEventListener('click', onClick);
   return button;
@@ -135,7 +125,7 @@ function srcButton(label, onClick, className = 'button') {
  */
 function srcCheckbox(key, checked, onChange) {
   const box = srcEl('span', 'checkbox');
-  const input = /** @type {HTMLInputElement} */ (srcEl('input'));
+  const input = srcEl('input');
   input.type = 'checkbox';
   input.checked = checked;
   input.dataset.source = key;
@@ -154,7 +144,7 @@ function srcCount(count) {
   return count === 1 ? t('1 repo') : t('{count} repos', { count });
 }
 
-/** @param {string} title @param {HTMLElement} [action] */
+/** @param {string} title @param {HTMLElement} [action] @returns {HTMLElement} */
 function srcSection(title, action) {
   const head = srcEl('div', 'src-section');
   head.append(srcEl('strong', '', title));
@@ -429,7 +419,7 @@ function srcGithubSection(/** @type {SourcesState | null} */ state) {
   }));
   nodes.push(srcList(rows.length ? rows : [srcEmpty(t('No hosts added.'))]));
   const add = srcEl('div', 'field-row src-add');
-  const input = /** @type {HTMLInputElement} */ (srcEl('input', 'field src-host-field'));
+  const input = srcEl('input', 'field src-host-field');
   input.type = 'text';
   input.spellcheck = false;
   input.placeholder = 'git.example.co.jp';
@@ -451,6 +441,7 @@ function srcGithubSection(/** @type {SourcesState | null} */ state) {
 function renderRepoSources() {
   const { state, error } = sourcesPage;
   const platform = state?.platform || sourcesPage.platform;
+  /** @type {HTMLElement[]} */
   const nodes = [srcEl('div', 'note', t('Choose where the sidebar lists repositories from.'))];
   if (error) nodes.push(srcEl('div', 'hint error', error));
   nodes.push(...srcLocalSection(state, platform));
