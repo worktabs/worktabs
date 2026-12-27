@@ -45,11 +45,11 @@ const base = {
  * @param {ReturnType<typeof createHistory>} history
  * @param {{ since?: number, until?: number }} [range]
  */
-function list(history, range = {}) {
-  let part = history.read(range);
+async function list(history, range = {}) {
+  let part = await history.read(range);
   let records = part.records;
   while (part.before !== null) {
-    part = history.read({ ...range, before: part.before });
+    part = await history.read({ ...range, before: part.before });
     records = [...part.records, ...records];
   }
   return records;
@@ -87,7 +87,7 @@ test('a record keeps only the fields it names, so secrets a caller passes never 
   assert.equal(record.host, 'registry.npmjs.org');
 });
 
-test('what the activity records reaches the history without a URL path, query or credentials', (t) => {
+test('what the activity records reaches the history without a URL path, query or credentials', async (t) => {
   const dir = tempDir(t);
   const activity = createActivity({ now: () => 2000 });
   const history = createHistory({ dir, now: () => 2000, ...fakeTimers() });
@@ -109,7 +109,7 @@ test('what the activity records reaches the history without a URL path, query or
   });
   history.flush();
   assert.doesNotMatch(fs.readFileSync(history.file, 'utf8'), /SYNTHETIC|access_token|140\.82/);
-  const records = list(history);
+  const records = await list(history);
   assert.deepEqual(records.map((record) => [record.id, record.path, record.host, record.port, record.outcome, record.bytesUp, record.result]), [
     [1, 'electron-tabs', 'api.github.com', 443, 'ok', null, null],
     [2, 'core-local', 'db.example.com', 5432, 'rejected', 0, 'token_missing'],
@@ -142,7 +142,7 @@ test('a link handed to another app is kept with its scheme alone', () => {
   assert.equal(historyRecord({ ...link, protocol: 'mailto:someone@example.com' }), null);
 });
 
-test('an edited or damaged file adds no fields and no records, and is rewritten without them', (t) => {
+test('an edited or damaged file adds no fields and no records, and is rewritten without them', async (t) => {
   const dir = tempDir(t);
   const file = path.join(dir, 'outbound-history.jsonl');
   const good = { ...base, id: 4 };
@@ -155,8 +155,8 @@ test('an edited or damaged file adds no fields and no records, and is rewritten 
   ].join('\n'));
   const history = createHistory({ dir, now: () => 5000, ...fakeTimers() });
   history.load();
-  assert.equal(list(history).length, 1);
-  const [record] = list(history);
+  assert.equal((await list(history)).length, 1);
+  const [record] = await list(history);
   assert.deepEqual(Object.keys(record).sort(), FIELDS);
   assert.deepEqual(Object.keys(record.source).sort(), SOURCE_FIELDS);
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /SYNTHETIC|not json/);
@@ -164,43 +164,43 @@ test('an edited or damaged file adds no fields and no records, and is rewritten 
   assert.equal(history.add(base)?.id, 5);
 });
 
-test('a full file is compressed and started again, and a period reads across the files', (t) => {
+test('a full file is compressed and started again, and a period reads across the files', async (t) => {
   const dir = tempDir(t);
   const history = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   for (let i = 1; i <= 25; i++) history.add({ ...base, time: 100 + i, port: i });
   history.flush();
   assert.deepEqual(rotated(history), ['1-10-10_101-110.jsonl.gz', '11-20-10_111-120.jsonl.gz']);
   assert.equal(lines(history.file).length, 5);
-  assert.deepEqual(ports(list(history)), range(1, 25));
+  assert.deepEqual(ports(await list(history)), range(1, 25));
   // A new start reads the same, and numbers continue after every file's.
   const again = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   again.load();
-  assert.deepEqual(list(again), list(history));
-  assert.deepEqual([...again.all()], list(history));
+  assert.deepEqual(await list(again), await list(history));
+  assert.deepEqual([...again.all()], await list(history));
   assert.equal(again.add(base)?.id, 26);
   // A period opens only the files that reach into it.
   fs.writeFileSync(path.join(history.folder, '1-10-10_101-110.jsonl.gz'), 'damaged');
   /** @type {string[]} */
   const log = [];
   const later = createHistory({ dir, rotateAt: 10, now: () => 1000, log: (line) => log.push(line), ...fakeTimers() });
-  assert.deepEqual(ports(list(later, { since: 115, until: 122 })), range(15, 22));
+  assert.deepEqual(ports(await list(later, { since: 115, until: 122 })), range(15, 22));
   assert.deepEqual(log, []);
   // A damaged file is left out, and the others are still read.
-  assert.deepEqual(ports(list(later)), range(11, 25));
+  assert.deepEqual(ports(await list(later)), range(11, 25));
   assert.equal(log.length, 1);
 });
 
-test('a rotation between two parts repeats and skips no record', (t) => {
+test('a rotation between two parts repeats and skips no record', async (t) => {
   const history = createHistory({ dir: tempDir(t), rotateAt: 10, now: () => 1000, ...fakeTimers() });
   for (let i = 1; i <= 29; i++) history.add({ ...base, port: i });
-  const first = history.read();
+  const first = await history.read();
   for (let i = 30; i <= 45; i++) history.add({ ...base, port: i });
-  const second = history.read({ before: /** @type {number} */ (first.before) });
-  const third = history.read({ before: /** @type {number} */ (second.before) });
+  const second = await history.read({ before: /** @type {number} */ (first.before) });
+  const third = await history.read({ before: /** @type {number} */ (second.before) });
   assert.deepEqual([ports(first.records), ports(second.records), ports(third.records), third.before], [range(21, 29), range(11, 20), range(1, 10), null]);
 });
 
-test('Worktabs ending between compressing the file and starting it again doubles no record', (t) => {
+test('Worktabs ending between compressing the file and starting it again doubles no record', async (t) => {
   const dir = tempDir(t);
   const history = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   for (let i = 1; i <= 9; i++) history.add({ ...base, port: i });
@@ -210,11 +210,11 @@ test('Worktabs ending between compressing the file and starting it again doubles
   fs.writeFileSync(history.file, before);
   const again = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   again.load();
-  assert.deepEqual(ports(list(again)), range(1, 10));
+  assert.deepEqual(ports(await list(again)), range(1, 10));
   assert.equal(fs.existsSync(again.file), false);
 });
 
-test('while the folder takes no file, records stay in the file being written, and rotate once it does', (t) => {
+test('while the folder takes no file, records stay in the file being written, and rotate once it does', async (t) => {
   const dir = tempDir(t);
   /** @type {string[]} */
   const log = [];
@@ -223,40 +223,40 @@ test('while the folder takes no file, records stay in the file being written, an
   for (let i = 1; i <= 12; i++) history.add({ ...base, port: i });
   history.flush();
   assert.ok(log.length > 0);
-  assert.deepEqual(ports(list(history)), range(1, 12));
+  assert.deepEqual(ports(await list(history)), range(1, 12));
   assert.equal(lines(history.file).length, 12);
   fs.rmSync(history.folder);
   history.add({ ...base, port: 13 });
   history.flush();
   assert.equal(rotated(history).length, 1);
-  assert.deepEqual(ports(list(history)), range(1, 13));
+  assert.deepEqual(ports(await list(history)), range(1, 13));
   // Memory stays bounded however long it lasts.
   fs.rmSync(history.folder, { recursive: true });
   fs.writeFileSync(history.folder, 'in the way');
   for (let i = 1; i <= 500; i++) history.add({ ...base, port: i });
-  assert.ok(history.read().records.length < 30);
+  assert.ok((await history.read()).records.length < 30);
 });
 
-test('the oldest files go past the count and age limits', (t) => {
+test('the oldest files go past the count and age limits', async (t) => {
   const dir = tempDir(t);
   const clock = { now: 1000 };
   const open = () => createHistory({ dir, limit: 25, rotateAt: 10, maxAge: 1000, now: () => clock.now, ...fakeTimers() });
   const history = open();
   for (let i = 1; i <= 33; i++) history.add({ ...base, time: 1000 + i, port: i });
   history.flush();
-  assert.deepEqual(ports(list(history)), range(11, 33));
+  assert.deepEqual(ports(await list(history)), range(11, 33));
   assert.equal(rotated(history).length, 2);
   // A record past the age limit leaves the period read at once, its file once none in it is newer.
   clock.now = 2015;
-  assert.deepEqual(ports(list(history)), range(15, 33));
+  assert.deepEqual(ports(await list(history)), range(15, 33));
   clock.now = 2025;
   const later = open();
   later.load();
-  assert.deepEqual(ports(list(later)), range(25, 33));
+  assert.deepEqual(ports(await list(later)), range(25, 33));
   assert.equal(rotated(later).length, 1);
 });
 
-test('clearing removes every file and what waits to be written', (t) => {
+test('clearing removes every file and what waits to be written', async (t) => {
   const dir = tempDir(t);
   const history = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   for (let i = 1; i <= 25; i++) history.add({ ...base, port: i });
@@ -265,32 +265,32 @@ test('clearing removes every file and what waits to be written', (t) => {
   history.subscribe((change) => changes.push(change.type));
   history.clear();
   history.flush();
-  assert.deepEqual(list(history), []);
+  assert.deepEqual(await list(history), []);
   assert.deepEqual([fs.existsSync(history.file), fs.existsSync(history.folder)], [false, false]);
   assert.deepEqual(changes, ['clear']);
   assert.equal(history.add(base)?.id, 26);
 });
 
-test('a file from before the rotation, larger than one file now, is kept whole', (t) => {
+test('a file from before the rotation, larger than one file now, is kept whole', async (t) => {
   const dir = tempDir(t);
   fs.writeFileSync(path.join(dir, 'outbound-history.jsonl'), range(1, 23).map((id) => JSON.stringify({ ...base, id, port: id }) + '\n').join(''));
   const history = createHistory({ dir, rotateAt: 10, now: () => 1000, ...fakeTimers() });
   history.load();
   assert.deepEqual(rotated(history), ['1-23-23_1000-1000.jsonl.gz']);
-  assert.deepEqual(ports(list(history)), range(1, 23));
+  assert.deepEqual(ports(await list(history)), range(1, 23));
 });
 
-test('a period returns only its records', (t) => {
+test('a period returns only its records', async (t) => {
   const history = createHistory({ dir: tempDir(t), now: () => 400, ...fakeTimers() });
   for (const time of [100, 200, 300]) history.add({ ...base, time });
-  assert.deepEqual(list(history, { since: 150, until: 250 }).map((item) => item.time), [200]);
+  assert.deepEqual((await list(history, { since: 150, until: 250 })).map((item) => item.time), [200]);
 });
 
-test('one record is read by its number while it is kept, for a rule made from a Report row', (t) => {
+test('one record is read by its number while it is kept, for a rule made from a Report row', async (t) => {
   const clock = { now: 400 };
   const history = createHistory({ dir: tempDir(t), rotateAt: 2, maxAge: 1000, now: () => clock.now, ...fakeTimers() });
   for (const time of [100, 200, 300]) history.add({ ...base, time });
-  const [first, second, third] = list(history);
+  const [first, second, third] = await list(history);
   // From a rotated file and from the one being written.
   assert.deepEqual([history.get(second.id), history.get(third.id)], [second, third]);
   // Older than kept, it is gone, though its file is still there.

@@ -49,7 +49,7 @@ function claudePrompt(record) {
  * The prompts the user sent after a reply that ended its turn (stop_reason other than tool_use)
  * go to `prompts`, where the conversation works then: the first prompt, and one sent while the
  * agent works, are not fix rounds.
- * @param {string} chunk @param {import('../../usage/usage-logs').WorktreeState} [state] updated in place
+ * @param {import('../../usage/usage-logs').LogChunk} chunk @param {import('../../usage/usage-logs').WorktreeState} [state] updated in place
  * @param {import('../../usage/usage-logs').Resolve | null} [resolve] without it, calls keep the transcript's folder and branch
  * @param {import('../../usage/usage-logs').Prompt[]} [prompts] gets the fix rounds
  * @returns {import('../../usage/usage-logs').Call[]}
@@ -57,13 +57,17 @@ function claudePrompt(record) {
 function claudeCalls(chunk, state = {}, resolve = null, prompts = []) {
   /** @type {import('../../usage/usage-logs').Call[]} */
   const calls = [];
-  for (const line of chunk.split('\n')) {
-    // Most lines are tool results and attachments: skip them without parsing.
-    const reply = line.includes('"usage"') && line.includes('"assistant"');
-    if (!reply && !line.includes('"human"')) continue;
+  for (const line of typeof chunk === 'string' ? chunk.split('\n') : chunk) {
     let record;
-    try { record = JSON.parse(line); } catch { continue; }
-    if (!reply || record?.type !== 'assistant') {
+    if (typeof line !== 'string') record = line;
+    else {
+      // Most lines are tool results and attachments: skip them without parsing.
+      const reply = line.includes('"usage"') && line.includes('"assistant"');
+      if (!reply && !line.includes('"human"')) continue;
+      try { record = JSON.parse(line); } catch { continue; }
+      if (!reply && record?.type === 'assistant') continue;
+    }
+    if (record?.type !== 'assistant') {
       if (!claudePrompt(record)) continue;
       const time = Date.parse(record.timestamp);
       const id = text(record.uuid);

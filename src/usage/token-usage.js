@@ -46,6 +46,7 @@
 //
 // Runs no Electron code, so the tests can load it.
 const crypto = require('node:crypto');
+const { crc32 } = require('node:zlib');
 const fs = require('node:fs');
 const path = require('node:path');
 const { providerOf } = require('../agents/providers');
@@ -192,14 +193,16 @@ function addLegacy(days, legacy, fresh = {}) {
 class TokenUsage {
   /**
    * @param {{ dataDir: string, sources: () => UsageSource[], now?: () => number,
+   *   analyze?: import('../analysis-service').Analyze,
    *   pause?: () => Promise<void>, worktrees?: (used: Set<string>) => Promise<Worktree[]> }} options
    * `pause` lets the main process handle other work between chunks of a long first read.
    * `worktrees`: the known repositories' worktrees with their branches now (worktreeLister in
    * worktree-paths.js), given the keys of the repositories with usage.
    */
-  constructor({ dataDir, sources, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees }) {
+  constructor({ dataDir, sources, analyze, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees }) {
     this.file = path.join(dataDir, FILE);
     this.sources = sources;
+    this.analyze = analyze;
     this.listWorktrees = worktrees;
     /** @type {(folder: string) => Worktree | null} the worktree a folder lies in, for this read */
     this.findWorktree = () => null;
@@ -467,12 +470,47 @@ class TokenUsage {
       counted = (await this.readFile(source, entry, (state.files[entry.file] ||= { offset: 0 }), after, keepFrom)) || counted;
       this.dirty = true;
     }
+    if (this.stopped) return counted;
     // Forget files the agents deleted. A file moved elsewhere is new there, and its calls are
     // older than this read.
     for (const file of Object.keys(state.files)) if (!listed.has(file)) delete state.files[file];
     state.readAt = started;
     this.dirty = true;
     return counted;
+  }
+
+  /**
+   * The worker returns byte ranges for lines the provider still needs to parse.
+   * This keeps prompts and tool inputs out of the process pipe.
+   * @param {UsageSource} source @param {LogFile} entry @param {number} start @param {number} end
+   * @returns {Promise<{ bytes: number, records: import('./usage-logs').LogChunk } | null>}
+   */
+  async projected(source, entry, start, end) {
+    if (!this.analyze || source.id !== 'local' || end - start < 256 * 1024) return null;
+    try {
+      const { bytes, checksum, records } = await this.analyze('usage', { kind: entry.kind, file: entry.file, start, end });
+      if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > end - start || !Array.isArray(records)) return null;
+      let chunk;
+      for (let i = 0; i < records.length; i++) {
+        if (!Array.isArray(records[i])) {
+          if (typeof records[i]?.type !== 'string') return null;
+          continue;
+        }
+        const [from, to] = records[i];
+        if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || from >= to || to >= bytes) return null;
+        if (!chunk) {
+          chunk = await source.read(entry.file, start, start + bytes);
+          // The file could have been replaced between the worker's read and this one.
+          if (chunk.length !== bytes || checksum !== crc32(chunk)) return null;
+        }
+        if (chunk[to] !== 10 || (from && chunk[from - 1] !== 10)) return null;
+        records[i] = chunk.toString('utf8', from, to);
+      }
+      return { records, bytes };
+    } catch {
+      // The original reader can handle missing builds, malformed lines and long records.
+      return null;
+    }
   }
 
   /**
@@ -496,37 +534,49 @@ class TokenUsage {
     let heldBytes = 0;
     let skipping = false;
     while (position < entry.size && !this.stopped) {
-      const chunk = await source.read(entry.file, position, Math.min(entry.size, position + CHUNK, position < boundary ? boundary : Infinity));
-      if (!chunk.length) break;
       const start = position;
-      position += chunk.length;
-      this.unsaved += chunk.length;
-      const end = chunk.lastIndexOf(10);
-      if (end < 0) {
-        // Part of a long line: keep it until the line ends, or give up on the line.
-        if (!skipping) {
-          held.push(chunk);
-          heldBytes += chunk.length;
-          if (heldBytes > LONGEST_LINE) {
-            held = [];
-            heldBytes = 0;
-            skipping = true;
+      const limit = Math.min(entry.size, position + CHUNK, position < boundary ? boundary : Infinity);
+      const parsed = position === known.offset ? await this.projected(source, entry, start, limit) : null;
+      if (this.stopped) break;
+      let input;
+      if (parsed) {
+        position = known.offset = start + parsed.bytes;
+        this.unsaved += parsed.bytes;
+        input = parsed.records;
+      } else {
+        const chunk = await source.read(entry.file, start, limit);
+        if (!chunk.length || this.stopped) break;
+        position += chunk.length;
+        this.unsaved += chunk.length;
+        const end = chunk.lastIndexOf(10);
+        if (end < 0) {
+          // Part of a long line: keep it until the line ends, or give up on the line.
+          if (!skipping) {
+            held.push(chunk);
+            heldBytes += chunk.length;
+            if (heldBytes > LONGEST_LINE) {
+              held = [];
+              heldBytes = 0;
+              skipping = true;
+            }
           }
+          continue;
         }
-        continue;
+        const complete = chunk.subarray(0, end + 1);
+        let lines = held.length ? Buffer.concat([...held, complete]) : complete;
+        held = [];
+        heldBytes = 0;
+        if (skipping) {
+          lines = lines.subarray(lines.indexOf(10) + 1);
+          skipping = false;
+        }
+        // The rest of the chunk starts the next read. Until a line ends with a newline, it may
+        // still be being written.
+        position = known.offset = start + end + 1;
+        input = lines.toString('utf8');
       }
-      let lines = Buffer.concat([...held, chunk.subarray(0, end + 1)]);
-      held = [];
-      heldBytes = 0;
-      if (skipping) {
-        lines = lines.subarray(lines.indexOf(10) + 1);
-        skipping = false;
-      }
-      // The rest of the chunk starts the next read. Until a line ends with a newline, it may
-      // still be being written.
-      position = known.offset = start + end + 1;
       const past = boundary === Infinity ? undefined : start >= boundary;
-      counted = this.take(source, entry.kind, lines.toString('utf8'), known, after, keepFrom, past) || counted;
+      counted = this.take(source, entry.kind, input, known, after, keepFrom, past) || counted;
       if (this.unsaved >= SAVE_EVERY) {
         this.dirty = true;
         this.save();
@@ -562,7 +612,7 @@ class TokenUsage {
   }
 
   /**
-   * @param {UsageSource} source @param {string} kind the agent's id @param {string} text
+   * @param {UsageSource} source @param {string} kind the agent's id @param {import('./usage-logs').LogChunk} text
    * @param {FileState} known @param {number} after @param {number} keepFrom
    * @param {boolean} [past] whether the lines lie past an older file's read of this file, when it
    * had read it

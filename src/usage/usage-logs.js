@@ -5,6 +5,12 @@
 // Prompts are only counted: the fields that say a line is one the user sent and that a turn ended
 // are read, never its text. Testable without Electron.
 
+/**
+ * A chunk of complete log lines, or the core's parsed usage fields with any lines left for the
+ * provider's own reader at their original position.
+ * @typedef {string | (string | Record<string, any>)[]} LogChunk
+ */
+
 const PARTS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 
 /**

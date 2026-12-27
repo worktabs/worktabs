@@ -271,9 +271,11 @@ The core (`worktabs-core`, in `native/core`) is a small Rust program that Workta
 
 Worktabs sends the core the rules it applies: the text of the rules file it trusts (see [Trust boundary](#trust-boundary)), or nothing when it has no policy it may apply, together with this machine's addresses. It sends them again whenever the rules change, and when this machine's addresses change. The core reads the file with the same checks as Worktabs. If it finds a problem Worktabs did not, it applies no policy, and the log says so. The core also decides [Electron's requests and the external links](#electron) in every mode but Monitor.
 
+Worktabs can also run `worktabs-core --analyze` to filter archived history, rebuild the list of new destinations, or read local token usage logs. This separate process opens no listener and runs even with recording off when a file needs analysis. It exits after 15 seconds of inactivity.
+
 ### Turning it on
 
-Recording is off by default. Turn it on in **Worktabs settings > Network > Outbound recording (preview)**, or with `outboundRecording` in the [settings file](config.md). It applies to local tabs on Windows and macOS started after you save. Tabs already running keep the environment they started with. WSL and SSH tabs are not covered yet ([#376](https://github.com/worktabs/worktabs/issues/376), [#377](https://github.com/worktabs/worktabs/issues/377)). With recording off, tabs start exactly as before, and Worktabs starts the core only when the rules have a mode other than Monitor ([Electron](#electron)).
+Recording is off by default. Turn it on in **Worktabs settings > Network > Outbound recording (preview)**, or with `outboundRecording` in the [settings file](config.md). It applies to local tabs on Windows and macOS started after you save. Tabs already running keep the environment they started with. WSL and SSH tabs are not covered yet ([#376](https://github.com/worktabs/worktabs/issues/376), [#377](https://github.com/worktabs/worktabs/issues/377)). With recording off, tabs start exactly as before, and Worktabs starts the proxy only when the rules have a mode other than Monitor ([Electron](#electron)).
 
 ### What a tab gets
 
