@@ -3,7 +3,7 @@
 // tests: no DOM here.
 const timeModel = (() => {
   // The page has usageModel from the script before this one; the tests load it.
-  const { axis, dateOf, shiftDay, shiftMonth } = typeof module === 'object' ? require('./usage-model') : usageModel;
+  const { axis, dateOf, inScope, periodRange } = typeof module === 'object' ? require('./usage-model') : usageModel;
   // A row: [day, repository, flags, work, approval wait, prompt wait (ms), approvals, prompts,
   // approval durations, prompt durations (s)]. The chart stacks the three times in this order.
   const PARTS = ['work', 'approval', 'prompt'];
@@ -14,8 +14,6 @@ const timeModel = (() => {
 
   // Calendar days from `from` to `to`, both included.
   const daysBetween = (from, to) => Math.round((dateOf(to).getTime() - dateOf(from).getTime()) / (24 * HOUR)) + 1;
-
-  const inScope = (row, scope) => (scope === 'repo' ? (row[2] & 1) !== 0 : scope === 'worktree' ? (row[2] & 2) !== 0 : true);
 
   /** @param {number[]} values @returns {number | null} */
   function median(values) {
@@ -38,13 +36,8 @@ const timeModel = (() => {
    * @param {{ scope?: string, period?: 'daily' | 'monthly' }} options
    */
   function summarize(time, today, { scope = 'all', period = 'daily' } = {}) {
-    const monthly = period === 'monthly';
-    // The columns: the last 30 days, or the last 12 months, oldest first (as usageModel).
-    const keys = monthly
-      ? Array.from({ length: 12 }, (_, i) => shiftMonth(today.slice(0, 7), i - 11))
-      : Array.from({ length: 30 }, (_, i) => shiftDay(today, i - 29));
-    const first = monthly ? keys[0] + '-01' : keys[0];
-    const rows = time.rows.filter((row) => inScope(row, scope) && row[0] >= first && row[0] <= today);
+    const { monthly, keys, first, inPeriod } = periodRange(today, period);
+    const rows = time.rows.filter((row) => inScope(row[2], scope) && inPeriod(row[0]));
     const days = daysBetween(first, today);
     const total = sum(rows);
     const waiting = total.approval + total.prompt;

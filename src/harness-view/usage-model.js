@@ -30,6 +30,20 @@ const usageModel = (() => {
     return dayKey(date).slice(0, 7);
   };
 
+  // Scope flags come from repoIndex in usage-view.js. Each view stores them in its own column.
+  const inScope = (flags, scope) => (scope === 'repo' ? (flags & 1) !== 0 : scope === 'worktree' ? (flags & 2) !== 0 : true);
+
+  // The PR view draws a chart only for months. For days it needs just the start of the period.
+  function periodRange(today, period, { dailyColumns = true } = {}) {
+    const monthly = period === 'monthly';
+    const keys = monthly
+      ? Array.from({ length: 12 }, (_, i) => shiftMonth(monthOf(today), i - 11))
+      : Array.from({ length: dailyColumns ? 30 : 1 }, (_, i) => shiftDay(today, i - 29));
+    const first = monthly ? keys[0] + '-01' : keys[0];
+    const inPeriod = (day) => day >= first && day <= today;
+    return { monthly, keys, first, inPeriod };
+  }
+
   function emptySum() {
     return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
   }
@@ -48,8 +62,6 @@ const usageModel = (() => {
     const input = sum.cacheRead + sum.cacheWrite + sum.input;
     return input ? sum.cacheRead / input : null;
   }
-
-  const inScope = (row, scope) => (scope === 'repo' ? (row[4] & 1) !== 0 : scope === 'worktree' ? (row[4] & 2) !== 0 : true);
 
   // "1.5M", "819M", "2.25B": three significant digits at most, as the tiles and lists show them.
   function formatTokens(n) {
@@ -79,14 +91,9 @@ const usageModel = (() => {
    */
   function summarize(data, { scope = 'all', period = 'daily', breakdown = 'type' } = {}) {
     const { today } = data;
-    const rows = data.rows.filter((row) => inScope(row, scope));
-    const monthly = period === 'monthly';
-    // The columns: the last 30 days, or the last 12 months, oldest first.
-    const keys = monthly
-      ? Array.from({ length: 12 }, (_, i) => shiftMonth(monthOf(today), i - 11))
-      : Array.from({ length: 30 }, (_, i) => shiftDay(today, i - 29));
-    const first = monthly ? keys[0] + '-01' : keys[0];
-    const recent = rows.filter((row) => row[0] >= first && row[0] <= today);
+    const { monthly, keys, inPeriod } = periodRange(today, period);
+    const rows = data.rows.filter((row) => inScope(row[4], scope));
+    const recent = rows.filter((row) => inPeriod(row[0]));
     const columnOf = (row) => (monthly ? monthOf(row[0]) : row[0]);
 
     const todaySum = rows.filter((row) => row[0] === today).reduce(addRow, emptySum());
@@ -184,6 +191,6 @@ const usageModel = (() => {
     };
   }
 
-  return { PARTS, summarize, hitRate, formatTokens, axis, shiftDay, shiftMonth, dateOf };
+  return { PARTS, summarize, hitRate, formatTokens, axis, shiftDay, shiftMonth, dateOf, inScope, periodRange };
 })();
 if (typeof module === 'object') module.exports = usageModel;
