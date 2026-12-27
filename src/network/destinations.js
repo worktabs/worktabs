@@ -1,6 +1,6 @@
 // Where a connection goes: host names in one spelling, and the protocols and ports rules name
 // (docs/outbound.md#matching).
-const { formatIp, parseIp } = require('./addresses');
+const { formatIp, inCidr, parseCidr, parseIp } = require('./addresses');
 
 const PROTOCOLS = ['http', 'https', 'ws', 'wss', 'tcp', 'udp'];
 /** @type {Record<string, number>} */
@@ -31,6 +31,22 @@ function normalizeHost(text) {
   if (!host || host.startsWith('[')) return null;
   const ip = parseIp(host);
   return ip ? formatIp(ip) : host;
+}
+
+// Not the addresses that only carry a loopback one inside (6to4, NAT64): those are sent to a gateway.
+const LOOPBACK = ['127.0.0.0/8', '::1', '::ffff:127.0.0.0/104'].map((text) => /** @type {import('./addresses').Cidr} */ (parseCidr(text)));
+
+/**
+ * Whether a host is this computer by its own name or address (RFC 6761 keeps `localhost` and the
+ * names under it for that). A name that only resolves to a loopback address is not: who holds the
+ * name can point it elsewhere at any time.
+ * @param {string} host
+ */
+function isLoopbackHost(host) {
+  const name = normalizeHost(host);
+  if (!name) return false;
+  const ip = parseIp(name);
+  return ip ? LOOPBACK.some((range) => inCidr(range, ip)) : name === 'localhost' || name.endsWith('.localhost');
 }
 
 /**
@@ -104,4 +120,4 @@ function parsePortRange(entry) {
   return validPort(from) && validPort(to) && from <= to ? [from, to] : null;
 }
 
-module.exports = { DEFAULT_PORTS, PROTOCOLS, destinationFromUrl, hostMatches, normalizeHost, parseDestination, parseHostPattern, parsePortRange };
+module.exports = { DEFAULT_PORTS, PROTOCOLS, destinationFromUrl, hostMatches, isLoopbackHost, normalizeHost, parseDestination, parseHostPattern, parsePortRange };

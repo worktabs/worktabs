@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
 const { historyRecord } = require('./history');
+const { isLoopbackHost } = require('./destinations');
 
 /** @typedef {import('./security-feed').FeedRecord} FeedRecord */
 /** @typedef {import('./security-feed').FeedOpen} FeedOpen */
@@ -48,10 +49,12 @@ const NO_TOKEN = ['token_missing', 'token_invalid', 'auth_challenge'];
 /**
  * Whether it counts. The update probe's page uses the tabs' paths too, but it is Worktabs itself.
  * An unknown source counts: a tab's page that could not be told apart, or an extension that the
- * update probe started.
+ * update probe started. A host inside this computer does not: nothing leaves it there, and the
+ * names under .localhost that VS Code's page uses would hide the hosts that matter.
  * @param {any} row
  */
-const counts = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app' && !NO_TOKEN.includes(row.result);
+const counts = (row) => PATHS.includes(row.path) && row.source?.kind !== 'app' && !NO_TOKEN.includes(row.result) &&
+  !(typeof row.host === 'string' && isLoopbackHost(row.host));
 
 /** @param {any} value @param {number} number @returns {NewHost | null} */
 function newHost(value, number) {

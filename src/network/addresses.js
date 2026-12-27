@@ -200,4 +200,4 @@ function cidrCovers(cidr, ip) {
   return inCidr(cidr, ip) || Boolean(inner && inCidr(cidr, inner));
 }
 
-module.exports = { addressClass, cidrCovers, embeddedIpv4, formatIp, isHostAddress, parseCidr, parseIp };
+module.exports = { addressClass, cidrCovers, embeddedIpv4, formatIp, inCidr, isHostAddress, parseCidr, parseIp };
