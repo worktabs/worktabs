@@ -57,7 +57,7 @@ const assignmentSchema = properties => ({ type: 'object', properties, additional
 const branch = { type: 'string', pattern: '^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,120}$' };
 const TOOLS = {
   list_workspaces: tool('list_workspaces', 'List granted open repositories, worktrees and folders by alias.'),
-  list_conversations: tool('list_conversations', 'List granted conversation states. Check attention for approvals and questions, including active children.'),
+  list_conversations: tool('list_conversations', 'List granted conversation states. Check attention for approvals and questions, including active children. With send access, check destinationUnavailable. For not_shown, ask the user to open the conversation in its tab, then list again.'),
   send_message: tool('send_message', 'Send machine output once to a listed destination. Reuse the requestId and arguments to check status. Claude needs user review only when its settings hold or refuse messages from other sessions. Never use this for approvals.', {
     type: 'object', required: ['destination', 'requestId', 'message'], additionalProperties: false,
     properties: {

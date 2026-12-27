@@ -62,8 +62,8 @@ function discovery(tabs, sessions) {
     return [
       { name: 'list_workspaces', description: 'List granted open repositories, worktrees and folders by alias.',
         run: () => Array.from(workspaces(client, 'list_workspaces'), item => item.workspace) },
-      { name: 'list_conversations', description: 'List granted conversation states. Check attention for approvals and questions, including active children.',
-        run: () => delivery ? delivery.destinations(client, list(client)) : list(client) },
+      { name: 'list_conversations', description: 'List granted conversation states. Check attention for approvals and questions, including active children. With send access, check destinationUnavailable. For not_shown, ask the user to open the conversation in its tab, then list again.',
+        run: () => delivery && allowed('send_message') ? delivery.destinations(client, list(client)) : list(client) },
       ...(delivery ? [delivery.tool(client)] : []),
     ].filter(tool => allowed(tool.name));
   }

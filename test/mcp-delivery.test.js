@@ -46,6 +46,7 @@ async function fixture(t, provider = 'codex', proc = '42') {
   const [list, send] = discover.tools(client, delivery);
   const rows = await list.run();
   assert.equal(rows.filter(r => r.destination).length, 1);
+  assert.ok(!('destinationUnavailable' in rows.at(-1)));
   const args = { destination: rows.at(-1).destination, requestId: 'once', message: 'fixture' };
   return { delivery, sessions, tabs, tab, emit, sent, send, args, list, link, frame };
 }
@@ -55,7 +56,9 @@ test('MCP sending needs a separate action, bound panel and a stable request ID',
   const readOnly = { ...client, workspaces: [{ ...client.workspaces[0], actions: ['list_conversations'] }] };
   const tools = delivery.discover.tools(readOnly, delivery);
   assert.equal(tools.length, 1);
-  assert.ok((await tools[0].run()).every(row => !row.destination));
+  const rows = await tools[0].run();
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(row => !('destination' in row) && !('destinationUnavailable' in row)));
   assert.equal(send.valid(args), true);
   for (const data of [{ message: ' ' }, { message: 'x'.repeat(4097) }, { requestId: '' }, { destination: 'session' }, { approve: true }]) {
     assert.equal(send.valid({ ...args, ...data }), false);
@@ -72,6 +75,56 @@ test('MCP sending needs a separate action, bound panel and a stable request ID',
   assert.equal((await send.run(next)).status, 'uncertain');
   link.send = async () => assert.fail('retried uncertain delivery');
   assert.equal((await send.run(next)).status, 'uncertain');
+});
+
+test('a list explains the first obstacle to delivery without exposing a destination', async t => {
+  for (const [reason, change] of [
+    ['tab_not_running', f => { f.tab.server = 'sleeping'; f.sessions.procEnded('42'); }],
+    ['not_connected', f => f.sessions.procEnded('42')],
+    ['unsupported', f => f.emit({ started: true }, 'wsl:ssh:build:42')],
+    ['folder_changed', f => f.emit({ cwd: path.resolve('other') })],
+    ['waiting', f => f.emit({ state: 'waiting', pending: [{ id: 'p', kind: 'approval' }] })],
+    ['busy', f => f.emit({ state: 'working' })],
+    ['restart_tab', f => { f.delivery.link = () => null; f.delivery.inspect = async () => null; }],
+    ['not_shown', f => { f.delivery.inspect = async () => null; }],
+  ]) {
+    const f = await fixture(t);
+    change(f);
+    const row = (await f.list.run()).at(-1);
+    assert.equal(row.destinationUnavailable, reason, reason);
+    assert.ok(!('destination' in row));
+  }
+});
+
+test('a resumed Claude conversation in view needs its first prompt before delivery', async t => {
+  const { sessions, list } = await fixture(t, 'claude');
+  sessions.handle('tab', { session_id: 'session', hook_event_name: 'SessionStart', source: 'resume', cwd: folder }, '43');
+  const [row] = await list.run();
+  assert.equal(row.connected, true);
+  assert.equal(row.destinationUnavailable, 'no_turn');
+  assert.ok(!('destination' in row));
+});
+
+test('a client with send access elsewhere sees why its view-only rows have no destination', async t => {
+  const { delivery } = await fixture(t);
+  const mixed = { ...client, workspaces: [
+    { ...client.workspaces[0], actions: ['list_conversations'] },
+    { ...client.workspaces[0], alias: 'other', folder: path.resolve('other') },
+  ] };
+  delivery.read = () => ({ port: 3000, clients: [mixed] });
+  const [list] = delivery.discover.tools(mixed, delivery);
+  const rows = await list.run();
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(row => row.destinationUnavailable === 'not_permitted' && !('destination' in row)));
+});
+
+test('an address listed for a peer cannot be used to send to the caller itself', async t => {
+  const { delivery, args, sent } = await fixture(t);
+  const grant = { ...client, agent: 'codex' };
+  delivery.read = () => ({ port: 3000, clients: [grant] });
+  const caller = { ...grant, parent: { workspace: 'api', conversation: 'codex:thread', folder } };
+  assert.deepEqual(await delivery.send(caller, args), { status: 'unavailable' });
+  assert.deepEqual(sent, []);
 });
 
 test('a Codex conversation whose wrapper has no delivery stream is not a destination', async t => {
@@ -458,7 +511,7 @@ test('a Claude Code conversation in a WSL distribution is a destination, and one
   assert.equal(f.posted.length, 1);
   assert.equal(f.posted[0][0], f.inbox);
   // An SSH host's process (wsl:ssh:<host>:<pid>) has no inbox Worktabs can reach.
-  const target = owner => ({ tab: { server: 'running', folder }, row: { cwd: folder, display: { state: 'done' } },
+  const target = owner => ({ provider: 'claude', tab: { server: 'running', folder }, row: { cwd: folder, display: { state: 'done' } },
     live: { owner, turnId: 'prior', pendingRequests: [], currentState: 'idle' } });
   assert.equal(eligible(target('wsl:Ubuntu:42')), null);
   assert.equal(eligible(target('wsl:ssh:build:42')), 'unavailable');

@@ -608,6 +608,15 @@ function delegating(t, agent = 'claude', away = null) {
   return { dir, folders, tabs, tokens, sessions, discover, delivery, router, opened, posted, sent, clientOf, me: () => clientOf(boss) };
 }
 
+test('the calling Claude or Codex conversation cannot message itself', async t => {
+  for (const agent of ['claude', 'codex']) {
+    const { discover, delivery, me } = delegating(t, agent);
+    const [row] = await discover.tools(me(), delivery).find(tool => tool.name === 'list_conversations').run();
+    assert.equal(row.destinationUnavailable, 'self', agent);
+    assert.ok(!('destination' in row));
+  }
+});
+
 test('a Claude Code parent gets its child\'s report through its inbox, and another conversation cannot touch the assignment', async t => {
   const { dir, folders, tabs, tokens, sessions, discover, router, opened, posted, clientOf, me } = delegating(t);
   tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });

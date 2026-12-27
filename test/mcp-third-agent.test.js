@@ -97,6 +97,7 @@ test('it takes no message: its conversation has no destination, and a delivery t
   const [row] = await list.run();
   assert.equal(row.provider, 'sample');
   assert.equal(row.destination, undefined);
+  assert.equal(row.destinationUnavailable, 'unsupported');
   const target = router.find(sender, row.id);
   const entry = { hash: 'h', status: 'checking' };
   assert.deepEqual(await router.dispatch(entry, sender, { destination: 'x', message: 'm' }, target, {}), { status: 'unavailable' });

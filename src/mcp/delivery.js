@@ -48,14 +48,30 @@ function sameFolder(cwd, folder) {
     cwd[0]?.toLowerCase() === folder[0].toLowerCase() && cwd.slice(1) === folder.slice(1);
 }
 
-function eligible(target) {
+function isCaller(client, target) {
+  return client.parent?.workspace === target.workspace.alias &&
+    client.parent.conversation === target.provider + ':' + conversationIdOf(target.row);
+}
+
+function deliveryIssue(target) {
   const { tab, row, live } = target;
-  // A process of this machine, or of a WSL distribution (wsl:<distro>:<pid>), which the
-  // distribution's agent delivers to. SSH sessions are not connected.
-  if (tab.server !== 'running' || !/^(\d+|wsl:[^:]+:\d+)$/.test(live.owner) || !live.turnId || !sameFolder(row.cwd, tab.folder)) return 'unavailable';
+  if (tab.server !== 'running') return 'tab_not_running';
+  if (!live.owner) return 'not_connected';
+  if (!/^(\d+|wsl:[^:]+:\d+)$/.test(live.owner) || !mcpOf(target.provider)?.delivery) return 'unsupported';
+  if (!live.turnId) return 'no_turn';
+  if (!sameFolder(row.cwd, tab.folder)) return 'folder_changed';
   if (row.display.state === 'waiting' || live.pendingRequests.length) return 'waiting';
   if (live.currentState !== 'idle' || row.display.state === 'working' || row.display.children) return 'busy';
   return null;
+}
+
+// Only discovery explains why delivery is unavailable. Receipts keep their existing statuses.
+function sendStatus(reason) {
+  return !reason || reason === 'waiting' || reason === 'busy' ? reason : 'unavailable';
+}
+
+function eligible(target) {
+  return sendStatus(deliveryIssue(target));
 }
 
 // Whether a pending entry may already have reached its recipient, so it must not be cancelled or
@@ -98,7 +114,7 @@ class Delivery {
   }
 
   blocked(target) {
-    const reason = eligible(target);
+    const reason = deliveryIssue(target);
     return reason === 'busy' && this.inboxFor(target) ? null : reason;
   }
 
@@ -144,16 +160,21 @@ class Delivery {
   }
 
   async destinations(client, rows) {
-    const targets = [...this.discover.conversations(client, 'send_message')];
-    if (!targets.length) return rows;
+    const targets = new Map(Array.from(this.discover.conversations(client, 'send_message'), target => [target.id, target]));
     const probes = new Map();
-    const byId = new Map(rows.map(row => [row.id, row]));
-    await Promise.all(targets.map(async target => {
-      const item = byId.get(target.id);
-      if (!item || this.blocked(target)) return;
+    await Promise.all(rows.map(async item => {
+      const target = targets.get(item.id);
+      const reason = !target ? 'not_permitted' : isCaller(client, target) ? 'self' : this.blocked(target);
+      if (reason) {
+        item.destinationUnavailable = reason;
+        return;
+      }
       const frame = await this.inspect(target, probes).catch(() => null);
       const address = frame && this.address(target, frame);
-      if (!address) return;
+      if (!address) {
+        item.destinationUnavailable = mcpOf(target.provider).delivery.send && !this.link(target) ? 'restart_tab' : 'not_shown';
+        return;
+      }
       item.destination = address;
       this.addresses.set(address, target.id);
       if (this.addresses.size > 4096) this.addresses.delete(this.addresses.keys().next().value);
@@ -183,13 +204,13 @@ class Delivery {
     entry = { hash, status: 'checking' };
     this.requests.set(key, entry);
     const candidate = this.find(client, this.addresses.get(args.destination));
-    if (!candidate || candidate.tab.server !== 'running') return this.finish(entry, 'unavailable');
+    if (!candidate || isCaller(client, candidate) || candidate.tab.server !== 'running') return this.finish(entry, 'unavailable');
     const frame = await this.inspect(candidate).catch(() => null);
     const target = frame && this.find(client, candidate.id);
     if (!target || this.address(target, frame) !== args.destination) return this.finish(entry, 'unavailable');
     entry.target = target.id;
     const reason = this.blocked(target);
-    if (reason) return this.finish(entry, reason);
+    if (reason) return this.finish(entry, sendStatus(reason));
     return this.dispatch(entry, client, args, target, frame);
   }
 
@@ -217,7 +238,7 @@ class Delivery {
         return this.finish(entry, 'unavailable');
       }
       const reason = this.blocked(now);
-      if (reason) return this.finish(entry, reason);
+      if (reason) return this.finish(entry, sendStatus(reason));
       if (policy === 'accept' && this.inboxFor(now) === inbox) return this.post(entry, client, content, now, inbox);
       target = now;
     }

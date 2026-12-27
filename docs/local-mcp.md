@@ -154,7 +154,23 @@ Sending is a separate permission. It can start work with the recipient’s tools
 2. Call `send_message` with a new request ID, for example `{"destination":"<destination from the row>","requestId":"api-example-1","message":"The API returns [] for no matches."}`. Use 1–64 ASCII letters, digits, underscores or hyphens for the ID. Keep messages under 4,096 characters and the whole HTTP request within 16 KiB.
 3. To check a receipt, repeat **the same arguments**. Reusing the ID with different arguments reports `conflict`. Receipts last for this app run, up to 4,096 requests. When full, new requests report `limit`. After a restart, old destinations cannot work. Check the conversation before starting a new request.
 
-A destination belongs to one client, tab, panel, provider process, conversation and turn. List again after a new turn starts. Worktabs checks them again at delivery. An unseen panel, a sleeping tab, a changed working folder, a disconnected process or a pending decision can leave the destination absent. A changed target can return `unavailable`, `busy` or `waiting`. Rediscover before trying again. Conversations in WSL receive messages as on this machine. Conversations on SSH hosts support discovery only.
+With send access, each row in `list_conversations` has either a `destination` or a `destinationUnavailable` code. Clients without send access see neither field. Worktabs returns the first applicable reason in this table.
+
+| Code | Why the conversation has no destination |
+| --- | --- |
+| `not_permitted` | The client can list this conversation but cannot send to it. |
+| `self` | This is the calling conversation. Assignment reports can still return to the parent. |
+| `tab_not_running` | The tab is asleep, stopped or starting. |
+| `not_connected` | No agent process runs this conversation. |
+| `unsupported` | Delivery is unavailable for this agent or host, such as an SSH host. |
+| `no_turn` | The conversation has no current or previous turn in this process. Send a prompt after resuming it. |
+| `folder_changed` | The agent works in a different folder from the tab. |
+| `waiting` | An approval or question needs an answer. |
+| `busy` | Work is in progress and the conversation has no inbox. |
+| `restart_tab` | The Codex wrapper has no delivery connection. Restart the tab. |
+| `not_shown` | Worktabs could not match exactly one visible panel. Open the conversation in its tab and list again. |
+
+A destination belongs to one client, tab, panel, provider process, conversation and turn. List again after a new turn starts. Worktabs checks them again at delivery. A changed target can return `unavailable`, `busy` or `waiting`. Rediscover before trying again. Conversations in WSL receive messages as on this machine. Conversations on SSH hosts support discovery only.
 
 - **Codex** receives [tool output](https://developers.openai.com/codex/app-server/) named `worktabs_message`. The extension may show only the new reply. Worktabs checks the exact output and matching turn on that thread. A completed write or successful RPC alone is insufficient.
 - **Claude Code** receives the message in the session's [cross-session inbox](https://code.claude.com/docs/en/cross-session-messaging), the way a message from another Claude session arrives. Claude Code exports the inbox only to hooks, so the wrapper passes it to Worktabs with SessionStart. Worktabs keeps it in memory and never logs it. An idle session starts a new turn with the message. A busy one reads it between tool calls in the running turn. The message names its sender and the client. Claude treats it as a request from a teammate, not as your approval: it cannot answer permission prompts or run slash commands. `send_message` returns `pending` until the message shows up in the session transcript, then `delivered`. After five minutes without it, the receipt is `uncertain`. The panel does not show the delivered text, so the conversation row in Projects shows **Message** until you open it. One message per conversation is in flight at a time. Others return `busy`.
