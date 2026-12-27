@@ -10,6 +10,7 @@ const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
+const settingsUsageFromLogsEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-usage-from-logs'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
 const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
 const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
@@ -77,7 +78,7 @@ function updateSettingsChoices(required) {
   const agents = readAgentChoices(inputs, required || inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, settingsDefaultAgentEl.value);
   showBranchHint();
-  showClaudeChoices(agents);
+  showApprovalChoices(agents);
 }
 
 // Branch name suggestions ask the default agent, and the hint says so only for an agent that makes
@@ -89,11 +90,12 @@ function showBranchHint() {
   else settingsDefaultAgentEl.setAttribute('aria-describedby', hint.id);
 }
 
-// Claude Code's permission mode is shown only while Claude Code is checked. It keeps its value
-// while hidden, and Save keeps the setting as it is unless it was changed.
-function showClaudeChoices(agents) {
-  const hidden = !agents.includes('claude');
-  for (const id of ['settings-permission-label', 'settings-permission-mode', 'settings-permission-hint']) document.getElementById(id).hidden = hidden;
+function showApprovalChoices(agents) {
+  const claude = agents.includes('claude');
+  const codex = agents.includes('codex');
+  for (const id of ['settings-permission-label', 'settings-permission-mode', 'settings-permission-hint']) document.getElementById(id).hidden = !claude;
+  for (const id of ['settings-codex-label', 'settings-codex-approval', 'settings-codex-hint']) document.getElementById(id).hidden = !codex;
+  document.getElementById('settings-approval-hint').hidden = !claude && !codex;
 }
 
 // Selects `value` in a select of fixed choices, adding it as a choice of its own when the select
@@ -250,11 +252,13 @@ function showSettingsForm(dialog) {
   const agents = readAgentChoices(inputs, inputs[0]);
   fillAgentSelect(settingsDefaultAgentEl, agents, dialog.defaultAgent);
   showBranchHint();
-  settingsCodexApprovalEl.value = dialog.codexApprovalMode || 'auto-review';
+  settingsCodexApprovalEl.value = !enabled.has('codex') && dialog.unsetApprovals?.includes('codexApprovalMode') ? '' : dialog.codexApprovalMode;
   // An empty mode starts conversations in Manual, as does the extension's 'default'.
   shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
-  showClaudeChoices(agents);
+  if (!enabled.has('claude') && dialog.unsetApprovals?.includes('permissionMode')) settingsPermissionEl.value = shownPermissionMode = '';
+  showApprovalChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
+  settingsUsageFromLogsEl.checked = dialog.usageFromLogs === true;
   settingsOutboundRecordingEl.checked = dialog.outboundRecording === true;
   settingsIdleMinutesEl.value = shownIdleMinutes = String(dialog.idleSuspendMinutes);
   document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
@@ -262,6 +266,7 @@ function showSettingsForm(dialog) {
   showExtraSettings(dialog);
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
+  if (dialog.focus === 'usageFromLogs' && settingsSection === 'general') settingsUsageFromLogsEl.focus();
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
 }
 
@@ -314,6 +319,15 @@ for (const section of settingsSections) {
 async function saveSettings() {
   if (!settingsDialog || settingsSaveEl.hidden) return;
   const dialog = settingsDialog;
+  for (const select of [settingsCodexApprovalEl, settingsPermissionEl]) {
+    if (!select.hidden && !select.value) {
+      showSettingsSection('general');
+      select.focus();
+      settingsErrorEl.textContent = t('Choose how to handle approvals for each new agent.');
+      settingsErrorEl.hidden = false;
+      return;
+    }
+  }
   // A period that is not a whole number of days in range is not saved as something else.
   if (!settingsStalledDaysEl.checkValidity()) {
     showSettingsSection('general');
@@ -345,11 +359,12 @@ async function saveSettings() {
     const result = await window.host.settings.save({
       agents,
       defaultAgent: settingsDefaultAgentEl.value,
-      codexApprovalMode: settingsCodexApprovalEl.value,
+      ...(!settingsCodexApprovalEl.hidden ? { codexApprovalMode: settingsCodexApprovalEl.value } : {}),
       stalledDays: Number(settingsStalledDaysEl.value),
+      usageFromLogs: settingsUsageFromLogsEl.checked,
       outboundRecording: settingsOutboundRecordingEl.checked,
       ...(idleChanged ? { idleSuspendMinutes: Number(settingsIdleMinutesEl.value) } : {}),
-      ...(settingsPermissionEl.value !== shownPermissionMode ? { permissionMode: settingsPermissionEl.value } : {}),
+      ...(!settingsPermissionEl.hidden && settingsPermissionEl.value !== shownPermissionMode ? { permissionMode: settingsPermissionEl.value } : {}),
       ...(settingsLocaleEl.value !== shownLocale ? { locale: settingsLocaleEl.value } : {}),
       editorSettings: Object.fromEntries(editorInputs.map(({ key, read }) => [key, read()])),
       sources: repoSourceChoices(),

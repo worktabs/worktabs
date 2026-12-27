@@ -11,7 +11,7 @@
 ## Claude Code extension
 
 - @-mentions do not suggest files (an extension issue, anthropics/claude-code#89933).
-- With a process wrapper, the extension does not let the CLI choose the initial permission mode and passes `--permission-mode default` (Manual). So the app sets `claudeCode.initialPermissionMode` to `auto` (the `permissionMode` setting). `auto` is not among the choices in the extension's settings, but the value is passed through as `--permission-mode auto`.
+- With a process wrapper, the extension does not let the CLI choose the initial permission mode and passes `--permission-mode default` (Manual). Worktabs sets `claudeCode.initialPermissionMode` from your `permissionMode` preference. Choosing **Auto** requests `auto`. `auto` is not among the choices in the extension's settings, but the value is passed through as `--permission-mode auto`.
   - This setting takes priority over the mode chosen in the panel. A mode switched in the panel applies only within that conversation.
 - Reloading a tab interrupts the turn in progress (including one waiting for approval). The app asks for confirmation when a conversation is working.
 - Inside an editor tab, if you pick another conversation from that tab's Session history, the previous conversation moves behind that tab (claude keeps running). The extension does not remember where this conversation is, so clicking its row opens the same conversation again in the right panel, and two claude processes run. The same happens when you open it from the extension's conversation list. "New session" in an editor tab opens a new tab, so it does not cause this.

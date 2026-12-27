@@ -132,24 +132,42 @@
           <label class="label" for="settings-default-agent" data-i18n="Default agent for new tabs"></label>
           <select id="settings-default-agent" class="field" aria-describedby="settings-default-agent-hint"></select>
           <div id="settings-default-agent-hint" class="hint" data-i18n="Branch name suggestions use this agent too."></div>
-          <label class="label" for="settings-codex-approval" data-i18n="Codex approval for new conversations"></label>
-          <select id="settings-codex-approval" class="field">
-            <option value="auto-review" data-i18n="Approve for me when available"></option>
+          <label id="settings-codex-label" class="label" for="settings-codex-approval" data-i18n="Codex approval for new conversations"></label>
+          <select id="settings-codex-approval" class="field" aria-describedby="settings-codex-hint">
+            <option value="" disabled hidden data-i18n="Choose a mode…"></option>
             <option value="manual" data-i18n="Ask for approval"></option>
+            <option value="auto-review" data-i18n="Approve for me when available"></option>
           </select>
-          <div class="hint" data-i18n="Codex keeps manual approval when automatic review is unavailable."></div>
-          <div class="hint" data-i18n="Existing conversations keep their selected mode."></div>
+          <div id="settings-codex-hint" class="hint" data-i18n="Ask for approval lets you decide. Approve for me lets a reviewer allow or deny eligible requests. It keeps the sandbox and does not grant Full Access. If unavailable, Codex keeps its current mode, usually Ask for approval."></div>
           <label id="settings-permission-label" class="label" for="settings-permission-mode" data-i18n="Permission mode for new Claude Code conversations"></label>
           <select id="settings-permission-mode" class="field" aria-describedby="settings-permission-hint">
-            <option value="auto" data-i18n="Auto"></option>
+            <option value="" disabled hidden data-i18n="Choose a mode…"></option>
             <option value="manual" data-i18n="Manual"></option>
+            <option value="auto" data-i18n="Auto"></option>
             <option value="acceptEdits" data-i18n="Accept edits"></option>
             <option value="plan" data-i18n="Plan"></option>
           </select>
-          <div id="settings-permission-hint" class="hint" data-i18n="Existing conversations keep their selected mode."></div>
+          <div id="settings-permission-hint" class="hint" data-i18n="Manual asks you before edits or commands that need permission. In Auto, Claude Code can allow or block actions without asking you."></div>
+          <div id="settings-approval-hint" class="hint">
+            <span data-i18n="Check the mode next to the chat input. Your organization's rules still apply."></span>
+            <span data-i18n="Existing conversations keep their selected mode."></span>
+          </div>
           <label class="label" for="settings-stalled-days" data-i18n="Dashboard: stalled after (days)"></label>
           <input id="settings-stalled-days" class="field" type="number" min="1" max="365" step="1" required />
           <div class="hint" data-i18n="Conversations and worktrees with no prompt, commit or file change for this many days are listed on the Dashboard."></div>
+          <fieldset class="setting-group">
+            <legend data-i18n="Usage"></legend>
+            <label class="agent-row">
+              <span class="checkbox">
+                <input id="settings-usage-from-logs" type="checkbox" aria-describedby="settings-usage-scope settings-usage-saved settings-usage-github" />
+                <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
+              </span>
+              <span data-i18n="Read agent logs for Dashboard usage"></span>
+            </label>
+            <div id="settings-usage-scope" class="hint" data-i18n="Include Claude Code and Codex sessions on this computer and in connected WSL distributions, even in other projects and from before you installed Worktabs."></div>
+            <div id="settings-usage-saved" class="hint" data-i18n="Worktabs saves counts by folder, branch and model locally for this month and the previous 12 months. It does not save prompts or replies in these totals. Turning this off keeps existing totals."></div>
+            <div id="settings-usage-github" class="hint" data-i18n="Dashboard may send repository and branch names and PR numbers to GitHub to match usage to pull requests."></div>
+          </fieldset>
           <label class="label" for="settings-idle-minutes" data-i18n="Suspend unused tabs after (minutes)"></label>
           <input id="settings-idle-minutes" class="field" type="number" min="0" max="1440" step="1" required aria-describedby="settings-idle-hint" />
           <div id="settings-idle-hint" class="hint" data-i18n="0 never suspends. Tabs with a conversation that is working, waiting for approval or unread are not suspended. Selecting a tab resumes it."></div>

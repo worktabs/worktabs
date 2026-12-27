@@ -60,6 +60,7 @@ const DEFAULTS = {
   // Days without a prompt, a commit or a file change after which the Dashboard lists a
   // conversation or worktree as stalled (src/repos/stalled.js).
   stalledDays: 7,
+  usageFromLogs: false,
   // Hosts of GitHub Enterprise Server whose remotes are on GitHub, besides github.com, the hosts
   // named github.*, <tenant>.ghe.com and the hosts gh is signed in to (see readRemote in
   // github.js).
@@ -92,6 +93,7 @@ const SAVED_KEYS = [
   'codexApprovalMode',
   'idleSuspendMinutes',
   'stalledDays',
+  'usageFromLogs',
   'updateCheck',
   'previewReleases',
   'editorSettings',
@@ -104,6 +106,7 @@ const SAVED_KEYS = [
  * @typedef {typeof DEFAULTS & {
  *   file: string,
  *   needsAgentChoice: boolean,
+ *   unsetApprovals: string[],
  *   devCodeServerDir: string,
  *   resolvedExtensionsDir: string,
  *   resolvedLocale?: string,
@@ -134,6 +137,8 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.needsAgentChoice = !user.agents?.length && !user.defaultAgent
     && !extensionAgents(Array.isArray(user.extensions) ? user.extensions : []).length
     && !fs.existsSync(path.join(userDataDir, 'tabs.json'));
+  // A compatibility default is not a choice for an agent the user has yet to enable.
+  config.unsetApprovals = ['permissionMode', 'codexApprovalMode'].filter(key => !Object.hasOwn(user, key));
   config.agents = normalizeAgents(config.agents);
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
@@ -144,6 +149,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.previewReleases = user.previewReleases === true;
   config.stalledDays = stalledDays(config.stalledDays);
+  config.usageFromLogs = user.usageFromLogs === true;
   config.outboundRecording = config.outboundRecording === true;
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
@@ -179,7 +185,10 @@ function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};
   const file = settingsTarget(config.file);
   if (fs.existsSync(file)) current = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const key of keys) current[key] = config[key];
+  for (const key of keys) {
+    if (keys === SAVED_KEYS && config.unsetApprovals?.includes(key) && config[key] === DEFAULTS[key]) continue;
+    current[key] = config[key];
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   replaceFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
 }

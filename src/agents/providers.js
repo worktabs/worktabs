@@ -62,6 +62,7 @@
  *
  * @typedef {{ message: string, detail: string }} Words
  * @typedef {{
+ *   approval?: { key: string, automatic: string, question: () => Words & { buttons: string[] } },
  *   extensionId: string,
  *   view?: string,
  *   started?: (document: any) => boolean,

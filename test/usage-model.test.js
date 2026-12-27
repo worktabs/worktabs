@@ -132,6 +132,7 @@ function panel({ storage = new Map(), names = {} } = {}) {
   const views = add(column, 'div', 'usage-views');
   for (const value of ['usage', 'time', 'pulls']) add(views, 'button', null, { value, 'aria-pressed': String(value === 'usage') });
   add(column, 'div', 'usage-status');
+  add(add(column, 'section', 'usage-consent'), 'button', 'usage-settings');
   const parts = { usage: add(column, 'div', null, { 'data-view': 'usage' }), time: add(column, 'div', null, { 'data-view': 'time' }),
     pulls: add(column, 'div', null, { 'data-view': 'pulls' }) };
   for (const id of ['usage-body', 'usage-tiles', 'usage-legend', 'usage-chart', 'usage-chart-title', 'usage-models-title',
@@ -156,6 +157,26 @@ function panel({ storage = new Map(), names = {} } = {}) {
   const $ = (id) => document.getElementById(id);
   return { view, document, $, scope, period, breakdown, views, parts, storage, sent, requests: () => requests, clock: () => clock };
 }
+
+test('Usage and PRs link to Settings while log collection is off and Time remains available', () => {
+  const { view, $, views, parts, sent, period } = panel();
+  view.update(data);
+  view.update({ usageFromLogs: false, today: data.today, time: { repos: [], rows: [] } });
+  assert.equal($('usage-consent').hidden, false);
+  assert.equal(parts.usage.hidden, true);
+  assert.equal(period.hidden, true);
+  $('usage-settings').click();
+  assert.deepEqual(sent, [{ type: 'usage-settings' }]);
+  views.children[1].click();
+  assert.equal($('usage-consent').hidden, true);
+  assert.equal($('time-body').hidden, false);
+  views.children[2].click();
+  assert.equal($('usage-consent').hidden, false);
+  assert.equal(parts.pulls.hidden, true);
+  view.update(data);
+  assert.equal($('usage-consent').hidden, true);
+  assert.equal(period.hidden, false);
+});
 
 test('the Usage column draws tiles, a chart with keyboard access and lists, and asks again while in view', () => {
   const { view, document, $, scope, period, breakdown, requests, clock } = panel();

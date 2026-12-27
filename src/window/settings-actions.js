@@ -21,7 +21,7 @@ const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, usageChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -46,15 +46,22 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   let agentSetupPending = false;
 
   async function saveSettings(input) {
+    const agents = normalizeAgents(input?.agents);
+    const firstCodex = agents.includes('codex') && !config.agents.includes('codex') && config.unsetApprovals?.includes('codexApprovalMode');
+    const firstClaude = agents.includes('claude') && !config.agents.includes('claude') && config.unsetApprovals?.includes('permissionMode');
+    const permissionMode = checkedPermissionMode(input?.permissionMode);
+    if ((firstCodex && !['manual', 'auto-review'].includes(input?.codexApprovalMode)) || (firstClaude && !permissionMode)) {
+      return { error: t('Choose how to handle approvals for each new agent.') };
+    }
     // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
     // host that is not a host name) stops the whole Save, and the dialog shows why.
     const sources = checkedSourceChoices(input?.sources);
     const lists = checkedLocationChanges(input?.locations);
     if (sources || lists) saveSources(sources, lists);
-    const agents = normalizeAgents(input?.agents);
     const defaultAgent = normalizeAgent(input?.defaultAgent, agents);
     const codexApprovalMode = normalizeCodexApproval(input?.codexApprovalMode ?? config.codexApprovalMode);
-    const agentSettings = { agents, defaultAgent, codexApprovalMode };
+    const agentSettings = { agents, defaultAgent };
+    if (firstCodex || codexApprovalMode !== config.codexApprovalMode) agentSettings.codexApprovalMode = codexApprovalMode;
     const agentsChanged = Object.entries(agentSettings).some(([key, value]) => !isDeepStrictEqual(config[key], value));
     const changes = agentsChanged ? { ...agentSettings } : {};
     const previous = effectiveEditorSettings(config.editorSettings);
@@ -62,6 +69,9 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
+    if (typeof input?.usageFromLogs === 'boolean' && input.usageFromLogs !== config.usageFromLogs) {
+      changes.usageFromLogs = input.usageFromLogs;
+    }
     // Outbound recording (Network page): taken by the tabs started from now on (core-service.js).
     if (typeof input?.outboundRecording === 'boolean' && input.outboundRecording !== config.outboundRecording) {
       changes.outboundRecording = input.outboundRecording;
@@ -70,8 +80,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // language (Appearance page). The page sends the first and the last only when they were
     // changed, so that a value written by hand that it does not offer stays; one it does not
     // offer is not taken.
-    const permissionMode = checkedPermissionMode(input?.permissionMode);
-    if (permissionMode !== null && permissionMode !== config.permissionMode) changes.permissionMode = permissionMode;
+    if (permissionMode !== null && (firstClaude || permissionMode !== config.permissionMode)) changes.permissionMode = permissionMode;
     const idleMinutes = checkedIdleMinutes(input?.idleSuspendMinutes);
     if (idleMinutes !== null && idleMinutes !== config.idleSuspendMinutes) changes.idleSuspendMinutes = idleMinutes;
     const locale = checkedLocale(input?.locale);
@@ -83,7 +92,9 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
+    if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();
+    if ('usageFromLogs' in changes) usageChanged();
     // The Security view says whether tabs are recorded.
     if ('outboundRecording' in changes) outboundChanged();
     if (agentsChanged) agentSetupPending = true;

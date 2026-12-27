@@ -1,5 +1,6 @@
 // Claude Code's chat panel, as the shared chat modules ask about it (providers.js).
 const { reactChatStarted } = require('../../conversations/webview-react');
+const { t } = require('../../i18n');
 const { AGENTS } = require('../agents');
 
 // Run in the chat's page: the session of the one message input in view, once it has loaded.
@@ -14,6 +15,14 @@ function shownClaudeSession(document, propsOf) {
 }
 
 module.exports = {
+  approval: {
+    key: 'permissionMode', automatic: 'auto',
+    question: () => ({
+      message: t('How should new Claude Code conversations handle permissions?'),
+      detail: t('Manual asks you before edits or commands that need permission. In Auto, Claude Code can allow or block actions without asking you.'),
+      buttons: [t('Manual'), t('Auto')],
+    }),
+  },
   extensionId: AGENTS.claude.extension.toLowerCase(),
   view: 'workbench.view.extension.claude-sidebar-secondary',
   started: reactChatStarted,

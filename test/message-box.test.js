@@ -84,6 +84,7 @@ test('settingsDialog carries agent choices and editor defaults through the queue
     canCheckApp: false,
     previewReleases: false,
     stalledDays: 7,
+    usageFromLogs: false,
     outboundRecording: false,
     editorSettings,
     agents: ['claude', 'codex'],

@@ -37,6 +37,17 @@ const messages = {
 };
 
 module.exports = {
+  approval: {
+    key: 'codexApprovalMode', automatic: 'auto-review',
+    question: () => ({
+      message: t('How should new Codex conversations handle approvals?'),
+      detail: [
+        t('Ask for approval lets you decide when Codex needs permission. With Approve for me, a reviewer can allow or deny eligible requests without asking you. The sandbox stays on. This does not grant Full Access.'),
+        t('If automatic review is unavailable, Codex keeps its current mode, usually Ask for approval.'),
+      ].join('\n\n'),
+      buttons: [t('Ask for approval'), t('Approve for me')],
+    }),
+  },
   extensionId: AGENTS.codex.extension.toLowerCase(),
   view: 'workbench.view.extension.codexSecondaryViewContainer',
   started: reactChatStarted,

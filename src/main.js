@@ -103,10 +103,8 @@ const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
 const { createPullMemo, createStalledFeed, readChanges, readWorktreeFacts } = require('./repos/stalled');
-const { TokenUsage } = require('./usage/token-usage');
-const { PullUsage } = require('./usage/pull-usage');
 const { usageSources } = require('./usage/usage-sources');
-const { usageData } = require('./usage/usage-view');
+const { createUsageFeed } = require('./usage/usage-view');
 const { worktreeLister } = require('./usage/worktree-paths');
 const { ActivityLog } = require('./conversations/activity-log');
 const { sessionOverview } = require('./window/session-overview');
@@ -520,8 +518,7 @@ const sessions = new ConversationStore();
 const claudeObserver = new ClaudeObserver(sessions, {
   rollouts: new RolloutProgress({ homeOf: id => tabs.get(id)?.codexHome }),
 }).start();
-// The agents' record: what their sessions use, their token usage and Activity's times, on this
-// computer only. Dashboard and Harness are built on it, so it is always kept (#517).
+// The live agents' record is independent of Dashboard's optional log scans.
 const harnessRecord = new HarnessRecord({ dataDir });
 // What Activity observes, kept for Dashboard's Time view and for the timeline after a restart
 // (activity-log.js). Rows take back their intervals as the tabs are restored, so this is set up
@@ -605,20 +602,21 @@ const removing = new Set();
 const cloning = new Set();
 // The code-server manager of the tabs on Windows, and those of the WSL distributions in use.
 const codeServers = createServerRegistry({ createWsl: createWslServers });
-// Token usage from the agents' logs, here and in the connected WSL distributions, for the
-// Dashboard (src/usage/). It is part of the agents' record.
-// Its calls go to the worktree their tool calls worked in, among the listed repositories' worktrees
-// (`repositories` is created below; the list is read only when a read starts).
-const tokenUsage = new TokenUsage({
-  dataDir, sources: () => usageSources(codeServers),
-  worktrees: worktreeLister({
-    repos: () => (repositories.list || []).map((repo) => repo.path),
-    cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),
-    read: (repo) => gitWorktrees(repo),
-  }),
+const dashboardUsage = createUsageFeed({
+  enabled: config.usageFromLogs,
+  tokens: {
+    dataDir, sources: () => usageSources(codeServers),
+    worktrees: worktreeLister({
+      repos: () => (repositories.list || []).map((repo) => repo.path),
+      cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),
+      read: (repo) => gitWorktrees(repo),
+    }),
+  },
+  pulls: { dataDir, remote: githubRemote, mergedPulls, pullRework },
+  knownFolders, runGit, activity: activityLog,
+  openPull: (target) => void openNumbered(target.folder, 'pull', target.number),
+  openSettings: () => openSettingsDialog('general', 'usageFromLogs'),
 });
-// The merged pull requests those tokens went into, asked of GitHub with gh and kept for a while.
-const pullUsage = new PullUsage({ dataDir, remote: githubRemote, mergedPulls, pullRework });
 let tokenUsageTimer;
 let win;
 let sidebar;
@@ -1268,6 +1266,10 @@ const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, set
   rememberCandidate, readVsix, localExtensions, saveSources: sourcesPane.save,
   // A new stalled period shows on the Dashboard at once.
   dashboardChanged: () => visualizer.refreshStalled(),
+  usageChanged: () => {
+    dashboardUsage.setEnabled(config.usageFromLogs);
+    void visualizer.refreshUsage();
+  },
   outboundChanged: () => securityFeed?.refresh(),
 });
 
@@ -1646,18 +1648,7 @@ const visualizer = createVisualizer({
   dismissSubagent,
   revealSession,
   stalled,
-  usage: {
-    refresh: async () => {
-      const counted = await tokenUsage.refresh();
-      return (await pullUsage.refresh()) || counted;
-    },
-    data: (tab) => usageData(tokenUsage, { known: knownFolders(), active: tab, runGit, activity: activityLog, pulls: pullUsage }),
-    refreshPulls: () => pullUsage.refresh({ force: true }),
-    openPull: (key) => {
-      const target = pullUsage.shown.get(key);
-      if (target) void openNumbered(target.folder, 'pull', target.number);
-    },
-  },
+  usage: dashboardUsage,
   teamSources: () => teamSources(codeServers),
   prepareWeb: (tab, tool, ask) => prepareWeb(dataDir, tool === 'office' ? codeServers.local() : codeServers.forFolder(tab.folder),
     tool, ask, require('./self-update/net')),
@@ -1887,7 +1878,7 @@ function finishQuit(event) {
   harnessRecord.flush();
   activityLog.stop();
   clearInterval(tokenUsageTimer);
-  tokenUsage.stop();
+  dashboardUsage.setEnabled(false);
   clearTimeout(tabSaveTimer);
   const saved = tabsRestored ? saveTabs() : null;
   clearInterval(usageRefreshTimer);
@@ -2120,8 +2111,8 @@ function startBackgroundServices() {
   // Read the agents' logs now and then while the Dashboard is closed too: Claude Code deletes
   // transcripts after 30 days by default. The first read waits until the tabs have started.
   tokenUsageTimer = setTimeout(() => {
-    void tokenUsage.scan();
-    tokenUsageTimer = setInterval(() => void tokenUsage.scan(), 30 * 60 * 1000);
+    void dashboardUsage.scan();
+    tokenUsageTimer = setInterval(() => void dashboardUsage.scan(), 30 * 60 * 1000);
   }, 60 * 1000);
   // Clicks on notifications from before the app (re)started, once their tabs are back; one that
   // started the app comes now. A toast without a tab is one from an older version. Windows

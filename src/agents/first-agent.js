@@ -1,6 +1,7 @@
 // Ask before restoring tabs or preparing any extensions. Canceling must leave
 // the next launch free to ask again, including after a failed settings write.
 const { t } = require('../i18n');
+const { providerOf } = require('./providers');
 const { AGENTS, extensionListForAgents } = require('./agents');
 
 /**
@@ -23,12 +24,26 @@ async function chooseFirstAgent(config, ask, save) {
   if (!defaultAgent) return false;
   const agents = checkboxChecked ? offered : [defaultAgent];
   const choice = { agents, defaultAgent };
+  for (const id of agents) {
+    const approval = providerOf(id)?.chat.approval;
+    if (!approval || !config.unsetApprovals.includes(approval.key)) continue;
+    const { message, detail, buttons } = approval.question();
+    const answer = await ask({
+      message,
+      detail: [detail, t("Check the mode next to the chat input. Your organization's rules still apply.")].join('\n\n'),
+      buttons: [...buttons, t('Quit')],
+      cancelId: buttons.length,
+    });
+    if (answer.response !== 0 && answer.response !== 1) return false;
+    choice[approval.key] = answer.response === 0 ? 'manual' : approval.automatic;
+  }
   try {
-    save({ ...config, ...choice }, ['agents', 'defaultAgent']);
+    save({ ...config, ...choice }, Object.keys(choice));
   } catch (error) {
     await ask({ type: 'error', message: t('Could not save the agent choice.'), detail: error.message, buttons: [t('Quit')] });
     return false;
   }
+  config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(choice, key));
   Object.assign(config, choice, { extensions: extensionListForAgents(agents, config.extensions), needsAgentChoice: false });
   return true;
 }
