@@ -17,8 +17,9 @@ const { parsePolicy } = require('../src/network/policy');
 
 const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
 const target = path.join(__dirname, '..', 'native', 'core', 'target');
-const exe = [process.env.WORKTABS_CORE_EXE, path.join(target, 'release', name), path.join(target, 'debug', name)]
-  .find((file) => file && fs.existsSync(file));
+// The newest build: an older one of the other profile may speak another protocol.
+const exe = process.env.WORKTABS_CORE_EXE || [path.join(target, 'release', name), path.join(target, 'debug', name)]
+  .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
 
 /** Echoes what it gets. */
 async function echoServer(t) {

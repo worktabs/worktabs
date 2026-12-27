@@ -87,8 +87,8 @@ struct Member {
 struct Seen {
     started: u64,
     name: String,
-    /// Its parent has ended, so the parent cannot say which tab it belongs to.
-    orphan: bool,
+    /// None once it ended: then it cannot say which tab this one belongs to.
+    parent: Option<u32>,
 }
 
 #[derive(Default)]
@@ -223,7 +223,7 @@ impl Tracker {
                 let seen = Seen {
                     started: p.started,
                     name: p.name.clone(),
-                    orphan: parent(p).is_none(),
+                    parent: parent(p).map(|parent| parent.pid),
                 };
                 (p.pid, seen)
             })
@@ -292,8 +292,9 @@ impl Tracker {
         (opened, ended)
     }
 
-    /// The scope a process belongs to. One whose parent ended before a list named it, such as
-    /// what `cmd /c start` leaves behind, is told by the token in its environment.
+    /// The scope a process belongs to. Where a parent ended before a list named it, such as what
+    /// `cmd /c start` leaves behind, the token in the environment of the process it started tells
+    /// the scope, for that process and everything below it.
     fn scope_of(
         &mut self,
         pid: u32,
@@ -302,33 +303,42 @@ impl Tracker {
         if let Some(member) = self.members.get(&pid) {
             return Some(member.scope.clone());
         }
-        let seen = self.processes.get(&pid)?;
         let first = self
             .roots
             .values()
             .filter_map(|root| self.members.get(&root.pid))
             .map(|root| root.started)
             .min()?;
-        if !seen.orphan || seen.started < first || self.strangers.contains_key(&pid) {
+        // Up to the one without a parent. What started before every tab belongs to none.
+        let mut line = vec![pid];
+        let (orphan, started) = loop {
+            let at = line[line.len() - 1];
+            let seen = self.processes.get(&at).filter(|p| p.started >= first)?;
+            match seen.parent {
+                Some(parent) if line.contains(&parent) => return None,
+                Some(parent) => line.push(parent),
+                None => break (at, seen.started),
+            }
+        };
+        if self.strangers.contains_key(&orphan) {
             return None;
         }
-        let started = seen.started;
-        let variables = environment(pid).unwrap_or_default();
+        let variables = environment(orphan).unwrap_or_default();
         let scope = self
             .roots
             .iter()
             .find(|(_, root)| variables.contains(&root.token))
             .map(|(scope, _)| scope.clone());
-        match &scope {
-            Some(scope) => {
-                let scope = scope.clone();
-                self.members.insert(pid, Member { scope, started });
-            }
-            None => {
-                self.strangers.insert(pid, started);
-            }
+        let Some(scope) = scope else {
+            self.strangers.insert(orphan, started);
+            return None;
+        };
+        for pid in line {
+            let started = self.processes[&pid].started;
+            let scope = scope.clone();
+            self.members.insert(pid, Member { scope, started });
         }
-        scope
+        Some(scope)
     }
 }
 
@@ -593,6 +603,32 @@ mod tests {
         // What it starts from now on is the tab's too.
         let child = [tcp(15, "10.0.0.2:5004", "203.0.113.5:443")];
         assert_eq!(scopes(&mut tracker, &machine, &child), ["a"]);
+
+        // A tool under such an orphan is found though the orphan itself has no connection. One
+        // under a program from before the tab is not even looked at.
+        let mut tracker = Tracker::default();
+        tracker.watch("a".into(), 10, TOKEN.into());
+        let machine = [
+            process(10, 1, 5),
+            process(12, 90, 3),
+            process(13, 91, 7),
+            process(15, 13, 8),
+            process(16, 15, 9),
+            process(17, 12, 9),
+        ];
+        read.borrow_mut().clear();
+        tracker.follow(&machine);
+        let sockets = [
+            tcp(16, "10.0.0.2:5001", "203.0.113.5:443"),
+            tcp(17, "10.0.0.2:5002", "203.0.113.5:443"),
+        ];
+        let (opened, _) = tracker.compare(&sockets, || 1, environment);
+        assert_eq!(opened.len(), 1);
+        assert_eq!(
+            (opened[0].scope.as_str(), opened[0].process.as_str()),
+            ("a", "p16")
+        );
+        assert_eq!(*read.borrow(), [13]);
 
         // macOS gives an orphan to launchd, but it keeps its group.
         let grouped = |pid, parent, started, group| Process {
