@@ -12,7 +12,7 @@ const { themeSettings } = require('./theme-settings');
 const { openHarnessFile } = require('./harness-file');
 const { defaultAppHost, openWithDefaultApp } = require('./default-app');
 const { openClaudeConversation, newClaudeConversation, showClaudeChat } = require('./claude');
-const { codexActive, revealCodexThread, newCodexConversation, showCodexChat } = require('./codex');
+const { codexActive, codexInstalled, revealCodexThread, newCodexConversation, showCodexChat } = require('./codex');
 
 const selectTheme = themeSettings({
   // Workspace and folder settings belong to the project, never to the
@@ -27,6 +27,9 @@ function activate(context) {
   // start the local server until VS Code grants workspace trust.
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => postToApp('/theme', {})));
   if (vscode.workspace.isTrusted) return activateTrusted(context);
+  // An update waits for a tab where Codex may be working unseen. VS Code leaves an extension that
+  // Restricted Mode turns off out of this list, so the app need not wait for this tab.
+  if (!codexInstalled(vscode)) postToApp('/helper', { codexOff: true });
   const listener = vscode.workspace.onDidGrantWorkspaceTrust(() => {
     listener.dispose();
     activateTrusted(context);

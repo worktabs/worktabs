@@ -195,7 +195,7 @@ test('Restart now checks the tabs once from either card and restores its label',
     assert.equal(button.getAttribute('aria-disabled'), 'true');
     assert.equal(button.disabled, undefined);
   }
-  checks[0]({ busy: [], unobserved: false });
+  checks[0]({ busy: [], unobserved: [] });
   await settle();
   for (const button of cards) {
     assert.equal(button.textContent, 'Restart now');

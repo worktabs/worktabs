@@ -62,6 +62,15 @@ test('Codex reports count only from a tab that runs', () => {
   hooks.emit('codex-observer', 'stopped');
   assert.equal(tabs.get('local').codexObserved, true);
   assert.equal(tabs.get('stopped').codexObserved, undefined);
+  // Codex is off until the folder is trusted and the helper registers.
+  hooks.emit('codex-off', 'local');
+  hooks.emit('codex-off', 'stopped');
+  hooks.emit('codex-off', 'gone');
+  assert.equal(tabs.get('local').codexOff, true);
+  assert.equal(tabs.get('stopped').codexOff, undefined);
+  hooks.emit('helper', 'local', { port: 1, token: 'a' });
+  assert.equal(tabs.get('local').codexOff, false);
+  assert.deepEqual(calls.pop(), ['helper', 'local', { port: 1, token: 'a' }]);
   hooks.emit('codex-usage', 'local', { type: 'codex-account' }, 1);
   hooks.emit('codex-usage', 'stopped', { type: 'codex-account' }, 1);
   hooks.emit('usage', {});

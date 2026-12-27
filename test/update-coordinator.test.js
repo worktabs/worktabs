@@ -14,8 +14,8 @@ function setup(overrides = {}) {
   const tabs = new Map([['a', { id: 'a', server: 'running' }]]);
   const deps = {
     tabs: () => tabs, changed: () => {}, busyError: () => 'busy', startingError: () => 'tab started',
-    waitDetail: (unknown) => unknown ? 'unknown Codex' : 'busy tab', resumeDetail: () => 'resuming',
-    risks: async () => ({ busy: [], unobserved: false }), sleep: async () => {},
+    waitDetail: (_busy, unknown) => unknown.length ? 'unknown Codex' : 'busy tab', resumeDetail: () => 'resuming',
+    risks: async () => ({ busy: [], unobserved: [] }), sleep: async () => {},
     pause: (tab) => { events.push(`pause ${tab.id}`); tab.server = 'stopped'; },
     start: async (tab) => { events.push(`start ${tab.id}`); tab.server = 'running'; },
     log: (line) => events.push(line), ...overrides,
@@ -80,7 +80,7 @@ test('a transaction prepares before pausing and always resumes before publishing
 
 test('cancel while waiting leaves tabs running and suppresses old progress after a new run begins', async () => {
   const delay = deferred();
-  const { coordinator, events, execute } = setup({ risks: async () => ({ busy: ['a'], unobserved: true }), sleep: () => delay.promise });
+  const { coordinator, events, execute } = setup({ risks: async () => ({ busy: ['a'], unobserved: ['a'] }), sleep: () => delay.promise });
   const pending = execute();
   await flush();
   assert.equal(coordinator.state.detail, 'unknown Codex');
@@ -101,7 +101,7 @@ test('a tab starting during the risk read prevents the switch', async () => {
   const pending = execute();
   await flush();
   tabs.set('b', { id: 'b', server: 'starting' });
-  risk.resolve({ busy: [], unobserved: false });
+  risk.resolve({ busy: [], unobserved: [] });
   assert.equal(await pending, false);
   assert.equal(coordinator.state.detail, 'tab started');
   assert.deepEqual(events, ['prepare', 'tab started']);
@@ -164,9 +164,9 @@ function agentSetup(busy) {
     restartDetail: (names) => `restart ${names.join(',')}`, settleDetail: (names) => `settle ${names.join(',')}`,
     risks: async (scope) => {
       reads.push(scope?.agent || 'all');
-      if (scope) return { busy: [], deferrable: [context.tabs.get('b')], unobserved: false };
+      if (scope) return { busy: [], deferrable: [context.tabs.get('b')], unobserved: [] };
       const still = busy.shift() || [];
-      return { busy: still, busyTabs: still.map((id) => context.tabs.get(id)), unobserved: false };
+      return { busy: still, busyTabs: still.map((id) => context.tabs.get(id)), unobserved: [] };
     },
   });
   context.tabs.set('b', { id: 'b', name: 'B', server: 'running' });
@@ -213,9 +213,9 @@ test('deferred tabs restart one per read of the risks, so one busy again by then
   tabs.set('c', { id: 'c', name: 'C', server: 'running' });
   const reads = [[], ['c'], []];
   deps.risks = async (scope) => {
-    if (scope) return { busy: [], deferrable: [tabs.get('b'), tabs.get('c')], unobserved: false };
+    if (scope) return { busy: [], deferrable: [tabs.get('b'), tabs.get('c')], unobserved: [] };
     const still = reads.shift() || [];
-    return { busy: still, busyTabs: still.map((id) => tabs.get(id)), unobserved: false };
+    return { busy: still, busyTabs: still.map((id) => tabs.get(id)), unobserved: [] };
   };
   deps.sleep = async () => { events.push('wait'); };
   assert.equal(await execute(), true);
@@ -265,13 +265,13 @@ test('a cancelled run that ends late leaves the deferred tabs of the run after i
   });
   tabs.set('b', { id: 'b', name: 'B', server: 'running' });
   // The first run waits for b, and is cancelled while it sleeps.
-  deps.risks = async () => ({ busy: ['B'], busyTabs: [tabs.get('b')], unobserved: false });
+  deps.risks = async () => ({ busy: ['B'], busyTabs: [tabs.get('b')], unobserved: [] });
   const old = coordinator.execute(coordinator.begin([{ kind: 'extension' }], 'old'), strategy);
   await flush();
   coordinator.cancel();
   // The next is one agent's: it leaves b running, and waits for it to be idle to restart it.
-  deps.risks = async (scope) => (scope ? { busy: [], deferrable: [tabs.get('b')], unobserved: false }
-    : { busy: busy ? ['B'] : [], busyTabs: busy ? [tabs.get('b')] : [], unobserved: false });
+  deps.risks = async (scope) => (scope ? { busy: [], deferrable: [tabs.get('b')], unobserved: [] }
+    : { busy: busy ? ['B'] : [], busyTabs: busy ? [tabs.get('b')] : [], unobserved: [] });
   const next = coordinator.execute(coordinator.begin([{ kind: 'import' }], 'next'),
     { ...strategy, agent: 'codex', release: () => events.push('release') });
   await flush();
@@ -299,7 +299,7 @@ test('going back stops the deferred tabs once idle, and restarts them with the o
 
 test('a batch that is not one agent\'s waits for every busy tab and defers none', async () => {
   const scopes = [];
-  const { execute, strategy } = setup({ risks: async (scope) => { scopes.push(scope); return { busy: [], unobserved: false }; } });
+  const { execute, strategy } = setup({ risks: async (scope) => { scopes.push(scope); return { busy: [], unobserved: [] }; } });
   strategy.apply = async (_prepared, _report, { deferred }) => ({ status: deferred.length ? 'failed' : 'done' });
   assert.equal(await execute(), true);
   assert.deepEqual(scopes, [undefined]);

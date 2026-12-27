@@ -321,6 +321,7 @@ test('a start waits for repository settings and duplicate starts share its compl
   assert.equal(starts[0].options.shareSettings, folder('primary'));
   assert.equal(tab.server, 'running');
   assert.equal(tab.codexObserved, false);
+  assert.equal(tab.codexOff, false);
 });
 
 test('account changes keep separate browser origins and recover each one across restarts', async () => {

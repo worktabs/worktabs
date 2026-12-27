@@ -438,7 +438,7 @@ function service(overrides = {}) {
     find: async () => found,
     stage: async (_release, onProgress) => { onProgress(5, 100); return { staged: '/s', container: '/c' }; },
     swap: (staged, version, relaunch) => calls.push(['swap', staged.staged, version, relaunch]),
-    risks: async () => ({ busy: [], unobserved: false }),
+    risks: async () => ({ busy: [], unobserved: [] }),
     quit: () => calls.push(['quit']),
     skipped: () => skipped,
     skip: (version) => { skipped = version; },
@@ -457,7 +457,7 @@ test('opting out drops stale checks, offers and a pending preview restart', asyn
   const { update, calls } = service({
     find: async (options) => newestRelease([release('0.6.0-preview.1', { prerelease: true })], '0.5.2', WIN, options),
     savePreviewReleases: (enabled) => saved.push(enabled),
-    risks: async () => ({ busy: ['tab'], unobserved: false }),
+    risks: async () => ({ busy: ['tab'], unobserved: [] }),
     sleep: async () => update.setPreviewReleases(false),
   });
   update.setPreviewReleases(true);
@@ -581,7 +581,7 @@ test('restarting waits for the busy tabs, can be canceled, and then quits to rel
   let busy = ['repo-a'];
   let rounds = 0;
   const { update, calls } = service({
-    risks: async () => ({ busy, unobserved: false }),
+    risks: async () => ({ busy, unobserved: [] }),
     sleep: async () => { if (++rounds === 2) busy = []; },
   });
   await update.check();
@@ -593,7 +593,7 @@ test('restarting waits for the busy tabs, can be canceled, and then quits to rel
   assert.deepEqual(calls.at(-1), ['swap', '/s', '0.6.0', true]);
 
   // Canceled from the card while it waits.
-  const second = service({ risks: async () => ({ busy: ['repo-b'], unobserved: false }), sleep: async () => second.update.cancel() });
+  const second = service({ risks: async () => ({ busy: ['repo-b'], unobserved: [] }), sleep: async () => second.update.cancel() });
   await second.update.check();
   await second.update.start();
   await second.update.restart();
@@ -621,7 +621,7 @@ test('a second restart while the tabs are checked waits for the same check', asy
   const second = update.restart();
   assert.equal(first, second);
   assert.equal(finishes.length, 1);
-  finishes[0]({ busy: [], unobserved: false });
+  finishes[0]({ busy: [], unobserved: [] });
   await Promise.all([first, second]);
   assert.deepEqual(calls, [['quit']]);
 
@@ -629,7 +629,7 @@ test('a second restart while the tabs are checked waits for the same check', asy
   update.quitCanceled();
   const again = update.restart();
   assert.equal(finishes.length, 2);
-  finishes[1]({ busy: [], unobserved: false });
+  finishes[1]({ busy: [], unobserved: [] });
   await again;
   assert.deepEqual(calls, [['quit'], ['quit']]);
 });
@@ -645,7 +645,7 @@ test('a restart after a canceled wait starts a new check', async () => {
   const second = update.restart();
   assert.notEqual(first, second);
   assert.equal(finishes.length, 2);
-  for (const finish of finishes) finish({ busy: [], unobserved: false });
+  for (const finish of finishes) finish({ busy: [], unobserved: [] });
   await Promise.all([first, second]);
 });
 

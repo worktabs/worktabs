@@ -19,6 +19,11 @@ async function revealCodexThread(api, threadId) {
   }
 }
 
+// Whether this window has the Codex extension, started or not.
+function codexInstalled(api) {
+  return Boolean(api.extensions.getExtension('openai.chatgpt'));
+}
+
 // Whether the Codex extension has started in this window. Before an update, a tab whose Codex
 // started but whose proxy never reported in may be working where Worktabs cannot see it.
 function codexActive(api) {
@@ -47,4 +52,4 @@ async function showCodexChat(api) {
   }
 }
 
-module.exports = { codexActive, revealCodexThread, newCodexConversation, showCodexChat };
+module.exports = { codexActive, codexInstalled, revealCodexThread, newCodexConversation, showCodexChat };
