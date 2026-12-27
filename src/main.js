@@ -151,7 +151,7 @@ const { RepositoryService } = require('./repos/repository-service');
 const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
 const { createCloneCoordinator } = require('./repos/clone-coordinator');
-const { checkedTask, describeTask, firstPrompt, suggestBranch, suggestsBranches } = require('./repos/task');
+const { checkedTask, describeTask, firstPrompt, suggestBranch } = require('./repos/task');
 const { codeServerBuildSha256, findUpdates, getJson, startupExtensions } = require('./code-server/updates');
 const { releaseAgeDays } = require('./code-server/release-age');
 const { createSelfUpdate } = require('./self-update/self-update');
@@ -1368,8 +1368,8 @@ function helperExtensions() {
 
 // ---- Adding and removing worktrees ---------------------------------------------------------
 
-const { addWorktreeDialog, addingTo, addWorktreeTab } = createWorktreeAdding({
-  accountLabel: repo => accounts?.label(repo, config.defaultAgent), suggests: () => suggestsBranches(config.defaultAgent),
+const { addWorktreeDialog, addingTo, addWorktreeTab, suggestWorktreeBranch } = createWorktreeAdding({
+  accountLabel: repo => accounts?.label(repo, config.defaultAgent), defaultAgent: () => config.defaultAgent, suggestBranch: suggestProjectBranch,
   dialogs, windowOpen: () => Boolean(win), remotes: () => repositories.remotes, githubRepo, addWorktree,
   setBranchLink, gitMessage, firstPrompt, openTab, tabs, forgetFocus: appDialogs.forgetFocus,
   send: (channel, ...args) => {
@@ -1821,7 +1821,7 @@ registerIpc(ipcMain, appIpcRoutes({
   },
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
-  suggestBranch: suggestProjectBranch,
+  suggestBranch: suggestWorktreeBranch,
   cloneRequests,
   fromSettingsDialog: appDialogs.fromSettingsDialog,
   setMultipleAccounts,

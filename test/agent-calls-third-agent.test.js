@@ -16,6 +16,9 @@ const { UsagePolling } = require('../src/agents/usage-polling');
 const { readUsage } = require('../src/agents/usage-refresh');
 const { suggestBranch, suggestsBranches } = require('../src/repos/task');
 const { worktreeDialog } = require('../src/window/message-box');
+const { translator } = require('../src/i18n/translate');
+const { AGENT_NAMES } = require('../src/agents/agent-names');
+const { formKey } = require('../src/dialog/keys');
 const { Document } = require('./support/sidebar-dom');
 const { tempDir } = require('./support');
 const { addSampleAgent } = require('./support/sample-agent');
@@ -77,17 +80,19 @@ test('it has no command line: nothing is looked up or run, and a branch name is 
 // process reads in the task field.
 function addForm(dialog, task) {
   const document = new Document();
-  for (const id of ['add', 'add-repo', 'add-task-label', 'add-task', 'add-task-hint', 'add-branch', 'add-branch-hint',
+  for (const id of ['add', 'add-repo', 'add-task-label', 'add-task', 'add-task-hint', 'add-suggestion-hint', 'add-branch', 'add-branch-hint',
     'add-suggest', 'add-create', 'add-cancel', 'worktree-account']) {
     const element = document.createElement('div');
     element.setAttribute('id', id);
     document.body.append(element);
   }
   const asked = [];
+  const created = [];
   const context = vm.createContext({
-    document, setTimeout: () => 0, clearTimeout: () => {}, t: (text) => text,
+    document, setTimeout: () => 0, clearTimeout: () => {}, t: translator(), AGENT_NAMES, formKey, answer() {},
     window: { host: { worktree: {
       task: async () => task,
+      create: async (...args) => { created.push(args); return {}; },
       suggest: async () => { asked.push('suggest'); return { name: 'feat/suggested' }; },
       plan: async () => ({ from: 'new', folder: 'repo-branch', base: 'main', copies: 0 }),
     } } },
@@ -98,13 +103,14 @@ function addForm(dialog, task) {
   const field = (id) => document.getElementById(id);
   const type = async (text) => {
     field('add-task').value = text;
-    context.update();
+    field('add-task').dispatchEvent({ type: 'input' });
   };
-  return { context, field, type, asked };
+  const enter = () => context.addFormKey({ key: 'Enter', preventDefault() {} });
+  return { context, field, type, asked, created, enter };
 }
 
 test('the add-worktree form offers it no suggestion, and still fills in a pull request\'s branch', async () => {
-  const dialog = worktreeDialog({ repo: 'repo', name: 'repo', suggests: suggestsBranches('sample') });
+  const dialog = worktreeDialog({ repo: 'repo', name: 'repo', suggestionAgent: 'sample' });
   const words = addForm(dialog, { kind: 'text', text: 'Widen' });
   assert.equal(words.field('add-task-hint').textContent, '');
   await words.type('Widen');
@@ -121,12 +127,72 @@ test('the add-worktree form offers it no suggestion, and still fills in a pull r
   assert.equal(pull.field('add-suggest').hidden, false);
   assert.deepEqual([...words.asked, ...pull.asked], []);
 
-  const other = addForm(worktreeDialog({ repo: 'repo', name: 'repo', suggests: suggestsBranches('codex') }), { kind: 'text', text: 'Widen' });
-  await other.type('Widen');
-  assert.equal(other.field('add-suggest').hidden, false);
-  assert.notEqual(other.field('add-task-hint').textContent, '');
-  await other.context.suggest();
-  assert.equal(other.field('add-branch').value, 'feat/suggested');
+  assert.equal(words.field('add-suggestion-hint').hidden, true);
+  assert.match(pull.field('add-suggestion-hint').textContent, /uses the PR branch without asking/);
+});
+
+test('the form discloses the recipient and inputs before Enter or the suggestion button', async () => {
+  const issue = { kind: 'issue', number: 20, title: 'Widen' };
+  const form = addForm(worktreeDialog({ repo: 'repo', suggestionAgent: 'codex' }), issue);
+  const hint = form.field('add-suggestion-hint');
+  assert.match(hint.textContent, /Codex.*task text.*issue number and title.*up to 15 recent local and remote branch names/);
+  assert.match(hint.textContent, /Enter.*Type a branch name/);
+  await form.type('#20');
+  assert.equal(form.field('add-suggest').hidden, false);
+  assert.match(form.field('add-task-hint').textContent, /Reading from GitHub/);
+  assert.equal(hint.hidden, false);
+  assert.deepEqual(form.asked, []);
+  form.enter();
+  await new Promise(setImmediate);
+  assert.match(form.field('add-task-hint').textContent, /#20 Widen/);
+  assert.match(hint.textContent, /Codex/);
+  assert.deepEqual(form.asked, ['suggest']);
+  assert.equal(form.field('add-branch').value, 'feat/suggested');
+
+  const words = addForm(worktreeDialog({ repo: 'repo', github: false, suggestionAgent: 'claude' }), { kind: 'text', text: 'Widen' });
+  await words.type('Widen');
+  assert.match(words.field('add-suggestion-hint').textContent, /Claude Code.*task text.*15 recent local and remote branch names/);
+  assert.doesNotMatch(words.field('add-suggestion-hint').textContent, /issue/);
+  assert.match(words.field('add-task-hint').textContent, /editable chat draft/);
+  words.field('add-suggest').click();
+  await new Promise(setImmediate);
+  assert.deepEqual(words.asked, ['suggest']);
+});
+
+test('changing the task during a GitHub lookup cancels the pending suggestion', async () => {
+  const lookup = Promise.withResolvers();
+  const form = addForm(worktreeDialog({ repo: 'repo', suggestionAgent: 'codex' }), lookup.promise);
+  await form.type('#20');
+  form.enter();
+  await form.type('Something else');
+  lookup.resolve({ kind: 'issue', number: 20, title: 'Original' });
+  await new Promise(setImmediate);
+  assert.deepEqual(form.asked, []);
+  assert.equal(form.field('add-suggest').disabled, false);
+});
+
+test('typing a branch name or using a PR branch skips the naming request', async () => {
+  const dialog = worktreeDialog({ repo: 'repo', suggestionAgent: 'codex' });
+  const task = { kind: 'text', text: 'Widen' };
+  const manual = addForm(dialog, task);
+  await manual.type(task.text);
+  manual.field('add-branch').value = 'feat/widen';
+  manual.enter();
+  await new Promise(setImmediate);
+  assert.deepEqual(manual.created, [['repo', 'feat/widen', task]]);
+  assert.deepEqual(manual.asked, []);
+
+  const pull = addForm(dialog, { kind: 'pull', number: 7, title: 'Fix', head: 'fix/sleep', branch: 'fix/sleep' });
+  await pull.type('#7');
+  pull.enter();
+  await new Promise(setImmediate);
+  assert.equal(pull.field('add-branch').value, 'fix/sleep');
+  assert.match(pull.field('add-suggestion-hint').textContent, /uses the PR branch without asking/);
+  pull.field('add-suggest').click();
+  await new Promise(setImmediate);
+  assert.deepEqual(pull.asked, []);
+  await pull.type('A different task');
+  assert.match(pull.field('add-suggestion-hint').textContent, /Codex/);
 });
 
 test('usage limits of an agent without accounts are those of the sign-in where the tab runs', () => {
