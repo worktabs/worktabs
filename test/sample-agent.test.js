@@ -61,9 +61,10 @@ test('config.json and Settings take it as itself and install only its extension'
 test('the first-start question offers it, by itself or with every agent', async (t) => {
   addSampleAgent(t);
   const choose = async (response, checkboxChecked) => {
-    const config = { needsAgentChoice: true, agents: ['claude'], defaultAgent: 'claude', extensions: [] };
+    const config = { needsAgentChoice: true, unsetApprovals: ['permissionMode', 'codexApprovalMode'], agents: ['claude'], defaultAgent: 'claude', extensions: [] };
     let asked;
     const done = await chooseFirstAgent(/** @type {any} */ (config), async (options) => {
+      if (asked) return { response: 0, checkboxChecked: false };
       asked = options;
       return { response, checkboxChecked };
     }, () => {});
@@ -187,6 +188,32 @@ test('Settings lists it, with no account group and no promise of branch names', 
   inputs[0].checked = false;
   inputs[0].dispatchEvent({ type: 'change' });
   assert.deepEqual([select.value, hint.hidden], ['sample', true]);
+});
+
+test('Settings asks for a mode on first enable and restores a saved one on re-enable', () => {
+  for (const [enabled, added, field, key, mode] of [
+    ['claude', 'codex', 'settings-codex-approval', 'codexApprovalMode', 'manual'],
+    ['codex', 'claude', 'settings-permission-mode', 'permissionMode', 'plan'],
+  ]) {
+    for (const saved of [false, true]) {
+      const page = settingsPage(settingsDialog({ agents: [enabled], defaultAgent: enabled,
+        ...(saved ? { [key]: mode } : { unsetApprovals: [key] }) }), {});
+      const select = page.byId(field);
+      const input = page.byId('settings-agent-list').querySelectorAll('input[name="settings-agents"]').find(row => row.value === added);
+      assert.equal(select.hidden, true);
+      input.checked = true;
+      input.dispatchEvent({ type: 'change' });
+      assert.equal(select.hidden, false);
+      assert.equal(select.value, saved ? mode : '');
+      select.value = mode;
+      for (const checked of [false, true]) {
+        input.checked = checked;
+        input.dispatchEvent({ type: 'change' });
+        assert.equal(select.value, mode);
+        assert.equal(select.hidden, !checked);
+      }
+    }
+  }
 });
 
 test('without accounts of its own a tab of it chooses none; with them, its own sign-in', (t) => {

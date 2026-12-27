@@ -12,7 +12,14 @@ Get the installer or the zip for Windows, or the zip for macOS, from [Releases](
 - (Optional) WSL2. Repositories inside WSL can be opened too ([wsl.md](wsl.md)). git is also needed inside WSL
 - To build from source, you also need Node.js and npm
 
-On first launch, choose Claude Code or Codex for new tabs. To use both, check **Enable both agents** before choosing the default. You can change either setting in **Settings > Agents**.
+On first launch, choose Claude Code or Codex for new tabs. To use both, check **Enable both agents** before choosing the default. Worktabs then asks how to handle approvals for new conversations with each agent.
+
+- **Claude Code** asks before edits or commands that need permission in **Manual** mode. In **Auto**, Claude Code can allow or block an action without asking you.
+- **Codex** lets you decide when it needs permission with **Ask for approval**. With **Approve for me**, a reviewer can allow or deny eligible requests without asking you. The sandbox stays on. This does not grant Full Access. If the extension lacks automatic review or your organization disables it, Codex keeps its current mode, usually **Ask for approval**.
+
+Check the mode next to the chat input in each extension. Your organization's rules still apply. Resuming a conversation preserves its permissions.
+
+Choosing **Quit** during setup discards your answers. To change your choices or enable another agent later, open **Settings > Agents**. Choose a mode for any newly enabled agent without a saved preference before you click **Save**.
 
 Worktabs downloads code-server from GitHub and the selected extensions from Open VSX. It also installs a language pack if needed. Desktop VS Code is optional. You can [import a compatible extension](extensions.md) from desktop VS Code or a VSIX if the publisher allows it.
 

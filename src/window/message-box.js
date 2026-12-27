@@ -106,9 +106,9 @@ function lacking(key, has) {
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
 /** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
- *   accountProfiles?: { id: string, agent: string, name: string }[], permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
+ *   unsetApprovals?: string[], accountProfiles?: { id: string, agent: string, name: string }[], permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
 function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
-  permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
+  permissionMode = 'auto', unsetApprovals = [], idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
   return {
     kind: 'settings',
     platform: text(platform),
@@ -131,6 +131,7 @@ function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMo
     codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
     // As the settings file has them: the page shows a value it does not offer as it is.
     permissionMode: text(permissionMode),
+    ...(unsetApprovals.length ? { unsetApprovals } : {}),
     idleSuspendMinutes: Number.isFinite(idleSuspendMinutes) && idleSuspendMinutes >= 0 ? idleSuspendMinutes : 0,
     locale: text(locale),
     systemLanguage: text(systemLanguage),

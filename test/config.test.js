@@ -41,15 +41,33 @@ test('first choice applies before installation and persists without changing unr
     const selected = response ? 'codex' : 'claude';
     const agents = checkboxChecked ? ['claude', 'codex'] : [selected];
     const ids = { claude: 'Anthropic.claude-code', codex: 'OpenAI.chatgpt' };
+    const prompts = [];
     const ask = async (options) => {
-      assert.deepEqual(options.buttons.slice(0, 2), ['Claude Code', 'Codex']);
       assert.equal(options.cancelId, 2);
-      return { response, checkboxChecked };
+      if (options.checkboxLabel) {
+        assert.deepEqual(options.buttons.slice(0, 2), ['Claude Code', 'Codex']);
+        return { response, checkboxChecked };
+      }
+      prompts.push(options.buttons[0]);
+      assert.match(options.detail, /next to the chat input/);
+      if (options.buttons[0] === 'Ask for approval') {
+        assert.match(options.detail, /reviewer.*sandbox.*Full Access/);
+        assert.match(options.detail, /unavailable.*current mode/);
+      }
+      return { response: Number(options.buttons[0] === 'Manual'), checkboxChecked: false };
     };
     assert.equal(await chooseFirstAgent(config, ask, saveConfig), true);
+    assert.deepEqual(prompts, agents.map(agent => agent === 'claude' ? 'Manual' : 'Ask for approval'));
+    const saved = JSON.parse(fs.readFileSync(config.file, 'utf8'));
+    assert.equal(saved.permissionMode, agents.includes('claude') ? 'auto' : undefined);
+    assert.equal(saved.codexApprovalMode, agents.includes('codex') ? 'manual' : undefined);
     const root = path.dirname(config.file);
     for (const settings of [config, loadConfig(root, root, false)]) {
       assert.equal(settings.needsAgentChoice, false);
+      assert.deepEqual(settings.unsetApprovals, config.unsetApprovals);
+      assert.equal(settings.permissionMode, 'auto');
+      assert.equal(settings.codexApprovalMode, agents.includes('codex') ? 'manual' : 'auto-review');
+      assert.equal(await chooseFirstAgent(settings, assert.fail, assert.fail), true);
       assert.deepEqual(settings.agents, agents);
       assert.equal(settings.defaultAgent, selected);
       assert.equal('branchAgent' in settings, false);
@@ -57,6 +75,42 @@ test('first choice applies before installation and persists without changing unr
       assert.equal(settings.locale, 'ja');
     }
   }
+});
+
+test('first launch preserves saved permissions and only asks for missing choices', async (t) => {
+  const { chooseFirstAgent } = require('../src/agents/first-agent');
+  for (const permissionMode of ['plan', 'acceptEdits', '']) {
+    const config = configFrom(t, { permissionMode });
+    const prompts = [];
+    await chooseFirstAgent(config, async ({ buttons }) => {
+      prompts.push(buttons[0]);
+      return { response: 1, checkboxChecked: true };
+    }, saveConfig);
+    assert.deepEqual(prompts, ['Claude Code', 'Ask for approval']);
+    const saved = JSON.parse(fs.readFileSync(config.file, 'utf8'));
+    assert.equal(saved.permissionMode, permissionMode);
+    assert.equal(saved.codexApprovalMode, 'auto-review');
+  }
+  const config = configFrom(t, { codexApprovalMode: 'auto-review' });
+  const prompts = [];
+  await chooseFirstAgent(config, async ({ buttons }) => {
+    prompts.push(buttons[0]);
+    return { response: 0, checkboxChecked: true };
+  }, saveConfig);
+  assert.deepEqual(prompts, ['Claude Code', 'Manual']);
+  assert.equal(config.permissionMode, 'manual');
+  assert.equal(config.codexApprovalMode, 'auto-review');
+});
+
+test('quitting at the last approval question discards all first-run choices', async (t) => {
+  const { chooseFirstAgent } = require('../src/agents/first-agent');
+  const config = configFrom(t);
+  const original = structuredClone(config);
+  const choices = [1, 0, 2];
+  const ask = async () => ({ response: choices.shift(), checkboxChecked: true });
+  assert.equal(await chooseFirstAgent(config, ask, assert.fail), false);
+  assert.deepEqual(config, original);
+  assert.ok(!fs.existsSync(config.file));
 });
 
 test('quitting or failing to save the first choice leaves the profile unconfigured', async (t) => {
