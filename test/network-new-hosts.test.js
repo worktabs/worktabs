@@ -59,6 +59,26 @@ test('the first connection to a host is told once, and the host stays listed unt
   assert.equal(again.list().items[0].count, 2);
 });
 
+test('hosts inside this computer are not new, also when an earlier version listed them', (t) => {
+  const dir = tempDir(t);
+  const inside = ['localhost', 'abc123.LocalHost', 'localhost.', '127.0.0.1', '127.8.9.1', '::1', '[::1]', '::ffff:127.0.0.1'];
+  // A name can be pointed elsewhere at any time, and the others are other computers.
+  const outside = ['localhost.example', 'notlocalhost', '127.0.0.1.nip.io', 'localtest.me', '192.168.1.1', '10.0.0.5', 'fe80::1', '2002:7f00:1::', '64:ff9b::7f00:1'];
+  const hosts = open(dir);
+  hosts.load();
+  for (const host of inside) for (const path of ['core-local', 'electron-tabs']) assert.equal(hosts.seen(row(host, { path })), false, host);
+  assert.equal(hosts.list().total, 0);
+  for (const host of outside) assert.equal(hosts.seen(row(host)), true, host);
+  hosts.close();
+  const saved = JSON.parse(fs.readFileSync(hosts.file, 'utf8'));
+  const [first] = saved.new;
+  saved.new.unshift({ ...first, host: 'v0x1a2b.localhost' }, { ...first, host: '127.0.0.1' });
+  fs.writeFileSync(hosts.file, JSON.stringify(saved));
+  const again = open(dir);
+  again.load();
+  assert.deepEqual(names(again).sort(), [...outside].sort());
+});
+
 test('only what a tab sends counts, however it ended', (t) => {
   const hosts = open(tempDir(t));
   hosts.load();
