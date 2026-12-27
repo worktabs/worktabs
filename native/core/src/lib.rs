@@ -15,9 +15,11 @@
 pub mod auth;
 pub mod core;
 pub mod gate;
+pub mod history;
 pub mod net;
 pub mod policy;
 pub mod protocol;
 pub mod proxy;
 pub mod relay;
 pub mod socks;
+pub mod usage;

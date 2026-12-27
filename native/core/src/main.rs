@@ -8,8 +8,18 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 
 use worktabs_core::core::{Core, OUT_QUEUE};
 
+mod analysis;
+
+fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--analyze")) {
+        let _ = analysis::run();
+    } else {
+        proxy();
+    }
+}
+
 #[tokio::main]
-async fn main() {
+async fn proxy() {
     let (tx, mut rx) = tokio::sync::mpsc::channel::<serde_json::Value>(OUT_QUEUE);
     // One writer, so replies and events never interleave inside a line.
     let writer = std::thread::spawn(move || {
