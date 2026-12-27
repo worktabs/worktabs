@@ -278,9 +278,7 @@ class CodexObserver {
         thread.pulses?.clear();
         thread.promptItems?.clear();
         if (thread.turnId) thread.retired.add(thread.turnId);
-        this.clearCollaborations(id);
-        thread.pending.clear();
-        thread.waitFlags = [];
+        this.clearTurnWaits(thread);
       }
       thread.report = undefined;
       thread.turnId = p.turn.id;
@@ -291,9 +289,7 @@ class CodexObserver {
     } else if (method === 'turn/completed') {
       const state = { completed: 'done', failed: 'error', interrupted: 'idle' }[p.turn?.status];
       if (!state) return;
-      thread.pending.clear();
-      this.clearCollaborations(id);
-      thread.waitFlags = [];
+      this.clearTurnWaits(thread);
       thread.terminal = true;
       thread.state = state;
       thread.turnId ||= turnId;
@@ -329,10 +325,8 @@ class CodexObserver {
       // A transient network failure can retry within the same turn.
       if (p.willRetry) return;
       thread.terminal = true;
-      thread.pending.clear();
-      thread.waitFlags = [];
+      this.clearTurnWaits(thread);
       thread.state = 'error';
-      this.clearCollaborations(id);
       thread.conversation = true;
       return this.emit(thread, { outcome: 'failed' });
     } else {
@@ -502,6 +496,12 @@ class CodexObserver {
     child.conversation = true;
     if (!existing) child.state = 'working';
     this.emit(child);
+  }
+
+  clearTurnWaits(thread) {
+    thread.pending.clear();
+    this.clearCollaborations(thread.threadId);
+    thread.waitFlags = [];
   }
 
   clearCollaborations(id) {
