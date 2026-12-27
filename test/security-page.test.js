@@ -125,7 +125,7 @@ function setup({ core = 'active' } = {}) {
     pageLanguage: 'en', t: (/** @type {string} */ text, /** @type {any} */ args = {}) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]),
     module: undefined,
   });
-  for (const file of ['../agents/agent-names.js', 'security-model.js', 'security.js']) {
+  for (const file of ['../agents/agent-names.js', 'usage-model.js', 'security-model.js', 'security.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
   }
   const clock = { now: NOW };
