@@ -25,6 +25,11 @@ function fakeSession() {
   session.webRequest = Object.fromEntries(['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived']
     .map(name => [name, (_filter, listener) => { listeners[name] = listener; }]));
   const ask = (name, details) => new Promise(resolve => (listeners[name] ? listeners[name](details, resolve) : resolve({})));
+  // The headers a page gets once the session's handlers have seen its response.
+  const respond = async (details, responseHeaders = {}) => {
+    const answer = await ask('onHeadersReceived', { url: 'http://127.0.0.1:5001/', responseHeaders, ...details });
+    return answer.responseHeaders || responseHeaders;
+  };
   /**
    * @param {string} url
    * @param {{ webContentsId?: number, initiatorOrigin?: string, resourceType?: string }} [details]
@@ -46,7 +51,7 @@ function fakeSession() {
       }).on('error', reject);
     });
   }
-  return Object.assign(session, { send });
+  return Object.assign(session, { respond, send });
 }
 
 async function server(t) {
@@ -280,6 +285,38 @@ test('the outbound check runs before the webview cookie and the visualizer restr
   assert.deepEqual(denied.hits, []);
 });
 
+test('a page gets no WebRTC in Strict and Offline, and keeps it in Monitor and Standard', async () => {
+  const page = { resourceType: 'mainFrame', webContentsId: 1 };
+  const frame = { resourceType: 'subFrame', webContentsId: 1 };
+  const NAME = 'Connection-Allowlist';
+  for (const mode of ['monitor', 'standard', 'strict', 'offline']) {
+    const { outbound } = setup({ sources: { 1: TAB }, policy: policyOf({ scopes: [{ worktree: TAB.worktree, mode }] }) });
+    const session = fakeSession();
+    outbound.attach(session, 'tabs');
+    const cut = mode === 'strict' || mode === 'offline';
+    assert.equal(outbound.cutsWebRtc(/** @type {any} */ (TAB)), cut, mode);
+    for (const details of [page, frame]) assert.equal(NAME in await session.respond(details), cut, mode);
+    // Only a page carries the policy: a script's or an image's response is left alone.
+    assert.deepEqual(await session.respond({ resourceType: 'script', webContentsId: 1 }, { a: ['b'] }), { a: ['b'] });
+  }
+});
+
+test('a page cannot loosen the WebRTC block with a header of its own, and keeps its others', async () => {
+  const { outbound } = setup({ sources: { 1: TAB }, policy: policyOf({ mode: 'strict' }) });
+  const session = fakeSession();
+  outbound.attach(session, 'tabs');
+  const headers = await session.respond({ resourceType: 'subFrame', webContentsId: 1 }, { 'connection-allowlist': ['("*://*:*/*"); webrtc=allow'], 'content-type': ['text/html'] });
+  assert.deepEqual(Object.keys(headers).sort(), ['Connection-Allowlist', 'content-type']);
+  assert.match(headers['Connection-Allowlist'].join(), /webrtc=block/);
+});
+
+test('WebRTC is cut while no policy may apply, and for a page of unknown owner when one owner blocks', () => {
+  assert.equal(setup({ policy: null }).outbound.cutsWebRtc({ kind: 'app' }), true);
+  const { outbound } = setup({ policy: policyOf({ scopes: [{ worktree: TAB.worktree, mode: 'strict' }] }) });
+  assert.equal(outbound.cutsWebRtc([{ kind: 'unknown' }]), false);
+  assert.equal(outbound.cutsWebRtc(/** @type {any} */ ([{ kind: 'unknown' }, TAB])), true);
+});
+
 test('a denied external link never reaches the opener; an allowed one is a handoff to the browser', async () => {
   const policy = policyOf({ mode: 'standard', rules: [{ id: 'paste', action: 'deny', host: '*.paste.example' }] });
   const { outbound, activity } = setup({ policy });
@@ -351,7 +388,7 @@ test('the coverage report names what Electron covers and what it does not', () =
     assert.equal(byPath[name].reason, 'covered');
   }
   assert.equal(byPath['external-links'].reason, 'handoff');
-  for (const name of ['app-node', 'app-commands', 'workloads']) assert.equal(byPath[name].effective, 'unavailable');
+  for (const name of ['tab-page-peers', 'app-node', 'app-commands', 'workloads']) assert.equal(byPath[name].effective, 'unavailable');
   assert.equal(windows.complete, false);
   // Not tested beyond Windows yet: shown, never claimed as verified.
   const linux = electronCoverage('monitor', 'linux');

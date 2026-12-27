@@ -359,6 +359,10 @@ function protectSession(ses, name = undefined) {
   outbound.attach(ses, () => sessionNames.get(ses) || 'other');
 }
 app.on('session-created', (ses) => protectSession(ses));
+// Asked by each frame of a tab before its page runs (tab-preload.js).
+ipcMain.on('outbound:cuts-webrtc', (event) => {
+  event.returnValue = outbound.cutsWebRtc(outboundSource('tabs', { webContentsId: event.sender.id }));
+});
 // Every link the app hands to the system browser goes through the rules first.
 const openLink = outbound.opener((url) => shell.openExternal(url), {
   unchecked: () => void messageBox({

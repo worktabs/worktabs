@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
-const { crossSiteSettings, watchConfiguration } = require('../src/tabs/tab-preload');
+const { crossSiteSettings, watchConfiguration, withoutPeers } = require('../src/tabs/tab-preload');
 const { allowWebviewFrames, createWebviewSites } = require('../src/tabs/webview-sites');
 const { NETWORK_FILTER } = require('../src/network/request-hooks');
 
@@ -133,4 +133,30 @@ test('the listeners are attached to the session and answer through its callbacks
     { requestHeaders: { Cookie: 'n=v' } }, {},
     { responseHeaders: { 'content-security-policy': ["frame-src 'self' http://*.localhost:5001;"] } }, {}, {}, {},
   ]);
+});
+
+test('a frame and the frames its scripts make lose WebRTC and WebTransport before a page is written into them', () => {
+  const world = () => {
+    const listeners = {};
+    return {
+      Object, RTCPeerConnection: class {}, webkitRTCPeerConnection: class {}, WebTransport: class {}, fetch: () => {},
+      addEventListener: (type, listener) => { listeners[type] = listener; }, load: () => listeners.DOMContentLoaded(),
+    };
+  };
+  let added = null;
+  class HTMLIFrameElement { constructor(contentWindow) { this.contentWindow = contentWindow; } }
+  const host = { ...world(), HTMLIFrameElement, document: {}, MutationObserver: class { constructor(callback) { added = callback; } observe() {} } };
+  const APIS = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport'];
+  const left = (win) => APIS.filter((name) => win[name]);
+  withoutPeers(/** @type {any} */ (host));
+  assert.deepEqual(left(host), []);
+  const inner = world();
+  const foreign = { ...world(), get Object() { throw new Error('another site'); } };
+  added([{ addedNodes: [{}, new HTMLIFrameElement(inner), new HTMLIFrameElement(foreign), new HTMLIFrameElement(null)] }]);
+  inner.load();
+  foreign.load();
+  assert.deepEqual(left(inner), []);
+  assert.equal(typeof inner.fetch, 'function');
+  // A page's script cannot put it back.
+  assert.throws(() => { 'use strict'; inner.RTCPeerConnection = class {}; }, TypeError);
 });
