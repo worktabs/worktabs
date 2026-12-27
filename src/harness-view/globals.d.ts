@@ -18,6 +18,7 @@ declare const timeModel: typeof import('./time-model.js');
 declare const pullModel: typeof import('./pull-model.js');
 declare const stalledModel: typeof import('./stalled-model.js');
 declare const securityModel: typeof import('./security-model.js');
+declare const createSecurityCharts: typeof import('./security-charts.js').createSecurityCharts;
 declare const createSecurityView: typeof import('./security.js').createSecurityView;
 
 // The UI language and its table (uiLanguage in main.js), from the preload.

@@ -28,6 +28,7 @@
     "pull-model.js",
     "usage.js",
     "security-model.js",
+    "security-charts.js",
     "security.js",
     "visualizer.js",
     "startup.js",

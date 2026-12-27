@@ -2,8 +2,8 @@
 // Report tab), laid in the tab area like the Dashboard, in the colors of the VS Code theme
 // (security.css). What it shows comes from the main process (src/network/security-feed.js): the
 // decisions kept in memory, the connections the core relays that have not ended, and the history
-// kept on this machine (src/network/history.js). The counting is in security-model.js. The two
-// tabs share one set of filters. Above them: the status chips (mode, rules, what each environment
+// kept on this machine (src/network/history.js). The counting is in security-model.js and
+// the Report's charts in security-charts.js. The two tabs share one set of filters. Above them: the status chips (mode, rules, what each environment
 // can apply) and, on the Live tab, the approval cards for connections the core holds. A rule can
 // be made from a card, a Live row or a Report row; the page only names which one, and the main
 // process reads the destination and saves (src/network/security-actions.js).
@@ -23,7 +23,6 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   const PAGE_SIZE = 100;
   // As many records as the history keeps (src/network/history.js).
   const HISTORY_LIMIT = 1_000_000;
-  const SVG = 'http://www.w3.org/2000/svg';
   const whole = new Intl.NumberFormat(pageLanguage, { maximumFractionDigits: 0 });
   const percent = new Intl.NumberFormat(pageLanguage, { style: 'percent', maximumFractionDigits: 1 });
   const clock = new Intl.DateTimeFormat(pageLanguage, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -91,16 +90,6 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
-    return node;
-  }
-
-  /**
-   * @param {string} tag
-   * @param {Record<string, string | number>} [attributes]
-   */
-  function svg(tag, attributes = {}) {
-    const node = /** @type {SVGElement} */ (document.createElementNS(SVG, tag));
-    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
     return node;
   }
 
@@ -316,6 +305,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     node.append('↑', bytesNode(row.bytesUp || 0, 'up'), ' ↓', bytesNode(row.bytesDown || 0, 'dl'));
     return node;
   }
+
+  // The Report's charts (security-charts.js).
+  const draw = createSecurityCharts({ el, bytesNode, whole, percent, weekday });
 
   // ---- Loading -----------------------------------------------------------------------------------
 
@@ -1195,200 +1187,20 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     $('sec-report-transfer').replaceChildren(...transferTiles(sum));
     const charts = model.charts(shown, state.report);
     $('sec-daily-note').textContent = t('{count} days', { count: whole.format(charts.days.length) });
-    drawBars($('sec-daily'), charts.days, (item) => shortDay.format(item.day), t('Connections per day'), 190);
-    drawBars($('sec-hourly'), charts.hours, (item) => String(item.hour), t('By hour of the day'), 170, 3);
-    drawBars($('sec-weekly'), charts.weekdays, (item) => weekday(item.weekday), t('By weekday'), 170);
-    drawHeatmap($('sec-heatmap'), charts);
-    drawDonut(sum);
-    drawBreakdowns(shown);
-    drawTop(shown);
-    drawTable(shown);
-  }
-
-  // A chart is drawn at the width of its card, so its text keeps its size.
-  const widthOf = (/** @type {HTMLElement} */ node) => Math.max(280, Math.round(node.clientWidth || 0) || 720);
-
-  /**
-   * A stacked bar per bucket, by final outcome. Each bar is named by its counts.
-   * @template {{ ok: number, closed: number, rejected: number, error: number, total: number }} T
-   * @param {HTMLElement} target
-   * @param {T[]} items
-   * @param {(item: T) => string} label
-   * @param {string} title
-   * @param {number} height
-   * @param {number} [every] label every nth bar; by default as many as fit
-   */
-  function drawBars(target, items, label, title, height, every = 0) {
-    const { top: max, ticks } = model.axis(Math.max(0, ...items.map((item) => item.total)));
-    // Room for the longest number of the axis, at about 7 px a character.
-    const left = Math.max(36, 8 + 7 * Math.max(...ticks.map((tick) => whole.format(tick).length)));
-    const width = widthOf(target), bottom = 20, top = 8;
-    const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', 'aria-label': title });
-    const plot = height - bottom - top;
-    for (const tick of ticks) {
-      const y = top + plot - (tick / max) * plot;
-      chart.append(svg('line', { x1: left, x2: width, y1: y, y2: y, class: 'sec-grid-line' }));
-      const text = svg('text', { x: left - 6, y: y + 3, 'text-anchor': 'end' });
-      text.textContent = whole.format(tick);
-      chart.append(text);
-    }
-    const step = (width - left) / Math.max(1, items.length);
-    const gap = Math.min(step * 0.28, 14);
-    const labelEvery = every || Math.max(1, Math.ceil(items.length / Math.max(1, Math.floor((width - left) / 48))));
-    items.forEach((item, i) => {
-      const x = left + i * step + gap / 2;
-      const name = label(item);
-      const counts = model.OUTCOMES.map((outcome) => `${outcome.toUpperCase()} ${whole.format(item[outcome])}`).join(', ');
-      const group = svg('g', { tabindex: 0, role: 'img', 'aria-label': `${name}: ${counts}` });
-      let y = top + plot;
-      for (const outcome of model.OUTCOMES) {
-        if (!item[outcome]) continue;
-        const h = (item[outcome] / max) * plot;
-        y -= h;
-        group.append(svg('rect', { x, y, width: Math.max(1, step - gap), height: Math.max(h, 0.5), class: `sec-col ${outcome}` }));
-      }
-      const tip = svg('title');
-      tip.textContent = `${name}: ${counts}`;
-      group.append(tip);
-      chart.append(group);
-      if (i % labelEvery === 0) {
-        const text = svg('text', { x: x + (step - gap) / 2, y: height - 5, 'text-anchor': 'middle' });
-        text.textContent = name;
-        chart.append(text);
-      }
-    });
-    target.replaceChildren(chart);
-  }
-
-  /** @param {HTMLElement} target @param {ReturnType<typeof model.charts>} charts */
-  function drawHeatmap(target, { heat, heatMax }) {
-    const width = widthOf(target), left = 30, top = 14, rowHeight = 19;
-    const cell = (width - left) / 24;
-    const height = top + 7 * rowHeight;
-    const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', 'aria-label': t('Connections by weekday and hour') });
-    heat.forEach((row, day) => {
-      const name = svg('text', { x: left - 6, y: top + day * rowHeight + rowHeight * 0.68, 'text-anchor': 'end' });
-      name.textContent = weekday(day);
-      chart.append(name);
-      row.forEach((value, hour) => {
-        const rect = svg('rect', {
-          x: left + hour * cell + 1, y: top + day * rowHeight + 1, width: Math.max(1, cell - 2), height: rowHeight - 2, rx: 2, class: 'sec-heat',
-          'fill-opacity': heatMax ? 0.07 + 0.93 * (value / heatMax) : 0.07,
-        });
-        const tip = svg('title');
-        tip.textContent = `${weekday(day)} ${hour}:00 · ${whole.format(value)}`;
-        rect.append(tip);
-        chart.append(rect);
-      });
-    });
-    for (const hour of [0, 6, 12, 18]) {
-      const text = svg('text', { x: left + hour * cell + cell / 2, y: 10, 'text-anchor': 'middle' });
-      text.textContent = String(hour);
-      chart.append(text);
-    }
-    target.replaceChildren(chart);
-  }
-
-  // The share of each final outcome. HANDOFF is counted beside it: how it ended is not known.
-  /** @param {ReturnType<typeof model.reportTotals>} sum */
-  function drawDonut(sum) {
-    const chart = svg('svg', { viewBox: '0 0 120 120', width: 120, height: 120, role: 'img', 'aria-label': t('Outcomes') });
-    const r = 46, length = 2 * Math.PI * r;
-    let offset = 0;
-    chart.append(svg('circle', { cx: 60, cy: 60, r, class: 'sec-ring' }));
-    for (const outcome of model.OUTCOMES) {
-      if (!sum.final || !sum.counts[outcome]) continue;
-      const part = (sum.counts[outcome] / sum.final) * length;
-      chart.append(svg('circle', {
-        cx: 60, cy: 60, r, class: `sec-arc ${outcome}`, 'stroke-dasharray': `${part} ${length - part}`, 'stroke-dashoffset': -offset, transform: 'rotate(-90 60 60)',
-      }));
-      offset += part;
-    }
-    const total = svg('text', { x: 60, y: 62, 'text-anchor': 'middle', class: 'sec-total' });
-    total.textContent = whole.format(sum.final);
-    const unit = svg('text', { x: 60, y: 77, 'text-anchor': 'middle', class: 'sec-unit' });
-    unit.textContent = t('connections');
-    chart.append(total, unit);
-    const list = el('ul', 'sec-legend');
-    for (const outcome of model.OUTCOMES) {
-      const item = el('li', outcome);
-      item.append(el('span', null, outcome.toUpperCase()), el('b', null, sum.final ? percent.format(sum.counts[outcome] / sum.final) : '—'));
-      list.append(item);
-    }
-    const handoff = el('li', 'handoff');
-    handoff.title = t('Handed to another app, whose next step is outside Worktabs. Not in the shares.');
-    handoff.append(el('span', null, t('HANDOFF (apart)')), el('b', null, whole.format(sum.counts.handoff)));
-    list.append(handoff);
-    $('sec-donut').replaceChildren(chart, list);
-  }
-
-  /**
-   * @param {{ name: string, total: number }[]} items
-   * @param {(name: string) => string} label
-   * @param {(name: string) => string} className
-   */
-  function barList(items, label, className) {
-    const list = el('ul', 'sec-bars');
-    const max = Math.max(1, ...items.map((item) => item.total));
-    for (const item of items) {
-      const row = el('li');
-      const name = el('span', item.name === model.NONE ? 'sec-na' : null, label(item.name));
-      const track = el('i');
-      const fill = el('s', className(item.name));
-      fill.style.width = `${(item.total / max) * 100}%`;
-      track.append(fill);
-      row.append(name, track, el('b', null, whole.format(item.total)));
-      list.append(row);
-    }
-    if (!items.length) list.append(el('li', 'sec-empty', reportEmpty()));
-    return list;
-  }
-
-  /** @param {any[]} rows */
-  function drawBreakdowns(rows) {
-    const { agents, environments, origins } = model.breakdowns(rows);
-    $('sec-origins').replaceChildren(barList(origins, originLabel, () => 'neutral'));
-    $('sec-agents').replaceChildren(barList(agents, agentLabel, (name) => `agent ${name === model.NONE ? 'unknown' : name}`));
-    $('sec-environments').replaceChildren(barList(environments, environmentLabel, () => 'neutral'));
-  }
-
-  /** @param {any[]} rows */
-  function drawTop(rows) {
-    const top = model.topDestinations(rows);
+    draw.bars($('sec-daily'), charts.days, (item) => shortDay.format(item.day), t('Connections per day'), 190);
+    draw.bars($('sec-hourly'), charts.hours, (item) => String(item.hour), t('By hour of the day'), 170, 3);
+    draw.bars($('sec-weekly'), charts.weekdays, (item) => weekday(item.weekday), t('By weekday'), 170);
+    draw.heatmap($('sec-heatmap'), charts);
+    draw.donut($('sec-donut'), sum);
+    const { agents, environments, origins } = model.breakdowns(shown);
+    const empty = reportEmpty();
+    draw.shares($('sec-origins'), origins, originLabel, () => 'neutral', empty);
+    draw.shares($('sec-agents'), agents, agentLabel, (name) => `agent ${name === model.NONE ? 'unknown' : name}`, empty);
+    draw.shares($('sec-environments'), environments, environmentLabel, () => 'neutral', empty);
+    const top = model.topDestinations(shown);
     $('sec-top-count').textContent = top.count ? t('{shown} of {count} destinations', { shown: whole.format(top.items.length), count: whole.format(top.count) }) : '';
-    const list = $('sec-top');
-    list.replaceChildren();
-    const max = Math.max(1, ...top.items.map((item) => item.total));
-    for (const item of top.items) {
-      const row = el('li');
-      const name = el('span', 'sec-dest');
-      name.append(item.host);
-      if (item.sources.length) {
-        const who = item.sources.map((/** @type {string} */ value) => value === 'app' ? 'Worktabs' : value === 'unknown' ? t('Unknown source') : basename(value));
-        name.append(el('em', null, who.join(' · ')));
-      }
-      const stats = el('span', 'sec-stats');
-      stats.append(whole.format(item.total));
-      // Electron reports no bytes: a destination only it reached says so, never 0 B.
-      if (item.measured) {
-        stats.append(' · ↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
-        // The bytes are of the measured ones only: say how many are missing.
-        if (item.unmeasured) stats.append(' · ', el('span', 'sec-na', t('{count} not measured', { count: whole.format(item.unmeasured) })));
-      } else stats.append(' · ', el('span', 'sec-na', t('Not measured')));
-      const stack = el('span', 'sec-stack');
-      stack.style.width = `${(item.total / max) * 100}%`;
-      stack.setAttribute('role', 'img');
-      stack.setAttribute('aria-label', model.FEED_OUTCOMES.filter((outcome) => item[outcome]).map((outcome) => `${outcome.toUpperCase()} ${whole.format(item[outcome])}`).join(', '));
-      for (const outcome of model.FEED_OUTCOMES) {
-        if (!item[outcome]) continue;
-        const part = el('s', outcome);
-        part.style.flex = String(item[outcome]);
-        stack.append(part);
-      }
-      row.append(name, stats, stack);
-      list.append(row);
-    }
-    if (!top.items.length) list.append(el('li', 'sec-empty', reportEmpty()));
+    draw.destinations($('sec-top'), top.items, (name) => name === 'app' ? 'Worktabs' : name === 'unknown' ? t('Unknown source') : basename(name), empty);
+    drawTable(shown);
   }
 
   function reportEmpty() {

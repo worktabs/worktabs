@@ -90,6 +90,7 @@ test('Harness labels, notices and accessible names have Japanese translations', 
     ...uiStringsIn(fs.readFileSync(path.join(root, 'harness-view.js'), 'utf8')),
     ...uiStringsIn(fs.readFileSync(path.join(root, 'instruction-map.js'), 'utf8')),
     ...uiStringsIn(fs.readFileSync(path.join(root, 'security.js'), 'utf8')),
+    ...uiStringsIn(fs.readFileSync(path.join(root, 'security-charts.js'), 'utf8')),
   ];
   assert.deepEqual(labels.filter(({ text }) => !Object.hasOwn(TRANSLATIONS.ja, text)), []);
 });
