@@ -415,10 +415,12 @@ name = "worktabs-core"
 version = "0.1.0"
 dependencies = [
  "httparse",
+ "libc",
  "serde",
  "serde_json",
  "tokio",
  "url",
+ "windows-sys",
 ]
 
 [[package]]

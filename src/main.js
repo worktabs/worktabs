@@ -467,7 +467,7 @@ function outboundStatus() {
     rules: outboundRules.current(), app: electronPaths(),
     tabs: [...tabs.values()].map((tab) => {
       const capability = outboundCapability(tab);
-      return { environment: capability.environment, capability, source: { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}) } };
+      return { environment: capability.environment, capability, watched: coreService.coverage(tab.id).watched, source: { kind: 'workload', worktree: tab.folder, ...(tab.repo ? { repository: tab.repo } : {}) } };
     }),
   });
 }

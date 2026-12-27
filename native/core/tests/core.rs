@@ -710,7 +710,7 @@ async fn protocol_over_stdio() {
     ] {
         replies.push(core.ask(line).await);
     }
-    assert_eq!(replies[0]["version"], 3);
+    assert_eq!(replies[0]["version"], 4);
     assert!(
         replies[0]["capabilities"]
             .as_array()
@@ -1273,4 +1273,96 @@ async fn a_tunnel_through_the_users_proxy_is_watched_at_the_proxy_address_it_rea
     assert_eq!(f["ip"], Value::Null, "the proxy resolved the target");
     let mut rest = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut rest)).await;
+}
+
+/// Reads events until one with this name, port and scope.
+#[cfg(any(windows, target_os = "macos"))]
+async fn bypass_event(events: &mut Receiver<Value>, name: &str, port: u16) -> Value {
+    loop {
+        let e = tokio::time::timeout(Duration::from_secs(20), events.recv())
+            .await
+            .expect("an event in time")
+            .expect("the channel stays open");
+        assert_ne!(e["event"], "bypassWatch", "{e}");
+        if e["event"] == name && e["port"] == port {
+            return e;
+        }
+    }
+}
+
+/// The real processes and sockets of the machine: a program started by a program the tab started,
+/// connecting without the proxy. Nothing answers at 192.0.2.1 (TEST-NET-1), so the attempt stays.
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
+    const PROBE: &str = "WORKTABS_CORE_TEST_PROBE";
+    const THIS: &str = "a_connection_around_the_core_is_reported_with_its_scope_and_process";
+    // This test runs itself as the programs: a "code-server" that starts a "tool".
+    let again = |role: &str| {
+        let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+        command.args([THIS, "--exact"]).env(PROBE, role);
+        command.stdout(std::process::Stdio::null());
+        command.kill_on_drop(true);
+        command
+    };
+    match std::env::var(PROBE).as_deref() {
+        Ok("server") => {
+            let _ = again("tool").status().await;
+            return;
+        }
+        Ok(_) => {
+            let _local = TcpStream::connect(("127.0.0.1", echo_server().await)).await;
+            let _ =
+                tokio::time::timeout(Duration::from_secs(5), TcpStream::connect("192.0.2.1:4467"))
+                    .await;
+            return;
+        }
+        Err(_) => {}
+    }
+    let (tx, mut events) = tokio::sync::mpsc::channel(OUT_QUEUE);
+    let core = Core::new(tx);
+    open(&core, "wt-a", TOKEN_A, None).await;
+    open(&core, "wt-b", TOKEN_B, None).await;
+    let mut server = again("server").spawn().unwrap();
+    let mut other = again("server").spawn().unwrap();
+    for (scope, child) in [("wt-a", &server), ("wt-b", &other)] {
+        let line = serde_json::json!({ "id": 2, "op": "watch", "scope": scope, "pid": child.id() });
+        assert_eq!(core.handle_line(&line.to_string()).await["ok"], true);
+    }
+    // The same program in two tabs, told apart.
+    let first = bypass_event(&mut events, "bypassOpened", 4467).await;
+    let second = bypass_event(&mut events, "bypassOpened", 4467).await;
+    let mut scopes = [first["scope"].clone(), second["scope"].clone()];
+    scopes.sort_by_key(|s| s.to_string());
+    assert_eq!(scopes, ["wt-a", "wt-b"]);
+    assert_eq!(
+        (&first["host"], &first["protocol"]),
+        (&"192.0.2.1".into(), &"tcp".into())
+    );
+    let program = std::env::current_exe().unwrap();
+    let program = program.file_name().unwrap().to_string_lossy().into_owned();
+    let process = first["process"].as_str().unwrap();
+    // macOS keeps the first 31 bytes of a name.
+    assert!(
+        !process.is_empty() && program.starts_with(process),
+        "{process}"
+    );
+    let ended = bypass_event(&mut events, "bypassEnded", 4467).await;
+    assert!(ended["ms"].as_u64().unwrap() >= 1000, "{ended}");
+    let _ = tokio::join!(server.wait(), other.wait());
+}
+
+#[tokio::test]
+async fn only_an_open_scope_can_be_watched() {
+    let (tx, _events) = tokio::sync::mpsc::channel(OUT_QUEUE);
+    let core = Core::new(tx);
+    let reply = core
+        .handle_line(r#"{"id":1,"op":"watch","scope":"none","pid":1}"#)
+        .await;
+    let code = if cfg!(any(windows, target_os = "macos")) {
+        "unknown-scope"
+    } else {
+        "unsupported"
+    };
+    assert_eq!(reply["code"], code);
 }

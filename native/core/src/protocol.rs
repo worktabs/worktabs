@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::policy::{LocalService, Source};
 
 /// Bumped whenever a request, reply or event changes shape.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// What this build can do, for the app's coverage report.
 pub const CAPABILITIES: &[&str] = &[
@@ -63,6 +63,13 @@ pub enum Request {
     /// approvals and the questions it is waiting on end now.
     CloseScope {
         scope: String,
+    },
+    /// The process a scope was opened for (its code-server), so that the core reports the
+    /// connections it and the processes it starts make around the core (`bypassOpened`,
+    /// `bypassEnded`, and `bypassWatch` when they cannot be read).
+    Watch {
+        scope: String,
+        pid: u32,
     },
     /// The rules the app applies: the text of the rules file it trusts, or null when it has no
     /// policy it may apply (everything but local services is then denied). The machine's own

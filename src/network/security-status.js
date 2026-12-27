@@ -17,16 +17,16 @@ const { modeOf } = require('./policy');
 /** @typedef {import('./rules-store').RulesState} RulesState */
 /**
  * A tab, for the chips: where its programs run, its source for the rules, and what its way out
- * can do.
- * @typedef {{ environment: string, source: Source, capability: Capability }} StatusTab
+ * can do. `watched` is false when connections around that way out are not seen.
+ * @typedef {{ environment: string, source: Source, capability: Capability, watched?: boolean }} StatusTab
  */
 /**
  * One chip. `modes` are the modes asked for there, strictest last; `unavailable` those it cannot
  * apply. `asks`: Strict is asked for there and a path can hold a connection for an answer;
  * Electron's cannot, so Worktabs' own chip never asks. `app` is Worktabs' own requests through
- * Electron.
+ * Electron. `unwatched`: a tab there is recorded, but not what goes around the core.
  * @typedef {{ environment: string, level: Level, state: 'active' | 'unverified' | 'interrupted',
- *   modes: Mode[], unavailable: Mode[], asks: boolean, handoff: boolean }} EnvironmentStatus
+ *   modes: Mode[], unavailable: Mode[], asks: boolean, handoff: boolean, unwatched?: boolean }} EnvironmentStatus
  */
 /**
  * @typedef {{
@@ -62,7 +62,8 @@ function securityStatus({ rules, app, tabs }) {
   for (const tab of tabs) groups.set(tab.environment, [...(groups.get(tab.environment) || []), tab]);
   for (const [environment, members] of groups) {
     const modes = policy ? members.map((tab) => modeOf(policy, tab.source)) : [];
-    environments.push(chip(environment, members.map((tab) => tab.capability), modes));
+    const unwatched = members.some((tab) => tab.watched === false && tab.capability.level !== 'none' && tab.capability.state !== 'interrupted');
+    environments.push({ ...chip(environment, members.map((tab) => tab.capability), modes), ...(unwatched ? { unwatched } : {}) });
   }
   return {
     mode: policy ? { app: policy.mode, scopes } : null,

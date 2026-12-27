@@ -13,6 +13,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::auth::{Token, valid_token};
+use crate::bypass::{self, Tracker};
 use crate::gate::{Guard, Rules, Waiting};
 use crate::net::{Resolve, System};
 use crate::policy::approvals::Approvals;
@@ -77,6 +78,7 @@ pub struct Core {
     pub(crate) next_pending: AtomicU64,
     pub(crate) resolver: Arc<dyn Resolve>,
     pub(crate) approval_wait: Mutex<Duration>,
+    pub(crate) bypasses: Mutex<Tracker>,
 }
 
 /// Why a request was refused: a stable code for the app and a message for its log.
@@ -113,8 +115,10 @@ impl Core {
             next_pending: AtomicU64::new(1),
             resolver,
             approval_wait: Mutex::new(crate::gate::APPROVAL_WAIT),
+            bypasses: Mutex::new(Tracker::default()),
         });
         tokio::spawn(stats_loop(Arc::downgrade(&core)));
+        tokio::spawn(bypass::watch_loop(Arc::downgrade(&core)));
         core
     }
 
@@ -176,8 +180,14 @@ impl Core {
                     entry.accept.abort();
                 }
                 self.end_launch(&scope);
+                let gone = self.bypasses.lock().unwrap().unwatch(&scope);
+                gone.iter().for_each(|item| self.emit(bypass::ended(item)));
                 reply_ok(&id, json!({}))
             }
+            Request::Watch { scope, pid } => match self.watch(scope, pid) {
+                Ok(()) => reply_ok(&id, json!({})),
+                Err((code, message)) => reply_err(&id, code, &message),
+            },
             Request::SetRules {
                 rules,
                 host_addresses,
@@ -326,8 +336,29 @@ impl Core {
         Ok(bound.port())
     }
 
+    fn watch(&self, scope: String, pid: u32) -> Result<(), Refusal> {
+        if !bypass::SUPPORTED {
+            return Err((
+                "unsupported",
+                "this platform's sockets cannot be read".into(),
+            ));
+        }
+        let scopes = self.scopes.lock().unwrap();
+        let Some(entry) = scopes.get(&scope) else {
+            return Err(("unknown-scope", format!("no scope {scope}")));
+        };
+        let token = entry.token.clone();
+        self.bypasses.lock().unwrap().watch(scope, pid, token);
+        Ok(())
+    }
+
+    /// The next connection's number.
+    pub(crate) fn number(&self) -> u64 {
+        self.next_conn.fetch_add(1, Ordering::Relaxed)
+    }
+
     pub fn begin(&self) -> (u64, Arc<Live>) {
-        let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let id = self.number();
         let live = Arc::new(Live::default());
         self.active.lock().unwrap().insert(id, Arc::clone(&live));
         (id, live)
@@ -360,7 +391,7 @@ async fn stats_loop(core: std::sync::Weak<Core>) {
     loop {
         tick.tick().await;
         let Some(core) = core.upgrade() else { return };
-        let conns: Vec<Value> = core
+        let mut conns: Vec<Value> = core
             .active
             .lock()
             .unwrap()
@@ -369,6 +400,14 @@ async fn stats_loop(core: std::sync::Weak<Core>) {
                 json!({ "conn": id, "up": l.up.load(Ordering::Relaxed), "down": l.down.load(Ordering::Relaxed) })
             })
             .collect();
+        // Their bytes are not known, only that they are still open.
+        conns.extend(
+            core.bypasses
+                .lock()
+                .unwrap()
+                .open()
+                .map(|id| json!({ "conn": id })),
+        );
         if !conns.is_empty() {
             let dropped = core.dropped.load(Ordering::Relaxed);
             core.emit(json!({ "event": "stats", "conns": conns, "dropped": dropped }));
