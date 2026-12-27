@@ -79,6 +79,8 @@ A map of the window, with what you can do in each part, is in [docs/features.md]
 
 ## Install
 
+Before installing, check [what Worktabs reads, stores, and sends](docs/data-privacy.md). The guide covers differences between releases and how to try one repository with manual approvals.
+
 Download the file for your OS from [Releases](https://github.com/worktabs/worktabs/releases).
 
 - `Worktabs-<version>-setup.exe`: Windows installer. It installs per user, so no administrator rights are needed.
@@ -100,7 +102,7 @@ See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or
 
 ## Usage
 
-1. Start Worktabs and choose the agent for new tabs. You can change it later in **Settings > Agents**. The sidebar lists your repositories from `ghq list`. Add others with "＋" → "Add repository…" at the top of the sidebar.
+1. Start Worktabs, choose your agents, and select how each should handle approval requests. Change these choices in **Settings > Agents**. The sidebar lists your repositories from `ghq list`. Add others with "＋" → "Add repository…" at the top of the sidebar.
 2. Click a worktree to open its VS Code in a tab. Sign in from the chat panel if prompted.
 3. Watch the badges in the sidebar. Click a conversation, or its notification, to jump to that tab and conversation.
 4. Add a worktree from the "＋" on a repository row. Remove one from its right-click menu or the trash button on its row.
@@ -128,7 +130,9 @@ The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/
 | `agents` | Agents selected on first launch or in **Settings > Agents** |
 | `extensions` | Extra extensions to install from Open VSX. Worktabs adds the display language pack automatically |
 | `locale` | Display language of the app and of VS Code. Empty (the default) follows the system |
-| `permissionMode` | Initial permission mode of new conversations (`auto`, `manual`, `acceptEdits`, `plan`). Default `auto` |
+| `permissionMode` | Approval mode for new Claude Code conversations (`manual`, `auto`, `acceptEdits`, `plan`). Choose when first selecting Claude Code |
+| `codexApprovalMode` | Approval mode for new Codex conversations (`manual`, `auto-review`). Choose separately for Codex |
+| `usageFromLogs` | Read past and new Claude Code and Codex logs for Dashboard usage (default `false`) |
 | `idleSuspendMinutes` | Suspend idle tabs after this many minutes (`0` disables) |
 
 All keys, the data folder, and the logs are in [docs/config.md](docs/config.md).
@@ -141,7 +145,7 @@ All keys, the data folder, and the logs are in [docs/config.md](docs/config.md).
 
 ### The agents' record
 
-To show and steer the state of the agents (Dashboard, Harness), Worktabs keeps a record of their sessions on this computer. It holds counts, names and times only: the skills, subagents and hooks used, token usage, and work and waiting time. It holds no prompts, replies or tool contents, and Worktabs sends none of it out; only Dashboard's PR view asks GitHub, through `gh`, about the branches in it. Recording is always on. The files are listed in the [data folder table](docs/config.md#data-folder).
+Activity and Harness always record work and wait times, counts, names, and paths locally. [Reading agent logs for Dashboard usage](docs/data-privacy.md#when-you-use-dashboard) is optional. Token counts stay local. Dashboard can send repository and branch names and PR numbers to GitHub through `gh`. See the [data folder table](docs/config.md#data-folder).
 
 ### Security assumptions
 
@@ -165,7 +169,7 @@ Worktabs is an independent project. It is not affiliated with, endorsed by, or s
 
 ## Documentation
 
-Each page also has a Japanese version under [docs/ja/](docs/ja/), except [docs/research.md](docs/research.md).
+Japanese translations are in [docs/ja/](docs/ja/).
 
 | Page | Contents |
 |---|---|
@@ -174,6 +178,7 @@ Each page also has a Japanese version under [docs/ja/](docs/ja/), except [docs/r
 | [docs/usage.md](docs/usage.md) | Usage (sidebar, badges and notifications, tabs, usage limits, updating code-server) |
 | [docs/worktrees.md](docs/worktrees.md) | Adding and removing worktrees |
 | [docs/wsl.md](docs/wsl.md) | Repositories in WSL |
+| [docs/data-privacy.md](docs/data-privacy.md) | Data access, storage, network requests, and controls |
 | [docs/config.md](docs/config.md) | Settings file and data folder |
 | [docs/limitations.md](docs/limitations.md) | Known limitations |
 | [docs/outbound.md](docs/outbound.md) | Outbound rules: modes, scopes, matching, approvals, coverage, and how they apply to Electron's requests (in progress) |
