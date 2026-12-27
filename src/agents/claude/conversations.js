@@ -73,7 +73,7 @@ function handle(store, tabId, input, procId) {
     session.conversation = true;
     store.emit('observe-claude', session);
   }
-  claudeBackground(session, input);
+  claudeBackground(session, input, now);
   claudeChildren(session, input, now);
   const state = claudeState(session, input);
   track(store, session, input, now);
