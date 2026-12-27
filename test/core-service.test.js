@@ -78,7 +78,7 @@ test('each launch gets a scope of its own on one core, and closing it closes the
   assert.equal(a.env.HTTPS_PROXY, `http://wt:${opens[0].token}@127.0.0.2:4100`);
   assert.equal(a.env.NODE_USE_ENV_PROXY, '1');
   assert.equal(b.env.HTTPS_PROXY, `http://wt:${opens[1].token}@127.0.0.2:4101`);
-  assert.deepEqual(h.service.coverage('a'), { reason: 'recording', capability: { path: 'core-local', environment: 'tabs', level: 'observe', state: 'active' } });
+  assert.deepEqual(h.service.coverage('a'), { reason: 'recording', watched: true, capability: { path: 'core-local', environment: 'tabs', level: 'observe', state: 'active' } });
   assert.equal(h.service.status().state, 'active');
   a.close();
   a.close();
@@ -429,6 +429,68 @@ test('open connections follow the core\'s reports, and a restarted core neither 
   push(first, { event: 'stats', conns: [{ conn: 2, up: 9, down: 9 }], dropped: 0 });
   await tick();
   assert.deepEqual(h.connections.list().map((item) => [item.key, item.host, item.protocol, item.kind]), [['2:1', 'example.com', 'http', 'http']]);
+});
+
+test('a program that goes around the core is listed while it is connected, and recorded with its name when it ends', async () => {
+  const h = harness();
+  const opened = await h.service.open(tab('a'), {});
+  opened?.watch(4242);
+  await tick();
+  const [first] = h.children;
+  const push = (/** @type {any} */ child, /** @type {object} */ event) => child.stdout.write(`${JSON.stringify(event)}\n`);
+  const watches = (/** @type {any} */ child) => child.requests.filter((/** @type {any} */ r) => r.op === 'watch').map((/** @type {any} */ r) => [r.scope, r.pid]);
+  assert.deepEqual(watches(first), [['a:1', 4242]]);
+  const direct = { scope: 'a:1', process: 'sync tool.exe', protocol: 'tcp', host: '203.0.113.24', port: 443 };
+  push(first, { event: 'bypassOpened', conn: 1, ...direct });
+  push(first, { event: 'bypassOpened', conn: 2, ...direct, protocol: 'udp', host: null, port: null });
+  push(first, { event: 'bypassOpened', conn: 3, ...direct, scope: 'nobody:1' });
+  // The core's list of what is open names them without bytes.
+  push(first, { event: 'stats', conns: [{ conn: 1 }, { conn: 2 }], dropped: 0 });
+  await tick();
+  assert.deepEqual(h.connections.list().map((item) => [item.path, item.protocol, item.host, item.port, item.source.process]),
+    [['core-bypass', 'https', '203.0.113.24', 443, 'sync tool.exe'], ['core-bypass', 'udp', null, null, 'sync tool.exe']]);
+  push(first, { event: 'bypassEnded', conn: 1, ...direct, ms: 4000 });
+  push(first, { event: 'bypassEnded', conn: 2, ...direct, protocol: 'udp', host: null, port: null, ms: 900 });
+  await tick();
+  assert.deepEqual(h.connections.list(), []);
+  const [tcp, udp] = h.activity.recent();
+  assert.deepEqual([tcp.path, tcp.host, tcp.port, tcp.action, tcp.reason, tcp.matched, tcp.source], ['core-bypass', '203.0.113.24', 443, 'allow', 'bypass', null,
+    { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a', process: 'sync tool.exe' }]);
+  // Its bytes were not measured, which is not 0.
+  assert.deepEqual([tcp.outcome?.up, tcp.outcome?.down, tcp.outcome?.ms], [null, null, 4000]);
+  assert.deepEqual([udp.protocol, udp.host, udp.port], ['udp', null, null]);
+
+  // A restarted core is told again which process to watch.
+  first.emit('exit', 1);
+  await tick();
+  h.timers[0].fn();
+  await tick();
+  await tick();
+  assert.deepEqual(watches(h.children[1]), [['a:1', 4242]]);
+});
+
+test('coverage says when connections around the core cannot be seen, and when they can again', async () => {
+  const h = harness();
+  const opened = await h.service.open(tab('a'), {});
+  opened?.watch(4242);
+  await tick();
+  const push = (/** @type {object} */ event) => h.children[0].stdout.write(`${JSON.stringify(event)}\n`);
+  assert.equal(h.service.coverage('a').watched, true);
+  const told = h.statuses.length;
+  push({ event: 'bypassWatch', ok: false, error: 'Access is denied' });
+  await tick();
+  assert.equal(h.service.coverage('a').watched, false);
+  assert.equal(h.statuses.length, told + 1, 'the view hears of it without traffic');
+  assert.match(h.logs.join('\n'), /connections around it are not seen \(Access is denied\)/);
+  push({ event: 'bypassWatch', ok: true, error: null });
+  await tick();
+  assert.equal(h.service.coverage('a').watched, true);
+
+  const refused = harness({ answer: (request) => request.op === 'watch' ? { ok: false, code: 'unsupported', error: 'no' } : undefined });
+  (await refused.service.open(tab('a'), {}))?.watch(1);
+  await tick();
+  await tick();
+  assert.equal(refused.service.coverage('a').watched, false);
 });
 
 const allowed = { action: 'allow', reason: 'default-allow', mode: 'standard', rule: null, scope: 'app', addresses: [], unresolved: true, approval: null, via: null };

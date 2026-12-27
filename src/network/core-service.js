@@ -28,7 +28,7 @@ const { parseDestination } = require('./destinations');
 /** @typedef {import('./core-env').UpstreamProblem} UpstreamProblem */
 /** @typedef {import('./coverage').Capability} Capability */
 /**
- * @typedef {{ name: string, token: string, port: number, upstream: string | null, source: Source, tabId: string }} Scope
+ * @typedef {{ name: string, token: string, port: number, upstream: string | null, source: Source, tabId: string, pid: number | null }} Scope
  * @typedef {{ close: () => Promise<void> }} Hold
  * @typedef {'off' | 'idle' | 'active' | 'interrupted'} State
  * @typedef {{ from: number, to: number, reason: string, moved: number }} Gap
@@ -40,6 +40,8 @@ const { parseDestination } = require('./destinations');
  */
 
 const PATH = 'core-local';
+// What a tab's program connected to by itself, seen in the machine's list of sockets.
+const BYPASS = 'core-bypass';
 // Restarts wait 0.5 s, then twice as long after each failed start, up to 30 s.
 const FIRST_DELAY = 500;
 const MAX_DELAY = 30_000;
@@ -113,6 +115,9 @@ function createCoreService({
   let stopping = false;
   /** @type {any} */
   let timer = null;
+  // Why this run of the core cannot read the machine's sockets, for the connections around it.
+  /** @type {string | null} */
+  let blind = null;
   /** @type {{ since: number, reason: string } | null} */
   let interruption = null;
   /** @type {Gap[]} */
@@ -174,6 +179,7 @@ function createCoreService({
       throw error;
     }
     core = proc;
+    blind = null;
     failures = 0;
     state = 'active';
     statusChanged();
@@ -207,11 +213,13 @@ function createCoreService({
     const fields = scopeFields(scope);
     try {
       await proc.request('openScope', { ...fields, port: scope.port });
+      sendWatch(proc, scope);
       return true;
     } catch (error) {
       log(`outbound core: port ${scope.port} of ${scope.tabId} is gone (${/** @type {Error} */ (error).message})`);
       try {
         scope.port = (await proc.request('openScope', fields)).port;
+        sendWatch(proc, scope);
       } catch {}
       return false;
     }
@@ -229,6 +237,27 @@ function createCoreService({
       scope: scope.name, token: scope.token, address, upstream: scope.upstream, enforce: false,
       source: { kind, ...(repository ? { repository } : {}), ...(worktree ? { worktree } : {}) },
     };
+  }
+
+  /**
+   * Tells the core which process the scope's programs come from.
+   * @param {Core} proc
+   * @param {Scope} scope
+   */
+  function sendWatch(proc, scope) {
+    if (scope.pid === null) return;
+    proc.request('watch', { scope: scope.name, pid: scope.pid }).catch((error) => {
+      // With the tab closed meanwhile, nothing is left to watch.
+      if (proc === core && scopes.get(scope.name) === scope) setBlind(error.message);
+    });
+  }
+
+  /** @param {string | null} why */
+  function setBlind(why) {
+    if (blind === why) return;
+    blind = why;
+    log(why ? `outbound core: connections around it are not seen (${why})` : 'outbound core: connections around it are seen again');
+    statusChanged();
   }
 
   // The addresses last sent, so a change of this machine's interfaces reaches the core too.
@@ -332,6 +361,8 @@ function createCoreService({
    * @param {number} run the start of the core that sent it
    */
   function receive(event, run) {
+    if (event.event === 'bypassWatch') return setBlind(event.ok ? null : String(event.error));
+    if (event.event === 'bypassOpened' || event.event === 'bypassEnded') return bypass(event, run);
     if (event.event === 'opened') {
       const scope = scopes.get(event.scope) || ended.get(event.scope);
       if (scope) connections?.opened(run, event.conn, scope.source, Boolean(scope.upstream));
@@ -384,6 +415,31 @@ function createCoreService({
   }
 
   /**
+   * A connection a tab's program made around the core. The rules were not asked and nothing was
+   * stopped, so there is no decision to record. Windows does not say where a UDP socket sends.
+   * @param {any} event
+   * @param {number} run
+   */
+  function bypass(event, run) {
+    const scope = scopes.get(event.scope) || ended.get(event.scope);
+    const known = event.protocol === 'tcp' ? protocolOf('CONNECT', event.port) : 'udp';
+    const destination = event.host === null ? { protocol: known, host: null, port: null } : parseDestination({ protocol: known, host: event.host, port: event.port });
+    if (!scope || !destination) return;
+    const source = { ...scope.source, process: typeof event.process === 'string' ? event.process : '' };
+    if (event.event === 'bypassOpened') {
+      connections?.opened(run, event.conn, source, false, BYPASS);
+      connections?.destination(run, event.conn, destination, null);
+      return;
+    }
+    connections?.ended(run, event.conn);
+    activity?.record({
+      path: BYPASS, source, destination, connection: keyOf(run, event.conn),
+      decision: { action: 'allow', reason: 'bypass', mode: null, rule: null, scope: null, addresses: [], unresolved: true, approval: null, via: null },
+      outcome: { result: 'ok', reason: null, up: null, down: null, ms: event.ms, token: 'valid' },
+    });
+  }
+
+  /**
    * Has the core decide something Worktabs itself then sends or opens (electron-outbound.js),
    * starting it when needed. Rejects when the core cannot answer, and the caller denies then. After a
    * failed start it rejects at once until the next try, so a page's requests do not each start a
@@ -405,13 +461,14 @@ function createCoreService({
 
   /**
    * The proxy variables for a launch of a local tab, and how to close its scope when that launch
-   * ends. Null when the tab should start as it always did: recording off, a platform this first
-   * version does not cover, a proxy of the user's the core cannot chain through, or a core that
-   * cannot start. coverage(tabId) then says which.
+   * ends. `watch` names its process, so that the core also sees what goes around it. Null when the
+   * tab should start as it always did: recording off, a platform this first version does not cover,
+   * a proxy of the user's the core cannot chain through, or a core that cannot start.
+   * coverage(tabId) then says which.
    * @param {{ id: string, source: Source }} tab
    * @param {Record<string, string | undefined>} base the environment the tab would get without the core
    * @param {{ nodeEnvProxy?: boolean, local?: string[] }} [options]
-   * @returns {Promise<{ env: Record<string, string>, close: () => void } | null>}
+   * @returns {Promise<{ env: Record<string, string>, watch: (pid: number) => void, close: () => void } | null>}
    */
   async function open(tab, base, { nodeEnvProxy = false, local = [] } = {}) {
     if (!enabled()) {
@@ -432,7 +489,7 @@ function createCoreService({
     /** @type {Scope} */
     const scope = {
       name: `${tab.id}:${++launches}`, token: token(), port: 0,
-      upstream: upstream.kind === 'http' ? upstream.url : null, source: tab.source, tabId: tab.id,
+      upstream: upstream.kind === 'http' ? upstream.url : null, source: tab.source, tabId: tab.id, pid: null,
     };
     try {
       const proc = await ensureCore();
@@ -448,6 +505,11 @@ function createCoreService({
     let closed = false;
     return {
       env: proxyEnv({ address, port: scope.port, token: scope.token, base, local, nodeEnvProxy }),
+      watch: (pid) => {
+        scope.pid = pid;
+        // A core that is down is told when it opens the scope again.
+        if (core && state === 'active') sendWatch(core, scope);
+      },
       close: () => {
         if (closed) return;
         closed = true;
@@ -471,9 +533,9 @@ function createCoreService({
   /**
    * What recording covers for a tab's workloads (code-server, extensions, agents, terminals):
    * observed while its scope works, interrupted while the core is down, and not at all when the
-   * tab started without the core.
+   * tab started without the core. `watched`: whether connections around the core are seen too.
    * @param {string} tabId
-   * @returns {{ capability: Capability, reason: TabReason }}
+   * @returns {{ capability: Capability, reason: TabReason, watched: boolean }}
    */
   function coverage(tabId) {
     const reason = tabReasons.get(tabId) || (enabled() ? 'recording' : 'off');
@@ -484,7 +546,7 @@ function createCoreService({
       state: recording && state === 'interrupted' ? 'interrupted' : 'active',
       ...(recording && mine.some((scope) => scope.upstream) ? { handoff: 'target-visible' } : {}),
     });
-    return { capability, reason };
+    return { capability, reason, watched: recording && !blind };
   }
 
   function status() {

@@ -229,6 +229,35 @@ test('a connection with nothing to explain takes one line, with its rule button;
   for (const line of [closed, ok]) assert.equal(line.querySelectorAll('.sec-make').length, 1);
 });
 
+test('a program that went around the core is marked DIRECT everywhere, with its name, no bytes and no rule to make', async () => {
+  const { view, flush, $, data, history } = setup();
+  const direct = { path: 'core-bypass', reason: 'bypass', mode: null, matched: null, unresolved: true, host: '203.0.113.24', kind: null, bytesUp: null, bytesDown: null,
+    source: { process: 'sync.exe' } };
+  const udp = { ...direct, protocol: 'udp', host: null, port: null };
+  data.records = [record(1, { ...udp, duration: 900 }), record(2, { ...direct, duration: 4000, first: true })];
+  data.open = [connection('1:1', { ...direct, up: 0, down: 0, upRate: 0, downRate: 0 })];
+  data.newHosts = { total: 1, last: 1, items: [{ ...record(1, direct), number: 1, count: 1, up: null }] };
+  history.records = data.records;
+  view.show(true);
+  await flush();
+  const lines = $('sec-feed-body').querySelectorAll('tr');
+  assert.match(lines[0].textContent, /NEW 203\.0\.113\.24:443.*DIRECTNot measuredabout 4\.0s/);
+  assert.equal(lines[1].textContent, 'sync.exe connected by itself, around the core. No rule applied and nothing was stopped. · Tools in tabs · Windows');
+  assert.match(lines[2].textContent, /UDP.*DIRECT/);
+  assert.match(lines[3].textContent, /The system does not say where this UDP socket sends/);
+  assert.match($('sec-new-list').textContent, /DIRECT 203\.0\.113\.24:443sync\.exe1 connections · Not measured *Checked/);
+  assert.match($('sec-active-list').textContent, /DIRECT 203\.0\.113\.24:443.*sync\.exe.*Not measured/);
+  assert.deepEqual(tiles($, 'sec-live-transfer'), ['UP—Not measured for these connections', 'DOWN—Not measured for these connections']);
+  selectTab($, 'report');
+  await flush();
+  await flush();
+  assert.deepEqual(texts($('sec-table-body').querySelectorAll('.sec-badge')), ['DIRECT', 'DIRECT']);
+  // The process has its column; the agent, still not known, has none.
+  assert.deepEqual(['sec-no-processes', 'sec-no-agents'].map((name) => $('security-view').classList.contains(name)), [false, true]);
+  // Rules do not reach what goes around the core.
+  for (const id of ['sec-feed-body', 'sec-new-list', 'sec-table-body']) assert.equal($(id).querySelectorAll('.sec-make').length, 0, id);
+});
+
 test('new destinations are listed above the tiles whatever the filters, until each is checked', async () => {
   const { view, flush, $, data, emit, actions } = setup();
   const item = (/** @type {number} */ number, /** @type {any} */ fields = {}) => ({
@@ -746,6 +775,9 @@ test('in Monitor a chip says what is recorded, and an environment that is not co
   await flush();
   assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')).slice(2),
     ['Worktabs itself records (can also block)', 'Windows records from the next tab started', 'WSL · Ubuntu not covered']);
+  emit('update', { status: { ...data.status, environments: [{ ...environment('windows', 'observe'), unwatched: true }] } });
+  await flush();
+  assert.deepEqual(texts($('sec-status').querySelectorAll('.sec-chip')).slice(2), ['Windows records (Monitor) · direct connections not seen']);
   // macOS: what was not tested there says so in Monitor too.
   emit('update', { status: { ...data.status, environments: [{ ...environment('app', 'enforce'), state: 'unverified' }] } });
   await flush();

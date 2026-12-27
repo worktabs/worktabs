@@ -140,6 +140,17 @@ test('a link handed to another app is kept with its scheme alone', () => {
   assert.equal(historyRecord({ ...link, handoff: 'browser' }), null);
   assert.equal(historyRecord({ ...link, port: 443 }), null);
   assert.equal(historyRecord({ ...link, protocol: 'mailto:someone@example.com' }), null);
+  // And a UDP socket around the core whose peer the system does not say.
+  const udp = { ...link, outcome: 'ok', handoff: null, path: 'core-bypass', protocol: 'udp' };
+  assert.deepEqual([historyRecord(udp)?.protocol, historyRecord(udp)?.host], ['udp', null]);
+  assert.equal(historyRecord({ ...udp, protocol: 'tcp' }), null);
+  assert.equal(historyRecord({ ...udp, path: 'core-local' }), null);
+});
+
+test('a record keeps the name of a program, never its path', () => {
+  const named = (/** @type {string} */ process) => historyRecord({ ...base, id: 1, source: { ...base.source, process } })?.source.process;
+  assert.equal(named('Google Chrome Helper (GPU)'), 'Google Chrome Helper (GPU)');
+  for (const path of ['C:\\Users\\me\\tool.exe', '/usr/bin/curl', 'a\nb', '']) assert.equal(named(path), null);
 });
 
 test('an edited or damaged file adds no fields and no records, and is rewritten without them', (t) => {

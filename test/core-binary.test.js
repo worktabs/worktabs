@@ -17,8 +17,9 @@ const { parsePolicy } = require('../src/network/policy');
 
 const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
 const target = path.join(__dirname, '..', 'native', 'core', 'target');
-const exe = [process.env.WORKTABS_CORE_EXE, path.join(target, 'release', name), path.join(target, 'debug', name)]
-  .find((file) => file && fs.existsSync(file));
+// The newest build: an older one of the other profile may speak another protocol.
+const exe = process.env.WORKTABS_CORE_EXE || [path.join(target, 'release', name), path.join(target, 'debug', name)]
+  .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
 
 /** Echoes what it gets. */
 async function echoServer(t) {
@@ -110,6 +111,25 @@ test('the real core records a tab\'s connection with what the rules decide, and 
   assert.equal(children.length, 2);
   assert.equal(service.status().restarts, 1);
   assert.equal(service.status().gaps[0].moved, 0);
+  opened.close();
+});
+
+test('the real core sees a program of the tab that goes around the proxy', { skip: (!exe && 'native/core is not built') || (process.platform === 'linux' && 'local tabs run on Windows and macOS') }, async (t) => {
+  const activity = createActivity();
+  const service = createCoreService({ exe: /** @type {string} */ (exe), enabled: () => true, activity });
+  t.after(() => service.stop());
+  const opened = await service.open({ id: 'tab', source: { kind: 'workload', worktree: 'C:/repo-a' } }, {});
+  assert.ok(opened);
+  // A UDP socket stays open whatever the network does. The parent plays code-server, in a process
+  // group of its own as Worktabs starts it.
+  const tool = "require('node:dgram').createSocket('udp4').bind(); setTimeout(() => process.exit(), 2500)";
+  const server = childProcess.spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(tool)}], { stdio: 'ignore' })`],
+    { stdio: 'ignore', detached: process.platform !== 'win32', env: { ...process.env, ...opened.env } });
+  opened.watch(/** @type {number} */ (server.pid));
+  const event = await recorded(activity, (e) => e.path === 'core-bypass');
+  assert.deepEqual([event.protocol, event.host, event.source.worktree, event.reason], ['udp', null, 'C:/repo-a', 'bypass']);
+  assert.match(event.source.process ?? '', /^node/);
+  assert.equal(service.coverage('tab').watched, true);
   opened.close();
 });
 

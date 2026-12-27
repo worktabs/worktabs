@@ -13,6 +13,7 @@
 //! the app sends (`policy`, `gate`): blocked where its scope enforces, recorded where it does not.
 
 pub mod auth;
+pub mod bypass;
 pub mod core;
 pub mod gate;
 pub mod net;

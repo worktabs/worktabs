@@ -25,7 +25,7 @@ const securityModel = (() => {
    * @typedef {{ id: number, time: number, outcome: string, reason: string, rule: string | null, result: string | null,
    *   protocol: string, host: string | null, port: number | null, kind: string | null, source: Source,
    *   bytesUp: number | null, bytesDown: number | null, matched?: { action: string, reason: string, rule: string | null } | null }} Row
-   * @typedef {{ key: string, since: number, protocol: string, host: string, port: number, kind: string | null, source: Source,
+   * @typedef {{ key: string, since: number, protocol: string, host: string | null, port: number | null, path: string, kind: string | null, source: Source,
    *   up: number, down: number, upRate: number, downRate: number, pending: boolean, upstream: boolean }} Open
    */
 
@@ -34,9 +34,17 @@ const securityModel = (() => {
     return { repository: '', worktree: '', agent: '', environment: '', origin: '', destination: '', outcomes: [...FEED_OUTCOMES], search: '' };
   }
 
-  // A link handed to another app keeps only its scheme (mailto:), with no host or port.
+  // A tab's program that connected around the core (docs/outbound.md#connections-around-the-core).
+  /** @param {any} row */
+  const isDirect = (row) => row.path === 'core-bypass';
+  // What a row's badge says: how it ended, or that it went around the core, where that is not known.
+  /** @param {any} row */
+  const badgeOf = (row) => isDirect(row) ? 'direct' : row.outcome;
+
+  // A link handed to another app keeps only its scheme (mailto:), with no host or port. A UDP socket
+  // around the core may have no known peer.
   /** @param {{ protocol: string, host: string | null, port: number | null }} row */
-  const destinationText = (row) => row.host === null ? `${row.protocol}:` : `${row.host}:${row.port}`;
+  const destinationText = (row) => row.host === null ? (row.protocol === 'udp' ? 'UDP' : `${row.protocol}:`) : `${row.host}:${row.port}`;
 
   /**
    * @param {{ source: Source }} row
@@ -45,7 +53,7 @@ const securityModel = (() => {
   const valueOf = (row, key) => row.source[key] || NONE;
 
   // The paths are listed in electron-outbound.js. Every Electron path but the tabs' pages is one of
-  // Worktabs' own. An open connection has no path: only the core has open ones.
+  // Worktabs' own. The rest are the core's, those that go around it too.
   /** @param {any} row @returns {typeof ORIGINS[number]} */
   const originOf = (row) => row.path === 'electron-tabs' ? 'editor' : row.path === 'external-links' ? 'links'
     : row.path?.startsWith('electron-') ? 'app' : 'tools';
@@ -197,7 +205,8 @@ const securityModel = (() => {
     }
     let upRate = 0, downRate = 0, pending = 0;
     for (const item of open) {
-      measured++;
+      if (isDirect(item)) unmeasured++;
+      else measured++;
       up += item.up;
       down += item.down;
       upRate += item.upRate;
@@ -239,7 +248,7 @@ const securityModel = (() => {
   // A destination as the Report groups it: its host, whatever the port; a link handed to
   // another app by its scheme alone.
   /** @param {{ protocol: string, host: string | null }} row */
-  const hostKey = (row) => row.host === null ? `${row.protocol}:` : row.host;
+  const hostKey = (row) => row.host ?? destinationText({ ...row, port: null });
 
   /**
    * The Report's tiles: the tiles' counts and bytes, the number of connections, the final ones
@@ -424,7 +433,7 @@ const securityModel = (() => {
   }
 
   return {
-    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, originOf, originCounts, routine, groupRows, groupRow, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
+    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, isDirect, badgeOf, originOf, originCounts, routine, groupRows, groupRow, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
     sharer, reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
   };
 })();
