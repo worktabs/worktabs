@@ -1,18 +1,19 @@
 // The number on Review in the header: the changed files of a tab the person has not reviewed yet.
 // Not saved: a restart starts without numbers. Reading the changes and the tabs are injected.
 
-// Whether `changes` hold something that `seen` did not: a file edited since, or one that was not
-// changed, or not deleted, then.
+// Whether `changes` hold something that `seen` did not: a file edited since, one that was not
+// changed, or not deleted, then, or other content staged apart from the file.
 function hasNew(changes, seen) {
   const beyond = (kind) => {
     const known = new Set(seen[kind]);
     return changes[kind].some((file) => !known.has(file));
   };
-  return changes.changeAt > seen.changeAt || beyond('files') || beyond('deleted');
+  return changes.changeAt > seen.changeAt || beyond('files') || beyond('deleted') || beyond('staged');
 }
 
 // `read(tab)`: the changes of its worktree (readChanges in repos/stalled.js).
-// `watching(tab)`: resolves whether the person has all its changes in view. `changed` publishes.
+// `watching(tab)`: resolves whether the person has all its changes in view (immersive-chat.js).
+// `changed` publishes.
 function createReviewCount({ tabs, read, watching, changed }) {
   const states = new WeakMap();
   const stateOf = (tab) => {

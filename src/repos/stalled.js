@@ -25,23 +25,31 @@ function stalledDays(value) {
     ? /** @type {number} */ (value) : DEFAULT_STALLED_DAYS;
 }
 
-// The paths in `git status --porcelain -z`, relative to the worktree: a rename or copy has its
-// old path in the next field, which is skipped. A deleted file has no time to read.
-/** @param {string} out @returns {{ count: number, files: string[], deleted: string[] }} */
+// How many fields come before the path in an entry of `git status --porcelain=v2`, by its kind:
+// changed, renamed or copied, unmerged, untracked.
+const FIELDS_BEFORE_PATH = { 1: 8, 2: 9, u: 10, '?': 1 };
+
+// The entries of `git status --porcelain=v2 -z`, with paths relative to the worktree. A deleted file
+// has no time to read. `staged`: the files staged with other content than the worktree has, each
+// with its blob, as no file's time tells when that content changes.
+/** @param {string} out @returns {{ count: number, files: string[], deleted: string[], staged: string[] }} */
 function statusFiles(out) {
-  const fields = out.split('\0');
+  const entries = out.split('\0');
   const files = [];
   const deleted = [];
-  let count = 0;
-  for (let i = 0; i < fields.length; i++) {
-    const entry = fields[i];
-    if (entry.length < 4) continue;
-    count++;
-    const code = entry.slice(0, 2);
-    if (code[0] === 'R' || code[0] === 'C') i++;
-    (code.includes('D') ? deleted : files).push(entry.slice(3));
+  const staged = [];
+  for (let i = 0; i < entries.length; i++) {
+    const fields = entries[i].split(' ');
+    const [kind, code] = fields;
+    const before = FIELDS_BEFORE_PATH[kind];
+    if (!before) continue;
+    const file = fields.slice(before).join(' ');
+    // A rename or copy has its old path in the next entry.
+    if (kind === '2') i++;
+    (kind !== '?' && code.includes('D') ? deleted : files).push(file);
+    if ((kind === '1' || kind === '2') && !code.includes('.')) staged.push(`${fields[7]} ${file}`);
   }
-  return { count, files, deleted };
+  return { count: files.length + deleted.length, files, deleted, staged };
 }
 
 /**
@@ -53,18 +61,18 @@ function statusFiles(out) {
 
 /**
  * The changed files of a worktree: how many, the newest time among the first `limit` (ms, 0 without
- * any), and which files are changed and which deleted.
+ * any), which files are changed and which deleted, and what is staged apart (statusFiles).
  * @param {string} folder
  * @param {{ git: (folder: string, args: string[]) => Promise<string>, stat: (file: string) => Promise<{ mtimeMs: number }>, limit?: number }} deps
  */
 async function readChanges(folder, { git, stat, limit = STAT_LIMIT }) {
   // Each untracked file on its own: a new folder's time does not move when a file in it is edited.
-  const { count, files, deleted } = statusFiles(await git(folder, ['status', '--porcelain', '-z', '--untracked-files=all']));
+  const { count, files, deleted, staged } = statusFiles(await git(folder, ['status', '--porcelain=v2', '-z', '--untracked-files=all']));
   const base = folder.replace(/[\\/]+$/, '');
   const pathOf = parseSshPath(folder) ? (file) => `${base}/${file}`
     : parseWslPath(folder) ? (file) => `${base}\\${file.replace(/\//g, '\\')}` : (file) => path.join(folder, file);
   const times = await Promise.all(files.slice(0, limit).map((file) => stat(pathOf(file)).then((info) => info.mtimeMs).catch(() => 0)));
-  return { count, changeAt: Math.max(0, ...times), files, deleted };
+  return { count, changeAt: Math.max(0, ...times), files, deleted, staged };
 }
 
 /**

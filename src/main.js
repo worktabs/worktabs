@@ -1460,7 +1460,7 @@ const reviewCount = createReviewCount({
   tabs, changed: pushState,
   // Git names the files from the worktree's root, which a tab may open a folder of.
   read: (tab) => readChanges(tab.root || tab.folder, { git: (at, args) => runGit(at, args, 15000), stat: (file) => fileStat(file), limit: 500 }),
-  watching: async (tab) => inView(tab) && tabStore.view() === 'review' && immersiveChat.diffsShown(tab),
+  watching: (tab) => immersiveChat.watching(tab),
 });
 
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval } = createSessionNotices({

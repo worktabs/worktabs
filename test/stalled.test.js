@@ -25,18 +25,37 @@ test('the period is a whole number of days from 1 to 365, else 7', () => {
 });
 
 test('git status entries count every change and keep the paths whose times can be read', () => {
-  const out = [' M a.js', 'R  new.js', 'old.js', ' D gone.js', '?? notes/', 'A  b c.js', ''].join('\0');
-  assert.deepEqual(statusFiles(out), { count: 5, files: ['a.js', 'new.js', 'notes/', 'b c.js'], deleted: ['gone.js'] });
-  assert.deepEqual(statusFiles(''), { count: 0, files: [], deleted: [] });
+  const modes = '100644 100644 100644';
+  const out = [`1 .M N... ${modes} h1 h1 a.js`, `2 R. N... ${modes} h2 h2 R100 new.js`, 'old.js', `1 .D N... ${modes} h3 h3 gone.js`,
+    '? notes/', '? D x.js', `1 A. N... ${modes} h0 h4 b c.js`, `1 MM N... ${modes} h5 h6 two parts.js`,
+    `u UU N... 100644 ${modes} h7 h8 h9 both.js`, ''].join('\0');
+  assert.deepEqual(statusFiles(out), { count: 8, files: ['a.js', 'new.js', 'notes/', 'D x.js', 'b c.js', 'two parts.js', 'both.js'],
+    deleted: ['gone.js'], staged: ['h6 two parts.js'] });
+  assert.deepEqual(statusFiles(''), { count: 0, files: [], deleted: [], staged: [] });
 });
 
 test('times are read where the worktree is: here, in WSL or on an SSH host', async () => {
   const asked = [];
-  const deps = { git: async () => ' M src/a.js\0', stat: async (file) => { asked.push(file); return { mtimeMs: 5 }; } };
+  const deps = { git: async () => '1 .M N... 100644 100644 100644 h1 h1 src/a.js\0', stat: async (file) => { asked.push(file); return { mtimeMs: 5 }; } };
   for (const folder of ['ssh://server/home/me/repo', '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo', path.join('work', 'repo')]) {
     assert.equal((await readChanges(folder, deps)).changeAt, 5);
   }
   assert.deepEqual(asked, ['ssh://server/home/me/repo/src/a.js', '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo\\src\\a.js', path.join('work', 'repo', 'src', 'a.js')]);
+});
+
+test('content staged without touching the file shows, and staging the file as it is does not', async (t) => {
+  const dir = tempDir(t);
+  const repo = makeRepo(dir);
+  const read = () => readChanges(repo, { git: runGit, stat });
+  fs.writeFileSync(path.join(repo, 'README.md'), 'reviewed\n');
+  const reviewed = await read();
+  git(repo, 'add', 'README.md');
+  assert.deepEqual(await read(), reviewed);
+  const other = path.join(dir, 'other.txt');
+  fs.writeFileSync(other, 'not reviewed\n');
+  const blob = git(repo, 'hash-object', '-w', other).trim();
+  git(repo, 'update-index', '--cacheinfo', `100644,${blob},README.md`);
+  assert.deepEqual(await read(), { ...reviewed, staged: [`${blob} README.md`] });
 });
 
 test('a worktree\'s facts come from git and the times of its changed files', async (t) => {
