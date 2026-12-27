@@ -45,7 +45,9 @@ Dashboard can send repository and branch names and PR numbers to GitHub through 
 
 The default [Monitor mode](outbound.md#electron) blocks nothing. Worktabs records Electron destinations and outcomes locally, even with outbound recording off. The [history](outbound.md#history) covers up to 90 days. **Security > Report > Clear history…** clears this history. Rules can restrict Electron HTTP, HTTPS, and WebSocket requests and links before browser handoff.
 
-Code-server, extensions, agents, terminal commands, and tools such as `gh` make their own connections. **Settings > Network > Outbound recording (preview)** is off by default. It observes tools using the proxy in new local tabs and cannot block them. Direct connections, WSL and SSH tools, later browser requests, and some web APIs fall outside [coverage](outbound.md#coverage).
+Code-server, extensions, agents, terminal commands, and tools such as `gh` make their own connections. **Settings > Network > Outbound recording (preview)** is off by default. It observes the tools of new local tabs and cannot block them. WSL and SSH tools, later browser requests, and some web APIs fall outside [coverage](outbound.md#coverage).
+
+While it is on, Worktabs also looks for [connections that skip the proxy](outbound.md#connections-around-the-core) several times a second. For this it reads the names, parents, and start times of the running processes, and the addresses and ports of their sockets. On Windows it also reads the environment of some programs whose parent has ended, to find the tab they came from, and keeps none of it. The history keeps the program's name, the IP address and port, and how long the connection lasted, for the programs of your tabs only.
 
 ## Try one non-sensitive repository
 
