@@ -42,7 +42,7 @@ function setup(overrides = {}) {
     addWorktreeTab: record('addWorktree'), addWorktreeDialog: record('addWorktreeDialog'), checkedTask: (task) => task && { checked: task },
     uncloned: () => 'uncloned',
     ownedRepo: (url) => (url === 'https://github.com/o/r' ? { url } : null),
-    openCloneDialog: record('cloneDialog'), startClone: record('clone'),
+    openCloneDialog: record('cloneDialog'), openUrlDialog: record('cloneUrlDialog'), startClone: record('clone'),
     startFirstConversation: record('first'), firstPrompt: (task) => `prompt ${task}`,
     describeTask: record('describe'), suggestBranch: record('suggest'),
     removalCheck: async (folder) => (folder === 'gone'
@@ -52,7 +52,7 @@ function setup(overrides = {}) {
     messageBox: record('dialog'), callHelper: record('helper'), quit: record('quit'), closeWindow: record('closeWindow'),
     screenshotDir: () => 'logs', writeFile: record('write'),
     webviewFrame: '/contrib/webview/browser/pre/',
-    openHarness: record('harness'), closeHarness: record('closeHarness'),
+    openHarness: record('harness'), closeHarness: record('closeHarness'), showView: record('showView'),
     ...overrides,
   });
   return { handlers, calls, tab, sidebar, setFocused: (contents) => { focused = contents; } };
@@ -66,14 +66,22 @@ test('the tab handlers pass their arguments on with the defaults the checks rely
   handlers.suspend({ id: 't1' });
   handlers.closeTogether({ ids: ['t1', 3, null], repo: 7 });
   handlers.codex({ id: 't1', input: {} });
-  handlers.harness({ repo: 'C:\\repo' });
-  handlers.closeHarness();
   assert.deepEqual(calls, [
     ['open', 'f', { activate: true }],
     ['close', 't1', { force: true }],
     ['suspend', tab, { force: true }],
     ['closeTogether', ['t1'], null],
     ['codex', 't1', {}, 'wsl:check:100'],
+  ]);
+});
+
+test('the URL dialog and Harness commands forward their arguments and results', () => {
+  const { handlers, calls } = setup();
+  assert.equal(handlers.cloneUrlDialog(), 'cloneUrlDialog');
+  assert.equal(handlers.harness({ repo: 'C:\\repo' }), 'harness');
+  assert.equal(handlers.closeHarness(), 'closeHarness');
+  assert.deepEqual(calls, [
+    ['cloneUrlDialog'],
     ['harness', 'C:\\repo'],
     ['closeHarness'],
   ]);
@@ -144,10 +152,9 @@ test('dialog polling returns null when the last prompt has closed', () => {
 });
 
 test('a view is chosen for all tabs as the header does it', () => {
-  const asked = [];
-  const { handlers } = setup({ showView: (view) => asked.push(view) });
-  handlers.showView({ view: 'review' });
-  handlers.showView({ view: 'code' });
+  const { handlers, calls } = setup();
+  assert.equal(handlers.showView({ view: 'review' }), 'showView');
+  assert.equal(handlers.showView({ view: 'code' }), 'showView');
   assert.throws(() => handlers.showView({ view: 'nonsense' }), /unknown view/);
-  assert.deepEqual(asked, ['review', 'code']);
+  assert.deepEqual(calls, [['showView', 'review'], ['showView', 'code']]);
 });
