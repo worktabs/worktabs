@@ -40,6 +40,8 @@
  *   does not know the panel as an agent's chat there.
  * - `started`: whether the chat has started, asked in its page. Without it, a chat that never
  *   starts is not told, and it is not waited for as new versions are tried (update-probe.js).
+ * - `leaveStandIn`: gets past a page that the extension shows before its chat, asked in that page.
+ *   Returns whether it did. Without it, the chat is expected to show by itself.
  * - `opensOnStart`: the VS Code settings with which the panel opens by itself, for the hidden
  *   instance that tries new versions out. Without them, the helper is asked to open it.
  * - `probe`: which conversation the panel shows. `id` reads it in the chat's page, with the
@@ -66,6 +68,7 @@
  *   extensionId: string,
  *   view?: string,
  *   started?: (document: any) => boolean,
+ *   leaveStandIn?: (document: any) => boolean,
  *   opensOnStart?: Record<string, unknown>,
  *   probe?: { id: (document: any, propsOf: (element: any) => any[], mountedOf: Function) => string | null, uses?: Function[] },
  *   focusGuard?: boolean,

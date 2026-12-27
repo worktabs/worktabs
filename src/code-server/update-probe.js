@@ -77,7 +77,9 @@ function within(promise, ms, fallback) {
 async function waitForAgentChat(contents, agent, { openChat = null, timeout = 60000, answerTimeout = 10000, sleep = wait, now = Date.now } = {}) {
   const deadline = now() + timeout;
   const name = AGENTS[agent].label;
-  const script = `(${providerOf(agent).chat.started})(document)`;
+  const { started, leaveStandIn } = providerOf(agent).chat;
+  const script = `(${started})(document)`;
+  let left = !leaveStandIn;
   let opened = !openChat;
   const responds = async () => {
     if (!(await within(contents.executeJavaScript('true'), answerTimeout, false))) {
@@ -93,6 +95,7 @@ async function waitForAgentChat(contents, agent, { openChat = null, timeout = 60
           await responds();
           return;
         }
+        if (!left) left = await within(frame.executeJavaScript(`(${leaveStandIn})(document)`), answerTimeout, false);
       }
     }
     if (now() >= deadline) throw new Error(t('The {name} chat did not start within 60 seconds', { name }));

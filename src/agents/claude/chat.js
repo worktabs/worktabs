@@ -14,6 +14,16 @@ function shownClaudeSession(document, propsOf) {
     ? session.sessionId.value : null;
 }
 
+// Run in the chat's page. Where the extension has nothing stored yet, as in the hidden instance
+// that tries it out and on a tab's new port, it shows a page with one "Open Claude Code" button
+// until that is clicked. Clicks it, and returns whether it did.
+function leaveClaudeStandIn(document) {
+  const buttons = document.querySelectorAll('button');
+  if (document.getElementById('root') || buttons.length !== 1 || buttons[0].parentElement !== document.body) return false;
+  buttons[0].click();
+  return true;
+}
+
 module.exports = {
   approval: {
     key: 'permissionMode', automatic: 'auto',
@@ -26,6 +36,7 @@ module.exports = {
   extensionId: AGENTS.claude.extension.toLowerCase(),
   view: 'workbench.view.extension.claude-sidebar-secondary',
   started: reactChatStarted,
+  leaveStandIn: leaveClaudeStandIn,
   probe: { id: shownClaudeSession },
   // Its input takes the focus a moment after its window does (CHAT_FOCUS_GUARD in chat-frames.js).
   focusGuard: true,
