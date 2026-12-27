@@ -36,6 +36,22 @@ test('an event says whether it is the first to its host, and is recorded though 
   assert.equal(activity.recent().length, 1);
 });
 
+test('a connection without its scope\'s token is recorded, but is not the first to a host', () => {
+  const asked = /** @type {string[]} */ ([]);
+  const activity = createActivity({ first: (event) => Boolean(asked.push(String(event.host))) });
+  const record = (/** @type {string} */ host, /** @type {any} */ outcome) => activity.record(/** @type {any} */ ({
+    path: 'core-local', source: { kind: 'workload', worktree: 'w' }, destination: { ...destination, host }, decision: decision({ action: 'allow' }), outcome,
+  })).first;
+  const end = { up: 0, down: 0, ms: 1, challenged: true };
+  assert.equal(record('missing.example', { ...end, result: 'closed', reason: 'auth_challenge', token: 'missing' }), false);
+  assert.equal(record('wrong.example', { ...end, result: 'rejected', reason: 'token_invalid', token: 'wrong' }), false);
+  // Whatever ended it: the reason alone does not say that the token never came.
+  assert.equal(record('slow.example', { ...end, result: 'error', reason: 'header_timeout', token: 'missing' }), false);
+  assert.equal(record('tab.example', { ...end, result: 'error', reason: 'connect_timeout', token: 'valid' }), true);
+  assert.deepEqual(asked, ['tab.example']);
+  assert.equal(activity.recent().length, 4);
+});
+
 test('a decision that would ask is recorded as denied, with no place to ask', () => {
   const activity = createActivity();
   const event = activity.record({ path: 'electron-tabs', source: { kind: 'workload', worktree: 'w', launch: 'l' }, destination,

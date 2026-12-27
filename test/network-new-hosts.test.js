@@ -65,6 +65,9 @@ test('only what a tab sends counts, however it ended', (t) => {
   for (const path of ['electron-app', 'electron-header', 'electron-github', 'external-links']) assert.equal(hosts.seen(row('github.com', { path })), false, path);
   assert.equal(hosts.seen(row(null, { protocol: 'mailto', port: null, handoff: 'app' })), false);
   assert.equal(hosts.list().total, 0);
+  // Any program on this machine can send one without the tab's token. The history has only how it ended.
+  for (const result of ['token_missing', 'token_invalid', 'auth_challenge']) assert.equal(hosts.seen(row(`${result}.example`, { outcome: 'blocked', result })), false, result);
+  assert.equal(hosts.list().total, 0);
   // A host Worktabs uses is still new to a tab.
   assert.equal(hosts.seen(row('github.com')), true);
   assert.equal(hosts.seen(row('cdn.example', { path: 'electron-tabs', bytesUp: null })), true);
