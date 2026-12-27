@@ -1258,6 +1258,41 @@ test('a failed gallery install is recorded per target, listed for the side bar, 
   assert.deepEqual(service.failedInstalls(), []);
 });
 
+test('a dismissed failure stays in Settings while the sidebar forgets removed and imported extensions', () => {
+  const updates = [];
+  const { service, config, importer } = openVsxSetup({ changed: () => updates.push(service.failedInstalls()) });
+  const ids = ['acme.tool', 'acme.removed'];
+  config.resolvedExtensions = ids;
+  for (const id of ids) service.galleryFailed(id, 'win32-x64', null, new Error('offline'));
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('offline'), 'Ubuntu');
+  service.dismissFailedInstalls();
+  assert.deepEqual(updates.at(-1), []);
+
+  config.resolvedExtensions = ['acme.tool'];
+  importer.records = (target) => target === 'win32-x64' ? [{ id: 'acme.tool' }] : [];
+  assert.deepEqual(service.failedInstalls(), []);
+  config.resolvedExtensions = ids;
+  importer.records = () => [];
+  service.galleryInstalled('acme.tool', 'linux-x64', 'Debian');
+  assert.equal(updates.length, 5);
+  assert.deepEqual(updates.at(-1), []);
+  assert.deepEqual(service.extensionState('linux-x64').rows[0].missing.distros, ['Ubuntu']);
+
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('offline'), 'Kali');
+  assert.deepEqual(updates.at(-1), [{ id: 'acme.tool', target: 'linux-x64', local: false, distros: ['Ubuntu', 'Kali'] }]);
+});
+
+test('Retry replaces a failure with an unavailable release and rejects a stale retry', async () => {
+  const { service, config } = openVsxSetup({ openVsx: fakeOpenVsx() });
+  config.minimumReleaseAge = { default: 7 };
+  config.resolvedExtensions = ['acme.tool'];
+  service.galleryFailed('acme.tool', 'win32-x64', null, new Error('offline'));
+  assert.deepEqual(await service.retryExtension('acme.tool', 'win32-x64'), { installed: false });
+  assert.deepEqual(service.extensionState().rows[0].missing, { reason: 'unavailable', vscode: '1.140.0' });
+  assert.deepEqual(service.failedInstalls(), []);
+  await assert.rejects(service.retryExtension('acme.tool', 'win32-x64'), /The extension changed/);
+});
+
 test('Retry checks the extension and the target, and installs it again where a start would', async () => {
   const installed = [];
   const { service, config, calls, servers } = openVsxSetup({ localExtensions: () => installed });

@@ -11,7 +11,7 @@ const CODEX = AGENTS.codex.extension.toLowerCase();
 
 function createExtensionInventory({ config, extensionImports, updateCoordinator, getServers, helperExtensions,
   vscodeVersion, checkError, platform, localTarget, discoverDesktop, localExtensions, rememberCandidate,
-  extensionCandidates, releasesByTarget, wslServers = new Map(), missingByTarget = new Map(), waitingByTarget = new Map() }) {
+  extensionCandidates, releasesByTarget, wslServers = new Map(), missingReason = (_id, _target) => null, waitingByTarget = new Map() }) {
   // The days `key` waits, whether the settings file sets them itself, and what it waits without
   // that: the built-in days of an agent, else the default (#414).
   function releaseAge(key) {
@@ -169,7 +169,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
         release, releaseNewer: active === 'openvsx' && newer(release),
         canTake: Boolean(!pack && !managed && !gallery && release && (active !== 'openvsx' || newer(release) || damaged)),
         // Why a configured gallery extension is not installed (galleryInstallSpec), until it is.
-        missing: !version && !damaged ? missingByTarget.get(target)?.get(id) || null : null,
+        missing: !version && !damaged ? missingReason(id, target) : null,
         waiting: waiting && newer(waiting.version) && !(semver.valid(release) && semver.gte(release, waiting.version)) ? waiting : null,
         age: releaseAge(id),
       };
