@@ -153,6 +153,47 @@ test('Codex interruption clears waiting and ignores old completions and approval
   assert.equal(state(), 'working');
 });
 
+test('Codex delivers a turn result once, after the Harness count, and ignores late events', () => {
+  const report = 'Worktabs ' + 'a'.repeat(36) + ' result: Ready';
+  for (const [method, params, expected] of [
+    ['turn/started', { turn: { id: 'new' } }, [['new', 'working', [], undefined, undefined]]],
+    ['turn/completed', { turn: { id: 'old', status: 'completed' } }, ['turns', ['old', 'done', [], 'completed', report]]],
+    ['turn/completed', { turn: { id: 'old', status: 'interrupted' } }, ['turns', ['old', 'idle', [], 'interrupted', report]]],
+    ['turn/completed', { turn: { id: 'old', status: 'failed' } }, ['turns', ['old', 'error', [], 'failed', report]]],
+    ['error', { willRetry: false }, [['old', 'error', [], 'failed', undefined]]],
+    ['thread/status/changed', { status: { type: 'systemError' } }, [['old', 'error', [], 'failed', undefined]]],
+  ]) {
+    const events = [];
+    const observer = new CodexObserver(
+      (event) => events.push([event.turnId, event.state, event.pending, event.outcome, event.report]),
+      (event) => events.push(event.kind), true);
+    const send = (method, params, id) => observer.server({ method, params: { threadId: 'thread', ...params }, id });
+    send('turn/started', { turn: { id: 'old' } });
+    send('item/completed', { turnId: 'old', item: { type: 'agentMessage', text: report } });
+    send('thread/status/changed', { status: { type: 'active', activeFlags: ['waitingOnUserInput'] } });
+    if (method !== 'thread/status/changed') send('item/permissions/requestApproval', { turnId: 'old' }, 1);
+    events.length = 0;
+
+    send('error', { willRetry: true });
+    send(method, params);
+    send('serverRequest/resolved', { requestId: 1 });
+    send('turn/started', { turn: { id: 'old' } });
+    send('turn/completed', { turn: { id: 'old', status: 'completed' } });
+    assert.deepEqual(events, expected);
+  }
+});
+
+test('a pending request keeps the turn waiting through a retry and a system error status', () => {
+  const { send, events } = setup();
+  send('turn/started', { turn: { id: 'turn' } });
+  send('item/permissions/requestApproval', { turnId: 'turn' }, 1);
+  const before = events.length;
+  send('error', { willRetry: true });
+  send('thread/status/changed', { status: { type: 'systemError' } });
+  send('serverRequest/resolved', { requestId: 1 });
+  assert.deepEqual(events.slice(before).map((event) => event.state), ['waiting', 'working']);
+});
+
 test('Codex tool failures and retryable errors do not finish a turn, but turn failures do', (t) => {
   const { send, state } = setup(t);
   send('turn/started', { turn: { id: 'turn' } });
