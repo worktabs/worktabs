@@ -15,6 +15,8 @@
 // forgotten after a long silence. A lost event never leaves a connection open for good.
 // Testable without Electron.
 
+const { createListeners } = require('./listeners');
+
 /** @typedef {import('./activity').ActivityEvent['source']} ActivitySource */
 /**
  * A connection shown in the view: its destination is known. `pending` is a connection the core
@@ -50,16 +52,8 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
   /** @type {Map<number, number>} */
   const reported = new Map();
   let sweeping = null;
-  /** @type {Set<() => void>} */
-  const listeners = new Set();
-
-  function changed() {
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch {}
-    }
-  }
+  /** @type {import('./listeners').Listeners<[]>} */
+  const { subscribe, emit: changed } = createListeners();
 
   /**
    * @param {number} run
@@ -202,15 +196,6 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
       key: item.key, since: item.since, source: { ...item.source }, protocol: item.protocol, host: item.host, port: item.port,
       path: item.path, kind: item.kind, upstream: item.upstream, up: item.up, down: item.down, upRate: item.upRate, downRate: item.downRate, pending: item.pending,
     }));
-  }
-
-  /**
-   * @param {() => void} listener
-   * @returns {() => void} unsubscribes
-   */
-  function subscribe(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
   }
 
   return { opened, destination, bytes, pending, ended, endRun, list, subscribe };

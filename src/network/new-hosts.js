@@ -19,6 +19,7 @@ const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
 const { historyRecord } = require('./history');
 const { isLoopbackHost } = require('./destinations');
+const { createListeners } = require('./listeners');
 
 /** @typedef {import('./security-feed').FeedRecord} FeedRecord */
 /** @typedef {import('./security-feed').FeedOpen} FeedOpen */
@@ -85,8 +86,8 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   let last = 0;
   /** @type {{ handle: any, delay: number } | null} */
   let timer = null;
-  /** @type {Set<() => void>} */
-  const listeners = new Set();
+  /** @type {import('./listeners').Listeners<[]>} */
+  const { subscribe, emit } = createListeners();
 
   function changed(delay = SAVE_DELAY) {
     // A new host is written soon; counts that only grow wait longer.
@@ -94,11 +95,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
       if (timer) cancel(timer.handle);
       timer = { delay, handle: schedule(save, delay) };
     }
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch {}
-    }
+    emit();
   }
 
   function save() {
@@ -228,12 +225,6 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     openers.clear();
     changed();
     save();
-  }
-
-  /** @param {() => void} listener */
-  function subscribe(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
   }
 
   // close: writes what waits, for a quit.
