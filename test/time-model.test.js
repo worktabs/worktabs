@@ -49,6 +49,26 @@ test('tiles, columns and repositories follow the period and the scope', () => {
   assert.equal(summarize(time, '2026-12-20', { scope: 'repo', period: 'monthly' }).tiles.work, 6 * HOUR);
 });
 
+test('daily and monthly totals include both ends of a range across New Year', () => {
+  const data = {
+    repos: ['app'],
+    rows: ['2024-01-31', '2024-02-01', '2024-12-02', '2024-12-03', '2024-12-31', '2025-01-01', '2025-01-02']
+      .map((day) => [day, 0, 3, HOUR, 0, 0, 0, 0, [], []]),
+  };
+
+  const daily = summarize(data, '2025-01-01');
+  assert.equal(daily.keys[0], '2024-12-03');
+  assert.deepEqual(daily.keys.slice(-2), ['2024-12-31', '2025-01-01']);
+  assert.equal(daily.tiles.workPerDay, 3 * HOUR / 30);
+
+  const monthly = summarize(data, '2025-01-01', { period: 'monthly' });
+  assert.equal(monthly.keys[0], '2024-02');
+  assert.deepEqual(monthly.keys.slice(-2), ['2024-12', '2025-01']);
+  assert.equal(monthly.columns.at(-2).work, 3 * HOUR);
+  assert.equal(monthly.columns.at(-1).work, HOUR);
+  assert.equal(monthly.tiles.workPerDay, 5 * HOUR / 336);
+});
+
 test('no time gives empty tiles without dividing by zero', () => {
   const view = summarize({ repos: [], rows: [] }, '2026-12-20');
   assert.equal(view.empty, true);
