@@ -30,6 +30,7 @@
     "../sidebar/icons.js",
     "accounts.js",
     "settings.js",
+    "../sidebar/page-theme.js",
     "dialog.js"
   ],
   "exclude": []

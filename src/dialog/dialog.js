@@ -162,39 +162,14 @@ window.addEventListener(
   true,
 );
 
-// ---- Theme ------------------------------------------------------------------------------
-
-// As in the side bar (sidebar.js): the colors of the VS Code theme in the tab in front go on the
-// page's root in place of the defaults in dialog.css; before the app has read a theme, the
-// dialog is light or dark as Windows is.
-const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
-let appliedTheme;
-
-function applyTheme(theme) {
-  const key = JSON.stringify(theme);
-  if (key === appliedTheme) return;
-  appliedTheme = key;
-  const root = document.documentElement;
-  root.removeAttribute('style');
-  if (theme) for (const [name, value] of Object.entries(theme.vars)) root.style.setProperty(name, value);
-  root.dataset.scheme = theme ? theme.scheme : darkMode.matches ? 'dark' : 'light';
-  root.toggleAttribute('data-contrast', Boolean(theme && theme.contrast));
-}
-
-darkMode.addEventListener('change', () => {
-  if (appliedTheme !== 'null') return;
-  appliedTheme = undefined;
-  applyTheme(null);
-});
-applyTheme(null);
-
+const applyTheme = createPageTheme({ document, window });
 showKeyPresses(document);
 
 window.host.onShow((dialog, theme) => {
   applyTheme(theme);
   show(dialog);
 });
-window.host.onTheme((theme) => applyTheme(theme));
+window.host.onTheme(applyTheme);
 // A dialog that came up before the page had loaded.
 window.host.ready().then(({ dialog, theme }) => {
   applyTheme(theme);
