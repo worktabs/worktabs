@@ -73,7 +73,7 @@ The Security view lists the hosts your tabs reached for the first time ([New des
 
 - Marking is the same as **Checked** in the Security view. It is not an approval and changes no rule.
 - The tool tells the agent to report first and to mark only what you agreed to. Worktabs cannot check that it did. Keep your agent's own question before this tool on, so that a page or file that misleads an agent cannot take its own host off the list. The connections stay in the Report either way.
-- Destinations of excluded repositories and folders are not listed and cannot be marked. While anything is excluded, this also applies to destinations with no known tab.
+- Destinations of excluded repositories and folders are not listed and cannot be marked. While anything is excluded, this also applies to destinations with no known tab, and `connections` and `bytesSent` are `null`: they add up all tabs that reached the host, excluded ones too.
 - Both tools come only with access set in Settings, not with [grants made by hand](#grants-made-by-hand).
 
 ## Test a connection

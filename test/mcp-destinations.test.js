@@ -88,7 +88,13 @@ test('an agent reads the new destinations and marks the ones it names', async (t
 
 test('nothing of an excluded repository is listed or marked, nor a destination of no known tab', async (t) => {
   const { hosts, use } = await fixture(t, access('send', [secret]));
-  assert.deepEqual((await use('list_new_destinations')).destinations.map((/** @type {any} */ item) => item.host), ['page.example', 'pypi.org']);
+  const listed = async () => (await use('list_new_destinations')).destinations;
+  assert.deepEqual((await listed()).map((/** @type {any} */ item) => item.host), ['page.example', 'pypi.org']);
+  // The numbers cover every tab, so they would tell what an excluded one does with the same host.
+  const before = await listed();
+  hosts.seen(row('pypi.org', tab(secret), { bytesUp: 5000 }));
+  assert.deepEqual(await listed(), before);
+  assert.deepEqual([before[1].connections, before[1].bytesSent], [null, null]);
   const asked = ['hidden.example', 'closed.example', 'probe.example'];
   assert.deepEqual(await use('mark_destinations_checked', { hosts: asked }), { checked: [], notListed: asked });
   assert.equal(hosts.list().total, 5);

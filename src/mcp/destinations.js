@@ -62,6 +62,8 @@ function destinations({ tabs, hosts, recording }) {
   /** @param {any} client */
   function list(client) {
     const items = visible(client);
+    // The numbers add up every tab that reached the host, an excluded one too.
+    const numbers = !client.access.exclude.length;
     return {
       recording: recording(), total: items.length,
       destinations: items.slice(0, LISTED).map((item) => ({
@@ -69,7 +71,7 @@ function destinations({ tabs, hosts, recording }) {
         from: item.path === 'electron-tabs' ? 'page' : 'tools',
         workspace: client.workspaces.find((/** @type {any} */ scope) => scope.folder === item.source.worktree)?.alias ?? nameOf(item.source.worktree),
         repository: nameOf(item.source.repository), environment: item.source.environment,
-        connections: item.count, bytesSent: item.up, decision: item.reason,
+        connections: numbers ? item.count : null, bytesSent: numbers ? item.up : null, decision: item.reason,
       })),
     };
   }
