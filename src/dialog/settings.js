@@ -10,6 +10,7 @@ const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
+const settingsUsageFromLogsEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-usage-from-logs'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
 const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
 const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
@@ -257,6 +258,7 @@ function showSettingsForm(dialog) {
   if (!enabled.has('claude') && dialog.unsetApprovals?.includes('permissionMode')) settingsPermissionEl.value = shownPermissionMode = '';
   showApprovalChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
+  settingsUsageFromLogsEl.checked = dialog.usageFromLogs === true;
   settingsOutboundRecordingEl.checked = dialog.outboundRecording === true;
   settingsIdleMinutesEl.value = shownIdleMinutes = String(dialog.idleSuspendMinutes);
   document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
@@ -264,6 +266,7 @@ function showSettingsForm(dialog) {
   showExtraSettings(dialog);
   settingsEl.hidden = false;
   showSettingsSection(dialog.section || 'general');
+  if (dialog.focus === 'usageFromLogs' && settingsSection === 'general') settingsUsageFromLogsEl.focus();
   if (dialog.focus === 'stalledDays' && settingsSection === 'general') settingsStalledDaysEl.focus({ preventScroll: false });
 }
 
@@ -358,6 +361,7 @@ async function saveSettings() {
       defaultAgent: settingsDefaultAgentEl.value,
       ...(!settingsCodexApprovalEl.hidden ? { codexApprovalMode: settingsCodexApprovalEl.value } : {}),
       stalledDays: Number(settingsStalledDaysEl.value),
+      usageFromLogs: settingsUsageFromLogsEl.checked,
       outboundRecording: settingsOutboundRecordingEl.checked,
       ...(idleChanged ? { idleSuspendMinutes: Number(settingsIdleMinutesEl.value) } : {}),
       ...(!settingsPermissionEl.hidden && settingsPermissionEl.value !== shownPermissionMode ? { permissionMode: settingsPermissionEl.value } : {}),

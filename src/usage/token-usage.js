@@ -76,8 +76,8 @@ const KEEP_MONTHS = 13;
  * `folder` turns a call's working folder, or a path in a tool call, into the folder the app uses
  * (a WSL path as \\wsl.localhost\...), '' when it cannot. `list` rejects when the logs cannot be
  * listed.
- * @typedef {{ id: string, label: string, list: () => Promise<LogFile[]>,
- *   read: (file: string, start: number, end: number) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
+ * @typedef {{ id: string, label: string, list: (signal?: AbortSignal) => Promise<LogFile[]>,
+ *   read: (file: string, start: number, end: number, signal?: AbortSignal) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
  */
 /**
  * Where a reply read on several lines (LogRules' splitsReplies) was counted: its hash (as in `seen`), place and counts, so a later block of
@@ -214,7 +214,7 @@ class TokenUsage {
     /** @type {Promise<boolean> | null} */
     this.scanning = null;
     this.scannedAt = 0;
-    this.stopped = false;
+    this.controller = new AbortController();
     this.unsaved = 0;
     this.dirty = false;
     // The folders git could not place in this run (usage-view.js).
@@ -389,15 +389,19 @@ class TokenUsage {
     return this.now() - this.scannedAt < age ? Promise.resolve(false) : this.scan();
   }
 
-  // Stops a read in progress at the next chunk and keeps what was counted.
+  get stopped() {
+    return this.controller.signal.aborted;
+  }
+
   stop() {
-    this.stopped = true;
+    this.controller.abort();
     this.save();
   }
 
   async readSources() {
     let counted = false;
     this.findWorktree = await this.worktreeFinder();
+    if (this.stopped) return false;
     for (const source of this.sources()) {
       if (this.stopped) break;
       try {
@@ -405,6 +409,7 @@ class TokenUsage {
       } catch {
         // A WSL distribution that went away is read again when it is back.
       }
+      if (this.stopped) break;
       this.settleLegacy();
       this.save();
     }
@@ -451,7 +456,8 @@ class TokenUsage {
   /** @param {UsageSource} source */
   async readSource(source) {
     const started = this.now();
-    const files = await source.list();
+    const files = await source.list(this.controller.signal);
+    if (this.stopped) return false;
     const state = (this.state.sources[source.id] ||= { files: {} });
     // After the first read, an older call in new lines is a copy (see the top of this file).
     const after = Number.isFinite(state.readAt) ? state.readAt - MARGIN : -Infinity;
@@ -465,6 +471,8 @@ class TokenUsage {
       const known = state.files[entry.file];
       if (known && known.offset === entry.size) continue;
       counted = (await this.readFile(source, entry, (state.files[entry.file] ||= { offset: 0 }), after, keepFrom)) || counted;
+      // Advancing readAt after an interrupted last file would skip its remaining older calls.
+      if (this.stopped) return counted;
       this.dirty = true;
     }
     // Forget files the agents deleted. A file moved elsewhere is new there, and its calls are
@@ -496,8 +504,8 @@ class TokenUsage {
     let heldBytes = 0;
     let skipping = false;
     while (position < entry.size && !this.stopped) {
-      const chunk = await source.read(entry.file, position, Math.min(entry.size, position + CHUNK, position < boundary ? boundary : Infinity));
-      if (!chunk.length) break;
+      const chunk = await source.read(entry.file, position, Math.min(entry.size, position + CHUNK, position < boundary ? boundary : Infinity), this.controller.signal);
+      if (this.stopped || !chunk.length) break;
       const start = position;
       position += chunk.length;
       this.unsaved += chunk.length;

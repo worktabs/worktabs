@@ -65,6 +65,7 @@ function createUsagePanel(request, send) {
       return 'usage';
     }
   }
+  byId('usage-settings').addEventListener('click', () => send({ type: 'usage-settings' }));
   press(views, storedView());
   for (const button of views.querySelectorAll('button')) {
     button.addEventListener('click', () => {
@@ -535,7 +536,14 @@ function createUsagePanel(request, send) {
   function draw() {
     if (panel.hidden || !data) return;
     const view = chosen(views) || 'usage';
-    for (const part of /** @type {NodeListOf<HTMLElement>} */ (column.querySelectorAll('[data-view]'))) part.hidden = part.dataset.view !== view;
+    const off = data.usageFromLogs === false && view !== 'time';
+    byId('usage-consent').hidden = !off;
+    switches.period.hidden = off;
+    for (const part of /** @type {NodeListOf<HTMLElement>} */ (column.querySelectorAll('[data-view]'))) part.hidden = off || part.dataset.view !== view;
+    if (off) {
+      status.textContent = '';
+      return;
+    }
     VIEWS[view]();
   }
 
