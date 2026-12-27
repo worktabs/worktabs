@@ -3,7 +3,7 @@ const globals = require('globals');
 
 // The sidebar and dialog pages load their files as plain <script> tags (index.html), so each
 // file sees what the files before it declared at the top level.
-const PAGE_SHARED = ['AGENT_NAMES', 'createSessionDates', 'pageLanguage', 'activityText', 't', 'translator', 'toolCredits', 'runPending', 'showKeyPresses'];
+const PAGE_SHARED = ['AGENT_NAMES', 'createSessionDates', 'pageLanguage', 'activityText', 't', 'translator', 'toolCredits', 'runPending', 'showKeyPresses', 'textElementFor'];
 const SIDEBAR_SHARED = [
   'sidebarModel', 'SidebarData', 'elapsedText', 'sinceText', 'listText', 'recentChecks', 'ownChecks',
   'checkLabel', 'checksLines', 'pressHold', 'hoverIntent', 'attachProjectPicker', 'createSidebarSessions', 'createSidebarRows', 'createGithubBar',
