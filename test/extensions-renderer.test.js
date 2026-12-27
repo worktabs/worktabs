@@ -574,6 +574,8 @@ test('while Settings checks for extension updates, the actions that would wait a
     .flatMap((cell) => cell.children).filter((node) => node.tag === 'button' && !node.className.includes('extension-toggle') && !node.className.includes('extension-name'));
   check.textContent = 'Check for updates';
   assert.equal(apply().textContent, 'Apply updates');
+  assert.equal(apply().type, 'button');
+  assert.equal(apply().className, 'text-button primary');
   assert.ok(waiting().every((button) => !button.disabled));
 
   for (const outcome of ['resolve', 'reject']) {

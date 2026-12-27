@@ -5,6 +5,7 @@
 declare const createAppUpdateCard: typeof import('../sidebar/app-update-card.js').createAppUpdateCard;
 declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
 declare const createUpdateCard: typeof import('../sidebar/update-card.js').createUpdateCard;
+declare const textButtonFor: typeof import('../sidebar/update-card.js').textButtonFor;
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const AGENT_NAMES: typeof import('../agents/agent-names.js').AGENT_NAMES;

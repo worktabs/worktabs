@@ -1,11 +1,12 @@
 // Worktabs releases in the sidebar and Settings share the main process updater.
 
 // In the tests; a page has it from update-card.js, which it loads before this one.
-if (typeof module === 'object') var { updateProgressBar } = require('./update-card');
+if (typeof module === 'object') var { textButtonFor, updateProgressBar } = require('./update-card');
 if (typeof module === 'object') var { runPending } = require('../button-feedback');
 
 function createAppUpdateCard({ element, host, dom, t, listText, settings = false, clock = Date.now }) {
   const { el } = dom;
+  const textButton = textButtonFor(el);
 
   function title(update) {
     const { version } = update;
@@ -18,13 +19,6 @@ function createAppUpdateCard({ element, host, dom, t, listText, settings = false
       case 'done': return t('Updated to Worktabs {version}', { version });
       default: return t('Could not update Worktabs');
     }
-  }
-
-  function textButton(label, className, onClick) {
-    const button = el('button', className, label);
-    button.type = 'button';
-    button.addEventListener('click', onClick);
-    return button;
   }
 
   function detailText(update) {
