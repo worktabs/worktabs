@@ -251,6 +251,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function detailParts(row) {
     /** @type {(string | Node)[]} */
     const parts = [];
+    if (model.isDirect(row)) {
+      parts.push(row.source.process
+        ? t('{process} connected by itself, around the core. No rule applied and nothing was stopped.', { process: row.source.process })
+        : t('A program connected by itself, around the core. No rule applied and nothing was stopped.'));
+      if (row.host === null) parts.push(t('The system does not say where this UDP socket sends'));
+      return [...parts, originLabel(model.originOf(row)), environmentLabel(row.source.environment)];
+    }
     if (row.source.agent) {
       const agent = el('span', `sec-agent ${row.source.agent}`, agentLabel(row.source.agent));
       parts.push(agent);
@@ -284,6 +291,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     return el('span', `sec-badge ${outcome}`, outcome.toUpperCase());
   }
 
+  // Before the address, where a row has no outcome column.
+  function directMark() {
+    const mark = badge('direct');
+    mark.title = t('Went around the core: no rule applied and nothing was stopped');
+    return mark;
+  }
+
   /** @param {number} value @param {string} className @param {string} [suffix] */
   function bytesNode(value, className, suffix = '') {
     const bytes = /** @type {{ value: string, unit: string }} */ (model.formatBytes(value));
@@ -295,7 +309,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   /** @param {any} row */
   function transferNode(row) {
     if (row.bytesUp === null && row.bytesDown === null) {
-      // Electron does not report bytes: say so, rather than show 0 B.
+      // Neither Electron nor the list of sockets reports bytes: say so, rather than show 0 B.
       return row.outcome === 'rejected' ? el('span', 'sec-na', '—') : el('span', 'sec-na', t('Not measured'));
     }
     const node = el('span', 'sec-transfer');
@@ -569,6 +583,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const dashed = unverified.length ? ' unverified' : '';
       // The tabs' pages are Electron's too, and can send past its request filter (docs/outbound.md#electron).
       const unseen = item.environment === 'app' ? `\n${t('Not seen: WebTransport of the pages in tabs, and their WebRTC, which Strict and Offline block.')}` : '';
+      const unwatched = item.unwatched ? [' · ', i(t('direct connections not seen'))] : [];
       if (item.state === 'interrupted') {
         chips.push(chip('interrupted', [name, ' ', i(t('interrupted'))], t('This path stopped working. Worktabs is starting it again.')));
       } else if (item.level === 'enforce' && only) {
@@ -581,8 +596,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
         parts.push(...unverified);
         chips.push(chip(`enforce${dashed}`, parts, t('Worktabs decides each connection here before anything is sent.') + unseen));
       } else if (item.level === 'observe') {
-        chips.push(chip(missing ? 'observe quiet' : 'observe', missing ? [name, ' ', t('records only'), ' · ', missing] : [name, ' ', t('records (Monitor)')],
-          t('Worktabs sees these connections but cannot stop them. A stricter mode is not applied here, and not treated as Monitor either.')));
+        chips.push(chip(missing ? 'observe quiet' : 'observe', missing ? [name, ' ', t('records only'), ' · ', missing, ...unwatched] : [name, ' ', t('records (Monitor)'), ...unwatched],
+          t('Worktabs sees these connections but cannot stop them. A stricter mode is not applied here, and not treated as Monitor either.')
+            + (item.unwatched ? `\n${t('The list of this computer’s connections could not be read, so a program that goes around the core is not seen.')}` : '')));
       } else {
         chips.push(chip('quiet', missing ? [name, ' ', t('not covered'), ' · ', missing] : [name, ' ', t('not covered')],
           t('Worktabs does not see or stop these connections yet.')));
@@ -1004,14 +1020,19 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const source = el('span', 'sec-new-source');
     source.append(sourceNode(item), el('span', 'sec-origin', originLabel(model.originOf(item))));
     source.title = `${item.source.worktree || ''} · ${environmentLabel(item.source.environment)}`;
-    const destination = el('span', 'sec-dest', model.destinationText(item));
+    const destination = el('span', 'sec-dest');
     destination.title = model.destinationText(item);
+    if (model.isDirect(item)) destination.append(directMark(), ' ');
+    destination.append(model.destinationText(item));
+    if (item.source.process) destination.append(el('span', 'sec-process', item.source.process));
     const amount = el('span', 'sec-new-amount');
     amount.append(item.count ? t('{count} connections', { count: whole.format(item.count) }) : t('Still open'));
     if (item.up !== null) amount.append(' · ↑', bytesNode(item.up, 'up'));
+    else if (model.isDirect(item)) amount.append(` · ${t('Not measured')}`);
     const actions = el('span', 'sec-new-actions');
     // Until a connection ended, how it was decided is not known.
-    if (item.reason !== null) actions.append(ruleButton(item, { newHost: item.host }, t('Make a rule…')));
+    // A rule would not reach what goes around the core.
+    if (item.reason !== null && !model.isDirect(item)) actions.append(ruleButton(item, { newHost: item.host }, t('Make a rule…')));
     const check = button(t('Checked'), 'sec-ghost', () => checkHosts({ host: item.host }));
     check.dataset.control = `new:${item.host}`;
     check.setAttribute('aria-label', t('Mark {destination} as checked', { destination: item.host }));
@@ -1041,14 +1062,17 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const row = el('li', item.pending ? 'pending' : null);
       const destination = el('span', 'sec-dest');
       if (item.pending) destination.append(badge('pending'), ' ');
+      if (model.isDirect(item)) destination.append(directMark(), ' ');
       destination.append(model.destinationText(item));
       if (item.upstream) destination.append(el('span', 'sec-proto', t('via your proxy')));
       row.append(destination, el('span', 'sec-elapsed', model.formatDuration(Math.max(0, now() - item.since))));
       const meta = el('span', 'sec-meta');
       meta.append(sourceNode(item), ` · ${originLabel(model.originOf(item))} · ${environmentLabel(item.source.environment)}`);
       if (item.pending) meta.append(` · ${t('Held until it is answered')}`);
+      if (item.source.process) meta.append(` · ${item.source.process}`);
       const transfer = el('span', 'sec-transfer');
-      transfer.append('↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
+      if (model.isDirect(item)) transfer.append(el('span', 'sec-na', t('Not measured')));
+      else transfer.append('↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
       row.append(meta, transfer);
       list.append(row);
     }
@@ -1088,9 +1112,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
    */
   function feedRow(body, record, grouped = null, className = '') {
     const tone = record.outcome === 'rejected' || record.outcome === 'error' ? ` t-${record.outcome}` : '';
+    const direct = model.isDirect(record) ? ' sec-direct' : '';
     // A row with nothing to explain takes one line; its rule button joins it.
     const plain = model.routine(record);
-    const top = el('tr', `sec-row${plain ? ' sec-plain' : ''}${record.first ? ' sec-first' : ''}${tone}${className}`);
+    const top = el('tr', `sec-row${plain ? ' sec-plain' : ''}${record.first ? ' sec-first' : ''}${direct}${tone}${className}`);
     const source = el('td');
     source.append(sourceNode(record));
     if (plain) {
@@ -1114,7 +1139,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     // Port 443 already says https, so a narrow feed can leave the word out.
     if (record.host !== null) destination.append(el('span', `sec-proto${record.protocol === 'https' && record.port === 443 ? ' sec-usual' : ''}`, record.protocol));
     const outcome = el('td');
-    outcome.append(badge(record.outcome));
+    outcome.append(badge(model.badgeOf(record)));
     if (plain && record.result && !grouped) outcome.title = t('Closed by the program');
     const transfer = el('td', 'r');
     transfer.append(transferNode(record));
@@ -1122,20 +1147,21 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     if (grouped) time.append(groupToggle(grouped, clock.format(record.time)));
     else time.append(clock.format(record.time));
     top.append(time, source, destination, outcome, transfer,
-      el('td', 'r sec-time', model.formatDuration(record.duration)));
+      // Known only as closely as the sockets are read.
+      el('td', 'r sec-time', direct ? t('about {duration}', { duration: model.formatDuration(record.duration) }) : model.formatDuration(record.duration)));
     if (plain) {
       // An open group's rows have the button themselves.
       if (record.host !== null && record.port !== null && !grouped?.shown) destination.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
       body.append(top);
       return;
     }
-    const meta = el('tr', `sec-meta-row${tone}`);
+    const meta = el('tr', `sec-meta-row${direct}${tone}`);
     const cell = /** @type {HTMLTableCellElement} */ (el('td'));
     cell.colSpan = 6;
     detailParts(record).forEach((part, index) => cell.append(index ? ' · ' : '', part));
     // A link handed to another app keeps only its scheme, which no rule can name.
-    if (record.host !== null && record.port !== null) cell.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
-    if (record.unresolved && !record.handoff) cell.title = t('The name was not resolved where it was decided, so address rules could not apply');
+    if (record.host !== null && record.port !== null && !direct) cell.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
+    if (record.unresolved && !record.handoff && !direct) cell.title = t('The name was not resolved where it was decided, so address rules could not apply');
     meta.append(cell);
     body.append(top, meta);
   }
@@ -1437,12 +1463,12 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const agent = el('td', 'sec-agent-col');
       agent.append(row.source.agent ? el('span', `sec-agent ${row.source.agent}`, agentLabel(row.source.agent)) : el('span', 'sec-na', t('Not known')));
       const outcome = el('td');
-      outcome.append(badge(row.outcome));
+      outcome.append(badge(model.badgeOf(row)));
       line.append(el('td', 'sec-time', dayAndTime.format(row.time)), source, agent, el('td', null, environmentLabel(row.source.environment)),
-        row.source.process ? el('td', 'sec-agent-col', row.source.process) : el('td', 'sec-na sec-agent-col', t('Not known')),
+        row.source.process ? el('td', 'sec-process-col', row.source.process) : el('td', 'sec-na sec-process-col', t('Not known')),
         detailDestination(row), outcome, reasonCell(row), bytesCell(row, row.bytesUp), bytesCell(row, row.bytesDown));
       const act = el('td', 'sec-act');
-      if (row.host !== null && row.port !== null) act.append(ruleButton(row, { report: row.id }, t('Rule…')));
+      if (row.host !== null && row.port !== null && !model.isDirect(row)) act.append(ruleButton(row, { report: row.id }, t('Rule…')));
       line.append(act);
       body.append(line);
     }
@@ -1462,9 +1488,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderHeader();
     renderStatus();
     renderPrompts();
-    // Until a path tells which agent sent a connection, its filter, chart and column say nothing.
-    const known = [...state.rows.values(), ...state.open, ...state.report.records].some((row) => row.source.agent || row.source.process);
-    $('security-view').classList.toggle('sec-no-agents', !known);
+    // Until a path tells which agent or process sent a connection, its filter, chart and column say nothing.
+    const all = [...state.rows.values(), ...state.open, ...state.report.records];
+    $('security-view').classList.toggle('sec-no-agents', !all.some((row) => row.source.agent));
+    $('security-view').classList.toggle('sec-no-processes', !all.some((row) => row.source.process));
     if (state.tab === 'report') renderReport();
     else renderLive();
   }

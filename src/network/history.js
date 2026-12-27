@@ -27,7 +27,8 @@ const { replaceFileSync } = require('../replace-file');
 /**
  * One connection, as the Report reads it: the fields of a feed row, with the history's own
  * number. Bytes and duration are null where they were not measured (Electron reports neither).
- * A link handed to another app by its scheme keeps only that scheme: its host and port are null.
+ * A link handed to another app by its scheme keeps only that scheme: its host and port are null, as
+ * are those of a UDP socket around the core whose peer the OS does not say.
  * @typedef {FeedRecord} HistoryRecord
  */
 
@@ -78,7 +79,7 @@ function historyRecord(input) {
   if (id === null || time === null || !source || !SOURCE_KINDS.includes(source.kind)) return null;
   if (!OUTCOMES.includes(input.outcome) || !['allow', 'deny'].includes(input.action)) return null;
   if (typeof input.protocol !== 'string' || !SCHEME.test(input.protocol)) return null;
-  const schemeOnly = input.handoff === 'app' && input.host === null && input.port === null;
+  const schemeOnly = (input.handoff === 'app' || (input.path === 'core-bypass' && input.protocol === 'udp')) && input.host === null && input.port === null;
   const host = schemeOnly ? null : hostName(input.host);
   const port = schemeOnly ? null : count(input.port);
   if (!schemeOnly && (!host || !port || port > 65535)) return null;
@@ -102,7 +103,7 @@ function historyRecord(input) {
       environment: environment(source.environment) || 'unknown',
       agent: code(source.agent),
       // A process name only (node.exe), never a path or its arguments.
-      process: typeof source.process === 'string' && /^[\w.+-]{1,100}$/.test(source.process) ? source.process : null,
+      process: typeof source.process === 'string' && !/[\\/]/.test(source.process) ? text(source.process, 100) : null,
     },
     // The core's reason code for how the connection ended (token_missing, upstream_reset).
     result: typeof input.result === 'string' && /^[a-z_]{1,40}$/.test(input.result) ? input.result : null,

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { Document, makeDocument } = require('./support/sidebar-dom');
+const { textElementFor } = require('../src/text-element');
 const { PROGRESS_CYCLE_MS, createUpdateCard } = require('../src/sidebar/update-card');
 const { createAppUpdateCard } = require('../src/sidebar/app-update-card');
 const { createDistroCard } = require('../src/sidebar/distro-card');
@@ -18,12 +19,7 @@ const t = (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, name) => String(
 
 function dom() {
   const document = new Document();
-  const el = (tag, className, text) => {
-    const node = document.createElement(tag);
-    node.className = className || '';
-    if (text !== undefined) node.textContent = text;
-    return node;
-  };
+  const el = textElementFor(document);
   const icon = (name) => el('span', `icon ${name}`);
   return { document, el, icon };
 }

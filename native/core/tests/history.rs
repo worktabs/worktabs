@@ -61,11 +61,38 @@ fn deduplicates_before_filtering_and_sorts_by_time_then_id() {
 }
 
 #[test]
+fn bypass_history_keeps_unknown_udp_peers_but_only_indexes_known_hosts() {
+    let mut direct = row(1, 5, "direct.test");
+    direct["path"] = json!("core-bypass");
+    direct["protocol"] = json!("tcp");
+    direct["source"]["process"] = json!("Code Helper (Plugin)");
+    let mut socket = direct.clone();
+    socket["id"] = json!(2);
+    socket["host"] = Value::Null;
+    socket["port"] = Value::Null;
+    let mut udp = socket.clone();
+    udp["id"] = json!(3);
+    udp["protocol"] = json!("udp");
+    let archive = Archive::new(vec![direct, socket, udp]);
+    let rows = analyze(&json!({"op":"history","files":[archive.0],"since":0})).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[1]["id"], 3);
+    assert!(rows[1]["host"].is_null());
+    let hosts = analyze(&json!({"op":"hosts","files":[archive.0],"since":0})).unwrap();
+    assert_eq!(hosts["total"], 1);
+    assert_eq!(hosts["items"][0]["host"], "direct.test");
+    assert_eq!(
+        hosts["items"][0]["source"]["process"],
+        "Code Helper (Plugin)"
+    );
+}
+
+#[test]
 fn only_returns_valid_fields_and_explicit_scheme_handoffs() {
     let mut edited = row(1, 2, "FOO.Example.");
     edited["url"] = json!("private");
     edited["source"]["headers"] = json!("private");
-    edited["source"]["process"] = json!("node --private");
+    edited["source"]["process"] = json!("/private/node");
     edited["rule"] = json!("private\n");
     edited["matched"] = json!({"action":"allow","reason":"ok","secret":"private"});
     let mut scheme = row(2, 2, "unused");

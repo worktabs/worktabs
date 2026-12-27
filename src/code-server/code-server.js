@@ -57,7 +57,7 @@ class CodeServerManager extends InstanceManager {
    *   managedSettings?: Record<string, any>, locale?: string, codexLauncher?: string, deliveryKey?: (tabId: string) => string | undefined, runtime?: object, gallerySpecs?: () => import('./extension-index').ExtensionSpec[],
    *   galleryInstallSpec?: (id: string) => Promise<string | null>, galleryInstalled?: (id: string) => void,
    *   galleryFailed?: (id: string, version: string | null, error: Error) => void,
-   *   outbound?: (tabId: string, base: Record<string, string | undefined>) => Promise<{ env: Record<string, string>, close: () => void } | null> }} options
+   *   outbound?: (tabId: string, base: Record<string, string | undefined>) => Promise<{ env: Record<string, string>, watch: (pid: number) => void, close: () => void } | null> }} options
    */
   constructor(options) {
     super();
@@ -240,6 +240,7 @@ class CodeServerManager extends InstanceManager {
         outbound?.close();
         throw error;
       }
+      if (proc.pid) outbound?.watch(proc.pid);
       instance = { proc, port, started: false, stopping: false, shared, owner };
       this.instances.set(tabId, instance);
       // The scope lives as long as this launch's process: its children (extension host, agents,

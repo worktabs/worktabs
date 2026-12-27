@@ -31,8 +31,10 @@ function fixture(dir, analyze) {
   const history = createHistory({ dir, analyze, now: () => 100, maxAge: 95, rotateAt: 3 });
   history.add(row(4, 'expired.test'));
   history.add(row(5, 'old.test', 'unknown'));
-  history.add(row(6, 'tab.localhost'));
-  history.add(row(8, 'new.test'));
+  history.add({ ...row(6, null), path: 'core-bypass', protocol: 'udp', port: null });
+  const direct = row(8, 'new.test');
+  direct.source.process = 'Code Helper (Plugin)';
+  history.add({ ...direct, path: 'core-bypass', protocol: 'tcp' });
   history.add(row(7, 'old.test'));
   history.add(row(9, '127.0.0.1'));
   history.add(row(10, 'old.test'));

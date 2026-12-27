@@ -40,6 +40,50 @@ test('cache hit rate is cache reads over all input, and token counts read short'
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
 });
 
+test('Usage, Time and PRs share inclusive periods and scope flags', () => {
+  const periods = [
+    // Period, day before, first day, today, day after.
+    ['daily', '2024-02-28', '2024-02-29', '2024-03-29', '2024-03-30'],
+    ['daily', '2024-12-02', '2024-12-03', '2025-01-01', '2025-01-02'],
+    ['monthly', '2023-02-28', '2023-03-01', '2024-02-29', '2024-03-01'],
+    ['monthly', '2023-12-31', '2024-01-01', '2024-12-31', '2025-01-01'],
+  ];
+  const scopes = { all: [0, 1, 2, 3], repo: [1, 3], worktree: [2, 3] };
+  for (const [period, before, first, today, after] of periods) {
+    const days = [[before, 42], [first, 1], [today, 2], [after, 4]];
+    const monthly = period === 'monthly';
+    for (const [scope, included] of Object.entries(scopes)) {
+      for (const flags of [0, 1, 2, 3]) {
+        const options = { scope, period };
+        const label = `${today} ${period} ${scope} flags=${flags}`;
+        const usage = usageModel.summarize({
+          ...data, today, rows: days.map(([day, n]) => [day, 0, 0, 0, flags, n, 0, 0, 0]),
+        }, options);
+        const time = timeModel.summarize({
+          repos: data.repos, rows: days.map(([day, n]) => [day, 0, flags, n, 0, 0, 0, 0, [], []]),
+        }, today, options);
+        const prs = pullModel.summarize({
+          repos: data.repos, status: [], list: [{ repo: 0, number: 1, merged: first }],
+          rows: days.map(([day, n]) => [day, 0, flags, day <= first ? 0 : -1, n, 0]),
+        }, today, options);
+        assert.equal(usage.keys.length, monthly ? 12 : 30, label);
+        assert.equal(usage.keys[0], monthly ? first.slice(0, 7) : first, label);
+        assert.equal(usage.keys.at(-1), monthly ? today.slice(0, 7) : today, label);
+        assert.deepEqual(time.keys, usage.keys, label);
+        assert.deepEqual(prs.keys, monthly ? usage.keys : [first], label);
+        assert.equal(prs.columns.length, monthly ? 12 : 0, label);
+        const visible = included.includes(flags);
+        assert.equal(usage.tiles.recent.total, visible ? 3 : 0, label);
+        assert.equal(time.tiles.work, visible ? 3 : 0, label);
+        // The PR merged on the first day includes earlier work. Only one token falls in the period.
+        assert.deepEqual(prs.merged.map(pull => pull.tokens), visible ? [43] : [], label);
+        assert.equal(prs.tiles.inside, visible ? 1 : 0, label);
+        assert.equal(prs.tiles.outside, visible ? 2 : 0, label);
+      }
+    }
+  }
+});
+
 test('tiles, columns and lists follow the period and the scope', () => {
   const daily = summarize(data);
   assert.deepEqual(daily.keys.slice(0, 1).concat(daily.keys.slice(-1)), ['2026-11-21', '2026-12-20']);
@@ -148,11 +192,13 @@ function panel({ storage = new Map(), names = {} } = {}) {
   let clock;
   const sent = [];
   const context = vm.createContext({
-    document, t, pageLanguage: 'en', AGENT_NAMES: names, usageModel, timeModel, pullModel, createIcons, Intl, JSON, Object, Math,
+    document, t, pageLanguage: 'en', AGENT_NAMES: names, createIcons, Intl, JSON, Object, Math,
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     setInterval: (fn) => { clock = fn; return 1; }, clearInterval: () => { clock = null; },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/usage.js'), 'utf8'), context);
+  for (const file of ['usage-model.js', 'time-model.js', 'pull-model.js', 'usage.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
+  }
   const view = context.createUsagePanel(() => requests++, (message) => sent.push({ ...message }));
   const $ = (id) => document.getElementById(id);
   return { view, document, $, scope, period, breakdown, views, parts, storage, sent, requests: () => requests, clock: () => clock };

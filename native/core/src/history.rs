@@ -38,7 +38,7 @@ struct Record<'a> {
     first: bool,
     prompt: Option<&'a str>,
     protocol: &'a str,
-    // A scheme-only handoff must explicitly have nulls for both.
+    // A scheme-only handoff or an unknown UDP peer must have two explicit nulls.
     #[serde(deserialize_with = "Option::deserialize")]
     host: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -157,7 +157,9 @@ impl Record<'_> {
             return None;
         }
         match (&mut self.host, self.port) {
-            (None, None) if self.handoff == Some("app") => {}
+            (None, None)
+                if self.handoff == Some("app")
+                    || (self.path == "core-bypass" && self.protocol == "udp") => {}
             (Some(host), Some(1..)) if host_name(host) => host.make_ascii_lowercase(),
             _ => return None,
         }
@@ -193,11 +195,9 @@ impl Record<'_> {
             src.environment = "unknown".to_owned();
         }
         src.agent = src.agent.filter(|s| code(s));
-        src.process = src.process.filter(|s| {
-            (1..=100).contains(&s.len())
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b))
-        });
+        src.process = src
+            .process
+            .filter(|s| text(s, 100) && !s.contains(['/', '\\']));
         self.result = self.result.filter(|s| {
             (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
         });
@@ -274,7 +274,7 @@ struct Hosts {
 impl Hosts {
     fn add(&mut self, row: Record<'_>) -> Result<(), String> {
         let Some(host) = row.host else { return Ok(()) };
-        if !matches!(row.path, "core-local" | "electron-tabs")
+        if !matches!(row.path, "core-local" | "core-bypass" | "electron-tabs")
             || row.source.kind == "app"
             || matches!(
                 row.result,

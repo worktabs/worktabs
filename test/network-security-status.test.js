@@ -43,6 +43,15 @@ test('Worktabs’ own chip comes from its Electron paths; each environment of th
   ]);
 });
 
+test('an environment says when what goes around the core is not seen there', () => {
+  const rules = /** @type {any} */ ({ status: 'trusted', policy: POLICY, text: '', pending: null });
+  const environments = (/** @type {any[]} */ tabs) => securityStatus({ rules, app: [], tabs }).environments.map((item) => item.unwatched);
+  assert.deepEqual(environments([{ ...tab('C:/a', 'windows', 'observe'), watched: true }, { ...tab('C:/b', 'windows', 'observe'), watched: false }]), [true]);
+  assert.deepEqual(environments([{ ...tab('C:/a', 'windows', 'observe'), watched: true }]), [undefined]);
+  // Where nothing is recorded, or it stopped, the chip already says so.
+  assert.deepEqual(environments([{ ...tab('C:/a', 'windows', 'none'), watched: false }, { ...tab('C:/b', 'macos', 'observe', 'interrupted'), watched: false }]), [undefined, undefined]);
+});
+
 test('with no trusted rules, no mode applies and the problems of the file are counted', () => {
   const status = securityStatus({
     rules: { status: 'invalid', policy: null, text: null, pending: { status: 'invalid', digest: 'x', errors: [{ path: 'a', message: 'b' }, { path: 'c', message: 'd' }] } },

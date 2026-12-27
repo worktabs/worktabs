@@ -33,7 +33,7 @@ const { isLoopbackHost } = require('./destinations');
 /** @typedef {{ total: number, last: number, items: NewHost[] }} NewHosts newest first, at most SHOWN unless asked for more; `last` is the newest number */
 
 const FILE = 'outbound-hosts.json';
-const PATHS = ['core-local', 'electron-tabs'];
+const PATHS = ['core-local', 'core-bypass', 'electron-tabs'];
 const SHOWN = 100;
 // The hosts checked: the oldest go first, and are new again when they come back.
 const CHECKED = 20_000;
@@ -220,7 +220,7 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
     for (const item of open) {
       finishReplay();
       const before = last;
-      const entry = entryOf({ ...item, time: item.since, path: 'core-local' });
+      const entry = entryOf({ ...item, time: item.since });
       if (entry && entry.number > before) openers.set(entry.host, item.key);
     }
   }

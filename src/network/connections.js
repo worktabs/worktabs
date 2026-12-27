@@ -19,10 +19,11 @@
 /**
  * A connection shown in the view: its destination is known. `pending` is a connection the core
  * holds until the user answers (display only for now). Rates are bytes per second over the last
- * report.
+ * report. `path` is `core-bypass` for one that goes around the core (activity.js): the core sees that
+ * it is open but not its bytes, and its host is null where the OS does not say it.
  * @typedef {{
- *   key: string, since: number, source: ActivitySource, protocol: string, host: string, port: number,
- *   kind: string | null, upstream: boolean, up: number, down: number, upRate: number, downRate: number, pending: boolean,
+ *   key: string, since: number, source: ActivitySource, protocol: string, host: string | null, port: number | null,
+ *   path: string, kind: string | null, upstream: boolean, up: number, down: number, upRate: number, downRate: number, pending: boolean,
  * }} OpenConnection
  */
 
@@ -63,10 +64,11 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
   /**
    * @param {number} run
    * @param {unknown} conn
-   * @param {import('./policy').Source} source the scope's
+   * @param {import('./policy').Source & { process?: string }} source the scope's
    * @param {boolean} upstream whether the scope chains through the user's own proxy
+   * @param {string} [path]
    */
-  function opened(run, conn, source, upstream) {
+  function opened(run, conn, source, upstream, path = 'core-local') {
     const key = keyOf(run, conn);
     // Told twice (it cannot be, within a run), it stays one connection.
     if (!key || open.has(key)) return;
@@ -75,10 +77,11 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
     if (source.kind === 'workload') {
       if (source.repository) who.repository = source.repository;
       if (source.worktree) who.worktree = source.worktree;
+      if (source.process) who.process = source.process;
     }
     const time = now();
     open.set(key, {
-      key, run, since: time, at: time, source: who, protocol: '', host: '', port: 0, kind: null, upstream,
+      key, run, since: time, at: time, source: who, protocol: '', host: '', port: 0, path, kind: null, upstream,
       up: 0, down: 0, upRate: 0, downRate: 0, pending: false, shown: false, quiet: false,
     });
     arm();
@@ -89,7 +92,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
    * never shows its scope's token never gets this far.
    * @param {number} run
    * @param {unknown} conn
-   * @param {{ protocol: string, host: string, port: number }} destination
+   * @param {{ protocol: string, host: string | null, port: number | null }} destination
    * @param {string | null} kind
    */
   function destination(run, conn, { protocol, host, port }, kind) {
@@ -197,7 +200,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
   function list() {
     return [...open.values()].filter((item) => item.shown && !item.quiet).map((item) => ({
       key: item.key, since: item.since, source: { ...item.source }, protocol: item.protocol, host: item.host, port: item.port,
-      kind: item.kind, upstream: item.upstream, up: item.up, down: item.down, upRate: item.upRate, downRate: item.downRate, pending: item.pending,
+      path: item.path, kind: item.kind, upstream: item.upstream, up: item.up, down: item.down, upRate: item.upRate, downRate: item.downRate, pending: item.pending,
     }));
   }
 

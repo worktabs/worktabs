@@ -3,11 +3,8 @@
 // DOM here.
 const pullModel = (() => {
   // The page has usageModel and timeModel from the scripts before this one; the tests load them.
-  const { axis, shiftDay, shiftMonth } = typeof module === 'object' ? require('./usage-model') : usageModel;
+  const { axis, inScope, periodRange } = typeof module === 'object' ? require('./usage-model') : usageModel;
   const { median } = typeof module === 'object' ? require('./time-model') : timeModel;
-
-  // A row: [day, repository, flags, pull request (-1 for none), tokens, fix rounds].
-  const inScope = (row, scope) => (scope === 'repo' ? (row[2] & 1) !== 0 : scope === 'worktree' ? (row[2] & 2) !== 0 : true);
 
   // When a pull request's rework stands out: fix rounds, CI failures and pushes after it opened at
   // or above these.
@@ -44,14 +41,9 @@ const pullModel = (() => {
    * @param {{ scope?: string, period?: 'daily' | 'monthly' }} options
    */
   function summarize(pulls, today, { scope = 'all', period = 'daily' } = {}) {
-    const monthly = period === 'monthly';
-    // Pull requests merged in the last 30 days, or the last 12 months, as the other views' periods.
-    const keys = monthly
-      ? Array.from({ length: 12 }, (_, i) => shiftMonth(today.slice(0, 7), i - 11))
-      : [shiftDay(today, -29)];
-    const first = monthly ? keys[0] + '-01' : keys[0];
-    const inPeriod = (day) => day >= first && day <= today;
-    const rows = pulls.rows.filter((row) => inScope(row, scope));
+    const { monthly, keys, inPeriod } = periodRange(today, period, { dailyColumns: false });
+    // A row: [day, repository, flags, pull request (-1 for none), tokens, fix rounds].
+    const rows = pulls.rows.filter((row) => inScope(row[2], scope));
 
     // Each pull request's tokens in the scope, from all its days: work on it can start before
     // the period.

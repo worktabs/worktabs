@@ -18,8 +18,8 @@
  * @typedef {(source: ActivityEvent['source']) => string} EnvironmentOf
  */
 /**
- * The source as the view shows and filters it. The agent and the process are not known yet for
- * any path; they stay null rather than guessed.
+ * The source as the view shows and filters it. The agent is not known yet for any
+ * path, and the process only for a connection around the core; they stay null rather than guessed.
  * @typedef {{ kind: ActivityEvent['source']['kind'], repository: string | null, worktree: string | null,
  *   environment: string, agent: string | null, process: string | null }} FeedSource
  */
@@ -86,7 +86,7 @@ function outcomeOf(event) {
 function feedSource(source, where) {
   return {
     kind: source.kind, repository: source.repository || null, worktree: source.worktree || null,
-    environment: where(source), agent: null, process: null,
+    environment: where(source), agent: null, process: source.process || null,
   };
 }
 

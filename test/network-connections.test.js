@@ -23,7 +23,7 @@ test('a connection is listed once its destination is known, with its bytes and r
   connections.bytes(1, [{ conn: 7, up: 1005, down: 4005 }, { conn: 99, up: 1, down: 1 }, null]);
   assert.deepEqual(connections.list(), [{
     key: '1:7', since: 1000, source: { kind: 'workload', worktree: 'C:/repo-a', repository: 'C:/repo' },
-    ...npm, kind: 'connect', upstream: false, up: 1005, down: 4005, upRate: 1000, downRate: 4000, pending: false,
+    ...npm, path: 'core-local', kind: 'connect', upstream: false, up: 1005, down: 4005, upRate: 1000, downRate: 4000, pending: false,
   }]);
   time = 2500;
   connections.bytes(1, [{ conn: 7, up: 1505, down: 4005 }]);

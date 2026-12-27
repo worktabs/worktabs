@@ -73,7 +73,7 @@ test('an agent reads the new destinations and marks the ones it names', async (t
   const listed = await use('list_new_destinations');
   assert.equal(listed.total, 5);
   assert.equal(listed.recording, true);
-  assert.deepEqual(listed.destinations[0], { host: 'page.example', port: 443, protocol: 'https', firstAt: '2026-12-26T12:00:00.000Z', from: 'page',
+  assert.deepEqual(listed.destinations[0], { host: 'page.example', port: 443, protocol: 'https', firstAt: '2026-12-26T12:00:00.000Z', from: 'page', direct: false, process: null,
     workspace: 'api-fix', repository: 'api', environment: 'windows', connections: 1, bytesSent: null, decision: 'rule-deny' });
   const found = listed.destinations.find((/** @type {any} */ item) => item.host === 'pypi.org');
   assert.deepEqual([found.from, found.connections, found.bytesSent], ['tools', 2, 200]);
@@ -84,6 +84,13 @@ test('an agent reads the new destinations and marks the ones it names', async (t
   for (const args of [undefined, {}, { hosts: [] }, { hosts: 'page.example' }, { hosts: [1] }, { through: 99 }, { hosts: ['page.example'], through: 99 },
     { hosts: Array(51).fill('page.example') }]) assert.equal(await use('mark_destinations_checked', args), -32602, JSON.stringify(args));
   assert.equal(hosts.list().total, 4);
+});
+
+test('an agent is told which destinations a program reached around the core, and which program', async (t) => {
+  const { hosts, use } = await fixture(t, access('view'));
+  hosts.seen(row('203.0.113.24', { ...tab(fix, api), process: 'sync.exe' }, { path: 'core-bypass', reason: 'bypass', bytesUp: null, bytesDown: null }));
+  const [found] = (await use('list_new_destinations')).destinations;
+  assert.deepEqual([found.host, found.from, found.direct, found.process, found.bytesSent], ['203.0.113.24', 'tools', true, 'sync.exe', null]);
 });
 
 test('nothing of an excluded repository is listed or marked, nor a destination of no known tab', async (t) => {

@@ -65,8 +65,8 @@ function fakeAgent(root) {
 function coreBinary() {
   const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
   const target = path.join(__dirname, '..', 'native', 'core', 'target');
-  return [process.env.WORKTABS_CORE_EXE, path.join(target, 'debug', name), path.join(target, 'release', name)]
-    .find((file) => file && fs.existsSync(file));
+  return process.env.WORKTABS_CORE_EXE || [path.join(target, 'release', name), path.join(target, 'debug', name)]
+    .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
 }
 
 module.exports = { coreBinary, fakeAgent, git, makeRepo, tempDir };

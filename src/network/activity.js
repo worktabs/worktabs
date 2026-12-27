@@ -10,7 +10,8 @@
 /**
  * One decision.
  * - `path`: the way out it took (`electron-app`, `electron-tabs`, `external-links`, ...).
- * - `source`: who opened it, without its launch id.
+ *   `core-bypass` is a tab's program that connected around the core, which only saw its socket.
+ * - `source`: who opened it, without its launch id, with the program's name where it is known.
  * - `action`: what happened to it. A decision that would have asked the user (`prompt`) is
  *   denied while there is no place to ask, and says so in `prompt: 'unavailable'`.
  * - `handoff`: the connection went to another app: `browser` for a web link, `app` for a link
@@ -22,7 +23,7 @@
  * - `first`: the first connection a tab made to its host on this computer (new-hosts.js).
  * @typedef {{
  *   seq: number, time: number, path: string,
- *   source: { kind: Source['kind'], repository?: string, worktree?: string },
+ *   source: { kind: Source['kind'], repository?: string, worktree?: string, process?: string },
  *   protocol: string, host: string | null, port: number | null,
  *   action: 'allow' | 'deny', reason: Decision['reason'], rule: string | null, mode: Decision['mode'], scope: string | null,
  *   matched: Decision['matched'] | null, via: Decision['via'], unresolved: boolean,
@@ -30,12 +31,12 @@
  * }} ActivityEvent
  */
 /**
- * @typedef {{ result: 'ok' | 'closed' | 'rejected' | 'error', reason: string | null, up: number, down: number, ms: number,
+ * @typedef {{ result: 'ok' | 'closed' | 'rejected' | 'error', reason: string | null, up: number | null, down: number | null, ms: number,
  *   token: 'valid' | 'missing' | 'wrong', challenged: boolean }} Outcome
  */
 /** @typedef {'browser' | 'app'} Handoff */
 /**
- * @typedef {{ path: string, source: Source, destination: Destination | { protocol: string, host: null, port: null },
+ * @typedef {{ path: string, source: Source & { process?: string }, destination: Destination | { protocol: string, host: null, port: null },
  *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null, connection?: string | null,
  *   outcome?: Partial<Record<keyof Outcome, unknown>> | null }} ActivityInput
  */
@@ -58,7 +59,7 @@ function cleanOutcome(outcome) {
   return {
     result: /** @type {Outcome['result']} */ (outcome.result),
     reason: typeof outcome.reason === 'string' && /^[a-z_]{1,40}$/.test(outcome.reason) ? outcome.reason : null,
-    up: count(outcome.up), down: count(outcome.down), ms: count(outcome.ms),
+    up: outcome.up === null ? null : count(outcome.up), down: outcome.down === null ? null : count(outcome.down), ms: count(outcome.ms),
     token: TOKENS.includes(/** @type {string} */ (outcome.token)) ? /** @type {Outcome['token']} */ (outcome.token) : 'missing',
     challenged: outcome.challenged === true,
   };
@@ -87,6 +88,7 @@ function createActivity({ limit = LIMIT, now = Date.now, first = () => false } =
     if (source.kind === 'workload') {
       if (source.repository) who.repository = source.repository;
       if (source.worktree) who.worktree = source.worktree;
+      if (source.process) who.process = source.process;
     }
     /** @type {ActivityEvent} */
     const event = {

@@ -45,7 +45,7 @@ const MAX_RULES = 2000;
 /**
  * @typedef {'local-service' | 'rule-allow' | 'rule-deny' | 'default-allow' | 'approval' | 'not-allowed' |
  *   'internal-address' | 'offline' | 'unknown-source' | 'invalid-request' | 'policy-unavailable' | 'monitor' |
- *   'upstream-proxy' | 'proxy-target-unknown' | 'core-unavailable'} Reason
+ *   'upstream-proxy' | 'proxy-target-unknown' | 'core-unavailable' | 'bypass'} Reason
  */
 /**
  * What to do with the connection. In Monitor, `action` is always `allow` and `matched` says

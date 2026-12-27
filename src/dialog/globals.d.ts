@@ -10,6 +10,7 @@ declare const textButtonFor: typeof import('../sidebar/update-card.js').textButt
 declare const toolCredits: typeof import('../tool-credits.js').toolCredits;
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const AGENT_NAMES: typeof import('../agents/agent-names.js').AGENT_NAMES;
+declare const textElementFor: typeof import('../text-element.js').textElementFor;
 declare const runPending: typeof import('../button-feedback.js').runPending;
 declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPresses;
 declare const dialogKey: typeof import('./keys.js').dialogKey;

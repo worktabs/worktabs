@@ -98,7 +98,7 @@ test('only what a tab sends counts, however it ended', (t) => {
 test('what Worktabs itself sends on the paths of a tab does not make a host known', (t) => {
   const app = { ...source, kind: 'app', repository: null, worktree: null };
   const probe = [row('open-vsx.org', { path: 'electron-tabs', source: app }), row('api.example', { source: app })];
-  const still = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'long.example', port: 443, kind: 'connect', source: app, up: 9, down: 0 });
+  const still = /** @type {any} */ ({ key: '1:1', path: 'core-local', since: 700, protocol: 'https', host: 'long.example', port: 443, kind: 'connect', source: app, up: 9, down: 0 });
   const dir = tempDir(t);
   // Live, from the history, and in a file that an earlier version saved.
   const live = open(dir);
@@ -156,7 +156,7 @@ test('a host found by an unknown source is listed, and new again to the first ta
 test('a connection still open lists its host, and is still the first when it ends', (t) => {
   const hosts = open(tempDir(t));
   hosts.load();
-  const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
+  const item = /** @type {any} */ ({ key: '1:1', path: 'core-local', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
   hosts.opened([item]);
   hosts.opened([item]);
   assert.deepEqual(hosts.list().items.map(({ host, time, count, reason }) => [host, time, count, reason]), [['upload.example', 700, 0, null]]);
@@ -170,10 +170,27 @@ test('a connection still open lists its host, and is still the first when it end
   assert.equal(hosts.get('upload.example')?.source.worktree, 'C:/repos/api-fix');
 });
 
+test('a program that goes around the core lists its address while it is still connected, without bytes', (t) => {
+  const dir = tempDir(t);
+  const hosts = open(dir);
+  hosts.load();
+  const direct = { path: 'core-bypass', source: { ...source, process: 'sync tool.exe' } };
+  hosts.opened([/** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: '203.0.113.24', port: 443, kind: null, up: 0, down: 0, ...direct }),
+    // Windows does not say where a UDP socket sends: there is no destination to list.
+    /** @type {any} */ ({ key: '1:2', since: 700, protocol: 'udp', host: null, port: null, kind: null, up: 0, down: 0, ...direct })]);
+  assert.deepEqual(names(hosts), ['203.0.113.24']);
+  assert.equal(hosts.seen(row('203.0.113.24', { ...direct, reason: 'bypass', bytesUp: null, bytesDown: null }), '1:1'), true);
+  hosts.close();
+  const again = open(dir);
+  again.load();
+  const [item] = again.list().items;
+  assert.deepEqual([item.path, item.source.process, item.count, item.up, item.reason], ['core-bypass', 'sync tool.exe', 1, null, 'bypass']);
+});
+
 test('a first connection that goes without ending leaves its host listed, and no other is marked', (t) => {
   const hosts = open(tempDir(t));
   hosts.load();
-  const item = /** @type {any} */ ({ key: '1:1', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
+  const item = /** @type {any} */ ({ key: '1:1', path: 'core-local', since: 700, protocol: 'https', host: 'upload.example', port: 443, kind: 'connect', source, up: 9, down: 0 });
   const other = { ...source, worktree: 'C:/other' };
   hosts.opened([item]);
   assert.equal(hosts.seen(row('upload.example', { source: other }), '1:2'), false);
@@ -218,7 +235,7 @@ test('whatever order connections start, end, get lost and Worktabs restarts in, 
       time++;
       const name = step.at(-1) || '';
       if (step.startsWith('start')) {
-        live.set(name, { key: `1:${name}`, since: time, protocol: 'https', host: 'a.example', port: 443, kind: 'connect', source: { ...source, worktree: name }, up: 0, down: 0 });
+        live.set(name, { key: `1:${name}`, path: 'core-local', since: time, protocol: 'https', host: 'a.example', port: 443, kind: 'connect', source: { ...source, worktree: name }, up: 0, down: 0 });
         hosts.opened([...live.values()]);
       } else if (step.startsWith('end') && live.delete(name)) {
         hosts.opened([...live.values()]);

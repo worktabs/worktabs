@@ -71,16 +71,23 @@ test('a local tab gets the outbound variables only when recording gives them, un
   const calls = [];
   const outbound = async (/** @type {string} */ tabId, /** @type {Record<string, string | undefined>} */ base) => {
     calls.push(`open ${tabId} ${typeof base.PATH === 'string' || typeof base.Path === 'string'}`);
-    return { env: { WORKTABS_OUTBOUND_PROBE: 'set' }, close: () => calls.push('close') };
+    return { env: { WORKTABS_OUTBOUND_PROBE: 'set' }, watch: (/** @type {number} */ pid) => { watched = pid; }, close: () => calls.push('close') };
   };
-  assert.equal(await probe(new CodeServerManager({ dataDir: dir, extensionsDir, outbound })), 'set');
+  let watched = 0;
+  let pid = 0;
+  const recorded = new CodeServerManager({ dataDir: dir, extensionsDir, outbound });
+  const { spawn } = recorded.runtime;
+  recorded.runtime = { ...recorded.runtime, spawn: (...args) => { const proc = spawn(...args); pid = proc.pid; return proc; } };
+  assert.equal(await probe(recorded), 'set');
+  assert.ok(pid);
+  assert.equal(watched, pid, 'its programs are told from other tabs’ by this process');
   assert.deepEqual(calls, ['open tab true', 'close']);
 });
 
 test('a tab with its own accounts is recorded too: its start gets both sets of variables', async (t) => {
   const dir = tempDir(t);
   const manager = new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions'),
-    outbound: async () => ({ env: { WORKTABS_OUTBOUND_PROBE: 'set' }, close: () => {} }) });
+    outbound: async () => ({ env: { WORKTABS_OUTBOUND_PROBE: 'set' }, watch: () => {}, close: () => {} }) });
   /** @type {Record<string, string>} */
   let env = {};
   manager.runtime = { ...manager.runtime, spawn: (_exe, _args, options) => { env = options.env; throw new Error('spawn failed'); } };
@@ -94,7 +101,7 @@ test('a tab with its own accounts is recorded too: its start gets both sets of v
 test('a scope opened for a launch that cannot spawn is closed', async (t) => {
   const dir = tempDir(t);
   const manager = new CodeServerManager({ dataDir: dir, extensionsDir: path.join(dir, 'extensions'),
-    outbound: async () => ({ env: {}, close: () => closed++ }) });
+    outbound: async () => ({ env: {}, watch: () => {}, close: () => closed++ }) });
   let closed = 0;
   manager.runtime = { ...manager.runtime, spawn: () => { throw new Error('spawn failed'); } };
   Object.defineProperty(manager, 'nodeExe', { value: process.execPath });
