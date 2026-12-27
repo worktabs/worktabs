@@ -31,6 +31,7 @@ const { createSecurityFeed, feedRecord, feedSource, environmentOf } = require('.
 const { createHistory } = require('./network/history');
 const { createNewHosts } = require('./network/new-hosts');
 const { supportsEnvProxy } = require('./network/core-env');
+const { createAnalysisService } = require('./analysis-service');
 const { createCoreService } = require('./network/core-service');
 const { APP: APP_SOURCE, createElectronOutbound, electronPaths, hostAddressReader, workbenchServices } = require('./network/electron-outbound');
 const { createRulesStore } = require('./network/rules-store');
@@ -309,6 +310,9 @@ const shellEnvReady = process.platform === 'darwin'
   : Promise.resolve();
 
 const dataDir = app.getPath('userData');
+const CORE_NAME = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
+const coreExe = path.join(NATIVE_DIR, ...(app.isPackaged ? [] : ['core', 'target', 'release']), CORE_NAME);
+const analysis = createAnalysisService({ exe: coreExe });
 const accountProfiles = process.platform === 'win32' ? createAccountProfiles({ dataDir }) : null;
 
 // ---- Outbound rules (docs/outbound.md) -------------------------------------------------------
@@ -323,11 +327,13 @@ const outboundRules = createRulesStore({
 outboundRules.load();
 const outboundActivity = createActivity({ first: (event, connection) => outboundHosts.seen(feedRecord(event, environmentOf), connection) });
 // Every decision, kept on this machine for the Security view's Report (docs/outbound.md#history).
-const outboundHistory = createHistory({ dir: dataDir, log: (line) => console.error(line) });
+const outboundHistory = createHistory({ dir: dataDir, analyze: analysis.analyze, log: (line) => console.error(line) });
 outboundHistory.load();
 // The hosts tabs reached for the first time, until the user marks them as checked.
-const outboundHosts = createNewHosts({ dir: dataDir, replay: () => outboundHistory.all(), log: (line) => console.error(line) });
-outboundHosts.load();
+const outboundHosts = createNewHosts({
+  dir: dataDir, replay: outboundHistory.all, recover: outboundHistory.recoverHosts, log: (line) => console.error(line),
+});
+const hostsReady = outboundHosts.load();
 outboundActivity.subscribe((event) => outboundHistory.add(feedRecord(event, environmentOf)));
 // The connections the core relays that have not ended yet, for the Security view.
 const outboundConnections = createConnections();
@@ -412,12 +418,9 @@ const WRAP_EXE = process.platform === 'win32'
   ? path.join(NATIVE_DIR, 'claude-wrap.exe')
   : path.join(dataDir, 'bin', 'claude-wrap');
 const config = loadConfig(path.join(__dirname, '..'), dataDir, app.isPackaged);
-// Outbound recording for local tabs (docs/outbound.md#the-core): the Rust core runs only while a
-// tab started with recording on uses it, or the rules have a mode that blocks. The packaged app brings
-// the binary in resources/native; a development run uses the cargo build (npm run build:core).
-const CORE_NAME = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
+// Only recording or a blocking mode starts the proxy process.
 const coreService = createCoreService({
-  exe: app.isPackaged ? path.join(NATIVE_DIR, CORE_NAME) : path.join(__dirname, '..', 'native', 'core', 'target', 'release', CORE_NAME),
+  exe: coreExe,
   enabled: () => config.outboundRecording, blocks: outboundBlocks, activity: outboundActivity, connections: outboundConnections, rulesText: () => outboundRules.current().text,
   hostAddresses: hostAddressReader(), log: (line) => console.error(line), ask: askOutbound,
   statusChanged: () => securityFeed?.refresh(),
@@ -605,7 +608,7 @@ const codeServers = createServerRegistry({ createWsl: createWslServers });
 const dashboardUsage = createUsageFeed({
   enabled: config.usageFromLogs,
   tokens: {
-    dataDir, sources: () => usageSources(codeServers),
+    dataDir, analyze: analysis.analyze, sources: () => usageSources(codeServers),
     worktrees: worktreeLister({
       repos: () => (repositories.list || []).map((repo) => repo.path),
       cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),
@@ -1885,6 +1888,7 @@ function finishQuit(event) {
   usagePolling.stop();
   lifecycle.shutdown();
   for (const manager of codeServers.all()) manager.shutdown();
+  analysis.stop();
   coreService.stop();
   outboundHistory.close();
   outboundHosts.close();
@@ -1920,6 +1924,9 @@ app.whenReady().then(async () => {
   // notification. A click on one left from before the app started starts the app, and reaches
   // it only once it takes them (see handleActivation below).
   Notification.isSupported();
+  // Restore the first-connection index before any workbench can start making requests.
+  await hostsReady;
+  if (savingSession) return;
   tabStore.readSession();
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
   // Closing the window stops every code-server, so check all tabs first.

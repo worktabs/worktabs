@@ -153,9 +153,10 @@ function parseRecords(content) {
 
 /**
  * @param {{ dir: string, limit?: number, rotateAt?: number, maxAge?: number, now?: () => number,
+ *   analyze?: import('../analysis-service').Analyze,
  *   schedule?: (fn: () => void, ms: number) => any, cancel?: (timer: any) => void, log?: (line: string) => void }} options
  */
-function createHistory({ dir, limit = LIMIT, rotateAt = ROTATE, maxAge = MAX_AGE, now = Date.now, schedule = setTimeout, cancel = clearTimeout, log = () => {} }) {
+function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge = MAX_AGE, now = Date.now, schedule = setTimeout, cancel = clearTimeout, log = () => {} }) {
   const file = path.join(dir, FILE);
   const folder = path.join(dir, FOLDER);
   /** @type {HistoryRecord[]} those of the file being written, oldest first */
@@ -308,17 +309,38 @@ function createHistory({ dir, limit = LIMIT, rotateAt = ROTATE, maxAge = MAX_AGE
    * written; each next one is an older file. `before` asks for the next part, and is null after the
    * last. It is a record's number, so a rotation between two parts repeats and skips nothing.
    * @param {{ since?: number, until?: number, before?: number }} [range]
-   * @returns {{ records: HistoryRecord[], before: number | null }}
+   * @returns {Promise<{ records: HistoryRecord[], before: number | null }>}
    */
-  function read({ since = -Infinity, until = Infinity, before } = {}) {
+  async function read({ since = -Infinity, until = Infinity, before } = {}) {
     if (!loaded) load();
     const start = Math.max(since, now() - maxAge);
     /** @param {number} id */
     const older = (id) => rotated.findLast((item) => item.first < id && item.to >= start && item.from <= until);
     const item = before === undefined ? null : older(before);
-    const from = before === undefined ? records : item ? readRotated(item) : [];
     const next = before === undefined ? older(Infinity) : item && older(item.first);
+    // Only a period boundary needs a filter. Sending a whole archive back over the pipe
+    // costs more than unpacking it here.
+    if (item && analyze && (start > item.from || until < item.to)) {
+      const rows = await analyze('history', {
+        files: [path.join(folder, item.name)], since: Math.max(0, Math.ceil(start)),
+        ...(Number.isFinite(until) ? { until: Math.floor(until) } : {}),
+      }).catch(() => null);
+      // Clearing or pruning the history while a read was in flight retires this file.
+      if (!rotated.includes(item)) return { records: [], before: null };
+      if (Array.isArray(rows)) return { records: rows, before: next ? next.last + 1 : null };
+    }
+    const from = before === undefined ? records : item ? readRotated(item) : [];
     return { records: from.filter((record) => record.time >= start && record.time <= until), before: next ? next.last + 1 : null };
+  }
+
+  // Only immutable archives go to the worker. The last file may contain unwritten rows.
+  function recoverHosts() {
+    if (!loaded) load();
+    if (!analyze || !rotated.length) return null;
+    const since = Math.max(0, now() - maxAge);
+    const files = rotated.map((item) => path.join(folder, item.name));
+    const tail = records.filter((row) => row.time >= since);
+    return analyze('hosts', { files, since }).then((hosts) => ({ hosts, tail }));
   }
 
   /** Every record, oldest first, one file at a time. */
@@ -361,7 +383,7 @@ function createHistory({ dir, limit = LIMIT, rotateAt = ROTATE, maxAge = MAX_AGE
   }
 
   // close: writes what waits, for a quit.
-  return { load, add, read, all, get, clear, flush, close: flush, subscribe, file, folder };
+  return { load, add, read, all, recoverHosts, get, clear, flush, close: flush, subscribe, file, folder };
 }
 
 module.exports = { FILE, FOLDER, LIMIT, MAX_AGE, createHistory, historyRecord };

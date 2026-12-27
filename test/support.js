@@ -61,4 +61,12 @@ function fakeAgent(root) {
   };
 }
 
-module.exports = { fakeAgent, git, makeRepo, tempDir };
+// CI runs cargo build before testing, but the restored cache can also contain an older release.
+function coreBinary() {
+  const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
+  const target = path.join(__dirname, '..', 'native', 'core', 'target');
+  return process.env.WORKTABS_CORE_EXE || [path.join(target, 'release', name), path.join(target, 'debug', name)]
+    .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+}
+
+module.exports = { coreBinary, fakeAgent, git, makeRepo, tempDir };
