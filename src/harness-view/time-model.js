@@ -3,7 +3,7 @@
 // tests: no DOM here.
 const timeModel = (() => {
   // The page has usageModel from the script before this one; the tests load it.
-  const { axis } = typeof module === 'object' ? require('./usage-model') : usageModel;
+  const { axis, dateOf, shiftDay, shiftMonth } = typeof module === 'object' ? require('./usage-model') : usageModel;
   // A row: [day, repository, flags, work, approval wait, prompt wait (ms), approvals, prompts,
   // approval durations, prompt durations (s)]. The chart stacks the three times in this order.
   const PARTS = ['work', 'approval', 'prompt'];
@@ -12,22 +12,6 @@ const timeModel = (() => {
   const SLOTS = { work: 0, approval: 1, prompt: 3 };
   const HOUR = 60 * 60 * 1000;
 
-  const pad = (n) => String(n).padStart(2, '0');
-  const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  const dateOf = (day) => {
-    const [year, month, date] = day.split('-').map(Number);
-    return new Date(year, month - 1, date || 1);
-  };
-  const shiftDay = (day, by) => {
-    const date = dateOf(day);
-    date.setDate(date.getDate() + by);
-    return dayKey(date);
-  };
-  const shiftMonth = (month, by) => {
-    const date = dateOf(month + '-01');
-    date.setMonth(date.getMonth() + by);
-    return dayKey(date).slice(0, 7);
-  };
   // Calendar days from `from` to `to`, both included.
   const daysBetween = (from, to) => Math.round((dateOf(to).getTime() - dateOf(from).getTime()) / (24 * HOUR)) + 1;
 
