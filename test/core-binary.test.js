@@ -5,9 +5,7 @@
 
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
-const fs = require('node:fs');
 const net = require('node:net');
-const path = require('node:path');
 const test = require('node:test');
 
 const { createActivity } = require('../src/network/activity');
@@ -15,11 +13,7 @@ const { createCoreService } = require('../src/network/core-service');
 const { createElectronOutbound } = require('../src/network/electron-outbound');
 const { parsePolicy } = require('../src/network/policy');
 
-const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
-const target = path.join(__dirname, '..', 'native', 'core', 'target');
-// The newest build: an older one of the other profile may speak another protocol.
-const exe = process.env.WORKTABS_CORE_EXE || [path.join(target, 'release', name), path.join(target, 'debug', name)]
-  .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+const exe = require('./support').coreBinary();
 
 /** Echoes what it gets. */
 async function echoServer(t) {
