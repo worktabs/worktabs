@@ -9,10 +9,10 @@ function createControlHandlers({
   tabs, views, focusedContents, viewState, sessionsSnapshot, sessions, language,
   openTab, activateTab, closeTab, closeTabsTogether, suspendTab, stopRisks, checkForUpdates,
   revealSession, archiveSession, windowState, setWindowBounds, layout,
-  addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, openUrlDialog = async () => {}, startClone,
+  addWorktreeTab, addWorktreeDialog, checkedTask, uncloned, ownedRepo, openCloneDialog, openUrlDialog, startClone,
   startFirstConversation, firstPrompt, describeTask, suggestBranch, removalCheck, removeWorktreeNow,
   messageBox, callHelper, quit, closeWindow, screenshotDir, writeFile, webviewFrame,
-  openHarness = (_repo) => {}, closeHarness = () => {}, showView = async (_view) => {},
+  openHarness, closeHarness, showView,
 }) {
   // The page `id` names: 'sidebar', 'dialog', 'harness', or a tab's id.
   const contentsOf = (id) => {
