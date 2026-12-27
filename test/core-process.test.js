@@ -73,3 +73,17 @@ test('a core that cannot be spawned fails its start', async () => {
   child.emit('error', Object.assign(new Error('spawn missing ENOENT'), { code: 'ENOENT' }));
   await assert.rejects(started, /ENOENT/);
 });
+
+test('only pending requests receive their own progress events', async () => {
+  const child = fakeCore((r) => r.op === 'hello' ? undefined : null);
+  const core = new CoreProcess({ exe: 'core', spawn: () => child });
+  await core.start();
+  const events = [];
+  const first = core.request('usage', {}, (event) => events.push(event));
+  const second = core.request('usage', {}, () => events.push('wrong request'));
+  const [, a, b] = child.requests;
+  child.stdout.write(`{"id":${a.id},"event":"usageRange"}\n{"id":${a.id},"ok":true}\n`);
+  child.stdout.write(`{"id":${a.id},"event":"late"}\n{"id":${b.id},"ok":true}\n`);
+  await Promise.all([first, second]);
+  assert.deepEqual(events, ['usageRange']);
+});

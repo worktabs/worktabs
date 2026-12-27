@@ -39,7 +39,7 @@ class CoreProcess extends EventEmitter {
     this.child = null;
     this.exited = false;
     this.nextId = 1;
-    /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: NodeJS.Timeout }>} */
+    /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: NodeJS.Timeout, onEvent?: (event: string) => void }>} */
     this.pending = new Map();
   }
 
@@ -88,6 +88,7 @@ class CoreProcess extends EventEmitter {
     }
     if (!message || typeof message !== 'object') return;
     if (typeof message.event === 'string') {
+      this.pending.get(message.id)?.onEvent?.(message.event);
       this.emit('event', message);
       return;
     }
@@ -111,9 +112,10 @@ class CoreProcess extends EventEmitter {
   /**
    * @param {string} op
    * @param {Record<string, any>} [fields]
+   * @param {(event: string) => void} [onEvent] Only events for this request while it is pending.
    * @returns {Promise<any>}
    */
-  request(op, fields = {}) {
+  request(op, fields = {}, onEvent) {
     if (!this.child) return Promise.reject(new Error('the core is not running'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -121,7 +123,7 @@ class CoreProcess extends EventEmitter {
         this.pending.delete(id);
         reject(new Error(`the core did not answer ${op}`));
       }, this.timeout);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, onEvent });
       this.child?.stdin?.write(`${JSON.stringify({ ...fields, id, op })}\n`);
     });
   }
