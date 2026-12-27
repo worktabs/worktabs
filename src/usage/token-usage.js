@@ -77,8 +77,8 @@ const KEEP_MONTHS = 13;
  * `folder` turns a call's working folder, or a path in a tool call, into the folder the app uses
  * (a WSL path as \\wsl.localhost\...), '' when it cannot. `list` rejects when the logs cannot be
  * listed.
- * @typedef {{ id: string, label: string, list: () => Promise<LogFile[]>,
- *   read: (file: string, start: number, end: number) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
+ * @typedef {{ id: string, label: string, list: (signal?: AbortSignal) => Promise<LogFile[]>,
+ *   read: (file: string, start: number, end: number, signal?: AbortSignal) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
  */
 /**
  * Where a reply read on several lines (LogRules' splitsReplies) was counted: its hash (as in `seen`), place and counts, so a later block of
@@ -217,7 +217,7 @@ class TokenUsage {
     /** @type {Promise<boolean> | null} */
     this.scanning = null;
     this.scannedAt = 0;
-    this.stopped = false;
+    this.controller = new AbortController();
     this.unsaved = 0;
     this.dirty = false;
     // The folders git could not place in this run (usage-view.js).
@@ -392,15 +392,19 @@ class TokenUsage {
     return this.now() - this.scannedAt < age ? Promise.resolve(false) : this.scan();
   }
 
-  // Stops a read in progress at the next chunk and keeps what was counted.
+  get stopped() {
+    return this.controller.signal.aborted;
+  }
+
   stop() {
-    this.stopped = true;
+    this.controller.abort();
     this.save();
   }
 
   async readSources() {
     let counted = false;
     this.findWorktree = await this.worktreeFinder();
+    if (this.stopped) return false;
     for (const source of this.sources()) {
       if (this.stopped) break;
       try {
@@ -408,6 +412,7 @@ class TokenUsage {
       } catch {
         // A WSL distribution that went away is read again when it is back.
       }
+      if (this.stopped) break;
       this.settleLegacy();
       this.save();
     }
@@ -454,7 +459,8 @@ class TokenUsage {
   /** @param {UsageSource} source */
   async readSource(source) {
     const started = this.now();
-    const files = await source.list();
+    const files = await source.list(this.controller.signal);
+    if (this.stopped) return false;
     const state = (this.state.sources[source.id] ||= { files: {} });
     // After the first read, an older call in new lines is a copy (see the top of this file).
     const after = Number.isFinite(state.readAt) ? state.readAt - MARGIN : -Infinity;
@@ -468,9 +474,10 @@ class TokenUsage {
       const known = state.files[entry.file];
       if (known && known.offset === entry.size) continue;
       counted = (await this.readFile(source, entry, (state.files[entry.file] ||= { offset: 0 }), after, keepFrom)) || counted;
+      // Advancing readAt after an interrupted last file would skip its remaining older calls.
+      if (this.stopped) return counted;
       this.dirty = true;
     }
-    if (this.stopped) return counted;
     // Forget files the agents deleted. A file moved elsewhere is new there, and its calls are
     // older than this read.
     for (const file of Object.keys(state.files)) if (!listed.has(file)) delete state.files[file];
@@ -488,7 +495,8 @@ class TokenUsage {
   async projected(source, entry, start, end) {
     if (!this.analyze || source.id !== 'local' || end - start < 256 * 1024) return null;
     try {
-      const { bytes, checksum, records } = await this.analyze('usage', { kind: entry.kind, file: entry.file, start, end });
+      const { bytes, checksum, records } = await this.analyze('usage', { kind: entry.kind, file: entry.file, start, end }, this.controller.signal);
+      if (this.stopped) return null;
       if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > end - start || !Array.isArray(records)) return null;
       let chunk;
       for (let i = 0; i < records.length; i++) {
@@ -499,7 +507,7 @@ class TokenUsage {
         const [from, to] = records[i];
         if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || from >= to || to >= bytes) return null;
         if (!chunk) {
-          chunk = await source.read(entry.file, start, start + bytes);
+          chunk = await source.read(entry.file, start, start + bytes, this.controller.signal);
           // The file could have been replaced between the worker's read and this one.
           if (chunk.length !== bytes || checksum !== crc32(chunk)) return null;
         }
@@ -544,7 +552,7 @@ class TokenUsage {
         this.unsaved += parsed.bytes;
         input = parsed.records;
       } else {
-        const chunk = await source.read(entry.file, start, limit);
+        const chunk = await source.read(entry.file, start, limit, this.controller.signal);
         if (!chunk.length || this.stopped) break;
         position += chunk.length;
         this.unsaved += chunk.length;

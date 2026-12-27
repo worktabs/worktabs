@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 const { CoreProcess, CoreError } = require('./network/core-process');
 
 /**
- * @typedef {(op: 'hosts' | 'history' | 'usage', fields: Record<string, unknown>) => Promise<any>} Analyze
+ * @typedef {(op: 'hosts' | 'history' | 'usage', fields: Record<string, unknown>, signal?: AbortSignal) => Promise<any>} Analyze
  */
 
 /** @param {{ exe: string, idleMs?: number, timeout?: number }} options */
@@ -26,9 +26,11 @@ function createAnalysisService({ exe, idleMs = 15000, timeout = 30000 }) {
   }
 
   /** @type {Analyze} */
-  async function run(op, fields) {
+  async function run(op, fields, signal) {
+    signal?.throwIfAborted();
     if (stopped || Date.now() < retryAt) throw new Error('analysis unavailable');
     clearTimeout(idle);
+    signal?.addEventListener('abort', release, { once: true });
     try {
       if (!current || current.exited) {
         current = new CoreProcess({
@@ -36,6 +38,7 @@ function createAnalysisService({ exe, idleMs = 15000, timeout = 30000 }) {
           spawn: /** @type {typeof spawn} */ ((file, _args, options) => spawn(file, ['--analyze'], options)),
         });
         const hello = await current.start();
+        signal?.throwIfAborted();
         if (!hello.capabilities.includes('analysis-v1')) throw new Error('incompatible analysis worker');
       }
       const { result } = await current.request(op, fields);
@@ -43,20 +46,21 @@ function createAnalysisService({ exe, idleMs = 15000, timeout = 30000 }) {
     } catch (error) {
       // A file the worker declined can still be read by the original reader. A missing build
       // or a stuck process should not cost a spawn or timeout for every file in a scan.
-      if (!(error instanceof CoreError)) {
+      if (!signal?.aborted && !(error instanceof CoreError)) {
         release();
         retryAt = Date.now() + 60000;
       }
       throw error;
     } finally {
+      signal?.removeEventListener('abort', release);
       if (current) idle = setTimeout(release, idleMs).unref();
     }
   }
 
   // Start the request timeout only when the previous file is done.
   /** @type {Analyze} */
-  function analyze(op, fields) {
-    const result = tail.then(() => run(op, fields));
+  function analyze(op, fields, signal) {
+    const result = tail.then(() => run(op, fields, signal));
     tail = result.then(() => {}, () => {});
     return result;
   }

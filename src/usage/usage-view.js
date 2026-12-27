@@ -8,8 +8,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { logAgents } = require('../agents/providers');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
-const { dayOf } = require('./token-usage');
-const { pullOf } = require('./pull-usage');
+const { TokenUsage, dayOf } = require('./token-usage');
+const { PullUsage, pullOf } = require('./pull-usage');
 // Whether a folder is another or inside it, both keys (keyOf).
 const { within } = require('./worktree-paths');
 
@@ -320,27 +320,67 @@ function pullRows(days, places, active, pulls, { rounds = {}, roundsSince = 0 } 
  * The page's data for the active tab, placing the folders first (placeFolders): token usage, the
  * Time view's rows when `activity` (ActivityLog) is given, and the PR view's when `pulls`
  * (PullUsage) is. They share the places token usage saves.
- * @param {InstanceType<typeof import('./token-usage').TokenUsage>} usage
+ * @param {InstanceType<typeof TokenUsage> | undefined} usage
  * @param {{ known: KnownFolder[], active: { repo?: string | null, folder?: string } | null,
  *   runGit?: (folder: string, args: string[], timeout?: number) => Promise<string>, now?: number,
  *   activity?: InstanceType<typeof import('../conversations/activity-log').ActivityLog>,
  *   pulls?: InstanceType<typeof import('./pull-usage').PullUsage> }} options
  */
-async function usageData(usage, { known, active, runGit, now = usage.now(), activity, pulls }) {
-  const { folders: saved } = usage.state;
-  const days = usage.days();
+async function usageData(usage, { known, active, runGit, now = usage?.now() ?? Date.now(), activity, pulls }) {
+  const saved = usage?.state.folders || {};
+  const days = usage?.days() || {};
   const entries = activity ? activity.entries(now) : [];
   const folders = new Set(entries.map((entry) => entry.folder));
   for (const day of Object.values(days)) for (const folder of Object.keys(day)) folders.add(folder);
   const { places, changed } = await placeFolders([...folders], {
-    known, saved, misses: usage.misses, gitPlace: runGit && ((folder) => gitPlace(folder, runGit)),
+    known, saved, misses: usage?.misses, gitPlace: runGit && ((folder) => gitPlace(folder, runGit)),
   });
+  const time = activity ? { time: timeRows(entries, places, active, now) } : {};
+  if (!usage || usage.stopped) return { usageFromLogs: false, today: dayOf(now), ...time };
   if (changed) usage.dirty = true;
   return {
     ...usageRows(days, places, active, now), reading: Boolean(usage.scanning),
-    ...(activity ? { time: timeRows(entries, places, active, now) } : {}),
+    ...time,
     ...(pulls ? { pulls: pullRows(days, places, active, pulls, { rounds: usage.rounds(), roundsSince: usage.state.roundsSince }) } : {}),
   };
 }
 
-module.exports = { placeFolders, gitPlace, guessRepo, usageRows, timeRows, pullRows, usageData, keyOf, within, repoName };
+/**
+ * @param {{ enabled: boolean, tokens: ConstructorParameters<typeof TokenUsage>[0],
+ *   pulls: ConstructorParameters<typeof PullUsage>[0], knownFolders: () => KnownFolder[],
+ *   activity: InstanceType<typeof import('../conversations/activity-log').ActivityLog>,
+ *   runGit?: (folder: string, args: string[], timeout?: number) => Promise<string>,
+ *   openPull: (target: { folder: string, number: number }) => void, openSettings: () => void }} options
+ */
+function createUsageFeed({ enabled, tokens, pulls, knownFolders, activity, runGit, openPull, openSettings }) {
+  // A scan awaiting a log read must stay stopped even if the user opts back in before it returns.
+  /** @type {{ usage: InstanceType<typeof TokenUsage>, pulls: InstanceType<typeof PullUsage> } | null} */
+  let current = null;
+  function setEnabled(on) {
+    if (on === Boolean(current)) return;
+    current?.usage.stop();
+    current?.pulls.stop();
+    current = on === true ? { usage: new TokenUsage(tokens), pulls: new PullUsage(pulls) } : null;
+  }
+  setEnabled(enabled);
+
+  return {
+    setEnabled, openSettings,
+    scan: () => current?.usage.scan(),
+    data: (active) => usageData(current?.usage, { known: knownFolders(), active, activity, runGit, pulls: current?.pulls }),
+    async refresh() {
+      const reading = current;
+      if (!reading) return false;
+      const counted = await reading.usage.refresh();
+      if (current !== reading) return false;
+      return (await reading.pulls.refresh()) || counted;
+    },
+    refreshPulls: async () => current ? current.pulls.refresh({ force: true }) : false,
+    openPull(key) {
+      const target = current?.pulls.shown.get(key);
+      if (target) openPull(target);
+    },
+  };
+}
+
+module.exports = { createUsageFeed, placeFolders, gitPlace, guessRepo, usageRows, timeRows, pullRows, usageData, keyOf, within, repoName };

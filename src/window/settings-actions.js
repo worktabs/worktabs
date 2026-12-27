@@ -21,7 +21,7 @@ const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, usageChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -69,6 +69,9 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
+    if (typeof input?.usageFromLogs === 'boolean' && input.usageFromLogs !== config.usageFromLogs) {
+      changes.usageFromLogs = input.usageFromLogs;
+    }
     // Outbound recording (Network page): taken by the tabs started from now on (core-service.js).
     if (typeof input?.outboundRecording === 'boolean' && input.outboundRecording !== config.outboundRecording) {
       changes.outboundRecording = input.outboundRecording;
@@ -91,6 +94,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     Object.assign(config, changes);
     if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();
+    if ('usageFromLogs' in changes) usageChanged();
     // The Security view says whether tabs are recorded.
     if ('outboundRecording' in changes) outboundChanged();
     if (agentsChanged) agentSetupPending = true;

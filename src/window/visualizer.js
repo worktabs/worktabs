@@ -29,7 +29,7 @@ function scopeOptions(tabs, mode) {
 
 /**
  * @typedef {{ refresh: () => Promise<boolean>, data: (tab: any) => Promise<any>,
- *   refreshPulls?: () => Promise<boolean>, openPull?: (key: string) => void }} UsageFeed
+ *   refreshPulls?: () => Promise<boolean>, openPull?: (key: string) => void, openSettings?: () => void }} UsageFeed
  * The Dashboard's token usage (src/usage/): `data` for a tab, and `refresh`, which reads the
  * agents' logs again unless they were just read (and asks GitHub about merged pull requests
  * unless it was just asked) and resolves whether anything changed. `refreshPulls` asks GitHub
@@ -282,6 +282,7 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
       return syncDashboard();
     }
     if (message.type === 'usage') return sendUsage();
+    if (message.type === 'usage-settings') return usage?.openSettings?.();
     if (message.type === 'usage-pulls' && usage?.refreshPulls) {
       await usage.refreshPulls();
       return sendUsage();
@@ -342,7 +343,9 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     return origin ? { protocol: origin.protocol.slice(0, -1), host: origin.hostname, port: Number(origin.port) || (origin.protocol === 'https:' ? 443 : 80) } : null;
   }
 
-  return { attach, command, sync, stop, localService, refreshStalled: () => (stalledShown ? sendStalled() : undefined) };
+  return { attach, command, sync, stop, localService,
+    refreshStalled: () => (stalledShown ? sendStalled() : undefined),
+    refreshUsage: () => (usageShown ? sendUsage() : undefined) };
 }
 
 module.exports = { createVisualizer };

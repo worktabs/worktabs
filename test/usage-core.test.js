@@ -106,6 +106,44 @@ test('failed analysis retries the same bytes in JS and never submits WSL paths',
   assert.equal(requests.length, 1);
 });
 
+test('opting out stops worker reads before any referenced lines are fetched', async (t) => {
+  const { options, source, transcript } = logs(t);
+  fs.writeFileSync(transcript, filler);
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const reads = [];
+  const usage = new TokenUsage({
+    ...options, dataDir: tempDir(t),
+    sources: () => [{ ...source, read: async (...args) => { reads.push(args); return Buffer.from(filler); } }],
+    analyze: async (_, fields, signal) => {
+      started.resolve(signal);
+      return pending.promise;
+    },
+  });
+  const scan = usage.scan();
+  const signal = await started.promise;
+  usage.stop();
+  pending.resolve({ bytes: filler.length, records: [[0, filler.length - 1]] });
+  assert.equal(await scan, false);
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(reads, []);
+  assert.equal(usage.state.sources.local.files[transcript].offset, 0);
+  assert.equal(usage.state.sources.local.readAt, undefined);
+});
+
+test('a cancelled request never reaches the worker or interrupts the next scan', { skip: !exe }, async (t) => {
+  const { transcript } = logs(t);
+  fs.writeFileSync(transcript, filler);
+  const service = createAnalysisService({ exe });
+  t.after(service.stop);
+  const fields = { kind: 'claude', file: transcript, start: 0, end: filler.length };
+  const controller = new AbortController();
+  const request = service.analyze('usage', fields, controller.signal);
+  controller.abort();
+  await assert.rejects(request, { name: 'AbortError' });
+  assert.deepEqual(await service.analyze('usage', fields), { bytes: filler.length, records: [] });
+});
+
 test('dense local chunks stay in JS after the worker samples the file', { skip: !exe }, async (t) => {
   const { options, transcript, timestamp } = logs(t);
   const block = line({ type: 'assistant', timestamp, message: { id: 'a', model: 'm', usage: { input_tokens: 4 } } });
@@ -146,7 +184,7 @@ test('usage-only chunks reach the counters without a JS file read and resume at 
     t.after(service.stop);
     const reads = [];
     const local = { ...source, read: (...args) => {
-      reads.push(args.slice(1));
+      reads.push(args.slice(1, 3));
       return source.read(...args);
     } };
     const usage = new TokenUsage({ ...options, sources: () => [local], dataDir: tempDir(t), analyze: service.analyze });

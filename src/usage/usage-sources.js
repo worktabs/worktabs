@@ -20,8 +20,9 @@ function logFolders(homes, join = path.join) {
   return logAgents().flatMap(({ id, logs }) => logs.folders.map((folder) => ({ dir: join(homes[id], folder), kind: id, isLog: logs.isLog })));
 }
 
-/** @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out */
-async function walk(dir, folder, out) {
+/** @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out @param {AbortSignal} [signal] */
+async function walk(dir, folder, out, signal) {
+  signal?.throwIfAborted();
   let entries;
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -29,8 +30,9 @@ async function walk(dir, folder, out) {
     return;
   }
   for (const entry of entries) {
+    signal?.throwIfAborted();
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walk(file, folder, out);
+    if (entry.isDirectory()) await walk(file, folder, out, signal);
     else if (entry.isFile() && folder.isLog(entry.name)) {
       try {
         const { size, mtimeMs } = await fs.promises.stat(file);
@@ -52,14 +54,15 @@ function localSource({ env = process.env, home = os.homedir() } = {}) {
     id: 'local',
     dirs: folders.map(({ dir }) => dir),
     label: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux',
-    async list() {
+    async list(signal) {
       const out = [];
-      for (const folder of folders) await walk(folder.dir, folder, out);
+      for (const folder of folders) await walk(folder.dir, folder, out, signal);
       return out;
     },
-    async read(file, start, end) {
+    async read(file, start, end, signal) {
       const handle = await fs.promises.open(file, 'r');
       try {
+        signal?.throwIfAborted();
         const buffer = Buffer.alloc(end - start);
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
         return buffer.subarray(0, bytesRead);
@@ -98,8 +101,9 @@ function wslSource(manager, { runtime = viewerRuntime, local = localSource().dir
   return {
     id: `wsl:${distro.toLowerCase()}`,
     label: `WSL · ${distro}`,
-    async list() {
+    async list(signal) {
       const homes = await runtime(manager);
+      signal?.throwIfAborted();
       const folders = logFolders(homes, path.posix.join).filter(({ dir }) => !localKeys.has(windowsKey(mountedPath(dir))));
       if (!folders.length) return [];
       const out = await wsl.exec('sh', ['-c', LIST_SCRIPT, 'sh', ...folders.map(({ dir }) => dir)], { timeout: 60000 });
