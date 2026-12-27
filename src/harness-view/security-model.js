@@ -5,6 +5,8 @@
 // belong to the view, not to a tab, so the Live and Report tabs share them.
 // Shared by the page and the unit tests: no DOM here.
 const securityModel = (() => {
+  // The page has usageModel from a script before this one; the tests load it.
+  const { axis: roundAxis } = typeof module === 'object' ? require('./usage-model') : usageModel;
   // The final outcomes, in the order of the tiles and of the signal colors: from fine to worst.
   // HANDOFF is apart: what the other app does next is outside Worktabs. PENDING is not final and
   // is shown with the open connections.
@@ -394,18 +396,11 @@ const securityModel = (() => {
   }
 
   /**
-   * Round steps for a chart's axis: 1, 2, 2.5 or 5 times a power of ten, about four of them.
+   * The Usage chart's round steps, in whole connections. An empty chart keeps a line at 1.
    * @param {number} max
    */
   function axis(max) {
-    if (!(max > 0)) return { top: 1, ticks: [0, 1] };
-    const rough = max / 4;
-    const power = 10 ** Math.floor(Math.log10(rough));
-    const step = Math.max(1, [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough) || 10 * power);
-    const top = Math.ceil(max / step) * step;
-    const ticks = [];
-    for (let i = 0; i * step <= top + step / 2; i++) ticks.push(i * step);
-    return { top, ticks };
+    return max > 0 ? roundAxis(max, 1) : { top: 1, ticks: [0, 1] };
   }
 
   // "1.5 MB": binary steps, three significant digits at most, as wslproxy shows transfer.

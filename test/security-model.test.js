@@ -131,7 +131,13 @@ test('the detail table sorts by a column and pages, with unmeasured bytes below 
   // A page past the end shows the last one.
   assert.equal(model.tablePage(rows, { key: 'time', descending: true }, 9, 2).page, 1);
   assert.deepEqual(model.axis(4812), { top: 6000, ticks: [0, 2000, 4000, 6000] });
+  // Connections are whole: no step is below 1, and an empty chart still has a line.
   assert.deepEqual(model.axis(0), { top: 1, ticks: [0, 1] });
+  assert.deepEqual(model.axis(1), { top: 1, ticks: [0, 1] });
+  assert.deepEqual(model.axis(2), { top: 2, ticks: [0, 1, 2] });
+  assert.deepEqual(model.axis(9), { top: 10, ticks: [0, 2.5, 5, 7.5, 10] });
+  assert.deepEqual(model.axis(10.1), { top: 15, ticks: [0, 5, 10, 15] });
+  assert.deepEqual(model.axis(1e6), { top: 1e6, ticks: [0, 250000, 500000, 750000, 1e6] });
 });
 
 test('connections are told apart by what sent them, and the counts follow the other filters', () => {
