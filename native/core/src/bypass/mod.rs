@@ -677,6 +677,27 @@ mod tests {
         assert!(!tracker.needs_list(&own));
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn the_os_tells_both_ends_of_a_tcp_connection_and_its_owner() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_server, _) = listener.accept().unwrap();
+        let (from, to) = (client.local_addr().unwrap(), client.peer_addr().unwrap());
+
+        let pid = std::process::id();
+        let sockets = machine::sockets(&HashSet::from([pid])).unwrap();
+        let row = |local, remote| {
+            let found = sockets
+                .iter()
+                .find(|s| s.protocol == Protocol::Tcp && s.local == local && s.remote == remote);
+            found.map(|s| (s.pid, s.listening))
+        };
+        assert_eq!(row(from, Some(to)), Some((pid, false)));
+        assert_eq!(row(to, Some(from)), Some((pid, false)));
+        assert_eq!(row(to, None), Some((pid, true)));
+    }
+
     #[test]
     fn an_event_names_the_process_and_the_plain_address() {
         let mut bypass = Bypass {

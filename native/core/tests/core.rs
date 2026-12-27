@@ -1275,23 +1275,24 @@ async fn a_tunnel_through_the_users_proxy_is_watched_at_the_proxy_address_it_rea
     let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut rest)).await;
 }
 
-/// Reads events until one with this name, port and scope.
+/// Reads events until one with this name.
 #[cfg(any(windows, target_os = "macos"))]
-async fn bypass_event(events: &mut Receiver<Value>, name: &str, port: u16) -> Value {
+async fn bypass_event(events: &mut Receiver<Value>, name: &str) -> Value {
     loop {
         let e = tokio::time::timeout(Duration::from_secs(20), events.recv())
             .await
             .expect("an event in time")
             .expect("the channel stays open");
         assert_ne!(e["event"], "bypassWatch", "{e}");
-        if e["event"] == name && e["port"] == port {
+        if e["event"] == name {
             return e;
         }
     }
 }
 
 /// The real processes and sockets of the machine: a program started by a program the tab started,
-/// connecting without the proxy. Nothing answers at 192.0.2.1 (TEST-NET-1), so the attempt stays.
+/// holding a socket of its own. It is a UDP socket, which stays open for as long as the program
+/// says, whatever the network of the machine does with an attempt to connect.
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
@@ -1312,9 +1313,8 @@ async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
         }
         Ok(_) => {
             let _local = TcpStream::connect(("127.0.0.1", echo_server().await)).await;
-            let _ =
-                tokio::time::timeout(Duration::from_secs(5), TcpStream::connect("192.0.2.1:4467"))
-                    .await;
+            let _around = tokio::net::UdpSocket::bind("0.0.0.0:0").await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
             return;
         }
         Err(_) => {}
@@ -1330,14 +1330,14 @@ async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
         assert_eq!(core.handle_line(&line.to_string()).await["ok"], true);
     }
     // The same program in two tabs, told apart.
-    let first = bypass_event(&mut events, "bypassOpened", 4467).await;
-    let second = bypass_event(&mut events, "bypassOpened", 4467).await;
+    let first = bypass_event(&mut events, "bypassOpened").await;
+    let second = bypass_event(&mut events, "bypassOpened").await;
     let mut scopes = [first["scope"].clone(), second["scope"].clone()];
     scopes.sort_by_key(|s| s.to_string());
     assert_eq!(scopes, ["wt-a", "wt-b"]);
     assert_eq!(
         (&first["host"], &first["protocol"]),
-        (&"192.0.2.1".into(), &"tcp".into())
+        (&Value::Null, &"udp".into())
     );
     let program = std::env::current_exe().unwrap();
     let program = program.file_name().unwrap().to_string_lossy().into_owned();
@@ -1347,7 +1347,7 @@ async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
         !process.is_empty() && program.starts_with(process),
         "{process}"
     );
-    let ended = bypass_event(&mut events, "bypassEnded", 4467).await;
+    let ended = bypass_event(&mut events, "bypassEnded").await;
     assert!(ended["ms"].as_u64().unwrap() >= 1000, "{ended}");
     let _ = tokio::join!(server.wait(), other.wait());
 }
