@@ -2,6 +2,7 @@
 //! An unsupported encoding or damaged archive falls back to the app's recovery reader.
 //! Never return the original line or include any of its fields in an error.
 
+use crate::json::{object, optional_object};
 use crate::policy::destinations::{js_len, normalize_host};
 use flate2::read::MultiGzDecoder;
 use serde::{Deserialize, Serialize};
@@ -68,34 +69,6 @@ struct Source<'a> {
     environment: String,
     agent: Option<&'a str>,
     process: Option<&'a str>,
-}
-
-// Serde also accepts arrays as positional struct fields. The app reads named
-// fields only, so an array cannot stand in for the source or matched decision.
-fn optional_object<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Option<T>, D::Error> {
-    struct Object<T>(std::marker::PhantomData<T>);
-    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Object<T> {
-        type Value = Option<T>;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("an object or null")
-        }
-
-        fn visit_unit<E>(self) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-
-        fn visit_map<M: serde::de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
-            T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(Some)
-        }
-    }
-    input.deserialize_any(Object(std::marker::PhantomData))
-}
-
-fn object<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(input: D) -> Result<T, D::Error> {
-    optional_object(input)?.ok_or_else(|| serde::de::Error::custom(INVALID))
 }
 
 fn text(value: &str, max: usize) -> bool {

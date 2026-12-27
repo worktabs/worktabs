@@ -608,7 +608,7 @@ const codeServers = createServerRegistry({ createWsl: createWslServers });
 const dashboardUsage = createUsageFeed({
   enabled: config.usageFromLogs,
   tokens: {
-    dataDir, analyze: analysis.analyze, sources: () => usageSources(codeServers),
+    dataDir, analyze: analysis.analyze, isAnalysisRunning: analysis.isRunning, sources: () => usageSources(codeServers),
     worktrees: worktreeLister({
       repos: () => (repositories.list || []).map((repo) => repo.path),
       cached: (repo) => repositories.worktrees.get(repo.toLowerCase()),

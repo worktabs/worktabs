@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 const { CoreProcess, CoreError } = require('./network/core-process');
 
 /**
- * @typedef {(op: 'hosts' | 'history' | 'usage', fields: Record<string, unknown>, signal?: AbortSignal) => Promise<any>} Analyze
+ * @typedef {(op: 'hosts' | 'history' | 'usage', fields: Record<string, unknown>, signal?: AbortSignal, onRange?: () => void) => Promise<any>} Analyze
  */
 
 /** @param {{ exe: string, idleMs?: number, timeout?: number }} options */
@@ -26,7 +26,7 @@ function createAnalysisService({ exe, idleMs = 15000, timeout = 30000 }) {
   }
 
   /** @type {Analyze} */
-  async function run(op, fields, signal) {
+  async function run(op, fields, signal, onRange) {
     signal?.throwIfAborted();
     if (stopped || Date.now() < retryAt) throw new Error('analysis unavailable');
     clearTimeout(idle);
@@ -41,7 +41,9 @@ function createAnalysisService({ exe, idleMs = 15000, timeout = 30000 }) {
         signal?.throwIfAborted();
         if (!hello.capabilities.includes('analysis-v1')) throw new Error('incompatible analysis worker');
       }
-      const { result } = await current.request(op, fields);
+      const { result } = await current.request(op, fields, (event) => {
+        if (event === 'usageRange' && !signal?.aborted) onRange?.();
+      });
       return result;
     } catch (error) {
       // A file the worker declined can still be read by the original reader. A missing build
@@ -59,13 +61,17 @@ function createAnalysisService({ exe, idleMs = 15000, timeout = 30000 }) {
 
   // Start the request timeout only when the previous file is done.
   /** @type {Analyze} */
-  function analyze(op, fields, signal) {
-    const result = tail.then(() => run(op, fields, signal));
+  function analyze(op, fields, signal, onRange) {
+    const result = tail.then(() => run(op, fields, signal, onRange));
     tail = result.then(() => {}, () => {});
     return result;
   }
 
-  return { analyze, stop() { stopped = true; release(); } };
+  return {
+    analyze,
+    isRunning: () => !!current && !current.exited,
+    stop() { stopped = true; release(); },
+  };
 }
 
 module.exports = { createAnalysisService };

@@ -17,6 +17,7 @@ pub mod bypass;
 pub mod core;
 pub mod gate;
 pub mod history;
+mod json;
 pub mod net;
 pub mod policy;
 pub mod protocol;

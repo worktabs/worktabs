@@ -36,8 +36,8 @@ test('the core and JS count the same calls, worktrees and fix rounds across part
     const service = createAnalysisService({ exe });
     t.after(() => service.stop());
     const results = [];
-    async function analyze(op, fields) {
-      const result = await service.analyze(op, fields);
+    async function analyze(op, fields, signal, onRange) {
+      const result = await service.analyze(op, fields, signal, onRange);
       if (result.records.some(Array.isArray)) {
         const input = fs.readFileSync(fields.file).subarray(fields.start, fields.start + result.bytes);
         assert.equal(result.checksum, require('node:zlib').crc32(input));
@@ -83,6 +83,28 @@ test('the core and JS count the same calls, worktrees and fix rounds across part
     assert.ok(!JSON.stringify(results).includes('private'));
     assert.ok(results.some(r => r.records.some(record => record.type === 'assistant')));
     assert.ok(results.some(r => r.records.some(record => record.payload?.type === 'token_count')));
+  });
+
+test('a smaller request after a large log returns only its own complete UTF-8 lines',
+  { skip: !exe && 'native/core is not built' }, async (t) => {
+    const { transcript, rollout } = logs(t);
+    const service = createAnalysisService({ exe });
+    t.after(service.stop);
+    const first = filler + line({ type: 'assistant', message: { id: 'old', usage: { input_tokens: 7 } } });
+    fs.writeFileSync(transcript, first);
+    const large = await service.analyze('usage', { kind: 'claude', file: transcript, start: 0, end: Buffer.byteLength(first) });
+    assert.equal(large.records[0].message.id, 'old');
+
+    const prefix = Buffer.from(line({ type: 'session_meta', payload: { cwd: '前' } }));
+    const context = { type: 'turn_context', timestamp: null, payload: { model: 'm', cwd: '日本語' } };
+    const complete = Buffer.from(line(context));
+    const partial = Buffer.from('次').subarray(0, 2);
+    fs.writeFileSync(rollout, Buffer.concat([prefix, complete, partial, Buffer.from('\n')]));
+    const fields = { kind: 'codex', file: rollout, start: prefix.length, end: prefix.length + complete.length + partial.length };
+    const expected = { bytes: complete.length, records: [context] };
+    assert.deepEqual(await service.analyze('usage', fields), expected);
+    await assert.rejects(service.analyze('usage', { ...fields, end: fields.end + 1 }), { code: 'unsupported' });
+    assert.deepEqual(await service.analyze('usage', fields), expected);
   });
 
 test('failed analysis retries the same bytes in JS and never submits WSL paths', async (t) => {
@@ -164,7 +186,8 @@ test('a same-length log rewrite cannot mix new metadata with the original buffer
   let requested = false;
   const usage = new TokenUsage({
     ...options, dataDir: tempDir(t),
-    analyze: async () => {
+    analyze: async (_, fields, signal, onRange) => {
+      onRange();
       requested = true;
       return { bytes: Buffer.byteLength(original), checksum: require('node:zlib').crc32(original.replace('private', 'changed')), records: [[0, Buffer.byteLength(filler) - 1]] };
     },
@@ -193,3 +216,134 @@ test('usage-only chunks reach the counters without a JS file read and resume at 
     assert.deepEqual(reads, [[size, size + 7]]);
     assert.deepEqual(Object.values(usage.days())[0][''][''].claude.m, [17, 0, 0, 0, 1]);
   });
+
+test('a cold scan starts the worker only above one chunk of eligible unread local data', async (t) => {
+  const { options, transcript, rollout } = logs(t);
+  const half = 4 * 1024 * 1024;
+  const block = (size) => ' '.repeat(size - 1) + '\n';
+  fs.writeFileSync(transcript, block(half));
+  fs.writeFileSync(rollout, block(half));
+  let running = false;
+  const requests = [];
+  const usage = new TokenUsage({
+    ...options, dataDir: tempDir(t), isAnalysisRunning: () => running,
+    analyze: async (_, { start, end }) => {
+      requests.push([start, end]);
+      return { bytes: end - start, records: [] };
+    },
+  });
+  await usage.scan();
+  assert.deepEqual(requests, []);
+  fs.appendFileSync(transcript, block(half + 1));
+  fs.appendFileSync(rollout, block(half));
+  await usage.scan();
+  assert.deepEqual(requests, [[half, 2 * half + 1], [half, 2 * half]]);
+  fs.appendFileSync(transcript, filler);
+  await usage.scan();
+  assert.equal(requests.length, 2);
+  running = true;
+  fs.writeFileSync(rollout, filler);
+  await usage.scan();
+  assert.deepEqual(requests[2], [0, filler.length]);
+});
+
+test('the worker signals the first range once, including after a split UTF-8 sample', { skip: !exe }, async (t) => {
+  const { transcript } = logs(t);
+  const service = createAnalysisService({ exe });
+  t.after(service.stop);
+  assert.equal(service.isRunning(), false);
+  const prompt = line({ type: 'user', origin: { kind: 'human' }, message: { content: 'private' } });
+  const split = ' '.repeat(128 * 1024 - 1) + '次\n';
+  for (const prefix of ['', split]) {
+    const content = prefix + prompt + filler + prompt;
+    fs.writeFileSync(transcript, content);
+    const fields = { kind: 'claude', file: transcript, start: 0, end: Buffer.byteLength(content) };
+    let calls = 0;
+    const result = await service.analyze('usage', fields, undefined, () => calls++);
+    assert.equal(calls, 1);
+    assert.equal(service.isRunning(), true);
+    assert.equal(result.records.length, 2);
+    assert.equal(result.records[0][0], Buffer.byteLength(prefix));
+    assert.equal(result.checksum, require('node:zlib').crc32(content));
+  }
+});
+
+test('a range hint starts one read before the reply and checks only complete lines', async (t) => {
+  const { options, source, timestamp, transcript } = logs(t);
+  const event = line({ type: 'assistant', timestamp, message: { id: 'a', model: 'm', usage: { input_tokens: 7 } } });
+  const complete = Buffer.from(event + filler);
+  const bytes = Buffer.concat([complete, Buffer.from('次').subarray(0, 2)]);
+  fs.writeFileSync(transcript, bytes);
+  let reads = 0;
+  let early = false;
+  const local = { ...source, read: async (...args) => { reads++; return source.read(...args); } };
+  const usage = new TokenUsage({
+    ...options, sources: () => [local], dataDir: tempDir(t),
+    analyze: async (_, fields, signal, onRange) => {
+      onRange();
+      onRange();
+      early = reads === 1;
+      return { bytes: complete.length, checksum: require('node:zlib').crc32(complete), records: [[0, event.length - 1]] };
+    },
+  });
+  assert.equal(await usage.scan(), true);
+  assert.equal(early, true);
+  assert.equal(reads, 2, 'one reread plus the incomplete tail');
+  assert.equal(usage.state.sources.local.files[transcript].offset, complete.length);
+  assert.deepEqual(Object.values(usage.days())[0][''][''].claude.m, [7, 0, 0, 0, 1]);
+});
+
+test('stopping during a range read leaves the saved cursor at the previous complete line', async (t) => {
+  const { options, source, timestamp, transcript } = logs(t);
+  const event = line({ type: 'assistant', timestamp, message: { id: 'a', model: 'm', usage: { input_tokens: 7 } } });
+  fs.writeFileSync(transcript, event);
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const local = { ...source, read: (...args) => {
+    if (args[1] === 0) return source.read(...args);
+    started.resolve(args[3]);
+    return pending.promise;
+  } };
+  const dataDir = tempDir(t);
+  const usage = new TokenUsage({
+    ...options, dataDir, sources: () => [local],
+    analyze: async (_, fields, signal, onRange) => {
+      onRange();
+      return { bytes: filler.length, records: [[0, filler.length - 1]], checksum: require('node:zlib').crc32(filler) };
+    },
+  });
+  assert.equal(await usage.scan(), true);
+  fs.appendFileSync(transcript, filler);
+  const scan = usage.scan();
+  const signal = await started.promise;
+  usage.stop();
+  pending.resolve(Buffer.from(filler));
+  assert.equal(await scan, false);
+  assert.equal(signal.aborted, true);
+  const restarted = new TokenUsage({ ...options, dataDir });
+  assert.equal(restarted.state.sources.local.files[transcript].offset, event.length);
+  assert.equal(usage.state.sources.local.files[transcript].offset, event.length);
+});
+
+test('a failed early read falls back to JS without losing a call', async (t) => {
+  const { options, source, timestamp, transcript } = logs(t);
+  const event = line({ type: 'assistant', timestamp, message: { id: 'a', model: 'm', usage: { input_tokens: 7 } } });
+  fs.writeFileSync(transcript, event + filler);
+  let reads = 0;
+  const local = { ...source, read: async (...args) => {
+    if (++reads === 1) throw new Error('interrupted');
+    return source.read(...args);
+  } };
+  const usage = new TokenUsage({
+    ...options, sources: () => [local], dataDir: tempDir(t),
+    analyze: async (_, fields, signal, onRange) => {
+      onRange();
+      await new Promise((resolve) => setImmediate(resolve));
+      return { bytes: fields.end, records: [[0, event.length - 1]], checksum: require('node:zlib').crc32(event + filler) };
+    },
+  });
+  assert.equal(await usage.scan(), true);
+  assert.equal(reads, 2);
+  assert.deepEqual(Object.values(usage.days())[0][''][''].claude.m, [7, 0, 0, 0, 1]);
+  assert.equal(await usage.scan(), false);
+});

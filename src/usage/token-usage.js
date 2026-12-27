@@ -63,6 +63,7 @@ const MARGIN = 60 * 60 * 1000;
 const SEEN_FOR = 2 * 24 * 60 * 60 * 1000;
 // The WSL agent reads at most 8 MB at a time (readRange in wsl-agent.js).
 const CHUNK = 8 * 1024 * 1024;
+const MIN_PROJECTION = 256 * 1024;
 // A longer line holds pasted images or large tool output, never usage worth the memory.
 const LONGEST_LINE = 64 * 1024 * 1024;
 const SAVE_EVERY = 128 * 1024 * 1024;
@@ -193,16 +194,17 @@ function addLegacy(days, legacy, fresh = {}) {
 class TokenUsage {
   /**
    * @param {{ dataDir: string, sources: () => UsageSource[], now?: () => number,
-   *   analyze?: import('../analysis-service').Analyze,
+   *   analyze?: import('../analysis-service').Analyze, isAnalysisRunning?: () => boolean,
    *   pause?: () => Promise<void>, worktrees?: (used: Set<string>) => Promise<Worktree[]> }} options
    * `pause` lets the main process handle other work between chunks of a long first read.
    * `worktrees`: the known repositories' worktrees with their branches now (worktreeLister in
    * worktree-paths.js), given the keys of the repositories with usage.
    */
-  constructor({ dataDir, sources, analyze, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees }) {
+  constructor({ dataDir, sources, analyze, isAnalysisRunning, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees }) {
     this.file = path.join(dataDir, FILE);
     this.sources = sources;
     this.analyze = analyze;
+    this.isAnalysisRunning = isAnalysisRunning;
     this.listWorktrees = worktrees;
     /** @type {(folder: string) => Worktree | null} the worktree a folder lies in, for this read */
     this.findWorktree = () => null;
@@ -465,6 +467,7 @@ class TokenUsage {
     // After the first read, an older call in new lines is a copy (see the top of this file).
     const after = Number.isFinite(state.readAt) ? state.readAt - MARGIN : -Infinity;
     const keepFrom = this.keepFrom();
+    const useWorker = this.shouldAnalyze(source, files, keepFrom);
     const listed = new Set();
     let counted = false;
     for (const entry of files) {
@@ -473,7 +476,7 @@ class TokenUsage {
       if (entry.mtimeMs < keepFrom) continue;
       const known = state.files[entry.file];
       if (known && known.offset === entry.size) continue;
-      counted = (await this.readFile(source, entry, (state.files[entry.file] ||= { offset: 0 }), after, keepFrom)) || counted;
+      counted = (await this.readFile(source, entry, (state.files[entry.file] ||= { offset: 0 }), after, keepFrom, useWorker)) || counted;
       // Advancing readAt after an interrupted last file would skip its remaining older calls.
       if (this.stopped) return counted;
       this.dirty = true;
@@ -487,15 +490,54 @@ class TokenUsage {
   }
 
   /**
+   * For small scans, startup can cost more than local parsing. Count only unread
+   * spans large enough to submit, including those on each side of a legacy cursor.
+   * @param {UsageSource} source @param {LogFile[]} files @param {number} keepFrom
+   */
+  shouldAnalyze(source, files, keepFrom) {
+    if (!this.analyze || source.id !== 'local') return false;
+    if (!this.isAnalysisRunning || this.isAnalysisRunning()) return true;
+    const known = this.state.sources[source.id].files;
+    let unread = 0;
+    for (const entry of files) {
+      if (entry.mtimeMs < keepFrom) continue;
+      const offset = known[entry.file]?.offset ?? 0;
+      const start = offset > entry.size ? 0 : offset;
+      if (entry.size - start < MIN_PROJECTION) continue;
+      const old = this.oldOffset(source, entry);
+      const split = old !== undefined && old > start && old < entry.size ? old : start;
+      if (split - start >= MIN_PROJECTION) unread += split - start;
+      if (entry.size - split >= MIN_PROJECTION) unread += entry.size - split;
+      if (unread > CHUNK) return true;
+    }
+    return false;
+  }
+
+  /**
    * The worker returns byte ranges for lines the provider still needs to parse.
    * This keeps prompts and tool inputs out of the process pipe.
    * @param {UsageSource} source @param {LogFile} entry @param {number} start @param {number} end
    * @returns {Promise<{ bytes: number, records: import('./usage-logs').LogChunk } | null>}
    */
   async projected(source, entry, start, end) {
-    if (!this.analyze || source.id !== 'local' || end - start < 256 * 1024) return null;
+    if (!this.analyze || end - start < MIN_PROJECTION) return null;
+    const { signal } = this.controller;
+    // The worker can signal before it knows where the last complete line ends.
+    /** @param {number} limit */
+    const reread = async (limit) => {
+      const data = await source.read(entry.file, start, limit, signal);
+      if (signal.aborted) return null;
+      const chunk = data.subarray(0, data.lastIndexOf(10) + 1);
+      return { chunk, checksum: crc32(chunk) };
+    };
+    /** @type {ReturnType<typeof reread> | undefined} */
+    let pending;
     try {
-      const { bytes, checksum, records } = await this.analyze('usage', { kind: entry.kind, file: entry.file, start, end }, this.controller.signal);
+      const fields = { kind: entry.kind, file: entry.file, start, end };
+      const { bytes, checksum, records } = await this.analyze('usage', fields, signal, () => {
+        if (!signal.aborted) pending ??= reread(end).catch(() => null);
+      });
+      const early = await pending;
       if (this.stopped) return null;
       if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > end - start || !Array.isArray(records)) return null;
       let chunk;
@@ -507,25 +549,27 @@ class TokenUsage {
         const [from, to] = records[i];
         if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || from >= to || to >= bytes) return null;
         if (!chunk) {
-          chunk = await source.read(entry.file, start, start + bytes, this.controller.signal);
-          // The file could have been replaced between the worker's read and this one.
-          if (chunk.length !== bytes || checksum !== crc32(chunk)) return null;
+          // Older workers send only the final reply. Never mix records from two file versions.
+          const read = pending ? early : await reread(start + bytes);
+          if (!read || read.chunk.length !== bytes || checksum !== read.checksum) return null;
+          chunk = read.chunk;
         }
         if (chunk[to] !== 10 || (from && chunk[from - 1] !== 10)) return null;
         records[i] = chunk.toString('utf8', from, to);
       }
       return { records, bytes };
     } catch {
-      // The original reader can handle missing builds, malformed lines and long records.
+      // Drain an early read before retrying a declined chunk with the original reader.
+      await pending;
       return null;
     }
   }
 
   /**
    * @param {UsageSource} source @param {LogFile} entry @param {FileState} known
-   * @param {number} after @param {number} keepFrom
+   * @param {number} after @param {number} keepFrom @param {boolean} useWorker
    */
-  async readFile(source, entry, known, after, keepFrom) {
+  async readFile(source, entry, known, after, keepFrom, useWorker) {
     // A shorter file was replaced: read it again. What it repeats is older than the last read.
     if (entry.size < known.offset) {
       for (const key of Object.keys(known)) delete known[key];
@@ -544,7 +588,7 @@ class TokenUsage {
     while (position < entry.size && !this.stopped) {
       const start = position;
       const limit = Math.min(entry.size, position + CHUNK, position < boundary ? boundary : Infinity);
-      const parsed = position === known.offset ? await this.projected(source, entry, start, limit) : null;
+      const parsed = useWorker && position === known.offset ? await this.projected(source, entry, start, limit) : null;
       if (this.stopped) break;
       let input;
       if (parsed) {
