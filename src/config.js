@@ -60,6 +60,7 @@ const DEFAULTS = {
   // Days without a prompt, a commit or a file change after which the Dashboard lists a
   // conversation or worktree as stalled (src/repos/stalled.js).
   stalledDays: 7,
+  usageFromLogs: false,
   // Hosts of GitHub Enterprise Server whose remotes are on GitHub, besides github.com, the hosts
   // named github.*, <tenant>.ghe.com and the hosts gh is signed in to (see readRemote in
   // github.js).
@@ -92,6 +93,7 @@ const SAVED_KEYS = [
   'codexApprovalMode',
   'idleSuspendMinutes',
   'stalledDays',
+  'usageFromLogs',
   'updateCheck',
   'previewReleases',
   'editorSettings',
@@ -147,6 +149,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.previewReleases = user.previewReleases === true;
   config.stalledDays = stalledDays(config.stalledDays);
+  config.usageFromLogs = user.usageFromLogs === true;
   config.outboundRecording = config.outboundRecording === true;
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];

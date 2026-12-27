@@ -135,6 +135,11 @@ class PullUsage {
     // The pull requests the page shows, by their key, for opening one (usage-view.js).
     /** @type {Map<string, { folder: string, number: number }>} */
     this.shown = new Map();
+    this.stopped = false;
+  }
+
+  stop() {
+    this.stopped = true;
   }
 
   /** @returns {PullState} */
@@ -197,12 +202,14 @@ class PullUsage {
   async ask(force) {
     let changed = false;
     for (const [key, wanted] of this.wanted) {
+      if (this.stopped) return false;
       try {
         changed = (await this.askRepo(key, wanted, force)) || changed;
       } catch {
         // Kept as it was; asked again at the next refresh.
       }
     }
+    if (this.stopped) return false;
     if (changed) this.save();
     return changed;
   }
@@ -234,6 +241,7 @@ class PullUsage {
       failed = true;
       repo = known.url ? { url: known.url, slug: new URL(known.url).pathname.slice(1) } : null;
     }
+    if (this.stopped) return false;
     known.checkedAt = now;
     if (!repo) {
       known.status = failed ? 'error' : 'not-github';
@@ -250,6 +258,7 @@ class PullUsage {
       known.status = ghStatus(error);
       return true;
     }
+    if (this.stopped) return false;
     const asking = reworkDue();
     if (!asking.length || !this.pullRework) return true;
     /** @type {Map<number, { ci: number | null, pushes: number | null, retry: boolean }>} */

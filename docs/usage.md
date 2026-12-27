@@ -486,7 +486,7 @@ Choose a different repository in the report to inspect it without opening a tab.
   - Hooks are grouped by event and command. Potential matches count starts, turns or tool calls covered by the matcher. A script can filter these further. Stop summaries confirm runs even without output. Other events report only the results seen in the transcript, such as output or a block. Silence alone says nothing about execution or success. Only recorded blocks and errors create hook findings.
 - Choose **Details** on a finding or select an inventory card to compare the current files with observations. Details appear alongside the inventory or below the selected row in a narrow window. **Close details** returns focus to that row. Press Esc to return to Code. Selecting a skill compares 7 and 30 days. Refresh keeps the selected item while it exists. Only eligible files in the open worktree offer an action to open them in Code. A file may be loaded and still read again, a hook may leave no trace, or an instruction file may be linked without being imported.
 - The report uses live observations. It skips days containing older transcript estimates, including mixed days. Repeat reads require a load followed by a Read in the same session while Worktabs is running.
-- The files are read each time the view opens or "Read again" is pressed. The counts come from the agents' record, which Worktabs always keeps on this computer ([config.md](config.md#data-folder)).
+- The files are read each time the view opens or "Read again" is pressed. The counts come from the live Harness record, which Worktabs keeps on this computer independently of Dashboard's log setting ([config.md](config.md#data-folder)).
 
 ## Visualizer
 
@@ -524,7 +524,13 @@ A card at the top of **Activity** lists the conversations and worktrees that nob
 
 To change the period, choose **Change period** on the card. It opens **Worktabs settings > Agents > Dashboard: stalled after (days)**. You can also set `stalledDays` in the settings file ([config.md](config.md)).
 
+#### Usage, Time and PRs
+
 The right column has three views, **Usage**, **Time** and **PRs**. Choose one in the column's heading. The page remembers the choice until Worktabs quits, as it does Activity's period. **Daily** shows the last 30 days and **Monthly** the last 12 months, in every view. The scope buttons apply to all three.
+
+**Usage** and **PRs** start off, including after an upgrade. Open either view and choose **Open agent settings**, or go to **Worktabs settings > Agents**. Check **Read agent logs for Dashboard usage** and choose **Save** to include past and future sessions, even in unrelated projects. **Cancel** leaves your choice unchanged. Worktabs remembers it on this computer. While this setting is on, opening Dashboard can send repository and branch names and PR numbers to GitHub to match usage to PRs. The old `harnessRecord` setting never turns this on.
+
+Uncheck the box and save to stop reading logs for these views. Worktabs hides the results and stops looking up PRs for these totals. **Time** still works. Existing totals and PR matches stay in the [data folder](config.md#data-folder) without further pruning. To remove them, quit Worktabs and delete `token-usage.json` and `pull-requests.json`. Turning the setting back on includes sessions from the time it was off if their logs are still available.
 
 **Usage** counts the tokens Claude Code and Codex used. **All** covers every repository and folder.
 
@@ -534,7 +540,7 @@ The right column has three views, **Usage**, **Time** and **PRs**. Choose one in
   - **Repository** colors the four largest repositories green, blue, lime and violet, from the largest. The rest are grouped as **Other**. A color only gives the rank in the period, so a repository can change color when the period or scope changes.
 - The lists rank models and repositories by tokens in the period, with their share and cache hit rate. Models show their provider's mark.
 
-Worktabs reads only the usage fields, the working folder and its Git branch, and the paths in tool calls from the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored. Of the paths, only the worktree they point into is kept.
+With the setting on, Worktabs reads only the usage fields, the working folder and its Git branch, and the paths in tool calls from the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored. Of the paths, only the worktree they point into is kept.
 
 Each call belongs to the worktree its conversation works in, and to that worktree's repository:
 
@@ -544,7 +550,7 @@ Each call belongs to the worktree its conversation works in, and to that worktre
 
 A worktree counts toward its repository, including worktrees removed later. A folder outside any repository Worktabs knows appears as **Unknown folder**. Worktabs guesses the repository of a removed worktree that it never saw from its name, such as `<repository>-<task>` next to the repository.
 
-Worktabs reads the logs of this computer and of the WSL distributions it is connected to, about every 30 minutes and each minute while Dashboard is open. A distribution's new usage is read the next time Worktabs connects to it. Usage on SSH hosts, on other computers and in logs that were deleted before Worktabs read them is not counted. Claude Code deletes transcripts after 30 days by default. The counts stay on this computer in `token-usage.json` in the data folder for 13 months ([config.md](config.md#data-folder)).
+While enabled, Worktabs reads the logs of this computer and of the WSL distributions it is connected to, about every 30 minutes and each minute while Dashboard is open. A distribution's new usage is read the next time Worktabs connects to it. Usage on SSH hosts, on other computers and in logs that were deleted before Worktabs read them is not counted. Claude Code deletes transcripts after 30 days by default. The counts stay on this computer in `token-usage.json` in the data folder for the current month and the previous 12 months ([config.md](config.md#data-folder)).
 
 **Time** shows how long conversations worked and how long they waited for you, from what Activity observed. It shows whether the bottleneck is on your side.
 
