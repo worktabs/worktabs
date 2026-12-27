@@ -32,13 +32,16 @@ function isHomePage(state) {
  *   canChat?: (tab: any) => boolean,
  *   view?: () => string,
  *   unreviewed?: (tab: any) => number,
+ *   security?: boolean, securityPending?: () => number,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
  * `changed`: the side bar is to show which repository is open.
+ * `security`: the Security view (outbound connections) can open.
+ * `securityPending`: the approval cards waiting (src/network/prompts.js), for the count on its button.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0 }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0, security = false, securityPending = () => 0 }) {
   /**
-   * @typedef {{ mode: 'code' | 'github', repo: null } |
+   * @typedef {{ mode: 'code' | 'github' | 'security', repo: null } |
    *   (({ mode: 'viewer', repo: null } | { mode: 'harness', repo: string }) &
    *   { returnTo: Electron.WebContentsView | null })} Page
    */
@@ -81,6 +84,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
       : { startup: null, reveal: null };
     const accountLabel = page.mode === 'code' ? tab?.accountLabel : undefined;
     return { ...status, ...(accountLabel ? { accountLabel } : {}), visible: Boolean(target || fallbackRepo()), mode: page.mode, canBrowse: Boolean(url),
+      canSecurity: security, securityPending: security ? securityPending() : 0,
       canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
       // Chat shows as pressed while a tab starting in Chat is still covered, and Code while a tab
       // is in the workbench although Chat is chosen.
@@ -103,7 +107,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const next = header(url);
     const expanded = (state) => {
       if (isHomePage(state)) return 'home';
-      if (state.mode === 'github' || state.empty || state.startup) return 'full';
+      if (state.mode !== 'code' || state.empty || state.startup) return 'full';
       return state.reveal ? 'strip' : 'header';
     };
     if (force || !previous || oldView !== github?.view() || expanded(previous) !== expanded(next)) layout(force);
@@ -123,14 +127,16 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     open(header().repo || fallbackRepo());
   }
 
-  /** @param {string} next @param {'github' | 'viewer' | 'harness'} mode */
+  /** @param {string | null | undefined} next @param {'github' | 'viewer' | 'harness' | 'security'} mode */
   function show(next, mode) {
     const { win, harnessView } = views();
-    if (!win || !harnessView || typeof next !== 'string' || !next) return;
+    if (!win || !harnessView) return;
+    // The Security view follows no repository: it covers the whole app.
+    if (mode === 'security' ? !security : typeof next !== 'string' || !next) return;
     if (mode === 'github' && !githubRepoURL()) return;
     const wasOpen = isOpen();
     const returnTo = 'returnTo' in page ? page.returnTo : page.mode === 'github' ? github.view() : null;
-    if (mode === 'github') select({ mode, repo: null });
+    if (mode === 'github' || mode === 'security') select({ mode, repo: null });
     else if (mode === 'viewer') select({ mode, repo: null, returnTo });
     else select({ mode, repo: next, returnTo });
     if (!wasOpen) {
@@ -146,6 +152,10 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
 
   function open(next) {
     show(next, 'harness');
+  }
+
+  function openSecurity() {
+    show(null, 'security');
   }
 
   function githubCommand(action) {
@@ -227,7 +237,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     if (view && !view.webContents.isDestroyed()) view.webContents.send('harness:theme', colors);
   }
 
-  return { open, openCurrent, showEmpty, close, showCode, tabActivated, get, openFile, graphCommand, githubCommand, header, sync, sendTheme,
+  return { open, openCurrent, showEmpty, close, showCode, tabActivated, get, openFile, graphCommand, githubCommand, openSecurity, header, sync, sendTheme,
     current: () => page.repo, isOpen, isHome: () => isHomePage(page) };
 }
 

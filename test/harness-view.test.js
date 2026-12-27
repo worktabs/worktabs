@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
     views: () => views, activeTab: () => active,
-    fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -137,7 +137,7 @@ test('the header follows a late repository and host', () => {
   active.repo = '/repo';
   active.branch = 'topic';
   harness.sync();
-  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', canGraph: true, chat: true, canChat: false, view: 'code', unreviewed: 0, canBrowse: false });
+  assert.deepEqual(log[0][2], { visible: true, empty: null, startup: null, reveal: null, repo: '/repo', distro: '', mode: 'code', canGraph: true, chat: true, canChat: false, view: 'code', unreviewed: 0, canBrowse: false, canSecurity: false, securityPending: 0 });
   harness.sync();
   assert.equal(log.length, 1);
   active.branch = 'main';
@@ -219,7 +219,7 @@ test('Visualizer covers Code independently of the repository report and shows th
   harness.graphCommand({ type: 'stop' });
   assert.deepEqual(commands, []);
   harness.graphCommand({ type: 'show' });
-  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', canGraph: true, chat: true, canChat: false, view: 'code', unreviewed: 0, repo: '/repo', distro: '', canBrowse: false });
+  assert.deepEqual(harness.header(), { visible: true, empty: null, startup: null, reveal: null, mode: 'viewer', canGraph: true, chat: true, canChat: false, view: 'code', unreviewed: 0, repo: '/repo', distro: '', canBrowse: false, canSecurity: false, securityPending: 0 });
   assert.equal(harness.current(), null);
   assert.equal(await harness.get(), null);
   harness.graphCommand({ type: 'stop' });
@@ -256,6 +256,48 @@ test('only the active workbench shows startup and dropping its last reveal clear
   harness.sync();
   assert.deepEqual(log, [['harness:send', 'harness:header', harness.header()]]);
   assert.equal(harness.header().reveal, null);
+});
+
+test('the Security view covers the whole app', async () => {
+  const off = setup();
+  off.harness.openSecurity();
+  assert.equal(off.harness.isOpen(), false);
+  const { harness, active, log } = setup({ security: true, load: assert.fail });
+  Object.assign(active, { repo: '/repo', folder: '/repo' });
+  assert.equal(harness.header().canSecurity, true);
+  harness.openSecurity();
+  assert.equal(harness.header().mode, 'security');
+  assert.equal(harness.current(), null);
+  assert.equal(await harness.get(), null);
+  assert.deepEqual(log.filter(([what]) => what === 'tab:visible'), [['tab:visible', false]]);
+  harness.close();
+  assert.equal(harness.header().mode, 'code');
+  assert.deepEqual(log.filter(([what]) => what === 'tab:visible'), [['tab:visible', false], ['tab:visible', true]]);
+});
+
+test('the Security view takes the whole tab area beside the side bar, from Code and from Home', () => {
+  const layouts = [];
+  const { harness, active } = setup({ security: true, layout: () => layouts.push(harness.header().mode) });
+  Object.assign(active, { repo: '/repo', folder: '/repo' });
+  harness.sync();
+  layouts.length = 0;
+  harness.openSecurity();
+  assert.equal(harness.isHome(), false);
+  harness.openCurrent();
+  assert.equal(harness.isHome(), true);
+  harness.openSecurity();
+  harness.close();
+  assert.equal(harness.header().mode, 'code');
+  assert.deepEqual(layouts, ['security', 'harness', 'security', 'code']);
+});
+
+test('the Security button counts the approvals waiting, only where the view exists', () => {
+  const waiting = { count: 2 };
+  const { harness } = setup({ security: true, securityPending: () => waiting.count });
+  assert.equal(harness.header().securityPending, 2);
+  waiting.count = 0;
+  assert.equal(harness.header().securityPending, 0);
+  assert.equal(setup({ securityPending: () => 3 }).harness.header().securityPending, 0);
 });
 
 test('the header says whether the tab in front can show its chat alone, and does', () => {

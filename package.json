@@ -27,6 +27,7 @@
     "typecheck": "tsc -p jsconfig.json && tsc -p src/sidebar/jsconfig.json && tsc -p src/dialog/jsconfig.json && tsc -p src/harness-view/jsconfig.json",
     "smoke": "node scripts/smoke-check.js",
     "build:native": "node scripts/build-native.js",
+    "build:core": "cd native/core && cargo build --release --locked",
     "build:icons": "node scripts/build-icons.js",
     "pack": "npm run build:native && electron-builder --win --x64 --dir --publish never",
     "try": "node scripts/try.js",
@@ -75,11 +76,16 @@
             "to": "native/codex-wrap.exe"
           },
           {
+            "from": "native/worktabs-core.exe",
+            "to": "native/worktabs-core.exe"
+          },
+          {
             "from": "native",
             "to": "native",
             "filter": [
               "*.vsix",
-              "release.json"
+              "release.json",
+              "worktabs-core-licenses.txt"
             ]
           }
         ]
@@ -113,11 +119,16 @@
           "LICENSE",
           "THIRD_PARTY_NOTICES.md",
           {
+            "from": "native/worktabs-core",
+            "to": "native/worktabs-core"
+          },
+          {
             "from": "native",
             "to": "native",
             "filter": [
               "*.vsix",
-              "release.json"
+              "release.json",
+              "worktabs-core-licenses.txt"
             ]
           }
         ]

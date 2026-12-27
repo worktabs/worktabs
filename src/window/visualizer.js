@@ -1,6 +1,7 @@
 const { providerOf } = require('../agents/providers');
 const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
+const { requestHooks } = require('../network/request-hooks');
 const { repoKey } = require('./session-overview');
 
 /** @typedef {'all' | 'repo' | 'worktree'} DashboardMode */
@@ -219,14 +220,13 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     const id = page.id;
     const filter = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
     const allowed = (details, access) => access && details.webContentsId === id && new URL(details.url).origin === access.origin;
-    page.session.webRequest.onBeforeRequest(filter, (details, callback) =>
-      callback({ cancel: !allowed(details, run?.access) }));
-    page.session.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+    // Shared with the outbound check, which runs first (request-hooks.js).
+    const hooks = requestHooks(page.session);
+    hooks.add('beforeRequest', filter, (details) => (allowed(details, run?.access) ? undefined : { cancel: true }));
+    hooks.add('beforeSendHeaders', filter, (details) => {
       const access = run?.access;
-      if (!allowed(details, access)) {
-        return callback({ cancel: true });
-      }
-      return callback({ requestHeaders: { ...details.requestHeaders, 'X-Worktabs-Visualizer': access.token } });
+      if (!allowed(details, access)) return { cancel: true };
+      return { requestHeaders: { ...details.requestHeaders, 'X-Worktabs-Visualizer': access.token } };
     });
   }
 
@@ -335,7 +335,14 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
     return { tabId, sessionId, seq };
   }
 
-  return { attach, command, sync, stop, refreshStalled: () => (stalledShown ? sendStalled() : undefined) };
+  // The open viewer's address, the one local service of the header's session for the outbound
+  // rules (docs/outbound.md#local-services), or null when no viewer is open.
+  function localService() {
+    const origin = run?.access ? new URL(run.access.origin) : null;
+    return origin ? { protocol: origin.protocol.slice(0, -1), host: origin.hostname, port: Number(origin.port) || (origin.protocol === 'https:' ? 443 : 80) } : null;
+  }
+
+  return { attach, command, sync, stop, localService, refreshStalled: () => (stalledShown ? sendStalled() : undefined) };
 }
 
 module.exports = { createVisualizer };

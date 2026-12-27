@@ -50,6 +50,9 @@ function attachHeader(closeReport) {
     const button = /** @type {HTMLButtonElement} */ ($(id));
     button.addEventListener('click', () => runPending(button, null, () => window.host.showView(id)));
   }
+  // The Security view lives in this page; only the main frame's bridge has its calls.
+  const security = typeof createSecurityView === 'function' && window.host.securityGet ? createSecurityView({ host: window.host }) : null;
+  if (security) $('security').addEventListener('click', () => window.host.securityOpen?.());
 
   const icons = createIcons({ document });
   $('github').prepend(icons.logo('github'));
@@ -116,11 +119,21 @@ function attachHeader(closeReport) {
     const number = review.querySelector('b');
     number.hidden = !unreviewed;
     number.textContent = String(unreviewed || '');
-    $('code').hidden = home || (!visible && !canBrowse && !chat);
+    $('code').hidden = home || (!visible && !canBrowse && !chat && !(security && header.canSecurity));
     $('github').hidden = home || !canBrowse;
     $('github').setAttribute('aria-pressed', String(browsing));
     $('github-bar').hidden = !browsing;
     $('code').setAttribute('aria-pressed', String(mode === 'code' && view === 'code'));
+    // The approvals waiting (src/network/prompts.js): one count per card, the answers needed.
+    const pending = security && header.canSecurity ? header.securityPending || 0 : 0;
+    // Home keeps the button only while an answer is needed, so that one is not missed there.
+    $('security').hidden = !security || !header.canSecurity || (home && !pending);
+    $('security').setAttribute('aria-pressed', String(mode === 'security'));
+    const count = $('security-pending');
+    count.hidden = !pending;
+    count.textContent = String(pending);
+    $('security').setAttribute('aria-label', pending ? t('Security, {count} waiting for approval', { count: pending }) : t('Security'));
+    security?.show(mode === 'security');
     if (!showing) closeReport();
     showAgents({ visible: graph, report: showing, available: canGraph });
   });

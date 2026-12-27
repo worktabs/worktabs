@@ -49,5 +49,16 @@ if (!process.isMainFrame) {
     onHeader: (callback) => ipcRenderer.on('harness:header', (_event, header) => callback(header)),
     onShow: (callback) => ipcRenderer.on('harness:show', (_event, repo) => callback(repo)),
     onTheme: (callback) => ipcRenderer.on('harness:theme', (_event, theme) => callback(theme)),
+    // The Security view (src/harness-view/security.js): a snapshot when it opens, then batches.
+    securityOpen: () => ipcRenderer.invoke('security:open'),
+    securityGet: () => ipcRenderer.invoke('security:get'),
+    securityHistory: (range) => ipcRenderer.invoke('security:history', range),
+    securityClearHistory: () => ipcRenderer.invoke('security:clear-history'),
+    securityCheckHosts: (choice) => ipcRenderer.invoke('security:check-hosts', choice),
+    // Approvals and rules made from a card or a row: the main process answers the core and saves.
+    securityAnswer: (id, answer) => ipcRenderer.invoke('security:answer', id, answer),
+    securityRulePreview: (ref, choice) => ipcRenderer.invoke('security:rule-preview', ref, choice),
+    securityRuleSave: (ref, choice, shown) => ipcRenderer.invoke('security:rule-save', ref, choice, shown),
+    onSecurity: (callback) => ipcRenderer.on('security:event', (_event, type, data) => callback(type, data)),
   });
 }

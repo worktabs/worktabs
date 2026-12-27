@@ -19,7 +19,7 @@ const DIALOG_SHARED = [
   'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices', 'repoLocationChanges', 'takeTypedGithubHost', 'changedLocations', 'githubHostEntry',
   'refreshExtensions', 'showExtensionError', 'extensionIdEntry', 'shownChoice', 'showExtraSettings',
 ];
-const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'createScopeControls', 'showAgents', 'attachHeader', 'attachStartup'];
+const HARNESS_SHARED = ['createInstructionMap', 'usageModel', 'timeModel', 'pullModel', 'stalledModel', 'securityModel', 'createSecurityView', 'createStalledCard', 'createUsagePanel', 'showTeamScope', 'activityAxis', 'harnessModel', 'createPageTheme', 'createIcons', 'createSessionList', 'createScopeControls', 'showAgents', 'attachHeader', 'attachStartup'];
 const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'readonly']));
 
 // An agent's name as a fallback (`x || 'claude'`, `agent = 'claude'`, `x === 'codex' ? 'Codex' :
@@ -74,6 +74,7 @@ const AGENT_NEUTRAL = [
   // These still name Claude Code's and Codex's data: the pinned viewers' grants, the colors of
   // their models and the one string of their shares.
   'src/harness/visualizer-tools.js', 'src/harness-view/usage-model.js', 'src/harness-view/usage.js',
+  'src/harness-view/security-model.js', 'src/harness-view/security.js',
   ...AGENT_LISTLESS,
 ];
 const AGENT_COMPARISONS = [

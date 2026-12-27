@@ -4,6 +4,7 @@
 // webview content runs on the same site and should reach no more of code-server than that.
 // Testable without Electron; attach() takes the session.
 const { WEBVIEW_HOST, WEBVIEW_PATH } = require('./tab-preload');
+const { requestHooks } = require('../network/request-hooks');
 
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
 
@@ -56,16 +57,18 @@ function createWebviewSites() {
     return result;
   }
 
-  // Electron takes one listener of each per session; nothing else in the tabs' session uses them.
+  // Electron takes one listener of each per session, which the outbound check shares
+  // (request-hooks.js). The outbound check runs first: a denied request gets no cookie.
   /** @param {import('electron').Session} session */
   function attach(session) {
-    session.webRequest.onBeforeSendHeaders({ urls: [`http://*${WEBVIEW_HOST}/*`] }, (details, callback) => {
-      const headers = requestHeaders(details.url, details.requestHeaders);
-      callback(headers ? { requestHeaders: headers } : {});
+    const hooks = requestHooks(session);
+    hooks.add('beforeSendHeaders', { urls: [`http://*${WEBVIEW_HOST}/*`] }, (details) => {
+      const headers = requestHeaders(details.url, details.requestHeaders || {});
+      return headers ? { requestHeaders: headers } : undefined;
     });
-    session.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, (details, callback) => {
+    hooks.add('headersReceived', { urls: ['http://127.0.0.1/*'] }, (details) => {
       const headers = responseHeaders(details.url, details.resourceType, details.responseHeaders || {});
-      callback(headers ? { responseHeaders: headers } : {});
+      return headers ? { responseHeaders: headers } : undefined;
     });
   }
 

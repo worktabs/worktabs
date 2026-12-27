@@ -21,7 +21,7 @@ const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
-  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
+  rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
   // Settings that need Codex's own setup (its CLI, signing in) warn after they are taken, and
   // after Codex has come from Open VSX (or failed to), so that a download is not told as missing.
@@ -62,6 +62,10 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
+    // Outbound recording (Network page): taken by the tabs started from now on (core-service.js).
+    if (typeof input?.outboundRecording === 'boolean' && input.outboundRecording !== config.outboundRecording) {
+      changes.outboundRecording = input.outboundRecording;
+    }
     // Claude Code's initial permission mode and idle suspension (Agents page), and the display
     // language (Appearance page). The page sends the first and the last only when they were
     // changed, so that a value written by hand that it does not offer stays; one it does not
@@ -80,6 +84,8 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     Object.assign(config, changes);
     if ('stalledDays' in changes) dashboardChanged();
+    // The Security view says whether tabs are recorded.
+    if ('outboundRecording' in changes) outboundChanged();
     if (agentsChanged) agentSetupPending = true;
     const local = servers();
     if (local) local.managedSettings = managedSettings();

@@ -13,6 +13,7 @@ Use [pstack](docs/agents/pstack.md) for engineering work in Codex and Claude Cod
 ## Code and verification
 
 - Keep logic testable without Electron or VS Code. Add regression tests for fixes. Use `makeRepo` from `test/support.js` and `path` in Git tests. Follow the [JSDoc and page script rules](docs/development.md#javascript-and-page-scripts). Explain why in English comments.
+- In Rust (`native/core`), keep `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked` passing. Test behavior changes against local servers. Keep OS-specific code and FFI in their own modules behind a small interface. See [development](docs/development.md#rust).
 - Bump `version` in `helper-extension/package.json` for any change under `helper-extension/` so tabs reinstall it.
 - Pass full English literals with `{name}` placeholders to `t()`. Use `data-i18n` in HTML. Document behavior in English in `docs/`. Only update Japanese docs when asked. Follow [translations](docs/translations.md) for `sync-ja` and `Translation: not needed`.
 - In each new session run `npm ci --no-audit --no-fund` in the task worktree, then `npm run check`, `npm run lint`, `npm run typecheck` and `npm test`. On Linux, compare the [smoke check](docs/development.md#smoke-check-on-linux) with clean main for changes to main.js, pages or code-server managers. [Show visible changes](docs/development.md#showing-ui-changes) in chat.

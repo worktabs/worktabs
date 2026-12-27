@@ -16,6 +16,10 @@ Electron contains Chromium, Node.js, and other open source components. On Window
 
 The installer also includes [yauzl](https://github.com/thejoshwolfe/yauzl) (MIT), [adm-zip](https://github.com/cthackers/adm-zip) (MIT), [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) (MIT), and [node-semver](https://github.com/npm/node-semver) (ISC), with their runtime dependencies. Their license files are included with the packaged Node modules.
 
+### Rust crates in worktabs-core
+
+The outbound core (`resources/native/worktabs-core`) links Rust crates under the MIT, Apache-2.0 and Unicode-3.0 licenses, among them [tokio](https://github.com/tokio-rs/tokio), [mio](https://github.com/tokio-rs/mio), [serde](https://github.com/serde-rs/serde), [serde_json](https://github.com/serde-rs/json), [httparse](https://github.com/seanmonstar/httparse), [url](https://github.com/servo/rust-url) and the [ICU4X](https://github.com/unicode-org/icu4x) crates it uses for international domain names. `resources/native/worktabs-core-licenses.txt` lists each crate with its version and its license texts. The build writes it from the crates it links.
+
 ### Conversation provider marks
 
 Worktabs uses the Claude starburst and Codex app icon to identify the two providers. These marks belong to Anthropic and OpenAI, respectively, and are not covered by Worktabs' MIT License. Worktabs is not affiliated with or endorsed by either company.

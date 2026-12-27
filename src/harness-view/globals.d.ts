@@ -17,6 +17,8 @@ declare const usageModel: typeof import('./usage-model.js');
 declare const timeModel: typeof import('./time-model.js');
 declare const pullModel: typeof import('./pull-model.js');
 declare const stalledModel: typeof import('./stalled-model.js');
+declare const securityModel: typeof import('./security-model.js');
+declare const createSecurityView: typeof import('./security.js').createSecurityView;
 
 // The UI language and its table (uiLanguage in main.js), from the preload.
 interface PageI18n {
@@ -49,9 +51,18 @@ interface HarnessHost {
   openFile(revision: number, file: string): Promise<boolean>;
   graph(message: { type: string, id?: number, tool?: string, scopeId?: string, key?: string, mode?: string, tabId?: string }): void;
   onGraph(callback: (type: string, data: any) => void): void;
-  onHeader(callback: (header: StartupDisplay & { accountLabel?: string, empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github', canBrowse: boolean, canGraph: boolean, chat: boolean, canChat: boolean, view: 'chat' | 'review' | 'code', unreviewed: number, repo: string | null, distro: string }) => void): void;
+  onHeader(callback: (header: StartupDisplay & { accountLabel?: string, empty: { title: string, detail: string, progress: number | null } | null, visible: boolean, mode: 'code' | 'harness' | 'viewer' | 'github' | 'security', canBrowse: boolean, canSecurity?: boolean, securityPending?: number, canGraph: boolean, chat: boolean, canChat: boolean, view: 'chat' | 'review' | 'code', unreviewed: number, repo: string | null, distro: string }) => void): void;
   onShow(callback: (repo: string) => void): void;
   onTheme(callback: (theme: any) => void): void;
+  // The Security view (security.js), from the main frame's bridge only.
+  securityOpen?(): Promise<void>;
+  securityGet?(): Promise<any>;
+  securityHistory?(range: { since: number, until: number }): Promise<any[]>;
+  securityClearHistory?(): Promise<boolean>;
+  securityAnswer?(id: string, answer: 'allowOnce' | 'deny'): Promise<{ answered: number }>;
+  securityRulePreview?(ref: any, choice: any): Promise<any>;
+  securityRuleSave?(ref: any, choice: any, shown: any): Promise<any>;
+  onSecurity?(callback: (type: string, data: any) => void): void;
 }
 
 interface Window {

@@ -70,6 +70,9 @@ const DEFAULTS = {
   // Owners whose repositories that section leaves out: "<owner>" (on any host) or
   // "<host>/<owner>". "Hide this owner" on an owner's row adds one.
   hiddenGithubOwners: [],
+  // Preview: local tabs started while this is true send their proxy-aware connections through
+  // Worktabs' core, which records where each goes and blocks nothing (docs/outbound.md#the-core).
+  outboundRecording: false,
   // Development only: loopback port for scripted checks (0 = off).
   controlPort: 0,
 };
@@ -92,6 +95,7 @@ const SAVED_KEYS = [
   'updateCheck',
   'previewReleases',
   'editorSettings',
+  'outboundRecording',
 ];
 
 // The loaded settings: DEFAULTS overlaid with the file, plus what is worked out from them.
@@ -140,6 +144,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.extensions = extensionListForAgents(config.agents, config.extensions);
   config.previewReleases = user.previewReleases === true;
   config.stalledDays = stalledDays(config.stalledDays);
+  config.outboundRecording = config.outboundRecording === true;
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];
   // Development only (docs/development.md): a code-server and an extensions folder that scripted

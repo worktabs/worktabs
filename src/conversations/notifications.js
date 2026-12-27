@@ -27,11 +27,19 @@ function launchArgs(tabId, sessionId) {
   return new URLSearchParams({ tab: tabId, session: sessionId }).toString();
 }
 
-// The tab and conversation of a toast's launch arguments, or null for a toast without them.
+// A toast that opens a view of the app rather than a conversation: the Security view, for an
+// approval that waits there.
+function viewLaunchArgs(view) {
+  return new URLSearchParams({ view }).toString();
+}
+
+// The tab and conversation of a toast's launch arguments, the view it opens, or null for a toast
+// without them.
 function parseLaunchArgs(args) {
   const params = new URLSearchParams(args || '');
+  if (params.get('view') === 'security') return { view: 'security' };
   const tabId = params.get('tab');
   return tabId ? { tabId, sessionId: params.get('session') } : null;
 }
 
-module.exports = { launchArgs, parseLaunchArgs, toastXml };
+module.exports = { launchArgs, parseLaunchArgs, toastXml, viewLaunchArgs };

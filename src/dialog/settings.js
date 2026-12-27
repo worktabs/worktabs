@@ -5,12 +5,13 @@ const settingsCancelEl = /** @type {HTMLButtonElement} */ (document.getElementBy
 const settingsErrorEl = document.getElementById('settings-error');
 const editorFieldsEl = document.getElementById('editor-fields');
 const appearanceFieldsEl = document.getElementById('appearance-fields');
-const settingsSections = ['general', 'accounts', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'credits'];
+const settingsSections = ['general', 'accounts', 'appearance', 'editor', 'repos', 'extensions', 'mcp', 'network', 'credits'];
 const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById('settings-file'));
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
+const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
 const settingsPermissionEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-permission-mode'));
 const settingsIdleMinutesEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-idle-minutes'));
 const settingsLocaleEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-locale'));
@@ -254,6 +255,7 @@ function showSettingsForm(dialog) {
   shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
   showClaudeChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
+  settingsOutboundRecordingEl.checked = dialog.outboundRecording === true;
   settingsIdleMinutesEl.value = shownIdleMinutes = String(dialog.idleSuspendMinutes);
   document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
   shownLocale = selectShown(settingsLocaleEl, dialog.locale);
@@ -295,6 +297,7 @@ function showSettingsSection(section) {
     else if (section === 'credits') showCredits();
     else if (section === 'mcp') showLocalMcp();
     else if (section === 'repos') showRepoSources();
+    else if (section === 'network') settingsOutboundRecordingEl.focus({ preventScroll: true });
     else if (section === 'appearance' || section === 'editor') {
       editorInputs.find(input => input.section === section).focus.focus({ preventScroll: true });
     }
@@ -344,6 +347,7 @@ async function saveSettings() {
       defaultAgent: settingsDefaultAgentEl.value,
       codexApprovalMode: settingsCodexApprovalEl.value,
       stalledDays: Number(settingsStalledDaysEl.value),
+      outboundRecording: settingsOutboundRecordingEl.checked,
       ...(idleChanged ? { idleSuspendMinutes: Number(settingsIdleMinutesEl.value) } : {}),
       ...(settingsPermissionEl.value !== shownPermissionMode ? { permissionMode: settingsPermissionEl.value } : {}),
       ...(settingsLocaleEl.value !== shownLocale ? { locale: settingsLocaleEl.value } : {}),

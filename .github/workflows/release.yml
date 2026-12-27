@@ -40,7 +40,7 @@ jobs:
         run: node scripts/release-notes.js "$GITHUB_REF_NAME" > /dev/null
 
   # Each platform builds what it ships, with the tools only it has: csc.exe on Windows, the
-  # app bundle on macOS.
+  # app bundle on macOS. Each builds the Rust core for its own target (build:native).
   build:
     name: Build (${{ matrix.name }})
     needs: prepare
@@ -51,12 +51,14 @@ jobs:
           - name: Windows
             os: windows-latest
             dist: npm run dist
+            core: dist/win-unpacked/resources/native/worktabs-core.exe
             files: |
               dist/Worktabs-*-setup.exe
               dist/Worktabs-*-win.zip
           - name: macOS
             os: macos-latest
             dist: npm run dist:mac
+            core: dist/mac-arm64/Worktabs.app/Contents/Resources/native/worktabs-core
             files: dist/Worktabs-*-arm64-mac.zip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -71,6 +73,9 @@ jobs:
           node-version-file: .nvmrc
       - run: npm ci
       - run: npm run check
+      - name: cargo test
+        working-directory: native/core
+        run: cargo test --locked
       - run: npm test
       # Only the released builds update themselves from the releases (src/self-update/target.js),
       # so a build of your own is never replaced by one.
@@ -78,6 +83,7 @@ jobs:
         run: |
           echo "{\"version\": \"${{ needs.prepare.outputs.version }}\"}" > native/release.json
       - run: ${{ matrix.dist }}
+      - run: node scripts/check-core.js "${{ matrix.core }}"
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.os }}

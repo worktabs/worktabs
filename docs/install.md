@@ -105,8 +105,8 @@ npm run pack:mac      # builds dist/mac-arm64/Worktabs.app
 npm run dist:mac      # builds dist/Worktabs-<version>-arm64-mac.zip
 ```
 
-- `npm run pack` first runs `npm run build:native` to build `native/claude-wrap.exe` and the helper extension VSIX. It uses csc.exe and tar.exe that come with Windows.
-- On macOS, `npm run build:native` builds only the helper extension VSIX. The claude wrapper is JavaScript, and the app writes it to `~/Library/Application Support/Worktabs/bin/` on start ([architecture.md](architecture.md#the-claude-wrapper)).
+- `npm run pack` first runs `npm run build:native` to build `native/claude-wrap.exe`, the Rust core and the helper extension VSIX. It uses csc.exe and tar.exe that come with Windows, and Rust ([development.md](development.md#rust)).
+- On macOS, `npm run build:native` builds the Rust core and the helper extension VSIX. The claude wrapper is JavaScript, and the app writes it to `~/Library/Application Support/Worktabs/bin/` on start ([architecture.md](architecture.md#the-claude-wrapper)).
 - The macOS build targets Apple Silicon. To build on an Intel Mac, use `npx electron-builder --mac --x64`.
 - The macOS build uses an ad-hoc signature (`mac.identity: "-"`). It needs no signing certificate. Electron's macOS notification API needs the app bundle to be signed; skipping signing with `identity: null` makes notifications fail. A build made on your own machine has no download mark, so it starts as is.
 - `npm run pack` does not build the installer and the zip, so it finishes a few minutes sooner than `npm run dist`.

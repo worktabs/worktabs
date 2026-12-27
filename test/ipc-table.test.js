@@ -264,6 +264,43 @@ test('the Locations page reads and adds a root only from Settings, with a folder
   assert.ok((await elsewhere.call('sources:add-root', 'C:\\src')).error);
 });
 
+test('only the Harness view’s own main frame reaches the Security view’s channels', async () => {
+  const page = { mainFrame: {} };
+  const { handlers, calls } = setup({ isSecurityPage: (sender) => sender === page });
+  const trusted = { sender: page, senderFrame: page.mainFrame };
+  // An embedded frame, another page, or the same page without its frame.
+  const others = [{ sender: page, senderFrame: {} }, { sender: { mainFrame: {} }, senderFrame: page.mainFrame }, { sender: page }];
+  for (const event of others) {
+    assert.equal(await handlers['security:get'](event), null);
+    assert.equal(await handlers['security:open'](event), null);
+    assert.deepEqual(await handlers['security:history'](event, { since: 0, until: 1 }), { records: [], before: null });
+    assert.equal(await handlers['security:clear-history'](event), false);
+    assert.equal(await handlers['security:check-hosts'](event, { through: 9 }), null);
+    // Nothing but the view's own page answers a card or saves a rule.
+    assert.deepEqual(await handlers['security:answer'](event, 'card', 'allowOnce'), { answered: 0 });
+    assert.ok((await handlers['security:rule-preview'](event, { live: 1 }, {})).error);
+    assert.ok((await handlers['security:rule-save'](event, { live: 1 }, {})).error);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(await handlers['security:get'](trusted), 'securitySnapshot done');
+  await handlers['security:open'](trusted);
+  // The history is asked for by two times and a record's number alone; anything else in the request is dropped.
+  await handlers['security:history'](trusted, { since: 5, until: 9, before: 70, path: 'C:/elsewhere', limit: 1e9 });
+  await handlers['security:history'](trusted, { since: '5', until: Infinity });
+  await handlers['security:history'](trusted, null);
+  await handlers['security:clear-history'](trusted);
+  assert.deepEqual(calls, [['securitySnapshot'], ['openSecurity'], ['securityHistory', { since: 5, until: 9, before: 70 }],
+    ['securityHistory', { since: undefined, until: undefined, before: undefined }], ['securityHistory', { since: undefined, until: undefined, before: undefined }], ['clearSecurityHistory']]);
+  calls.length = 0;
+  await handlers['security:check-hosts'](trusted, { host: 'a.example' });
+  assert.deepEqual(calls.splice(0), [['checkSecurityHosts', { host: 'a.example' }]]);
+  await handlers['security:answer'](trusted, 'card', 'allowOnce');
+  await handlers['security:rule-preview'](trusted, { prompt: 'card' }, { action: 'allow' });
+  await handlers['security:rule-save'](trusted, { live: 3 }, { action: 'deny' }, { action: 'deny', host: 'x' });
+  assert.deepEqual(calls, [['securityAnswer', 'card', 'allowOnce'], ['securityRulePreview', { prompt: 'card' }, { action: 'allow' }],
+    ['securityRuleSave', { live: 3 }, { action: 'deny' }, { action: 'deny', host: 'x' }]]);
+});
+
 test('the update check and the extra extensions change only from Settings, with an entry as text', async () => {
   const page = setup({
     setUpdateCheck: (on) => ({ updateCheck: on }),

@@ -191,6 +191,16 @@ test('no source reads harnessRecord, visualizer or branchAgent from the settings
   assert.deepEqual(reads, []);
 });
 
+test('outbound recording is off unless the file turns it on with true, and Settings saves it', (t) => {
+  assert.equal(configFrom(t).outboundRecording, false);
+  assert.equal(configFrom(t, { outboundRecording: 'yes' }).outboundRecording, false);
+  const config = configFrom(t, { outboundRecording: true });
+  assert.equal(config.outboundRecording, true);
+  config.outboundRecording = false;
+  saveConfig(config);
+  assert.equal(JSON.parse(fs.readFileSync(config.file, 'utf8')).outboundRecording, false);
+});
+
 test('the VS Code dialog covers every default and accepts each choice with its original type', () => {
   assert.deepEqual(APPEARANCE_DEFAULTS, {
     'window.menuBarVisibility': 'classic',

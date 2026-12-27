@@ -106,9 +106,9 @@ function lacking(key, has) {
 }
 
 // The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
+/** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
  *   accountProfiles?: { id: string, agent: string, name: string }[], permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
-function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
+function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
   permissionMode = 'auto', idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
   return {
     kind: 'settings',
@@ -122,6 +122,7 @@ function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMo
     // The field a link opened Settings for (the Dashboard's "Change period").
     ...(focus === 'stalledDays' ? { focus } : {}),
     stalledDays: Number.isInteger(stalledDays) ? stalledDays : 7,
+    outboundRecording: outboundRecording === true,
     agents: Array.isArray(agents) ? agents.map(text) : [],
     ...(platform === 'win32' && Array.isArray(accountProfiles) ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
     // Whether accounts are on or not: the page can turn them on.

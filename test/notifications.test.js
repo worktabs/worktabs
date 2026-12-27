@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { launchArgs, parseLaunchArgs, toastXml } = require('../src/conversations/notifications');
+const { launchArgs, parseLaunchArgs, toastXml, viewLaunchArgs } = require('../src/conversations/notifications');
 
 test('toastXml makes the toast Electron makes, with launch arguments', () => {
   assert.equal(
@@ -38,4 +38,11 @@ test('launchArgs keeps out of the names Electron reads for its own buttons', () 
 
 test('parseLaunchArgs gives null for a toast without a tab', () => {
   for (const args of ['', undefined, null, 'type=click', 'session=s1']) assert.equal(parseLaunchArgs(args), null, String(args));
+});
+
+test('a toast of an approval opens the Security view, and nothing else passes for it', () => {
+  assert.deepEqual(parseLaunchArgs(viewLaunchArgs('security')), { view: 'security' });
+  assert.deepEqual(parseLaunchArgs('view=security&tab=t1'), { view: 'security' });
+  assert.deepEqual(parseLaunchArgs('view=settings&tab=t1'), { tabId: 't1', sessionId: null });
+  assert.equal(parseLaunchArgs('view=settings'), null);
 });

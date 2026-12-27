@@ -48,6 +48,23 @@ npm start
 - When you start the app from Claude Code (the VS Code extension), the `ELECTRON_RUN_AS_NODE` environment variable is inherited and Electron runs as Node. Run `unset ELECTRON_RUN_AS_NODE` first (or use `env -u ELECTRON_RUN_AS_NODE npm start`).
 - How to build the installer and the zip is in [install.md](install.md).
 
+### Rust
+
+The native core (`native/core`, [outbound.md](outbound.md#the-core)) is written in Rust. Install Rust with [rustup](https://rustup.rs/). `native/core/rust-toolchain.toml` names the toolchain, and rustup installs it with rustfmt and clippy on the first `cargo` command in that folder, so every machine and CI get the same formatting and lints.
+
+```sh
+npm run build:core   # cargo build --release in native/core; a run from source uses native/core/target/release
+cd native/core
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+- A run from source (`npm start`) starts the core from `native/core/target/release` when **Outbound recording** is on in Settings, or when the outbound rules have a mode other than Monitor. Build it first with `npm run build:core`. Without a build, tabs start unrecorded, the modes other than Monitor stop Worktabs' own requests and links, and the log says why.
+- `npm run build:native` (and so `npm run pack` and `npm run dist`) builds the release binary, copies it to `native/worktabs-core(.exe)` for packaging, and writes `native/worktabs-core-licenses.txt` with the license texts of the crates it links. On macOS it signs the copy ad hoc.
+- `test/fixtures/outbound-policy.json` holds the cases of the outbound rules. `native/core/tests/policy_fixtures.rs` runs all of them, since the core decides. `test/network-policy-fixtures.test.js` runs the parts `src/network/` also reads: addresses, hosts, rules files, coverage and what Monitor records. When you change how a connection is decided, change the core and add a case there.
+- `test/core-binary.test.js` runs the JavaScript side against the real binary in `native/core/target` (release, else debug). It is skipped when there is no build. CI builds it before the tests.
+
 ### Try project accounts on Windows and WSL
 
 Follow [Project accounts](usage.md#project-accounts-beta) with two disposable repositories. Keep A on the default sign-ins. Give B one additional sign-in at a time. Verify that B asks for a sign-in and stops automatic branch suggestions while A stays signed in. Repeat with a linked worktree, after suspension and after restarting Worktabs. Use separate development data and settings for automated checks.
@@ -82,6 +99,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - The release notes test (`test/release-notes.test.js`) has git-cliff (installed with npm) build `CHANGELOG.md` in a repository in a temporary folder, and checks the grouping in `cliff.toml` and extracting the release notes from it.
   - Sidebar renderer tests load the scripts listed in `src/sidebar/index.html` together, in page order, with a small DOM fixture. Their timers reject invalid browser receivers. A GitHub repository scenario covers pending CI reads, startup and agent badge changes, archive clicks, and returning archived conversations. These checks run in `npm test` and CI. The fixture does not check Chromium layout or native input; keep the local Electron checks below.
 - GitHub Actions tests on Ubuntu and Windows for each PR and each push to main, and runs `npm run pack` on Windows (`.github/workflows/ci.yml`).
+  - On every runner it also runs `cargo fmt --check`, `cargo clippy` and `cargo test` for the Rust core, and builds the binary the JavaScript tests run. After `npm run pack` it checks that the core the app brings starts and speaks the app's protocol (`scripts/check-core.js`). `mac.yml` does the same on macOS and also verifies the core's signature in the bundle.
   - On Ubuntu it also runs `npm run typecheck`: TypeScript's checker (`tsc`) over the JavaScript and its JSDoc types, with `jsconfig.json` for the main process and one project for each page (`src/sidebar/jsconfig.json`, `src/dialog/jsconfig.json`, `src/harness-view/jsconfig.json`).
   - On Ubuntu the tests run as `npm run coverage`: Node's coverage of `src/` and `helper-extension/`, which fails the run when the lines, branches, or functions covered fall below the thresholds in `package.json`. Raise them when the coverage goes up; lower them only for a reason the PR gives.
   - On Ubuntu it also runs `npm audit --omit=dev --audit-level=high`: a high or critical advisory in the packages the app ships fails the run. The development tools' advisories do not, as they never reach a user's machine.
@@ -95,6 +113,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - To test a PR on macOS, run `gh workflow run mac.yml --ref <branch>`.
   - Releases test on macOS separately before building ([releasing.md](releasing.md)).
 - Every job is cut off after 10 minutes. Otherwise a test that never ends keeps running up to GitHub's limit of 6 hours.
+- The outbound rules on Electron's requests ([outbound.md](outbound.md#electron)) have a check that needs a real Electron, so CI does not run it: `npm run build:core`, then `npx electron scripts/outbound-check.js`. The real core decides. It starts two local servers, one that a rule denies, and checks that the denied one receives nothing from a page's fetch, a redirect hop, a WebSocket handshake, a download, the main process's `net.fetch` or a service worker, while the allowed one keeps working, a webview's service worker still loads in a Strict tab, the webview cookie is still added, a denied external link never reaches the opener, and nothing goes out without the core. It prints the results and exits with 1 on a failure. Run it after changing `src/network/` or the request handlers of a session.
 - The tests cannot check the UI, code-server, or the interaction with the Claude Code extension. Check those on a real Windows or macOS machine with the development checks below. The smoke check below runs the whole app on Linux, for the main flows.
 
 ## Smoke check on Linux

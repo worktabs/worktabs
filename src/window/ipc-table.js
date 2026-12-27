@@ -7,6 +7,16 @@ const { toolUrl } = require('../tool-credits');
 const { checkedTask } = require('../repos/task');
 const { stringList, stringOrNull, withEvent } = require('./ipc-routes');
 
+/**
+ * A part of a period the page asks the history for: its two times and the number of a record.
+ * @param {unknown} range
+ */
+function timeRange(range) {
+  const value = range && typeof range === 'object' ? /** @type {Record<string, unknown>} */ (range) : {};
+  const time = (/** @type {unknown} */ n) => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
+  return { since: time(value.since), until: time(value.until), before: time(value.before) };
+}
+
 function appIpcRoutes(app) {
   const worktreeReads = new Map();
   // The dialog that adds a worktree answers only for its repository while it is in front. Each
@@ -22,6 +32,13 @@ function appIpcRoutes(app) {
   const fromSettings = (handler) => withEvent(async (event, ...args) => {
     if (!app.fromSettingsDialog(event.sender)) return { error: t('Open Settings first.') };
     try { return await handler(...args); } catch (error) { return { error: error.message }; }
+  });
+
+  // The Security view's channels answer only the Harness view's own page (its main frame), never an
+  // embedded viewer or another page. Each resolves `otherwise` when the sender may not ask.
+  const fromSecurity = (handler, otherwise = null) => withEvent((event, ...args) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !app.isSecurityPage(event.sender)) return otherwise;
+    return handler(...args);
   });
 
   // Reuse the sidebar operations through Settings-only channels. The
@@ -82,6 +99,20 @@ function appIpcRoutes(app) {
       'header:view': (view) => (VIEWS.includes(view) ? app.showView(view) : undefined),
       'harness:get': () => app.harnessData(),
       'harness:file': withEvent((event, revision, file) => app.openHarnessFile(event.sender, revision, stringOrNull(file))),
+      // ---- The Security view (src/network/security-feed.js)
+      'security:open': fromSecurity(() => app.openSecurity()),
+      'security:get': fromSecurity(() => app.securitySnapshot()),
+      // A part of the history of a period, for the Report tab: two times in milliseconds and the
+      // record the part comes before, nothing else.
+      'security:history': fromSecurity((range) => app.securityHistory(timeRange(range)), { records: [], before: null }),
+      'security:clear-history': fromSecurity(() => app.clearSecurityHistory(), false),
+      // Marks new destinations as checked (src/network/new-hosts.js): a host, or all up to a number.
+      'security:check-hosts': fromSecurity((choice) => app.checkSecurityHosts(choice)),
+      // Approvals and rules (src/network/security-actions.js): a card's id or a row's number, and
+      // the choices of the rule dialog. The main process reads the destination itself.
+      'security:answer': fromSecurity((id, answer) => app.securityAnswer(id, answer), { answered: 0 }),
+      'security:rule-preview': fromSecurity((ref, choice) => app.securityRulePreview(ref, choice), { error: t('The Security view is closed.') }),
+      'security:rule-save': fromSecurity((ref, choice, shown) => app.securityRuleSave(ref, choice, shown), { error: t('The Security view is closed.') }),
       'sidebar:add-menu': () => app.showAddMenu(),
       'sidebar:extensions': () => app.openSettingsDialog('extensions'),
       'sidebar:resize-start': () => app.startSidebarResize(),
