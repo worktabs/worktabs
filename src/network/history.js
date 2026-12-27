@@ -22,6 +22,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { replaceFileSync } = require('../replace-file');
+const { createListeners } = require('./listeners');
 
 /** @typedef {import('./security-feed').FeedRecord} FeedRecord */
 /**
@@ -171,8 +172,8 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
   let nextId = 1;
   // Ids continue from the files', so they are read before the first record is added.
   let loaded = false;
-  /** @type {Set<(change: { type: 'add', record: HistoryRecord } | { type: 'clear' }) => void>} */
-  const listeners = new Set();
+  /** @type {import('./listeners').Listeners<[{ type: 'add', record: HistoryRecord } | { type: 'clear' }]>} */
+  const { subscribe, emit } = createListeners();
 
   const fresh = (/** @type {HistoryRecord} */ record) => now() - record.time <= maxAge;
   const failed = (/** @type {unknown} */ error) => log(`outbound history: ${/** @type {Error} */ (error).message}`);
@@ -270,16 +271,6 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     dropOld();
   }
 
-  /** @param {{ type: 'add', record: HistoryRecord } | { type: 'clear' }} change */
-  function emit(change) {
-    for (const listener of listeners) {
-      // A listener that fails must not stop the record or the other listeners.
-      try {
-        listener(change);
-      } catch {}
-    }
-  }
-
   /**
    * Adds a connection that ended (or was decided, for a request Electron sends) and writes it
    * within a second. The history numbers it; the time comes with it.
@@ -374,12 +365,6 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     // A file that could not be removed is still there to read, so it stays listed.
     rotated = listRotated();
     emit({ type: 'clear' });
-  }
-
-  /** @param {(change: { type: 'add', record: HistoryRecord } | { type: 'clear' }) => void} listener */
-  function subscribe(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
   }
 
   // close: writes what waits, for a quit.

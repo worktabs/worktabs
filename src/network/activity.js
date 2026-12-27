@@ -4,6 +4,8 @@
 // the event from the fields it keeps, so no caller can slip one of those in.
 // Testable without Electron.
 
+const { createListeners } = require('./listeners');
+
 /** @typedef {import('./policy').Decision} Decision */
 /** @typedef {import('./policy').Source} Source */
 /** @typedef {import('./destinations').Destination} Destination */
@@ -73,8 +75,8 @@ function cleanOutcome(outcome) {
 function createActivity({ limit = LIMIT, now = Date.now, first = () => false } = {}) {
   /** @type {ActivityEvent[]} */
   let events = [];
-  /** @type {Set<(event: ActivityEvent) => void>} */
-  const listeners = new Set();
+  /** @type {import('./listeners').Listeners<[ActivityEvent]>} */
+  const { subscribe, emit } = createListeners();
   let seq = 0;
 
   /**
@@ -110,27 +112,13 @@ function createActivity({ limit = LIMIT, now = Date.now, first = () => false } =
     } catch {}
     events.push(event);
     if (events.length > limit) events = events.slice(-limit);
-    for (const listener of listeners) {
-      // A listener that fails must not stop the request or the other listeners.
-      try {
-        listener(event);
-      } catch {}
-    }
+    emit(event);
     return event;
   }
 
   /** The events kept, oldest first. */
   function recent() {
     return events.slice();
-  }
-
-  /**
-   * @param {(event: ActivityEvent) => void} listener
-   * @returns {() => void} unsubscribes
-   */
-  function subscribe(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
   }
 
   function clear() {

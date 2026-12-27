@@ -15,6 +15,7 @@
 // Testable without Electron.
 
 const crypto = require('node:crypto');
+const { createListeners } = require('./listeners');
 
 /** @typedef {import('./policy').Source} Source */
 /** @typedef {import('./destinations').Destination} Destination */
@@ -48,17 +49,10 @@ const MAX_CARDS = 64;
 function createPrompts({ now = Date.now, schedule = setTimeout, cancel = clearTimeout, id = () => crypto.randomUUID(), added = () => {} } = {}) {
   /** @type {Map<string, { view: PromptView, key: string, waiters: Set<Waiter> }>} */
   const cards = new Map();
-  /** @type {Set<(list: PromptView[]) => void>} */
-  const listeners = new Set();
+  /** @type {import('./listeners').Listeners<[PromptView[]]>} */
+  const { subscribe, emit } = createListeners();
 
-  const changed = () => {
-    const current = list();
-    for (const listener of listeners) {
-      try {
-        listener(current);
-      } catch {}
-    }
-  };
+  const changed = () => emit(list());
 
   /** @param {string} cardId */
   function refresh(cardId) {
@@ -164,12 +158,6 @@ function createPrompts({ now = Date.now, schedule = setTimeout, cancel = clearTi
   /** The cards open now, oldest first. */
   function list() {
     return [...cards.values()].map((card) => ({ ...card.view, source: { ...card.view.source } }));
-  }
-
-  /** @param {(list: PromptView[]) => void} listener */
-  function subscribe(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
   }
 
   return { ask, answer, get, list, subscribe };
