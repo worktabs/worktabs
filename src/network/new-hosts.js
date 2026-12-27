@@ -19,6 +19,7 @@ const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
 const { historyRecord } = require('./history');
 const { isLoopbackHost } = require('./destinations');
+const { createListeners } = require('./listeners');
 
 /** @typedef {import('./security-feed').FeedRecord} FeedRecord */
 /** @typedef {import('./security-feed').FeedOpen} FeedOpen */
@@ -71,10 +72,11 @@ function newHost(value, number) {
 
 /**
  * @param {{ dir: string, replay?: () => Iterable<FeedRecord>, schedule?: (fn: () => void, ms: number) => any,
+ *   recover?: () => Promise<{ hosts: NewHosts, tail: FeedRecord[] }> | null,
  *   cancel?: (timer: any) => void, log?: (line: string) => void }} options
  * `replay`: the history, oldest first, to make the list from when there is no file.
  */
-function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel = clearTimeout, log = () => {} }) {
+function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout, cancel = clearTimeout, log = () => {} }) {
   const file = path.join(dir, FILE);
   /** @type {Set<string>} */
   let checked = new Set();
@@ -85,8 +87,8 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   let last = 0;
   /** @type {{ handle: any, delay: number } | null} */
   let timer = null;
-  /** @type {Set<() => void>} */
-  const listeners = new Set();
+  /** @type {import('./listeners').Listeners<[]>} */
+  const { subscribe, emit } = createListeners();
 
   function changed(delay = SAVE_DELAY) {
     // A new host is written soon; counts that only grow wait longer.
@@ -94,11 +96,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
       if (timer) cancel(timer.handle);
       timer = { delay, handle: schedule(save, delay) };
     }
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch {}
-    }
+    emit();
   }
 
   function save() {
@@ -113,6 +111,36 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     }
   }
 
+  let recovering = false;
+
+  // First-connection flags must be final when recorded. If a tab arrives before the worker,
+  // finish the original replay now and ignore the late answer.
+  function finishReplay() {
+    if (!recovering) return;
+    recovering = false;
+    for (const row of replay()) seen(row);
+  }
+
+  /** @param {{ hosts: NewHosts, tail: FeedRecord[] }} result */
+  function restore({ hosts, tail }) {
+    if (!recovering) return;
+    const entries = new Map();
+    if (hosts.total !== hosts.items.length || hosts.total > NEW || !Number.isSafeInteger(hosts.last)) return finishReplay();
+    let previous = 0;
+    for (const item of hosts.items.slice().reverse()) {
+      const entry = newHost(item, item.number);
+      if (!entry || !Number.isSafeInteger(entry.number) || entry.number <= previous ||
+        entry.number > hosts.last || entries.has(entry.host)) return finishReplay();
+      entries.set(entry.host, entry);
+      previous = entry.number;
+    }
+    recovering = false;
+    last = hosts.last;
+    found = entries;
+    if (found.size) changed();
+    for (const row of tail) seen(row);
+  }
+
   function load() {
     let value;
     try {
@@ -121,8 +149,10 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
       if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
     }
     if (value?.version !== 1 || !Array.isArray(value.checked) || !Array.isArray(value.new)) {
-      for (const row of replay()) seen(row);
-      return;
+      recovering = true;
+      const pending = recover?.();
+      if (pending) return pending.then(restore).catch(finishReplay);
+      return finishReplay();
     }
     checked = new Set(value.checked.filter((/** @type {unknown} */ host) => typeof host === 'string' && host.length <= 253).slice(-CHECKED));
     for (const item of value.new.slice(0, NEW)) {
@@ -161,6 +191,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @returns {boolean} whether it is the first one to its host
    */
   function seen(row, connection = null) {
+    if (recovering && row.host !== null && counts(row)) finishReplay();
     const before = last;
     const entry = entryOf(row);
     if (!entry) return false;
@@ -184,6 +215,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
   function opened(open) {
     // Only the core has open ones.
     for (const item of open) {
+      finishReplay();
       const before = last;
       const entry = entryOf({ ...item, time: item.since });
       if (entry && entry.number > before) openers.set(entry.host, item.key);
@@ -205,6 +237,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
    * @param {unknown} choice
    */
   function check(choice) {
+    finishReplay();
     const { host, hosts, through } = choice && typeof choice === 'object' ? /** @type {Record<string, unknown>} */ (choice) : {};
     for (const entry of [...found.values()]) {
       if (entry.host !== host && !(Array.isArray(hosts) && hosts.includes(entry.host)) && !(typeof through === 'number' && entry.number <= through)) continue;
@@ -223,6 +256,7 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
 
   /** Forgets every host, with the history: what comes next is new again. */
   function clear() {
+    recovering = false;
     checked = new Set();
     found = new Map();
     openers.clear();
@@ -230,14 +264,12 @@ function createNewHosts({ dir, replay = () => [], schedule = setTimeout, cancel 
     save();
   }
 
-  /** @param {() => void} listener */
-  function subscribe(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+  function close() {
+    recovering = false;
+    save();
   }
 
-  // close: writes what waits, for a quit.
-  return { load, seen, opened, get, check, list, clear, subscribe, close: save, file };
+  return { load, seen, opened, get, check, list, clear, subscribe, close, file };
 }
 
 module.exports = { createNewHosts, CHECKED, NEW, SHOWN };

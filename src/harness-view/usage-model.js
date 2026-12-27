@@ -73,12 +73,16 @@ const usageModel = (() => {
     return String(Math.round(n));
   }
 
-  // Round steps for the y-axis: 1, 2, 2.5 or 5 times a power of ten, about four of them.
-  function axis(max) {
+  /**
+   * Round steps for a chart's axis: 1, 2, 2.5 or 5 times a power of ten, about four of them.
+   * @param {number} max
+   * @param {number} [least] the smallest step, for what is counted in whole numbers
+   */
+  function axis(max, least = 0) {
     if (!(max > 0)) return { top: 0, ticks: [0] };
     const rough = max / 4;
     const power = 10 ** Math.floor(Math.log10(rough));
-    const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough) || 10 * power;
+    const step = Math.max(least, [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough) || 10 * power);
     const top = Math.ceil(max / step) * step;
     const ticks = [];
     for (let i = 0; i * step <= top + step / 2; i++) ticks.push(i * step);

@@ -221,7 +221,7 @@
  *   home: { variable: string, folder: string },
  *   folders: string[],
  *   isLog: (name: string) => boolean,
- *   read: (chunk: string, state: any, resolve: import('../usage/usage-logs').Resolve | null,
+ *   read: (chunk: import('../usage/usage-logs').LogChunk, state: any, resolve: import('../usage/usage-logs').Resolve | null,
  *     prompts: import('../usage/usage-logs').Prompt[]) => import('../usage/usage-logs').Call[],
  *   splitsReplies?: boolean,
  *   movesLogs?: boolean,

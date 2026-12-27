@@ -72,6 +72,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   /** @type {any[] | null} null when no read is on its way */
   let arrived = null;
   let clearedWhileReading = false;
+  // Older parts of the Report's history that nothing has needed yet, newest first.
+  /** @type {any[][]} */
+  let unjoined = [];
   let renderTimer = null;
   // How long the last drawing took, in milliseconds.
   let drawing = 0;
@@ -341,6 +344,22 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     render();
   }
 
+  // The Report's records, oldest first. A long history comes in many parts, so they are joined
+  // when the records are needed, not as each part comes.
+  function reportRecords() {
+    if (unjoined.length) {
+      state.report.records = [...unjoined.reverse(), state.report.records].flat();
+      unjoined = [];
+    }
+    return state.report.records;
+  }
+
+  /** @param {any[]} records */
+  function setReportRecords(records) {
+    state.report.records = records;
+    unjoined = [];
+  }
+
   // Reads the history of the period chosen, up to now. It comes in parts, newest first, and the
   // Report shows what it has while the older ones arrive.
   async function loadReport() {
@@ -350,8 +369,6 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const until = now();
     const since = model.periodStart(state.report.period, until);
     const share = model.sharer();
-    /** @type {any[][]} */
-    const parts = [];
     /** @type {number | null | undefined} */
     let before;
     let failed;
@@ -361,15 +378,17 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       if (read !== reportRead) return;
       failed = !Array.isArray(part?.records);
       if (failed || clearedWhileReading) {
-        parts.length = 0;
+        setReportRecords([]);
         break;
       }
-      parts.unshift(share(part.records));
+      const records = share(part.records);
+      if (before === undefined) setReportRecords(records);
+      else unjoined.push(records);
       before = part.before;
-      state.report = { ...state.report, records: parts.flat(), since, until, loaded: true, reading: before !== null, failed };
+      state.report = { ...state.report, since, until, loaded: true, reading: before !== null, failed };
       if (before !== null) soon();
     } while (before !== null);
-    state.report = { ...state.report, records: parts.flat(), since, until, loaded: true, reading: false, failed };
+    state.report = { ...state.report, since, until, loaded: true, reading: false, failed };
     const later = arrived;
     arrived = null;
     if (!failed) addHistory(later);
@@ -381,9 +400,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
    * @param {any[]} records
    */
   function addHistory(records) {
-    const last = state.report.records.reduce((max, row) => Math.max(max, row.id), 0);
+    const kept = reportRecords();
+    const last = kept.reduce((max, row) => Math.max(max, row.id), 0);
     const added = records.filter((row) => row.id > last);
-    if (added.length) state.report.records = [...state.report.records, ...added].slice(-HISTORY_LIMIT);
+    if (added.length) setReportRecords([...kept, ...added].slice(-HISTORY_LIMIT));
     advanceReport();
   }
 
@@ -403,7 +423,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     if (data.newHosts) state.newHosts = data.newHosts;
     if (data.status) state.status = data.status;
     if (data.historyCleared) {
-      state.report.records = [];
+      setReportRecords([]);
       if (arrived) {
         arrived = [];
         clearedWhileReading = true;
@@ -419,7 +439,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function advanceReport() {
     const until = now();
     const since = model.periodStart(state.report.period, until);
-    if (since > state.report.since) state.report.records = state.report.records.filter((row) => row.time >= since);
+    if (since > state.report.since) setReportRecords(reportRecords().filter((row) => row.time >= since));
     state.report = { ...state.report, since: Math.max(since, state.report.since), until: Math.max(until, state.report.until) };
   }
 
@@ -455,7 +475,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     $('sec-report-actions').hidden = !report;
     if (report) {
       $('sec-report-range').textContent = state.report.loaded ? `${shortDay.format(state.report.since)} – ${shortDay.format(state.report.until)}` : '—';
-      $('sec-report-records').textContent = state.report.loaded ? `${whole.format(state.report.records.length)}${state.report.reading ? '…' : ''}` : '—';
+      $('sec-report-records').textContent = state.report.loaded ? `${whole.format(reportRecords().length)}${state.report.reading ? '…' : ''}` : '—';
     }
     const beacon = $('sec-beacon');
     beacon.textContent = state.paused ? 'PAUSED' : 'LIVE';
@@ -1174,7 +1194,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // ---- Report ------------------------------------------------------------------------------------
 
   function renderReport() {
-    const all = state.report.records;
+    const all = reportRecords();
     renderFilters(all);
     const shown = model.filterRows(all, state.filters);
     const sum = model.reportTotals(shown);
@@ -1205,7 +1225,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
 
   function reportEmpty() {
     if (state.report.failed) return t('The history could not be read.');
-    return state.report.records.length ? t('No connections match the filters.') : t('No connections recorded in this period.');
+    return reportRecords().length ? t('No connections match the filters.') : t('No connections recorded in this period.');
   }
 
   /** @param {any} row */
@@ -1301,7 +1321,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderStatus();
     renderPrompts();
     // Until a path tells which agent or process sent a connection, its filter, chart and column say nothing.
-    const all = [...state.rows.values(), ...state.open, ...state.report.records];
+    const all = [...state.rows.values(), ...state.open, ...reportRecords()];
     $('security-view').classList.toggle('sec-no-agents', !all.some((row) => row.source.agent));
     $('security-view').classList.toggle('sec-no-processes', !all.some((row) => row.source.process));
     if (state.tab === 'report') renderReport();
@@ -1393,7 +1413,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // Clearing asks first, in a dialog of the app; the history then tells the page.
   $('sec-clear-history').addEventListener('click', async () => {
     if (await host.securityClearHistory?.().catch(() => false)) {
-      state.report.records = [];
+      setReportRecords([]);
       render();
     }
   });

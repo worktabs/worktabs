@@ -125,7 +125,7 @@ function setup({ core = 'active' } = {}) {
     pageLanguage: 'en', t: (/** @type {string} */ text, /** @type {any} */ args = {}) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]),
     module: undefined,
   });
-  for (const file of ['../agents/agent-names.js', 'security-model.js', 'security-charts.js', 'security.js']) {
+  for (const file of ['../agents/agent-names.js', 'usage-model.js', 'security-model.js', 'security-charts.js', 'security.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
   }
   const clock = { now: NOW };
@@ -136,7 +136,7 @@ function setup({ core = 'active' } = {}) {
     for (const fn of timers.splice(0)) fn();
   };
   const $ = (/** @type {string} */ id) => document.getElementById(id);
-  return { document, view, emit, flush, $, data, history, clock, actions, gets: () => gets };
+  return { document, view, emit, flush, $, data, history, clock, actions, context, gets: () => gets };
 }
 
 const HOUR = 3600 * 1000;
@@ -703,6 +703,53 @@ test('a long period arrives in parts: the Report shows the newest first and says
   gates[3]();
   await flush();
   assert.equal($('sec-report-records').textContent, '0');
+});
+
+test('the parts of a long period are joined once when no drawing falls between them', async () => {
+  const total = 2000;
+  for (const parts of [1, 10, 100]) {
+    const { view, flush, $, history, context } = setup();
+    // The records joined by the page's own arrays, whichever way they are split.
+    vm.runInContext(`var joined = [];
+      // Not Array.prototype: the context's Array is the test's own.
+      const arrays = Object.getPrototypeOf([]);
+      const { flat } = arrays;
+      arrays.flat = function (...args) {
+        const all = flat.apply(this, args);
+        joined.push(all.length);
+        return all;
+      };`, context);
+    history.records = Array.from({ length: total }, (_, i) => record(i + 1, { time: NOW - HOUR + i }));
+    history.split = Array.from({ length: parts - 1 }, (_, i) => total - (i + 1) * (total / parts) + 1);
+    view.show(true);
+    await flush();
+    selectTab($, 'report');
+    await flush();
+    assert.equal(history.asked.length, parts);
+    assert.equal($('sec-report-records').textContent, '2,000');
+    assert.deepEqual([...context.joined], parts === 1 ? [] : [total]);
+    assert.deepEqual([...view.state.report.records].map((/** @type {any} */ row) => row.id), history.records.map((row) => row.id));
+    // Drawing an unchanged Report again joins nothing.
+    view.render();
+    assert.equal(context.joined.length, parts === 1 ? 0 : 1);
+  }
+});
+
+test('a period chosen while older parts are on their way drops what the first read brought', async () => {
+  const { view, flush, $, history } = setup();
+  history.split = [15, 8];
+  view.show(true);
+  await flush();
+  /** @type {() => void} */
+  let open = () => {};
+  history.gate = new Promise((resolve) => { open = () => resolve(undefined); });
+  selectTab($, 'report');
+  await flush();
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '1d').click();
+  history.gate = null;
+  open();
+  await flush();
+  assert.equal($('sec-report-records').textContent, '4');
 });
 
 // The dialog's first preview names the connection and its choices; later ones the rule.

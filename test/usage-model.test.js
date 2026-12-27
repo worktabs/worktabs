@@ -36,6 +36,13 @@ test('cache hit rate is cache reads over all input, and token counts read short'
   assert.deepEqual(axis(0), { top: 0, ticks: [0] });
   assert.deepEqual(axis(47e6), { top: 60e6, ticks: [0, 20e6, 40e6, 60e6] });
   assert.deepEqual(axis(39e6), { top: 40e6, ticks: [0, 10e6, 20e6, 30e6, 40e6] });
+  // Time counts parts of an hour, so a small maximum keeps steps below 1.
+  assert.deepEqual(axis(0.3), { top: 0.30000000000000004, ticks: [0, 0.1, 0.2, 0.30000000000000004] });
+  assert.deepEqual(axis(1), { top: 1, ticks: [0, 0.25, 0.5, 0.75, 1] });
+  assert.deepEqual(axis(2), { top: 2, ticks: [0, 0.5, 1, 1.5, 2] });
+  assert.deepEqual(axis(9), { top: 10, ticks: [0, 2.5, 5, 7.5, 10] });
+  assert.deepEqual(axis(10), { top: 10, ticks: [0, 2.5, 5, 7.5, 10] });
+  assert.deepEqual(axis(10.1), { top: 15, ticks: [0, 5, 10, 15] });
   assert.equal(shiftDay('2026-03-01', -1), '2026-02-28');
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
 });

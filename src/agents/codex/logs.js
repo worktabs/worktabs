@@ -46,20 +46,23 @@ function codexToolPaths(payload) {
  * made it included: its token_count comes after it.
  * A user_message event after a turn ended (task_complete or turn_aborted) is a fix round, sent to
  * `prompts`. Codex writes user_message only for what the user sent, not in a subagent's rollout.
- * @param {string} chunk @param {CodexState} state updated in place
+ * @param {import('../../usage/usage-logs').LogChunk} chunk @param {CodexState} state updated in place
  * @param {import('../../usage/usage-logs').Resolve | null} [resolve] without it, calls keep the session's folder and branch
  * @param {import('../../usage/usage-logs').Prompt[]} [prompts] gets the fix rounds
  * @returns {import('../../usage/usage-logs').Call[]}
  */
 function codexCalls(chunk, state, resolve = null, prompts = []) {
   const calls = [];
-  for (const line of chunk.split('\n')) {
-    const context = line.includes('"turn_context"') || line.includes('"session_meta"');
-    const tool = Boolean(resolve) && (line.includes('"function_call"') || line.includes('"custom_tool_call"') || line.includes('"local_shell_call"'));
-    const turn = line.includes('"user_message"') || line.includes('"task_complete"') || line.includes('"turn_aborted"');
-    if (!context && !tool && !turn && !line.includes('"token_count"')) continue;
+  for (const line of typeof chunk === 'string' ? chunk.split('\n') : chunk) {
     let record;
-    try { record = JSON.parse(line); } catch { continue; }
+    if (typeof line !== 'string') record = line;
+    else {
+      const context = line.includes('"turn_context"') || line.includes('"session_meta"');
+      const tool = Boolean(resolve) && (line.includes('"function_call"') || line.includes('"custom_tool_call"') || line.includes('"local_shell_call"'));
+      const turn = line.includes('"user_message"') || line.includes('"task_complete"') || line.includes('"turn_aborted"');
+      if (!context && !tool && !turn && !line.includes('"token_count"')) continue;
+      try { record = JSON.parse(line); } catch { continue; }
+    }
     const payload = record?.payload;
     if (!payload || typeof payload !== 'object') continue;
     if (record.type === 'session_meta') {
