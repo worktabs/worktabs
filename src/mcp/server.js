@@ -6,6 +6,7 @@ const { readGrants, authenticate } = require('./grants');
 const { expandGrants } = require('./access');
 const { callerOf, withAgents } = require('./agent-tokens');
 const { discovery } = require('./discovery');
+const { destinations } = require('./destinations');
 const { mcpAgents, mcpOf } = require('../agents/providers');
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -133,8 +134,9 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
   const { Assignments } = require('./assignments');
   const assignments = delivery && new Assignments({ delivery, tabs, sessions, runtime,
     file: path.join(path.dirname(file), 'mcp-assignments.json') });
+  const network = runtime?.destinations && destinations({ tabs, ...runtime.destinations });
   const server = createMcpServer(read, client => [
-    ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []),
+    ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []), ...(network ? network.tools(client) : []),
   ], tokens, (holder, message) => callerOf(sessions, tabs, holder, message, tokens));
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);

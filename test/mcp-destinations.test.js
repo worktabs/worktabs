@@ -1,0 +1,113 @@
+// The new network destinations over local MCP: what an agent sees of them, and which it may mark.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const { once } = require('node:events');
+const path = require('node:path');
+const test = require('node:test');
+const { tempDir } = require('./support');
+const { ConversationStore } = require('../src/conversations/conversation-store');
+const { startLocalMcp } = require('../src/mcp/server');
+const { LocalMcpSettings } = require('../src/mcp/settings');
+const { discovery } = require('../src/mcp/discovery');
+const { createNewHosts } = require('../src/network/new-hosts');
+
+const token = 'ab'.repeat(32);
+const root = path.resolve('work');
+const api = path.join(root, 'api');
+const fix = path.join(root, 'api-fix');
+const secret = path.join(root, 'secret');
+const gone = path.join(root, 'secret-old');
+const tab = (/** @type {string | null} */ worktree, /** @type {string | null} */ repository = worktree) =>
+  ({ kind: worktree ? 'workload' : 'unknown', repository, worktree, environment: 'windows', agent: null, process: null });
+/** @returns {any} */
+const row = (/** @type {string} */ host, /** @type {any} */ source, fields = {}) => ({
+  id: 1, time: Date.UTC(2026, 11, 26, 12), path: 'core-local', outcome: 'ok', action: 'allow', reason: 'monitor', rule: null, mode: 'monitor',
+  matched: null, via: null, handoff: null, unresolved: false, first: false, prompt: null, protocol: 'https', host, port: 443, kind: 'connect',
+  source, result: null, bytesUp: 100, bytesDown: 200, duration: 5, ...fields,
+});
+
+async function fixture(t, grant, { recording = true } = {}) {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'local-mcp.json');
+  const probe = http.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (probe.address());
+  await new Promise((resolve) => probe.close(resolve));
+  fs.writeFileSync(file, JSON.stringify({ port, clients: [{ id: 'c', tokenHash: crypto.createHash('sha256').update(token).digest('hex'), ...grant }] }));
+  const tabs = new Map([['a', { id: 'a', folder: fix, repo: api, linkedWorktree: true, server: 'running' }],
+    ['s', { id: 's', folder: secret, repo: secret, server: 'running' }]]);
+  const hosts = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
+  hosts.load();
+  for (const seen of [row('pypi.org', tab(fix, api)), row('PyPI.org', tab(fix, api)), row('hidden.example', tab(secret)),
+    row('closed.example', tab(gone, secret)), row('probe.example', tab(null)),
+    row('page.example', tab(fix, api), { path: 'electron-tabs', bytesUp: null, reason: 'rule-deny' })]) hosts.seen(seen);
+  const server = startLocalMcp(file, null, tabs, new ConversationStore(), { hooks: {}, changed() {}, destinations: { hosts, recording: () => recording } });
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const rpc = (/** @type {string} */ method, /** @type {any} */ params) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8').on('data', (chunk) => { text += chunk; }).on('end', () => resolve(JSON.parse(text)));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));
+  });
+  const use = async (/** @type {string} */ name, /** @type {any} */ args) => {
+    const reply = await rpc('tools/call', { name, arguments: args });
+    return reply.error ? reply.error.code : JSON.parse(reply.result.content[0].text);
+  };
+  const names = async () => (await rpc('tools/list')).result.tools.map((/** @type {any} */ tool) => tool.name).filter((/** @type {string} */ name) => name.includes('destinations'));
+  const settings = new LocalMcpSettings({ file, tabs, discover: discovery(tabs, new ConversationStore()), listener: () => null });
+  return { hosts, use, names, rpc, settings };
+}
+const access = (/** @type {string} */ preset, /** @type {string[]} */ exclude = []) => ({ access: { preset, exclude } });
+
+test('an agent reads the new destinations and marks the ones it names', async (t) => {
+  const { hosts, use, names, rpc } = await fixture(t, access('send'));
+  assert.deepEqual(await names(), ['list_new_destinations', 'mark_destinations_checked']);
+  // A client asks its user before a tool that is not read-only.
+  assert.deepEqual((await rpc('tools/list')).result.tools.slice(-2).map((/** @type {any} */ tool) => tool.annotations.readOnlyHint), [true, false]);
+  const listed = await use('list_new_destinations');
+  assert.equal(listed.total, 5);
+  assert.equal(listed.recording, true);
+  assert.deepEqual(listed.destinations[0], { host: 'page.example', port: 443, protocol: 'https', firstAt: '2026-12-26T12:00:00.000Z', from: 'page',
+    workspace: 'api-fix', repository: 'api', environment: 'windows', connections: 1, bytesSent: null, decision: 'rule-deny' });
+  const found = listed.destinations.find((/** @type {any} */ item) => item.host === 'pypi.org');
+  assert.deepEqual([found.from, found.connections, found.bytesSent], ['tools', 2, 200]);
+  assert.deepEqual(await use('mark_destinations_checked', { hosts: ['PYPI.org', 'pypi.org', 'other.example'] }), { checked: ['pypi.org'], notListed: ['other.example'] });
+  assert.equal(hosts.get('pypi.org'), null);
+  assert.equal(hosts.list().total, 4);
+  assert.equal(hosts.seen(row('pypi.org', tab(fix, api))), false, 'not new again');
+  for (const args of [undefined, {}, { hosts: [] }, { hosts: 'page.example' }, { hosts: [1] }, { through: 99 }, { hosts: ['page.example'], through: 99 },
+    { hosts: Array(51).fill('page.example') }]) assert.equal(await use('mark_destinations_checked', args), -32602, JSON.stringify(args));
+  assert.equal(hosts.list().total, 4);
+});
+
+test('nothing of an excluded repository is listed or marked, nor a destination of no known tab', async (t) => {
+  const { hosts, use } = await fixture(t, access('send', [secret]));
+  assert.deepEqual((await use('list_new_destinations')).destinations.map((/** @type {any} */ item) => item.host), ['page.example', 'pypi.org']);
+  const asked = ['hidden.example', 'closed.example', 'probe.example'];
+  assert.deepEqual(await use('mark_destinations_checked', { hosts: asked }), { checked: [], notListed: asked });
+  assert.equal(hosts.list().total, 5);
+});
+
+test('View only lists them without marking, and a grant made by hand gets neither', async (t) => {
+  const view = await fixture(t, access('view'), { recording: false });
+  assert.deepEqual(await view.names(), ['list_new_destinations']);
+  assert.equal((await view.use('list_new_destinations')).recording, false);
+  assert.equal(await view.use('mark_destinations_checked', { hosts: ['pypi.org'] }), -32602);
+  assert.equal(view.hosts.list().total, 5);
+  assert.equal(view.settings.status().clients[0].visible.tools, 3);
+  const hand = await fixture(t, { workspaces: [{ folder: fix, alias: 'fix', actions: ['list_workspaces'], conversations: '*' }] });
+  assert.deepEqual(await hand.names(), []);
+});
+
+test('a long list is cut at the newest, with the total', async (t) => {
+  const { hosts, use } = await fixture(t, access('send'));
+  for (let n = 0; n < 300; n++) hosts.seen(row(`h${n}.example`, tab(fix, api)));
+  const { total, destinations } = await use('list_new_destinations');
+  assert.deepEqual([total, destinations.length, destinations[0].host], [305, 200, 'h299.example']);
+});

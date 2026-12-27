@@ -220,14 +220,16 @@ test('the connection test checks a token the way a client would, and never sends
   settings.setEnabled(true);
   const { token } = settings.addClient('Claude Code', 'view').issued;
   assert.equal((await settings.test('claude-code')).result, 'restart');
-  server = startLocalMcp(file, null, tabs, sessions);
+  // With what the app gives it, so that the count without a token is the one a client gets.
+  const hosts = { list: () => ({ total: 0, last: 0, items: [] }), check() {} };
+  server = startLocalMcp(file, null, tabs, sessions, { hooks: {}, changed() {}, destinations: { hosts, recording: () => false } });
   t.after(() => server.close());
   await once(server, 'listening');
   assert.deepEqual(await settings.test('claude-code', token), {
-    result: 'ok', authenticated: true, tools: 2, workspaces: 3, repositories: 1, conversations: 0, waiting: 0,
+    result: 'ok', authenticated: true, tools: 3, workspaces: 3, repositories: 1, conversations: 0, waiting: 0,
   });
   assert.deepEqual(await settings.test('claude-code'), {
-    result: 'ok', authenticated: false, tools: 2, workspaces: 3, repositories: 1, conversations: 0, waiting: 0,
+    result: 'ok', authenticated: false, tools: 3, workspaces: 3, repositories: 1, conversations: 0, waiting: 0,
   });
   assert.equal((await settings.test('claude-code', 'Bearer ' + token)).result, 'ok');
   assert.equal((await settings.test('claude-code', 'ab'.repeat(32))).result, 'wrong-token');

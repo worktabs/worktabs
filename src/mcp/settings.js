@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const { inspectGrants, validGrants, presets, agentPresets } = require('./grants');
 const { expandGrants, presetActions } = require('./access');
+const { destinationTools } = require('./destinations');
 const { replaceFileSync } = require('../replace-file');
 const { mcpAgents, mcpOf } = require('../agents/providers');
 
@@ -214,7 +215,7 @@ class LocalMcpSettings {
     const actions = new Set([...client.workspaces.flatMap(/** @param {any} s */ s => s.actions),
       ...(client.access ? presetActions[/** @type {keyof typeof presetActions} */ (client.access.preset)] : [])]);
     return { repositories: repositories.size, workspaces, conversations, waiting,
-      tools: ['list_workspaces', 'list_conversations', 'send_message'].filter(name => actions.has(name)).length };
+      tools: ['list_workspaces', 'list_conversations', 'send_message'].filter(name => actions.has(name)).length + destinationTools(client).length };
   }
 
   /**
