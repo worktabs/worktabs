@@ -1,4 +1,5 @@
-// The user's shell environment, for an app started from Finder, the Dock or Launchpad on macOS.
+// The user's shell environment, for an app started from Finder, the Dock or Launchpad on macOS, or
+// from the desktop's menu on Linux (whose session may not have read the shell's start-up files).
 // Such an app gets launchd's bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), without what the shell's
 // start-up files add (Homebrew's /opt/homebrew/bin, ~/go/bin, nvm): ghq, gh and claude are not
 // found, and ghq missing lists no repositories at all. VS Code resolves its environment the same
@@ -12,7 +13,7 @@ const SKIPPED = new Set(['_', 'PWD', 'OLDPWD', 'SHLVL', 'ELECTRON_RUN_AS_NODE', 
 // The environment `shell` sets up as an interactive login shell, read by running `execPath` (an
 // Electron as node) in it. Output the start-up files print is left out by marks around the JSON.
 // null when the shell fails or does not answer within `timeout`.
-function readShellEnv({ shell = process.env.SHELL || '/bin/zsh', execPath = process.execPath, env = process.env, timeout = 10000 } = {}) {
+function readShellEnv({ shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'), execPath = process.execPath, env = process.env, timeout = 10000 } = {}) {
   return new Promise((resolve) => {
     const mark = crypto.randomBytes(8).toString('hex');
     const code = `process.stdout.write("${mark}" + JSON.stringify(process.env) + "${mark}")`;

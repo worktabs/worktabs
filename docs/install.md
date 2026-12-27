@@ -2,11 +2,11 @@
 
 **English** | [日本語](ja/install.md)
 
-Get the installer or the zip for Windows, or the zip for macOS, from [Releases](https://github.com/worktabs/worktabs/releases). You can also build from source ("Building from source" below).
+Get the installer or the zip for Windows, the zip for macOS, or the tar.gz for Linux, from [Releases](https://github.com/worktabs/worktabs/releases). You can also build from source ("Building from source" below).
 
 ## Requirements
 
-- Windows 11 or macOS (tested on Windows 11 and macOS 26.5 (Apple Silicon))
+- Windows 11, macOS or x64 Linux (tested on Windows 11 and macOS 26.5 (Apple Silicon); on Linux see [what has been tested](limitations.md#linux))
 - git
 - (Optional) ghq. The repository list in the sidebar is built from `ghq list` and the repositories you add by hand
 - (Optional) WSL2. Repositories inside WSL can be opened too ([wsl.md](wsl.md)). git is also needed inside WSL
@@ -32,7 +32,8 @@ Each version on Releases has the following files. GitHub Actions builds all of t
 | `Worktabs-<version>-setup.exe` | Windows installer |
 | `Worktabs-<version>-win.zip` | Windows version you extract and run |
 | `Worktabs-<version>-arm64-mac.zip` | `Worktabs.app` for macOS (Apple Silicon) |
-| `SHA256SUMS.txt` | SHA-256 of the three files above |
+| `Worktabs-<version>-x64-linux.tar.gz` | Linux version (x64) you extract and run |
+| `SHA256SUMS.txt` | SHA-256 of the four files above |
 
 To check that a downloaded file was not corrupted or replaced on the way, compare its SHA-256 with `SHA256SUMS.txt`.
 
@@ -40,7 +41,7 @@ To check that a downloaded file was not corrupted or replaced on the way, compar
 Get-FileHash .\Worktabs-0.2.0-setup.exe   # correct if it matches the line with the same name in SHA256SUMS.txt (case does not matter)
 ```
 
-In Git Bash and similar shells, `sha256sum -c SHA256SUMS.txt --ignore-missing` checks all downloaded files at once. On macOS, compare the output of `shasum -a 256 Worktabs-<version>-arm64-mac.zip` with the line of the same name in `SHA256SUMS.txt`.
+On Linux, and in Git Bash and similar shells, `sha256sum -c SHA256SUMS.txt --ignore-missing` checks all downloaded files at once. On macOS, compare the output of `shasum -a 256 Worktabs-<version>-arm64-mac.zip` with the line of the same name in `SHA256SUMS.txt`.
 
 Versions released after the repository is made public also carry proof of which commit they were built from (a GitHub Artifact attestation). Check it with `gh attestation verify <file> -R worktabs/worktabs`.
 
@@ -67,11 +68,39 @@ Versions released after the repository is made public also carry proof of which 
 - The settings file is `~/Library/Application Support/Worktabs/config.json`. code-server, the extensions, and the open tabs are kept in the same folder.
 - WSL tabs are not available (Windows only).
 
+## Linux tar.gz
+
+Extract it to a folder you can write to, so that Worktabs can update itself ([usage.md](usage.md#updating-worktabs)), and start it.
+
+```sh
+mkdir -p ~/.local/opt/worktabs
+tar -xzf Worktabs-<version>-x64-linux.tar.gz --strip-components=1 -C ~/.local/opt/worktabs
+~/.local/opt/worktabs/resources/add-to-menu.sh   # (optional) adds Worktabs to the application menu
+~/.local/opt/worktabs/worktabs
+```
+
+- `add-to-menu.sh` writes `io.github.worktabs.worktabs.desktop` and an icon under `~/.local/share`. On Wayland the window also takes its icon from that entry. Run the script again after moving the folder. `add-to-menu.sh --remove` takes both away.
+- It needs a graphical session (Wayland or X11) and the libraries that Chromium uses, which desktop distributions have.
+- Chromium's sandbox needs unprivileged user namespaces. Ubuntu 23.10 and later restrict them with AppArmor, and Worktabs then stops at start with "No usable sandbox". Allow them for Worktabs alone with a profile, then start it again. Do not use `--no-sandbox`.
+  ```sh
+  sudo tee /etc/apparmor.d/worktabs > /dev/null <<EOF
+  abi <abi/4.0>,
+  include <tunables/global>
+  profile worktabs $HOME/.local/opt/worktabs/worktabs flags=(unconfined) {
+    userns,
+  }
+  EOF
+  sudo apparmor_parser -r /etc/apparmor.d/worktabs
+  ```
+- There is no build for arm64. Build from source ("Building from source" below).
+- The settings file is `~/.config/Worktabs/config.json` (under `$XDG_CONFIG_HOME` if set). code-server, the extensions, and the open tabs are kept in the same folder.
+
 ## Uninstalling
 
 - Windows installer: uninstall Worktabs from "Installed apps" in Windows Settings. With the zip, delete its folder.
 - macOS: delete `Worktabs.app`.
-- Neither removes your settings and data. Delete the data folder as well if you no longer need them: `%APPDATA%\Worktabs` on Windows, `~/Library/Application Support/Worktabs` on macOS ([config.md](config.md)).
+- Linux: run `resources/add-to-menu.sh --remove` in Worktabs' folder if you added the menu entry, then delete the folder.
+- None of them removes your settings and data. Delete the data folder as well if you no longer need them: `%APPDATA%\Worktabs` on Windows, `~/Library/Application Support/Worktabs` on macOS, `~/.config/Worktabs` on Linux ([config.md](config.md)).
 - Each WSL distribution where you opened a tab keeps Worktabs' own files in `~/.worktabs`. [wsl.md](wsl.md#removing-worktabs-from-a-distribution) says what is there and how to remove it.
 
 ## App icon
@@ -82,7 +111,7 @@ The executable, installer, macOS Finder icon, and Windows shortcuts use the dark
 
 ## Upgrading to a new version
 
-From 0.6.0, Worktabs looks for a new version itself and updates from the sidebar ([usage.md](usage.md#updating-worktabs)). It works the same for the installed version, the zip version, and macOS, and it does not run the installer.
+From 0.6.0, Worktabs looks for a new version itself and updates from the sidebar ([usage.md](usage.md#updating-worktabs)). It works the same for the installed version, the zip version, macOS, and Linux, and it does not run the installer.
 
 To update by hand, or from a version before 0.6.0:
 
@@ -90,6 +119,7 @@ To update by hand, or from a version before 0.6.0:
 - For the zip version, quit Worktabs, delete the contents of the folder, then extract the zip of the new version. Extracting over the old files leaves files that only the previous version had (the helper extension installs every VSIX in `resources\native`, so a leftover VSIX of an old version installs that old version too).
 - In both cases, the settings and data (`%APPDATA%\Worktabs`) stay, and the open tabs come back as they were.
 - On macOS, quit Worktabs, replace `/Applications/Worktabs.app` with the new version, and remove the mark with `xattr` again ("macOS zip" above). The settings and data (`~/Library/Application Support/Worktabs`) stay.
+- On Linux, quit Worktabs, delete its folder, then extract the new version to the same place ("Linux tar.gz" above). The settings and data (`~/.config/Worktabs`) stay.
 
 ## Building from source
 
@@ -112,8 +142,18 @@ npm run pack:mac      # builds dist/mac-arm64/Worktabs.app
 npm run dist:mac      # builds dist/Worktabs-<version>-arm64-mac.zip
 ```
 
+On Linux:
+
+```sh
+npm install
+node node_modules/electron/install.js
+npm run pack:linux    # builds dist/linux-unpacked/worktabs
+npm run try           # starts it with data of its own (~/.config/Worktabs-try)
+npm run dist:linux    # builds dist/Worktabs-<version>-x64-linux.tar.gz
+```
+
 - `npm run pack` first runs `npm run build:native` to build `native/claude-wrap.exe`, the Rust core and the helper extension VSIX. It uses csc.exe and tar.exe that come with Windows, and Rust ([development.md](development.md#rust)).
-- On macOS, `npm run build:native` builds the Rust core and the helper extension VSIX. The claude wrapper is JavaScript, and the app writes it to `~/Library/Application Support/Worktabs/bin/` on start ([architecture.md](architecture.md#the-claude-wrapper)).
+- On macOS and Linux, `npm run build:native` builds the Rust core and the helper extension VSIX. The claude wrapper is JavaScript, and the app writes it to `bin/` in the data folder on start ([architecture.md](architecture.md#the-claude-wrapper)).
 - The macOS build targets Apple Silicon. To build on an Intel Mac, use `npx electron-builder --mac --x64`.
 - The macOS build uses an ad-hoc signature (`mac.identity: "-"`). It needs no signing certificate. Electron's macOS notification API needs the app bundle to be signed; skipping signing with `identity: null` makes notifications fail. A build made on your own machine has no download mark, so it starts as is.
 - `npm run pack` does not build the installer and the zip, so it finishes a few minutes sooner than `npm run dist`.

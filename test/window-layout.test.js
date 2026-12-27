@@ -24,6 +24,14 @@ test('a saved window comes back where it was, on a display that still shows it',
   assert.deepEqual(restoredWindowState({ x: 'a', maximized: true }, screen).maximized, false);
 });
 
+test('on Linux a window that covers most of the work area opens maximized by the app', () => {
+  const small = screenOf([display(0, 0, 1600, 1000)]);
+  assert.equal(restoredWindowState(null, small, 'linux').maximized, true);
+  assert.equal(restoredWindowState({ x: 0, y: 0, width: 1500, height: 950, maximized: false }, small, 'linux').maximized, true);
+  assert.equal(restoredWindowState({ x: 0, y: 0, width: 1000, height: 800, maximized: false }, small, 'linux').maximized, false);
+  assert.equal(restoredWindowState(null, small, 'win32').maximized, false);
+});
+
 function setup(t, { width = 1200, header } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-window-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

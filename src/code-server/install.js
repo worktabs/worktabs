@@ -10,8 +10,8 @@ const { t } = require('../i18n');
 const { countingStream } = require('../util');
 
 // How code-server names its releases, by platform and architecture. Windows has an amd64
-// release only; macOS has one for each, and an Intel Mac must not be given the arm64 one.
-const RELEASE_OS = { win32: 'windows', darwin: 'macos' };
+// release only; macOS and Linux have one for each, and an Intel Mac must not be given the arm64 one.
+const RELEASE_OS = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 const RELEASE_ARCH = { x64: 'amd64', arm64: 'arm64' };
 
 // The release for this machine, or with `linuxArch` (amd64, arm64) the Linux one, for WSL.

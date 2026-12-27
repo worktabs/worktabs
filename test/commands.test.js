@@ -27,6 +27,19 @@ test('local commands preserve stdin, cwd, environment, timeout, and hidden Windo
   assert.equal(options.env[pathKey], process.env.PATH);
 });
 
+test('local git speaks English for gitMessage and keeps the locale its hooks run with', async () => {
+  const seen = [];
+  const runner = commands.createCommandRunner({ execFile: (program, _args, options, done) => {
+    seen.push([program, options.env]);
+    queueMicrotask(() => done(null, '', ''));
+  } });
+  await runner.runGit(path.resolve('repo'), ['status']);
+  await runner.run('gh', ['api']);
+  assert.equal(seen[0][1].LANGUAGE, 'en');
+  assert.equal(seen[0][1].LC_ALL, process.env.LC_ALL);
+  assert.equal(seen[1][1], undefined);
+});
+
 test('real local commands receive stdin and run from the requested directory', async (t) => {
   const dir = tempDir(t);
   const script = "let input = ''; process.stdin.on('data', chunk => input += chunk); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ input, cwd: process.cwd() })))";

@@ -10,7 +10,7 @@ function defaultAppHost(platform, env) {
   if (env.SSH_CONNECTION) return;
   if (platform === 'win32') return 'windows';
   if (platform === 'darwin') return 'mac';
-  if (platform === 'linux' && env.WSL_DISTRO_NAME) return 'wsl';
+  if (platform === 'linux') return env.WSL_DISTRO_NAME ? 'wsl' : 'linux';
 }
 
 async function openWithDefaultApp(vscode, uri, host, execute = run) {
@@ -19,6 +19,10 @@ async function openWithDefaultApp(vscode, uri, host, execute = run) {
     if (!(await fs.stat(uri.fsPath)).isFile()) return;
     if (host === 'mac') {
       await execute('/usr/bin/open', [uri.fsPath]);
+      return;
+    }
+    if (host === 'linux') {
+      await execute('xdg-open', [uri.fsPath]);
       return;
     }
     let target = uri.fsPath;

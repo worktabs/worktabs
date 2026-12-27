@@ -4,6 +4,7 @@
 const { execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const http = require('http');
+const path = require('path');
 const vscode = require('vscode');
 const { setChatLayout } = require('./chat-layout');
 const { allDiffsInView, setReviewLayout } = require('./review-layout');
@@ -39,12 +40,14 @@ function activateTrusted(context) {
   const openDefault = uri => openWithDefaultApp(vscode, uri, host);
   vscode.commands.executeCommand('setContext', 'worktabs.canOpenWithDefaultApp', !!host);
   context.subscriptions.push(
-    // One command under two names, as desktop VS Code names it: the menu shows the one for the
+    // One command under a name for each OS, as desktop VS Code names it: the menu shows the one for the
     // OS of the window (isMac), which is where the file manager opens.
     vscode.commands.registerCommand('worktabs.revealInExplorer', revealInFileManager),
     vscode.commands.registerCommand('worktabs.revealInFinder', revealInFileManager),
+    vscode.commands.registerCommand('worktabs.revealInFileManager', revealInFileManager),
     vscode.commands.registerCommand('worktabs.openWithDefaultApp', openDefault),
     vscode.commands.registerCommand('worktabs.openWithMacDefaultApp', openDefault),
+    vscode.commands.registerCommand('worktabs.openWithLinuxDefaultApp', openDefault),
   );
   startBridge(context);
 }
@@ -66,6 +69,11 @@ function revealWithExplorer(fsPath) {
   }
   if (process.platform === 'darwin') {
     spawn('open', ['-R', fsPath], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    return;
+  }
+  if (!process.env.WSL_DISTRO_NAME) {
+    // xdg-open cannot select an item, so it shows the folder.
+    spawn('xdg-open', [path.dirname(fsPath)], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     return;
   }
   // In WSL, explorer.exe runs through WSL's interop and takes the item's Windows path.

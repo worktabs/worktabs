@@ -6,11 +6,12 @@ const { defaultAppHost, openWithDefaultApp } = require('../helper-extension/defa
 const ja = require('../helper-extension/l10n/bundle.l10n.ja.json');
 const { tempDir } = require('./support');
 
-test('local Windows, WSL and macOS workspaces support the default app', () => {
+test('local Windows, WSL, macOS and Linux workspaces support the default app', () => {
   assert.equal(defaultAppHost('win32', {}), 'windows');
   assert.equal(defaultAppHost('linux', { WSL_DISTRO_NAME: 'Ubuntu' }), 'wsl');
   assert.equal(defaultAppHost('linux', { WSL_DISTRO_NAME: 'Ubuntu', SSH_CONNECTION: 'remote' }), undefined);
-  assert.equal(defaultAppHost('linux', {}), undefined);
+  assert.equal(defaultAppHost('linux', {}), 'linux');
+  assert.equal(defaultAppHost('linux', { SSH_CONNECTION: 'remote' }), undefined);
   assert.equal(defaultAppHost('darwin', {}), 'mac');
   assert.equal(defaultAppHost('darwin', { SSH_CONNECTION: 'remote' }), undefined);
 });
@@ -59,6 +60,14 @@ test('macOS opens the presentation path as a single argument', async t => {
   assert.deepEqual(messages, []);
 });
 
+test('Linux opens the presentation path as a single argument', async t => {
+  const { uri, vscode, messages } = fixture(t);
+  const calls = [];
+  await openWithDefaultApp(vscode, uri, 'linux', async (...args) => calls.push(args));
+  assert.deepEqual(calls, [['xdg-open', [uri.fsPath]]]);
+  assert.deepEqual(messages, []);
+});
+
 test('the command ignores unsupported hosts, non-file resources and directories', async t => {
   const { uri, vscode, messages } = fixture(t);
   let launches = 0;
@@ -73,8 +82,8 @@ test('the command ignores unsupported hosts, non-file resources and directories'
 
 test('a failed launch or WSL conversion shows a localized error', async t => {
   const { uri, vscode, messages } = fixture(t);
-  for (const host of ['windows', 'wsl', 'mac']) {
+  for (const host of ['windows', 'wsl', 'mac', 'linux']) {
     await openWithDefaultApp(vscode, uri, host, async () => { throw new Error('unavailable'); });
   }
-  assert.deepEqual(messages, Array(3).fill('既定のアプリでファイルを開けませんでした。'));
+  assert.deepEqual(messages, Array(4).fill('既定のアプリでファイルを開けませんでした。'));
 });

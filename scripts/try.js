@@ -1,16 +1,18 @@
-// Starts the build in dist/win-unpacked next to the Worktabs in everyday use, with its own data
+// Starts the build in dist/win-unpacked (on Linux, dist/linux-unpacked) next to the Worktabs in everyday use, with its own data
 // folder (tabs, code-server, extensions, single-instance lock), so a build can be checked
 // without closing the app this is run from.
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const exe = path.join(__dirname, '..', 'dist', 'win-unpacked', 'Worktabs.exe');
+const linux = process.platform === 'linux';
+const exe = path.join(__dirname, '..', 'dist', ...(linux ? ['linux-unpacked', 'worktabs'] : ['win-unpacked', 'Worktabs.exe']));
 // A short path: under a long one Chromium cannot open the webviews' Cache Storage.
-const dataDir = path.join(process.env.LOCALAPPDATA, 'Worktabs-try');
+const dataDir = path.join(linux ? process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config') : process.env.LOCALAPPDATA, 'Worktabs-try');
 
 if (!fs.existsSync(exe)) {
-  console.error(`not found: ${exe} (run npm run pack first)`);
+  console.error(`not found: ${exe} (run npm run ${linux ? 'pack:linux' : 'pack'} first)`);
   process.exit(1);
 }
 

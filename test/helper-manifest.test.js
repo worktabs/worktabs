@@ -14,11 +14,12 @@ test('every string the manifest names is there in English and Japanese', () => {
   }
 });
 
-test('the file manager item reads Finder on macOS and Explorer elsewhere', () => {
+test('the file manager item is named for the OS of the window', () => {
   const items = manifest.contributes.menus['explorer/context'];
   const when = (command) => items.find((item) => item.command === command)?.when;
-  assert.equal(when('worktabs.revealInExplorer'), 'isWorkspaceTrusted && !isMac');
+  assert.equal(when('worktabs.revealInExplorer'), 'isWorkspaceTrusted && !isMac && !isLinux');
   assert.equal(when('worktabs.revealInFinder'), 'isWorkspaceTrusted && isMac');
+  assert.equal(when('worktabs.revealInFileManager'), 'isWorkspaceTrusted && isLinux');
 });
 
 test('the Worktabs group lists reveal first and the local default app for trusted files second', () => {
@@ -27,6 +28,7 @@ test('the Worktabs group lists reveal first and the local default app for truste
   for (const [platform, reveal, open] of [
     ['isWindows', 'revealInExplorer', 'openWithDefaultApp'],
     ['isMac', 'revealInFinder', 'openWithMacDefaultApp'],
+    ['isLinux', 'revealInFileManager', 'openWithLinuxDefaultApp'],
   ]) {
     assert.equal(item(reveal).group, '0_worktabs@1');
     assert.equal(item(open).group, '0_worktabs@2');

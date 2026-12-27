@@ -40,7 +40,7 @@ jobs:
         run: node scripts/release-notes.js "$GITHUB_REF_NAME" > /dev/null
 
   # Each platform builds what it ships, with the tools only it has: csc.exe on Windows, the
-  # app bundle on macOS. Each builds the Rust core for its own target (build:native).
+  # app bundle on macOS, an older glibc on Linux. Each builds the Rust core for its own target (build:native).
   build:
     name: Build (${{ matrix.name }})
     needs: prepare
@@ -60,6 +60,12 @@ jobs:
             dist: npm run dist:mac
             core: dist/mac-arm64/Worktabs.app/Contents/Resources/native/worktabs-core
             files: dist/Worktabs-*-arm64-mac.zip
+          # The oldest Ubuntu runner: the core needs at least the glibc it was linked against.
+          - name: Linux
+            os: ubuntu-22.04
+            dist: npm run dist:linux
+            core: dist/linux-unpacked/resources/native/worktabs-core
+            files: dist/Worktabs-*-x64-linux.tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -122,7 +128,7 @@ jobs:
       - name: Write the checksums
         working-directory: dist
         run: |
-          sha256sum "Worktabs-$VERSION-setup.exe" "Worktabs-$VERSION-win.zip" "Worktabs-$VERSION-arm64-mac.zip" > SHA256SUMS.txt
+          sha256sum "Worktabs-$VERSION-setup.exe" "Worktabs-$VERSION-win.zip" "Worktabs-$VERSION-arm64-mac.zip" "Worktabs-$VERSION-x64-linux.tar.gz" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # Attestations need a public repository (or GitHub Enterprise Cloud); until then this is skipped.
@@ -146,7 +152,8 @@ jobs:
           | \`Worktabs-$VERSION-setup.exe\` | Windows installer. It installs per user, so it needs no administrator rights |
           | \`Worktabs-$VERSION-win.zip\` | Windows, without installing. Extract it to any folder and run \`Worktabs.exe\` |
           | \`Worktabs-$VERSION-arm64-mac.zip\` | macOS (Apple Silicon). Move the extracted \`Worktabs.app\` to Applications and start it |
-          | \`SHA256SUMS.txt\` | The SHA-256 of the three above |
+          | \`Worktabs-$VERSION-x64-linux.tar.gz\` | Linux (x64). Extract it to a folder of your own and run \`worktabs\` |
+          | \`SHA256SUMS.txt\` | The SHA-256 of the four above |
 
           They are not signed. On Windows, the first start shows a SmartScreen warning: click "More info", then "Run anyway". On macOS, run \`xattr -dr com.apple.quarantine /Applications/Worktabs.app\` before the first start. See [docs/install.md]($DOCS) for more.
           EOF
@@ -156,4 +163,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag "${prerelease[@]}" \
             --title "Worktabs $VERSION" --notes-file "$notes" \
             "dist/Worktabs-$VERSION-setup.exe" "dist/Worktabs-$VERSION-win.zip" \
-            "dist/Worktabs-$VERSION-arm64-mac.zip" dist/SHA256SUMS.txt
+            "dist/Worktabs-$VERSION-arm64-mac.zip" \
+            "dist/Worktabs-$VERSION-x64-linux.tar.gz" dist/SHA256SUMS.txt

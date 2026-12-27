@@ -10,7 +10,8 @@ Every setting can be changed in **Worktabs settings** (the gear in the title bar
 |---|---|
 | Installer or zip version (Windows) | `%APPDATA%\Worktabs\config.json` |
 | Worktabs.app (macOS) | `~/Library/Application Support/Worktabs/config.json` |
-| `npm run try` ([install.md](install.md#updating-your-own-build-of-worktabs)) | `%LOCALAPPDATA%\Worktabs-try\config.json` |
+| Linux version | `~/.config/Worktabs/config.json` |
+| `npm run try` ([install.md](install.md#updating-your-own-build-of-worktabs)) | `%LOCALAPPDATA%\Worktabs-try\config.json` (Linux: `~/.config/Worktabs-try/config.json`) |
 | `npm start` ([development.md](development.md)) | `config.local.json` in the repository |
 
 - If the environment variable `WORKTABS_CONFIG` is set, the app uses that path, however it was started.
@@ -123,7 +124,7 @@ Worktabs no longer sets `security.workspace.trust.enabled` to `false` for new re
 
 ## Data folder
 
-The data folder is `%APPDATA%\Worktabs` on Windows and `~/Library/Application Support/Worktabs` on macOS. With `npm run try` it is `%LOCALAPPDATA%\Worktabs-try`, and if the environment variable `WORKTABS_DATA_DIR` is set, it is that folder. The entries marked "agents' record" make up the record of the agents' sessions that Dashboard and Harness show. Worktabs keeps the live Harness record and Activity times locally. With `usageFromLogs` enabled, it also keeps token counts and PR matches locally. To match those counts to PRs, Dashboard can send repository and branch names and PR numbers to GitHub. These files omit prompts, replies and tool contents. The main contents are:
+The data folder is `%APPDATA%\Worktabs` on Windows, `~/Library/Application Support/Worktabs` on macOS and `~/.config/Worktabs` on Linux. With `npm run try` it is `%LOCALAPPDATA%\Worktabs-try` (Linux: `~/.config/Worktabs-try`), and if the environment variable `WORKTABS_DATA_DIR` is set, it is that folder. The entries marked "agents' record" make up the record of the agents' sessions that Dashboard and Harness show. Worktabs keeps the live Harness record and Activity times locally. With `usageFromLogs` enabled, it also keeps token counts and PR matches locally. To match those counts to PRs, Dashboard can send repository and branch names and PR numbers to GitHub. These files omit prompts, replies and tool contents. The main contents are:
 
 | Location | Contents |
 |---|---|
@@ -145,7 +146,7 @@ The data folder is `%APPDATA%\Worktabs` on Windows and `~/Library/Application Su
 | `extension-imports\` | Imported snapshots, SHA-256 hashes, per-platform source records, and the previous snapshot for restoration |
 | `instances\<tab ID>\` | The code-server `user-data-dir` of each tab. For tabs of git repositories, the settings in `User\` are kept the same as in `repos\` below |
 | `repos\<repository ID>\` | For each repository, the VS Code settings shared by the tabs of its worktrees (`settings.json`, `keybindings.json`, `tasks.json`, `mcp.json`, `snippets\`, `prompts\`). `repo.json` holds the repository path and the tabs that joined the sharing. It stays after a worktree is removed ([architecture.md](architecture.md#sharing-vs-code-settings)). `harness.json` holds what the repository's Claude Code and Codex sessions used, day by day, for the last 30 days (agents' record; [architecture.md](architecture.md#harness-record)) |
-| `bin\` | macOS only. The claude wrapper (`claude-wrap` and `mac-claude-wrap.js`). Rewritten at every start ([architecture.md](architecture.md#the-claude-wrapper)) |
+| `bin\` | macOS and Linux. The claude wrapper (`claude-wrap` and `mac-claude-wrap.js`). Rewritten at every start ([architecture.md](architecture.md#the-claude-wrapper)) |
 | `logs\` | Logs (below) |
 
 For WSL tabs, code-server, the extensions, and the agent are placed in `~/.worktabs` in WSL ([wsl.md](wsl.md)).

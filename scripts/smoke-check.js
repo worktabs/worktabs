@@ -446,6 +446,9 @@ async function main() {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     GH_TOKEN: '',
+    // The app takes the login shell's PATH first (src/shell-env.js), which would put the real gh and
+    // ghq before the stand-ins. A shell that fails leaves the environment as it is.
+    SHELL: '/bin/false',
     WORKTABS_DATA_DIR: path.join(WORK, 'data'),
     WORKTABS_CONFIG: configFile,
     WORKTABS_CONTROL_PORT: String(PORT),

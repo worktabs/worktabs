@@ -39,6 +39,7 @@ const settingsAppCard = createAppUpdateCard({
 const settingsExtensionCard = createUpdateCard({
   ...settingsCardOptions, element: document.getElementById('settings-extension-update'),
   host: {
+    platform: window.host.platform,
     startUpdate: () => extensionAction(() => window.host.extensions.update()),
     retryUpdate: () => extensionAction(() => window.host.extensions.retryUpdate()),
     cancelUpdate: settingsUpdateHost.cancelUpdate,

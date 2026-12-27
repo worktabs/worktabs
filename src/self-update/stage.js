@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
 const { checksumOf } = require('./releases');
-const { MARKER } = require('./target');
+const { LINUX_EXE, MARKER } = require('./target');
 
 // Electron's fs reads an .asar file as a folder, and cannot remove a folder that holds one.
 function removeTree(dir) {
@@ -30,7 +30,7 @@ function sha256File(file) {
 }
 
 // The new app inside the extracted zip: the folder with Worktabs.exe (the zip's root, or one
-// folder in it) on Windows, the .app in it on macOS. Null when there is none.
+// folder in it) on Windows, with worktabs on Linux, the .app in it on macOS. Null when there is none.
 /** @param {string} container @param {string} [platform] */
 function findStagedApp(container, platform = process.platform) {
   const entries = fs.readdirSync(container, { withFileTypes: true });
@@ -38,9 +38,10 @@ function findStagedApp(container, platform = process.platform) {
     const bundle = entries.find((entry) => entry.isDirectory() && entry.name.endsWith('.app'));
     return bundle ? path.join(container, bundle.name) : null;
   }
-  if (fs.existsSync(path.join(container, 'Worktabs.exe'))) return container;
+  const exe = platform === 'linux' ? LINUX_EXE : 'Worktabs.exe';
+  if (fs.existsSync(path.join(container, exe))) return container;
   const dirs = entries.filter((entry) => entry.isDirectory());
-  if (dirs.length === 1 && fs.existsSync(path.join(container, dirs[0].name, 'Worktabs.exe'))) return path.join(container, dirs[0].name);
+  if (dirs.length === 1 && fs.existsSync(path.join(container, dirs[0].name, exe))) return path.join(container, dirs[0].name);
   return null;
 }
 

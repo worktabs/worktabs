@@ -76,6 +76,14 @@ test('the update card hides without an update, and offers what each state allows
   assert.equal(element.querySelectorAll('button').length, 0);
 });
 
+test('on Linux an update names this computer, not WSL', () => {
+  const { document, el } = dom();
+  const element = document.createElement('section');
+  const card = createUpdateCard({ element, host: { platform: 'linux' }, dom: { el }, t, listText: String });
+  card.render({ status: 'done', items: [{ name: 'Claude Code', from: '1.0.0', to: '1.1.0', target: 'linux-x64' }] });
+  assert.match(element.querySelector('.update-items li').textContent, /Linux.*Claude Code.*Updated to 1.1.0/);
+});
+
 test('a failed second target keeps the first result on both cards and retries only in Settings', () => {
   const item = { name: 'Claude Code', from: '2.1.353', to: '2.1.355', target: 'linux-x64' };
   const update = { status: 'failed', items: [item], detail: 'offline', retryTarget: item.target,
