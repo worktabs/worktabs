@@ -147,7 +147,7 @@ function resetClaudeWork(session) {
 // Code sends no hook when they end. Claude queues a task notification instead. It goes to the
 // transcript (`queue-operation`) and, when the conversation is idle, becomes the prompt of
 // the next turn. A notification with a <status> means the task has ended. A Monitor also sends
-// one without a status for each line it reports.
+// one without a status for each line it reports, and another when its time runs out (#659).
 const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 // Ended IDs are kept so a start reported after its end cannot leave a marker.
@@ -170,14 +170,19 @@ function endedTasks(text) {
   return taskEnds(text).map((end) => end.id);
 }
 
-// The background task a tool result started, if any. Subagents are tracked by their own hooks,
-// and a subagent's tasks report to that subagent, so only the main agent's tasks count.
-function startedTask(input) {
+// The background task a tool result started, if any, and when it ends at the latest (null when
+// nothing limits it). Subagents are tracked by their own hooks, and a subagent's tasks report to
+// that subagent, so only the main agent's tasks count.
+function startedTask(input, now) {
   if (input.hook_event_name !== 'PostToolUse' || input.agent_id || input.tool_name === 'Agent') return null;
   const response = input.tool_response;
   if (!response || typeof response !== 'object') return null;
-  const id = input.tool_name === 'Monitor' ? response.taskId : response.backgroundTaskId;
-  return typeof id === 'string' && TASK_ID.test(id) ? id : null;
+  const monitor = input.tool_name === 'Monitor';
+  const id = monitor ? response.taskId : response.backgroundTaskId;
+  if (typeof id !== 'string' || !TASK_ID.test(id)) return null;
+  // Claude stops a Monitor after this time, unless it is persistent.
+  const limited = monitor && !response.persistent && Number.isFinite(response.timeoutMs) && response.timeoutMs > 0;
+  return { id, endsAt: limited ? now + response.timeoutMs : null };
 }
 
 // Marks tasks ended. Returns whether the session's set of running tasks changed.
@@ -194,11 +199,18 @@ function endBackground(session, ids) {
   return changed;
 }
 
+// Ends the Monitors whose time has run out. The notification of it has no <status>, and says so
+// only in words that differ between cases, so the time decides. Returns whether any ended.
+function expireBackground(session, now) {
+  const expired = [...session.background || []].filter(([, endsAt]) => endsAt !== null && endsAt <= now);
+  return endBackground(session, expired.map(([id]) => id));
+}
+
 // Takes what a hook says of background tasks: a start, a TaskStop, or the notification that
-// started this turn.
-function claudeBackground(session, input) {
-  const started = startedTask(input);
-  if (started && !session.endedTasks?.has(started)) (session.background ??= new Set()).add(started);
+// started this turn. `session.background`: the running tasks, id -> when each ends at the latest.
+function claudeBackground(session, input, now) {
+  const started = startedTask(input, now);
+  if (started && !session.endedTasks?.has(started.id)) (session.background ??= new Map()).set(started.id, started.endsAt);
   if (input.hook_event_name === 'PostToolUse' && input.tool_name === 'TaskStop' && !input.agent_id) {
     const id = input.tool_input?.task_id;
     if (typeof id === 'string' && TASK_ID.test(id)) endBackground(session, [id]);
@@ -212,4 +224,4 @@ function resetBackground(session) {
   session.endedTasks = null;
 }
 
-module.exports = { nextState, claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, taskEnds, endedTasks, endBackground, claudeBackground, resetBackground };
+module.exports = { nextState, claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, taskEnds, endedTasks, endBackground, expireBackground, claudeBackground, resetBackground };

@@ -137,6 +137,7 @@ class TabLifecycle {
     tab.server = 'starting';
     tab.error = null;
     tab.codexObserved = false;
+    tab.codexOff = false;
     delete tab.accountLabel;
     delete tab.claudeDir;
     delete tab.codexHome;

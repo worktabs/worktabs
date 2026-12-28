@@ -84,10 +84,10 @@ class UpdateCoordinator {
   // the run was cancelled. `deferrable`: the busy tabs that need not be waited for.
   async waitForIdle(run, scope) {
     while (this.run === run) {
-      const { busy, unobserved, deferrable = [] } = await this.deps.risks(scope);
+      const { busy, unobserved = [], deferrable = [] } = await this.deps.risks(scope);
       if (this.run !== run) return null;
       if (!busy.length) return { deferrable };
-      const detail = this.deps.waitDetail(unobserved);
+      const detail = this.deps.waitDetail(busy, unobserved);
       if (this.state.status !== 'waiting' || this.state.busy.join('\n') !== busy.join('\n') || this.state.detail !== detail) {
         run.report({ status: 'waiting', busy, detail });
       }

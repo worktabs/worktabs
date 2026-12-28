@@ -3,6 +3,7 @@
 // quits: at once with "Restart now" (after the working tabs finish), or whenever the app quits
 // next. Everything that touches the network, the disk, or the window is injected.
 const { isPreview } = require('./releases');
+const { waitDetail } = require('../code-server/update-wait');
 const { t } = require('../i18n');
 const { progressReporter } = require('../util');
 
@@ -18,7 +19,7 @@ const BUSY = ['downloading', 'ready', 'waiting'];
  *   find: (options: { previewReleases: boolean, returnToStable: boolean }) => Promise<any>,
  *   stage: (release: any, onProgress: (mb: number, totalMb: number) => void) => Promise<{ staged: string, container: string }>,
  *   swap: (staged: { staged: string, container: string }, version: string, relaunch: boolean) => void,
- *   risks: () => Promise<{ busy: string[], unobserved: boolean }>, quit: () => void,
+ *   risks: () => Promise<{ busy: string[], unobserved: string[] }>, quit: () => void,
  *   skipped: () => string, skip: (version: string) => void, lastResult: () => ({ version: string, ok: boolean, error: string, details?: string[] } | null),
  *   changed: () => void, log: (line: string) => void,
  *   sleep?: (ms: number) => Promise<void>, now?: () => number }} deps
@@ -153,7 +154,7 @@ function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, s
       const { busy, unobserved } = await risks();
       if (run !== waitRun) return;
       if (!busy.length) break;
-      const detail = unobserved ? t('Close the tabs where Worktabs cannot see whether Codex is working.') : t('Wait for work to finish and save changes before restarting.');
+      const detail = waitDetail(busy, unobserved, t('Wait for work to finish and save changes before restarting.'));
       report({ status: 'waiting', ...base(), busy, detail });
       await sleep(3000);
       if (run !== waitRun) return;

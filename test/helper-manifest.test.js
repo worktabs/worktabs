@@ -115,10 +115,14 @@ test('each bundled theme supplies workbench, syntax, terminal and Worktabs color
 test('Restricted Mode contributes themes but starts commands and the helper server only on trust', () => {
   const vm = require('node:vm');
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, 'limited');
-  for (const trusted of [true, false]) {
+  // `listed`: whether VS Code lists Codex. In Restricted Mode it does only if the user's settings
+  // let it run there.
+  for (const { trusted, listed } of [{ trusted: true, listed: true }, { trusted: false, listed: false }, { trusted: false, listed: true }]) {
     const commands = [];
+    const posts = [];
     let grant, servers = 0;
     const vscode = {
+      extensions: { getExtension: id => (listed && id === 'openai.chatgpt' ? {} : undefined) },
       commands: { registerCommand: name => commands.push(name), executeCommand() {} },
       workspace: {
         getConfiguration: () => ({ inspect: () => undefined }),
@@ -130,10 +134,14 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
       },
       window: { onDidChangeActiveColorTheme() {} },
     };
-    const http = { createServer: () => ({ listen() { servers++; } }) };
+    const http = {
+      createServer: () => ({ listen() { servers++; } }),
+      request: (url) => ({ on() {}, end: body => posts.push([url.pathname, JSON.parse(body)]) }),
+    };
     const context = {
-      module: {}, process: { env: { WORKTABS_HOOK_URL: 'fixture' } },
+      URL, module: {}, process: { env: { WORKTABS_HOOK_URL: 'http://127.0.0.1:1/hook', WORKTABS_HOOK_TOKEN: 'token', WORKTABS_TAB_ID: 'tab1' } },
       require: name => {
+        if (name === './codex') return require('../helper-extension/codex');
         if (name === './default-app') return require('../helper-extension/default-app');
         if (name === './theme-settings') return require('../helper-extension/theme-settings');
         if (name === './chat-layout') return require('../helper-extension/chat-layout');
@@ -142,6 +150,8 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     };
     vm.runInNewContext(fs.readFileSync(path.join(dir, 'extension.js'), 'utf8'), context);
     context.module.exports.activate({ subscriptions: [] });
+    // The app is told that Codex is off, and nothing else (#661).
+    assert.deepEqual(posts, !trusted && !listed ? [['/helper', { codexOff: true }]] : []);
     if (!trusted) {
       assert.deepEqual(commands, []);
       assert.equal(servers, 0);

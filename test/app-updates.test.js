@@ -272,9 +272,32 @@ test('busy tabs, and Codex tabs that cannot be observed, hold up the switch', as
     { id: 'd', name: 'stopped', server: 'suspended' },
   ];
   const { updates } = setup({ tabs });
-  assert.deepEqual(await updates.coordinator.deps.risks(), { busy: ['busy', 'unseen'], busyTabs: [tabs[0], tabs[2]], deferrable: [], unobserved: true });
+  assert.deepEqual(await updates.coordinator.deps.risks(), { busy: ['busy', 'unseen'], busyTabs: [tabs[0], tabs[2]], deferrable: [], unobserved: ['unseen'] });
+  // Each reason, and only the tabs that it is about.
+  const { waitDetail } = updates.coordinator.deps;
+  const wait = 'Wait for work to finish and save changes before applying updates.';
+  const close = 'Close the tabs where Worktabs cannot see whether Codex is working: unseen';
+  assert.equal(waitDetail(['busy', 'unseen'], ['unseen']), `${wait}\n${close}`);
+  assert.equal(waitDetail(['busy'], []), wait);
+  assert.equal(waitDetail(['unseen'], ['unseen']), close);
   const answered = setup({ tabs: tabs.slice(1), codexActive: false });
-  assert.deepEqual(await answered.updates.coordinator.deps.risks(), { busy: [], busyTabs: [], deferrable: [], unobserved: false });
+  assert.deepEqual(await answered.updates.coordinator.deps.risks(), { busy: [], busyTabs: [], deferrable: [], unobserved: [] });
+});
+
+test('a tab where Restricted Mode keeps Codex off holds up no switch, unless it has unsaved files', async () => {
+  // Its helper cannot be asked, as for a tab whose helper does not answer.
+  const tab = { id: 'a', name: 'untrusted', server: 'running', codexObserved: false, codexOff: true };
+  const { updates } = setup({ tabs: [tab] });
+  const { risks } = updates.coordinator.deps;
+  const quiet = { busy: [], busyTabs: [], deferrable: [], unobserved: [] };
+  assert.deepEqual(await risks(), quiet);
+  assert.deepEqual(await risks({ agent: 'codex' }), quiet);
+  tab.risks = ['1 file is not saved.'];
+  assert.deepEqual((await risks()).busy, ['untrusted']);
+  assert.deepEqual((await risks()).unobserved, []);
+  // Trusted since: the helper has registered.
+  Object.assign(tab, { codexOff: false, risks: [] });
+  assert.deepEqual((await risks()).unobserved, ['untrusted']);
 });
 
 test('a switch of one agent\'s extensions waits only for that agent\'s turns and for unseen Codex', async () => {
@@ -294,7 +317,7 @@ test('a switch of one agent\'s extensions waits only for that agent\'s turns and
   const codex = await updates.coordinator.deps.risks({ agent: 'codex' });
   assert.deepEqual(codex.busy, ['codex', 'unseen', 'starting']);
   assert.deepEqual(codex.deferrable.map((tab) => tab.name), ['claude', 'edits']);
-  assert.equal(codex.unobserved, true);
+  assert.deepEqual(codex.unobserved, ['unseen']);
   const claude = await updates.coordinator.deps.risks({ agent: 'claude' });
   assert.deepEqual(claude.busy, ['claude', 'unseen', 'starting']);
   assert.deepEqual(claude.deferrable.map((tab) => tab.name), ['codex', 'edits']);

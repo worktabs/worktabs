@@ -18,7 +18,7 @@ const RECORD_ONLY_EVENTS = new Set(['InstructionsLoaded']);
 
 // Loopback HTTP endpoint for the hooks (/hook), for the rate_limit_event lines that
 // claude-wrap.exe picks out of claude's output (/usage), and for the helper extension in each
-// tab to say where it listens (/helper), to have a file shown in File Explorer (/explore) and to
+// tab to say where it listens, or that Restricted Mode keeps Codex off (/helper), to have a file shown in File Explorer (/explore) and to
 // say that its VS Code's color theme has changed (/theme). The agent wrappers ask it for their
 // local MCP token at launch and give it back when their agent ends (/agent-token).
 // Every request must carry the per-run token, so other local processes cannot fake tab states.
@@ -178,7 +178,7 @@ class HookServer extends EventEmitter {
     if (route === 'helper') {
       if (Number.isInteger(input.port) && typeof input.token === 'string') {
         this.emit('helper', tabId, { port: input.port, token: input.token });
-      }
+      } else if (input.codexOff === true) this.emit('codex-off', tabId);
       return;
     }
     if (route === 'explore') {

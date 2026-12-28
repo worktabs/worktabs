@@ -89,7 +89,17 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
     // The default sign-in's account changed, so its limits are read again.
     if (tracker && tracker === accountUsage.defaults.codex && input.type === 'codex-account') usagePolling.refresh('codex');
   });
-  hooks.on('helper', helperRegistered);
+  // Restricted Mode keeps Codex off, and the helper cannot be asked (extension.js). Once the
+  // folder is trusted the helper registers, and is asked again.
+  hooks.on('codex-off', (tabId) => {
+    const tab = tabs.get(tabId);
+    if (live(tab)) tab.codexOff = true;
+  });
+  hooks.on('helper', (tabId, endpoint) => {
+    const tab = tabs.get(tabId);
+    if (tab) tab.codexOff = false;
+    return helperRegistered(tabId, endpoint);
+  });
   hooks.on('theme', (tabId) => {
     const tab = tabs.get(tabId);
     if (tab) readTheme(tab);

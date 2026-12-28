@@ -4,7 +4,7 @@ const { fileStat, readRange } = require('../wsl/wsl-files');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
 const { providerOf } = require('../agents/providers');
-const { taskEnds } = require('./claude-events');
+const { expireBackground, taskEnds } = require('./claude-events');
 const { META_TRIES, META_BYTES, parseMeta } = require('./claude-subagents');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
 const TITLE_TAIL_BYTES = 256 * 1024;
@@ -73,6 +73,10 @@ class ClaudeObserver {
         if (!/^\d+$/.test(procId) || this.alive(Number(procId))) continue;
         const tabId = this.store.procEnded(procId);
         if (tabId) changed.add(tabId);
+      }
+      const now = this.store.now();
+      for (const session of this.store.sessions.values()) {
+        if (expireBackground(session, now)) changed.add(session.tabId);
       }
       await this.rollouts.poll(this.store, this.range);
       if (!this.running) return;

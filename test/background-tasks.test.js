@@ -9,10 +9,11 @@ const { endedTasks } = require('../src/conversations/claude-events');
 const { sessionRisks } = require('../src/conversations/session-risks');
 const { tempDir } = require('./support');
 
+const MONITOR_MS = 30 * 60 * 1000;
 const hook = (event, fields = {}) => ({ session_id: 's1', hook_event_name: event, ...fields });
 // A Bash command started with run_in_background, or moved there after its timeout.
 const bash = (id) => hook('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: '', backgroundTaskId: id } });
-const monitor = (id) => hook('PostToolUse', { tool_name: 'Monitor', tool_response: { taskId: id, timeoutMs: 1000 } });
+const monitor = (id) => hook('PostToolUse', { tool_name: 'Monitor', tool_response: { taskId: id, timeoutMs: MONITOR_MS, persistent: false } });
 // What Claude queues when a task reports. A Monitor event has no <status>.
 const notification = (id, status = 'completed') =>
   `<task-notification>\n<task-id>${id}</task-id>\n${status ? `<status>${status}</status>\n` : ''}<summary>done</summary>\n</task-notification>`;
@@ -78,6 +79,61 @@ test('a notification in the transcript ends a task mid-turn, and a Monitor event
 
   fs.appendFileSync(transcript, `${queued('m1', 'completed')}\n`);
   await tracker.poll();
+  assert.equal(background(tracker), 0);
+});
+
+// Claude reports it as one more event, with no <status> (#659).
+const expiry = (id) => `<task-notification>\n<task-id>${id}</task-id>\n<summary>Monitor event: "CI"</summary>\n` +
+  '<event>[Monitor expired after 30m with 4 events delivered. Re-arm it if you still need the watch.]</event>\n</task-notification>';
+
+test('a Monitor whose time ran out is no longer counted, and no longer a stop risk', async (t) => {
+  const clock = { now: 1_000_000 };
+  const tracker = new SessionTracker({ now: () => clock.now });
+  t.after(() => tracker.close());
+  let changes = 0;
+  tracker.on('change', () => changes++);
+  tracker.handle('tab1', hook('UserPromptSubmit', { prompt: 'Watch CI' }));
+  tracker.handle('tab1', monitor('m1'));
+  tracker.handle('tab1', bash('b1'));
+  tracker.handle('tab1', hook('Stop'));
+
+  clock.now += MONITOR_MS - 1;
+  await tracker.poll();
+  assert.equal(background(tracker), 2);
+
+  // Idle: the expiry starts the next turn.
+  clock.now += 1;
+  changes = 0;
+  await tracker.poll();
+  assert.equal(background(tracker), 1);
+  assert.equal(changes, 1);
+  tracker.handle('tab1', hook('UserPromptSubmit', { prompt: expiry('m1') }));
+  tracker.handle('tab1', hook('Stop'));
+  assert.equal(background(tracker), 1);
+
+  // The shell command has no limit. It ends as before.
+  clock.now += 10 * MONITOR_MS;
+  await tracker.poll();
+  assert.equal(background(tracker), 1);
+  tracker.endBackground(tracker.sessions.get('s1'), ['b1']);
+  assert.deepEqual(sessionRisks(tracker.conversations('tab1')), []);
+  assert.equal(tracker.archive('tab1', 's1'), true);
+});
+
+test('a Monitor also expires in the middle of a turn, and a persistent one stays', async (t) => {
+  const clock = { now: 1_000_000 };
+  const tracker = new SessionTracker({ now: () => clock.now });
+  t.after(() => tracker.close());
+  tracker.handle('tab1', hook('UserPromptSubmit'));
+  tracker.handle('tab1', monitor('m1'));
+  tracker.handle('tab1', hook('PostToolUse', { tool_name: 'Monitor', tool_response: { taskId: 'm2', timeoutMs: MONITOR_MS, persistent: true } }));
+  // A Claude version that does not report the time: only its end is known.
+  tracker.handle('tab1', hook('PostToolUse', { tool_name: 'Monitor', tool_response: { taskId: 'm3' } }));
+  clock.now += MONITOR_MS;
+  await tracker.poll();
+  assert.equal(tracker.tabState('tab1'), 'working');
+  assert.equal(background(tracker), 2);
+  tracker.endBackground(tracker.sessions.get('s1'), ['m2', 'm3']);
   assert.equal(background(tracker), 0);
 });
 
