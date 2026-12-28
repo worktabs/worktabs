@@ -228,21 +228,23 @@ function appIpcRoutes(app) {
       'mcp:enable': fromSettings((on) => app.localMcp.enable(on === true)),
       'mcp:agent': fromSettings((agent, changes) => {
         if (typeof agent !== 'string' || !changes || typeof changes !== 'object') throw new Error(t('Invalid agent.'));
-        const { enabled, preset, exclude } = changes;
+        const { enabled, preset, read, exclude } = changes;
         return app.localMcp.agent(agent, {
           ...(typeof enabled === 'boolean' ? { enabled } : {}),
           ...(typeof preset === 'string' ? { preset } : {}),
+          ...(typeof read === 'string' ? { read } : {}),
           ...(Array.isArray(exclude) ? { exclude: stringList(exclude) } : {}),
         });
       }),
       'mcp:port': fromSettings((port) => app.localMcp.port(Number(port))),
-      'mcp:add': fromSettings((name, preset) => app.localMcp.add(String(name), String(preset))),
+      'mcp:add': fromSettings((name, preset, read) => app.localMcp.add(String(name), String(preset), String(read))),
       'mcp:update': fromSettings((id, changes) => {
         if (typeof id !== 'string' || !changes || typeof changes !== 'object') throw new Error(t('Invalid client.'));
-        const { name, preset, exclude } = changes;
+        const { name, preset, read, exclude } = changes;
         return app.localMcp.update(id, {
           ...(typeof name === 'string' ? { name } : {}),
           ...(typeof preset === 'string' ? { preset } : {}),
+          ...(typeof read === 'string' ? { read } : {}),
           ...(Array.isArray(exclude) ? { exclude: stringList(exclude) } : {}),
         });
       }),

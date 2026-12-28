@@ -70,6 +70,12 @@ function nextConversation(list, lastId) {
   return list[(at + 1) % list.length];
 }
 
+// Keep only the start of each text in memory. Never add this to a row, snapshot or saved history.
+function excerpt(text) {
+  if (typeof text !== 'string' || !text) return null;
+  return { text: text.slice(0, 16384), truncated: text.length > 16384 };
+}
+
 class ConversationStore extends EventEmitter {
   constructor({ now = () => Date.now() } = {}) {
     super();
@@ -81,6 +87,7 @@ class ConversationStore extends EventEmitter {
     this.codexProcs = new Map(); // app-server procId -> all the threads it holds
     this.seq = 0;
     this.lastPromptAt = 0;
+    this.exchanges = null;
     this.timeline = new ActivityHistory();
     // Subagents' intervals, by their record's `seq`. Apart from the rows', so a burst of children
     // cannot push a conversation's own intervals out.
@@ -100,11 +107,37 @@ class ConversationStore extends EventEmitter {
     return session;
   }
 
+  // Only the local MCP listener needs these texts. They live at most as long as the session.
+  trackExchanges() {
+    this.exchanges = new WeakMap();
+    return () => { this.exchanges = null; };
+  }
+
   // Two provider hooks can arrive in the same millisecond. Keep their order
   // across tabs and restarts without persisting the prompt itself.
-  submitted(session, now) {
+  submitted(session, now, turnId, prompt) {
     this.lastPromptAt = Math.max(this.lastPromptAt + 1, now);
     session.lastPromptAt = this.lastPromptAt;
+    this.exchanges?.set(session, { turnId, tabId: session.tabId, owner: session.owner, prompt: excerpt(prompt), response: null });
+  }
+
+  // A completion may belong to a turn before the latest submission, or another process.
+  answered(session, turnId, text) {
+    const exchange = this.exchanges?.get(session);
+    if (turnId && exchange?.turnId === turnId && exchange.owner === session.owner && exchange.tabId === session.tabId) {
+      exchange.response = excerpt(text);
+    }
+  }
+
+  recentExchange(tabId, id) {
+    const session = this.sessions.get(id);
+    const exchange = this.exchanges?.get(session);
+    const pending = session?.state === 'working' || session?.state === 'waiting';
+    const status = pending ? 'pending' : 'unknown';
+    if (!exchange || exchange.tabId !== tabId || session.turnId !== exchange.turnId) return { status };
+    const { prompt, response } = exchange;
+    return { status: response ? 'answered' : status,
+      lastPromptAt: session.lastPromptAt, prompt, response };
   }
 
   // What an agent reports of its conversations, applied by that agent's rules: Claude's reports

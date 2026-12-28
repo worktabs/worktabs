@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('host', {
     enable: (on) => ipcRenderer.invoke('mcp:enable', on),
     agent: (agent, changes) => ipcRenderer.invoke('mcp:agent', agent, changes),
     port: (port) => ipcRenderer.invoke('mcp:port', port),
-    add: (name, preset) => ipcRenderer.invoke('mcp:add', name, preset),
+    add: (name, preset, read) => ipcRenderer.invoke('mcp:add', name, preset, read),
     update: (id, changes) => ipcRenderer.invoke('mcp:update', id, changes),
     rotate: (id) => ipcRenderer.invoke('mcp:rotate', id),
     remove: (id) => ipcRenderer.invoke('mcp:remove', id),

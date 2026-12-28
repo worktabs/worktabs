@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
 const test = require('node:test');
+const { CodexObserver } = require('../src/codex/codex-events');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -23,6 +24,7 @@ async function fixture(t) {
   const tabs = new Map([['tab', { id: 'tab', folder, repo: folder, server: 'running' }]]);
   const sessions = new ConversationStore({ now: () => 42 });
   const server = createMcpServer(() => readGrants(file), discovery(tabs, sessions).tools);
+  server.once('listening', () => server.once('close', sessions.trackExchanges()));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
@@ -193,4 +195,105 @@ test('parent attention includes a decision without exposing temporary or child r
   assert.equal(rows[0].attention.children, 1);
   assert.equal(rows[0].id, (await list())[0].id);
   assert.doesNotMatch(JSON.stringify(rows), /private|hidden|internal|parentThreadId/);
+});
+
+test('overview uses saved titles and prompt times, without prompt fallbacks or waking tabs', async t => {
+  const { sessions, tabs, save, list, request } = await fixture(t);
+  tabs.set('tab', { id: 'tab', folder, branch: 'feat/overview', server: 'sleeping',
+    get view() { throw Error('unexpected wake'); } });
+  sessions.restoreHistory('tab', [
+    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12 },
+    { agent: 'codex', threadId: 'second', prompt: 'private prompt' },
+  ]);
+  for (const row of await list()) {
+    for (const key of ['title', 'branch', 'lastPromptAt', 'isCaller']) assert.ok(!(key in row));
+  }
+  const manual = { ...client, parent: { workspace: 'api', conversation: 'claude:first' } };
+  save([{ ...manual, read: 'overview' }]);
+  const rows = await list();
+  assert.deepEqual(rows.map(r => [r.title, r.branch, r.lastPromptAt, r.isCaller]), [
+    ['Check retry', 'feat/overview', 12, null], [null, 'feat/overview', null, null],
+  ]);
+  assert.doesNotMatch(JSON.stringify(rows), /private prompt|first|second/);
+  const params = { name: 'get_recent_exchange', arguments: { id: rows[0].id } };
+  assert.equal((await request({ ...call, params })).body.error.code, -32602);
+  save([{ ...manual, read: 'recent' }]);
+  assert.deepEqual(JSON.parse((await request({ ...call, params })).body.result.content[0].text), { status: 'unknown' });
+  save([{ ...manual, read: 'everything' }]);
+  assert.equal((await request(call)).status, 401);
+});
+
+test('recent exchanges honor live grants and never pair a previous answer with a new request', async t => {
+  const { sessions, tabs, save, list, request } = await fixture(t);
+  const grant = { ...client, read: 'recent' };
+  save([grant]);
+  const { tools } = (await request({ ...call, method: 'tools/list' })).body.result;
+  assert.deepEqual(tools.map(t => [t.name, t.annotations.readOnlyHint]), [
+    ['list_workspaces', true], ['list_conversations', true], ['get_recent_exchange', true],
+  ]);
+  const ask = args => request({ ...call, params: { name: 'get_recent_exchange', arguments: args } });
+  const read = async id => JSON.parse((await ask({ id })).body.result.content[0].text);
+  const send = (hook_event_name, prompt_id, fields = {}) => sessions.handle('tab',
+    { session_id: 'thread', hook_event_name, prompt_id, ...fields }, '11');
+  send('UserPromptSubmit', 'one', { prompt: 'private question' });
+  send('Stop', 'one', { last_assistant_message: 'private reply' });
+  const rows = await list();
+  const { id } = rows[0];
+  assert.doesNotMatch(JSON.stringify([rows, sessions.history('tab'), sessions.snapshot()]), /private/);
+  assert.deepEqual(await read(id), { status: 'answered', lastPromptAt: 42,
+    prompt: { text: 'private question', truncated: false }, response: { text: 'private reply', truncated: false } });
+  for (const args of [{ id: 'thread' }, { id, offset: 1 }, { id, history: true }, {}]) {
+    assert.equal((await ask(args)).body.error.code, -32602);
+  }
+  send('UserPromptSubmit', 'two', { prompt: 'follow up' });
+  send('Stop', 'one', { last_assistant_message: 'stale' });
+  send('SubagentStop', 'two', { agent_id: 'child', last_assistant_message: 'child' });
+  assert.deepEqual(await read(id), { status: 'pending', lastPromptAt: 43,
+    prompt: { text: 'follow up', truncated: false }, response: null });
+  send('Stop', 'two', { last_assistant_message: 'result' });
+  sessions.clearTab('tab', { keepRows: true });
+  tabs.get('tab').server = 'sleeping';
+  assert.equal((await read(id)).response.text, 'result');
+  save([{ ...grant, workspaces: [{ ...scope, conversations: ['codex:thread'] }] }]);
+  assert.deepEqual(await read(id), { status: 'unavailable' });
+  save([{ ...grant, workspaces: [{ ...scope, actions: ['list_workspaces'] }] }]);
+  assert.equal((await ask({ id })).body.error.code, -32602);
+  save([grant]);
+  sessions.archive('tab', 'thread');
+  assert.deepEqual(await read(id), { status: 'unavailable' });
+});
+
+test('recent Codex text comes from live messages and final replies, ignoring previews and commentary', async t => {
+  const { sessions, save, list, request } = await fixture(t);
+  save([{ ...client, read: 'recent' }]);
+  const observer = new CodexObserver(event => sessions.handleCodex('tab', event, '12'), null, true);
+  const send = (method, params) => observer.server({ method, params: { threadId: 'thread', ...params } });
+  send('thread/started', { thread: { id: 'thread', status: { type: 'idle' }, preview: 'private preview' } });
+  const [row] = await list();
+  const read = async () => JSON.parse((await request({ ...call,
+    params: { name: 'get_recent_exchange', arguments: { id: row.id } } })).body.result.content[0].text);
+  assert.equal(row.title, null);
+  assert.deepEqual(await read(), { status: 'unknown' });
+  const start = id => send('turn/started', { turn: { id } });
+  const submit = (turnId, id, text) => send('item/started', { turnId, item: {
+    id, type: 'userMessage', content: [{ type: 'text', text }] } });
+  const answer = (turnId, text, phase) => send('item/completed', { turnId, item: { type: 'agentMessage', text, phase } });
+  const end = id => send('turn/completed', { turn: { id, status: 'completed' } });
+  start('one');
+  submit('one', 'u1', 'P'.repeat(20000));
+  answer('one', 'secret step', 'commentary');
+  assert.equal((await read()).response, null);
+  answer('one', 'R'.repeat(20000), 'final_answer');
+  end('one');
+  assert.deepEqual(await read(), { status: 'answered', lastPromptAt: 42,
+    prompt: { text: 'P'.repeat(16384), truncated: true }, response: { text: 'R'.repeat(16384), truncated: true } });
+  assert.doesNotMatch(JSON.stringify([await list(), sessions.history('tab')]), /preview|secret|PPPP|RRRR/);
+  start('two');
+  assert.deepEqual(await read(), { status: 'pending' });
+  submit('two', 'u2', 'earlier');
+  answer('two', 'old answer', 'final_answer');
+  submit('two', 'u3', 'steer');
+  answer('two', 'secret step', 'commentary');
+  end('two');
+  assert.deepEqual(await read(), { status: 'unknown', lastPromptAt: 44, prompt: { text: 'steer', truncated: false }, response: null });
 });

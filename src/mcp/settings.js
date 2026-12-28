@@ -112,15 +112,16 @@ class LocalMcpSettings {
    * @param {any} config
    * @param {string} name
    * @param {string} preset
+   * @param {string} read
    * @returns {Issued}
    */
-  add(config, name, preset) {
+  add(config, name, preset, read) {
     if (!validName(name) || !presets.includes(preset)) throw new Error('invalid');
     const base = slug(name.trim());
     let id = base;
     for (let n = 2; config.clients.some(/** @param {any} c */ c => c.id === id); n++) id = base + '-' + n;
     const { token, tokenHash } = this.issue(config);
-    config.clients.push({ id, name: name.trim(), tokenHash, access: { preset, exclude: [] } });
+    config.clients.push({ id, name: name.trim(), tokenHash, read, access: { preset, exclude: [] } });
     return { id, token };
   }
 
@@ -153,7 +154,7 @@ class LocalMcpSettings {
       clients: (config?.clients || []).map(/** @param {any} client */ client => ({
         id: client.id, name: client.name || client.id,
         managed: !client.access,
-        preset: client.access?.preset ?? null,
+        preset: client.access?.preset ?? null, read: client.read ?? 'status',
         exclude: client.access?.exclude ?? [],
         visible: this.visible(expanded.clients.find(/** @param {any} c */ c => c.id === client.id)),
       })),
@@ -187,7 +188,7 @@ class LocalMcpSettings {
     const running = this.agentProcs().filter(p => p.agent === agent);
     return {
       enabled: !!saved?.enabled,
-      preset: saved?.access.preset ?? 'view',
+      preset: saved?.access.preset ?? 'view', read: saved ? saved.read ?? 'status' : 'overview',
       exclude: saved?.access.exclude ?? [],
       connected: holders.length,
       earlier: running.filter(p => !held.has(p.tabId + '\0' + p.procId)).length,
@@ -215,7 +216,8 @@ class LocalMcpSettings {
     const actions = new Set([...client.workspaces.flatMap(/** @param {any} s */ s => s.actions),
       ...(client.access ? presetActions[/** @type {keyof typeof presetActions} */ (client.access.preset)] : [])]);
     return { repositories: repositories.size, workspaces, conversations, waiting,
-      tools: ['list_workspaces', 'list_conversations', 'send_message'].filter(name => actions.has(name)).length + destinationTools(client).length };
+      tools: ['list_workspaces', 'list_conversations', 'send_message'].filter(name => actions.has(name)).length +
+        destinationTools(client).length + Number(client.read === 'recent' && actions.has('list_conversations')) };
   }
 
   /**
@@ -236,7 +238,7 @@ class LocalMcpSettings {
    * Turns an agent on or off, or changes what it may do. Off keeps its
    * access for the next time and drops its tokens at once.
    * @param {string} agent
-   * @param {{ enabled?: boolean, preset?: string, exclude?: string[] }} changes
+   * @param {{ enabled?: boolean, preset?: string, read?: string, exclude?: string[] }} changes
    */
   setAgent(agent, changes) {
     if (!mcpOf(agent)) throw new Error('invalid');
@@ -246,7 +248,8 @@ class LocalMcpSettings {
     const exclude = changes.exclude ?? saved?.access.exclude ?? [];
     if (!agentPresets.includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');
     const enabled = changes.enabled ?? saved?.enabled ?? false;
-    config.agents = { ...config.agents, [agent]: { enabled: !!enabled, access: { preset, exclude: [...new Set(exclude)] } } };
+    const read = changes.read ?? (saved ? saved.read ?? 'status' : 'overview');
+    config.agents = { ...config.agents, [agent]: { enabled: !!enabled, read, access: { preset, exclude: [...new Set(exclude)] } } };
     this.save(config);
     if (!enabled) this.tokens?.dropAgent(agent);
     return {};
@@ -269,9 +272,9 @@ class LocalMcpSettings {
   }
 
   /** @param {string} name @param {string} preset */
-  addClient(name, preset) {
+  addClient(name, preset, read = 'overview') {
     const config = this.load();
-    const issued = this.add(config, name, preset);
+    const issued = this.add(config, name, preset, read);
     this.save(config);
     return { issued };
   }
@@ -279,7 +282,7 @@ class LocalMcpSettings {
   /**
    * Entries made by hand keep their scopes. Settings changes only their name.
    * @param {string} id
-   * @param {{ name?: string, preset?: string, exclude?: string[] }} changes
+   * @param {{ name?: string, preset?: string, read?: string, exclude?: string[] }} changes
    */
   updateClient(id, changes) {
     const config = this.load();
@@ -288,8 +291,9 @@ class LocalMcpSettings {
       if (!validName(changes.name)) throw new Error('invalid');
       client.name = changes.name.trim();
     }
-    if (changes.preset !== undefined || changes.exclude !== undefined) {
+    if (changes.preset !== undefined || changes.exclude !== undefined || changes.read !== undefined) {
       if (!client.access) throw new Error('managed');
+      if (changes.read !== undefined) client.read = changes.read;
       const preset = changes.preset ?? client.access.preset;
       const exclude = changes.exclude ?? client.access.exclude;
       if (!presets.includes(preset) || !Array.isArray(exclude) || !exclude.every(item => typeof item === 'string')) throw new Error('invalid');

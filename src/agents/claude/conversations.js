@@ -58,7 +58,7 @@ function handle(store, tabId, input, procId) {
   }
   const submitted = input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId);
   if (submitted) {
-    store.submitted(session, now);
+    store.submitted(session, now, turn, input.prompt);
     session.lastPromptId = turn;
   }
   if (start && turn !== session.turnId) {
@@ -92,6 +92,7 @@ function handle(store, tabId, input, procId) {
     store.setState(id, session, state, now);
   } else if (moved && state) store.timeline.observe(session.seq, state, now);
   session.at = now;
+  if (!input.agent_id && input.hook_event_name === 'Stop') store.answered(session, turn, input.last_assistant_message);
   if (submitted) store.emit('submitted', tabId, id, procId, input.prompt);
   if (turn && procId && !input.agent_id && ['Stop', 'StopFailure'].includes(input.hook_event_name)) {
     store.emit('assignment-end', tabId, id, procId, turn, input.hook_event_name === 'Stop' ? 'completed' : 'failed',

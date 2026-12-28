@@ -177,7 +177,7 @@ test('turning an agent on, off and on again: a token works only while it is on, 
   // Nothing while the agent is off, nor while the listener is not there yet.
   assert.equal((await launch(hooks, 'claude', '100')).status, 204);
   settings.setAgent('claude', { enabled: true });
-  assert.deepEqual(json().agents, { claude: { enabled: true, access: { preset: 'view', exclude: [] } } });
+  assert.deepEqual(json().agents, { claude: { enabled: true, read: 'overview', access: { preset: 'view', exclude: [] } } });
   assert.equal((await launch(hooks, 'claude', '100')).status, 204);
   await start();
 
@@ -190,13 +190,13 @@ test('turning an agent on, off and on again: a token works only while it is on, 
   assert.deepEqual(await tools(port, first.token), ['list_conversations', 'list_workspaces']);
   settings.setAgent('claude', { preset: 'send' });
   assert.deepEqual(await tools(port, first.token), ['list_conversations', 'list_workspaces', 'send_message']);
-  assert.deepEqual(settings.status().agents.claude, { enabled: true, preset: 'send', exclude: [], connected: 1, earlier: 0 });
+  assert.deepEqual(settings.status().agents.claude, { enabled: true, read: 'overview', preset: 'send', exclude: [], connected: 1, earlier: 0 });
 
   settings.setAgent('claude', { enabled: false });
   assert.equal(await tools(port, first.token), 401);
   assert.equal(settings.status().agents.claude.connected, 0);
   // Off keeps the access for next time.
-  assert.deepEqual(json().agents.claude, { enabled: false, access: { preset: 'send', exclude: [] } });
+  assert.deepEqual(json().agents.claude, { enabled: false, read: 'overview', access: { preset: 'send', exclude: [] } });
 
   settings.setAgent('claude', { enabled: true });
   // The dropped token stays dropped: the session has to start again.
@@ -362,12 +362,12 @@ test('Settings says which sessions have access and which started before', t => {
   settings.setEnabled(true);
   settings.setAgent('claude', { enabled: true });
   tokens.issue('claude', 'a', '2');
-  assert.deepEqual(settings.status().agents.claude, { enabled: true, preset: 'view', exclude: [], connected: 1, earlier: 1 });
-  assert.deepEqual(settings.status().agents.codex, { enabled: false, preset: 'view', exclude: [], connected: 0, earlier: 1 });
+  assert.deepEqual(settings.status().agents.claude, { enabled: true, read: 'overview', preset: 'view', exclude: [], connected: 1, earlier: 1 });
+  assert.deepEqual(settings.status().agents.codex, { enabled: false, read: 'overview', preset: 'view', exclude: [], connected: 0, earlier: 1 });
   assert.throws(() => settings.setAgent('gemini', { enabled: true }), /invalid/);
   assert.throws(() => settings.setAgent('codex', { preset: 'everything' }), /invalid/);
   settings.setAgent('codex', { exclude: [repo, repo] });
-  assert.deepEqual(readGrants(file).agents.codex, { enabled: false, access: { preset: 'view', exclude: [repo] } });
+  assert.deepEqual(readGrants(file).agents.codex, { enabled: false, read: 'overview', access: { preset: 'view', exclude: [repo] } });
 });
 
 test('an agent client exists only while the agent is on, and never matches a client in the file', () => {
@@ -528,6 +528,8 @@ test('Codex with Delegate delegates from the thread that makes the call, as its 
     (holder, m) => callerOf(sessions, openTabs(), holder, m, tokens), msg)?.parent?.conversation;
   await report({ threadId: 'boss', turnId: 'turn-1', callId: 'call-1' });
   assert.equal(parentOf(message('call-1')), 'codex:boss');
+  const listed = await invoke(port, token, 'list_conversations', {}, message('call-1').params._meta);
+  assert.deepEqual(listed.map(row => row.isCaller), [true, false]);
   // Not without a reported call, nor when the call names another thread, nor for another request.
   assert.equal(parentOf(message('call-2')), undefined);
   assert.equal(parentOf(message('call-1', 'side')), undefined);
@@ -774,4 +776,27 @@ test('a Codex parent starts a Claude Code child and gets its report back', async
   assert.equal(sent[0].threadId, 'boss');
   assert.equal(sent[0].content.message, 'Worktabs assignment ' + assignment + ' result: exported');
   assert.equal((await begin().run(call)).reply, 'delivered');
+});
+
+test('a read-only agent can identify itself and read a granted thread without sending', async t => {
+  const { port, settings, hooks, start, sessions } = await setup(t);
+  settings.setAgent('claude', { enabled: true, read: 'recent' });
+  await start();
+  const { token } = await launch(hooks, 'claude', '100');
+  assert.deepEqual(await tools(port, token), ['get_recent_exchange', 'list_conversations', 'list_workspaces']);
+  claudeTurn(sessions, 'a', repo, 'other', 'one', '200', true);
+  claudeTurn(sessions, 'a', repo, 'caller', 'two', '100');
+  const list = () => call(port, token, 'list_conversations');
+  const rows = await list();
+  assert.deepEqual(rows.map(r => r.isCaller), [false, true]);
+  const args = { id: rows[0].id };
+  assert.equal((await invoke(port, token, 'get_recent_exchange', args)).response.text, 'Done');
+  claudeTurn(sessions, 'a', repo, 'fresh', 'three', '100');
+  assert.deepEqual((await list()).map(r => r.isCaller), [false, false, true]);
+  settings.setAgent('claude', { exclude: [repo] });
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(await invoke(port, token, 'get_recent_exchange', args), { status: 'unavailable' });
+  settings.setAgent('claude', { exclude: [], read: 'status' });
+  assert.ok(!('isCaller' in (await list())[0]));
+  assert.deepEqual(await tools(port, token), ['list_conversations', 'list_workspaces']);
 });

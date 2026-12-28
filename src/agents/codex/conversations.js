@@ -94,7 +94,8 @@ function handle(store, tabId, input, procId) {
       if (typeof input[key] === 'string' && input[key]) session[key] = input[key];
     }
   }
-  if (input.submitted === true && !input.loaded && !session.subagent) store.submitted(session, now);
+  if (input.submitted === true && !input.loaded && !session.subagent) store.submitted(session, now, turn, input.prompt);
+  if (input.outcome === 'completed' && !input.loaded && !session.subagent) store.answered(session, turn, input.response);
   if (session.work && pendingPromptAt) {
     session.work.pendingPromptAt = session.lastPromptAt || session.subagent ? null : pendingPromptAt;
   }
