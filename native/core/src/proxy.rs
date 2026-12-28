@@ -216,7 +216,11 @@ enum Stop {
 async fn lookup(core: &Core, host: &str, port: u16) -> Result<Vec<IpAddr>, Failure> {
     match parse_ip(host) {
         Some(ip) => Ok(vec![ip]),
-        None => core.resolver.resolve(host, port).await,
+        None => {
+            let found = core.resolver.resolve(host, port).await?;
+            core.names.lock().unwrap().add(host, &found);
+            Ok(found)
+        }
     }
 }
 

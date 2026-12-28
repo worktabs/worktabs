@@ -187,6 +187,14 @@
 .sec-badge.direct { color: var(--sec-direct); }
 .sec-process { margin-left: 8px; color: var(--text-muted); font-weight: 400; font-size: 11.5px; }
 .sec-na { color: var(--text-muted); font-style: italic; }
+/* What ran, on one line: a long command is cut short, and whole in its tooltip */
+.sec-command { display: flex; gap: 10px; align-items: baseline; margin: 1px 0 2px; }
+.sec-programs { flex: none; }
+.sec-programs b { color: var(--text); font-weight: 600; }
+.sec-command code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 11.5px; }
+.sec-command i { color: var(--sec-rejected); font-style: normal; }
+.sec-feed .sec-direct.sec-meta-row td { max-width: 0; }
+#security-view .sec-same { margin-left: 8px; color: var(--text-muted); font: italic 11.5px system-ui, sans-serif; }
 .sec-violation { color: var(--sec-rejected); }
 .sec-code { font-size: 11px; }
 

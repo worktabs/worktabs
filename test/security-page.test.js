@@ -258,6 +258,27 @@ test('a program that went around the core is marked DIRECT everywhere, with its 
   for (const id of ['sec-feed-body', 'sec-new-list', 'sec-table-body']) assert.equal($(id).querySelectorAll('.sec-make').length, 0, id);
 });
 
+test('a program that went around the core says what ran and what started it, and its repeated sockets share a row', async () => {
+  const { view, flush, $, data } = setup();
+  const known = { parents: ['claude.exe', 'bash.exe'], command: 'sync.exe --key ••• now', sameAs: 'example.com' };
+  const direct = { path: 'core-bypass', reason: 'bypass', mode: null, matched: null, unresolved: true, host: '203.0.113.24', kind: null, bytesUp: null, bytesDown: null,
+    source: { process: 'sync.exe', direct: known } };
+  const udp = { ...direct, protocol: 'udp', host: null, port: null, source: { process: 'sync.exe', direct: { ...known, sameAs: null } } };
+  data.records = [record(1, direct), record(2, udp), record(3, udp), record(4, { ...udp, source: { process: 'sync.exe', direct: { ...known, command: 'sync.exe other', sameAs: null } } })];
+  data.newHosts = { total: 1, last: 1, items: [{ ...record(1, direct), number: 1, count: 1, up: null }] };
+  view.show(true);
+  await flush();
+  const lines = $('sec-feed-body').querySelectorAll('tr');
+  assert.equal(lines.length, 6, 'another command has a row of its own');
+  assert.match(lines[1].textContent, /^claude\.exe › bash\.exe › sync\.exesync\.exe othersync\.exe connected by itself/);
+  assert.match(lines[2].textContent, /UDP×2/);
+  assert.deepEqual(texts(lines[3].querySelectorAll('i')), ['•••']);
+  assert.match(lines[4].textContent, /203\.0\.113\.24:443same address as example\.com/);
+  const item = $('sec-new-list').querySelectorAll('.sec-process')[0];
+  assert.equal(item.textContent, 'bash.exe › sync.exe');
+  assert.equal(item.title, 'claude.exe › bash.exe › sync.exe\nsync.exe --key ••• now');
+});
+
 test('new destinations are listed above the tiles whatever the filters, until each is checked', async () => {
   const { view, flush, $, data, emit, actions } = setup();
   const item = (/** @type {number} */ number, /** @type {any} */ fields = {}) => ({

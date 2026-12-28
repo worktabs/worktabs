@@ -21,7 +21,7 @@
  * The source as the view shows and filters it. The agent is not known yet for any
  * path, and the process only for a connection around the core; they stay null rather than guessed.
  * @typedef {{ kind: ActivityEvent['source']['kind'], repository: string | null, worktree: string | null,
- *   environment: string, agent: string | null, process: string | null }} FeedSource
+ *   environment: string, agent: string | null, process: string | null, direct?: import('./direct').Direct }} FeedSource
  */
 /**
  * One row of the feed. `outcome` is how the connection ended: the core reports it for what it
@@ -87,6 +87,7 @@ function feedSource(source, where) {
   return {
     kind: source.kind, repository: source.repository || null, worktree: source.worktree || null,
     environment: where(source), agent: null, process: source.process || null,
+    ...(source.direct ? { direct: source.direct } : {}),
   };
 }
 

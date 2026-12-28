@@ -25,7 +25,7 @@ const { createListeners } = require('./listeners');
  * - `first`: the first connection a tab made to its host on this computer (new-hosts.js).
  * @typedef {{
  *   seq: number, time: number, path: string,
- *   source: { kind: Source['kind'], repository?: string, worktree?: string, process?: string },
+ *   source: { kind: Source['kind'], repository?: string, worktree?: string, process?: string, direct?: import('./direct').Direct },
  *   protocol: string, host: string | null, port: number | null,
  *   action: 'allow' | 'deny', reason: Decision['reason'], rule: string | null, mode: Decision['mode'], scope: string | null,
  *   matched: Decision['matched'] | null, via: Decision['via'], unresolved: boolean,
@@ -38,7 +38,7 @@ const { createListeners } = require('./listeners');
  */
 /** @typedef {'browser' | 'app'} Handoff */
 /**
- * @typedef {{ path: string, source: Source & { process?: string }, destination: Destination | { protocol: string, host: null, port: null },
+ * @typedef {{ path: string, source: Source & { process?: string, direct?: import('./direct').Direct | null }, destination: Destination | { protocol: string, host: null, port: null },
  *   decision: Decision, action?: 'allow' | 'deny', handoff?: Handoff | null, kind?: string | null, connection?: string | null,
  *   outcome?: Partial<Record<keyof Outcome, unknown>> | null }} ActivityInput
  */
@@ -91,6 +91,7 @@ function createActivity({ limit = LIMIT, now = Date.now, first = () => false } =
       if (source.repository) who.repository = source.repository;
       if (source.worktree) who.worktree = source.worktree;
       if (source.process) who.process = source.process;
+      if (source.direct) who.direct = source.direct;
     }
     /** @type {ActivityEvent} */
     const event = {

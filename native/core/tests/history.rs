@@ -66,6 +66,7 @@ fn bypass_history_keeps_unknown_udp_peers_but_only_indexes_known_hosts() {
     direct["path"] = json!("core-bypass");
     direct["protocol"] = json!("tcp");
     direct["source"]["process"] = json!("Code Helper (Plugin)");
+    direct["source"]["direct"] = json!({"parents":["zsh","/private/node"],"command":"node \"a b\"","sameAs":"FOO.example","x":"private"});
     let mut socket = direct.clone();
     socket["id"] = json!(2);
     socket["host"] = Value::Null;
@@ -77,10 +78,13 @@ fn bypass_history_keeps_unknown_udp_peers_but_only_indexes_known_hosts() {
     let rows = analyze(&json!({"op":"history","files":[archive.0],"since":0})).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 2);
     assert_eq!(rows[1]["id"], 3);
+    let known = json!({"parents":["zsh"],"command":"node \"a b\"","sameAs":"foo.example"});
+    assert_eq!(rows[0]["source"]["direct"], known);
     assert!(rows[1]["host"].is_null());
     let hosts = analyze(&json!({"op":"hosts","files":[archive.0],"since":0})).unwrap();
     assert_eq!(hosts["total"], 1);
     assert_eq!(hosts["items"][0]["host"], "direct.test");
+    assert_eq!(hosts["items"][0]["source"]["direct"], known);
     assert_eq!(
         hosts["items"][0]["source"]["process"],
         "Code Helper (Plugin)"
@@ -93,6 +97,8 @@ fn only_returns_valid_fields_and_explicit_scheme_handoffs() {
     edited["url"] = json!("private");
     edited["source"]["headers"] = json!("private");
     edited["source"]["process"] = json!("/private/node");
+    // Only a connection around the core has these.
+    edited["source"]["direct"] = json!({"command":"private"});
     edited["rule"] = json!("private\n");
     edited["matched"] = json!({"action":"allow","reason":"ok","secret":"private"});
     let mut scheme = row(2, 2, "unused");

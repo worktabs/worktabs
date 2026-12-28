@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const net = require('net');
 const { CoreProcess } = require('./core-process');
+const { directOf } = require('./direct');
 
 /** @typedef {InstanceType<typeof CoreProcess>} Core */
 const { proxyAddress, proxyEnv, readUpstream, upstreamLabel } = require('./core-env');
@@ -425,7 +426,7 @@ function createCoreService({
     const known = event.protocol === 'tcp' ? protocolOf('CONNECT', event.port) : 'udp';
     const destination = event.host === null ? { protocol: known, host: null, port: null } : parseDestination({ protocol: known, host: event.host, port: event.port });
     if (!scope || !destination) return;
-    const source = { ...scope.source, process: typeof event.process === 'string' ? event.process : '' };
+    const source = { ...scope.source, process: typeof event.process === 'string' ? event.process : '', direct: directOf(event) };
     if (event.event === 'bypassOpened') {
       connections?.opened(run, event.conn, source, false, BYPASS);
       connections?.destination(run, event.conn, destination, null);

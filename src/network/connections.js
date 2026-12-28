@@ -58,7 +58,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
   /**
    * @param {number} run
    * @param {unknown} conn
-   * @param {import('./policy').Source & { process?: string }} source the scope's
+   * @param {import('./policy').Source & { process?: string, direct?: import('./direct').Direct | null }} source the scope's
    * @param {boolean} upstream whether the scope chains through the user's own proxy
    * @param {string} [path]
    */
@@ -72,6 +72,7 @@ function createConnections({ now = Date.now, schedule = unrefTimer } = {}) {
       if (source.repository) who.repository = source.repository;
       if (source.worktree) who.worktree = source.worktree;
       if (source.process) who.process = source.process;
+      if (source.direct) who.direct = source.direct;
     }
     const time = now();
     open.set(key, {

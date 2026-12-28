@@ -88,9 +88,11 @@ test('an agent reads the new destinations and marks the ones it names', async (t
 
 test('an agent is told which destinations a program reached around the core, and which program', async (t) => {
   const { hosts, use } = await fixture(t, access('view'));
-  hosts.seen(row('203.0.113.24', { ...tab(fix, api), process: 'sync.exe' }, { path: 'core-bypass', reason: 'bypass', bytesUp: null, bytesDown: null }));
+  hosts.seen(row('203.0.113.24', { ...tab(fix, api), process: 'sync.exe',
+    direct: { parents: ['bash.exe'], command: 'sync.exe now', sameAs: 'example.com' } }, { path: 'core-bypass', reason: 'bypass', bytesUp: null, bytesDown: null }));
   const [found] = (await use('list_new_destinations')).destinations;
   assert.deepEqual([found.host, found.from, found.direct, found.process, found.bytesSent], ['203.0.113.24', 'tools', true, 'sync.exe', null]);
+  assert.deepEqual([found.startedBy, found.command, found.sameAddressAs], [['bash.exe'], 'sync.exe now', 'example.com']);
 });
 
 test('nothing of an excluded repository is listed or marked, nor a destination of no known tab', async (t) => {
