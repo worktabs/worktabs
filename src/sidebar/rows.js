@@ -152,6 +152,25 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return button;
   }
 
+  function appendCounts(row, { uncommitted, unpushed }) {
+    if (!uncommitted && !unpushed) return;
+    const counts = el('span', 'git-counts');
+    function add(kind, mark, count, label) {
+      const part = el('span', kind);
+      part.setAttribute('role', 'img');
+      part.setAttribute('aria-label', label);
+      part.title = label;
+      part.append(icon(mark), count > 99 ? '99+' : String(count));
+      counts.append(part);
+      row.title += '\n' + label;
+    }
+    if (uncommitted) add('uncommitted', 'checkPending', uncommitted,
+      uncommitted === 1 ? t('1 uncommitted file') : t('{count} uncommitted files', { count: uncommitted }));
+    if (unpushed) add('unpushed', 'unpushed', unpushed,
+      unpushed === 1 ? t('1 unpushed commit') : t('{count} unpushed commits', { count: unpushed }));
+    row.append(counts);
+  }
+
   // A worktree (or an open folder outside git). Clicking it opens it as a tab, or switches to its
   // tab; an open one can be closed here and has the tab's menu. `loose`: in the group of folders
   // outside any repository, where no repository row says whether it is in WSL.
@@ -173,6 +192,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     // branch, slashes as dashes (worktreeFolder in worktrees.js). The row keeps its width for the
     // name and the pull request.
     if (branch && branch.replace(/\//g, '-') !== name) row.append(el('span', 'detail branch', branch));
+    if (folder.counts) appendCounts(row, folder.counts);
     if (folder.issue) row.append(numberButton(folder, 'issue'));
     // The branch's pull request, when it has one. The one it was made from shows by its number
     // until its state is read, or when it cannot be (without gh); once read, a number the

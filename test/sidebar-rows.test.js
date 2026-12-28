@@ -51,6 +51,21 @@ function setup({ select = {}, state = {} } = {}) {
   return { rows, calls, activityClocks };
 }
 
+test('Projects shows just the positive Git counts, with exact totals on hover and for screen readers', () => {
+  const { rows } = setup();
+  const folder = { path: '/repo', name: 'primary', main: true, branch: 'main' };
+  const render = (uncommitted, unpushed) => rows.renderFolder({ ...folder, counts: { uncommitted, unpushed } });
+  assert.equal(render(0, 0).querySelector('.git-counts'), null);
+  assert.equal(render(1, null).querySelector('.unpushed'), null);
+  assert.equal(render(0, 2).querySelector('.uncommitted'), null);
+  const row = render(104, 1);
+  assert.equal(row.querySelector('.uncommitted').textContent, '99+');
+  assert.equal(row.querySelector('.uncommitted').getAttribute('aria-label'), '104 uncommitted files');
+  assert.equal(row.querySelector('.unpushed').textContent, '1');
+  assert.equal(row.querySelector('.unpushed').title, '1 unpushed commit');
+  assert.match(row.title, /104 uncommitted files\n1 unpushed commit/);
+});
+
 test('Projects updates the inline time and keeps progress in the tooltip and accessible label', () => {
   const { rows, activityClocks } = setup({ select: { movedTo: () => 'feature' } });
   const row = rows.renderConversation({ id: 'tab' }, {

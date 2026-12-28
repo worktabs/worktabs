@@ -10,7 +10,7 @@ function fixture() {
   const state = { worktrees: new Map(), savedWorktrees: new Map(), github: new Map([['/repo', {}]]), pulls: new Map(), expanded: new Set(['/repo']) };
   const requests = []; const timers = new Map(); let clock = 100; let changes = 0; let query = { branches: ['topic'], numbers: [], heads: ['oid'] };
   const read = (kind) => { const request = deferred(); requests.push({ kind, ...request }); return request.promise; };
-  const data = new SidebarData({ state, host: { getWorktrees: () => read('worktrees'), github: () => read('github'), pullRequests: () => read('pulls') }, changed: () => changes++, groups: () => [group], pullBranches: () => query, checksRunning: (result) => [...result.heads.values()].some((c) => c.state === 'pending'), now: () => clock, schedule: (fn, ms) => { const id = Symbol(); timers.set(id, { fn, ms }); return id; }, cancel: (id) => timers.delete(id) });
+  const data = new SidebarData({ state, host: { getWorktrees: () => read('worktrees'), worktreeCounts: (folder) => read(folder), github: () => read('github'), pullRequests: () => read('pulls') }, changed: () => changes++, groups: () => [group], pullBranches: () => query, checksRunning: (result) => [...result.heads.values()].some((c) => c.state === 'pending'), now: () => clock, schedule: (fn, ms) => { const id = Symbol(); timers.set(id, { fn, ms }); return id; }, cancel: (id) => timers.delete(id) });
   return { state, requests, timers, data, changes: () => changes, time: (value) => { clock = value; }, query: (value) => { query = value; } };
 }
 const found = (state = 'success') => ({ pulls: {}, heads: { oid: { state } } });
@@ -94,6 +94,54 @@ test('worktree entries removed during a read and replies after disposal cannot r
   const next = f.data.worktrees(group); f.requests[0].resolve([{ path: '/old' }]); await old;
   assert.equal(f.state.worktrees.get('/repo').status, 'loading');
   f.data.dispose(); const changes = f.changes(); f.requests[1].resolve([]); await next;
+  assert.equal(f.changes(), changes);
+});
+
+test('counts do not hold up worktrees, and only the latest list can update the row', async () => {
+  const f = fixture();
+  const counts = { uncommitted: 3, unpushed: 1 };
+  const reload = async () => {
+    const read = f.data.worktrees(group);
+    f.requests.at(-1).resolve([{ path: group.path }]);
+    await read;
+    return f.requests.at(-1);
+  };
+  const row = () => f.state.worktrees.get(group.key).items[0];
+  const slow = await reload();
+  assert.equal(row().path, group.path);
+  const next = await reload();
+  next.resolve(counts);
+  await new Promise(setImmediate);
+  assert.deepEqual(row().counts, counts);
+  slow.resolve({ uncommitted: 0, unpushed: 0 });
+  await new Promise(setImmediate);
+  assert.deepEqual(row().counts, counts);
+  const clean = await reload();
+  assert.deepEqual(row().counts, counts);
+  clean.resolve({ uncommitted: 0, unpushed: 0 });
+  await new Promise(setImmediate);
+  assert.equal(row().counts.uncommitted, 0);
+});
+
+test('counts share a limit across repositories and skip queued rows after collapse', async () => {
+  const f = fixture();
+  const read = f.data.worktrees(group);
+  f.requests[0].resolve([{ path: '/a' }, { path: '/b' }]);
+  await read;
+  f.state.expanded.add('/other');
+  const next = f.data.worktrees({ path: '/other' });
+  f.requests.at(-1).resolve([{ path: '/other' }, { path: '/topic' }]);
+  await next;
+  assert.deepEqual(f.requests.map((r) => r.kind), ['worktrees', '/a', '/b', 'worktrees']);
+  f.requests[1].reject(new Error('offline'));
+  await new Promise(setImmediate);
+  assert.equal(f.requests.at(-1).kind, '/other');
+  f.state.expanded.delete('/other');
+  const changes = f.changes();
+  f.requests.at(-1).resolve({ uncommitted: 1, unpushed: 2 });
+  f.requests[2].resolve({ uncommitted: 0, unpushed: null });
+  await new Promise(setImmediate);
+  assert.equal(f.requests.length, 5);
   assert.equal(f.changes(), changes);
 });
 

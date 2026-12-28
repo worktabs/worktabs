@@ -103,7 +103,7 @@ const { HarnessRecord } = require('./harness/harness-record');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
-const { createPullMemo, createStalledFeed, readChanges, readWorktreeFacts } = require('./repos/stalled');
+const { createPullMemo, createStalledFeed, readChanges, readWorktreeCounts, readWorktreeFacts } = require('./repos/stalled');
 const { usageSources } = require('./usage/usage-sources');
 const { createUsageFeed } = require('./usage/usage-view');
 const { worktreeLister } = require('./usage/worktree-paths');
@@ -1813,6 +1813,7 @@ registerIpc(ipcMain, appIpcRoutes({
     await Promise.all([refreshRepos({ again: true }), lifecycle.refreshWslRepos()]);
     return repoMessage();
   },
+  worktreeCounts: (folder) => readWorktreeCounts(folder, runGit),
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
   suggestBranch: suggestWorktreeBranch,

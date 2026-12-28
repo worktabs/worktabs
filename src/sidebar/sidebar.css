@@ -677,9 +677,26 @@ main [role='tree'] {
 }
 
 .row.worktree .name { flex-shrink: 0.4; }
+.row.worktree .name:has(+ .git-counts) { flex-shrink: 1; }
 .row.worktree .branch { flex-shrink: 1.5; }
 .row.worktree .pull { margin-left: auto; }
 .row.worktree .pull ~ .close { margin-left: 0; }
+
+.git-counts, .git-counts > span {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Take up spare space before the buttons' auto margins, leaving them in place
+   when a narrow row hides the counts. */
+.git-counts { flex: 1 0 auto; justify-content: flex-end; gap: 4px; }
+.git-counts .icon { width: 12px; height: 12px; stroke-width: 2; }
+.git-counts .uncommitted .icon { color: var(--quota-warning); }
+.git-counts .unpushed .icon { color: var(--state-working); }
+
 .row.conversation .name { flex: 1; }
 .row.conversation .name:has(+ .session-children) { flex: 0 1 auto; }
 .row.conversation .session-children { flex: none; margin-right: auto; }
@@ -765,10 +782,17 @@ main [role='tree'] {
     --indent-conversation: calc(var(--indent-worktree) + 14px);
   }
   .row { gap: 5px; }
-  .row.worktree:has(.pull) .state { display: none; }
+  .row.worktree:has(.pull, .git-counts) .state,
+  .row.worktree:has(.issue):has(.pull) .git-counts { display: none; }
   .row.conversation .dot:last-child { margin-right: 25px; }
   .row.conversation .destination,
   .row.conversation:has(.handoff) .elapsed { display: none; }
+}
+
+@container tree (max-width: 248px) {
+  .row.worktree:has(.git-counts) .name { flex-shrink: 1; }
+  .row.worktree:has(.git-counts) .branch,
+  .row.worktree:has(.pull, .issue) .git-counts { display: none; }
 }
 
 @container tree (max-width: 224px) {
