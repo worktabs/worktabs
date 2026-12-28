@@ -5,7 +5,8 @@ set -eu
 id=io.github.worktabs.worktabs
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 entry=$data/applications/$id.desktop
-icon=$data/icons/hicolor/1024x1024/apps/$id.png
+# The theme lists no folder for 1024 px images, so a desktop would not find one there.
+icon=$data/icons/hicolor/scalable/apps/$id.svg
 
 if [ "${1:-}" = --remove ]; then
   rm -f "$entry" "$icon"
@@ -23,7 +24,7 @@ fi
 # backslash, and % starts a field code.
 quoted=$(printf '%s' "$app" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')
 mkdir -p "$(dirname -- "$entry")" "$(dirname -- "$icon")"
-cp "$resources/icon.png" "$icon"
+cp "$resources/icon.svg" "$icon"
 cat > "$entry" <<EOF
 [Desktop Entry]
 Type=Application

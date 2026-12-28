@@ -16,7 +16,7 @@ test('the menu entry has the name the window reports, and starts the program in 
   const resources = path.join(app, 'resources');
   fs.mkdirSync(resources, { recursive: true });
   fs.writeFileSync(path.join(app, LINUX_EXE), '', { mode: 0o755 });
-  fs.writeFileSync(path.join(resources, 'icon.png'), 'icon');
+  fs.writeFileSync(path.join(resources, 'icon.svg'), 'icon');
   fs.copyFileSync(source, path.join(resources, 'add-to-menu.sh'));
   const run = (...args) => spawnSync('/bin/sh', [path.join(resources, 'add-to-menu.sh'), ...args], { encoding: 'utf8', env: { ...process.env, XDG_DATA_HOME: path.join(dir, 'data') } });
   assert.equal(run().status, 0);
@@ -25,8 +25,13 @@ test('the menu entry has the name the window reports, and starts the program in 
   const text = fs.readFileSync(entry, 'utf8');
   assert.ok(text.includes(`\nExec="${dir}/my \\\\$apps 100%%/worktabs"\n`), text);
   assert.ok(text.includes(`\nIcon=${desktopName.replace(/\.desktop$/, '')}\n`));
+  // Desktops look only in the folders that the hicolor theme lists; 1024x1024 is not one.
+  const icon = path.join(dir, 'data', 'icons', 'hicolor', 'scalable', 'apps', desktopName.replace(/\.desktop$/, '.svg'));
+  assert.equal(fs.readFileSync(icon, 'utf8'), 'icon');
+  assert.ok(build.linux.fileOptions.extraResources.some(({ from, to }) => from === 'build/icon.svg' && to === 'icon.svg'));
   assert.equal(run('--remove').status, 0);
   assert.equal(fs.existsSync(entry), false);
+  assert.equal(fs.existsSync(icon), false);
 });
 
 test('the Linux build names its program as the updater looks for it', () => {
