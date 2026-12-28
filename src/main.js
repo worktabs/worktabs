@@ -1986,8 +1986,9 @@ app.whenReady().then(async () => {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
       destinations: { hosts: outboundHosts, recording: () => config.outboundRecording },
       policy: async (tab, agent) => {
-        // A child assignment can arrive before its new tab has a launch profile.
-        if (accounts) {
+        // A new tab may still be applying the launch profile or starting the WSL agent
+        // that locates Claude's settings in the distribution.
+        if (accounts || parseWslPath(tab.folder)) {
           await lifecycle.starts.get(tab.id);
           if (tab.server !== 'running') return 'unknown';
         }
