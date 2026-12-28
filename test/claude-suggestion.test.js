@@ -25,7 +25,13 @@ function sidebar({ inSidebar = true, failSend = false } = {}) {
   const source = session('plan');
   const sessions = {
     context, activeSession: { value: source },
-    async createSession() { return this.activeSession.value = session('default'); },
+    sessions: { value: [source] },
+    async createSession() {
+      const next = session('default');
+      this.sessions.value = [next, ...this.sessions.value];
+      this.activeSession.value = next;
+      return next;
+    },
   };
   const task = { prompt: 'Verify the sample', permissionMode: 'plan' };
   const start = (request = task) => connection.startNewConversationTab(undefined, undefined, undefined, request);
@@ -53,10 +59,11 @@ test('Start session sends the suggestion once in a fresh sidebar conversation wi
   assert.equal(editor.length, 0);
   const session = sessions.activeSession.value;
   assert.notEqual(session, source);
+  assert.ok(sessions.sessions.value.includes(source));
   assert.deepEqual(sent, [{ session, mode: 'plan', text: task.prompt }]);
 });
 
-test('an editor chat, an unknown task or unsupported session API keeps Claude Code’s own action', async () => {
+test('an editor chat, an unknown task or unsupported session API keeps the native action', async () => {
   for (const change of ['editor', 'task', 'api']) {
     const { editor, sent, click, sessions, task } = sidebar({ inSidebar: change !== 'editor' });
     if (change === 'api') delete sessions.createSession;
@@ -74,4 +81,32 @@ test('a send failure reaches the button without retrying the task in an editor',
   assert.equal(editor.length, 0);
   await start();
   assert.equal(editor.length, 1);
+});
+
+test('an unsupported new session falls back before sending any task', async () => {
+  const { sessions, click, sent, editor, task } = sidebar();
+  sessions.createSession = async () => sessions.activeSession.value = {};
+  await click();
+  assert.deepEqual(editor, [[undefined, undefined, undefined, task]]);
+  assert.deepEqual(sent, []);
+});
+
+test('a refused permission mode never sends the task, even if the panel already shows the requested mode', async () => {
+  for (const optimistic of [false, true]) {
+    const { sessions, click, sent, editor } = sidebar();
+    const create = sessions.createSession.bind(sessions);
+    sessions.createSession = async () => {
+      const next = await create();
+      next.setPermissionMode = async mode => {
+        if (optimistic) {
+          next.permissionMode.value = mode;
+          return 'refused';
+        }
+      };
+      return next;
+    };
+    await assert.rejects(click());
+    assert.deepEqual(sent, []);
+    assert.deepEqual(editor, []);
+  }
 });
