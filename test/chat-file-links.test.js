@@ -115,6 +115,20 @@ test('links clicked while a page is still opening each go where they should', as
   assert.deepEqual(page.agent, ['notes.md', 'page.html']);
 });
 
+test('a link that decodes to a network path is not looked up, and stays with the agent', { skip: process.platform !== 'win32' }, async () => {
+  for (const [tabFolder, folder] of [['C:\\repo', '/c:/repo'], ['\\\\wsl.localhost\\Ubuntu\\home\\me\\app', '/home/me/app']]) {
+    const looked = [];
+    const page = chat({ tabFolder, folder, stat: async (file) => { looked.push(path.normalize(file)); return { isFile: () => true }; } });
+    const targets = ['/%5Cattacker.example%5Cshare%5Cpage.html', '%5C%5Cattacker.example%5Cshare%5Cpage.html', '/%5C%5Cattacker.example/share/page.html',
+      'file:///%5Cattacker.example%5Cshare%5Cpage.html', 'file://attacker.example/share/page.html', '/%5C%3F%5CUNC%5Cattacker.example%5Cshare%5Cpage.html',
+      '/..%5C..%5C..%5C%5Cattacker.example%5Cshare%5Cpage.html', '//attacker.example/share/page.html'];
+    for (const target of targets) await page.click(page.link(target, { reference: false }));
+    const outside = looked.filter((file) => !/^[a-z]:\\/i.test(file) && !file.startsWith('\\\\wsl.localhost\\Ubuntu\\'));
+    assert.deepEqual(outside, [], tabFolder);
+    page.gone();
+  }
+});
+
 test('a page in WSL opens by its Windows path, and one on an SSH host stays in the editor', { skip: process.platform !== 'win32' }, async () => {
   const stat = async () => ({ isFile: () => true });
   const wsl = chat({ tabFolder: '\\\\wsl.localhost\\Ubuntu\\home\\me\\app', folder: '/home/me/app', stat });

@@ -3,6 +3,7 @@ const path = require('node:path');
 const { chatAgent } = require('./chat-frames');
 const { localPath } = require('./hook-events');
 const { firstAnswer } = require('./secondary-sidebar');
+const { parseLinuxPath } = require('../wsl/wsl');
 
 const LINK_AGE_MS = 3000;
 // Claude Code's tool rows (Read, Edit, Write) link to "#!" and open the file by script, so the
@@ -101,14 +102,25 @@ function filePath(value, folder, reference) {
 
 const folderOf = (contents) => new URL(contents.getURL()).searchParams.get('folder');
 
+// Whether looking a file up stays on this computer: on Windows a drive, or the tab's own WSL
+// distribution. Any other \\host path makes Windows connect to that host, and may send it the
+// user's sign-in, before the outbound rules are asked.
+function onThisComputer(file, tabFolder) {
+  if (process.platform !== 'win32' || /^[a-z]:\\/i.test(file)) return true;
+  const distro = parseLinuxPath(tabFolder)?.distro;
+  return Boolean(distro) && parseLinuxPath(file)?.distro === distro;
+}
+
 // Opens the page a chat link names with `openFile`, which resolves whether it did. False when the
 // app cannot read the file, as in an SSH tab, the outbound rules deny it, or nothing opened it.
 async function openPage(link, { folder, tabFolder, openFile, stat }) {
   try {
     const target = linkedPath(link.target, folder, link.reference);
-    const file = target && localPath(tabFolder, target.replace(/^\/(?=[a-z]:\/)/i, ''));
-    if (!file || !path.isAbsolute(file) || !(await stat(file)).isFile()) return false;
-    return await openFile(path.normalize(file));
+    if (!target) return false;
+    // Normalized first: a decoded link can hide a network path behind other separators.
+    const file = path.normalize(localPath(tabFolder, target.replace(/^\/(?=[a-z]:\/)/i, '')));
+    if (!path.isAbsolute(file) || !onThisComputer(file, tabFolder) || !(await stat(file)).isFile()) return false;
+    return await openFile(file);
   } catch {
     return false;
   }
