@@ -187,6 +187,56 @@ test('platform builds that are all too new fall back to an old enough universal 
   assert.deepEqual(told, [{ version: '3.0.0', published: daysAgo(1), eligibleAt: NOW + 6 * 24 * 60 * 60 * 1000 }]);
 });
 
+// The full list as Open VSX gives it: 100 entries a page, the highest version first.
+const pages = (platform, entries, size = 100) => Object.fromEntries(Array.from({ length: Math.ceil(entries.length / size) }, (_, n) =>
+  [`${platform}&includeAllVersions=true${n ? `&offset=${n * size}` : ''}`, { offset: n * size, totalSize: entries.length, extensions: entries.slice(n * size, (n + 1) * size) }]));
+
+test('releases behind a page of pre-releases are found before an old universal one (#676)', async () => {
+  const codex = (version, days, options = {}) => ({ ...entry(version, { platform: 'linux-x64', ...options }), timestamp: daysAgo(days) });
+  const platform = query('openai.chatgpt', 'linux-x64');
+  const previews = Array.from({ length: 99 }, (_, n) => codex(`26.5${String(1300 - n).padStart(4, '0')}.1`, n / 2, { preRelease: true }));
+  const { fetch, asked } = fakeFetch({
+    [platform]: { extensions: [previews[0]] },
+    ...pages(platform, [...previews, codex('26.1218.102019', 0.5), codex('26.1218.51550', 5), codex('26.1218.42203', 6), ...Array.from({ length: 150 }, (_, n) => codex(`26.${1100 - n}.1`, 30 + n))]),
+    [query('openai.chatgpt', 'universal')]: { extensions: [codex('0.4.78', 300, { platform: 'universal' })] },
+  });
+  const told = [];
+  const release = await createOpenVsx({ fetch, now: () => NOW }).latestRelease('openai.chatgpt', 'linux-x64', '1.145.2', 2, (waiting) => told.push(waiting));
+  assert.equal(release.version, '26.1218.51550');
+  assert.equal(release.targetPlatform, 'linux-x64');
+  // The one still waiting was on the page before.
+  assert.equal(release.heldBack, '26.1218.102019');
+  assert.equal(told[0].version, '26.1218.102019');
+  // The third page and universal were not needed.
+  assert.deepEqual(asked.map((url) => url.slice(platform.length)), ['', '&includeAllVersions=true', '&includeAllVersions=true&offset=100']);
+});
+
+test('all pages are read when no release is old enough, and an answer without an end stops', async () => {
+  const platform = query('anthropic.claude-code', 'win32-x64');
+  const { fetch } = fakeFetch({ [platform]: { extensions: [claude('2.1.300', 0.5)] },
+    ...pages(platform, Array.from({ length: 120 }, (_, n) => claude(`2.1.${300 - n}`, 0.5 + n / 100))) });
+  const told = [];
+  assert.equal(await createOpenVsx({ fetch, now: () => NOW }).latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 7, (waiting) => told.push(waiting)), null);
+  // The oldest is on the second page: it is the first to reach the age.
+  assert.equal(told[0].version, '2.1.300');
+  assert.equal(Math.round((told[0].eligibleAt - NOW) / 36e5), Math.round((7 - 1.69) * 24));
+  let count = 0;
+  const endless = async () => { count++; return new Response(JSON.stringify({ totalSize: 1e9, extensions: [claude('2.1.300', 0.5)] })); };
+  assert.equal(await createOpenVsx({ fetch: endless, now: () => NOW }).latestRelease('anthropic.claude-code', 'win32-x64', '1.145.2', 7), null);
+  assert.ok(count < 50, `${count} requests`);
+});
+
+test('a page that cannot be read fails the lookup instead of taking an older universal release', async () => {
+  const platform = query('openai.chatgpt', 'win32-x64');
+  const { fetch } = fakeFetch({
+    [platform]: { extensions: [entry('26.51300.1', { preRelease: true })] },
+    ...pages(platform, Array.from({ length: 150 }, (_, n) => entry(`26.${51300 - n}.1`, { preRelease: true }))),
+    [`${platform}&includeAllVersions=true&offset=100`]: () => new Response('busy', { status: 503 }),
+    [query('openai.chatgpt', 'universal')]: { extensions: [entry('0.4.78', { platform: 'universal' })] },
+  });
+  await assert.rejects(createOpenVsx({ fetch }).latestRelease('openai.chatgpt', 'win32-x64', '1.145.2'), /HTTP 503/);
+});
+
 test('a failure to read the version times fails the lookup instead of taking the latest', async () => {
   const platform = query('anthropic.claude-code', 'win32-x64');
   const { fetch } = fakeFetch({
