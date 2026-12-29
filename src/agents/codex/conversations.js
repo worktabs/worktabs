@@ -115,6 +115,7 @@ function handle(store, tabId, input, procId) {
     store.emit('assignment-end', tabId, id, procId, turn, input.outcome, input.report);
   }
   store.emit('change', tabId);
+  return true;
 }
 
 // `cwd` is the folder of the last command, or the thread's before any. A thread only loaded or idle

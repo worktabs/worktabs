@@ -79,7 +79,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
       if (tab) harness.takeHook(tab, local);
       return;
     }
-    sessions.handle(tabId, local, procId);
+    const accepted = sessions.handle(tabId, local, procId);
     onToolUsed(tabId, input);
     if (tab) {
       // The paths the record keeps are compared with the session's own (Linux paths in WSL);
@@ -87,7 +87,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
       harness.takeHook(tab, { ...input, agent_transcript_path: local.agent_transcript_path });
       const session = sessions.sessions?.get(input.session_id);
       if (session) tabOfSession.set(session, tab);
-      worked(tab, 'claude', input.session_id, input);
+      if (accepted) worked(tab, 'claude', input.session_id, input);
     }
     if (tab && STARTING_HOOKS.has(input.hook_event_name)) conversationStarted(tab);
   });
@@ -102,8 +102,8 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
   hooks.on('codex', (tabId, input, procId) => {
     const tab = tabs.get(tabId);
     if (!live(tab)) return;
-    sessions.handleCodex(tabId, { ...input, cwd: localPath(tab.folder, input.cwd) }, procId);
-    worked(tab, 'codex', providerOf('codex').conversations.rowId?.(tabId, input.threadId), input);
+    const accepted = sessions.handleCodex(tabId, { ...input, cwd: localPath(tab.folder, input.cwd) }, procId);
+    if (accepted) worked(tab, 'codex', providerOf('codex').conversations.rowId?.(tabId, input.threadId), input);
     if (input.loaded) conversationStarted(tab);
   });
   hooks.on('agent-start', (tabId, agent, procId) => {

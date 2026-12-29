@@ -105,6 +105,7 @@ function handle(store, tabId, input, procId) {
       input.last_assistant_message);
   }
   store.emit('change', tabId);
+  return true;
 }
 
 // The claude that ran the conversation is gone, and its turn and background commands with it.

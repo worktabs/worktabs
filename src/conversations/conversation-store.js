@@ -210,15 +210,15 @@ class ConversationStore extends EventEmitter {
   // What an agent reports of its conversations, applied by that agent's rules: Claude's reports
   // are its hooks, Codex's the events of its app-server.
   report(agent, tabId, input, procId) {
-    providerOf(agent).conversations.handle(this, tabId, input, procId);
+    return providerOf(agent).conversations.handle(this, tabId, input, procId);
   }
 
   handle(tabId, input, procId = null) {
-    this.report('claude', tabId, input, procId);
+    return this.report('claude', tabId, input, procId);
   }
 
   handleCodex(tabId, input, procId) {
-    this.report('codex', tabId, input, procId);
+    return this.report('codex', tabId, input, procId);
   }
 
   // Gives a conversation to the process that runs it now. The one before is retired, and what was

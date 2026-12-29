@@ -1684,4 +1684,21 @@ test('a conversation on main is listed, and named in Sessions, under the worktre
   update({ tabs: [structuredClone(tab)], repoUsed: {}, removing: [] });
   assert.deepEqual(names(), ['main', 'Fix it']);
   assert.equal(conversation().querySelector('.visiting-home'), null);
+
+  // Sessions follows a folded repository too, also when the window comes back to the front.
+  const group = () => document.querySelectorAll('#open-tree .row.repo').find((row) => !row.classList.contains('owner'));
+  group().click();
+  assert.equal(group().getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(names(), []);
+  document.getElementById('sessions-view').click();
+  const reloaded = async (paths) => {
+    await reload(paths);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  worktrees.push({ path: task, branch: 'fix/task', main: false });
+  await reloaded([repo]);
+  assert.match(branch(), /fix\/task/);
+  worktrees.pop();
+  await reloaded(null);
+  assert.match(branch(), /main/);
 });

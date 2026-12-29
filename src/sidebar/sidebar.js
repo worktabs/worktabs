@@ -840,8 +840,8 @@ setInterval(tickElapsed, 10 * 1000);
 // the window coming to the front (see loadPulls).
 window.host.onReloadWorktrees(async (paths) => {
   // Sessions also names the worktrees of folded repositories with open tabs.
-  const folded = paths ? groups().filter((g) => g.git && g.tabs.length && !state.expanded.has(g.key) && paths.some((p) => keyOf(p) === g.key)) : [];
-  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => loadWorktrees(group, true))]);
+  const folded = groups().filter((g) => g.git && g.tabs.length && !state.expanded.has(g.key) && (!paths || paths.some((p) => keyOf(p) === g.key)));
+  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => loadWorktrees(group, Boolean(paths)))]);
   for (const group of expandedRepos(paths)) loadPulls(group, paths ? 'now' : 'stale');
 });
 // The event may arrive before the catalog. Remember the key even in that case.

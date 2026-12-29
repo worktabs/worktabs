@@ -105,23 +105,49 @@ test('a result is dropped when the conversation is gone or has moved to another 
   assert.deepEqual(f.shown(), ['/b']);
 });
 
+// The real store and hooks of a tab on `folder`, `worked` gets what the hooks report.
+function wired(folder, worked) {
+  const store = new ConversationStore();
+  const hooks = new EventEmitter();
+  wireHooks({
+    hooks, tabs: new Map([['tab', { id: 'tab', folder, server: 'running' }]]), sessions: store,
+    accountUsage: undefined, usagePolling: undefined, pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {},
+    readTheme: () => {}, reveal: () => {}, exists: () => true,
+    harness: { takeHook: () => {}, takeCodex: () => {}, takeTranscript: () => {} },
+    workPlaces: { worked },
+  });
+  return { store, hooks };
+}
+
+test('a report of a turn that is over does not say where the conversation works', () => {
+  const seen = [];
+  const { hooks } = wired(main, (_tab, id, folders) => seen.push([id, ...folders]));
+  const folder = (name) => path.join(main, name);
+  const codex = (turnId, name, extra) => hooks.emit('codex', 'tab', { threadId: 't', turnId, state: 'working', conversation: true, cwd: folder(name), ...extra }, 'p');
+  codex('old', 'a', { started: true });
+  codex('new', 'b', { started: true });
+  codex('old', 'c');
+  assert.deepEqual(seen, [['codex:tab:t', folder('a')], ['codex:tab:t', folder('b')]]);
+  seen.length = 0;
+  const claude = (hook_event_name, prompt_id, name) => hooks.emit('hook', 'tab',
+    { hook_event_name, prompt_id, session_id: 's', prompt: 'go', tool_name: 'Bash', tool_input: { command: 'make' }, cwd: folder(name) }, 'p');
+  claude('UserPromptSubmit', 'old', 'a');
+  claude('UserPromptSubmit', 'new', 'a');
+  claude('PostToolUse', 'old', 'c');
+  claude('PostToolUse', 'new', 'b');
+  assert.deepEqual(seen, [['s', folder('b')]]);
+});
+
 test('a tool call that changes into a new worktree, nested or not, puts it on the conversation', async (t) => {
   const repo = makeRepo(tempDir(t));
   const nested = path.join(repo, '.claude', 'worktrees', 'task');
   const sibling = path.join(path.dirname(repo), 'repo-task');
   git(repo, 'worktree', 'add', '-q', '-b', 'nested', nested);
   git(repo, 'worktree', 'add', '-q', '-b', 'sibling', sibling);
-  const store = new ConversationStore();
-  const places = createWorkPlaces({ repoRoot, store, added: () => {} });
   const pending = [];
-  const hooks = new EventEmitter();
-  wireHooks({
-    hooks, tabs: new Map([['tab', { id: 'tab', folder: repo, server: 'running' }]]), sessions: store,
-    accountUsage: undefined, usagePolling: undefined, pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {},
-    readTheme: () => {}, reveal: () => {}, exists: () => true,
-    harness: { takeHook: () => {}, takeCodex: () => {}, takeTranscript: () => {} },
-    workPlaces: { worked: (...args) => pending.push(places.worked(...args)) },
-  });
+  let places;
+  const { store, hooks } = wired(repo, (...args) => pending.push(places.worked(...args)));
+  places = createWorkPlaces({ repoRoot, store, added: () => {} });
   const hook = (hook_event_name, extra) => hooks.emit('hook', 'tab', { hook_event_name, session_id: 'chat', cwd: repo, ...extra });
   hook('UserPromptSubmit', { prompt: 'go' });
   hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'cd ../repo-task && git status' } });
