@@ -146,3 +146,17 @@ test('account choices appear only on project menus with an available choice', ()
   assert.equal(shown[0].find(item => item.label === 'Codex account').submenu[0].label, 'Office');
   assert.deepEqual(labels(shown[2]), ['Close all tabs']);
 });
+
+test('a disconnected persistent SSH tab offers reconnect and explicit stop without restarting a newer run', async () => {
+  const { menus, shown, calls, tab } = setup({ persistent: () => true });
+  tab.server = 'stopped';
+  await menus.showTabMenu(tab.id);
+  const [resume] = shown[0];
+  const close = shown[0].find(item => item.label === 'Stop and close');
+  assert.equal(resume.label, 'Reconnect');
+  resume.click();
+  tab.server = 'running';
+  resume.click();
+  close.click();
+  assert.deepEqual(calls, [['restart', tab], ['close', tab.id]]);
+});

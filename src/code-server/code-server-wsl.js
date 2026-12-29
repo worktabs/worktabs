@@ -12,7 +12,7 @@
 const { forward, prepareSshState, sshHost } = require('../wsl/ssh');
 const { InstanceManager } = require('./code-server-instances');
 const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
-const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
+const { parseExtensionIndex, pendingExtensions, readExtensionIndex, vsixIdentity } = require('./extension-index');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -384,6 +384,10 @@ class WslCodeServerManager extends InstanceManager {
   async startAgent(node) {
     const agentFile = `${this.base}/bin/wsl-agent.js`;
     await this.wsl.writeDirect(agentFile, await fs.promises.readFile(AGENT_SOURCE));
+    if (this.persistent) {
+      const source = path.join(__dirname, '..', 'wsl', 'ssh-terminals.js');
+      await this.wsl.writeDirect(`${this.base}/bin/ssh-terminals.js`, await fs.promises.readFile(source));
+    }
     const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token, this.persistent ? this.sshOwner() : undefined);
     if (this.persistent) this.hooks.token = this.wsl.agent.hookToken;
     await this.wsl.writeFile(`${this.base}/bin/claude-wrap`, await fs.promises.readFile(WRAP_SOURCE), 0o755);
@@ -435,7 +439,8 @@ class WslCodeServerManager extends InstanceManager {
   /** @param {{ force?: boolean, staging?: boolean, onStage?: (stage: StartupStage) => void }} [options] */
   async doSyncExtensions({ force = false, staging = false, onStage = () => {} } = {}) {
     // Detached editors still use their extensions, even across app upgrades.
-    if (this.persistent && (await this.wsl.request({ op: 'hasEditors' }, 15000)).active) return;
+    const service = this.persistent ? await this.wsl.request({ op: 'hasEditors' }, 15000) : null;
+    if (service?.active) return;
     const agent = this.wsl.agent;
     const connected = () => !staging || (!this.shuttingDown && agent === this.wsl.agent && this.ready());
     onStage({ phase: 'compare' });
@@ -531,6 +536,25 @@ class WslCodeServerManager extends InstanceManager {
       }
     }
     if (blocking.length) throw new Error(blocking.map((error) => error.message).join('\n'), { cause: blocking[0] });
+    if (this.host && !this.instances.size) await this.syncTerminalProfile(!!service?.terminalProfile);
+  }
+
+  // VS Code always lists profiles contributed by the installed manifest.
+  // Enable ours only in this host's private copy of the bundled helper.
+  // writeLanguagePacks fingerprints this file to invalidate every tab's scan.
+  async syncTerminalProfile(enabled) {
+    const index = await readExtensionIndex(this.files, this.extensionsDir);
+    const helper = index.byId.get('worktabs.worktabs-helper');
+    if (!helper?.validLocation || helper.relativeLocation !== helper.id + '-' + helper.version) return;
+    const file = this.files.join(this.extensionsDir, helper.relativeLocation, 'package.json');
+    const text = await this.files.read(file);
+    if (!text) return;
+    const manifest = JSON.parse(text);
+    const profile = manifest.worktabsSshProfile;
+    if (profile?.id !== 'worktabs.ssh' || !!manifest.contributes.terminal === enabled) return;
+    if (enabled) manifest.contributes.terminal = { profiles: [profile] };
+    else delete manifest.contributes.terminal;
+    await this.files.write(file, JSON.stringify(manifest, null, 2) + '\n');
   }
 
   // Installs an extension into the distribution's extensions folder: an id, <id>@<version>, or
@@ -617,9 +641,12 @@ class WslCodeServerManager extends InstanceManager {
     const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
       : await this.runtime.pickPort(preferredPort, avoid);
     const storage = launchStorage(this.files, tabId, (id) => this.userDataDir(id), accounts);
-    const existing = this.persistent ? (await this.wsl.request({
+    const remote = this.persistent ? await this.wsl.request({
       op: 'findEditor', tabId, folder: linuxFolder, dir: storage.userDataDir,
-    }, 15000)).editor : null;
+    }, 15000) : null;
+    // A service from an earlier release may still have live editors.
+    const existing = remote?.editor;
+    const terminals = remote?.terminalProfile === true;
     const key = existing?.name ?? `${tabId}:${this.persistent ? crypto.randomUUID() : ++this.seq}`;
     // A disconnected agent may still have an editor writing to this profile.
     if (this.host && !existing) {
@@ -639,11 +666,12 @@ class WslCodeServerManager extends InstanceManager {
       // the live profile. Launch-only managed keys still stay out of sync.
       const shared = existing ? await shareSettings?.({
         files: this.files, userDir: storage.userDir, accountKey: storage.accountKey, resume: true,
-        managed: { ...APPEARANCE_DEFAULTS, ...managed, 'chatgpt.cliExecutable': undefined, 'extensions.allowed': undefined },
+        managed: { ...APPEARANCE_DEFAULTS, ...managed, 'chatgpt.cliExecutable': undefined, 'extensions.allowed': undefined,
+          ...(terminals && { 'terminal.integrated.defaultProfile.linux': 'Worktabs SSH' }) },
       }) : await this.runtime.prepare({
         files: this.files, extensionsDir: this.extensionsDir, ...storage,
         gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
-        managed, shareSettings,
+        managed, shareSettings, sshTerminal: this.host ? terminals : undefined,
         wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
       });
       instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
@@ -668,7 +696,7 @@ class WslCodeServerManager extends InstanceManager {
       }
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       if (!existing) await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
-        editor: this.persistent ? { tabId, folder: linuxFolder, socket } : undefined,
+        editor: this.persistent ? { tabId, folder: linuxFolder, socket, terminals } : undefined,
         editorDir: this.host ? storage.userDataDir : undefined,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
           '--user-data-dir', storage.userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
@@ -691,7 +719,11 @@ class WslCodeServerManager extends InstanceManager {
       await waitReady({ port, runtime, current: () => this.isCurrent(tabId, instance),
         error: () => (instance.exit === undefined ? null : new Error(t('code-server ended ({reason})', { reason: instance.exit }))) });
       instance.started = true;
-      return { port, cookie };
+      if (!existing || !terminals) return { port, cookie };
+      // The app accepts a helper registration only after the tab is running.
+      return { port, cookie, connected: () => {
+        if (this.isCurrent(tabId, instance)) this.wsl.request({ op: 'announceHelper', tabId, name: key }).catch(() => {});
+      } };
     } catch (error) {
       if (reserved) await this.wsl.request({ op: 'releaseEditor', name: key }).catch(() => {});
       if (!instance) throw error;

@@ -145,6 +145,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
         if (name === './default-app') return require('../helper-extension/default-app');
         if (name === './theme-settings') return require('../helper-extension/theme-settings');
         if (name === './chat-layout') return require('../helper-extension/chat-layout');
+        if (name === './ssh-terminals') return require('../helper-extension/ssh-terminals');
         return { vscode, http, crypto: require('node:crypto') }[name] || {};
       },
     };

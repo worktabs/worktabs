@@ -1119,3 +1119,28 @@ test('closing a disconnected SSH tab waits for a successful stop before forgetti
   await closing;
   assert.equal(lifecycle.tabs.has(tab.id), false);
 });
+
+test('a lost persistent SSH connection replaces the stale view and selecting the tab reconnects', async () => {
+  const { lifecycle, events, manager, open, starts } = setup();
+  manager.persistent = true;
+  const tab = open('ssh');
+  await lifecycle.start(tab);
+  const old = lifecycle.runs.get(tab.id);
+  lifecycle.exited(tab.id, 'SSH connection ended', old);
+  assert.match(tab.error, /reconnect/);
+  assert.deepEqual(events.filter(event => event[0] === 'placeholder').at(-1), ['placeholder', tab.id, 'disconnected', tab.error]);
+  lifecycle.activate(tab.id);
+  await lifecycle.starts.get(tab.id);
+  lifecycle.exited(tab.id, 'late exit', old);
+  assert.equal(tab.server, 'running');
+  assert.equal(starts.length, 2);
+});
+
+test('a surviving helper is asked to re-register only after the resumed tab accepts helper events', async () => {
+  const { manager, lifecycle, open } = setup();
+  const tab = open('ssh');
+  const states = [];
+  manager.start = async () => ({ port: 5200, connected: () => states.push(tab.server) });
+  await lifecycle.start(tab);
+  assert.deepEqual(states, ['running']);
+});

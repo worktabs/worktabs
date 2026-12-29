@@ -1,0 +1,163 @@
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const net = require('node:net');
+const path = require('node:path');
+const readline = require('node:readline');
+const test = require('node:test');
+const { tempDir } = require('./support');
+const { SshTerminals } = require('../src/wsl/ssh-terminals');
+
+async function fixture(t) {
+  const dir = tempDir(t);
+  const shells = [];
+  const killed = [];
+  const terminals = new SshTerminals('/work', '/profile', async pid => { killed.push(pid); }, (command, options) => {
+    const shell = {
+      pid: shells.length + 10, command, options, input: '',
+      onData(listener) { this.output = listener; },
+      onExit(listener) { this.exit = listener; },
+      write(data) { this.input += data; },
+      resize(cols, rows) { this.size = [cols, rows]; },
+    };
+    shells.push(shell);
+    return shell;
+  });
+  t.after(() => terminals.stop());
+  let n = 0;
+  async function start() {
+    const file = path.join(dir, 'editor-' + ++n);
+    const env = terminals.start(file, process.execPath);
+    const token = env.WORKTABS_TERMINAL_TOKEN;
+    assert.ok(token);
+    return (key = token) => {
+      const client = net.connect(env.WORKTABS_TERMINAL_SOCKET);
+      const lines = readline.createInterface({ input: client })[Symbol.asyncIterator]();
+      const send = msg => client.write(JSON.stringify(msg) + '\n');
+      const read = async () => JSON.parse((await lines.next()).value);
+      send({ token: key });
+      return { client, send, read };
+    };
+  }
+  return { terminals, shells, killed, start };
+}
+
+const linux = { skip: process.platform !== 'linux', timeout: 5000 };
+
+test('SSH terminal output and input stay with the right process across editor restarts', linux, async t => {
+  const { terminals, shells, killed, start } = await fixture(t);
+  const open = await start();
+  const a = open();
+  assert.deepEqual((await a.read()).restore, []);
+  for (const id of ['one', 'two']) {
+    a.send({ op: 'create', id, columns: 82, rows: 24 });
+    assert.equal((await a.read()).id, id);
+  }
+  assert.equal(shells.length, 2);
+  assert.equal(shells[0].options.cwd, '/work');
+  assert.equal(shells[0].options.cols, 82);
+  assert.equal(shells[0].options.env.WORKTABS_HOOK_TOKEN, undefined);
+  const closed = once(a.client, 'close');
+  terminals.detach();
+  await closed;
+  assert.throws(() => terminals.check('/other', '/profile'), /folder/);
+  assert.throws(() => terminals.check('/work', '/other'), /profile/);
+  shells[0].output('hidden' + 'x'.repeat(300000) + 'last\x1b[6n');
+  shells[1].output('second');
+  const b = (await start())();
+  assert.deepEqual((await b.read()).restore, ['one', 'two']);
+  b.send({ op: 'attach', id: 'one' });
+  const replay = await b.read();
+  assert.ok(replay.data.length <= 262144);
+  assert.match(replay.data, /last$/);
+  assert.doesNotMatch(replay.data, /hidden|\x1b|second/);
+  b.send({ op: 'attach', id: 'two' });
+  assert.equal((await b.read()).data, 'second');
+  b.send({ op: 'resize', id: 'two', columns: 120, rows: 35 });
+  b.send({ op: 'input', id: 'two', data: 'echo ok\r' });
+  b.send({ op: 'kill', id: 'one' });
+  assert.equal((await b.read()).closed, true);
+  assert.deepEqual(shells[1].size, [120, 35]);
+  assert.deepEqual(shells.map(s => s.input), ['', 'echo ok\r']);
+  assert.deepEqual(killed, [10]);
+  await terminals.stop();
+  assert.deepEqual(killed, [10, 11]);
+});
+
+test('a stale or unauthenticated client cannot take control or stop the new attachment', linux, async t => {
+  const { shells, start } = await fixture(t);
+  const open = await start();
+  const a = open();
+  await a.read();
+  a.send({ op: 'create', id: 'one' });
+  await a.read();
+  const bad = open('incorrect');
+  await once(bad.client, 'close');
+  shells[0].output('attached');
+  assert.equal((await a.read()).data, 'attached');
+  const gone = once(a.client, 'close');
+  const b = open();
+  assert.deepEqual((await b.read()).restore, ['one']);
+  await gone;
+  b.send({ op: 'attach', id: 'one' });
+  assert.equal((await b.read()).data, 'attached');
+  shells[0].output('still active');
+  assert.equal((await b.read()).data, 'still active');
+  shells[0].exit({});
+  assert.equal((await b.read()).closed, true);
+});
+
+test('a trusted helper restores a running shell and distinguishes display teardown from Kill Terminal', linux, async t => {
+  const { installSshTerminals } = require('../helper-extension/ssh-terminals');
+  const { terminals, shells, killed } = await fixture(t);
+  const file = path.join(tempDir(t), 'editor');
+  const env = terminals.start(file, process.execPath);
+  const context = { subscriptions: [] };
+  const vscode = {
+    workspace: { isTrusted: false },
+    TerminalExitReason: { User: 3 },
+    EventEmitter: class {
+      event = callback => { this.callback = callback; };
+      fire(data) { this.callback?.(data); }
+      dispose() {}
+    },
+    TerminalProfile: class { constructor(options) { this.options = options; } },
+  };
+  installSshTerminals(vscode, context, assert.fail, env);
+  assert.equal(context.subscriptions.length, 0);
+  vscode.workspace.isTrusted = true;
+  let profile;
+  let close;
+  let announced;
+  const registered = new Promise(resolve => { announced = resolve; });
+  let restore;
+  const restored = new Promise(resolve => { restore = resolve; });
+  vscode.window = {
+    registerTerminalProfileProvider(id, provider) { profile = provider; },
+    onDidCloseTerminal(fn) { close = fn; },
+    createTerminal(options) { return { show() { restore(options); } }; },
+  };
+  const open = ({ pty }) => new Promise(resolve => {
+    pty.onDidWrite(resolve);
+    pty.open({ columns: 90, rows: 28 });
+  });
+  installSshTerminals(vscode, context, announced, env);
+  const original = profile.provideTerminalProfile().options;
+  await open(original);
+  terminals.send({ announce: true });
+  await registered;
+  close({ creationOptions: original, exitStatus: { reason: 1 } });
+  context.subscriptions.at(-1).dispose();
+  assert.equal(killed.length, 0);
+  shells[0].output('still here');
+  installSshTerminals(vscode, context, announced, env);
+  const returned = await restored;
+  assert.equal(returned.name, original.name);
+  assert.equal(await open(returned), 'still here');
+  returned.pty.handleInput('next');
+  close({ creationOptions: returned, exitStatus: { reason: 3 } });
+  const { setTimeout: sleep } = require('node:timers/promises');
+  for (let i = 0; i < 50 && !killed.length; i++) await sleep(10);
+  assert.equal(shells[0].input, 'next');
+  assert.deepEqual(killed, [10]);
+  context.subscriptions.at(-1).dispose();
+});
