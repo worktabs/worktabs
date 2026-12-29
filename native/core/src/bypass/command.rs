@@ -131,6 +131,7 @@ fn until(text: &[char], from: usize, stop: impl Fn(char) -> bool) -> usize {
 fn argument(text: &[char]) -> (String, Next) {
     let mut secret = vec![false; text.len()];
     urls(text, &mut secret);
+    schemeless(text, &mut secret);
     logins(text, &mut secret);
     shaped(text, &mut secret);
     let (from, next) = named(text);
@@ -171,24 +172,57 @@ fn urls(text: &[char], secret: &mut [bool]) {
             let login = (host..end).rev().find(|&i| text[i] == '@');
             secret[start..login.unwrap_or(end)].fill(true);
         }
-        let mut part = until(text, host, |c| matches!(c, '?' | '#') || c.is_whitespace());
-        while part < text.len() && !text[part].is_whitespace() {
-            if text[part] == '#' {
-                secret[part + 1..].fill(true);
-                part = text.len();
-                break;
-            }
-            part += 1;
-            let next = until(text, part, |c| matches!(c, '&' | '#'));
-            // A name is shown only with a value: `?dG9rZW4=` is one value.
-            let value = (part..next)
-                .find(|&i| text[i] == '=')
-                .filter(|&i| text[i..next].iter().any(|&c| c != '='))
-                .map_or(part, |i| i + 1);
-            secret[value..next].fill(true);
-            part = next;
+        let part = until(text, host, |c| matches!(c, '?' | '#') || c.is_whitespace());
+        at = query(text, part, secret);
+    }
+}
+
+/// Masks a query or fragment that starts at `part`, and gives where it ends.
+fn query(text: &[char], mut part: usize, secret: &mut [bool]) -> usize {
+    while part < text.len() && !text[part].is_whitespace() {
+        if text[part] == '#' {
+            secret[part + 1..].fill(true);
+            part = text.len();
+            break;
         }
-        at = part;
+        part += 1;
+        let next = until(text, part, |c| matches!(c, '&' | '#'));
+        // A name is shown only with a value: `?dG9rZW4=` is one value.
+        let value = (part..next)
+            .find(|&i| text[i] == '=')
+            .filter(|&i| text[i..next].iter().any(|&c| c != '='))
+            .map_or(part, |i| i + 1);
+        secret[value..next].fill(true);
+        part = next;
+    }
+    part
+}
+
+/// The query or fragment of a URL without a scheme, which curl and wget accept. Text with a space
+/// can be a script, where `a.b?c` is something else, so there it takes a `?name=`.
+fn schemeless(text: &[char], secret: &mut [bool]) {
+    let script = text.iter().any(|c| c.is_whitespace());
+    let mut at = 0;
+    while at < text.len() {
+        let end = until(text, at, |c| {
+            c.is_whitespace() || matches!(c, '=' | '"' | '\'' | '`' | '?' | '#')
+        });
+        let host = &text[at..until(text, at, |c| c == '/').min(end)];
+        let named = text.get(end) == Some(&'?') && {
+            let name = until(text, end + 1, |c| {
+                !c.is_alphanumeric() && !matches!(c, '-' | '_')
+            });
+            name > end + 1 && text.get(name) == Some(&'=')
+        };
+        if matches!(text.get(end), Some('?' | '#'))
+            && (host.iter().any(|c| matches!(c, '.' | ':'))
+                || host.iter().collect::<String>() == "localhost")
+            && (named || !script)
+        {
+            query(text, end, secret);
+            return;
+        }
+        at = end + 1;
     }
 }
 
@@ -461,6 +495,11 @@ mod tests {
                 r#"bash -c "curl 'http://x.example:8080' -T a; curl http://y.example:80; ls""#,
             ),
             ("git checkout -b fix/a main", "git checkout -b fix/a main"),
+            (
+                r#"node -e "const a = b.c?.d ?? e.f?1:0; fetch('https://x.example')""#,
+                r#"node -e "const a = b.c?.d ?? e.f?1:0; fetch('https://x.example')""#,
+            ),
+            ("tool what? #12 --all", "tool what? #12 --all"),
             ("curl -sSb jar.txt -o out:1", "curl -sSb jar.txt -o out:1"),
             (
                 r"node C:\x\node_modules\@a\b\cli.js --at git@example.com",
@@ -522,6 +561,12 @@ mod tests {
             format!("curl https://example.com/a#{s}=="),
             format!("curl https://example.com/a?x=1#{s}=1&{s}=2"),
             format!("curl https://example.com/a#a#{s}=="),
+            format!("curl example.com/a?x={s}"),
+            format!("curl example.com?x={s}&y={s}"),
+            format!("wget localhost:8080/a?{s}"),
+            format!("curl --url=example.com/a?x={s}"),
+            format!("curl example.com/a#{s}"),
+            format!(r#"bash -c "curl 'example.com/a?x={s}'""#),
             format!("psql postgres://me:{s}#a@db.example/x"),
             format!("psql postgres://me:{s}?a=1@db.example/x"),
             format!("psql postgres://me:{s}/a@db.example/x"),
