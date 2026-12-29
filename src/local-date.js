@@ -1,5 +1,4 @@
 // The local calendar the main process keeps days in: a day is what the user lived, not a UTC day.
-// Testable without Electron.
 
 const pad = (n) => String(n).padStart(2, '0');
 

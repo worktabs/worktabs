@@ -8,7 +8,6 @@ function inZone(t, zone) {
   t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
 }
 
-// The UTC time of a local midnight, and the day on each side of it.
 for (const [zone, midnight, before, after] of [
   ['Asia/Tokyo', '2026-12-31T15:00:00Z', '2026-12-31', '2027-01-01'],
   ['Asia/Tokyo', '2028-02-28T15:00:00Z', '2028-02-28', '2028-02-29'],
