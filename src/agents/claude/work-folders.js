@@ -27,8 +27,8 @@ function withoutHeredocs(command) {
   }).join('\n');
 }
 
-// The commands of a shell script, each as its words without their quotes. One pass, as scripts can
-// be long.
+// The commands of a shell script, each as its words without their quotes, with ['('] and [')'] around
+// those of a subshell. One pass, as scripts can be long.
 function commandsOf(script) {
   /** @type {string[][]} */
   const commands = [];
@@ -61,7 +61,10 @@ function commandsOf(script) {
       word = (word ?? '') + script[++i];
     } else if (c === '#' && word === null) {
       while (i + 1 < script.length && script[i + 1] !== '\n') i++;
-    } else if ('\n;&|(){}'.includes(c)) endCommand();
+    } else if ('\n;&|(){}'.includes(c)) {
+      endCommand();
+      if (c === '(' || c === ')') commands.push([c]);
+    }
     else if (c === ' ' || c === '\t' || c === '\r') endWord();
     else word = (word ?? '') + c;
   }
@@ -89,11 +92,17 @@ function commandFolders(command, cwd, paths) {
   /** @type {string[]} */
   const folders = [];
   let unknown = false;
+  // Where each open subshell began: its changes end with it.
+  /** @type {(string | null)[]} */
+  const outer = [];
   const add = (folder) => {
     if (folder) folders.push(folder);
     else unknown = true;
   };
   for (const words of commandsOf(withoutHeredocs(command))) {
+    if (words[0] === '(') outer.push(current);
+    // A `case` pattern closes none.
+    else if (words[0] === ')' && outer.length) current = outer.pop() ?? null;
     const start = words.findIndex((word) => !PREFIX.test(word));
     if (start < 0) continue;
     const [name, ...args] = words.slice(start);

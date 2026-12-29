@@ -15,6 +15,13 @@ test('a command works in the folders it changes to, each from the one before', (
   assert.deepEqual(from('cd my\\ repo'), ['/src/app/my repo']);
 });
 
+test('a subshell changes no folder for what follows it', () => {
+  assert.deepEqual(from('(cd wt/a && make); (cd wt/b && make)'), ['/src/app/wt/a', '/src/app/wt/b']);
+  assert.deepEqual(from('cd /w; (cd a; (cd b); cd c); n=$(cd d && ls); cd e'), ['/w', '/w/a', '/w/a/b', '/w/a/c', '/w/d', '/w/e']);
+  assert.deepEqual(from('(cd $X; cd a); cd b'), ['/src/app/b']);
+  assert.deepEqual(from('case $1 in a) cd x;; esac; cd y'), ['/src/app/x', '/src/app/x/y']);
+});
+
 test('git -C names a folder, and reading a path does not', () => {
   assert.deepEqual(from('git -C ../app-fix status'), ['/src/app-fix']);
   assert.deepEqual(from('git -c core.quotepath=false --no-pager -C "/a b" log'), ['/a b']);
