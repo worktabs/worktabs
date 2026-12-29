@@ -340,12 +340,20 @@ async function finishEditor(pid, fd) {
 // the original socket and session key.
 const editors = new Map();
 
+// The wrapper can disappear from instances before the serving process
+// releases its profile. Wait through killTree's grace period and the group
+// scan, but keep the profile locked if a surviving process does not exit.
+async function waitForEditorRelease(tabId, editor) {
+  for (let i = 0; i < 90 && editors.get(tabId) === editor; i++) await sleep(50);
+  if (editors.has(tabId)) throw new Error('SSH editor has not stopped yet');
+  return {};
+}
+
 async function findEditor({ tabId, folder, dir }) {
-  // A manual restart can reach us before the previous stop has finished.
-  await instances.get(editors.get(tabId)?.name)?.stopping;
   const editor = editors.get(tabId);
   if (!editor) return {};
-  if (!instances.has(editor.name)) throw new Error('SSH editor is still stopping');
+  const child = instances.get(editor.name);
+  if (!child || child.stopping) return waitForEditorRelease(tabId, editor);
   if (editor.folder !== folder || editor.dir !== dir) throw new Error('This SSH tab is running with another folder or profile');
   return { editor };
 }
@@ -355,9 +363,7 @@ async function stopEditor({ tabId, folder }) {
   if (!editor) return {};
   if (editor.folder !== folder) throw new Error('This SSH tab is running with another folder');
   await stop({ name: editor.name });
-  for (let i = 0; i < 30 && editorGroups.has(editor.pid); i++) await sleep(50);
-  if (editors.has(tabId) || editorGroups.has(editor.pid)) throw new Error('SSH editor has not stopped yet');
-  return {};
+  return waitForEditorRelease(tabId, editor);
 }
 
 function baseEnv() {

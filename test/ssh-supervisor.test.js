@@ -31,6 +31,23 @@ async function until(check) {
   assert.fail('Timed out waiting for supervisor');
 }
 
+async function supervise(t, home, file, closeClients) {
+  const service = spawn(process.execPath, [file, 'supervise'], { env: { ...process.env, XDG_RUNTIME_DIR: home } });
+  let log = '';
+  for (const output of [service.stdout, service.stderr]) output.on('data', chunk => { log += chunk; });
+  t.after(async () => {
+    await closeClients();
+    if (service.exitCode === null && !service.signalCode) {
+      service.kill();
+      await once(service, 'close');
+    }
+    assert.equal(log, '');
+  });
+  const socket = () => fs.readdirSync(home).find(name => name.endsWith('.sock'));
+  await until(socket);
+  assert.equal(fs.statSync(path.join(home, socket())).mode & 0o777, 0o600);
+}
+
 test('SSH quit and connection loss detach a running job, explicit close stops it', linux, async (t) => {
   const home = tempDir(t);
   const folder = 'ssh://lab' + home;
@@ -74,20 +91,9 @@ test('SSH quit and connection loss detach a running job, explicit close stops it
   await assert.rejects(failed.startAgent(failed.nodeExe), /Linger=yes/);
   await failed.stopPersistentTab('tab', folder);
   assert.equal(failed.wsl.agent, null);
-  const service = spawn(process.execPath, [file, 'supervise'], { env: { ...process.env, XDG_RUNTIME_DIR: home } });
-  let log = '';
-  for (const output of [service.stdout, service.stderr]) output.on('data', chunk => { log += chunk; });
-  t.after(async () => {
+  await supervise(t, home, file, async () => {
     for (const client of clients) await client.wsl.stopAgent();
-    if (service.exitCode === null && !service.signalCode) {
-      service.kill();
-      await once(service, 'close');
-    }
-    assert.equal(log, '');
   });
-  const socket = () => fs.readdirSync(home).find(name => name.endsWith('.sock'));
-  await until(socket);
-  assert.equal(fs.statSync(path.join(home, socket())).mode & 0o777, 0o600);
   assert.notEqual(first.sshOwner(), create('other', app, 'other').sshOwner());
   const connect = manager => manager.startAgent(manager.nodeExe);
   await connect(first);
@@ -144,3 +150,37 @@ test('SSH quit and connection loss detach a running job, explicit close stops it
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   assert.deepEqual(new Set(fs.readFileSync(ticks, 'utf8').trim().split('\n')), new Set([String(pid)]));
 });
+
+for (const explicit of [true, false]) {
+  test(`SSH restart waits for the editor group after ${explicit ? 'stop' : 'natural wrapper exit'}`, linux, async (t) => {
+    const home = tempDir(t);
+    const wsl = new WslDistro('ssh:lab');
+    wsl.program = 'env';
+    wsl.wslArgs = (command, args) => ['XDG_RUNTIME_DIR=' + home, 'PATH=' + home, command, ...args];
+    await supervise(t, home, agent, () => wsl.stopAgent());
+    await wsl.startAgent(process.execPath, agent, 'original', 'a'.repeat(64));
+    const dir = path.join(home, 'profile');
+    const name = 'tab:1';
+    const editor = { tabId: 'tab', folder: home };
+    await wsl.request({ op: 'reserveEditor', name, dir });
+    // The serving process outlives its wrapper and holds the profile during cleanup.
+    const ready = once(wsl, 'output');
+    const exited = once(wsl, 'instance-exit');
+    const wrapper = `
+      const child = require('node:child_process').spawn(process.execPath, ['-e', \`
+        process.on('SIGTERM', () => {});
+        console.log('ready');
+        setTimeout(() => process.exit(), 750);
+      \`], { stdio: ['ignore', 'inherit', 'ignore'] });
+      ${explicit ? '' : 'child.unref()'}
+    `;
+    await wsl.request({ op: 'start', name, editor, editorDir: dir, command: process.execPath, args: ['-e', wrapper] });
+    await ready;
+    const stopped = explicit && wsl.request({ op: 'stop', name });
+    await exited;
+    const result = await wsl.request({ op: 'findEditor', ...editor, dir }, 6000);
+    assert.equal(result.editor, undefined);
+    assert.equal((await wsl.request({ op: 'reserveEditor', name: 'tab:2', dir })).reserved, true);
+    await stopped;
+  });
+}
