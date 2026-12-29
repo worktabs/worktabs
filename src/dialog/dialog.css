@@ -501,11 +501,12 @@ body {
 #settings-channel-hint { font-size: 12px; color: var(--text-muted); }
 #settings-stable { margin: 0 0 0 auto; }
 #settings-update-status.error { color: var(--error-icon); }
+/* Not a percentage of the grid row, which would clip even a single line. */
 #settings-update-status, #settings-error {
   flex: none;
   padding: 8px 22px;
   font-size: 12px;
-  max-height: 20%;
+  max-height: min(20vh, 150px);
   overflow: auto;
   overflow-wrap: anywhere;
   user-select: text;

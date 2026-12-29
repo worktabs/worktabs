@@ -349,6 +349,16 @@ async function checks({ repo, ghqRepo, configFile }) {
     });
   })`);
   check('the dialog, tabs and footer stay put', frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames[0])));
+  const clipped = await inPage('dialog', `['settings-update-status', 'settings-error'].filter(id => {
+    const row = document.getElementById(id);
+    const { hidden, textContent } = row;
+    row.hidden = false;
+    row.textContent = 'One line';
+    const cut = row.clientHeight === 0 || row.scrollHeight > row.clientHeight;
+    Object.assign(row, { hidden, textContent });
+    return cut;
+  })`);
+  check('the update result and the save error show a whole line', clipped.length === 0, clipped.join(', '));
   await call('key', { id: 'dialog', keyCode: 'Escape' });
   check('the Settings page is released', await waitFor('Settings closed', async () => (await pageText('dialog')) === null));
   inPage('sidebar', 'window.host.showExtensions()');
