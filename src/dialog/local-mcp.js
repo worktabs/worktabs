@@ -308,14 +308,14 @@ function mcpPortRow(state) {
 }
 
 function mcpReadLabel(level) {
-  if (level === 'recent') return t('Recent exchange');
-  return level === 'overview' ? t('Conversation overview') : t('Status only');
+  if (level === 'recent') return t('Status, title and latest exchange');
+  return level === 'overview' ? t('Status and title') : t('Status');
 }
 
 function mcpReadHelp(level) {
-  if (level === 'recent') return t('Includes the overview and the latest prompt and reply for each conversation. These can contain private information.');
-  return level === 'overview' ? t('Includes titles, branches and last prompt times. With View and send, messages can also reach Claude Code conversations out of view, chosen by title. Titles can reveal private details.')
-    : t('Hides titles, branches and messages.');
+  if (level === 'recent') return t('Also shows the last prompt and its reply for each conversation. Can contain private information.');
+  return level === 'overview' ? t('Also shows the branch and the time of the last prompt. With permission to send, messages can also reach Claude Code conversations out of view by title. Can contain private information.')
+    : t('Shows only the state, such as working, done or waiting for you.');
 }
 
 function mcpReadField(level, onChange, agent = '') {
