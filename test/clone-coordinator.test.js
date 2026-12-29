@@ -62,7 +62,6 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
   return { coordinator, calls, opened, config, cloning, dialogs };
 }
 
-// What the coordinator did, in order. A push tells whether anything was marked as being cloned then.
 const steps = (calls) => calls.map(([name, value]) => (name === 'push' ? `push ${value.length ? 'cloning' : 'idle'}` : name));
 
 test('ownedRepo finds the account repository by its address, in any spelling', () => {
@@ -769,7 +768,6 @@ test('the URL dialog answers once its clone has ended, with the repository marke
   await start;
   assert.deepEqual(answered, {});
   assert.deepEqual(steps(calls).slice(2), ['save', 'message']);
-  // A retry that fails too asks again, and the mark stays.
   answers[0].resolve({ response: 1 });
   await settle();
   assert.deepEqual(steps(calls).slice(4), ['save', 'message']);
