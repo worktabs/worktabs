@@ -75,7 +75,15 @@ function hostedPage(win) {
 
   win.addEventListener('keydown', e => {
     if (e.isComposing || e.keyCode === 229 || e.key === 'Dead') return;
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') return;
+    // Windows can report AltGr as Ctrl + right Alt. The local layout has
+    // already resolved the character, so never send its shortcut or paste it.
+    const altGr = e.getModifierState?.('AltGraph') || (e.ctrlKey && e.altKey && keys.has('AltRight'));
+    if (altGr && !e.metaKey && [...e.key].length === 1) {
+      e.preventDefault();
+      send({ type: 'text', text: e.key });
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyV') return;
     e.preventDefault();
     const msg = { type: 'key', event: 'keyDown', key: e.key, code: e.code, keyCode: e.keyCode,
       modifiers: modifiers(e), repeat: e.repeat };

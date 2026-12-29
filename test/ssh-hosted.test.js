@@ -68,7 +68,7 @@ test('frames are serialized, sized and never retried automatically', async () =>
   assert.equal(captures, 3);
 });
 
-test('the hosted page commits IME and paste once and releases modifiers on blur', async () => {
+async function viewer() {
   const handlers = {};
   const messages = [];
   const input = { addEventListener: (name, handle) => { handlers[name] = handle; } };
@@ -79,6 +79,33 @@ test('the hosted page commits IME and paste once and releases modifiers on blur'
     crypto: { randomUUID: () => 'view' }, innerWidth: 800, innerHeight: 500, setTimeout() {}, hosted: { request: async msg => { messages.push(msg); return 'image'; } },
   });
   await new Promise(resolve => setImmediate(resolve));
+  return { handlers, messages, out };
+}
+
+test('AltGr inserts the resolved character once and leaves ordinary Ctrl+Alt shortcuts alone', async () => {
+  const { handlers, messages } = await viewer();
+  let prevented = 0;
+  const chord = { ctrlKey: true, altKey: true, preventDefault() { prevented++; } };
+  const q = { ...chord, key: '@', code: 'KeyQ', keyCode: 81, getModifierState: name => name === 'AltGraph' };
+  handlers.keydown(q);
+  handlers.keyup(q);
+  const alt = { ...chord, key: 'Alt', code: 'AltRight', keyCode: 18 };
+  const v = { ...chord, key: '{', code: 'KeyV', keyCode: 86 };
+  handlers.keydown(alt);
+  handlers.keydown(v);
+  handlers.keyup(v);
+  handlers.keyup(alt);
+  handlers.keydown({ ...v, key: 'v' });
+  handlers.keyup({ ...v, key: 'v' });
+  handlers.keydown({ ...v, key: 'v', altKey: false, preventDefault: assert.fail });
+  assert.equal(prevented, 4);
+  assert.deepEqual(messages.map(m => m.event || m.text || m.type), ['frame', '@', 'keyDown', '{', 'keyUp', 'keyDown', 'keyUp']);
+  assert.equal(messages.at(-2).modifiers, 3);
+  assert.equal(messages.at(-2).code, 'KeyV');
+});
+
+test('the hosted page commits IME and paste once and releases modifiers on blur', async () => {
+  const { handlers, messages, out } = await viewer();
   handlers.keydown({ isComposing: true });
   handlers.compositionend({ data: '続ける' });
   handlers.input({ isComposing: false });
