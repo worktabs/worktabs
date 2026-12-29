@@ -4,8 +4,10 @@
 const timeModel = (() => {
   // The page has usageModel from the script before this one; the tests load it.
   const { axis, dateOf, inScope, periodRange } = typeof module === 'object' ? require('./usage-model') : usageModel;
-  // A row: [day, repository, flags, work, approval wait, prompt wait (ms), approvals, prompts,
-  // approval durations, prompt durations (s)]. The chart stacks the three times in this order.
+  // Where each field of a row is, as timeRows sends it. The Usage and PR views' rows have other
+  // layouts. The three times (ms) are in COLUMN; approvalTimes and promptTimes are lists (s).
+  const ROW = { day: 0, repo: 1, flags: 2, approvals: 6, approvalTimes: 8, promptTimes: 9 };
+  // The chart stacks the three times in this order.
   const PARTS = ['work', 'approval', 'prompt'];
   const COLUMN = { work: 3, approval: 4, prompt: 5 };
   // The colors of Usage's chart: work, then the two waits in contrasting slots.
@@ -37,14 +39,14 @@ const timeModel = (() => {
    */
   function summarize(time, today, { scope = 'all', period = 'daily' } = {}) {
     const { monthly, keys, first, inPeriod } = periodRange(today, period);
-    const rows = time.rows.filter((row) => inScope(row[2], scope) && inPeriod(row[0]));
+    const rows = time.rows.filter((row) => inScope(row[ROW.flags], scope) && inPeriod(row[ROW.day]));
     const days = daysBetween(first, today);
     const total = sum(rows);
     const waiting = total.approval + total.prompt;
-    const approvals = rows.reduce((count, row) => count + row[6], 0);
+    const approvals = rows.reduce((count, row) => count + row[ROW.approvals], 0);
     const series = PARTS.map((part) => ({ id: part, slot: SLOTS[part] }));
 
-    const byColumn = Map.groupBy(rows, (row) => (monthly ? row[0].slice(0, 7) : row[0]));
+    const byColumn = Map.groupBy(rows, (row) => (monthly ? row[ROW.day].slice(0, 7) : row[ROW.day]));
     const columns = keys.map((key) => {
       const times = sum(byColumn.get(key) || []);
       const values = PARTS.map((part) => times[part] / HOUR);
@@ -55,9 +57,9 @@ const timeModel = (() => {
     // Each repository's waits over the period, the longest first.
     const byRepo = new Map();
     for (const row of rows) {
-      const item = byRepo.get(row[1]) || { id: row[1], work: 0, approval: 0, prompt: 0 };
+      const item = byRepo.get(row[ROW.repo]) || { id: row[ROW.repo], work: 0, approval: 0, prompt: 0 };
       for (const part of PARTS) item[part] += row[COLUMN[part]];
-      byRepo.set(row[1], item);
+      byRepo.set(row[ROW.repo], item);
     }
     const repos = [...byRepo.values()]
       .map((item) => ({ ...item, name: item.id >= 0 ? time.repos[item.id] : null, waiting: item.approval + item.prompt,
@@ -70,8 +72,8 @@ const timeModel = (() => {
       tiles: {
         work: total.work, workPerDay: total.work / days,
         waiting, waitingShare: total.work ? waiting / total.work : null,
-        approvalMedian: median(rows.flatMap((row) => row[8])), approvalsPerDay: approvals / days,
-        promptMedian: median(rows.flatMap((row) => row[9])),
+        approvalMedian: median(rows.flatMap((row) => row[ROW.approvalTimes])), approvalsPerDay: approvals / days,
+        promptMedian: median(rows.flatMap((row) => row[ROW.promptTimes])),
       },
       empty: total.work + waiting === 0,
     };
