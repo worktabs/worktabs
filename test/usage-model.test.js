@@ -431,6 +431,58 @@ test('the PR view counts merged PRs of the period with all their tokens, and the
   assert.equal(monthly.merged.find((pull) => pull.number === 5).rounds, 0);
 });
 
+// A ranked list as its grid shows it: each line's texts, and the widths of the bars.
+/** @param {any} list */
+function ranking(list) {
+  const cells = [...list.children];
+  const width = cells.filter((cell) => cell.classList.contains('head')).length;
+  const lines = [];
+  for (let at = 0; at < cells.length; at += width) lines.push(cells.slice(at, at + width));
+  return {
+    lines: lines.map((line) => line.map((cell) => cell.textContent)),
+    bars: lines.slice(1).map((line) => line[1].querySelector('.meter-fill').style.width),
+    muted: lines.slice(1).map((line) => line.map((cell) => cell.classList.contains('muted'))),
+    wide: list.classList.contains('wide'),
+  };
+}
+
+test('each ranking keeps its cells under their headings, with bars to the scale of the first', () => {
+  const { view, $, views } = panel();
+  view.watch(true);
+  const hour = 60 * 60 * 1000;
+  const time = { repos: ['app', 'lib'], rows: [
+    ['2026-12-20', 0, 0, 2 * hour, hour, 0, 1, 0, [3600], []], ['2026-12-20', -1, 0, 0, 0, hour / 4, 0, 1, [], [900]],
+  ] };
+  const rows = [['2026-12-20', 0, 0, 0, 0, 25, 0, 75, 0], ['2026-12-20', 1, 1, 1, 0, 0, 25, 0, 0]];
+  const none = [...pulls.rows, ['2026-12-20', -1, 0, -1, 10, 0]];
+  view.update({ ...data, rows, time, pulls: { ...pulls, rows: none } });
+  const two = [[false, false, false, true], [false, false, false, true]];
+  assert.deepEqual(ranking($('usage-models')), {
+    lines: [['', '', 'Tokens', 'Hit rate'], ['claude-opus', '', '100 80%', '75%'], ['gpt-codex', '', '25 20%', '—']],
+    bars: ['100%', '25%'], muted: two, wide: false,
+  });
+  // The amount is a node with its share in small, and a model has its provider's mark before its name.
+  assert.deepEqual($('usage-models').querySelectorAll('small').map((/** @type {any} */ node) => node.textContent), ['80%', '20%']);
+  assert.deepEqual($('usage-models').querySelectorAll('.name').map((/** @type {any} */ node) => [node.title, node.querySelectorAll('.agent-icon').length]), [['claude-opus', 1], ['gpt-codex', 1]]);
+  assert.deepEqual(ranking($('usage-repos')).lines, [['', '', 'Tokens', 'Hit rate'], ['app', '', '100 80%', '75%'], ['lib', '', '25 20%', '—']]);
+  views.children[1].click();
+  assert.deepEqual(ranking($('time-repos')), {
+    lines: [['', '', 'Wait time', 'Share of work'], ['app', '', '1.0 h', '50%'], ['Unknown folder', '', '15 min', '—']],
+    bars: ['100%', '25%'], muted: two, wide: false,
+  });
+  views.children[2].click();
+  assert.deepEqual(ranking($('pull-repos')), {
+    lines: [['', '', 'Median', 'PRs', 'Fix rounds'], ['app', '', '4M', '1 PR', '4.0'], ['lib', '', '2M', '1 PR', '—'], ['Unknown folder', '', '—', '0 PRs', '—']],
+    bars: ['100%', '50%', '0%'], muted: Array.from({ length: 3 }, () => [false, false, false, true, true]), wide: true,
+  });
+  // Without items there is the message alone, without headings.
+  view.update({ ...data, rows: [], time: { repos: [], rows: [] }, pulls: { ...pulls, rows: [], list: [] } });
+  for (const [at, id, message] of /** @type {const} */ ([[0, 'usage-models', 'No token usage in this scope yet.'], [1, 'time-repos', 'No waiting time in this scope yet.'], [2, 'pull-repos', 'No token usage in this scope yet.']])) {
+    views.children[at].click();
+    assert.deepEqual([...$(id).children].map((/** @type {any} */ node) => [node.className, node.textContent]), [['none', message]]);
+  }
+});
+
 test('rework chips stand out at 3 fix rounds, 1 CI failure and 5 pushes, and are unknown without a count', () => {
   const kinds = (pull) => pullModel.chips(pull).map(({ kind, count, alert }) => `${kind}:${count}:${alert}`);
   assert.deepEqual(kinds({ rounds: 2, ci: 0, pushes: 4 }), ['rounds:2:false', 'ci:0:false', 'pushes:4:false']);

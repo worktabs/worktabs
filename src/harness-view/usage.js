@@ -261,16 +261,17 @@ function createUsagePanel(request, send) {
   }
 
   /**
-   * A ranked list: a name, a bar for `value(item)`, then the `cells` of each item: the first an
-   * amount, the rest muted. A list with three cells takes the `wide` class (usage.css).
-   * @param {string} id @param {any[]} items @param {string[]} heads the headings of the cells
-   * @param {(item: any) => string} name @param {(item: any) => number} value
-   * @param {(item: any) => [string | Node, ...string[]]} cells @param {string} none shown without items
-   * @param {(item: any) => Node[]} [before] shown before the name, such as a provider's mark
+   * A ranked list: a name, a bar for `value(item)`, then the `columns`: the first an amount, the
+   * rest muted. A list with three columns takes the `wide` class (usage.css).
+   * @param {string} id @param {any[]} items
+   * @param {{ name: (item: any) => string, value: (item: any) => number,
+   *   columns: { head: string, cell: (item: any) => string | Node }[],
+   *   none: string, before?: (item: any) => Node[] }} options `none`: shown without items;
+   *   `before`: shown before the name, such as a provider's mark
    */
-  function drawRank(id, items, heads, name, value, cells, none, before = () => []) {
+  function drawRank(id, items, { name, value, columns, none, before = () => [] }) {
     const list = byId(id);
-    const head = [node('span', 'head'), node('span', 'head'), ...heads.map((text) => node('span', 'head number', text))];
+    const head = [node('span', 'head'), node('span', 'head'), ...columns.map((column) => node('span', 'head number', column.head))];
     const top = (items.length && value(items[0])) || 1;
     const rows = items.flatMap((item) => {
       const track = node('span', 'meter');
@@ -278,15 +279,17 @@ function createUsagePanel(request, send) {
       fill.style.width = value(item) / top * 100 + '%';
       track.append(fill);
       const label = name(item);
-      const [first, ...rest] = cells(item);
-      const amount = node('span', 'number');
-      amount.append(first);
       const title = node('span', 'name');
       title.title = label;
       title.append(...before(item), label);
-      return [title, track, amount, ...rest.map((text) => node('span', 'number muted', text))];
+      const cells = columns.map(({ cell }, i) => {
+        const element = node('span', i ? 'number muted' : 'number');
+        element.append(cell(item));
+        return element;
+      });
+      return [title, track, ...cells];
     });
-    list.classList.toggle('wide', heads.length > 2);
+    list.classList.toggle('wide', columns.length > 2);
     list.replaceChildren(...(items.length ? [...head, ...rows] : [node('span', 'none', none)]));
   }
 
@@ -312,11 +315,18 @@ function createUsagePanel(request, send) {
   }
 
   function drawTokenRank(id, items, name) {
-    drawRank(id, items, [t('Tokens'), t('Hit rate')], name, (item) => item.total, (item) => {
-      const amount = node('span');
-      amount.append(tokens(item.total) + ' ', node('small', '', share.format(item.share)));
-      return [amount, rateText(item.hitRate)];
-    }, t('No token usage in this scope yet.'), mark);
+    const amount = (item) => {
+      const element = node('span');
+      element.append(tokens(item.total) + ' ', node('small', '', share.format(item.share)));
+      return element;
+    };
+    drawRank(id, items, {
+      name, value: (item) => item.total, before: mark, none: t('No token usage in this scope yet.'),
+      columns: [
+        { head: t('Tokens'), cell: amount },
+        { head: t('Hit rate'), cell: (item) => rateText(item.hitRate) },
+      ],
+    });
   }
 
   function drawUsage() {
@@ -389,9 +399,14 @@ function createUsagePanel(request, send) {
       totals: (item) => [[t('Total'), duration(item.total * HOUR)],
         [t('Waiting share'), item.work ? share.format((item.approval + item.prompt) / item.work) : '—']],
     });
-    drawRank('time-repos', view.repos, [t('Wait time'), t('Share of work')],
-      (item) => item.name === null ? t('Unknown folder') : item.name, (item) => item.waiting,
-      (item) => [duration(item.waiting), item.share === null ? '—' : share.format(item.share)], t('No waiting time in this scope yet.'));
+    drawRank('time-repos', view.repos, {
+      name: (item) => item.name === null ? t('Unknown folder') : item.name,
+      value: (item) => item.waiting, none: t('No waiting time in this scope yet.'),
+      columns: [
+        { head: t('Wait time'), cell: (item) => duration(item.waiting) },
+        { head: t('Share of work'), cell: (item) => item.share === null ? '—' : share.format(item.share) },
+      ],
+    });
   }
 
   // ---- PRs ----------------------------------------------------------------------------------
@@ -527,10 +542,15 @@ function createUsagePanel(request, send) {
     more.hidden = view.merged.length <= SHOWN_PULLS;
     more.textContent = allPulls ? t('Show fewer') : t('Show all {count}', { count: view.merged.length });
     byId('pull-repos-title').textContent = t('Per PR by repository · {period}', { period: span });
-    drawRank('pull-repos', view.repos, [t('Median'), t('PRs'), t('Fix rounds')],
-      (item) => item.name === null ? t('Unknown folder') : item.name, (item) => item.median || 0,
-      (item) => [item.median === null ? '—' : tokens(item.median), pullCount(item.count), item.rounds === null ? '—' : rate.format(item.rounds)],
-      t('No token usage in this scope yet.'));
+    drawRank('pull-repos', view.repos, {
+      name: (item) => item.name === null ? t('Unknown folder') : item.name,
+      value: (item) => item.median || 0, none: t('No token usage in this scope yet.'),
+      columns: [
+        { head: t('Median'), cell: (item) => item.median === null ? '—' : tokens(item.median) },
+        { head: t('PRs'), cell: (item) => pullCount(item.count) },
+        { head: t('Fix rounds'), cell: (item) => item.rounds === null ? '—' : rate.format(item.rounds) },
+      ],
+    });
   }
 
   function draw() {
