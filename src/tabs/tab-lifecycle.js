@@ -27,7 +27,19 @@ class TabLifecycle {
   }
 
   currentRun(run) {
-    return this.current(run.tab) && this.runs.get(run.tab.id) === run;
+    return this.sameRun(run.tab, run);
+  }
+
+  // Whether `tab` is as it was with `run` (undefined for none): not closed or reopened under the
+  // same ID, and its run not started, ended or replaced since.
+  sameRun(tab, run) {
+    return this.current(tab) && this.runs.get(tab.id) === run;
+  }
+
+  // A persistent stop also takes a run that ended: its start can fail first, or its exit can arrive
+  // before the stop is acknowledged.
+  sameOrEndedRun(tab, run) {
+    return this.sameRun(tab, run) || this.sameRun(tab, undefined);
   }
 
   notify(save = false) {
@@ -336,7 +348,7 @@ class TabLifecycle {
     if (!this.current(tab)) return false;
     const run = this.runs.get(tab.id);
     if (!force && !(await this.deps.confirm(tab, action))) return false;
-    return this.current(tab) && this.runs.get(tab.id) === run;
+    return this.sameRun(tab, run);
   }
 
   async close(id, { force = false } = {}) {
@@ -351,12 +363,11 @@ class TabLifecycle {
   // finish and require an acknowledgement before discarding its local state.
   async stopPersistent(tab, force) {
     const run = this.runs.get(tab.id);
-    const unchanged = () => this.current(tab) && (!this.runs.has(tab.id) || this.runs.get(tab.id) === run);
     try {
       await this.starts.get(tab.id);
-      if (!unchanged()) return false;
+      if (!this.sameOrEndedRun(tab, run)) return false;
       await this.deps.managerFor(tab).stopPersistentTab(tab.id, tab.folder);
-      return unchanged();
+      return this.sameOrEndedRun(tab, run);
     } catch (error) {
       if (force) throw error;
       this.deps.stopFailed(error);
@@ -388,17 +399,16 @@ class TabLifecycle {
     if (this.closingTogether) return false;
     this.closingTogether = true;
     const selected = openAmong(this.order, ids).map((id) => ({ tab: this.tabs.get(id), run: this.runs.get(id) }));
-    const unchanged = ({ tab, run }) => this.current(tab) && this.runs.get(tab.id) === run;
     try {
       if (!(await this.deps.confirmTogether(selected.map(({ tab }) => tab), name))) return false;
       if (!this.deps.canClose()) return false;
       for (const item of selected) {
-        if (!unchanged(item) || !this.deps.managerFor(item.tab)?.persistent) continue;
+        if (!this.sameRun(item.tab, item.run) || !this.deps.managerFor(item.tab)?.persistent) continue;
         if (!await this.stopPersistent(item.tab, false)) return false;
         // The confirmed exit may have removed its run.
         item.run = this.runs.get(item.tab.id);
       }
-      this.closeNow(selected.filter(unchanged).map(({ tab }) => tab));
+      this.closeNow(selected.filter(({ tab, run }) => this.sameRun(tab, run)).map(({ tab }) => tab));
       return true;
     } finally {
       this.closingTogether = false;
@@ -409,7 +419,7 @@ class TabLifecycle {
     if (!tab || tab.server !== 'running') return;
     const run = this.runs.get(tab.id);
     if (!(await this.approved(tab, 'suspend', force))) return;
-    if (!this.current(tab) || this.runs.get(tab.id) !== run || tab.server !== 'running') return;
+    if (!this.sameRun(tab, run) || tab.server !== 'running') return;
     this.stopRuntime(tab, true);
     tab.server = 'sleeping';
     this.deps.placeholder(tab, 'suspended');
