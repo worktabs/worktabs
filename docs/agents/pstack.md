@@ -15,6 +15,20 @@ The [shared playbook](../../.agents/playbooks/codex-reviews.md) applies even if 
 
 Optionally enable [automatic code review](https://learn.chatgpt.com/docs/third-party/github) for each push in the repository's Codex settings. For [Security Review](https://learn.chatgpt.com/docs/security/security-review), select the same PR audience, **Whenever code review runs** and a **Medium** minimum severity to match manual reviews. This requires repository permissions and access to Security Review. Check for missing reviews even with automation enabled.
 
+## Ask for refactoring work
+
+Short requests are enough, in any language. The [discovery](../../.agents/playbooks/refactoring-discovery.md) and [round](../../.agents/playbooks/refactoring-round.md) playbooks supply the steps. Merging and closing need explicit words, so leave out that sentence to stop at each readiness report.
+
+| Goal | Request |
+| --- | --- |
+| Find candidates only | "Find refactoring candidates." Add an area to narrow it |
+| Find candidates and file them | "Find refactoring candidates and create a parent issue with sub-issues." |
+| Work through a parent issue | "Run parent issue #N as a refactoring round. You may merge each PR and close the issues that are resolved, including the parent." |
+| Do all of it | "Run a full refactoring cycle. You may merge each PR and close the issues that are resolved, including the parent." |
+| Check finished work | "Re-evaluate the refactoring in parent issue #N." |
+
+Keep reference pages out of `.agents/playbooks/`. pstack treats every Markdown file there as a playbook.
+
 ## Review plugin changes
 
 Run `node scripts/check-plugins.js` at the worktree root to check the working files offline. The [source policy](../../scripts/check-plugins.js) allows only `pstack@worktabs` from `plugins/pstack` in `michael-denyer/pstack-claude`. Both catalogs must name the same full commit SHA. The check compares the small Codex configuration as text. Review any change to those settings alongside the policy.

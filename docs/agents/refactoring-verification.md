@@ -1,0 +1,60 @@
+# Verify a refactoring
+
+Reference for the [round](../../.agents/playbooks/refactoring-round.md) and [discovery](../../.agents/playbooks/refactoring-discovery.md) playbooks. Choose the methods that could show that this change is wrong. Do not run all of them on every issue. Record which ones you chose, why, and what stays unchecked.
+
+## Choose by the change
+
+Except for a change to tests only, first compare the old and new code on the same inputs and count the differences. Load both versions from Git. Cover boundaries, missing and empty values, and random input. For async code, vary the order, cancellation and retries, and compare the order and number of side effects. Compare public APIs, saved data and messages too. For a fix, list the inputs that should differ before you run the comparison.
+
+| Change | Add |
+| --- | --- |
+| A rule or helper now shared by several callers | [V3](#v3-check-each-caller), and [V2](#v2-prove-that-the-tests-can-fail) at the boundaries |
+| Dates, periods, limits or defaults | [V1](#v1-take-the-expected-value-from-the-specification) and V2 |
+| State, event order, or an operation on several targets | [V4](#v4-fail-at-each-position) |
+| Rows, indexes or stored formats | Feed the producer's real output to the consumer. V2 with two columns swapped |
+| A fix | A failing test whose expected value comes from V1. V3 for the callers that must not change |
+| Less copying or scanning | [V5](#v5-measure-the-whole-operation) |
+| Tests only | V2 |
+| Page scripts, load order or the main process | A run in the real Electron page |
+
+## V1. Take the expected value from the specification
+
+Differential testing cannot find a mistake that both versions share. State something that must hold according to the docs, the UI text or the issue, and compare the old and the new result with it. Work out the expected value without the code under test, for example as a literal date. Use boundary value analysis to pick inputs just before, on and after the limit.
+
+If both versions miss the expected value, that is an existing bug. In a refactoring, record how to reproduce it and leave it for its own issue. In [#730](https://github.com/worktabs/worktabs/issues/730), old and new code agreed while the view offered 30 days and the file kept 29 after a clock change.
+
+## V2. Prove that the tests can fail
+
+Use mutation testing. Confirm that the check passes, then plant one mistake in an isolated copy and run the same check. Examples are a shifted boundary, a flipped comparison, two swapped columns, UTC in place of local time, or a missing state update.
+
+- The check must fail because of the planted mistake. A syntax error, a failed start or a timeout is not a catch.
+- If the mistake survives, check that the input reaches the changed line and that the result depends on it. Then add the missing case.
+- Set a time limit, because a planted mistake can hang a test.
+- Plant mistakes in a copy, never in the task worktree. Confirm with `git status` that nothing is left behind.
+
+## V3. Check each caller
+
+Use characterization tests. List every caller of the shared code and record what each one did before the change. Compare each caller with its own past, not with the other callers. Look at what is counted, the units, the stored and the shown period, empty and unknown values, errors, the runtime and the format on screen and on disk. Explain each difference between callers. Mark a difference without a known reason as unconfirmed.
+
+## V4. Fail at each position
+
+Use fault injection. With at least three targets, compare success of all with a failure of the first, a middle and the last one. Then try cancellation, a retry, a target that is created again during the operation, and a completion that arrives late.
+
+Record the actual state of every target, notifications, cleanup, targets that were not attempted, and what a retry repeats. The return value alone hides partial success ([#731](https://github.com/worktabs/worktabs/issues/731)). Whether partial success is acceptable is a question of behavior, so follow [decisions](../../.agents/playbooks/refactoring-round.md#decisions). Say whether you used a simulator or a real host, and never inject faults into a real service.
+
+## V5. Measure the whole operation
+
+Measure the old code before editing, and the new code under the same conditions. Vet the numbers with the **benchmark-checklist** skill. Keep these apart:
+
+- Elements processed, copies and scans, counted in a separate run from the timing
+- Time of the changed function
+- Memory
+- Time from the user's action to the finished display, in the real Electron page when users should notice
+
+Use a small and a large input. Report the data size, machine, warm-up, number of runs, median, spread and the cases that did not improve. Check the steps before and after, because the cost can move: after [#696](https://github.com/worktabs/worktabs/issues/696) made unchanged redraws fast, adding a row still copied the whole history ([#710](https://github.com/worktabs/worktabs/issues/710)). Guard the gain with a test that counts work instead of time. Claim only what you measured.
+
+## Traps in this repository
+
+- **Time zones.** Git Bash on Windows does not pass `TZ` to Node. Set it in the `env` of a child process, or in `process.env.TZ` before the first date. Print the offset to confirm it. A machine on UTC cannot show a mix-up of UTC and local time, so use zones on both sides of UTC and a time near midnight.
+- **Load.** Do not run comparisons, planted mistakes or benchmarks at the same time as the full tests. Some tests depend on time and fail under load.
+- **A single failure in a full run.** Run that test alone and the full suite again. Log the test, its output and both results. Do not call it unrelated without evidence. If it fails again, run it on a clean main. If main fails too, report that, and hold the PR until CI passes.
