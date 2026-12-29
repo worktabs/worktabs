@@ -51,6 +51,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { providerOf } = require('../agents/providers');
 const { replaceFileSync } = require('../replace-file');
+const { dayOf, monthStart } = require('../local-date');
 const { own, setOwn } = require('../util');
 const { PARTS } = require('./usage-logs');
 const { folderKey, worktreeFinder } = require('./worktree-paths');
@@ -111,13 +112,6 @@ const KEEP_MONTHS = 13;
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
  *   worktrees: Record<string, Worktree>, days: Days, rounds: Rounds, roundsSince: number, legacy?: Legacy }} UsageState
  */
-
-const pad = (n) => String(n).padStart(2, '0');
-// The local date, as the rest of the app keeps days (dayOf in harness-record.js).
-function dayOf(time) {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 
 /** @returns {UsageState} */
 function emptyState() {
@@ -318,8 +312,7 @@ class TokenUsage {
 
   // The first day kept: the first of the month KEEP_MONTHS - 1 months back.
   keepFrom() {
-    const now = new Date(this.now());
-    return new Date(now.getFullYear(), now.getMonth() - (KEEP_MONTHS - 1), 1).getTime();
+    return monthStart(this.now(), KEEP_MONTHS - 1);
   }
 
   prune() {

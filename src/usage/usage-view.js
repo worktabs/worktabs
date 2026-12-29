@@ -7,9 +7,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { logAgents } = require('../agents/providers');
+const { dayOf, monthStart } = require('../local-date');
 const { own } = require('../util');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
-const { TokenUsage, dayOf } = require('./token-usage');
+const { TokenUsage } = require('./token-usage');
 const { PullUsage, pullOf } = require('./pull-usage');
 // Whether a folder is another or inside it, both keys (keyOf).
 const { within } = require('./worktree-paths');
@@ -143,10 +144,7 @@ function repoIndex(active) {
 }
 
 // The first day the page shows: the first of the month MONTHS - 1 months back.
-function firstDay(now) {
-  const date = new Date(now);
-  return dayOf(new Date(date.getFullYear(), date.getMonth() - (MONTHS - 1), 1).getTime());
-}
+const firstDay = (now) => dayOf(monthStart(now, MONTHS - 1));
 
 /**
  * The page's data. Rows are [day, repository index, model index, agent index, scope flags,

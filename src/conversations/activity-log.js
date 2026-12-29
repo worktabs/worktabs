@@ -21,6 +21,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { dayOf, monthStart } = require('../local-date');
 const { replaceFileSync } = require('../replace-file');
 const { WINDOW_MS } = require('./activity-history');
 
@@ -49,13 +50,6 @@ const SAVE_DELAY = 30 * 1000;
  * @typedef {{ id: string, folder: string, state: string | null }} Family a family's state, null when not observed
  * @typedef {{ id: string, spans: { state: string, start: number, end: number | null }[], completedAt: number | null }} Timeline
  */
-
-const pad = (n) => String(n).padStart(2, '0');
-// The local date, as token-usage.js keeps days.
-function dayOf(time) {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 
 function nextMidnight(time) {
   const date = new Date(time);
@@ -278,8 +272,7 @@ class ActivityLog {
 
   // The first day kept: the first of the month KEEP_MONTHS - 1 months back.
   keepFrom(now) {
-    const date = new Date(now);
-    return dayOf(new Date(date.getFullYear(), date.getMonth() - (KEEP_MONTHS - 1), 1).getTime());
+    return dayOf(monthStart(now, KEEP_MONTHS - 1));
   }
 
   // Activity's rows now, and the saved ones no row has taken back yet: the latest RECENT_ROWS,

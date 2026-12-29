@@ -81,13 +81,13 @@ test('the view gets the record, the design read now, and the days the hooks were
   const { runGit } = createCommandRunner();
   const data = await harnessViewData({ repo, record, home, runGit });
   assert.equal(data.repo, repo);
-  assert.equal(data.changes[0].sha, git(repo, 'rev-parse', '--short', 'HEAD').trim());
   assert.equal(data.record, record);
   assert.ok(data.design.nodes.some((n) => n.id === 'ctx:CLAUDE.md'));
   const hook = data.design.nodes.find((n) => n.lane === 'hooks');
   assert.equal(hook.command, command);
   const committed = git(repo, 'log', '-1', '--format=%cs').trim();
   assert.equal(data.hookSince[hook.id], committed);
+  assert.deepEqual(data.changes, [{ sha: git(repo, 'rev-parse', '--short', 'HEAD').trim(), day: committed }]);
 });
 
 test('the report excludes old and mixed Claude days once without changing saved counts or Codex', async (t) => {

@@ -22,8 +22,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
+const { dayOf } = require('../local-date');
 const { own, setOwn } = require('../util');
-const { dayOf } = require('./token-usage');
 
 const FILE = 'pull-requests.json';
 const VERSION = 1;

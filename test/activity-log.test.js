@@ -144,6 +144,18 @@ test('the record survives a restart, writes are throttled and atomic, and old da
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).days), [dayOf(start)]);
 });
 
+test('the first of the month twelve months back is the oldest day kept', (t) => {
+  const { dir, file } = fixture(t);
+  const entry = { folder, work: 1, approval: 0, prompt: 0, approvals: 0, prompts: 0, approvalTimes: [], promptTimes: [] };
+  const kept = (/** @type {string[]} */ days, /** @type {Date} */ now) => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, savedAt: 0, days: Object.fromEntries(days.map((day) => [day, { x: entry }])), recent: {} }));
+    new ActivityLog({ dataDir: dir, now: () => now.getTime(), schedule: () => null }).stop();
+    return Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).days);
+  };
+  assert.deepEqual(kept(['2025-11-30', '2025-12-01'], new Date(2026, 11, 31, 23, 59)), ['2025-12-01']);
+  assert.deepEqual(kept(['2025-12-31', '2026-01-01'], new Date(2027, 0, 1)), ['2026-01-01']);
+});
+
 test('a corrupt or foreign file starts empty, and a bad entry is dropped alone', (t) => {
   const { dir, file } = fixture(t);
   fs.writeFileSync(file, '{ not json');

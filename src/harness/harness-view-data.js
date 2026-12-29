@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { harnessAgents } = require('../agents/providers');
+const { dayOf } = require('../local-date');
 const { mapLimit } = require('../util');
 const { readDesign } = require('./harness-design');
 const { fileStat } = require('../wsl/wsl-files');
@@ -12,9 +13,6 @@ const { fileStat } = require('../wsl/wsl-files');
 function repoLabel(repo) {
   return repo.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 }
-
-const pad = (n) => String(n).padStart(2, '0');
-const localDay = (time) => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
 
 // When a settings file last changed, through the distribution's agent for a WSL folder when one
 // runs (wsl-files.js).
@@ -42,7 +40,7 @@ async function hookSince(folder, design, { runGit, stat = settingsStat }) {
     } catch {}
     if (!day) {
       try {
-        day = localDay((await stat(path.join(folder, ...file))).mtime);
+        day = dayOf((await stat(path.join(folder, ...file))).mtime.getTime());
       } catch {}
     }
     if (day) since[node.id] = day;
@@ -108,7 +106,7 @@ async function harnessChanges(folder, runGit) {
       'CLAUDE.md', 'AGENTS.md', '.mcp.json', '.claude', '.agents/skills', ':(glob)**/CLAUDE.md', ':(glob)**/AGENTS.md'], 5000);
     return log.split(/\r?\n/).flatMap((line) => {
       const match = /^([a-f0-9]+) (\d{9,11})$/.exec(line);
-      return match ? [{ sha: match[1], day: localDay(new Date(Number(match[2]) * 1000)) }] : [];
+      return match ? [{ sha: match[1], day: dayOf(Number(match[2]) * 1000) }] : [];
     });
   } catch {
     return null;

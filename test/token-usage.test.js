@@ -264,6 +264,26 @@ test('a stop keeps what was read and writes it once', async (t) => {
   assert.deepEqual(new TokenUsage({ dataDir: dir, sources: () => [] }).state.days, {});
 });
 
+test('calls and saved days before the first of the month twelve months back are dropped', async (t) => {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const first = new Date(2025, 11, 1).getTime();
+  fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(assistant(first - 1, 'msg_1', [1, 0, 0, 0]), assistant(first, 'msg_2', [2, 0, 0, 0])));
+  let clock = new Date(2026, 11, 31, 23, 59).getTime();
+  const options = { dataDir: dir, sources: () => [folderSource(logs)], now: () => clock, pause: async () => {} };
+  const usage = new TokenUsage(options);
+  await usage.scan();
+  assert.deepEqual(totals(usage), { '2025-12-01 /work/app claude claude-opus-5-5': [2, 0, 0, 0, 1] });
+  usage.dirty = true;
+  usage.save();
+  assert.deepEqual(Object.keys(new TokenUsage(options).state.days), ['2025-12-01']);
+  clock += 60 * 1000;
+  usage.dirty = true;
+  usage.save();
+  assert.deepEqual(new TokenUsage(options).state.days, {});
+});
+
 test('a file in a format no release wrote is read again from the start', async (t) => {
   const dir = tempDir(t);
   const logs = path.join(dir, 'logs');
