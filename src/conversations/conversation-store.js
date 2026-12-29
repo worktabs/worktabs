@@ -3,11 +3,32 @@
 // (agents/providers.js).
 const { EventEmitter } = require('events');
 const { describeActivity, estimate, childView, settledParent } = require('./live-activity');
-const { nestConversations } = require('../sidebar/model');
+const { nestConversations, pathKey } = require('../sidebar/model');
 const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { ActivityHistory } = require('./activity-history');
 const { PRIORITY, sameFolder } = require('./conversation-values');
+
+// The worktrees kept for a conversation, those it first worked in most recently.
+const WORKTREES_KEPT = 20;
+// A conversation that worked in a worktree this long ago still counts as working in it, wherever
+// it has been since: agents go back and forth.
+const RECENT_WORK_MS = 10 * 60 * 1000;
+
+const newestFirst = (worktrees) => worktrees.sort((a, b) => b.first - a.first).slice(0, WORKTREES_KEPT);
+
+// The worktrees of a saved row. The file is read as untrusted, and a time ahead of the clock
+// would hold a worktree against removal for good.
+function savedWorktrees(saved, now) {
+  const list = new Map();
+  const time = (value) => Number.isSafeInteger(value) && value > 0;
+  for (const entry of Array.isArray(saved) ? saved.slice(0, 100) : []) {
+    const { folder, first, last } = entry || {};
+    if (typeof folder !== 'string' || !folder || folder.length > 4096 || !time(first) || !time(last)) continue;
+    list.set(pathKey(folder), { folder, first: Math.min(first, now), last: Math.min(last, now) });
+  }
+  return newestFirst([...list.values()]);
+}
 
 // The rules of the agent whose conversation `session` is (agents/providers.js).
 const rulesOf = (session) => providerOf(session.provider).conversations;
@@ -110,6 +131,31 @@ class ConversationStore extends EventEmitter {
     this.sessions.set(id, session);
     if (this.recall) this.timeline.restore(session.seq, this.recall(id), this.now());
     return session;
+  }
+
+  // A tool call of the conversation that came at `at` worked in the worktree at `folder`
+  // (work-places.js). Unlike `cwd`, which stays where the conversation was opened, this follows
+  // the agent. Returns true when the worktree is new to the conversation.
+  worked(id, folder, at) {
+    const session = this.sessions.get(id);
+    if (!session) return false;
+    const known = session.worktrees?.find((entry) => pathKey(entry.folder) === pathKey(folder));
+    if (known) {
+      known.last = Math.max(known.last, at);
+      return false;
+    }
+    session.worktrees = newestFirst([{ folder, first: at, last: at }, ...(session.worktrees || [])]);
+    this.emit('change', session.tabId);
+    return true;
+  }
+
+  // Whether the conversation's tool calls say it works in the worktree at `folder`: it is the one
+  // it worked in last, or it worked there just now. Having worked there once is not enough, or a
+  // long conversation would hold every worktree it has finished with.
+  worksIn(id, folder) {
+    const worktrees = this.sessions.get(id)?.worktrees || [];
+    const found = worktrees.find((entry) => pathKey(entry.folder) === pathKey(folder));
+    return Boolean(found) && (found.last >= this.now() - RECENT_WORK_MS || worktrees.every((entry) => entry.last <= found.last));
   }
 
   // Only the local MCP listener needs these texts. They live at most as long as the session.
@@ -416,7 +462,17 @@ class ConversationStore extends EventEmitter {
       };
     });
     let parent;
+    let root;
+    // The worktrees of each family, for its top row: a subagent has a session of its own.
+    const families = new Map();
     for (const { conversation, depth } of nestConversations(rows)) {
+      if (!depth) root = conversation;
+      for (const { folder, first } of this.sessions.get(conversation.id).worktrees || []) {
+        const worktrees = families.get(root) || new Map();
+        const key = pathKey(folder);
+        worktrees.set(key, { folder, first: Math.min(first, worktrees.get(key)?.first ?? first) });
+        families.set(root, worktrees);
+      }
       const current = conversation.display;
       if (!depth) {
         parent = current;
@@ -445,6 +501,9 @@ class ConversationStore extends EventEmitter {
         parent.progress = Math.max(parent.progress ?? 0, current.progress ?? 0);
         parent.possibleStall &&= current.possibleStall;
       }
+    }
+    for (const [row, worktrees] of families) {
+      row.workFolders = [...worktrees.values()].sort((a, b) => b.first - a.first).map((entry) => entry.folder);
     }
     return rows;
   }
@@ -494,8 +553,9 @@ class ConversationStore extends EventEmitter {
       .filter(([, s]) => s.tabId === tabId && this.resumable(s))
       .sort(([, a], [, b]) => a.seq - b.seq)
       .flatMap(([id, s]) => {
-        const saved = rulesOf(s).save?.(id, s);
-        if (!saved) return [];
+        const row = rulesOf(s).save?.(id, s);
+        if (!row) return [];
+        const saved = s.worktrees?.length ? { ...row, worktrees: s.worktrees.map((entry) => ({ ...entry })) } : row;
         if (!s.cwd || s.mixedFolders) return saved;
         return { ...saved, singleFolder: true, ...(hasVerifiedTitle(s) && { verifiedTitle: true }) };
       });
@@ -523,6 +583,8 @@ class ConversationStore extends EventEmitter {
       const saved = providerOf(agent)?.conversations.restore?.(tabId, item, text);
       if (!saved || this.sessions.has(saved.id)) continue;
       const session = this.add(saved.id, { ...row, provider: agent, ...saved.fields });
+      const worktrees = savedWorktrees(item.worktrees, this.now());
+      if (worktrees.length) session.worktrees = worktrees;
       if (!mixedFolders && item.verifiedTitle === true) session.verifiedTitle = titleOf(session);
     }
     this.emit('change', tabId);
