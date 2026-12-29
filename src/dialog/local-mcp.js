@@ -20,7 +20,7 @@ function mcpPresetLabel(preset) {
 function mcpPresetHelp(preset) {
   if (preset === 'delegate') return t('Also creates branches with their worktrees, starts new conversations in Claude Code or Codex there or in other folders, and gets each one\'s report back in the conversation that started it, while Worktabs keeps running.');
   return preset === 'send'
-    ? t('Lists conversations and sends them messages. Codex receives a message directly; Claude Code asks you first. Also marks new network destinations as checked.')
+    ? t('Lists conversations and sends them messages, which arrive at once. If the receiving Claude Code is set to hold messages from other sessions, you review them first. Also marks new network destinations as checked.')
     : t('Lists open repositories, folders, the state of their conversations and the new network destinations.');
 }
 
@@ -314,7 +314,7 @@ function mcpReadLabel(level) {
 
 function mcpReadHelp(level) {
   if (level === 'recent') return t('Includes the overview and the latest prompt and reply for each conversation. These can contain private information.');
-  return level === 'overview' ? t('Includes titles, branches and last prompt times. Titles can reveal private details.')
+  return level === 'overview' ? t('Includes titles, branches and last prompt times. With View and send, messages can also reach Claude Code conversations out of view, chosen by title. Titles can reveal private details.')
     : t('Hides titles, branches and messages.');
 }
 

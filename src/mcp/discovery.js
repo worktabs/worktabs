@@ -42,20 +42,29 @@ function discovery(tabs, sessions) {
     }
   }
 
+  const readsOverview = client => client.read === 'overview' || client.read === 'recent';
+  const scoped = ({ live, row, tab }) => !live.mixedFolders && sameFolder(row.cwd, tab.folder);
+
+  // The title the client may read, by which it can tell the conversation from others. A sidebar
+  // label may be the prompt. Only a real title belongs here.
+  function title(client, target) {
+    const { row, live } = target;
+    return readsOverview(client) && scoped(target) && live.verifiedTitle &&
+      typeof row.title === 'string' && row.title ? row.title : null;
+  }
+
   // Only explicitly selected fields cross the MCP boundary. The display
   // includes a child's outstanding decision, never the child's identity.
   function list(client) {
-    const overview = client.read === 'overview' || client.read === 'recent';
-    return Array.from(conversations(client, 'list_conversations'), ({ id, workspace, tab, row, live, provider }) => {
+    return Array.from(conversations(client, 'list_conversations'), target => {
+      const { id, workspace, tab, row, live, provider } = target;
       const d = row.display;
-      const scoped = overview && !live.mixedFolders && sameFolder(row.cwd, tab.folder);
       return {
         id, workspace: workspace.id, alias: workspace.alias, provider,
-        // A sidebar label may be the prompt. Only a real title belongs in the list.
-        ...(overview ? {
-          title: scoped && live.verifiedTitle && typeof row.title === 'string' && row.title ? row.title : null,
+        ...(readsOverview(client) ? {
+          title: title(client, target),
           branch: typeof tab.branch === 'string' && tab.branch ? tab.branch : null,
-          lastPromptAt: scoped && row.lastPromptAt ? row.lastPromptAt : null,
+          lastPromptAt: scoped(target) && row.lastPromptAt ? row.lastPromptAt : null,
           isCaller: client.agent && client.parent ? client.parent.folder === tab.folder &&
             client.parent.conversation === provider + ':' + conversationIdOf(row) : null,
         } : {}),
@@ -82,7 +91,7 @@ function discovery(tabs, sessions) {
     const tools = [
       { name: 'list_workspaces', description: 'List granted open repositories, worktrees and folders by alias.',
         run: () => Array.from(workspaces(client, 'list_workspaces'), item => item.workspace) },
-      { name: 'list_conversations', description: 'List granted conversation states. Check attention for approvals and questions, including active children. With send access, check destinationUnavailable. For not_shown, ask the user to open the conversation in its tab, then list again.',
+      { name: 'list_conversations', description: 'List granted conversation states. Check attention for approvals and questions, including active children. With send access, check destinationUnavailable. shownInTab is false for a conversation out of view in its tab: pick it by its title and branch, and ask the user when unsure which one they mean. For not_shown, ask the user to open the conversation in its tab, then list again.',
         run: () => delivery && allowed('send_message') ? delivery.destinations(client, list(client)) : list(client) },
       ...(delivery ? [delivery.tool(client)] : []),
     ].filter(tool => allowed(tool.name));
@@ -99,7 +108,7 @@ function discovery(tabs, sessions) {
     return tools;
   }
 
-  return { tools, workspaces, conversations };
+  return { tools, workspaces, conversations, title };
 }
 
 module.exports = { discovery };

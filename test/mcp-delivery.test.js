@@ -10,6 +10,7 @@ const { createDelivery, serverOutput, connectDelivery } = require('../src/codex/
 const { CodexObserver } = require('../src/codex/codex-events');
 const { jsonScanner } = require('../src/codex/codex-wrap');
 const { HookServer } = require('../src/conversations/hooks');
+const { ClaudeInboxes } = require('../src/mcp/claude-inbox');
 const { PROVIDERS } = require('../src/agents/providers');
 const { tempDir } = require('./support');
 
@@ -631,4 +632,109 @@ test('a delivery with no policy of its own asks Claude Code\'s, which reads the 
   const wsl = { folder: '\\\\wsl.localhost\\Ubuntu\\home\\me\\app' };
   assert.equal(await PROVIDERS.claude.mcp.delivery.policy(wsl, { server }), 'unknown');
   assert.equal(asked, 1);
+});
+
+// Claude conversations of one tab, none in view, each titled and with an inbox of its own.
+function hiddenFixture(t, titles, { read = 'overview', policy = 'accept' } = {}) {
+  const tab = { id: 'tab', server: 'running', folder };
+  const tabs = new Map([[tab.id, tab]]);
+  const sessions = new ConversationStore();
+  const discover = discovery(tabs, sessions);
+  const config = { port: 3000, clients: [{ ...client, read }] };
+  const inboxes = new ClaudeInboxes();
+  const posted = [];
+  inboxes.post = async (inbox, text) => { posted.push([inbox.socket, text]); };
+  const f = { tab, tabs, sessions, config, inboxes, posted, policy, frames: new Map(), procs: {} };
+  const hook = f.hook = (id, name, extra = {}) => sessions.handle(tab.id,
+    { session_id: id, hook_event_name: name, cwd: folder, prompt_id: 'turn-' + id, ...extra }, f.procs[id]);
+  f.start = (id, title, proc) => {
+    f.procs[id] = proc;
+    hook(id, 'SessionStart', { source: 'startup' });
+    inboxes.remember(tab.id, proc, id, { socket: '/' + id, token: 'tok' }, 'startup');
+    hook(id, 'UserPromptSubmit');
+    hook(id, 'Stop');
+    if (title) sessions.updateTranscript(sessions.sessions.get(id), [{ type: 'ai-title', aiTitle: title }]);
+  };
+  Object.entries(titles).forEach(([id, title], index) => f.start(id, title, String(100 + index)));
+  f.delivery = new Delivery({ read: () => config, port: 3000, discover, changed() {}, ask: async () => ({ response: 0 }),
+    inspect: async target => f.frames.get(target.row.id) || null, inboxes: new Map([['claude', inboxes]]), policy: async () => f.policy });
+  t.after(() => f.delivery.clear(tab.id));
+  const tools = () => discover.tools(config.clients[0], f.delivery);
+  f.list = async () => new Map((await tools()[0].run()).map((row, index) => [Object.keys(titles)[index] ?? 'new', row]));
+  let count = 0;
+  f.send = destination => tools()[1].run({ destination, requestId: 'r' + ++count, message: 'fixture' });
+  return f;
+}
+
+test('a titled Claude conversation out of view is a destination, and only the chosen one gets the message', async t => {
+  const f = hiddenFixture(t, { a: 'Fix the notice', b: 'Sort the list', c: null });
+  const rows = await f.list();
+  assert.deepEqual([...rows.values()].map(row => [row.title, row.shownInTab, row.destinationUnavailable]),
+    [['Fix the notice', false, undefined], ['Sort the list', false, undefined], [null, undefined, 'not_shown']]);
+  assert.deepEqual(await f.send(rows.get('b').destination), { status: 'pending' });
+  assert.deepEqual(f.posted.map(([socket]) => socket), ['/b']);
+  // The panel tells which conversation is meant when there is no title.
+  f.frames.set('c', {});
+  assert.equal((await f.list()).get('c').shownInTab, true);
+});
+
+test('a destination chosen by title works whether or not the panel comes into view', async t => {
+  const f = hiddenFixture(t, { a: 'Fix the notice' });
+  const hidden = (await f.list()).get('a');
+  f.frames.set('a', {});
+  const shown = (await f.list()).get('a');
+  assert.deepEqual([hidden.shownInTab, shown.shownInTab], [false, true]);
+  assert.equal(shown.destination, hidden.destination);
+  f.frames.clear();
+  assert.equal((await f.send(shown.destination)).status, 'pending');
+});
+
+test('a conversation out of view has no destination without a title of its own, the overview or settings that accept messages', async t => {
+  const reasons = async (titles, options) => [...(await hiddenFixture(t, titles, options).list()).values()].map(row => row.destinationUnavailable);
+  assert.deepEqual(await reasons({ a: 'Same', b: 'Same', c: 'Other' }), ['not_shown', 'not_shown', undefined]);
+  assert.deepEqual(await reasons({ a: 'Fix the notice' }, { read: 'recent' }), [undefined]);
+  assert.deepEqual(await reasons({ a: 'Fix the notice' }, { read: 'status' }), ['not_shown']);
+  for (const policy of ['hold', 'refuse', 'unknown']) {
+    assert.deepEqual(await reasons({ a: 'Fix the notice' }, { policy }), ['not_shown'], policy);
+  }
+});
+
+test('a fork that shows the same title in Projects leaves neither conversation to be chosen by title', async t => {
+  const f = hiddenFixture(t, { a: 'Fix the notice', fork: 'Fix the notice' });
+  delete f.sessions.sessions.get('fork').verifiedTitle;
+  const rows = [...(await f.list()).values()];
+  assert.deepEqual(rows.map(row => [row.title, row.destinationUnavailable]), [['Fix the notice', 'not_shown'], [null, 'not_shown']]);
+});
+
+test('a destination out of view stops working when its conversation, title, grant or settings change', async t => {
+  /** @type {Record<string, (f: ReturnType<typeof hiddenFixture>) => void>} */
+  const changes = {
+    clear: f => { f.hook('a', 'SessionEnd', { reason: 'clear' }); f.procs.n = f.procs.a; f.hook('n', 'SessionStart', { source: 'clear' });
+      f.inboxes.remember('tab', f.procs.a, 'n', { socket: '/n', token: 'tok' }, 'clear'); },
+    'restarted process': f => f.start('a', null, '999'),
+    'closed tab': f => { f.tabs.delete('tab'); },
+    'suspended tab': f => { f.tab.server = 'suspended'; },
+    'revoked grant': f => { f.config.clients = []; },
+    'send no longer allowed': f => { f.config.clients = [{ ...f.config.clients[0], workspaces: [{ ...client.workspaces[0], actions: ['list_conversations'] }] }]; },
+    'read access narrowed': f => { f.config.clients = [{ ...f.config.clients[0], read: 'status' }]; },
+    'another conversation with the title': f => f.start('b', 'Fix the notice', '101'),
+    'messages held': f => { f.policy = 'hold'; },
+    'a new turn': f => { f.hook('a', 'UserPromptSubmit', { prompt_id: 'later' }); f.hook('a', 'Stop', { prompt_id: 'later' }); },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const f = hiddenFixture(t, { a: 'Fix the notice' });
+    const { destination } = (await f.list()).get('a');
+    const [, send] = f.delivery.discover.tools(f.config.clients[0], f.delivery);
+    change(f);
+    assert.deepEqual(await send.run({ destination, requestId: 'once', message: 'fixture' }), { status: 'unavailable' }, name);
+    assert.deepEqual(f.posted, [], name);
+  }
+});
+
+test('access lost while the settings are read stops a message to a conversation out of view', async t => {
+  const f = hiddenFixture(t, { a: 'Fix the notice' });
+  const { destination } = (await f.list()).get('a');
+  f.delivery.policy = async () => { f.config.clients = [{ ...f.config.clients[0], read: 'status' }]; return 'accept'; };
+  assert.deepEqual(await f.send(destination), { status: 'unavailable' });
+  assert.deepEqual(f.posted, []);
 });

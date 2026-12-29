@@ -68,7 +68,7 @@ A client sees every open repository, worktree and folder, including ones you ope
 Use **Read access** for each agent or client. You can keep **View only** at every level. New clients start with **View only** and **Conversation overview**. Existing clients keep **Status only** until you change it.
 
 - **Status only** lists conversation states and attention counts.
-- **Conversation overview** adds the title, current branch of the tab and last prompt time to `list_conversations`. Titles and branches can contain private information.
+- **Conversation overview** adds the title, current branch of the tab and last prompt time to `list_conversations`. Titles and branches can contain private information. With send access, the client can also [message Claude conversations out of view](#reach-a-conversation-out-of-view).
 - **Recent exchange** adds `get_recent_exchange`. Grant this only to clients you trust with prompts and replies. The client can ask about any conversation in its scope.
 
 To find yesterday's work, call `list_conversations` and sort by `lastPromptAt`. Worktabs keeps this time across restarts. An unknown time stays `null` even if Worktabs knows when it restored the conversation. A missing `title` or `branch` also stays `null`. Worktabs never substitutes a prompt for a title. For agents Worktabs connects, `isCaller` identifies the conversation making the request. It is `null` when the caller is unknown, including for clients you set up by hand.
@@ -179,7 +179,7 @@ Each check creates a disposable home, a temporary credential, synthetic conversa
 
 Sending is a separate permission. It can start work with the recipient’s tools and access. Only grant it to a trusted client. Choose **View and send** in Settings, or add `"send_message"` alongside `"list_conversations"` in a workspace’s `actions` to limit it to a short list of exact conversation IDs. While the listener runs, every local tab starts with a delivery key for the Codex wrapper, even while local MCP is turned off. Granting send later needs no restart of the tab. Restart the tabs that were already open when the listener first started. No client credential goes into that wrapper.
 
-1. Open the recipient in the extension. Let a Codex turn finish first. A Claude conversation can take a message during a turn (see below). Call `list_conversations` again. Look for a `destination` on the intended row. If several rows are hard to tell apart, narrow the grant. Never guess by title or response text.
+1. Open the recipient in the extension. A Claude conversation [out of view](#reach-a-conversation-out-of-view) can stay where it is. Let a Codex turn finish first. A Claude conversation can take a message during a turn (see below). Call `list_conversations` again. Look for a `destination` on the intended row. If several rows are hard to tell apart, ask which one is meant or narrow the grant. Never guess.
 2. Call `send_message` with a new request ID, for example `{"destination":"<destination from the row>","requestId":"api-example-1","message":"The API returns [] for no matches."}`. Use 1–64 ASCII letters, digits, underscores or hyphens for the ID. Keep messages under 4,096 characters and the whole HTTP request within 16 KiB.
 3. To check a receipt, repeat **the same arguments**. Reusing the ID with different arguments reports `conflict`. Receipts last for this app run, up to 4,096 requests. When full, new requests report `limit`. After a restart, old destinations cannot work. Check the conversation before starting a new request.
 
@@ -197,9 +197,9 @@ With send access, each row in `list_conversations` has either a `destination` or
 | `waiting` | An approval or question needs an answer. |
 | `busy` | Work is in progress and the conversation has no inbox. |
 | `restart_tab` | The Codex wrapper has no delivery connection. Restart the tab. |
-| `not_shown` | Worktabs could not match exactly one visible panel. Open the conversation in its tab and list again. |
+| `not_shown` | Worktabs could not match exactly one visible panel, and the conversation does not meet the [conditions for one out of view](#reach-a-conversation-out-of-view). Open it in its tab and list again. |
 
-A destination belongs to one client, tab, panel, provider process, conversation and turn. List again after a new turn starts. Worktabs checks them again at delivery. A changed target can return `unavailable`, `busy` or `waiting`. Rediscover before trying again. Conversations in WSL receive messages as on this machine. Conversations on SSH hosts support discovery only.
+A destination belongs to one client, tab, provider process, conversation and turn. It also belongs to one panel, or for a Claude conversation chosen by title, to its inbox. List again after a new turn starts. Worktabs checks them again at delivery. A changed target can return `unavailable`, `busy` or `waiting`. Rediscover before trying again. Conversations in WSL receive messages as on this machine. Conversations on SSH hosts support discovery only.
 
 - **Codex** receives [tool output](https://developers.openai.com/codex/app-server/) named `worktabs_message`. The extension may show only the new reply. Worktabs checks the exact output and matching turn on that thread. A completed write or successful RPC alone is insufficient.
 - **Claude Code** receives the message in the session's [cross-session inbox](https://code.claude.com/docs/en/cross-session-messaging), the way a message from another Claude session arrives. Claude Code exports the inbox only to hooks, so the wrapper passes it to Worktabs with SessionStart. Worktabs keeps it in memory and never logs it. An idle session starts a new turn with the message. A busy one reads it between tool calls in the running turn. The message names its sender and the client. Claude treats it as a request from a teammate, not as your approval: it cannot answer permission prompts or run slash commands. `send_message` returns `pending` until the message shows up in the session transcript, then `delivered`. After five minutes without it, the receipt is `uncertain`. The panel does not show the delivered text, so the conversation row in Projects shows **Message** until you open it. One message per conversation is in flight at a time. Others return `busy`.
@@ -207,6 +207,18 @@ A destination belongs to one client, tab, panel, provider process, conversation 
 - `delivered` confirms receipt only. `checking` or `pending` means delivery is in progress. With `uncertain`, inspect the recipient before taking any further action. Worktabs never retries automatically. Neither path edits a draft, switches tabs or responds to permission prompts.
 
 The Codex client check above also verifies a tool output receipt and a normal follow-up. To test the extension panels, use a disposable profile, an empty folder and local scripted model responses. Leave a draft in the target after a completed turn. Verify the same thread receives the handoff once and keeps its focus. With Claude, check delivery to an idle conversation and during a turn in the secondary side bar, and that a project setting of `"crossSessionInbound": "hold"` leads to review. With Codex, check that the next model request excludes the draft. Send the draft normally and verify the context remains.
+
+### Reach a conversation out of view
+
+A row with a `destination` also has `shownInTab`. It is `true` when Worktabs finds the conversation in view in its tab, even if that tab is behind another one. A Claude Code conversation behind another editor tab, or replaced by another one in the side bar, has `false`. It has a destination only if all of these are true:
+
+- The client has **View and send** with **Conversation overview** or **Recent exchange**.
+- The row has a `title`, and Projects shows no other conversation in the tab under the same one. A fork can keep the title of its original.
+- The settings of the conversation accept messages from other sessions. Otherwise you review the message, which needs the panel.
+
+Tell the agent the title of the conversation you mean. The recipient works with its own tools and permission mode, as after any message. If it asks for an approval, it waits. Its row in Projects shows the waiting state and **Message**. Click the row to open the conversation and answer. Opening it does not change the destination.
+
+Codex conversations need to be in view.
 
 ## Start a new assignment
 

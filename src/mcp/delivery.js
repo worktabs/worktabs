@@ -87,7 +87,7 @@ class Delivery {
     this.requests = new Map();
     this.addresses = new Map();
     this.inbox = new Map();
-    this.frames = new WeakMap();
+    this.anchors = new WeakMap();
     this.key = crypto.randomBytes(32);
     // By agent, the inboxes of the sessions that have one (McpRules.delivery.inboxes), and how
     // long a message sent to one may take to show up in the transcript before its receipt is
@@ -104,6 +104,19 @@ class Delivery {
   // agent has one: Claude reads it between tool calls.
   inboxFor(target) {
     return this.inboxes.get(target.provider)?.get(target.row.id, target.tab.id, target.live.owner) || null;
+  }
+
+  // The inbox of a conversation the client can tell from the others in the tab by its title. Its
+  // destination is bound to the inbox, so a message reaches it out of view as well. Without a
+  // title of its own the client could only guess, so the panel in view tells which one is meant.
+  // A fork can show the same title in Projects while the client may not read it: it counts too.
+  namedInbox(client, target) {
+    const inbox = this.inboxFor(target);
+    const title = inbox && this.discover.title(client, target);
+    if (!title) return null;
+    const namesakes = [...this.discover.conversations(client, 'list_conversations')]
+      .filter(other => other.tab === target.tab && other.row.title === title);
+    return namesakes.length === 1 ? inbox : null;
   }
 
   blocked(target) {
@@ -140,21 +153,28 @@ class Delivery {
     return this.links.get(target.tab.id, target.live.owner);
   }
 
-  // A status reference alone is never a destination. Bind delivery to
-  // this instance of the panel, process and last observed turn as well.
-  address(target, frame) {
-    if (!this.frames.has(frame)) this.frames.set(frame, crypto.randomUUID());
+  // A status reference alone is never a destination. Bind delivery to the process, the last
+  // observed turn and the anchor as well: this instance of the panel, or of the inbox (namedInbox).
+  address(target, anchor) {
+    if (!this.anchors.has(anchor)) this.anchors.set(anchor, crypto.randomUUID());
     const link = this.link(target);
     // An agent that takes no message has no destination, nor one whose stream is not connected.
     const delivery = mcpOf(target.provider)?.delivery;
     if (!delivery || (delivery.send && !link)) return null;
     return crypto.createHmac('sha256', this.key).update(JSON.stringify([target.id, target.live.owner,
-      target.live.turnId, this.frames.get(frame), link?.id])).digest('hex');
+      target.live.turnId, this.anchors.get(anchor), link?.id])).digest('hex');
   }
 
   async destinations(client, rows) {
     const targets = new Map(Array.from(this.discover.conversations(client, 'send_message'), target => [target.id, target]));
     const probes = new Map();
+    // Review needs the panel, so an inbox is offered only while its settings accept messages.
+    const policies = new Map();
+    const accepts = ({ tab, provider }) => {
+      const key = tab.id + ' ' + provider;
+      if (!policies.has(key)) policies.set(key, this.policy(tab, provider).catch(() => 'unknown'));
+      return policies.get(key).then(policy => policy === 'accept');
+    };
     await Promise.all(rows.map(async item => {
       const target = targets.get(item.id);
       const reason = !target ? 'not_permitted' : isCaller(client, target) ? 'self' : this.blocked(target);
@@ -163,12 +183,15 @@ class Delivery {
         return;
       }
       const frame = await this.inspect(target, probes).catch(() => null);
-      const address = frame && this.address(target, frame);
+      const named = this.namedInbox(client, target);
+      const anchor = named && await accepts(target) ? named : frame;
+      const address = anchor && this.address(target, anchor);
       if (!address) {
         item.destinationUnavailable = mcpOf(target.provider).delivery.send && !this.link(target) ? 'restart_tab' : 'not_shown';
         return;
       }
       item.destination = address;
+      item.shownInTab = !!frame;
       this.addresses.set(address, target.id);
       if (this.addresses.size > 4096) this.addresses.delete(this.addresses.keys().next().value);
     }));
@@ -198,16 +221,19 @@ class Delivery {
     this.requests.set(key, entry);
     const candidate = this.find(client, this.addresses.get(args.destination));
     if (!candidate || isCaller(client, candidate) || candidate.tab.server !== 'running') return this.finish(entry, 'unavailable');
-    const frame = await this.inspect(candidate).catch(() => null);
-    const target = frame && this.find(client, candidate.id);
-    if (!target || this.address(target, frame) !== args.destination) return this.finish(entry, 'unavailable');
+    const named = this.namedInbox(this.current(client), candidate);
+    const anchor = named && this.address(candidate, named) === args.destination ? named
+      : await this.inspect(candidate).catch(() => null);
+    const target = anchor && this.find(client, candidate.id);
+    if (!target || this.address(target, anchor) !== args.destination) return this.finish(entry, 'unavailable');
     entry.target = target.id;
     const reason = this.blocked(target);
     if (reason) return this.finish(entry, sendStatus(reason));
-    return this.dispatch(entry, client, args, target, frame);
+    return this.dispatch(entry, client, args, target, anchor);
   }
 
-  async dispatch(entry, client, args, target, frame) {
+  // `anchor`: what the destination is bound to (address): the panel in view, or the inbox.
+  async dispatch(entry, client, args, target, anchor) {
     const { tab, row } = target;
     const delivery = mcpOf(target.provider)?.delivery;
     if (!delivery) return this.finish(entry, 'unavailable');
@@ -227,16 +253,21 @@ class Delivery {
       // its conversation or the grant may have changed: check them all again.
       if (this.inbox.has(row.id)) return this.finish(entry, 'busy');
       const now = this.find(client, target.id);
-      if (!now || now.tab !== tab || now.tab.server !== 'running' || this.address(now, frame) !== args.destination) {
+      if (!now || now.tab !== tab || now.tab.server !== 'running' || this.address(now, anchor) !== args.destination) {
         return this.finish(entry, 'unavailable');
       }
       const reason = this.blocked(now);
       if (reason) return this.finish(entry, sendStatus(reason));
+      // The title or the read access may have changed as well.
+      const byTitle = anchor === inbox;
+      if (byTitle && this.namedInbox(this.current(client), now) !== inbox) return this.finish(entry, 'unavailable');
       if (policy === 'accept' && this.inboxFor(now) === inbox) return this.post(entry, client, content, now, inbox);
+      // No panel to review it in. Listing again gives a destination bound to the panel in view.
+      if (byTitle) return this.finish(entry, 'unavailable');
       target = now;
     }
     if (eligible(target)) return this.finish(entry, eligible(target));
-    Object.assign(entry, { client, content, frame, destination: args.destination, session: row.id, tabId: tab.id,
+    Object.assign(entry, { client, content, frame: anchor, destination: args.destination, session: row.id, tabId: tab.id,
       status: 'review_required', timer: setTimeout(() => this.finish(entry, entry.status === 'uncertain' ? 'uncertain' : 'expired'), 300000) });
     this.inbox.set(row.id, entry);
     this.changed();
