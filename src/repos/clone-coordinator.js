@@ -31,6 +31,17 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   const isCloning = (repo) => cloning.has(cloneKey(repo));
 
+  // The repositories marked as being cloned change only here, and the side bar is told each time.
+  function markCloning(repo) {
+    cloning.add(cloneKey(repo));
+    pushState();
+  }
+
+  function unmarkCloning(repo) {
+    cloning.delete(cloneKey(repo));
+    pushState();
+  }
+
   // The WSL distributions installed (listDistros in wsl.js, without Docker Desktop's), as last
   // read by refreshDistros; empty until then and outside Windows.
   let installed = [];
@@ -101,8 +112,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // else with git into ghq's layout under the root ghq would use there. Without a root chosen
   // there yet (no GHQ_ROOT or ghq.root), the dialog asks for one first.
   async function startClone(repo, place) {
-    const key = cloneKey(repo);
-    if (cloning.has(key) || dialogs.has((dialog) => dialog.kind === 'clone')) return;
+    if (isCloning(repo) || dialogs.has((dialog) => dialog.kind === 'clone')) return;
     const listed = listedClone(repo);
     if (listed) {
       messageBox({ type: 'info', message: t('{repo} is already cloned.', { repo: repoSlug(repo) }), detail: listed.path });
@@ -110,8 +120,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     }
     const folder = placeFolder(place.distro);
     // At once: asking for ghq takes a moment for a distribution that is not running.
-    cloning.add(key);
-    pushState();
+    markCloning(repo);
     if (await hasGhq(folder)) {
       cloneNow(repo, { folder, ghq: true });
       return;
@@ -121,8 +130,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       cloneInto(repo, cloneDestination(roots.forUrl, true, repo), place.distro);
       return;
     }
-    cloning.delete(key);
-    pushState();
+    unmarkCloning(repo);
     if (roots) openCloneDialog(repo, place.distro, roots);
   }
 
@@ -147,9 +155,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       joinList(normalizeFolder(dest), repo, { distro, ghq: false });
       return true;
     }
-    const key = cloneKey(repo);
-    cloning.delete(key);
-    pushState();
+    unmarkCloning(repo);
     messageBox({ type: 'error', message: t('Could not clone {repo}.', { repo: repoSlug(repo) }), detail: t('{path} already exists and is not a git repository', { path: dest }) });
     return false;
   }
@@ -160,9 +166,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // repository joins the list at once (joinList). A failure shows what ghq or git said.
   // Resolves whether it was cloned.
   async function cloneNow(repo, { folder = null, ghq = false, dest = null, distro = null }) {
-    const key = cloneKey(repo);
-    cloning.add(key);
-    pushState();
+    markCloning(repo);
     const place = ghq ? parseWslPath(folder)?.distro || null : distro;
     const at = ghq ? folder : placeFolder(distro);
     let ssh = Boolean(repo.remote && repo.ssh);
@@ -171,8 +175,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       if (!repo.remote) ssh = (await gitProtocol(at, repo.host)) === 'ssh';
       clonedFolder = normalizeFolder(await cloneRepo(repo, { folder, ghq, ssh, dest, distro }));
     } catch (error) {
-      cloning.delete(key);
-      pushState();
+      unmarkCloning(repo);
       log(`clone ${repo.remote || repo.url}: ${oneLine(error.message)}`);
       messageBox(cloneFailure(error, repo, { ssh, ghq }));
       return false;
@@ -185,13 +188,9 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // is. The clone does not wait for it: the URL dialog closes when the clone has ended, and a
   // message that its location could not be saved (saveRepository) would wait behind the dialog.
   function joinList(folder, repo, options) {
-    const key = cloneKey(repo);
     addClonedRepo(folder, repo, options)
       .catch((error) => log(`clone ${repo.remote || repo.url}: ${oneLine(error.message)}`))
-      .finally(() => {
-        cloning.delete(key);
-        pushState();
-      });
+      .finally(() => unmarkCloning(repo));
   }
 
   // Puts a repository just cloned into the list, as one of the other repositories: shown at once,
@@ -464,13 +463,14 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     }
     if (isCloning(repo)) return { error: t('This repository is being cloned') };
     if (view.needsRoot && found.check.error) return { error: found.check.error };
-    const key = cloneKey(repo);
-    cloning.add(key);
-    pushState();
+    markCloning(repo);
     let done;
     if (view.needsRoot) {
       const error = await saveRoot(found.check);
-      if (error) return stopCloning(key, error);
+      if (error) {
+        unmarkCloning(repo);
+        return { error };
+      }
       done = await cloneInto(repo, found.check.dest, found.check.distro);
     } else if (found.ghq) {
       done = await cloneNow(repo, { folder: placeFolder(distro), ghq: true });
@@ -478,12 +478,6 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       done = await cloneInto(repo, found.dest, distro);
     }
     return done ? {} : { failed: true };
-  }
-
-  function stopCloning(key, error) {
-    cloning.delete(key);
-    pushState();
-    return { error };
   }
 
   // Makes the root checked (checkRootFor) and adds it to ghq.root in git's global settings where it
@@ -558,11 +552,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     if (isCloning(repo)) return { error: t('This repository is being cloned') };
     const checked = checkCloneRoot(text);
     if (checked.error) return checked;
-    const key = cloneKey(repo);
-    cloning.add(key);
-    pushState();
+    markCloning(repo);
     const error = await saveRoot(checked);
-    if (error) return stopCloning(key, error);
+    if (error) {
+      unmarkCloning(repo);
+      return { error };
+    }
     cloneInto(repo, checked.dest, checked.distro);
     return {};
   }
