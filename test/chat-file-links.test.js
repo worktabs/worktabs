@@ -36,11 +36,11 @@ function chat({ tabFolder, folder, stat, openFile = async () => '' }) {
     return element;
   };
   vm.runInContext(CHAT_FILE_LINKS, context);
-  const following = followPageLinks(/** @type {any} */ (frame), {
+  followPageLinks(/** @type {any} */ (frame), {
     contents: { getURL: () => 'http://127.0.0.1:5001/?folder=' + encodeURIComponent(folder) }, tabFolder, stat,
     openFile: async (file) => { opened.push(file); return openFile(file); },
   }).catch(() => {});
-  return { agent, opened, link, following, gone, select: (on) => { selected = on; },
+  return { agent, opened, link, gone, select: (on) => { selected = on; },
     click: async (element, event) => { fire('click', element, event); await settle(); },
     doubleClick: async (element) => {
       fire('click', element);
@@ -57,7 +57,7 @@ function local(t, options) {
   fs.mkdirSync(path.join(tabFolder, 'folder.html'));
   const slashed = tabFolder.replaceAll('\\', '/');
   const page = chat({ tabFolder, folder: slashed.startsWith('/') ? slashed : '/' + slashed, ...options });
-  t.after(async () => { page.gone(); await page.following; });
+  t.after(page.gone);
   return { ...page, tabFolder, at: (file) => path.join(tabFolder, file) };
 }
 
@@ -99,6 +99,22 @@ test('a page the browser cannot open goes to the agent, and the next one still o
   assert.deepEqual(page.opened, [page.at('My Page.HTM'), page.at('page.html')]);
 });
 
+test('links clicked while a page is still opening each go where they should', async (t) => {
+  const opening = [];
+  const page = local(t, { openFile: () => new Promise((resolve) => { opening.push(resolve); }) });
+  await page.click(page.link('page.html'));
+  await page.click(page.link('My Page.HTM'));
+  await page.click(page.link('notes.md'));
+  assert.deepEqual(page.agent, ['notes.md']);
+  opening[0]('No application');
+  await settle();
+  assert.deepEqual(page.agent, ['notes.md', 'page.html']);
+  opening[1]('');
+  await settle();
+  assert.deepEqual(page.opened, [page.at('page.html'), page.at('My Page.HTM')]);
+  assert.deepEqual(page.agent, ['notes.md', 'page.html']);
+});
+
 test('a page in WSL opens by its Windows path, and one on an SSH host stays in the editor', { skip: process.platform !== 'win32' }, async () => {
   const stat = async () => ({ isFile: () => true });
   const wsl = chat({ tabFolder: '\\\\wsl.localhost\\Ubuntu\\home\\me\\app', folder: '/home/me/app', stat });
@@ -109,5 +125,5 @@ test('a page in WSL opens by its Windows path, and one on an SSH host stays in t
   await ssh.click(ssh.link('out/page.html'));
   assert.deepEqual(ssh.opened, []);
   assert.deepEqual(ssh.agent, ['out/page.html']);
-  for (const each of [wsl, ssh]) { each.gone(); await each.following; }
+  for (const each of [wsl, ssh]) each.gone();
 });

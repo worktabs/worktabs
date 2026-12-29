@@ -13,13 +13,22 @@ const CHAT_FILE_LINKS = `(() => {
   if (window.worktabsTakeFileLink) return;
   const PAGE = /\\.x?html?(?=$|[?#](?!L\\d)[^:\\\\/]*$)/i;
   let pending;
-  let follow;
+  // The clicks kept for the app, which takes them one at a time: opening is the one it has.
+  const kept = [];
+  let following = false;
+  let waiting;
+  let opening;
   let taken;
-  let held;
   const linkOf = (event) => event.target.closest('a[href], [data-file-reference]');
   const keep = (event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
+  };
+  const give = () => {
+    if (!waiting || !kept.length) return;
+    opening = kept.shift();
+    waiting(opening.page);
+    waiting = null;
   };
   window.addEventListener('click', (event) => {
     if (!event.isTrusted) return;
@@ -35,29 +44,30 @@ const CHAT_FILE_LINKS = `(() => {
     const target = named ? link.textContent : address;
     if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, named, at: Date.now() };
     const page = pending && !named && PAGE.exec(target);
-    if (!page || !follow || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!page || !following || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     // The end of a text selection, or a link the agent has turned off.
     if (window.getSelection()?.isCollapsed === false || link.getAttribute('aria-disabled') === 'true') return;
     keep(event);
     taken = link;
-    held = pending;
-    follow({ target: target.slice(0, page.index + page[0].length), reference });
-    follow = null;
+    kept.push({ link, file: pending, page: { target: target.slice(0, page.index + page[0].length), reference } });
     pending = null;
+    give();
   }, true);
   // Codex opens the file on a double click too, after both clicks.
   window.addEventListener('dblclick', (event) => {
     if (event.isTrusted && taken && linkOf(event) === taken) keep(event);
   }, true);
   window.worktabsNextPageLink = () => new Promise((resolve) => {
-    follow?.(null);
-    follow = resolve;
+    waiting?.(null);
+    waiting = resolve;
+    following = true;
+    give();
   });
   // The click again, for the agent: made by script, so the listener above lets it through.
   window.worktabsOpenInEditor = () => {
-    if (!taken) return;
-    pending = { ...held, at: Date.now() };
-    taken.click();
+    if (!opening) return;
+    pending = { ...opening.file, at: Date.now() };
+    opening.link.click();
   };
   window.worktabsTakeFileLink = () => {
     const link = pending;
