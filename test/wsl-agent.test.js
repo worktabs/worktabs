@@ -627,6 +627,92 @@ test('in WSL the agent holds a Codex wrapper\'s delivery stream for the app and 
   assert.equal(await deliveries(hookPort).ended, 404);
 });
 
+test('SSH agents reserve a profile before preparing it and release unused reservations', linux, async (t) => {
+  const dir = path.join(tempDir(t), 'instances', 'tab');
+  const first = startAgent(t);
+  const second = startAgent(t);
+  const reserve = { op: 'reserveEditor', name: 'tab:1', dir };
+  const answers = await Promise.all([first.request(reserve), second.request(reserve)]);
+  assert.deepEqual(answers.map((r) => r.reserved || r.code).sort(), ['EBUSY', true]);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  const [owner, other] = answers[0].reserved ? [first, second] : [second, first];
+  const different = path.join(dir, 'other');
+  assert.equal((await other.request({ ...reserve, dir: different })).reserved, true);
+  const start = { op: 'start', name: reserve.name, command: process.execPath, args: ['-e', ''] };
+  assert.equal((await owner.request({ ...start, editorDir: different })).ok, false);
+  assert.equal((await owner.request({ ...start, name: 'wrong', editorDir: dir })).ok, false);
+  const release = { op: 'releaseEditor', name: reserve.name };
+  assert.equal((await owner.request(release)).ok, true);
+  assert.equal((await owner.request(release)).ok, true);
+  assert.equal((await other.request({ ...reserve, name: 'tab:2' })).reserved, true);
+});
+
+test('cancelling a waiting SSH launch leaves a later reservation intact', linux, async (t) => {
+  const dir = tempDir(t);
+  const owner = startAgent(t);
+  const waiting = startAgent(t);
+  const reserve = { op: 'reserveEditor', name: 'tab:1', dir };
+  assert.equal((await owner.request(reserve)).reserved, true);
+  const pending = waiting.request(reserve);
+  const release = { op: 'releaseEditor', name: reserve.name };
+  assert.equal((await waiting.request(release)).ok, true);
+  const other = tempDir(t);
+  assert.equal((await waiting.request({ ...reserve, dir: other })).reserved, true);
+  await owner.request(release);
+  assert.equal((await pending).ok, false);
+  const started = await waiting.request({ op: 'start', name: reserve.name, editorDir: other,
+    command: process.execPath, args: ['-e', ''] });
+  assert.equal(started.ok, true);
+  await waiting.next((m) => m.event === 'exit');
+  assert.equal((await owner.request({ ...reserve, dir: other })).reserved, true);
+});
+
+test('an SSH editor keeps its profile across an agent crash until it exits', linux, async (t) => {
+  const first = startAgent(t);
+  const second = startAgent(t);
+  const dir = tempDir(t);
+  const reserve = { op: 'reserveEditor', name: 'tab:1', dir };
+  assert.equal((await first.request(reserve)).reserved, true);
+  const { pid } = await first.request({ op: 'start', name: reserve.name, editorDir: dir,
+    command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] });
+  assert.ok(pid);
+  t.after(() => { if (alive(pid)) process.kill(pid, 'SIGKILL'); });
+  await first.request({ op: 'releaseEditor', name: reserve.name });
+  first.proc.kill('SIGKILL');
+  await first.exited;
+  assert.equal((await second.request(reserve)).code, 'EBUSY');
+  assert.equal(alive(pid), true);
+  process.kill(pid, 'SIGTERM');
+  assert.equal((await second.request(reserve)).reserved, true);
+  await waitFor(() => !alive(pid));
+});
+
+test('SSH keeps a profile while the editor still runs after its wrapper exits', linux, async (t) => {
+  const first = startAgent(t);
+  const second = startAgent(t);
+  const dir = tempDir(t);
+  const reserve = { op: 'reserveEditor', name: 'tab:1', dir };
+  assert.equal((await first.request(reserve)).reserved, true);
+  // code-server forks its serving process with IPC in place of the wrapper's lock descriptor.
+  const wrapper = `
+    const child = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    console.log(child.pid);
+    setInterval(() => {}, 1000);
+  `;
+  const { pid } = await first.request({ op: 'start', name: reserve.name, editorDir: dir,
+    command: process.execPath, args: ['-e', wrapper] });
+  const editor = Number((await first.next((m) => m.event === 'output')).text);
+  t.after(() => { if (alive(editor)) process.kill(editor, 'SIGKILL'); });
+  process.kill(pid, 'SIGKILL');
+  await first.next((m) => m.event === 'exit');
+  assert.equal(alive(editor), true);
+  assert.equal((await second.request(reserve)).code, 'EBUSY');
+  first.proc.stdin.end();
+  await first.exited;
+  await waitFor(() => !alive(editor));
+  assert.equal((await second.request(reserve)).reserved, true);
+});
+
 test('the agent stops an instance with everything under it', linux, async (t) => {
   const agent = startAgent(t);
   const file = path.join(tempDir(t), 'pids');

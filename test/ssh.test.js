@@ -154,6 +154,30 @@ test('the tunnel binds only loopback and distinguishes a lost connection from a 
   }
 });
 
+test('an SSH launch reserves the profile before writing settings and releases it on failure', async (t) => {
+  const wsl = new EventEmitter();
+  const calls = [];
+  let conflict = 'EBUSY';
+  wsl.request = async ({ op, name, dir }) => {
+    calls.push([op, name, dir]);
+    if (conflict) throw Object.assign(new Error('reservation failed'), { code: conflict });
+    return { reserved: true };
+  };
+  const manager = new WslCodeServerManager({ distro: 'ssh:dev', wsl, hooks: {}, dataDir: tempDir(t),
+    runtime: { pickPort: () => 5123, prepare: () => { throw new Error('writing settings'); } } });
+  manager.home = '/home/me';
+  const launch = () => manager.launch('t0', '/home/me/project', 0, null, new Set(), 'owner');
+  const dir = '/home/me/.worktabs/ssh/dev/instances/t0';
+  await assert.rejects(launch(), /already in use/);
+  assert.deepEqual(calls, [['reserveEditor', 't0:1', dir]]);
+  conflict = '';
+  await assert.rejects(launch(), /writing settings/);
+  assert.deepEqual(calls.slice(1), [['reserveEditor', 't0:2', dir], ['releaseEditor', 't0:2', undefined]]);
+  conflict = 'ENOENT';
+  await assert.rejects(launch(), /Install flock/);
+  assert.equal(manager.instances.size, 0);
+});
+
 test('the SSH manager serves the remote folder through a local port and stops the correct instance', async (t) => {
   const wsl = new EventEmitter();
   const messages = [];
@@ -164,7 +188,7 @@ test('the SSH manager serves the remote folder through a local port and stops th
     dataDir: tempDir(t), runtime: { pickPort: () => 5123, prepare: () => null,
       health: (url, headers) => {
         assert.equal(url, 'http://127.0.0.1:5123/?folder=/home/me/project');
-        assert.deepEqual(headers, { Cookie: 'code-server-session-t0=' + messages[1].env.HASHED_PASSWORD });
+        assert.deepEqual(headers, { Cookie: 'code-server-session-t0=' + messages[2].env.HASHED_PASSWORD });
         return 200;
       },
       forward: (host, local, remote, onLost) => {
@@ -177,13 +201,15 @@ test('the SSH manager serves the remote folder through a local port and stops th
   assert.equal(manager.base, '/home/me/.worktabs/ssh/dev');
   const result = await manager.launch('t0', '/home/me/project', 0, null, new Set(), 'owner');
   assert.equal(result.port, 5123);
-  assert.equal(messages[0].op, 'editorSocket');
-  assert.equal(messages[1].op, 'start');
-  const args = messages[1].args;
+  assert.deepEqual(messages[0], { op: 'reserveEditor', name: messages[2].name, dir: messages[2].editorDir });
+  assert.equal(messages[2].editorDir, '/home/me/.worktabs/ssh/dev/instances/t0');
+  assert.equal(messages[1].op, 'editorSocket');
+  assert.equal(messages[2].op, 'start');
+  const args = messages[2].args;
   assert.ok(!args.includes('--bind-addr'));
   assert.equal(args[args.indexOf('--socket') + 1], socket);
   assert.equal(args[args.indexOf('--socket-mode') + 1], '0600');
-  assert.equal(messages[1].args.at(-1), '/home/me/project');
+  assert.equal(messages[2].args.at(-1), '/home/me/project');
   assert.equal(manager.folderFromUrl(manager.folderUrl(5123, folder)), folder);
   let exit;
   manager.on('exit', (...args) => { exit = args; });
