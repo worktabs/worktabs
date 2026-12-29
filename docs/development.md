@@ -259,6 +259,12 @@ The **Visualizer updates** workflow runs every Monday at 04:23 UTC or on request
 
 Read the upstream comparisons, check the release artifacts and test the adapters before merging. In particular, check the Windows path filter for Rungraph and Team’s local and WSL history routing. The workflow never approves or merges a PR.
 
+## SSH browser updates
+
+When updating the [hosted editor](ssh.md#keep-the-whole-editor-open-on-linux-experimental), check the [Chrome for Testing dashboard](https://googlechromelabs.github.io/chrome-for-testing/) for a stable Chrome Headless Shell release available for both `linux64` and `linux-arm64`. Download both official ZIPs, run `sha256sum` and `wc -c` on each, and update `VERSION` and both entries in `BUILDS` together in `src/wsl/ssh-browser.js`.
+
+Run `node --test test/ssh-browser.test.js test/ssh-hosted.test.js test/ssh.test.js`. On a Linux SSH host without Chromium on the service PATH, verify a fresh hosted launch, a second launch with no download and a reconnect to a running editor. Repeat the fresh install after code-server upgrades to check its bundled ZIP reader.
+
 ## Releases
 
 How to bump the version, the CHANGELOG, and publishing to GitHub Releases are in [releasing.md](releasing.md). The rules for commits and PRs are in [CONTRIBUTING.md](../.github/CONTRIBUTING.md).

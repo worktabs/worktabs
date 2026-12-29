@@ -119,7 +119,7 @@ test('the hosted page commits IME and paste once and releases modifiers on blur'
 
 test('a private browser belongs to one editor and terminates with its profile', { skip: process.platform !== 'linux' }, async t => {
   const dir = tempDir(t);
-  assert.throws(() => browserPath(dir), /Install Chromium/);
+  assert.equal(browserPath(dir, dir), null);
   const previous = process.env.PATH;
   process.env.PATH = dir;
   t.after(() => { process.env.PATH = previous; });

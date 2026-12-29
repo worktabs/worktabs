@@ -4,19 +4,7 @@ const { spawn } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-
-function browserPath(search) {
-  for (const dir of search.split(path.delimiter).filter(path.isAbsolute)) {
-    for (const name of ['chromium', 'chromium-browser', 'google-chrome']) {
-      const file = path.join(dir, name);
-      try {
-        fs.accessSync(file, fs.constants.X_OK);
-        if (fs.statSync(file).isFile()) return file;
-      } catch { /* Try the next installation. */ }
-    }
-  }
-  throw new Error('Install Chromium on the SSH host to keep the editor open');
-}
+const { browserPath } = require('./ssh-browser');
 
 function number(value, max, min = 0) {
   if (!Number.isInteger(value) || value < min || value > max) throw new Error('Invalid viewer input');
@@ -71,6 +59,7 @@ class HostedEditor {
 
   async launch({ socket, folder, tabId, sessionKey }) {
     const binary = browserPath(process.env.PATH || '');
+    if (!binary) throw new Error('Chromium is missing on the SSH host. Reopen the tab to install it.');
     const listener = this.listener = this.bindPort(0, socket);
     await listener.bound;
     if (this.stopped) throw new Error('Editor stopped');
@@ -189,7 +178,7 @@ class HostedEditor {
   async close() {
     for (const { timer, reject } of this.pending.values()) {
       clearTimeout(timer);
-      reject(new Error('Hosted Chromium stopped. Check the installation and sandbox on the SSH host.'));
+      reject(new Error('Hosted Chromium stopped. Check the shared libraries and sandbox on the SSH host or install system Chromium.'));
     }
     this.pending.clear();
     const child = this.child;
