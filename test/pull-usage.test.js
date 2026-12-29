@@ -221,6 +221,45 @@ test('PR rows attribute tokens and fix rounds through the branch, also of remove
   assert.deepEqual(usage.shown.get(`${keyOf(repo)}#20`), { folder: repo, number: 20 });
 });
 
+test('PRs are numbered by their first day, and each branch is asked about with all its days', async (t) => {
+  const lib = path.join(root, 'lib');
+  const idle = path.join(root, 'idle');
+  const { usage } = pullUsage(tempDir(t), { answers: {
+    'feat/z': [pull(30, '2026-12-08')], 'feat/a': [pull(10, '2026-12-03'), pull(20, '2026-12-09')], main: [],
+  } });
+  const tokens = (n) => ({ claude: { m: [n, 0, 0, 0, 1] } });
+  const days = {
+    // Out of order, as a file merged from two scans can be.
+    '2026-12-07': { [lib]: { 'feat/a': tokens(8) }, [repo]: { 'feat/a': tokens(16) } },
+    '2026-12-02': { [idle]: { main: tokens(0) }, [repo]: { 'feat/z': tokens(1), 'feat/a': tokens(2), main: tokens(4) } },
+  };
+  // A prompt sent before midnight on 12-08, whose tokens came the next day: nothing but its round.
+  const rounds = { '2026-12-08': { [repo]: { 'feat/z': { claude: 1 } } }, '2026-12-09': { [repo]: { main: { claude: 0 } } } };
+  const places = new Map([repo, lib, idle].map((folder) => [folder, { repo: folder, worktree: folder }]));
+  // Counted from PR 20's first day: known for it, and not for the PRs with earlier days.
+  const counted = { rounds, roundsSince: at('2026-12-07', 9) };
+  pullRows(days, places, null, usage, counted);
+  await usage.refresh();
+  const data = pullRows(days, places, null, usage, counted);
+  // A repository without tokens still has its place among the names.
+  assert.deepEqual(data.repos, ['idle', 'app', 'lib']);
+  assert.deepEqual(data.list.map((item) => [item.key, item.repo, item.counted]), [
+    [`${keyOf(repo)}#30`, 1, false], [`${keyOf(repo)}#10`, 1, false], [`${keyOf(lib)}#20`, 2, true], [`${keyOf(repo)}#20`, 1, true],
+  ]);
+  assert.deepEqual(data.rows, [
+    ['2026-12-02', 1, 0, 0, 1, 0], ['2026-12-02', 1, 0, 1, 2, 0], ['2026-12-02', 1, 0, -1, 4, 0],
+    ['2026-12-07', 2, 0, 2, 8, 0], ['2026-12-07', 1, 0, 3, 16, 0], ['2026-12-08', 1, 0, 0, 0, 1],
+  ]);
+  assert.deepEqual([...usage.shown], data.list.map((item) => [item.key, { folder: item.repo === 1 ? repo : lib, number: item.number }]));
+  // The last day of each branch, and all of them. A day with neither tokens nor rounds asks nothing.
+  assert.deepEqual([...usage.wanted], [
+    [keyOf(repo), { folder: repo, branches: new Map([['feat/z', '2026-12-08'], ['feat/a', '2026-12-07'], ['main', '2026-12-02']]),
+      days: new Map([['feat/z', new Set(['2026-12-02', '2026-12-08'])], ['feat/a', new Set(['2026-12-02', '2026-12-07'])], ['main', new Set(['2026-12-02'])]]) }],
+    [keyOf(lib), { folder: lib, branches: new Map([['feat/a', '2026-12-07']]), days: new Map([['feat/a', new Set(['2026-12-07'])]]) }],
+  ]);
+  assert.deepEqual(data.status.map((item) => item.repo), [1, 2]);
+});
+
 test('usageData sends the PR rows with the usage', async (t) => {
   const dir = tempDir(t);
   const tokens = new TokenUsage({ dataDir: dir, sources: () => [], now: () => now });
