@@ -1,7 +1,7 @@
 {
   "extends": "../../jsconfig.json",
   "compilerOptions": {
-    "lib": ["es2023", "dom", "dom.iterable"],
+    "lib": ["es2023", "es2024.collection", "dom", "dom.iterable"],
     // A jsconfig.json defaults this to 2 over what it extends, which would check the JavaScript
     // packages @types/node imports (punycode, string_decoder).
     "maxNodeModuleJsDepth": 0

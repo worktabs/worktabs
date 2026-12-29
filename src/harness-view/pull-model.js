@@ -98,8 +98,9 @@ const pullModel = (() => {
 
     // Monthly: the median of the pull requests merged in each month.
     const series = [{ id: 'median', slot: 0 }];
+    const byMonth = Map.groupBy(monthly ? merged : [], (pull) => pull.merged.slice(0, 7));
     const columns = monthly ? keys.map((key) => {
-      const values = merged.filter((pull) => pull.merged.slice(0, 7) === key).map((pull) => pull.tokens);
+      const values = (byMonth.get(key) || []).map((pull) => pull.tokens);
       const value = median(values) || 0;
       return { key, total: value, count: values.length, values: [value] };
     }) : [];
