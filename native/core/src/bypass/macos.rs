@@ -200,11 +200,11 @@ fn address(info: &InSockInfo, bytes: &[u8; 16], port: c_int) -> SocketAddr {
     SocketAddr::new(ip, u16::from_be(port as u16))
 }
 
-/// The arguments a process of this user started with, as one line.
-pub fn command(pid: u32) -> Option<String> {
+/// The arguments a process of this user started with, the program first.
+pub fn command(pid: u32) -> Option<Vec<String>> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as c_int];
-    // More than macOS lets arguments and environment take together (ARG_MAX).
-    let mut bytes = vec![0u8; 1024 * 1024 + 4096];
+    // ARG_MAX: arguments and environment take no more together, and a larger buffer is refused.
+    let mut bytes = vec![0u8; 1024 * 1024];
     let mut size = bytes.len();
     // SAFETY: the buffer is as long as it is said to be, and nothing is set.
     let status = unsafe {
@@ -227,22 +227,12 @@ pub fn command(pid: u32) -> Option<String> {
     let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
     let path = rest.iter().position(|&b| b == 0)?;
     let start = path + rest[path..].iter().position(|&b| b != 0)?;
-    let arguments: Vec<String> = rest[start..]
-        .split(|&b| b == 0)
-        .take(count)
-        .map(|argument| {
-            let text = String::from_utf8_lossy(argument).into_owned();
-            match (
-                text.is_empty() || text.contains(char::is_whitespace),
-                text.contains('"'),
-            ) {
-                (false, _) => text,
-                (true, false) => format!("\"{text}\""),
-                (true, true) => format!("'{text}'"),
-            }
-        })
-        .collect();
-    Some(arguments.join(" "))
+    let arguments = rest[start..].split(|&b| b == 0).take(count);
+    Some(
+        arguments
+            .map(|argument| String::from_utf8_lossy(argument).into_owned())
+            .collect(),
+    )
 }
 
 /// Not read here: what a program leaves behind keeps its process group.

@@ -21,6 +21,6 @@ pub fn environment(_pid: u32) -> Option<String> {
     None
 }
 
-pub fn command(_pid: u32) -> Option<String> {
+pub fn command(_pid: u32) -> Option<Vec<String>> {
     None
 }

@@ -1,9 +1,14 @@
 //! A program's command line as it is shown and kept: without the folder of the program, with
 //! what looks like a secret masked, and short. It can still hold a secret nothing here
 //! recognizes, such as a password given as a plain argument (docs/outbound.md).
+//!
+//! Masking goes by argument, as the program was given them. Quotes inside one are the business
+//! of another program, a shell or a JSON parser, and are not interpreted: from the name of a
+//! secret on, the rest of its argument is masked. That hides too much rather than too little.
 
-/// Read this far; a secret further on is past what is kept.
+/// How much of an argument is read, and how many: what follows is past what is kept.
 const READ: usize = 8 * 1024;
+const ARGUMENTS: usize = 1000;
 const KEPT: usize = 400;
 const MASK: &str = "•••";
 
@@ -39,23 +44,62 @@ const PREFIXES: [&str; 11] = [
     "npm_",
 ];
 
-pub fn shown(raw: &str) -> String {
-    let clean: String = raw
-        .chars()
-        .take(READ)
-        .map(|c| if hidden(c) { ' ' } else { c })
-        .collect();
-    let text: Vec<char> = without_folder(clean.trim()).chars().collect();
-    let mut secret = vec![false; text.len()];
-    urls(&text, &mut secret);
-    named(&text, &mut secret);
-    shaped(&text, &mut secret);
+/// What the argument after one is, as far as that one says.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    Plain,
+    /// The value of an option: `--token`, unless it is an option itself.
+    Value,
+    /// A login if it has the form `name:password`: many programs use `-u` for something else.
+    Login,
+    /// Everything that follows belongs to a header that was not quoted.
+    Rest,
+}
+
+pub fn shown(arguments: impl IntoIterator<Item = String>) -> String {
     let mut out = String::new();
-    for (i, c) in text.iter().enumerate() {
-        if !secret[i] {
-            out.push(*c);
-        } else if i == 0 || !secret[i - 1] {
-            out.push_str(MASK);
+    let mut next = Next::Plain;
+    for (i, raw) in arguments.into_iter().take(ARGUMENTS).enumerate() {
+        let raw = if i == 0 {
+            raw.rsplit(['/', '\\']).next().unwrap_or("").to_string()
+        } else {
+            raw
+        };
+        let text: Vec<char> = raw
+            .chars()
+            .take(READ)
+            .map(|c| if hidden(c) { ' ' } else { c })
+            .collect();
+        let whole = match next {
+            Next::Plain => false,
+            Next::Value => text.first() != Some(&'-'),
+            Next::Login => text.contains(&':'),
+            Next::Rest => true,
+        };
+        let shown = if whole {
+            MASK.to_string()
+        } else {
+            let (masked, after) = argument(&text);
+            next = after;
+            masked
+        };
+        if whole && next != Next::Rest {
+            next = Next::Plain;
+        }
+        if i > 0 {
+            out.push(' ');
+        }
+        // For reading only: what has a space is one argument.
+        let quote = match (shown.is_empty() || shown.contains(' '), shown.contains('"')) {
+            (false, _) => "",
+            (true, false) => "\"",
+            (true, true) => "'",
+        };
+        out.push_str(quote);
+        out.push_str(&shown);
+        out.push_str(quote);
+        if out.chars().nth(KEPT).is_some() {
+            break;
         }
     }
     match out.char_indices().nth(KEPT) {
@@ -71,23 +115,6 @@ fn hidden(c: char) -> bool {
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
-fn without_folder(line: &str) -> String {
-    let (program, rest) = match line.strip_prefix('"') {
-        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
-        None => line.split_at(line.find(' ').unwrap_or(line.len())),
-    };
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    if name.contains(' ') {
-        format!("\"{name}\"{rest}")
-    } else {
-        format!("{name}{rest}")
-    }
-}
-
-fn is_quote(c: char) -> bool {
-    matches!(c, '"' | '\'' | '`')
-}
-
 /// The first place from `from` on where `stop` holds, or the end.
 fn until(text: &[char], from: usize, stop: impl Fn(char) -> bool) -> usize {
     (from..text.len())
@@ -95,67 +122,64 @@ fn until(text: &[char], from: usize, stop: impl Fn(char) -> bool) -> usize {
         .unwrap_or(text.len())
 }
 
-/// Where the quote that starts at `at` ends: the next of its kind, or the end of the text. One
-/// after a backslash, as in `"a \"b\" c"`, only ends one that starts so too.
-fn closing(text: &[char], at: usize) -> usize {
-    let escaped = |i: usize| i > 0 && text[i - 1] == '\\';
-    (at + 1..text.len())
-        .find(|&i| text[i] == text[at] && escaped(i) == escaped(at))
-        .unwrap_or(text.len())
-}
-
-/// For each place inside a quote, where that quote ends. It is worked out before anything is
-/// masked, so that no value that is stepped over can put it out of step.
-fn quotes(text: &[char]) -> Vec<Option<usize>> {
-    let mut ends = vec![None; text.len()];
-    let mut at = 0;
-    while at < text.len() {
-        if is_quote(text[at]) {
-            let end = closing(text, at);
-            ends[at + 1..end].fill(Some(end));
-            at = end;
+fn argument(text: &[char]) -> (String, Next) {
+    let mut secret = vec![false; text.len()];
+    urls(text, &mut secret);
+    shaped(text, &mut secret);
+    let (from, next) = named(text);
+    secret[from..].fill(true);
+    let mut out = String::new();
+    for (i, c) in text.iter().enumerate() {
+        if !secret[i] {
+            out.push(*c);
+        } else if i == 0 || !secret[i - 1] {
+            out.push_str(MASK);
         }
-        at += 1;
     }
-    ends
+    (out, next)
 }
 
-/// The login of a URL, the values of its query, and its fragment.
+/// The login of a URL, and the values from its query on. Nothing says where a query ends within
+/// an argument, so its last value goes on to the end.
 fn urls(text: &[char], secret: &mut [bool]) {
     let mut at = 0;
     while let Some(found) = (at..text.len()).find(|&i| text[i..].starts_with(&[':', '/', '/'])) {
         let start = found + 3;
-        let end = until(text, start, |c| {
-            c.is_whitespace() || is_quote(c) || matches!(c, '<' | '>')
+        let host = until(text, start, |c| {
+            matches!(c, '/' | '?' | '#') || c.is_whitespace()
         });
-        let host_end = until(&text[..end], start, |c| matches!(c, '/' | '?' | '#'));
-        if let Some(login) = (start..host_end).rev().find(|&i| text[i] == '@') {
+        if let Some(login) = (start..host).rev().find(|&i| text[i] == '@') {
             secret[start..login].fill(true);
         }
-        let mut part = until(&text[..end], host_end, |c| matches!(c, '?' | '#'));
-        while part < end {
-            part += 1;
-            let next = until(&text[..end], part, |c| matches!(c, '&' | '#'));
-            let value = (part..next)
-                .find(|&i| text[i] == '=')
-                .map_or(part, |i| i + 1);
-            secret[value..next].fill(true);
-            part = next;
+        let mut part = until(text, host, |c| matches!(c, '?' | '#') || c.is_whitespace());
+        if part < text.len() && !text[part].is_whitespace() {
+            while part < text.len() {
+                part += 1;
+                let next = until(text, part, |c| matches!(c, '&' | '#'));
+                let value = (part..next)
+                    .find(|&i| text[i] == '=')
+                    .map_or(part, |i| i + 1);
+                secret[value..next].fill(true);
+                part = next;
+            }
         }
-        at = end;
+        at = part;
     }
 }
 
-fn names_secret(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    let joined: String = lower.chars().filter(|c| !matches!(c, '-' | '_')).collect();
-    let last = lower.rsplit(['-', '_', '.']).next().unwrap_or("");
-    SECRET.iter().any(|name| joined.contains(name)) || SECRET_END.contains(&last)
+fn has_secret(word: &str) -> bool {
+    let joined: String = word.chars().filter(|c| !matches!(c, '-' | '_')).collect();
+    let joined = joined.to_ascii_lowercase();
+    SECRET.iter().any(|name| joined.contains(name))
 }
 
-/// The values of headers, options, variables and fields whose name says that they are secret.
-fn named(text: &[char], secret: &mut [bool]) {
-    let ends = quotes(text);
+fn names_secret(word: &str) -> bool {
+    let last = word.rsplit(['-', '_', '.']).next().unwrap_or("");
+    has_secret(word) || SECRET_END.contains(&last.to_ascii_lowercase().as_str())
+}
+
+/// Where the value of a secret starts in an argument, or its end, and what that says of the next.
+fn named(text: &[char]) -> (usize, Next) {
     let in_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
     let mut at = 0;
     while at < text.len() {
@@ -165,65 +189,42 @@ fn named(text: &[char], secret: &mut [bool]) {
         }
         let end = until(text, at, |c| !in_word(c));
         let word: String = text[at..end].iter().collect();
-        let option = word.starts_with('-');
-        let quoted = ends[at];
-        at = end;
-        // A name may be quoted itself, as in JSON.
-        let after = until(text, end, |c| !(c == '\\' || is_quote(c)));
-        let sign = until(text, after, |c| !c.is_whitespace());
+        // A name can be quoted itself, as in JSON.
+        let sign = until(text, end, |c| {
+            !(c.is_whitespace() || matches!(c, '\\' | '"' | '\'' | '`'))
+        });
         let assigned = sign < text.len() && matches!(text[sign], '=' | ':');
-        let begin = if assigned { sign + 1 } else { end };
-        let value = until(text, begin, |c| !(c.is_whitespace() || c == '\\'));
-        if value >= text.len() {
-            continue;
-        }
-        let login = matches!(word.as_str(), "-u" | "-U" | "--user" | "--proxy-user");
-        let scheme = word.eq_ignore_ascii_case("bearer");
-        let applies = if login {
-            // Many programs have another use for these: only `name:password` is a login.
-            let stop = if is_quote(text[value]) {
-                closing(text, value)
-            } else {
-                until(text, value, char::is_whitespace)
-            };
-            text[value..stop].contains(&':')
-        } else if word.len() > 2 && (word.starts_with("-u") || word.starts_with("-U")) {
-            // `-uname:password`, in one piece.
-            text.get(end) == Some(&':')
-        } else if scheme {
-            value > end
-        } else {
-            names_secret(&word) && (assigned || (option && value > end && text[value] != '-'))
-        };
-        if !applies {
-            continue;
-        }
-        let header = assigned && text[sign] == ':';
-        let lower = word.to_ascii_lowercase();
-        let stop = if is_quote(text[value]) {
-            closing(text, value)
-        } else if assigned && let Some(end) = quoted {
-            // It can have spaces and several parts: `"Cookie: a=1; b=2"`, `"PASSWORD=a b"`.
-            end
-        } else if header && (lower.contains("cookie") || lower.contains("authorization")) {
-            // These have several parts, and nothing says where they end.
-            text.len()
-        } else {
-            let stop = until(text, value, |c| {
-                c.is_whitespace() || is_quote(c) || c == '&'
-            });
-            let first: String = text[value..stop].iter().collect();
-            if ["bearer", "basic", "token"].contains(&first.to_ascii_lowercase().as_str()) {
-                let next = until(text, stop, |c| !c.is_whitespace());
-                until(text, next, |c| c.is_whitespace() || is_quote(c))
-            } else {
-                stop
+        let ends = until(text, end, |c| !c.is_whitespace()) == text.len();
+        if matches!(word.as_str(), "-u" | "-U" | "--user" | "--proxy-user") {
+            // Within one argument, as for a shell: a login if a colon follows.
+            if ends {
+                return (text.len(), Next::Login);
             }
-        };
-        let from = value + usize::from(is_quote(text[value]));
-        secret[from..stop].fill(true);
-        at = stop;
+            if text[end..].contains(&':') {
+                return (end + 1, Next::Plain);
+            }
+        } else if (word.starts_with("-u") || word.starts_with("-U")) && text.get(end) == Some(&':')
+        {
+            // `-uname:password`, in one piece.
+            return (at + 2, Next::Plain);
+        } else if word.eq_ignore_ascii_case("bearer") {
+            return (end, if ends { Next::Value } else { Next::Plain });
+        } else if names_secret(&word) {
+            if assigned {
+                let empty = until(text, sign + 1, |c| !c.is_whitespace()) == text.len();
+                return (sign + 1, if empty { Next::Rest } else { Next::Plain });
+            }
+            if word.starts_with('-') {
+                return (end, if ends { Next::Value } else { Next::Plain });
+            }
+            // `config set _authToken …`: the name is an argument of its own.
+            if ends && has_secret(&word) && !text[..at].iter().any(|c| c.is_whitespace()) {
+                return (end, Next::Value);
+            }
+        }
+        at = end;
     }
+    (text.len(), Next::Plain)
 }
 
 /// Text that looks like a token whatever it is given as: a known beginning, or long and mixed.
@@ -242,7 +243,10 @@ fn shaped(text: &[char], secret: &mut [bool]) {
         };
         let cased = word.bytes().any(|b| b.is_ascii_uppercase())
             && word.bytes().any(|b| b.is_ascii_lowercase());
-        let known = word.len() >= 12 && PREFIXES.iter().any(|p| word.starts_with(p));
+        // Also as a value: `--with=ghp_…`.
+        let known = word
+            .split('=')
+            .any(|s| s.len() >= 12 && PREFIXES.iter().any(|p| s.starts_with(p)));
         let run = word
             .split(['-', '_', '='])
             .any(|s| s.len() >= 24 && mixed(s));
@@ -253,33 +257,118 @@ fn shaped(text: &[char], secret: &mut [bool]) {
     }
 }
 
+/// The arguments in a Windows command line, by the rules most programs follow
+/// (CommandLineToArgvW). A quote that is not closed goes on to the end.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn split(line: &str) -> Vec<String> {
+    let line = line.trim_start();
+    // The program itself has no escapes.
+    let (program, rest) = match line.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+        None => line.split_at(line.find([' ', '\t']).unwrap_or(line.len())),
+    };
+    let mut arguments = vec![program.to_string()];
+    let mut current: Option<String> = None;
+    let mut quoted = false;
+    let mut chars = rest.chars().peekable();
+    while let Some(c) = chars.next() {
+        if matches!(c, ' ' | '\t') && !quoted {
+            arguments.extend(current.take());
+            continue;
+        }
+        let text = current.get_or_insert_default();
+        match c {
+            '\\' => {
+                let mut slashes = 1;
+                while chars.next_if_eq(&'\\').is_some() {
+                    slashes += 1;
+                }
+                let escapes = chars.peek() == Some(&'"');
+                text.extend(std::iter::repeat_n(
+                    '\\',
+                    if escapes { slashes / 2 } else { slashes },
+                ));
+                if escapes && slashes % 2 == 1 {
+                    chars.next();
+                    text.push('"');
+                }
+            }
+            '"' if quoted && chars.next_if_eq(&'"').is_some() => text.push('"'),
+            '"' => quoted = !quoted,
+            c => text.push(c),
+        }
+    }
+    arguments.extend(current);
+    arguments
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn line(raw: &str) -> String {
+        shown(split(raw))
+    }
+
+    fn arguments(list: &[&str]) -> String {
+        shown(list.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn a_windows_command_line_is_split_as_programs_do() {
+        for (raw, expected) in [
+            (
+                r#""C:\a b\x.exe" one  "two three" "#,
+                vec![r"C:\a b\x.exe", "one", "two three"],
+            ),
+            (
+                r#"x "a \"b\" c" d\"e "f\\" g\h"#,
+                vec!["x", r#"a "b" c"#, r#"d"e"#, r"f\", r"g\h"],
+            ),
+            (r#"x "" "a""b" c"d e"f"#, vec!["x", "", r#"a"b"#, "cd ef"]),
+            (r#"x "a b"#, vec!["x", "a b"]),
+            ("", vec![""]),
+        ] {
+            assert_eq!(split(raw), expected, "{raw}");
+        }
+    }
+
     #[test]
     fn what_is_not_secret_stays_readable() {
         for (raw, expected) in [
-            ("nslookup  203.0.113.20", "nslookup  203.0.113.20"),
+            ("nslookup  203.0.113.20", "nslookup 203.0.113.20"),
             (
                 r#""C:\Program Files\nodejs\node.exe" direct.js --port 443"#,
                 "node.exe direct.js --port 443",
             ),
             ("/usr/bin/curl -T notes.zip", "curl -T notes.zip"),
-            (r#""C:\x\sync tool.exe" now"#, r#""sync tool.exe" now"#),
+            (
+                r#""C:\x\sync tool.exe" now """#,
+                r#""sync tool.exe" now """#,
+            ),
+            (r#"node -e "f(\"a b\")""#, r#"node -e 'f("a b")'"#),
             ("git push -u origin main", "git push -u origin main"),
+            (
+                r#"bash -c "git push -u origin main""#,
+                r#"bash -c "git push -u origin main""#,
+            ),
             (
                 "curl https://example.com/a/b.zip -o b.zip",
                 "curl https://example.com/a/b.zip -o b.zip",
             ),
             ("tool --no-auth --verbose", "tool --no-auth --verbose"),
+            ("gh auth status", "gh auth status"),
+            (
+                r#"git commit -m "fix the token count""#,
+                r#"git commit -m "fix the token count""#,
+            ),
             (
                 "tool a-connection-around-the-core-is-reported-2",
                 "tool a-connection-around-the-core-is-reported-2",
             ),
-            ("", ""),
+            ("tool", "tool"),
         ] {
-            assert_eq!(shown(raw), expected);
+            assert_eq!(line(raw), expected, "{raw}");
         }
     }
 
@@ -288,30 +377,36 @@ mod tests {
         let s = "hunter2";
         for raw in [
             format!(r#"curl -H "Authorization: Bearer {s}" https://example.com"#),
-            format!("curl -H 'X-Api-Key: {s}' https://example.com"),
-            format!(r#"curl -H "Cookie: a=1; sid={s}" https://example.com"#),
-            format!("curl -H Authorization:{s} https://example.com"),
+            format!("curl -H X-Api-Key:{s} https://example.com"),
             format!("curl -H Authorization: Basic {s} https://example.com"),
             format!("curl -u me:{s} https://example.com"),
             format!("curl -ume:{s} https://example.com"),
-            format!("curl -u 'my name:{s}' https://example.com"),
-            format!(r#"tool "DB_PASSWORD=a {s}""#),
-            format!(r#"tool "Server=x;Password=a&b {s};Timeout=3""#),
+            format!(r#"curl -u "my name:{s}" https://example.com"#),
+            format!("curl --user=me:{s} https://example.com"),
+            format!(r#"bash -c "curl -u 'me:{s}' https://example.com""#),
             format!("curl https://me:{s}@example.com/a"),
             format!("curl https://example.com/a?x={s}&y={s}#{s}"),
             format!("curl https://example.com/a?{s}"),
+            format!(r#"curl "https://example.com/a?x='1' {s}""#),
             format!("tool --password {s} --next"),
             format!("tool --password={s} --next"),
             format!(r#"tool --api-key "{s} {s}" --next"#),
+            format!(r#"tool "--password='first' {s}" --next"#),
             format!("cmd /c set DB_PASSWORD={s}&& tool"),
-            format!(r#"curl -d {{\"token\":\"{s}\"}} https://example.com"#),
-            format!(r#"curl -d '{{"client_secret": "{s}"}}' https://example.com"#),
+            format!(r#"tool DB_PASSWORD="a {s}""#),
+            format!(r#"tool "Server=x;Password=a&b {s};Timeout=3""#),
+            format!(r#"curl -d "{{\"token\": \"a \\\" {s}\"}}" https://example.com"#),
             format!(r#"pwsh -c "irm x -Headers @{{Authorization = 'Bearer {s}'}}""#),
             format!(r#"bash -c "curl -H 'Authorization: Bearer {s}' https://example.com""#),
+            format!(r#"bash -c "tool --token '{s} {s}'""#),
+            format!(r#"cmd /c "curl -H "Cookie: a=1; sid={s}" https://example.com""#),
             format!("npm config set //registry.example/:_authToken={s}"),
+            format!("npm config set //registry.example/:_authToken {s}"),
+            format!("aws configure set aws_secret_access_key {s}"),
             format!("tool Bearer {s}"),
+            format!(r#"tool "Bearer {s}""#),
         ] {
-            let shown = shown(&raw);
+            let shown = line(&raw);
             assert!(!shown.contains(s), "{shown}");
             assert!(shown.contains(MASK), "{shown}");
         }
@@ -319,34 +414,26 @@ mod tests {
 
     #[test]
     fn a_header_is_masked_whole_whatever_quotes_come_before_or_inside_it() {
-        let s = "hunter2";
+        let headers = [
+            "Cookie: a=1; sid=hunter2",
+            r#"Cookie: a="1"; sid=hunter2"#,
+            "Cookie: a='1'; sid=hunter2",
+            r#"Authorization: Digest username="me", response="hunter2""#,
+        ];
         for before in [
-            r#"--user "me:hunter2""#,
-            r#"--password "hunter2""#,
-            "--password 'hunter2'",
-            r#"--token "a \"hunter2\" hunter2""#,
-            r#"-d "{\"token\": \"hunter2\"}""#,
+            r#"--password=a "b" 'c"#,
             "it's",
-            r#""it's""#,
-            "",
+            r#"{"token": "a"}"#,
+            r#"""#,
+            "--password",
+            "x",
         ] {
-            for header in [
-                format!(r#""Cookie: a=1; sid={s}""#),
-                format!("'Cookie: a=1; sid={s}'"),
-                format!(r#""Cookie: a=\"1\"; sid={s}""#),
-                format!(r#"'Cookie: a="1"; sid={s}'"#),
-                format!(r#""Authorization: Digest username=\"me\", response=\"{s}\"""#),
-            ] {
-                let shown = shown(&format!("curl {before} -H {header} https://example.com"));
-                assert!(!shown.contains(s), "{before} {header}: {shown}");
+            for header in headers {
+                let shown = arguments(&["curl", before, "-H", header, "https://example.com"]);
+                assert!(!shown.contains("hunter2"), "{shown}");
+                assert!(shown.contains("https://example.com"), "{shown}");
             }
         }
-        assert_eq!(
-            shown(
-                r#"curl --user "user:hunter2" -H "Cookie: a=1; sid=hunter2" https://example.com"#
-            ),
-            r#"curl --user "•••" -H "Cookie: •••" https://example.com"#
-        );
     }
 
     #[test]
@@ -354,29 +441,35 @@ mod tests {
         for token in [
             "ghp_0123456789abcdef",
             "sk-ant-api03-abcdef",
+            "--with=ghp_0123456789abcdef",
             "eyJhbGciOiJIUzI1NiJ9",
             "0123456789abcdef0123456789abcdef",
             "Zm9vYmFyMTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ubw==",
         ] {
-            assert_eq!(shown(&format!("tool {token} end")), "tool ••• end");
+            assert_eq!(line(&format!("tool {token} end")), "tool ••• end");
         }
     }
 
     #[test]
     fn the_rest_of_a_masked_command_is_kept() {
         assert_eq!(
-            shown(
-                r#"curl --noproxy * -H "Authorization: Bearer abc" -T notes.zip https://203.0.113.20/upload?key=abc&n=1"#
+            line(
+                r#"curl --noproxy * -H "Authorization: Bearer abc" -u me:abc -T notes.zip https://203.0.113.20/upload?n=1&key=abc&m=1 -v"#
             ),
-            r#"curl --noproxy * -H "Authorization: •••" -T notes.zip https://203.0.113.20/upload?key=•••&n=•••"#
+            "curl --noproxy * -H Authorization:••• -u ••• -T notes.zip https://203.0.113.20/upload?n=•••&key=••• -v"
         );
     }
 
     #[test]
     fn it_is_one_short_line_that_reads_in_order() {
-        assert_eq!(shown("tool a\r\n\u{202e}b\u{0}"), "tool a   b");
-        let long = shown(&format!("tool {}", "é ".repeat(9000)));
+        assert_eq!(
+            arguments(&["tool", "a\r\n\u{202e}b\u{0}"]),
+            r#"tool "a   b ""#
+        );
+        let long = line(&format!("tool {}", "é ".repeat(9000)));
         assert_eq!(long.chars().count(), KEPT + 1);
         assert!(long.ends_with('…'));
+        let long = arguments(&["tool", &"é ".repeat(90_000), "end"]);
+        assert_eq!(long.chars().count(), KEPT + 1);
     }
 }

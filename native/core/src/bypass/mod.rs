@@ -501,7 +501,7 @@ fn look(core: &Core) -> std::io::Result<()> {
     let mut tracker = core.bypasses.lock().unwrap();
     let detail = |socket: &Socket| Detail {
         command: machine::command(socket.pid)
-            .map(|line| command::shown(&line))
+            .map(command::shown)
             .filter(|line| !line.is_empty()),
         same_as: socket
             .remote

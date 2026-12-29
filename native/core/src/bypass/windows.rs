@@ -29,6 +29,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 
+use super::command::split;
 use super::{Process, Protocol, Socket};
 
 pub const SUPPORTED: bool = true;
@@ -327,10 +328,11 @@ pub fn environment(pid: u32) -> Option<String> {
     process.text(address, size)
 }
 
-pub fn command(pid: u32) -> Option<String> {
+/// The arguments a process of this user started with, the program first.
+pub fn command(pid: u32) -> Option<Vec<String>> {
     let (process, parameters) = parameters(pid)?;
     let line = parameters + offset_of!(RTL_USER_PROCESS_PARAMETERS, CommandLine);
     let size: u16 = process.read(line + offset_of!(UNICODE_STRING, Length))?;
     let address: usize = process.read(line + offset_of!(UNICODE_STRING, Buffer))?;
-    process.text(address, size.into())
+    process.text(address, size.into()).map(|line| split(&line))
 }
