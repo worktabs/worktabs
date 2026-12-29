@@ -64,6 +64,9 @@ commit_parsers = [
   # A merge commit's own commits are listed one by one (.github/CONTRIBUTING.md).
   { message = "^Merge (pull request|branch|remote-tracking)", skip = true },
 
+  # Merges between main and the former integration branch of the outbound work: the changes they
+  # carried have entries of their own.
+  { message = "^chore: (sync main into outbound|record the main revert of the outbound series)", skip = true },
   { message = "^feat[(!:]", group = "<!-- 0 -->Features" },
   { message = "^fix[(!:]", group = "<!-- 1 -->Bug fixes" },
   { message = "^perf[(!:]", group = "<!-- 2 -->Performance" },
