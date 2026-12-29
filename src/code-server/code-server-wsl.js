@@ -12,6 +12,7 @@
 const { forward, prepareSshState, sshHost } = require('../wsl/ssh');
 const { InstanceManager } = require('./code-server-instances');
 const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const semver = require('semver');
@@ -20,7 +21,7 @@ const {
   firstErrorLine, sanitizedError, SYSTEM_CA_ENV, INSTALL_TIMEOUT,
   serverFolderFromUrl,
   serverFolderUrl,
-  launchArgs, launchRuntime, launchStorage, waitReady,
+  launchArgs, launchAuthentication, launchRuntime, launchStorage, waitReady,
 } = require('./code-server-launch');
 const { hookSettings } = require('../conversations/hooks');
 const { t } = require('../i18n');
@@ -79,12 +80,13 @@ class WslCodeServerManager extends InstanceManager {
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
    *   windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
-   *   runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
+   *   persistent?: boolean, runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
    */
   constructor(options) {
     super();
     this.distro = options.distro;
     this.host = sshHost(this.distro);
+    this.persistent = !!this.host && options.persistent === true;
     this.dataDir = options.dataDir;
     this.version = options.version;
     this.download = options.download;
@@ -274,11 +276,11 @@ class WslCodeServerManager extends InstanceManager {
   // `install`; without it, resolves false when code-server is missing), the agent running, and
   // the claude wrapper and the hook settings written. onProgress(text, progress) tells what takes
   // long, with the part done of a download whose size is known.
-  /** @param {{ install?: boolean, onProgress?: (text: string, progress?: number | null) => void }} [options] */
-  async prepare({ install = true, onProgress = () => {} } = {}) {
+  /** @param {{ install?: boolean, existingOnly?: boolean, onProgress?: (text: string, progress?: number | null) => void }} [options] */
+  async prepare({ install = true, existingOnly = false, onProgress = () => {} } = {}) {
     while (this.preparing) await this.preparing.catch(() => {});
     if (this.ready()) return true;
-    this.preparing = this.doPrepare(install, onProgress);
+    this.preparing = this.doPrepare(install, onProgress, existingOnly);
     try {
       return await this.preparing;
     } finally {
@@ -286,7 +288,7 @@ class WslCodeServerManager extends InstanceManager {
     }
   }
 
-  async doPrepare(install, onProgress) {
+  async doPrepare(install, onProgress, existingOnly) {
     if (!this.home) {
       let out;
       try {
@@ -305,6 +307,7 @@ class WslCodeServerManager extends InstanceManager {
       this.arch = ARCHS[machine];
     }
     if (this.host) await prepareSshState(this.wsl, this.base);
+    if (existingOnly) return this.attachForStop();
     const dir = this.wantedDir();
     if (!(await this.exists(`${dir}/lib/node`))) {
       if (!install) return false;
@@ -361,10 +364,27 @@ class WslCodeServerManager extends InstanceManager {
     await fs.promises.rm(archive, { force: true });
   }
 
+  // This capability is private to one app data directory and one SSH alias.
+  // Never send an installation-wide key or put the capability in ssh argv.
+  sshOwner() {
+    const dir = path.join(this.dataDir, 'ssh-owners');
+    const file = path.join(dir, crypto.createHash('sha256').update(this.host).digest('hex'));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    const owner = fs.readFileSync(file, 'utf8');
+    if (!/^[a-f0-9]{64}$/.test(owner)) throw new Error('Invalid SSH owner file');
+    return owner;
+  }
+
   async startAgent(node) {
     const agentFile = `${this.base}/bin/wsl-agent.js`;
     await this.wsl.writeDirect(agentFile, await fs.promises.readFile(AGENT_SOURCE));
-    const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token);
+    const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token, this.persistent ? this.sshOwner() : undefined);
+    if (this.persistent) this.hooks.token = this.wsl.agent.hookToken;
     await this.wsl.writeFile(`${this.base}/bin/claude-wrap`, await fs.promises.readFile(WRAP_SOURCE), 0o755);
     this.hookUrl = `http://127.0.0.1:${hookPort}/hook`;
     const settings = hookSettings(this.hookUrl, `${shellQuote(node)} ${shellQuote(agentFile)} hook`);
@@ -413,6 +433,8 @@ class WslCodeServerManager extends InstanceManager {
 
   /** @param {{ force?: boolean, staging?: boolean, onStage?: (stage: StartupStage) => void }} [options] */
   async doSyncExtensions({ force = false, staging = false, onStage = () => {} } = {}) {
+    // Detached editors still use their extensions, even across app upgrades.
+    if (this.persistent && (await this.wsl.request({ op: 'hasEditors' }, 15000)).active) return;
     const agent = this.wsl.agent;
     const connected = () => !staging || (!this.shuttingDown && agent === this.wsl.agent && this.ready());
     onStage({ phase: 'compare' });
@@ -542,7 +564,7 @@ class WslCodeServerManager extends InstanceManager {
   // a tab starting meanwhile (syncExtensions). onProgress as for prepare.
   /** @param {(text: string, progress?: number | null) => void} onProgress */
   async applyUpdate(onProgress) {
-    if (!this.home) return;
+    if (!this.home || this.persistent) return;
     await this.prepare({ install: true, onProgress });
     await this.syncExtensions({ force: true });
   }
@@ -594,9 +616,12 @@ class WslCodeServerManager extends InstanceManager {
     const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
       : await this.runtime.pickPort(preferredPort, avoid);
     const storage = launchStorage(this.files, tabId, (id) => this.userDataDir(id), accounts);
-    const key = `${tabId}:${++this.seq}`;
+    const existing = this.persistent ? (await this.wsl.request({
+      op: 'findEditor', tabId, folder: linuxFolder, dir: storage.userDataDir,
+    }, 15000)).editor : null;
+    const key = existing?.name ?? `${tabId}:${this.persistent ? crypto.randomUUID() : ++this.seq}`;
     // A disconnected agent may still have an editor writing to this profile.
-    if (this.host) {
+    if (this.host && !existing) {
       try {
         await this.wsl.request({ op: 'reserveEditor', name: key, dir: storage.userDataDir });
       } catch (error) {
@@ -606,9 +631,9 @@ class WslCodeServerManager extends InstanceManager {
       }
     }
     let instance;
-    let reserved = !!this.host;
+    let reserved = !!this.host && !existing;
     try {
-      const shared = await this.runtime.prepare({
+      const shared = existing ? null : await this.runtime.prepare({
         files: this.files, extensionsDir: this.extensionsDir, ...storage,
         gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
         managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
@@ -617,15 +642,16 @@ class WslCodeServerManager extends InstanceManager {
       });
       instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
       this.instances.set(tabId, instance);
-      const { sessionKey, cookie } = this.runtime.authentication(tabId);
+      const { sessionKey, cookie } = existing ? launchAuthentication(tabId, existing.sessionKey) : this.runtime.authentication(tabId);
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
       if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
-      const { socket } = await this.wsl.request({ op: 'editorSocket' }, 15000);
+      const { socket } = existing || await this.wsl.request({ op: 'editorSocket' }, 15000);
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       if (this.host) {
         const tunnel = this.runtime.forward(this.host, port, socket, () => {
           if (!this.isCurrent(tabId, instance)) return;
+          if (this.persistent) return this.onExit(instance.key, t('SSH connection ended'));
           this.stop(tabId, instance);
           if (instance.started) this.emit('exit', tabId, t('SSH connection ended'), owner);
         });
@@ -635,7 +661,8 @@ class WslCodeServerManager extends InstanceManager {
         await this.bindPort(tabId, port, socket);
       }
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
-      await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
+      if (!existing) await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
+        editor: this.persistent ? { tabId, folder: linuxFolder, socket } : undefined,
         editorDir: this.host ? storage.userDataDir : undefined,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
           '--user-data-dir', storage.userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
@@ -665,6 +692,7 @@ class WslCodeServerManager extends InstanceManager {
       // Nothing answered: another program may have the port on Windows, so the next start picks
       // one again. A start that was stopped, or whose code-server ended, says nothing about the port.
       if (this.isCurrent(tabId, instance) && instance.exit === undefined) this.unbindPort(tabId);
+      if (this.persistent) instance.exit = 'detached';
       this.stop(tabId, instance);
       throw error;
     }
@@ -699,10 +727,11 @@ class WslCodeServerManager extends InstanceManager {
   // distribution, unless it has ended already.
   endInstance(instance) {
     instance.tunnel?.stop();
+    if (this.persistent && this.shuttingDown) return;
     if (instance.exit === undefined) this.wsl.request({ op: 'stop', name: instance.key }).catch(() => {});
   }
 
-  // Stops every instance, and the agent, which stops whatever it still runs.
+  // Stop ordinary agents and their instances. Persistent SSH only closes the bridge on quit.
   stopAll() {
     super.stopAll();
     this.wsl.stopAgent();
@@ -715,6 +744,31 @@ class WslCodeServerManager extends InstanceManager {
   folderFromUrl(url) {
     const folder = serverFolderFromUrl(url, this.ports());
     return folder && folder.startsWith('/') ? windowsPath(this.distro, folder) : null;
+  }
+
+  // Closing a sleeping tab must also work after an upgrade or a failed first
+  // start. Probe using an installed node without installing or starting a service.
+  async attachForStop() {
+    if (this.wsl.agent) return true;
+    const script = `for node in "$1"/code-server/code-server-*-linux-*/lib/node; do
+  if test -x "$node"; then printf %s "$node"; exit 0; fi
+done
+test ! -e "$1/bin/wsl-agent.js" && printf unused`;
+    const node = await this.wsl.execDirect('sh', ['-c', script, 'sh', this.base]);
+    if (node === 'unused') return false;
+    const file = `${this.base}/bin/wsl-agent.js`;
+    await this.wsl.writeDirect(file, await fs.promises.readFile(AGENT_SOURCE));
+    const state = await this.wsl.execDirect(node, [file, 'probe-supervisor']);
+    if (state === 'inactive') return false;
+    if (state !== 'active') throw new Error(t('SSH supervisor unavailable'));
+    await this.startAgent(node);
+    return true;
+  }
+
+  async stopPersistentTab(tabId, folder) {
+    if (!this.persistent) return;
+    if (!this.wsl.agent && !await this.prepare({ install: false, existingOnly: true })) return;
+    await this.wsl.request({ op: 'stopEditor', tabId, folder: parseLinuxPath(folder).path }, 15000);
   }
 
   removeInstanceData(tabId) {

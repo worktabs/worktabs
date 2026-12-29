@@ -139,7 +139,33 @@ Expand the repository and select a worktree. On first use Worktabs transfers the
 
 Worktabs locks each editor profile before writing its settings. If a previous session still owns the profile, Worktabs waits briefly and then reports that the tab is already in use. Close the previous session or wait for it to end before choosing **Restart**. Close old SSH tabs before upgrading from a version without this lock. An editor started by that version cannot signal that it still owns the profile.
 
-If the connection drops, restore connectivity and choose **Restart** in the tab menu. A lost connection can end terminals and agent processes. Refresh the repository list to retry ghq discovery.
+If the connection drops, restore connectivity and choose **Restart** in the tab menu. By default a lost connection can end terminals and agent processes. Refresh the repository list to retry ghq discovery.
+
+## Keep jobs running after disconnect
+
+To leave an editor and its jobs running when your computer sleeps, disconnects or quits Worktabs, opt in for an existing SSH alias. On the Linux host, check that `systemctl --user is-active default.target` reports `active` and `loginctl show-user "$(id -u)" -p Linger` reports `Linger=yes`. The host needs `systemd-run --user` and a private user runtime directory. If lingering is off, ask the host administrator whether the account can keep running after logout. Worktabs leaves host policy unchanged and reports a startup error when the service cannot run.
+
+Merge the following entry into the [settings file](config.md#settings-file) and restart Worktabs. Keep the alias in `repoSources` or a repository path in `repos`.
+
+```json
+{
+  "persistentSshHosts": ["build-linux"]
+}
+```
+
+Worktabs starts one transient user service per alias, with a private control socket. Only one client can attach at a time. A separate key for each alias lives under `ssh-owners` in the local app data directory. Keep that directory private. After a disconnect, reopen the same tab from the same installation, or choose **Restart** on the disconnected tab. Worktabs verifies the folder and editor profile and uses the running editor's original session. If the previous SSH connection is still active, wait for it to end and try again.
+
+The service keeps running jobs on the host. Reopening a terminal view or recovering missed output and chat events depends on the editor and extension. Approvals still need your input. Host shutdown, reboot or termination of the service ends the jobs. Idle suspension skips these tabs. Extension replacements wait until there are no editors running on that alias.
+
+**Close** stops the editor and its jobs, including after a disconnect. If Worktabs cannot confirm the stop, it keeps the tab so you can reconnect and retry. Manual suspension and restarting a connected editor also stop its jobs. To disable persistence, close the tabs first, remove the alias from `persistentSshHosts` and restart Worktabs.
+
+If you lose the local key or cannot reconnect, you can stop **all** Worktabs editors and jobs for that alias on the host. Run this as the SSH user, replacing `build-linux` with your alias and `<build>` with an installed code-server directory name.
+
+```sh
+cd ~/.worktabs/ssh/build-linux
+ls code-server
+./code-server/<build>/lib/node bin/wsl-agent.js stop-supervisor
+```
 
 ## Current limits
 

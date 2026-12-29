@@ -173,14 +173,15 @@ class WslDistro extends EventEmitter {
 
   // Starts the agent with `node` (code-server's) and waits until its hook endpoint listens.
   // Resolves the endpoint's port.
-  async startAgent(node, agentFile, token) {
+  async startAgent(node, agentFile, token, owner = undefined) {
+    if (owner && !this.host) throw new Error('Persistent sessions require SSH');
     if (this.agent) return this.agent.hookPort;
-    const proc = spawn(this.program, this.wslArgs(node, [agentFile]), {
+    const proc = spawn(this.program, this.wslArgs(node, owner ? [agentFile, 'bridge'] : [agentFile]), {
       env: WslDistro.env(),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
-    const agent = { proc, node, hookPort: 0, stderr: '' };
+    const agent = { proc, node, hookPort: 0, hookToken: token, stderr: '' };
     this.agent = agent;
     // Writing to an agent that has just exited fails; its exit rejects what waits on it.
     proc.stdin.on('error', () => {});
@@ -202,16 +203,21 @@ class WslDistro extends EventEmitter {
     proc.on('error', (error) => gone(error.message));
     // Messages reach the Claude Code sessions of a WSL distribution through the agent. SSH hosts
     // are not connected to local MCP.
-    const { hookPort } = await this.request({ op: 'init', token, privateState: !!this.host, delivery: !this.host }, this.host ? 30000 : 0).catch((error) => {
+    const { hookPort, hookToken } = await this.request({ op: 'init', token, owner, privateState: !!this.host, delivery: !this.host }, this.host ? 30000 : 0).catch((error) => {
       if (this.host) proc.kill();
       throw error;
     });
+    if (owner && !hookToken) {
+      proc.kill();
+      throw new Error('SSH supervisor did not confirm attachment');
+    }
+    agent.hookToken = hookToken || token;
     agent.hookPort = hookPort;
     return hookPort;
   }
 
-  // Ends the agent: it stops what it started (code-server and everything under it) when its
-  // standard input closes. Stopping wsl.exe alone would leave them running in the distribution.
+  // For persistent SSH, EOF detaches just the bridge. Otherwise the agent stops code-server
+  // and its children. Stopping wsl.exe alone would leave them running in the distribution.
   // Resolves once it has exited.
   /** @returns {Promise<void>} */
   stopAgent() {

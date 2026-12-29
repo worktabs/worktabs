@@ -593,6 +593,7 @@ const tabs = lifecycle.tabs;
 const tabPorts = lifecycle.ports;
 const { stopRisks, riskLines, confirmStop, confirmCloseTogether, suspendIdleTabs } = createTabRisks({
   tabs, sessions, messageBox, activeId: () => lifecycle.activeId,
+  persistent: (tab) => !!codeServers.forFolder(tab.folder)?.persistent,
   idleMinutes: () => config.idleSuspendMinutes, suspend: (tab, options) => lifecycle.suspend(tab, options),
 });
 // Where the helper extension in each running tab's VS Code listens: id -> { port, token }.
@@ -836,6 +837,7 @@ function tabDependencies() {
       if (!await launchGuard.check(tab)) throw notStartedError(tab.name);
     }),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
+    stopFailed: (error) => messageBox({ type: 'error', message: t('Could not stop the SSH editor. Reconnect before closing this tab.'), detail: error.message }),
     canStart: (tab) => updateCoordinator.canStart(tab),
     accountOptions: tab => accounts?.tabOptions(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
@@ -897,6 +899,7 @@ function createWslServers(distro) {
   const host = sshHost(distro);
   const manager = new WslCodeServerManager({
     distro,
+    persistent: !!host && config.persistentSshHosts.includes(host),
     dataDir,
     version: () => config.codeServerVersion,
     download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
@@ -1082,6 +1085,9 @@ const {
 } = createAppUpdates({
   config, saveConfig, dataDir, tabs, servers: codeServers.local, wslServers: codeServers.wsl, extensionImports,
   pause: (tab) => {
+    // A client update must leave supervised jobs running. Their extensions
+    // are updated on the next clean start after the last editor stops.
+    if (codeServers.forFolder(tab.folder)?.persistent) return;
     lifecycle.stop(tab);
     tab.view.webContents.loadURL(placeholderUrl(tab.name, t('Updating extensions')));
   },
@@ -1872,7 +1878,7 @@ app.on('second-instance', () => {
   if (win) bringWindowToFront();
 });
 
-// After the window is gone (its close handler may still cancel), stop every code-server.
+// After the window is gone, stop local editors and detach persistent SSH sessions.
 let savingSession = false;
 function finishQuit(event) {
   // A second quit request must not cut the final write short.

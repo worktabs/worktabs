@@ -416,3 +416,12 @@ test('Settings saves one release age at a time and a restart reads it back (#414
   }
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
+
+test('persistent SSH hosts default to none and accept only explicit aliases', (t) => {
+  assert.deepEqual(configFrom(t).persistentSshHosts, []);
+  assert.deepEqual(configFrom(t, { persistentSshHosts: 'lab' }).persistentSshHosts, []);
+  const config = configFrom(t, { persistentSshHosts: ['Lab', '*', null, 'ssh:host'] });
+  assert.deepEqual(config.persistentSshHosts, ['lab']);
+  saveConfig(config);
+  assert.deepEqual(JSON.parse(fs.readFileSync(config.file, 'utf8')).persistentSshHosts, ['Lab', '*', null, 'ssh:host']);
+});

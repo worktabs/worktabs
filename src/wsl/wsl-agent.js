@@ -10,7 +10,7 @@
 //   - starts code-server instances (start) and stops each with everything under it (stop).
 //     Stopping wsl.exe from Windows leaves the processes in the distribution running, so the
 //     agent also stops them all when its standard input closes: when the app stops it, quits,
-//     or is gone;
+//     or is gone. For persistent SSH, EOF detaches the bridge and the supervisor survives;
 //   - receives the Claude Code hooks and the helper extension's requests on 127.0.0.1 and passes
 //     them on to the app (with WSL's default NAT networking, Windows' 127.0.0.1 cannot be
 //     reached from here), and tells the app when a claude process that sent hooks has ended;
@@ -30,7 +30,7 @@
 //     For the claude wrapper (wsl-claude-wrap.sh): asks for the agent's local MCP token as
 //     claude-wrap.exe does, and prints the answer (the token, then one argument per line), or
 //     nothing. Always exits 0: claude starts without access when there is none.
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
@@ -50,8 +50,9 @@ const MCP_TIMEOUT = 6 * 60 * 1000;
 const DROP_ENV = new Set(['PASSWORD', 'HASHED_PASSWORD']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function send(message) {
-  process.stdout.write(`${JSON.stringify(message)}\n`);
+// Deliver asynchronous answers only to the bridge that made the request.
+function send(message, stream = supervisor ? attachment : process.stdout) {
+  stream?.write(`${JSON.stringify(message)}\n`);
 }
 
 // ---- Processes ------------------------------------------------------------------------------
@@ -334,6 +335,31 @@ async function finishEditor(pid, fd) {
   fs.closeSync(fd);
 }
 
+// Metadata lives only in the running supervisor. A reconnect must name the
+// same tab, exact Linux folder and account-specific profile before receiving
+// the original socket and session key.
+const editors = new Map();
+
+async function findEditor({ tabId, folder, dir }) {
+  // A manual restart can reach us before the previous stop has finished.
+  await instances.get(editors.get(tabId)?.name)?.stopping;
+  const editor = editors.get(tabId);
+  if (!editor) return {};
+  if (!instances.has(editor.name)) throw new Error('SSH editor is still stopping');
+  if (editor.folder !== folder || editor.dir !== dir) throw new Error('This SSH tab is running with another folder or profile');
+  return { editor };
+}
+
+async function stopEditor({ tabId, folder }) {
+  const editor = editors.get(tabId);
+  if (!editor) return {};
+  if (editor.folder !== folder) throw new Error('This SSH tab is running with another folder');
+  await stop({ name: editor.name });
+  for (let i = 0; i < 30 && editorGroups.has(editor.pid); i++) await sleep(50);
+  if (editors.has(tabId) || editorGroups.has(editor.pid)) throw new Error('SSH editor has not stopped yet');
+  return {};
+}
+
 function baseEnv() {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) if (!DROP_ENV.has(key)) env[key] = value;
@@ -342,7 +368,8 @@ function baseEnv() {
 
 // Starts a process (a code-server) in a process group of its own, with its output passed on
 // as 'output' events and its end as an 'exit' event.
-function start({ name, command, args = [], env = {}, reader = false, editorDir }) {
+function start({ name, command, args = [], env = {}, reader = false, editorDir, editor }) {
+  if (editor && (!supervisor || !editorDir || editors.has(editor.tabId))) throw new Error('SSH editor already running');
   if (instances.has(name)) throw new Error(`${name} is running`);
   const reservation = editorReservations.get(name);
   if ((reservation || editorDir !== undefined) && (!reservation?.ready || reservation.dir !== editorDir)) {
@@ -356,6 +383,8 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir }
     editorReservations.delete(name);
     if (child.pid) editorGroups.add(child.pid);
   }
+  if (editor && child.pid) editors.set(editor.tabId, { name, dir: editorDir, folder: editor.folder,
+    socket: editor.socket, sessionKey: env['HASHED_PASSWORD'], pid: child.pid });
   instances.set(name, child);
   child.stdin?.on('error', () => {});
   for (const stream of [child.stdout, child.stderr]) {
@@ -368,7 +397,9 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir }
     if (ended) return;
     ended = true;
     if (instances.get(name) === child) instances.delete(name);
-    if (reservation) void finishEditor(child.pid, reservation.fd);
+    if (reservation) void finishEditor(child.pid, reservation.fd).then(() => {
+      if (editor && editors.get(editor.tabId)?.name === name) editors.delete(editor.tabId);
+    });
     send({ event: 'exit', name, code });
   };
   child.on('error', (error) => {
@@ -381,7 +412,10 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir }
 
 async function stop({ name }) {
   const child = instances.get(name);
-  if (child?.pid) await killTree(child.pid);
+  if (child?.pid) {
+    child.stopping ||= killTree(child.pid);
+    await child.stopping;
+  }
   return {};
 }
 
@@ -782,6 +816,9 @@ const OPS = {
   unwatch,
   reserveEditor,
   releaseEditor,
+  hasEditors: () => ({ active: editors.size > 0 }),
+  findEditor,
+  stopEditor,
   start,
   // Only the Team reader has a writable input pipe. The viewer can
   // request a transcript by provider key, never a file path.
@@ -809,7 +846,8 @@ async function shutdown(code = 0) {
   process.exit(code);
 }
 
-async function handle(line) {
+/** @param {string} line @param {NodeJS.WritableStream} [stream] */
+async function handle(line, stream = process.stdout) {
   let message;
   try {
     message = JSON.parse(line);
@@ -818,17 +856,133 @@ async function handle(line) {
   }
   const { id, op, ...params } = message;
   try {
-    if (!Object.hasOwn(OPS, op)) throw new Error(`unknown op ${op}`);
-    send({ id, ok: true, ...(await OPS[op](params)) });
+    if (!Object.hasOwn(OPS, op) || (supervisor && op === 'init')) throw new Error(`unknown op ${op}`);
+    send({ id, ok: true, ...(await OPS[op](params)) }, stream);
   } catch (error) {
-    send({ id, ok: false, error: error.message, code: error.code });
+    send({ id, ok: false, error: error.message, code: error.code }, stream);
   }
+}
+
+// A systemd user service owns the editor processes. An SSH command only bridges
+// stdio to this service. Keeping the socket under the user's private runtime
+// directory also keeps its pathname below Linux's Unix socket length limit.
+const supervisor = process.argv[2] === 'supervise';
+const unit = 'worktabs-ssh-' + crypto.createHash('sha256').update(__filename).digest('hex').slice(0, 20);
+let attachment = null;
+let owner = null;
+
+function controlSocket() {
+  const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
+  const stat = fs.lstatSync(runtime);
+  if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) {
+    throw new Error('A private systemd user runtime directory is required');
+  }
+  const file = path.join(runtime, unit + '.sock');
+  if (Buffer.byteLength(file) > 107) throw new Error('SSH supervisor socket path is too long');
+  return file;
+}
+
+function connectSupervisor(file) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection(file);
+    socket.once('error', reject);
+    socket.once('connect', () => resolve(socket));
+  });
+}
+
+async function probeSupervisor() {
+  try {
+    const socket = await connectSupervisor(controlSocket());
+    socket.destroy();
+    process.stdout.write('active');
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') throw error;
+    process.stdout.write('inactive');
+  }
+}
+
+async function bridge() {
+  const file = controlSocket();
+  let socket;
+  try {
+    socket = await connectSupervisor(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') throw error;
+    startSupervisor();
+    for (let i = 0; i < 50 && !socket; i++) {
+      await sleep(100);
+      try { socket = await connectSupervisor(file); } catch { /* the listener starts asynchronously */ }
+    }
+    if (!socket) throw new Error('Could not start the SSH supervisor with systemd-run --user', { cause: error });
+  }
+  process.stdout.on('error', () => socket.destroy());
+  socket.on('error', () => socket.destroy());
+  socket.on('close', () => process.exit());
+  process.stdin.pipe(socket);
+  socket.pipe(process.stdout);
+}
+
+function startSupervisor() {
+  const options = { timeout: 8000, stdio: /** @type {const} */ ('pipe') };
+  const linger = execFileSync('loginctl', ['show-user', String(process.getuid()), '-p', 'Linger', '--value'], options);
+  if (linger.toString().trim() !== 'yes') throw new Error('Persistent SSH requires user lingering (Linger=yes). Worktabs does not change it.');
+  // Two clients can race to start this one named unit. Only the service
+  // manager elects the winner. Never replace a running service or its socket.
+  try {
+    execFileSync('systemd-run', ['--user', '--quiet', '--collect', '--unit=' + unit,
+      '--property=KillMode=mixed', '--property=StandardOutput=null', '--property=StandardError=null',
+      '--', process.execPath, __filename, 'supervise'], options);
+  } catch { /* A concurrent start can also make the socket available. */ }
+}
+
+function supervise() {
+  const file = controlSocket();
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSocket()) fs.unlinkSync(file);
+  const listener = net.createServer((socket) => {
+    socket.on('error', () => socket.destroy());
+    socket.setTimeout(10000, () => socket.destroy());
+    const lines = readline.createInterface({ input: socket });
+    lines.once('line', async (line) => {
+      let init;
+      try { init = JSON.parse(line); } catch { socket.destroy(); return; }
+      const reject = (error) => socket.end(JSON.stringify({ id: init?.id, ok: false, error }) + '\n');
+      if (init?.op !== 'init' || typeof init.owner !== 'string' || !/^[a-f0-9]{64}$/.test(init.owner) ||
+          (owner && owner !== init.owner)) return reject('This SSH service belongs to another Worktabs installation');
+      if (attachment || stopping) return reject('This SSH service is already attached');
+      socket.setTimeout(0);
+      owner = init.owner;
+      attachment = socket;
+      socket.once('close', () => {
+        if (attachment !== socket) return;
+        attachment = null;
+        for (const name of watches.keys()) unwatch({ name });
+        for (const name of editorReservations.keys()) releaseEditor({ name });
+      });
+      try {
+        // Git and repository lookups can queue commands behind init in the same read.
+        lines.on('line', (request) => {
+          if (attachment === socket && !stopping) handle(request, socket);
+        });
+        const { hookPort } = await listen({ token: token || init.token, privateState: true });
+        if (attachment !== socket) return;
+        send({ id: init.id, ok: true, hookPort, hookToken: token });
+      } catch {
+        reject('Could not initialize the SSH supervisor');
+      }
+    });
+  });
+  listener.listen(file, () => fs.chmodSync(file, 0o600));
+  // A service with no client or jobs need not keep running after logout.
+  setInterval(() => {
+    if (!attachment && !instances.size && !editorGroups.size) shutdown();
+  }, 30000).unref();
 }
 
 function serve() {
   // The app being gone must not end the agent before it has stopped what it started.
   process.stdout.on('error', () => {});
-  readline.createInterface({ input: process.stdin }).on('line', handle).on('close', () => shutdown());
+  if (supervisor) supervise();
+  else readline.createInterface({ input: process.stdin }).on('line', handle).on('close', () => shutdown());
   for (const name of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(name, () => shutdown());
   process.on('uncaughtException', (error) => {
     process.stderr.write(`${error.stack}\n`);
@@ -900,4 +1054,10 @@ function printToken(agent) {
 
 if (process.argv[2] === 'hook') postHook();
 else if (process.argv[2] === 'token') printToken(process.argv[3]);
+else if (process.argv[2] === 'probe-supervisor') probeSupervisor();
+else if (process.argv[2] === 'stop-supervisor') execFileSync('systemctl', ['--user', 'stop', unit]);
+else if (process.argv[2] === 'bridge') bridge().catch((error) => {
+  process.stderr.write(`Persistent SSH requires systemd user services: ${error.message}\n`);
+  process.exit(1);
+});
 else serve();

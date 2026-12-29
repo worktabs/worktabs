@@ -351,8 +351,7 @@ async function refreshExtensionScan(files, userDataDir, fingerprint) {
 }
 
 // Cookie suffixes keep instances apart because browser cookies are not separated by port.
-function launchAuthentication(tabId) {
-  const sessionKey = crypto.randomBytes(32).toString('hex');
+function launchAuthentication(tabId, sessionKey = crypto.randomBytes(32).toString('hex')) {
   return { sessionKey, cookie: { name: `code-server-session-${tabId}`, value: sessionKey } };
 }
 function launchArgs({ baseArgs, port = 0, socket = '', tabId, locale, folder }) {
