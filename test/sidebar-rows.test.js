@@ -355,3 +355,17 @@ test('a possible stall stops the spinner, and a settled row offers × for its si
   assert.equal(dismissed.querySelector('.dismiss-children'), null);
   assert.match(dismissed.title, /Dismissed subagents: 6/);
 });
+
+test('a row listed under the worktree it works in marks that it opens in the main worktree\'s tab', () => {
+  const asked = [];
+  const { rows, calls } = setup({ select: { movedTo: (...args) => { asked.push(args); return null; } } });
+  const tab = { id: 'main', folder: '/repo' };
+  const under = { path: '/repo-task' };
+  const row = rows.renderConversation(tab, { id: 'c', state: 'idle', agent: 'claude' }, 0, under);
+  assert.equal(row.querySelector('.visiting-home').getAttribute('aria-hidden'), 'true');
+  assert.match(row.title, /Opens in the main worktree's tab/);
+  assert.equal(asked[0][2], under);
+  row.click();
+  assert.deepEqual(calls.filter(([name]) => name === 'revealSession'), [['revealSession', 'main', 'c']]);
+  assert.equal(rows.renderConversation(tab, { id: 'c', state: 'idle', agent: 'claude' }).querySelector('.visiting-home'), null);
+});

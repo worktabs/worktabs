@@ -717,6 +717,10 @@ main [role='tree'] {
   display: none;
 }
 
+/* A row listed under the worktree it works in, which opens in the main worktree's tab. */
+.visiting-home { display: flex; flex: none; color: var(--text-muted); }
+.visiting-home .icon { width: 12px; height: 12px; }
+
 /* The worktree a conversation has moved on to: kept in view while a long title is cut. */
 .moved {
   max-width: 35%;

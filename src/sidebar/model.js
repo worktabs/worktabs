@@ -177,8 +177,68 @@ const sidebarModel = (() => {
     return rows;
   }
 
-  function shownFolder(state, folder, groupMatches, newName = 'New conversation') {
-    const conversations = explorerConversations(folder.tab);
+  // The linked worktree of `folders` (foldersOf its group) that a conversation of a tab on the main
+  // worktree is listed under, else null: it stays under its tab. That is the newest one it has
+  // worked in (workFolders: newest first) that is still listed, so going back and forth between
+  // worktrees does not move its row. A conversation opened in a linked worktree stays there.
+  function placedIn(folders, tab, conversation) {
+    if (!tab?.repo || pathKey(tab.folder) !== pathKey(tab.repo)) return null;
+    for (const worked of conversation.workFolders || []) {
+      const found = folders.find((folder) => !folder.main && pathKey(folder.path) === pathKey(worked));
+      if (found) return found;
+    }
+    return null;
+  }
+
+  // placedIn by the worktrees the side bar has listed, for a view that does not go by repository.
+  function placement(state) {
+    const byKey = new Map(groups(state).filter((group) => group.git).map((group) => [group.key, group]));
+    const listed = new Map();
+    return (tab, conversation) => {
+      const group = tab.repo && byKey.get(keyOf(tab.repo));
+      if (!group) return null;
+      if (!listed.has(group)) listed.set(group, foldersOf(state, group));
+      return placedIn(listed.get(group), tab, conversation);
+    };
+  }
+
+  // The state a worktree's row shows: that of its tab's conversations still listed under it, and
+  // of those listed there from another tab (`visitors`). `moved`: its tab's listed elsewhere.
+  function folderBadge(tab, moved, visitors) {
+    if (tab && tab.server !== 'running') return tab.server;
+    const states = visitors.map(({ conversation }) => conversationBadge(conversation));
+    if (tab && !moved.size) states.push(badgeOf(tab));
+    else if (tab) {
+      let parent;
+      for (const { conversation, depth } of nestConversations(tab.conversations)) {
+        if (!depth) parent = conversation;
+        if (!moved.has(parent)) states.push(conversationBadge(conversation));
+      }
+    }
+    const badge = states.sort((a, b) => URGENCY.indexOf(a) - URGENCY.indexOf(b))[0] || 'idle';
+    return !tab && badge === 'idle' ? 'closed' : badge;
+  }
+
+  // What each worktree's row of a group lists: the conversations of its own tab, then those of the
+  // main worktree's tab that work there, each with the tab that shows it; and the row's state.
+  function placedRows(folders) {
+    const lists = new Map(folders.map((folder) => [folder, { own: [], visitors: [], moved: new Set() }]));
+    for (const folder of folders) {
+      for (const { conversation, childCount } of explorerConversations(folder.tab)) {
+        const place = placedIn(folders, folder.tab, conversation);
+        const row = { tab: folder.tab, conversation, childCount, visiting: Boolean(place) };
+        if (!place) lists.get(folder).own.push(row);
+        else {
+          lists.get(place).visitors.push(row);
+          lists.get(folder).moved.add(conversation);
+        }
+      }
+    }
+    return new Map([...lists].map(([folder, { own, visitors, moved }]) =>
+      [folder, { rows: [...own, ...visitors], badge: folderBadge(folder.tab, moved, visitors) }]));
+  }
+
+  function shownFolder(state, folder, groupMatches, newName = 'New conversation', conversations = explorerConversations(folder.tab)) {
     const numbered = [folder.issue, folder.pull].filter(Boolean).flatMap(({ number, title }) => [`#${number}`, title]);
     if (groupMatches || matches(state, folderName(folder), basename(folder.path), branchOf(folder), ...numbered)) return { folder, conversations };
     const hits = conversations.filter(({ conversation }) => matches(state, conversationName(conversation, newName), conversation.prompt || ''));
@@ -190,7 +250,12 @@ const sidebarModel = (() => {
     const shown = [];
     for (const group of list) {
       const groupMatches = ownerMatches || matches(state, group.name, group.path);
-      const entries = foldersOf(state, group).map((folder) => shownFolder(state, folder, groupMatches, newName)).filter(Boolean);
+      const folders = foldersOf(state, group);
+      const placed = placedRows(folders);
+      const entries = folders.flatMap((folder) => {
+        const entry = shownFolder(state, folder, groupMatches, newName, placed.get(folder).rows);
+        return entry ? [{ ...entry, badge: placed.get(folder).badge }] : [];
+      });
       if (!groupMatches && !entries.length) continue;
       // While filtering, groups with matching rows open up so the matches are visible.
       const expanded = state.expanded.has(group.key) || (Boolean(state.filter) && entries.length > 0);
@@ -278,7 +343,8 @@ const sidebarModel = (() => {
     return tabs.map(badgeOf).sort((a, b) => URGENCY.indexOf(a) - URGENCY.indexOf(b))[0];
   }
   const sessionStates = ['waiting', 'error', 'done', 'working', 'idle'];
-  function sessionCards(tabs, nameOf = conversationName) {
+  // `placeOf`: the worktree a conversation is listed under instead of its tab's (placement).
+  function sessionCards(tabs, nameOf = conversationName, placeOf = (_tab, _conversation) => null) {
     const cards = [];
     const locations = new Map();
     for (const tab of tabs) {
@@ -290,7 +356,8 @@ const sidebarModel = (() => {
       let card;
       for (const { conversation, depth } of nestConversations(tab.conversations)) {
         if (!depth) {
-          const branch = tab.branch || tab.name || basename(tab.folder);
+          const place = placeOf(tab, conversation);
+          const branch = place ? branchOf(place) || basename(place.path) : tab.branch || tab.name || basename(tab.folder);
           card = { key: JSON.stringify([tab.id, conversation.id]), tab, repo, path, branch, conversation,
             lastPromptAt: conversation.lastPromptAt || conversation.pendingPromptAt || 0,
             unread: conversation.display?.unread ?? conversation.unread,
@@ -350,6 +417,6 @@ const sidebarModel = (() => {
     return choices;
   }
 
-  return { projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  return { placement, projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

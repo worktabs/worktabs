@@ -1632,3 +1632,56 @@ test('the tab state shows the card of failed extension installs, and × goes to 
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(card.hidden, true);
 });
+
+test('a conversation on main is listed, and named in Sessions, under the worktree it works in once that is read', async () => {
+  const repo = path.win32.join('C:\\', 'src', 'demo');
+  const task = `${repo}-task`;
+  const tab = {
+    id: 'main', folder: repo, repo, branch: 'main', server: 'running', agent: 'working', active: true,
+    conversations: [{ id: 'chat', agent: 'claude', title: 'Fix it', state: 'working', since: 0, cwd: repo, shown: true, workFolders: [task], lastPromptAt: Date.now() }],
+  };
+  const worktrees = [{ path: repo, branch: 'main', main: true }];
+  const revealed = [];
+  let update;
+  let reload;
+  const host = new Proxy({
+    getState: async () => ({ tabs: [tab], repoUsed: {}, removing: [] }),
+    getRepos: async () => ({ seq: 1, repos: [{ name: 'demo', path: repo, git: true, sources: ['ghq'] }], reading: false }),
+    getWorktrees: async () => structuredClone(worktrees), github: async () => null,
+    onUpdate: (callback) => { update = callback; }, onReloadWorktrees: (callback) => { reload = callback; },
+    revealSession: (...ids) => revealed.push(ids),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const names = () => document.querySelectorAll('#open-tree .row').slice(1)
+    .filter((row) => !row.classList.contains('owner') && !row.classList.contains('repo')).map((row) => row.querySelector('.name').textContent);
+  const conversation = () => document.querySelector('#open-tree .row.conversation');
+  const branch = () => document.querySelector('.session-card').querySelector('.session-meta').textContent;
+  assert.deepEqual(names(), ['main', 'Fix it']);
+  document.getElementById('sessions-view').click();
+  assert.match(branch(), /main/);
+
+  worktrees.push({ path: task, branch: 'fix/task', main: false });
+  await reload([repo]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(branch(), /fix\/task/);
+  document.getElementById('explorer-view').click();
+  assert.deepEqual(names(), ['main', 'task', 'Fix it']);
+  const [main, linked] = document.querySelectorAll('#open-tree .row.worktree');
+  assert.ok(main.querySelector('.dot').classList.contains('idle'));
+  assert.ok(main.classList.contains('holds-shown'));
+  assert.ok(linked.querySelector('.dot').classList.contains('working'));
+  assert.ok(conversation().classList.contains('active'));
+  assert.ok(conversation().querySelector('.visiting-home'));
+  assert.equal(conversation().querySelector('.moved'), null);
+  assert.match(conversation().getAttribute('aria-label'), /Opens in the main worktree's tab/);
+  conversation().click();
+  assert.deepEqual(revealed, [['main', 'chat']]);
+
+  // The worktree is removed: the row goes back under its tab.
+  worktrees.pop();
+  await reload([repo]);
+  await new Promise((resolve) => setImmediate(resolve));
+  update({ tabs: [structuredClone(tab)], repoUsed: {}, removing: [] });
+  assert.deepEqual(names(), ['main', 'Fix it']);
+  assert.equal(conversation().querySelector('.visiting-home'), null);
+});
