@@ -33,9 +33,9 @@ async function respond(message, tools) {
       });
     case 'ping': return ok({});
     case 'tools/list':
-      return ok({ tools: tools.map(({ name, description, inputSchema }) => ({
+      return ok({ tools: tools.map(({ name, description, inputSchema, readOnly }) => ({
         name, description, inputSchema: inputSchema || { type: 'object', properties: {}, additionalProperties: false },
-        annotations: { readOnlyHint: !inputSchema },
+        annotations: { readOnlyHint: readOnly ?? !inputSchema },
       })) });
     case 'tools/call': {
       const tool = tools.find(item => item.name === params?.name);
@@ -138,6 +138,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
   const server = createMcpServer(read, client => [
     ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []), ...(network ? network.tools(client) : []),
   ], tokens, (holder, message) => callerOf(sessions, tabs, holder, message, tokens));
+  server.once('listening', () => server.once('close', sessions.trackExchanges()));
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);
     const { replies } = assignments;

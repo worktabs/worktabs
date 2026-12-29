@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { DeliveryLinks } = require('./links');
+const { sameFolder } = require('../conversations/conversation-values');
 const { shownPanels } = require('../conversations/chat-frames');
 const { t } = require('../i18n');
 const { withParent } = require('./agent-tokens');
@@ -38,14 +39,6 @@ async function panel(target, probes = new Map()) {
   const matches = panels.filter(({ conversation: c }) =>
     c?.agent === target.provider && c?.id === conversationIdOf(target.row));
   return matches.length === 1 ? matches[0].frame : null;
-}
-
-// VS Code lowercases the Windows drive letter. Preserve the rest of the
-// spelling, including case-sensitive directories.
-function sameFolder(cwd, folder) {
-  if (cwd === folder) return true;
-  return process.platform === 'win32' && typeof cwd === 'string' && /^[a-z]:\\/i.test(folder) &&
-    cwd[0]?.toLowerCase() === folder[0].toLowerCase() && cwd.slice(1) === folder.slice(1);
 }
 
 function isCaller(client, target) {

@@ -30,7 +30,8 @@ function page(settings) {
   const issued = action => async (...args) => ({ ...action(...args), state: state() });
   const context = vm.createContext({
     document, setTimeout: () => 0, clearTimeout: () => {},
-    window: { host: { mcp: { state: async () => state(), add: issued((name, preset) => settings.addClient(name, preset)) } } },
+    window: { host: { mcp: { state: async () => state(), add: issued((...args) => settings.addClient(...args)),
+      agent: issued((...args) => settings.setAgent(...args)), update: issued((...args) => settings.updateClient(...args)) } } },
   });
   for (const script of SCRIPTS) {
     const file = path.join(src, script);
@@ -117,4 +118,34 @@ test('setup help for another client gives each agent\'s own settings, and a gene
   await shown.click('Codex');
   assert.deepEqual(help(), ['Add to ~/.codex/config.toml:',
     `[mcp_servers.worktabs]\nurl = "${ENDPOINT}"\nhttp_headers = { Authorization = "Bearer ${token}" }`]);
+});
+
+test('read access is independent for each agent and client, including before first use', async t => {
+  const { settings } = setup(t);
+  settings.setEnabled(true);
+  const shown = page(settings);
+  await shown.show();
+  const change = async (select, value) => {
+    select.value = value;
+    select.dispatchEvent({ type: 'change' });
+    await new Promise(setImmediate);
+  };
+  const [claude] = shown.all('.mcp-agent .mcp-grid select');
+  assert.equal(claude.value, 'overview');
+  await change(claude, 'status');
+  assert.equal(settings.status().agents.claude.read, 'status');
+  assert.equal(settings.status().agents.claude.enabled, false);
+  assert.equal(settings.status().agents.codex.read, 'overview');
+  await shown.click('+ Add client');
+  const [preset, read] = shown.all('.mcp-card select');
+  assert.equal(preset.value, 'view');
+  assert.equal(read.value, 'overview');
+  await change(read, 'recent');
+  shown.all('.mcp-card input')[0].value = 'Stand-up';
+  await shown.click('Add and show token');
+  assert.equal(settings.status().clients[0].read, 'recent');
+  await shown.click('Edit');
+  await change(shown.all('.mcp-card select')[1], 'status');
+  assert.equal(settings.status().clients[0].read, 'status');
+  assert.equal(settings.status().clients[0].preset, 'view');
 });

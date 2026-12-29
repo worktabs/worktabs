@@ -1829,7 +1829,7 @@ registerIpc(ipcMain, appIpcRoutes({
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
     agent: localMcpAction((agent, changes) => localMcp.setAgent(agent, changes)),
     port: localMcpAction((port) => localMcp.setPort(port)),
-    add: localMcpAction((name, preset) => localMcp.addClient(name, preset)),
+    add: localMcpAction((name, preset, read) => localMcp.addClient(name, preset, read)),
     update: localMcpAction((id, changes) => localMcp.updateClient(id, changes)),
     rotate: localMcpAction((id) => localMcp.rotate(id)),
     remove: localMcpAction((id) => localMcp.removeClient(id)),

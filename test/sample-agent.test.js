@@ -100,7 +100,7 @@ test('its conversations are kept, saved and brought back under its own name, by 
   store.procEnded('1');
   assert.equal(store.tabState('tab'), 'idle');
   const history = store.history('tab');
-  assert.deepEqual(history, [{ agent: 'sample', id: 's1', title: 'Fix', cwd, lastPromptAt: 5000, archived: false }]);
+  assert.deepEqual(history, [{ agent: 'sample', id: 's1', title: 'Fix', cwd, lastPromptAt: 5000, archived: false, singleFolder: true }]);
   const restored = new ConversationStore({ now: () => 9000 });
   restored.restoreHistory('tab', history);
   assert.deepEqual(restored.history('tab'), history);
