@@ -51,6 +51,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { providerOf } = require('../agents/providers');
 const { replaceFileSync } = require('../replace-file');
+const { own, setOwn } = require('../util');
 const { PARTS } = require('./usage-logs');
 const { folderKey, worktreeFinder } = require('./worktree-paths');
 
@@ -149,9 +150,15 @@ function callsOf(folders) {
   return calls;
 }
 
+// The object at `keys` in `object`, made where there is none yet.
+function inside(object, ...keys) {
+  return keys.reduce((at, key) => own(at, key) || setOwn(at, key, {}), object);
+}
+
 // Adds `counts` to a day's folder, branch, agent and model.
 function addCounts(days, day, folder, branch, agent, model, counts) {
-  const sum = (((((days[day] ||= {})[folder] ||= {})[branch] ||= {})[agent] ||= {})[model] ||= [0, 0, 0, 0, 0]);
+  const models = inside(days, day, folder, branch, agent);
+  const sum = own(models, model) || setOwn(models, model, [0, 0, 0, 0, 0]);
   counts.forEach((value, i) => { sum[i] += Number(value) || 0; });
 }
 
@@ -181,7 +188,7 @@ function addLegacy(days, legacy, fresh = {}) {
       for (const counted of [old, fresh[day] || {}]) {
         for (const [folder, branches] of Object.entries(counted)) {
           for (const [branch, agents] of Object.entries(branches)) {
-            const counts = agents[agent]?.[model];
+            const counts = own(agents[agent], model);
             if (counts) addCounts(days, day, folder, branch, agent, model, counts);
           }
         }
@@ -356,7 +363,7 @@ class TokenUsage {
 
   /** @param {string} day @param {Worktree} place @param {string} provider */
   addRound(day, place, provider) {
-    const agents = (((this.state.rounds[day] ||= {})[place.folder] ||= {})[place.branch || ''] ||= {});
+    const agents = inside(this.state.rounds, day, place.folder, place.branch || '');
     agents[provider] = (agents[provider] || 0) + 1;
   }
 
@@ -368,10 +375,11 @@ class TokenUsage {
   moveReply(agent, reply, to) {
     const legacy = this.state.legacy;
     for (const days of [this.state.days, ...(reply.fresh && legacy ? [legacy.fresh] : [])]) {
-      const cell = days[reply.day]?.[reply.folder]?.[reply.branch]?.[agent];
-      if (!cell?.[reply.model]) continue;
-      reply.counts.forEach((value, i) => { cell[reply.model][i] -= value; });
-      if (!cell[reply.model].some(Boolean)) delete cell[reply.model];
+      const cell = own(days[reply.day]?.[reply.folder], reply.branch)?.[agent];
+      const sum = own(cell, reply.model);
+      if (!sum) continue;
+      reply.counts.forEach((value, i) => { sum[i] -= value; });
+      if (!sum.some(Boolean)) delete cell[reply.model];
       addCounts(days, reply.day, to.folder, to.branch || '', agent, reply.model, reply.counts);
     }
     reply.folder = to.folder;

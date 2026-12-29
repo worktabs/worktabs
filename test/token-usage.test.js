@@ -483,6 +483,44 @@ test('calls go to the worktree the conversation\'s tool calls work in, sticky pe
   assert.deepEqual(totals(removed, { branches: true })[key('/work/app-task', 'feat/task')], [430, 0, 0, 0, 6]);
 });
 
+test('branches and models named like what every object has are counted, moved and kept like others', async (t) => {
+  for (const name of ['constructor', '__proto__']) {
+    const dir = tempDir(t);
+    const logs = path.join(dir, 'logs');
+    fs.mkdirSync(logs);
+    const file = path.join(logs, 'main.jsonl');
+    fs.writeFileSync(file, lines(
+      said(now, 'u1', human),
+      stopped(now + 1, 'msg_1', 'end_turn', { branch: name }),
+      said(now + 2, 'u2', human, { branch: name }),
+      assistant(now + 3, 'msg_2', [10, 0, 0, 0], { branch: name, model: name }),
+    ));
+    // Version 1 has a day whose logs are gone since, and the calls above.
+    const gone = dayOf(now - 40 * day);
+    fs.writeFileSync(path.join(dir, FILE), JSON.stringify({
+      version: 1, seen: {}, sources: { local: { readAt: now + 1000, files: {} } }, folders: {},
+      days: { [gone]: { '/work/app': { claude: Object.fromEntries([[name, [7, 0, 0, 0, 1]]]) } } },
+    }));
+    const options = { dataDir: dir, sources: () => [folderSource(logs)], now: () => now, pause: async () => {}, worktrees: async () => worktreeList() };
+    const usage = new TokenUsage(options);
+    await usage.scan();
+    const key = (folder, branch, model) => `${dayOf(now)} ${folder} ${branch} claude ${model}`;
+    const before = totals(usage, { branches: true });
+    assert.deepEqual(before[key('/work/app', name, name)], [10, 0, 0, 0, 1]);
+    assert.deepEqual(before[`${gone} /work/app  claude ${name}`], [7, 0, 0, 0, 1]);
+    assert.deepEqual(Object.entries(usage.rounds()[dayOf(now)]['/work/app']), [[name, { claude: 1 }]]);
+    // After a restart, a later block of the reply moves it.
+    fs.appendFileSync(file, lines(toolUse(now + 3, 'msg_2', [10, 0, 0, 0], 'Read', { file_path: '/work/app-task/b.js' }, { branch: name })));
+    const again = new TokenUsage(options);
+    assert.deepEqual(totals(again, { branches: true }), before);
+    await again.scan();
+    const after = totals(again, { branches: true });
+    assert.deepEqual(after[key('/work/app-task', 'feat/task', name)], [10, 0, 0, 0, 1]);
+    assert.equal(after[key('/work/app', name, name)], undefined);
+    assert.equal(Object.hasOwn(Object, 'claude') || Object.hasOwn(Object.prototype, 'claude'), false, 'nothing is written outside the counts');
+  }
+});
+
 test('Codex calls go to the worktree of the workdir or paths of the tool call before them', async (t) => {
   const dir = tempDir(t);
   const logs = path.join(dir, 'logs');

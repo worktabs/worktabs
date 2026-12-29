@@ -90,4 +90,15 @@ function keepPage(contents) {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-module.exports = { coalesce, countingStream, keepPage, mapLimit, oneLine, progressReporter, samePath, sleep };
+// Objects keyed by names from outside, such as branches and models: a name can also be one that
+// every object inherits (constructor), or whose plain assignment sets the prototype (__proto__).
+/** @template T @param {Record<string, T> | null | undefined} object @param {string} key @returns {T | undefined} */
+const own = (object, key) => (object && Object.hasOwn(object, key) ? object[key] : undefined);
+
+/** @template T @param {Record<string, any>} object @param {string} key @param {T} value @returns {T} */
+function setOwn(object, key, value) {
+  Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
+  return value;
+}
+
+module.exports = { coalesce, countingStream, keepPage, mapLimit, oneLine, own, progressReporter, samePath, setOwn, sleep };

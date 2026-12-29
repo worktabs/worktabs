@@ -22,6 +22,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { replaceFileSync } = require('../replace-file');
+const { own, setOwn } = require('../util');
 const { dayOf } = require('./token-usage');
 
 const FILE = 'pull-requests.json';
@@ -100,7 +101,7 @@ const settled = (known, lastDay) => Boolean(known && known.pulls.length && dayOf
 function attributed(known, wanted) {
   const pulls = new Map();
   for (const [branch, days] of wanted.days || []) {
-    const answer = known.branches[branch];
+    const answer = own(known.branches, branch);
     if (!answer) continue;
     for (const day of days) {
       const pull = pullOf(answer, day);
@@ -221,7 +222,7 @@ class PullUsage {
     // A failure is not retried before the TTL either, so a missing gh is not run each minute.
     if (!force && known.status !== 'ok' && now - known.checkedAt < this.ttl) return false;
     const due = [...wanted.branches].filter(([branch, lastDay]) => {
-      const answer = known.branches[branch];
+      const answer = own(known.branches, branch);
       if (force || !answer) return true;
       return !settled(answer, lastDay) && now - answer.checkedAt >= this.ttl;
     }).map(([branch]) => branch);
@@ -251,7 +252,7 @@ class PullUsage {
     try {
       if (due.length) {
         const found = await this.mergedPulls(repo, due, { folder: wanted.folder });
-        for (const branch of due) known.branches[branch] = { checkedAt: now, pulls: [], since: null, ...found.get(branch) };
+        for (const branch of due) setOwn(known.branches, branch, { checkedAt: now, pulls: [], since: null, ...found.get(branch) });
       }
       known.status = 'ok';
     } catch (error) {

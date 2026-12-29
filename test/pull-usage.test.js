@@ -103,6 +103,30 @@ function pullUsage(dir, { clock = { now }, answers = {}, rework = null, remote =
 
 const wanted = (branches) => new Map([[keyOf(repo), { folder: repo, branches: new Map(Object.entries(branches)) }]]);
 
+test('a branch named like what every object has gets its pull request, across a restart', async (t) => {
+  for (const name of ['constructor', '__proto__']) {
+    const dir = tempDir(t);
+    // As JSON.parse gives them: an own key, for __proto__ too.
+    const days = { '2026-12-18': { [repo]: Object.fromEntries([[name, { claude: { m: [5, 0, 0, 0, 1] } }]]) } };
+    const rounds = { '2026-12-18': { [repo]: Object.fromEntries([[name, { claude: 2 }]]) } };
+    const places = new Map([[repo, { repo, worktree: repo }]]);
+    const answers = Object.fromEntries([['main', []], [name, [pull(10, '2026-12-19')]]]);
+    const { usage, asked } = pullUsage(dir, { answers });
+    // The repository is known from another branch, and this one has no answer yet.
+    usage.want(wanted({ main: '2026-12-18' }));
+    await usage.refresh();
+    const read = (from = usage) => pullRows(days, places, null, from, { rounds }).rows;
+    assert.deepEqual(read(), [['2026-12-18', 0, 0, -1, 5, 2]]);
+    await usage.refresh();
+    assert.deepEqual(asked.map((item) => item.branches), [['main'], [name]]);
+    assert.deepEqual(read(), [['2026-12-18', 0, 0, 0, 5, 2]]);
+    const { usage: again, asked: askedAgain } = pullUsage(dir, { answers });
+    assert.deepEqual(read(again), [['2026-12-18', 0, 0, 0, 5, 2]]);
+    await again.refresh();
+    assert.deepEqual(askedAgain, []);
+  }
+});
+
 test('GitHub is asked once per TTL, a settled branch not again, and Refresh asks everything', async (t) => {
   const dir = tempDir(t);
   const clock = { now };
