@@ -15,6 +15,13 @@ test('a command works in the folders it changes to, each from the one before', (
   assert.deepEqual(from('cd my\\ repo'), ['/src/app/my repo']);
 });
 
+test('cd - and popd go back', () => {
+  assert.deepEqual(from('pushd wt/a; make; popd; (cd wt/b && make)'), ['/src/app/wt/a', '/src/app', '/src/app/wt/b']);
+  assert.deepEqual(from('pushd /a; pushd b; popd; popd; cd c'), ['/a', '/a/b', '/src/app', '/src/app/c']);
+  assert.deepEqual(from('cd /a; (cd b; cd -; cd c); cd -; cd d'), ['/a', '/a/b', '/a/c', '/src/app', '/src/app/d']);
+  assert.deepEqual(from('pushd /a; popd +1; cd b'), ['/a']);
+});
+
 test('a subshell changes no folder for what follows it', () => {
   assert.deepEqual(from('(cd wt/a && make); (cd wt/b && make)'), ['/src/app/wt/a', '/src/app/wt/b']);
   assert.deepEqual(from('cd /w; (cd a; (cd b); cd c); n=$(cd d && ls); cd e'), ['/w', '/w/a', '/w/a/b', '/w/a/c', '/w/d', '/w/e']);
@@ -44,7 +51,7 @@ test('a command counts after what may stand before its name', () => {
 
 test('a folder the shell would expand is skipped, with what is relative to it', () => {
   assert.equal(from('cd $ROOT && cd src'), null);
-  assert.equal(from('cd ~/x; cd -; cd `pwd`; cd ${HOME}/y; cd'), null);
+  assert.equal(from('cd ~/x; cd `pwd`; cd ${HOME}/y; cd'), null);
   assert.deepEqual(from('cd $ROOT; cd sub; cd /known; cd sub'), ['/known', '/known/sub']);
 });
 
@@ -85,5 +92,6 @@ test('a very long command is parsed in one pass', () => {
   const start = performance.now();
   from(`${'<<x '.repeat(5000)}\nx\n${'"'.repeat(100001)}${' cd'.repeat(100000)}`);
   from('cd '.repeat(100000) + 'git -C '.repeat(100000));
+  from('pushd a;('.repeat(20000));
   assert.ok(performance.now() - start < 3000);
 });

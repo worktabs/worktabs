@@ -4,7 +4,7 @@ const path = require('node:path');
 const { gitBashPath } = require('../../usage/worktree-paths');
 
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const CHANGE_FOLDER = /^(cd|pushd|chdir|set-location|sl)$/i;
+const CHANGE_FOLDER = /^(cd|pushd|popd|chdir|set-location|sl)$/i;
 const FOLDER_FLAGS = /^(\/d|--|-path|-literalpath)$/i;
 // Not a shift, as in $((1<<n)).
 const HEREDOC = /(?<![<\d])<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w-]*))/g;
@@ -12,6 +12,10 @@ const HEREDOC = /(?<![<\d])<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w
 const PREFIX = /^(if|then|elif|else|while|until|do|!|time|command|env|[A-Za-z_]\w*=.*)$/s;
 // Each folder costs a git process, so a long script gives its last ones only.
 const MAX_FOLDERS = 10;
+// Copied at each pushd, so a long script must not grow it.
+const MAX_PUSHED = 100;
+// No system opens a longer path, and a script of relative changes would grow one without end.
+const MAX_PATH = 4096;
 
 // A command without the text of its here-documents, which is data: a commit message may mention any
 // folder.
@@ -77,8 +81,9 @@ function commandsOf(script) {
 function resolveFrom(paths, current, target) {
   if (!target || target === '-' || /^~|[$`]/.test(target)) return null;
   const spelled = paths === path.win32 ? gitBashPath(target) : target;
-  if (paths.isAbsolute(spelled)) return paths.resolve(current || spelled, spelled);
-  return current ? paths.resolve(current, spelled) : null;
+  if (!current && !paths.isAbsolute(spelled)) return null;
+  const folder = paths.resolve(current || spelled, spelled);
+  return folder.length <= MAX_PATH ? folder : null;
 }
 
 /**
@@ -88,29 +93,37 @@ function resolveFrom(paths, current, target) {
  * @param {typeof import('path').posix} paths
  */
 function commandFolders(command, cwd, paths) {
-  let current = typeof cwd === 'string' && paths.isAbsolute(cwd) ? cwd : null;
+  // `before` is what `cd -` goes back to, and `pushed` what popd does.
+  /** @type {{ folder: string | null, before: string | null, pushed: (string | null)[] }} */
+  let shell = { folder: typeof cwd === 'string' && paths.isAbsolute(cwd) ? cwd : null, before: null, pushed: [] };
   /** @type {string[]} */
   const folders = [];
   let unknown = false;
   // Where each open subshell began: its changes end with it.
-  /** @type {(string | null)[]} */
+  /** @type {(typeof shell)[]} */
   const outer = [];
   const add = (folder) => {
     if (folder) folders.push(folder);
     else unknown = true;
   };
   for (const words of commandsOf(withoutHeredocs(command))) {
-    if (words[0] === '(') outer.push(current);
+    if (words[0] === '(') outer.push(shell);
     // A `case` pattern closes none.
-    else if (words[0] === ')' && outer.length) current = outer.pop() ?? null;
+    else if (words[0] === ')' && outer.length) shell = outer.pop() ?? shell;
     const start = words.findIndex((word) => !PREFIX.test(word));
     if (start < 0) continue;
     const [name, ...args] = words.slice(start);
     if (CHANGE_FOLDER.test(name)) {
-      current = resolveFrom(paths, current, args.find((arg) => !FOLDER_FLAGS.test(arg)));
-      add(current);
+      const target = args.find((arg) => !FOLDER_FLAGS.test(arg));
+      const { folder: before, pushed } = shell;
+      if (/^popd$/i.test(name)) shell = { folder: target ? null : pushed.at(-1) ?? null, before, pushed: pushed.slice(0, -1) };
+      else {
+        const folder = target === '-' ? shell.before : resolveFrom(paths, before, target);
+        shell = { folder, before, pushed: /^pushd$/i.test(name) ? [...pushed, before].slice(-MAX_PUSHED) : pushed };
+      }
+      add(shell.folder);
     } else if (/^git(\.exe)?$/i.test(name)) {
-      let folder = current;
+      let { folder } = shell;
       let given = false;
       for (let i = 0; i < args.length && args[i].startsWith('-'); i++) {
         if (args[i] === '-c') i++;
