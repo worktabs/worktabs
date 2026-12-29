@@ -231,6 +231,65 @@ function totalOf(agents) {
 const roundsOf = (agents) => Object.values(agents || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
 
 /**
+ * Decides which merged pull request a branch's day belongs to, from what `pulls` (PullUsage)
+ * knows. Asked day by day, oldest first, it also collects what the page and PullUsage need of
+ * those answers: `list`, `shown` and `asked` for pullRows, and `wanted`, the branches to ask about.
+ * @param {InstanceType<typeof import('./pull-usage').PullUsage>} pulls
+ * @param {string} roundsFrom the day fix rounds started counting, '' for all
+ */
+function pullMatcher(pulls, roundsFrom) {
+  /** @type {Map<string, import('./pull-usage').Wanted>} */
+  const wanted = new Map();
+  /** @type {{ key: string, repo: number, number: number, title: string, merged: string, counted: boolean,
+   *   ci: number | null, pushes: number | null }[]} */
+  const list = [];
+  const listed = new Map();
+  /** @type {Map<string, { folder: string, number: number }>} */
+  const shown = new Map();
+  // What is known of each repository, by its index in the rows.
+  const asked = new Map();
+
+  function want(repoKey, folder, branch, day) {
+    const entry = wanted.get(repoKey) || { folder, branches: new Map(), days: new Map() };
+    // Days come in order: the last one set is the branch's last day of tokens.
+    entry.branches.set(branch, day);
+    const dated = (entry.days ||= new Map());
+    dated.set(branch, (dated.get(branch) || new Set()).add(day));
+    wanted.set(repoKey, entry);
+  }
+
+  /**
+   * @param {string} folder the repository's, '' for none @param {number} repo its index in the rows
+   * @param {string} branch @param {string} day
+   * @returns {number} the pull request's index in `list`, -1 for none
+   */
+  function match(folder, repo, branch, day) {
+    if (!folder || !branch) return -1;
+    const repoKey = keyOf(folder);
+    want(repoKey, folder, branch, day);
+    const known = pulls.repo(repoKey);
+    if (!known) return -1;
+    asked.set(repo, known);
+    const answer = known.branches[branch];
+    const found = answer ? pullOf(answer, day) : null;
+    if (!found) return -1;
+    const key = `${repoKey}#${found.number}`;
+    if (!listed.has(key)) {
+      // Its first day comes first: fix rounds were counted on all its days from then on.
+      const rework = known.rework?.[found.number];
+      listed.set(key, list.push({
+        key, repo, number: found.number, title: found.title, merged: dayOf(found.mergedAt),
+        counted: day >= roundsFrom, ci: rework?.ci ?? null, pushes: rework?.pushes ?? null,
+      }) - 1);
+      shown.set(key, { folder, number: found.number });
+    }
+    return listed.get(key);
+  }
+
+  return { match, wanted, list, shown, asked };
+}
+
+/**
  * The PR view's data, with the pull requests `pulls` (PullUsage) knows. Rows are [day, repository
  * index, scope flags, pull request index (-1 for none), tokens, fix rounds], placed as usageRows
  * places them, over every day kept: a pull request merged in the last 12 months has tokens from
@@ -249,15 +308,7 @@ const roundsOf = (agents) => Object.values(agents || {}).reduce((sum, value) => 
 function pullRows(days, places, active, pulls, { rounds = {}, roundsSince = 0 } = {}) {
   const roundsFrom = roundsSince ? dayOf(roundsSince) : '';
   const placed = repoIndex(active);
-  /** @type {Map<string, import('./pull-usage').Wanted>} */
-  const wanted = new Map();
-  /** @type {{ key: string, repo: number, number: number, title: string, merged: string, counted: boolean,
-   *   ci: number | null, pushes: number | null }[]} */
-  const list = [];
-  const listed = new Map();
-  /** @type {Map<string, { folder: string, number: number }>} */
-  const shown = new Map();
-  const asked = new Map();
+  const matcher = pullMatcher(pulls, roundsFrom);
   const rows = new Map();
   // A day's folders and branches with tokens or fix rounds (a prompt's reply can land on the next
   // day).
@@ -272,36 +323,11 @@ function pullRows(days, places, active, pulls, { rounds = {}, roundsSince = 0 } 
     for (const [folder, branches] of cells(day)) {
       const place = places.get(folder) || { repo: '', worktree: folder };
       const { repo, flags } = placed.place(place);
-      const repoKey = place.repo ? keyOf(place.repo) : '';
       for (const branch of branches) {
         const total = totalOf(days[day]?.[folder]?.[branch] || {});
         const fixes = roundsOf(rounds[day]?.[folder]?.[branch]);
         if (!total && !fixes) continue;
-        let pull = -1;
-        if (repoKey && branch) {
-          const want = wanted.get(repoKey) || { folder: place.repo, branches: new Map(), days: new Map() };
-          // Days come in order: the last one set is the branch's last day of tokens.
-          want.branches.set(branch, day);
-          const dated = (want.days ||= new Map());
-          dated.set(branch, (dated.get(branch) || new Set()).add(day));
-          wanted.set(repoKey, want);
-          const known = pulls.repo(repoKey);
-          if (known) asked.set(repo, known);
-          const found = known?.branches[branch] ? pullOf(known.branches[branch], day) : null;
-          if (found) {
-            const key = `${repoKey}#${found.number}`;
-            if (!listed.has(key)) {
-              // Its first day comes first: fix rounds were counted on all its days from then on.
-              const rework = known?.rework?.[found.number];
-              listed.set(key, list.push({
-                key, repo, number: found.number, title: found.title, merged: dayOf(found.mergedAt),
-                counted: day >= roundsFrom, ci: rework?.ci ?? null, pushes: rework?.pushes ?? null,
-              }) - 1);
-              shown.set(key, { folder: place.repo, number: found.number });
-            }
-            pull = listed.get(key);
-          }
-        }
+        const pull = matcher.match(place.repo, repo, branch, day);
         const id = JSON.stringify([day, repo, flags, pull]);
         const row = rows.get(id) || [day, repo, flags, pull, 0, 0];
         row[4] += total;
@@ -310,10 +336,10 @@ function pullRows(days, places, active, pulls, { rounds = {}, roundsSince = 0 } 
       }
     }
   }
-  pulls.want(wanted);
-  pulls.shown = shown;
-  const status = [...asked].map(([repo, known]) => ({ repo, status: known.status, checkedAt: known.checkedAt }));
-  return { repos: placed.labels(), list, rows: [...rows.values()], status, asking: Boolean(pulls.refreshing), roundsFrom };
+  pulls.want(matcher.wanted);
+  pulls.shown = matcher.shown;
+  const status = [...matcher.asked].map(([repo, known]) => ({ repo, status: known.status, checkedAt: known.checkedAt }));
+  return { repos: placed.labels(), list: matcher.list, rows: [...rows.values()], status, asking: Boolean(pulls.refreshing), roundsFrom };
 }
 
 /**
