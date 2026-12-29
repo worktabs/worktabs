@@ -13,6 +13,9 @@ const { DAY, oldEnough } = require('./release-age');
 const API = 'https://open-vsx.org/api';
 // As for any import: a VSIX is read whole, and Node cannot read 2 GiB or more into one buffer.
 const MAX_DOWNLOAD_BYTES = 2 * 1024 ** 3 - 1;
+// Pages of 100 versions read at most, in case an answer never says that it is the last. The
+// agents have two to four (December 2026).
+const MAX_PAGES = 20;
 
 /**
  * @typedef {{ kind: 'openvsx', id: string, name: string, version: string, targetPlatform: string, download: string,
@@ -69,8 +72,9 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
   // so universal is asked next, also when the platform builds are only pre-releases, need a newer
   // VS Code, or are all too new. The full version list is large (about 1 MB), so it is read only
   // when the latest version does not qualify. It carries each version's time, so the age needs no
-  // request per version; it holds the newest 100 versions (Open VSX's default page), far more
-  // than a minimum age of days skips. `heldBack` names a newer release that is not old enough yet.
+  // request per version. It comes in pages, the highest version first, so the pages are read up to
+  // the first with a release to take: Codex's pre-releases have the higher numbers and can fill a
+  // page by themselves (#676). `heldBack` names a newer release that is not old enough yet.
   // When compatible releases exist but none is old enough, `onWaiting` is told the newest of them
   // and when the oldest of them reaches the age: the first that will install. When an older one
   // is old enough, it is told the newest one still waiting and when that one will be (#414).
@@ -96,11 +100,16 @@ function createOpenVsx({ fetch, timeout = 20000, now = Date.now }) {
       const latest = (await json(query)).extensions || [];
       if (!latest.length) continue;
       if (usable(latest[0]) && aged(latest[0])) return take(latest[0], young);
-      const all = (await json(`${query}&includeAllVersions=true`)).extensions || [];
-      const newest = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version));
-      const found = newest.find(aged);
-      if (found) return take(found, [...young, ...newest]);
-      young.push(...newest);
+      for (let page = 0, offset = 0; page < MAX_PAGES; page++) {
+        const answer = await json(`${query}&includeAllVersions=true${offset ? `&offset=${offset}` : ''}`);
+        const all = answer.extensions || [];
+        const newest = all.filter((entry) => usable(entry) && semver.valid(entry.version)).sort((a, b) => semver.rcompare(a.version, b.version));
+        const found = newest.find(aged);
+        if (found) return take(found, [...young, ...newest]);
+        young.push(...newest);
+        offset += all.length;
+        if (!all.length || !(answer.totalSize > offset)) break;
+      }
     }
     if (young.length && onWaiting) {
       const newest = young.reduce((a, b) => (semver.gt(b.version, a.version) ? b : a));
