@@ -1,25 +1,64 @@
-const { posix } = require('node:path');
+const fs = require('node:fs');
+const path = require('node:path');
 const { chatAgent } = require('./chat-frames');
+const { localPath } = require('./hook-events');
 const { firstAnswer } = require('./secondary-sidebar');
 
 const LINK_AGE_MS = 3000;
 // Claude Code's tool rows (Read, Edit, Write) link to "#!" and open the file by script, so the
 // click only tells its name, after its parent folders when files of the row share it.
+// The agents open every file in the editor. A plain click on a link to an HTML page goes to
+// followPageLinks instead, unless the link names a line: then it is about the source.
 const CHAT_FILE_LINKS = `(() => {
   if (window.worktabsTakeFileLink) return;
+  const PAGE = /\\.x?html?(?=$|[?#](?!L\\d)[^:\\\\/]*$)/i;
   let pending;
+  let follow;
+  let taken;
+  let held;
+  const linkOf = (event) => event.target.closest('a[href], [data-file-reference]');
+  const keep = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
   window.addEventListener('click', (event) => {
     if (!event.isTrusted) return;
     pending = null;
     if (event.button !== 0 || !window.document.hasFocus()) return;
-    const link = event.target.closest('a[href], [data-file-reference]');
+    const link = linkOf(event);
     if (!link) return;
+    if (event.detail > 1 && link === taken) return keep(event);
+    taken = null;
     const reference = link.hasAttribute('data-file-reference');
     const address = link.getAttribute(reference ? 'data-markdown-copy-text' : 'href');
     const named = !reference && address === '#!';
     const target = named ? link.textContent : address;
     if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, named, at: Date.now() };
+    const page = pending && !named && PAGE.exec(target);
+    if (!page || !follow || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    // The end of a text selection, or a link the agent has turned off.
+    if (window.getSelection()?.isCollapsed === false || link.getAttribute('aria-disabled') === 'true') return;
+    keep(event);
+    taken = link;
+    held = pending;
+    follow({ target: target.slice(0, page.index + page[0].length), reference });
+    follow = null;
+    pending = null;
   }, true);
+  // Codex opens the file on a double click too, after both clicks.
+  window.addEventListener('dblclick', (event) => {
+    if (event.isTrusted && taken && linkOf(event) === taken) keep(event);
+  }, true);
+  window.worktabsNextPageLink = () => new Promise((resolve) => {
+    follow?.(null);
+    follow = resolve;
+  });
+  // The click again, for the agent: made by script, so the listener above lets it through.
+  window.worktabsOpenInEditor = () => {
+    if (!taken) return;
+    pending = { ...held, at: Date.now() };
+    taken.click();
+  };
   window.worktabsTakeFileLink = () => {
     const link = pending;
     pending = null;
@@ -31,17 +70,49 @@ const EDITOR_FILE_SCRIPT = `(() => {
   return [...editors].find((editor) => editor.checkVisibility())?.getAttribute('data-uri') || null;
 })()`;
 
-function filePath(value, folder = '/', reference = false) {
+// The path a link names, as VS Code writes it in a URI: "/C:/repo/page.html" on Windows.
+function linkedPath(value, folder = '/', reference = false) {
   if (typeof value !== 'string' || !value) return null;
-  let path = value.replaceAll('\\', '/');
-  if (path.startsWith('//')) return null;
-  if (/^(file|vscode-remote):\/\//i.test(path)) path = decodeURIComponent(new URL(path).pathname);
-  else if (!reference) path = decodeURIComponent(path.split(/[?#]/)[0]);
-  path = path.replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
-  if (/^[a-z]:\//i.test(path)) path = '/' + path;
-  if (!path || /^[a-z][\w+.-]*:/i.test(path)) return null;
-  path = posix.resolve(folder, path);
-  return /^\/[a-z]:\//i.test(path) ? path.toLowerCase() : path;
+  let target = value.replaceAll('\\', '/');
+  if (target.startsWith('//')) return null;
+  if (/^(file|vscode-remote):\/\//i.test(target)) target = decodeURIComponent(new URL(target).pathname);
+  else if (!reference) target = decodeURIComponent(target.split(/[?#]/)[0]);
+  target = target.replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
+  if (/^[a-z]:\//i.test(target)) target = '/' + target;
+  if (!target || /^[a-z][\w+.-]*:/i.test(target)) return null;
+  return path.posix.resolve(folder, target);
+}
+
+// The same, to compare: Windows paths differ in case.
+function filePath(value, folder, reference) {
+  const target = linkedPath(value, folder, reference);
+  return target && /^\/[a-z]:\//i.test(target) ? target.toLowerCase() : target;
+}
+
+const folderOf = (contents) => new URL(contents.getURL()).searchParams.get('folder');
+
+// Opens the page a chat link names with `openFile` (shell.openPath: resolves an error text, or
+// ''). False when the app cannot read the file, as in an SSH tab, or nothing opened it.
+async function openPage(link, { folder, tabFolder, openFile, stat }) {
+  try {
+    const target = linkedPath(link.target, folder, link.reference);
+    const file = target && localPath(tabFolder, target.replace(/^\/(?=[a-z]:\/)/i, ''));
+    if (!file || !path.isAbsolute(file) || !(await stat(file)).isFile()) return false;
+    return !(await openFile(path.normalize(file)));
+  } catch {
+    return false;
+  }
+}
+
+// Opens the HTML pages clicked in a chat frame in the browser, one after another, until the frame
+// goes away. The agent opens a page in the editor when the browser cannot.
+async function followPageLinks(frame, { contents, tabFolder, openFile, stat = fs.promises.stat }) {
+  for (;;) {
+    const link = await frame.executeJavaScript('window.worktabsNextPageLink?.()');
+    if (!link?.target) return;
+    if (await openPage(link, { folder: folderOf(contents), tabFolder, openFile, stat })) continue;
+    await frame.executeJavaScript('window.worktabsOpenInEditor?.()');
+  }
 }
 
 // The workbench can reveal the previous model while Monaco loads the linked file.
@@ -52,10 +123,10 @@ async function openedChatFile(contents, since, activeCustomEditor) {
   const link = links.filter((entry) => entry?.at >= since && entry.at <= now && now - entry.at < LINK_AGE_MS)
     .sort((a, b) => b.at - a.at)[0];
   if (!link) return false;
-  const folder = new URL(contents.getURL()).searchParams.get('folder');
+  const folder = folderOf(contents);
   const target = link.named ? filePath(link.target, '/', true) : filePath(link.target, folder, link.reference);
   if (!target) return false;
-  const isTarget = (path) => link.named ? Boolean(path?.toLowerCase().endsWith(target.toLowerCase())) : path === target;
+  const isTarget = (file) => link.named ? Boolean(file?.toLowerCase().endsWith(target.toLowerCase())) : file === target;
   // Image previews have no Monaco model. Only the extension knows their full path.
   const recent = () => Date.now() - link.at < LINK_AGE_MS;
   let helperAvailable = true;
@@ -70,4 +141,4 @@ async function openedChatFile(contents, since, activeCustomEditor) {
   return Boolean(await firstAnswer(matches, (match) => match || !recent(), { attempts: 10, interval: 100 }));
 }
 
-module.exports = { CHAT_FILE_LINKS, EDITOR_FILE_SCRIPT, openedChatFile };
+module.exports = { CHAT_FILE_LINKS, EDITOR_FILE_SCRIPT, followPageLinks, openedChatFile };

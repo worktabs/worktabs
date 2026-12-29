@@ -53,6 +53,9 @@ function activateTrusted(context) {
     vscode.commands.registerCommand('worktabs.openWithLinuxDefaultApp', openDefault),
   );
   startBridge(context);
+  // Desktop VS Code's own command, which VS Code Web lacks: Codex's "Open in File Explorer" runs it
+  // and shows no error without it. Last, as registering throws if another extension has added it.
+  context.subscriptions.push(vscode.commands.registerCommand('revealFileInOS', revealInFileManager));
 }
 
 async function revealInFileManager(uri) {

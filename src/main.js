@@ -765,6 +765,7 @@ const createTabView = createTabViews({
     const managers = current?.host ? [current] : codeServers.all().filter((manager) => !manager.host);
     return managers.map((manager) => manager.folderFromUrl(url)).find(Boolean);
   },
+  openFile: (file) => shell.openPath(file),
   openTab, openExternal: (url, tab) => openLink(url, tabSource(tab)), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),
