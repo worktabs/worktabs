@@ -75,8 +75,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // Older parts of the Report's history that nothing has needed yet, newest first.
   /** @type {any[][]} */
   let unjoined = [];
-  /** @type {WeakMap<any[], { agent: boolean, process: boolean }>} */
-  const sendersOf = new WeakMap();
+  /** @typedef {{ agent: number, process: number, last: number, oldest: number }} Facts */
+  /** @type {WeakMap<any[], Facts>} what historyFacts found in each part of the history */
+  const factsOf = new WeakMap();
   let renderTimer = null;
   // How long the last drawing took, in milliseconds.
   let drawing = 0;
@@ -402,15 +403,31 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     return { agent: rows.some((row) => row.source.agent), process: rows.some((row) => row.source.process) };
   }
 
-  // The same for the Report's history, by part. The Live tab needs it at every drawing, and the
-  // history can hold a million rows: an array of records is never changed in place, so each is
-  // looked through once, and the parts are not joined for this.
-  function historySenders() {
-    return [state.report.records, ...unjoined].map((records) => {
-      const known = sendersOf.get(records) ?? senders(records);
-      sendersOf.set(records, known);
-      return known;
-    });
+  /**
+   * What is asked of all the rows of a part of the Report's history: how many name their agent,
+   * and their process, the highest number, and a time none of them is older than. The history can
+   * hold a million rows, so each part is looked through once, and rows that join or leave it are
+   * noted as they do. Rows can be out of the order of their times, after a change of the clock.
+   * @param {any[]} records @returns {Facts}
+   */
+  function historyFacts(records) {
+    let facts = factsOf.get(records);
+    if (!facts) {
+      facts = { agent: 0, process: 0, last: 0, oldest: Infinity };
+      note(facts, records);
+      factsOf.set(records, facts);
+    }
+    return facts;
+  }
+
+  /** @param {Facts} facts @param {any[]} rows */
+  function note(facts, rows) {
+    for (const { id, time, source } of rows) {
+      if (source.agent) facts.agent++;
+      if (source.process) facts.process++;
+      if (id > facts.last) facts.last = id;
+      if (time < facts.oldest) facts.oldest = time;
+    }
   }
 
   // Reads the history of the period chosen, up to now. It comes in parts, newest first, and the
@@ -454,9 +471,16 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
    */
   function addHistory(records) {
     const kept = reportRecords();
-    const last = kept.reduce((max, row) => Math.max(max, row.id), 0);
-    const added = records.filter((row) => row.id > last);
-    if (added.length) setReportRecords([...kept, ...added].slice(-HISTORY_LIMIT));
+    const facts = historyFacts(kept);
+    const added = records.filter((row) => row.id > facts.last);
+    if (added.length) {
+      for (const row of added) kept.push(row);
+      note(facts, added);
+      for (const { source } of kept.splice(0, Math.max(0, kept.length - HISTORY_LIMIT))) {
+        if (source.agent) facts.agent--;
+        if (source.process) facts.process--;
+      }
+    }
     advanceReport();
   }
 
@@ -492,7 +516,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function advanceReport() {
     const until = now();
     const since = model.periodStart(state.report.period, until);
-    if (since > state.report.since) setReportRecords(reportRecords().filter((row) => row.time >= since));
+    if (since > state.report.since && historyFacts(reportRecords()).oldest < since) {
+      setReportRecords(reportRecords().filter((row) => row.time >= since));
+    }
     state.report = { ...state.report, since: Math.max(since, state.report.since), until: Math.max(until, state.report.until) };
   }
 
@@ -1388,7 +1414,7 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderStatus();
     renderPrompts();
     // Until a path tells which agent or process sent a connection, its filter, chart and column say nothing.
-    const named = [senders([...state.rows.values()]), senders(state.open), ...historySenders()];
+    const named = [senders([...state.rows.values()]), senders(state.open), ...[state.report.records, ...unjoined].map(historyFacts)];
     $('security-view').classList.toggle('sec-no-agents', !named.some((rows) => rows.agent));
     $('security-view').classList.toggle('sec-no-processes', !named.some((rows) => rows.process));
     if (state.tab === 'report') renderReport();

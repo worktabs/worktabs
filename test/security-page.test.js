@@ -879,6 +879,85 @@ test('drawing the Live tab again does not read an unchanged history', async () =
   }
 });
 
+test('a batch joins the loaded history without reading it again, up to the limit and the period', async () => {
+  const { view, flush, $, data, history, emit, clock } = setup();
+  data.records = [];
+  data.open = [];
+  // The first names an agent and the second a process. The newest number is not on the last
+  // record: the clock went back.
+  history.records = [
+    record(1, { time: NOW - 23 * HOUR, source: { agent: 'claude' } }), record(2, { time: NOW - 22 * HOUR, source: { process: 'sync.exe' } }),
+    record(5, { time: NOW - 2 * HOUR }), record(4, { time: NOW - HOUR }),
+  ];
+  view.show(true);
+  selectTab($, 'report');
+  await flush();
+  $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === '1d').click();
+  await flush();
+  selectTab($, 'live');
+  await flush();
+  let reads = 0;
+  // Counts each look at the time, number or source of the records loaded so far.
+  const watched = () => {
+    for (const row of view.state.report.records) {
+      for (const [key, value] of Object.entries({ id: row.id, time: row.time, source: row.source })) {
+        Object.defineProperty(row, key, { configurable: true, enumerable: true, get: () => { reads++; return value; } });
+      }
+    }
+  };
+  const ids = () => Array.from(view.state.report.records, (/** @type {any} */ row) => row.id);
+  const batch = async (/** @type {any[]} */ ...rows) => {
+    emit('update', { records: [], core: { state: 'active' }, history: rows });
+    await flush();
+  };
+  await batch(record(5, { time: NOW - 2 * HOUR }), record(6, { time: NOW }));
+  assert.deepEqual(ids(), [1, 2, 5, 4, 6]);
+  watched();
+  reads = 0;
+  clock.now = NOW + 1000;
+  await batch(record(6, { time: NOW }), record(7, { time: NOW + 1000 }));
+  view.render();
+  assert.equal(reads, 0, 'neither the batch nor the drawing after it reads the history');
+  assert.deepEqual(ids(), [1, 2, 5, 4, 6, 7]);
+  assert.deepEqual(shown($), [true, true]);
+  // Later the records that name an agent, then a process, are older than the period.
+  clock.now = NOW + 1.5 * HOUR;
+  await batch(record(8, { time: clock.now }));
+  assert.deepEqual(ids(), [2, 5, 4, 6, 7, 8]);
+  assert.deepEqual(shown($), [false, true]);
+  clock.now = NOW + 2.5 * HOUR;
+  await batch(record(9, { time: clock.now, source: { agent: 'codex' } }));
+  assert.deepEqual(ids(), [5, 4, 6, 7, 8, 9]);
+  assert.deepEqual(shown($), [true, false]);
+});
+
+test('the senders of records that leave at the history\'s limit leave the controls too', async () => {
+  const { view, flush, $, data, history, emit } = setup();
+  data.records = [];
+  data.open = [];
+  const rest = record(0);
+  history.records = Array.from({ length: 1_000_000 }, (_, i) => ({ ...rest, id: i + 1, time: NOW - HOUR + i }));
+  history.records[0] = record(1, { time: NOW - HOUR, source: { agent: 'claude' } });
+  history.records[1] = record(2, { time: NOW - HOUR + 1, source: { process: 'sync.exe' } });
+  view.show(true);
+  selectTab($, 'report');
+  await flush();
+  selectTab($, 'live');
+  await flush();
+  assert.deepEqual(shown($), [true, true]);
+  let reads = 0;
+  const { source, ...last } = view.state.report.records.at(-1);
+  view.state.report.records[999_999] = Object.defineProperty(last, 'source', { get: () => { reads++; return source; } });
+  for (const [id, expected] of [[1_000_001, [false, true]], [1_000_002, [false, false]]]) {
+    emit('update', { records: [], core: { state: 'active' }, history: [record(/** @type {number} */ (id), { time: NOW })] });
+    await flush();
+    assert.equal(view.state.report.records.length, 1_000_000);
+    assert.equal(view.state.report.records.at(-1).id, id);
+    assert.deepEqual(shown($), expected);
+    assert.equal(reads, 0, 'the records that stay are not read again');
+  }
+});
+
 test('a period chosen while older parts are on their way drops what the first read brought', async () => {
   const { view, flush, $, history } = setup();
   history.split = [15, 8];
