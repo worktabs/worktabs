@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { sameFolder } = require('../conversations/conversation-values');
 const { presetActions } = require('./access');
 const { conversationIdOf } = require('../agents/providers');
 
@@ -47,12 +48,14 @@ function discovery(tabs, sessions) {
     const overview = client.read === 'overview' || client.read === 'recent';
     return Array.from(conversations(client, 'list_conversations'), ({ id, workspace, tab, row, live, provider }) => {
       const d = row.display;
+      const scoped = overview && !live.mixedFolders && sameFolder(row.cwd, tab.folder);
       return {
         id, workspace: workspace.id, alias: workspace.alias, provider,
         // A sidebar label may be the prompt. Only a real title belongs in the list.
         ...(overview ? {
-          title: typeof row.title === 'string' && row.title ? row.title : null,
-          branch: typeof tab.branch === 'string' && tab.branch ? tab.branch : null, lastPromptAt: row.lastPromptAt || null,
+          title: scoped && typeof row.title === 'string' && row.title ? row.title : null,
+          branch: typeof tab.branch === 'string' && tab.branch ? tab.branch : null,
+          lastPromptAt: scoped && row.lastPromptAt ? row.lastPromptAt : null,
           isCaller: client.agent && client.parent ? client.parent.folder === tab.folder &&
             client.parent.conversation === provider + ':' + conversationIdOf(row) : null,
         } : {}),
@@ -66,7 +69,9 @@ function discovery(tabs, sessions) {
 
   function recent(client, id) {
     for (const target of conversations(client, 'list_conversations')) {
-      if (target.id === id) return sessions.recentExchange(target.tab.id, target.row.id);
+      if (target.id === id && sameFolder(target.row.cwd, target.tab.folder)) {
+        return sessions.recentExchange(target.tab.id, target.row.id, target.tab.folder);
+      }
     }
     return { status: 'unavailable' };
   }

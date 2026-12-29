@@ -234,20 +234,20 @@ test('the connection test checks a token the way a client would, and never sends
   assert.equal((await settings.test('claude-code', 'Bearer ' + token)).result, 'ok');
   assert.equal((await settings.test('claude-code', 'ab'.repeat(32))).result, 'wrong-token');
   settings.updateClient('claude-code', { read: 'recent' });
-  const turn = { session_id: 'review', prompt_id: 'one' };
+  const turn = { session_id: 'review', prompt_id: 'one', cwd: repo };
   sessions.handle('a', { ...turn, hook_event_name: 'UserPromptSubmit', prompt: 'private prompt' }, '12');
   sessions.handle('a', { ...turn, hook_event_name: 'Stop', last_assistant_message: 'private reply' }, '12');
   assert.deepEqual(await settings.test('claude-code', token), {
     result: 'ok', authenticated: true, tools: 4, workspaces: 3, repositories: 1, conversations: 1, waiting: 0,
   });
-  assert.equal(sessions.recentExchange('a', 'review').response.text, 'private reply');
+  assert.equal(sessions.recentExchange('a', 'review', repo).response.text, 'private reply');
   // A revoked token fails at once, without a restart.
   settings.rotate('claude-code');
   assert.equal((await settings.test('claude-code', token)).result, 'wrong-token');
   settings.setEnabled(false);
   assert.equal((await settings.test('claude-code')).result, 'off');
   await new Promise(resolve => server.close(resolve));
-  assert.deepEqual(sessions.recentExchange('a', 'review'), { status: 'unknown' });
+  assert.deepEqual(sessions.recentExchange('a', 'review', repo), { status: 'unknown' });
 });
 
 test('a second listener on a taken port reports the port in use', async t => {

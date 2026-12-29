@@ -81,9 +81,9 @@ function handle(store, tabId, input, procId) {
     ? Math.max(store.lastPromptAt + 1, now) : session.work?.pendingPromptAt;
   codexActivity(session, input, now, input.started && turn !== session.turnId);
   session.requests = codexRequests(input);
+  store.observeFolder(session, input.cwd);
   if (typeof input.title === 'string') session.customTitle = input.title;
   if (typeof input.prompt === 'string' && (input.promptSource !== 'preview' || !session.lastPrompt)) session.lastPrompt = input.prompt;
-  if (typeof input.cwd === 'string') session.cwd = input.cwd;
   if (typeof input.turnId === 'string') session.turnId = input.turnId;
   if (typeof input.ephemeral === 'boolean') session.ephemeral = input.ephemeral;
   if (typeof input.rollout === 'string' && !session.ephemeral) session.rollout = input.rollout;
@@ -94,8 +94,8 @@ function handle(store, tabId, input, procId) {
       if (typeof input[key] === 'string' && input[key]) session[key] = input[key];
     }
   }
-  if (input.submitted === true && !input.loaded && !session.subagent) store.submitted(session, now, turn, input.prompt);
-  if (input.outcome === 'completed' && !input.loaded && !session.subagent) store.answered(session, turn, input.response);
+  if (input.submitted === true && !input.loaded && !session.subagent) store.submitted(session, now, turn, input);
+  if (input.outcome === 'completed' && !input.loaded && !session.subagent) store.answered(session, turn, input.response, input.cwd);
   if (session.work && pendingPromptAt) {
     session.work.pendingPromptAt = session.lastPromptAt || session.subagent ? null : pendingPromptAt;
   }

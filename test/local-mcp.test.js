@@ -202,12 +202,14 @@ test('overview uses saved titles and prompt times, without prompt fallbacks or w
   tabs.set('tab', { id: 'tab', folder, branch: 'feat/overview', server: 'sleeping',
     get view() { throw Error('unexpected wake'); } });
   sessions.restoreHistory('tab', [
-    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12 },
+    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12, cwd: folder },
     { agent: 'codex', threadId: 'second', prompt: 'private prompt' },
   ]);
   for (const row of await list()) {
     for (const key of ['title', 'branch', 'lastPromptAt', 'isCaller']) assert.ok(!(key in row));
   }
+  // Status updates can omit cwd without replacing a known folder.
+  sessions.handle('tab', { session_id: 'first', hook_event_name: 'Notification' });
   const manual = { ...client, parent: { workspace: 'api', conversation: 'claude:first' } };
   save([{ ...manual, read: 'overview' }]);
   const rows = await list();
@@ -234,12 +236,12 @@ test('recent exchanges honor live grants and never pair a previous answer with a
   const ask = args => request({ ...call, params: { name: 'get_recent_exchange', arguments: args } });
   const read = async id => JSON.parse((await ask({ id })).body.result.content[0].text);
   const send = (hook_event_name, prompt_id, fields = {}) => sessions.handle('tab',
-    { session_id: 'thread', hook_event_name, prompt_id, ...fields }, '11');
+    { session_id: 'thread', hook_event_name, prompt_id, cwd: folder, ...fields }, '11');
   send('UserPromptSubmit', 'one', { prompt: 'private question' });
   send('Stop', 'one', { last_assistant_message: 'private reply' });
   const rows = await list();
   const { id } = rows[0];
-  assert.doesNotMatch(JSON.stringify([rows, sessions.history('tab'), sessions.snapshot()]), /private/);
+  assert.doesNotMatch(JSON.stringify([rows, sessions.history('tab'), sessions.snapshot()]), /private question|private reply/);
   assert.deepEqual(await read(id), { status: 'answered', lastPromptAt: 42,
     prompt: { text: 'private question', truncated: false }, response: { text: 'private reply', truncated: false } });
   for (const args of [{ id: 'thread' }, { id, offset: 1 }, { id, history: true }, {}]) {
@@ -268,7 +270,7 @@ test('recent Codex text comes from live messages and final replies, ignoring pre
   save([{ ...client, read: 'recent' }]);
   const observer = new CodexObserver(event => sessions.handleCodex('tab', event, '12'), null, true);
   const send = (method, params) => observer.server({ method, params: { threadId: 'thread', ...params } });
-  send('thread/started', { thread: { id: 'thread', status: { type: 'idle' }, preview: 'private preview' } });
+  send('thread/started', { thread: { id: 'thread', cwd: folder, status: { type: 'idle' }, preview: 'private preview' } });
   const [row] = await list();
   const read = async () => JSON.parse((await request({ ...call,
     params: { name: 'get_recent_exchange', arguments: { id: row.id } } })).body.result.content[0].text);
@@ -296,4 +298,75 @@ test('recent Codex text comes from live messages and final replies, ignoring pre
   answer('two', 'secret step', 'commentary');
   end('two');
   assert.deepEqual(await read(), { status: 'unknown', lastPromptAt: 44, prompt: { text: 'steer', truncated: false }, response: null });
+});
+
+for (const agent of ['claude', 'codex']) {
+  test(agent + ' recent reads require one granted folder throughout the exchange', async t => {
+    const { sessions, save, list, request } = await fixture(t);
+    save([{ ...client, read: 'recent' }]);
+    const other = path.join(folder, 'excluded');
+    const send = (event, turn, cwd) => {
+      if (agent === 'claude') {
+        sessions.handle('tab', { session_id: 'thread', prompt_id: turn, cwd, prompt: 'question',
+          last_assistant_message: 'answer', hook_event_name: event }, '11');
+      } else {
+        sessions.handleCodex('tab', { threadId: 'thread', turnId: turn, cwd, conversation: true,
+          ...(event === 'UserPromptSubmit' ? { state: 'working', started: true, submitted: true, prompt: 'question' }
+            : event === 'Stop' ? { state: 'idle', outcome: 'completed', response: 'answer' }
+              : { state: event === 'Notification' ? 'idle' : 'working' }) }, '11');
+      }
+    };
+    send('UserPromptSubmit', 'outside', other);
+    const [{ id }] = await list();
+    const read = async () => JSON.parse((await request({ ...call,
+      params: { name: 'get_recent_exchange', arguments: { id } } })).body.result.content[0].text);
+    assert.deepEqual(await read(), { status: 'unavailable' });
+    assert.equal((await list())[0].lastPromptAt, null);
+    send('Stop', 'outside', folder);
+    assert.deepEqual(await read(), { status: 'unknown' });
+    assert.equal((await list())[0].lastPromptAt, null);
+
+    send('UserPromptSubmit', 'roundtrip', folder);
+    assert.equal((await read()).prompt.text, 'question');
+    send('PreToolUse', 'roundtrip', other);
+    assert.deepEqual(await read(), { status: 'unavailable' });
+    send('Stop', 'roundtrip', folder);
+    assert.deepEqual(await read(), { status: 'unknown' });
+
+    send('UserPromptSubmit', 'missing', undefined);
+    send('Stop', 'missing', folder);
+    assert.deepEqual(await read(), { status: 'unknown' });
+    send('UserPromptSubmit', 'unlocated', folder);
+    send('Stop', 'unlocated', undefined);
+    assert.deepEqual(await read(), { status: 'unknown' });
+
+    send('UserPromptSubmit', 'inside', process.platform === 'win32'
+      ? folder[0].toLowerCase() + folder.slice(1) : folder);
+    send('Stop', 'inside', folder);
+    assert.equal((await read()).response.text, 'answer');
+    send('UserPromptSubmit', 'moved', folder);
+    send('Stop', 'moved', other);
+    assert.deepEqual(await read(), { status: 'unavailable' });
+    send('Notification', undefined, folder);
+    assert.deepEqual(await read(), { status: 'unknown' });
+  });
+}
+
+test('a restored title and prompt time stay private after moving back to the granted folder', async t => {
+  const { sessions, save, list } = await fixture(t);
+  save([{ ...client, read: 'overview' }]);
+  sessions.restoreHistory('tab', [
+    { agent: 'codex', threadId: 'other', title: 'secret', cwd: path.dirname(folder), lastPromptAt: 10 },
+    { agent: 'claude', sessionId: 'unknown', title: 'secret', lastPromptAt: 11 },
+  ]);
+  const overview = async () => (await list()).map(r => [r.title, r.lastPromptAt]);
+  assert.deepEqual(await overview(), [[null, null], [null, null]]);
+  sessions.handleCodex('tab', { threadId: 'other', cwd: folder, state: 'idle', loaded: true }, '12');
+  sessions.handle('tab', { session_id: 'unknown', cwd: folder, hook_event_name: 'SessionStart', source: 'resume' }, '11');
+  assert.deepEqual(await overview(), [[null, null], [null, null]]);
+  const history = sessions.history('tab');
+  assert.deepEqual(history.map(s => s.title), ['secret', 'secret']);
+  sessions.clearTab('tab');
+  sessions.restoreHistory('tab', history);
+  assert.deepEqual(await overview(), [[null, null], [null, null]]);
 });

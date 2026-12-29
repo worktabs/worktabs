@@ -24,10 +24,10 @@ const conversations = {
       store.procs.set(procId, id);
       store.claim(session, procId);
     }
+    store.observeFolder(session, cwd);
     if (title) session.customTitle = title;
-    if (cwd) session.cwd = cwd;
     if (prompt) {
-      store.submitted(session, store.now());
+      store.submitted(session, store.now(), null, { cwd });
       session.lastPrompt = prompt;
     }
     if (state !== session.state) store.setState(id, session, state);

@@ -10,4 +10,13 @@ function isSavedId(value) {
   return typeof value === 'string' && SAVED_ID.test(value);
 }
 
-module.exports = { PRIORITY, isSavedId };
+// VS Code lowercases the Windows drive letter. Preserve the rest of the
+// spelling, including case-sensitive directories.
+function sameFolder(cwd, folder) {
+  if (typeof folder !== 'string' || !folder) return false;
+  if (cwd === folder) return true;
+  return process.platform === 'win32' && typeof cwd === 'string' && /^[a-z]:\\/i.test(folder) &&
+    cwd[0]?.toLowerCase() === folder[0].toLowerCase() && cwd.slice(1) === folder.slice(1);
+}
+
+module.exports = { PRIORITY, isSavedId, sameFolder };
