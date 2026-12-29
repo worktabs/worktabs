@@ -91,6 +91,55 @@ test('Usage, Time and PRs share inclusive periods and scope flags', () => {
   }
 });
 
+test('every column of a period is there in order, with zeros where nothing was recorded', () => {
+  const today = '2025-01-01';
+  // Out of order, with a gap on December 31 and work just before each period.
+  const days = [['2025-01-01', 1], ['2024-12-30', 2], ['2025-01-01', 4], ['2024-12-03', 8], ['2024-12-02', 16], ['2024-02-01', 32], ['2024-01-31', 64]];
+  const usage = { ...data, today, rows: days.map(([day, n], i) => [day, i % 2, 0, 0, 0, n, 0, 0, 0]) };
+  const time = { repos: data.repos, rows: days.map(([day, n]) => [day, 0, 0, n, 0, n, 0, 0, [], []]) };
+  const filled = (columns, value) => columns.filter((column) => column.total > 0).map((column) => [column.key, value(column)]);
+  for (const breakdown of /** @type {const} */ (['type', 'model', 'repo'])) {
+    const daily = summarize(usage, { breakdown });
+    assert.deepEqual(daily.columns.map((column) => column.key), daily.keys);
+    assert.deepEqual(filled(daily.columns, (column) => column.input), [['2024-12-03', 8], ['2024-12-30', 2], ['2025-01-01', 5]]);
+    const gap = daily.columns.at(-2);
+    assert.deepEqual([gap.key, gap.total, gap.hitRate, gap.values], ['2024-12-31', 0, null, daily.series.map(() => 0)]);
+    assert.deepEqual(filled(summarize(usage, { breakdown, period: 'monthly' }).columns, (column) => column.input), [['2024-02', 32], ['2024-12', 26], ['2025-01', 5]]);
+  }
+  // lib has 10 tokens in the period and app 5, so lib comes first.
+  assert.deepEqual(summarize(usage, { breakdown: 'repo' }).columns.at(-3).values, [2, 0]);
+  const daily = timeModel.summarize(time, today);
+  assert.deepEqual(filled(daily.columns, (column) => column.work), [['2024-12-03', 8], ['2024-12-30', 2], ['2025-01-01', 5]]);
+  assert.deepEqual(daily.columns.at(-2), { key: '2024-12-31', work: 0, approval: 0, prompt: 0, total: 0, values: [0, 0, 0] });
+  const monthly = timeModel.summarize(time, today, { period: 'monthly' });
+  assert.deepEqual(filled(monthly.columns, (column) => column.prompt), [['2024-02', 32], ['2024-12', 26], ['2025-01', 5]]);
+});
+
+test('a month of PRs shows the median of all their tokens, by the month they merged in', () => {
+  const today = '2025-01-01';
+  const list = ['2024-12-31', '2024-12-01', '2025-01-01', '2024-12-15', '2024-01-31'].map((merged, i) => ({ key: `app#${i}`, repo: 0, number: i, title: '', merged }));
+  // PR 0 has work before the period, and PR 1 after its merge month.
+  const rows = [['2023-11-01', 0, 0, 0, 10, 0], ['2024-12-30', 0, 0, 0, 1, 0], ['2025-01-01', 0, 0, 1, 5, 0], ['2025-01-01', 0, 0, 2, 7, 0], ['2024-12-10', 0, 0, 3, 100, 0], ['2024-01-30', 0, 0, 4, 9, 0]];
+  const { columns } = pullModel.summarize({ repos: ['app'], list, rows, status: [] }, today, { period: 'monthly' });
+  assert.equal(columns.length, 12);
+  assert.deepEqual(columns.at(-3), { key: '2024-11', total: 0, count: 0, values: [0] });
+  assert.deepEqual(columns.slice(-2), [{ key: '2024-12', total: 11, count: 3, values: [11] }, { key: '2025-01', total: 7, count: 1, values: [7] }]);
+});
+
+test('more columns do not read the rows more often', () => {
+  const day = '2026-12-20';
+  const dayReads = (row, summary) => {
+    let count = 0;
+    summary([new Proxy(row, { get: (target, key) => { if (key === '0') count++; return target[key]; } })]);
+    return count;
+  };
+  const usage = (period) => dayReads([day, 0, 0, 0, 0, 1, 1, 1, 1], (rows) => summarize({ ...data, rows }, { period }));
+  const time = (period) => dayReads([day, 0, 0, 1, 1, 1, 0, 0, [], []], (rows) => timeModel.summarize({ repos: ['app'], rows }, day, { period }));
+  // 30 columns and 12.
+  assert.equal(usage('daily'), usage('monthly'));
+  assert.equal(time('daily'), time('monthly'));
+});
+
 test('tiles, columns and lists follow the period and the scope', () => {
   const daily = summarize(data);
   assert.deepEqual(daily.keys.slice(0, 1).concat(daily.keys.slice(-1)), ['2026-11-21', '2026-12-20']);

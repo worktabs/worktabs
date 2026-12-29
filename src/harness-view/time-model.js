@@ -44,8 +44,9 @@ const timeModel = (() => {
     const approvals = rows.reduce((count, row) => count + row[6], 0);
     const series = PARTS.map((part) => ({ id: part, slot: SLOTS[part] }));
 
+    const byColumn = Map.groupBy(rows, (row) => (monthly ? row[0].slice(0, 7) : row[0]));
     const columns = keys.map((key) => {
-      const times = sum(rows.filter((row) => (monthly ? row[0].slice(0, 7) : row[0]) === key));
+      const times = sum(byColumn.get(key) || []);
       const values = PARTS.map((part) => times[part] / HOUR);
       return { key, ...times, total: values.reduce((a, b) => a + b, 0), values };
     });

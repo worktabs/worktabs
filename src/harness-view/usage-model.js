@@ -167,11 +167,11 @@ const usageModel = (() => {
       if (ranked.length > shown.length) series.push({ id: 'other', name: 'other', slot: SLOTS, match: (row) => !named.has(row[column]) });
     }
 
+    const byColumn = Map.groupBy(recent, columnOf);
     const columns = keys.map((key) => {
       const sum = emptySum();
       const values = series.map(() => 0);
-      for (const row of recent) {
-        if (columnOf(row) !== key) continue;
+      for (const row of byColumn.get(key) || []) {
         addRow(sum, row);
         series.forEach((item, i) => {
           if (item.part) values[i] += row[COLUMN[item.part]];
