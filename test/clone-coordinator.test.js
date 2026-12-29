@@ -32,7 +32,7 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
   const dialogs = {
     get current() { return current; },
     has: (test) => Boolean(current) && test(current),
-    open: (options) => { opened.push(options); current = options; },
+    open: (options) => { opened.push(options); calls.push(['open', options.mode || 'root']); current = options; },
     close: () => { current = null; },
   };
   const coordinator = createCloneCoordinator({
@@ -61,6 +61,9 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
   });
   return { coordinator, calls, opened, config, cloning, dialogs };
 }
+
+// What the coordinator did, in order. A push tells whether anything was marked as being cloned then.
+const steps = (calls) => calls.map(([name, value]) => (name === 'push' ? `push ${value.length ? 'cloning' : 'idle'}` : name));
 
 test('ownedRepo finds the account repository by its address, in any spelling', () => {
   const { coordinator } = setup();
@@ -698,4 +701,137 @@ test('the URL dialog\'s requests answer only while it is in front, and roots tha
   const closed = { error: 'The dialog that asks where to clone is closed' };
   assert.deepEqual(await coordinator.dialogRequests.check({ url: lab }), closed);
   assert.deepEqual(await coordinator.dialogRequests.start({ url: lab }), closed);
+});
+
+// ---- What is marked as being cloned, and when the side bar is told ------------------------------
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+const listing = ['add', 'cloned', 'refresh', 'push idle'];
+const src = path.join(root, 'src');
+const srcDest = path.join(src, 'github.com', 'octo', 'hello');
+const failedClone = async () => { throw new Error('clone failed'); };
+
+test('a clone from the menu marks the repository until it is listed or has failed', async () => {
+  const cases = [
+    ['ghq', { hasGhq: async () => true }, ['push cloning', 'push cloning', ...listing]],
+    ['git under a chosen root', { ghqRootsAt: async () => chosen(src) }, ['push cloning', 'push cloning', ...listing]],
+    ['a repository already there', { ghqRootsAt: async () => chosen(src), exists: () => true }, ['push cloning', ...listing]],
+    ['another folder there', { ghqRootsAt: async () => chosen(src), exists: (p) => p === srcDest }, ['push cloning', 'push idle', 'message']],
+    ['no root chosen', {}, ['push cloning', 'push idle', 'open']],
+    ['roots that cannot be read', { ghqRootsAt: async () => { throw new Error('git failed'); } }, ['push cloning', 'log', 'message', 'push idle']],
+    ['a failed clone', { hasGhq: async () => true, cloneRepo: failedClone }, ['push cloning', 'push cloning', 'push idle', 'log', 'message']],
+  ];
+  for (const [name, overrides, expected] of cases) {
+    const { coordinator, calls, cloning } = setup(overrides);
+    await coordinator.startClone(repo, { distro: null });
+    await settle();
+    assert.deepEqual(steps(calls), expected, name);
+    assert.equal(cloning.size, 0, name);
+  }
+});
+
+test('the root dialog answers once its clone has started, with the repository still marked', async () => {
+  const clone = deferred();
+  const { coordinator, calls } = setup({ platform: process.platform, cloneRepo: () => clone.promise });
+  await coordinator.openCloneDialog(repo, null);
+  calls.length = 0;
+  assert.deepEqual(await coordinator.dialogRequests.start(ghqHome), {});
+  assert.deepEqual(steps(calls), ['push cloning', 'mkdir', 'runAt', 'log', 'push cloning']);
+  assert.equal(coordinator.isCloning(repo), true);
+  clone.resolve(srcDest);
+  await settle();
+  assert.deepEqual(steps(calls).slice(5), listing);
+  assert.equal(coordinator.isCloning(repo), false);
+});
+
+test('the URL dialog answers once its clone has ended, with the repository marked until its location is saved', async () => {
+  const clone = deferred();
+  const answers = [];
+  let fail = true;
+  const { coordinator, calls, cloning } = setup({
+    hasGhq: async () => true,
+    cloneRepo: () => clone.promise,
+    saveConfig: () => { calls.push(['save']); if (fail) throw new Error('read-only'); },
+    messageBox: () => { calls.push(['message']); const answer = deferred(); answers.push(answer); return answer.promise; },
+  }, { config: { repoSources: [] } });
+  await coordinator.openUrlDialog();
+  calls.length = 0;
+  let answered = null;
+  const start = coordinator.dialogRequests.start({ url: lab }).then((answer) => { answered = answer; });
+  await settle();
+  assert.equal(answered, null);
+  assert.deepEqual(steps(calls), ['push cloning', 'push cloning']);
+  clone.resolve(path.join(ghqHome, 'gitlab.com', 'g', 'sub', 'p'));
+  await start;
+  assert.deepEqual(answered, {});
+  assert.deepEqual(steps(calls).slice(2), ['save', 'message']);
+  // A retry that fails too asks again, and the mark stays.
+  answers[0].resolve({ response: 1 });
+  await settle();
+  assert.deepEqual(steps(calls).slice(4), ['save', 'message']);
+  assert.equal(cloning.size, 1);
+  fail = false;
+  answers[1].resolve({ response: 1 });
+  await settle();
+  assert.deepEqual(steps(calls).slice(6), ['save', ...listing]);
+  assert.equal(cloning.size, 0);
+});
+
+test('a clone that ends in either dialog without a repository is no longer marked when it answers', async () => {
+  const unsaved = { runAt: async () => { throw new Error('git failed'); } };
+  const taken = { ghqRootsAt: async () => chosen(src), exists: () => true, isFolder: () => true };
+  const byUrl = async (overrides, sent = { url: lab }) => {
+    const run = setup({ platform: process.platform, ...overrides });
+    await run.coordinator.openUrlDialog();
+    run.calls.length = 0;
+    return { ...run, answer: await run.coordinator.dialogRequests.start(sent) };
+  };
+  const failed = await byUrl({ hasGhq: async () => true, cloneRepo: failedClone });
+  assert.deepEqual(failed.answer, { failed: true });
+  assert.deepEqual(steps(failed.calls), ['push cloning', 'push cloning', 'push idle', 'log', 'message']);
+  const occupied = await byUrl({ ...taken, exists: (p) => path.basename(p) !== '.git' });
+  assert.deepEqual(occupied.answer, { failed: true });
+  assert.deepEqual(steps(occupied.calls), ['push cloning', 'push idle', 'message']);
+  const there = await byUrl(taken);
+  assert.deepEqual(there.answer, {});
+  await settle();
+  assert.deepEqual(steps(there.calls), ['push cloning', ...listing]);
+  const url = await byUrl(unsaved, { url: lab, place: 0, root: ghqHome });
+  const dialog = setup({ platform: process.platform, ...unsaved });
+  await dialog.coordinator.openCloneDialog(repo, null);
+  dialog.calls.length = 0;
+  const answer = await dialog.coordinator.dialogRequests.start(ghqHome);
+  for (const run of [url, { ...dialog, answer }]) {
+    assert.deepEqual(run.answer, { error: 'Could not save ghq.root: git failed' });
+    assert.deepEqual(steps(run.calls), ['push cloning', 'mkdir', 'push idle']);
+  }
+});
+
+test('a repository being cloned starts no second clone from the menu or a dialog, and stays marked', async () => {
+  const clone = deferred();
+  let clones = 0;
+  const { coordinator, calls, dialogs, cloning } = setup({
+    platform: process.platform, hasGhq: async () => true, cloneRepo: () => { clones += 1; return clone.promise; },
+  });
+  await coordinator.startClone(repo, { distro: null });
+  await settle();
+  calls.length = 0;
+  const busy = { error: 'This repository is being cloned' };
+  await coordinator.startClone(repo, { distro: null });
+  await coordinator.openCloneDialog(repo, null);
+  assert.deepEqual(await coordinator.dialogRequests.start(ghqHome), busy);
+  dialogs.close();
+  await coordinator.openUrlDialog();
+  // The same repository, by another spelling of its address.
+  assert.deepEqual(await coordinator.dialogRequests.start({ url: 'git@github.com:Octo/Hello.git' }), busy);
+  assert.deepEqual(steps(calls), ['open', 'open']);
+  assert.deepEqual([...cloning], [repoKey(repo.url)]);
+  clone.resolve(srcDest);
+  await settle();
+  assert.equal(clones, 1);
+  assert.equal(cloning.size, 0);
 });
