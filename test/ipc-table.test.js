@@ -204,6 +204,17 @@ test('a late WSL reply cannot overwrite a newer worktree list in the cache', asy
   assert.deepEqual(calls, [['rememberWorktrees', repo, latest]]);
 });
 
+test('Projects can read counts for a worktree and omit them when Git fails', async () => {
+  const counts = { uncommitted: 2, unpushed: null };
+  const { call } = setup({ worktreeCounts: async (folder) => {
+    if (folder === '/src/app-topic') return counts;
+    throw new Error('worktree removed');
+  } });
+  assert.deepEqual(await call('worktrees:counts', '/src/app-topic'), counts);
+  assert.equal(await call('worktrees:counts', '/src/gone'), null);
+  assert.equal(await call('worktrees:counts', 10), null);
+});
+
 test('a worktree list that cannot be read resolves what git said', async () => {
   const failing = setup({ listWorktrees: async () => { throw new Error('fatal: not a git repository'); }, gitMessage: (error) => error.message });
   assert.deepEqual(await failing.call('repos:worktrees', '/src/app'), { error: 'fatal: not a git repository' });

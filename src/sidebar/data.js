@@ -26,7 +26,7 @@
 /**
  * @typedef {object} SidebarDataOptions
  * @property {SidebarDataState} state
- * @property {Pick<SidebarHost, 'getWorktrees' | 'github' | 'pullRequests'>} host
+ * @property {Pick<SidebarHost, 'getWorktrees' | 'worktreeCounts' | 'github' | 'pullRequests'>} host
  * @property {() => void} changed
  * @property {() => DataGroup[]} groups
  * @property {(group: DataGroup) => PullsQuery} pullBranches
@@ -63,6 +63,9 @@ const SidebarData = (() => {
       this.githubReads = new Map();
       /** @type {Map<string, { count: number, retryAt: number }>} the failed reads in a row, by repository */
       this.githubFailures = new Map();
+      /** @type {Array<() => Promise<void>>} */
+      this.countQueue = [];
+      this.countReads = 0;
       this.disposed = false;
     }
 
@@ -78,14 +81,51 @@ const SidebarData = (() => {
       entry.read = (async () => {
         const result = await this.host.getWorktrees(repo.path).catch((error) => ({ error: String(error.message || error) }));
         if (this.disposed || this.state.worktrees.get(key) !== entry) return;
-        this.state.worktrees.set(key, Array.isArray(result)
-          ? { status: 'ready', items: result }
-          : { status: 'error', items: entry.items ?? this.state.savedWorktrees.get(key), error: result.error });
+        if (Array.isArray(result)) {
+          const previous = new Map(entry.items?.map((item) => [item.path, item]));
+          const items = result.map((item) => {
+            const old = previous.get(item.path);
+            return old?.counts && old.head === item.head && old.branch === item.branch ? { ...item, counts: old.counts } : item;
+          });
+          this.state.worktrees.set(key, { status: 'ready', items });
+          this.loadCounts(key, items);
+        } else {
+          this.state.worktrees.set(key, { status: 'error', items: entry.items ?? this.state.savedWorktrees.get(key), error: result.error });
+        }
         this.state.savedWorktrees.delete(key);
         this.changed();
       })();
       this.changed();
       return entry.read;
+    }
+
+    // A single queue across repositories keeps a restore from starting git in every
+    // worktree at once. Neither the list nor the pull requests wait for these reads.
+    loadCounts(key, items) {
+      const current = () => !this.disposed && this.state.expanded.has(key) && this.state.worktrees.get(key)?.items === items;
+      for (const item of items) {
+        this.countQueue.push(async () => {
+          if (!current()) return;
+          const counts = await this.host.worktreeCounts(item.path).catch(() => null);
+          if (!current()) return;
+          const old = item.counts;
+          if ((old?.uncommitted || 0) === (counts?.uncommitted || 0) && (old?.unpushed || 0) === (counts?.unpushed || 0)) return;
+          item.counts = counts;
+          this.changed();
+        });
+      }
+      this.runCounts();
+    }
+
+    runCounts() {
+      while (this.countReads < 2 && this.countQueue.length) {
+        const read = this.countQueue.shift();
+        this.countReads++;
+        read().finally(() => {
+          this.countReads--;
+          this.runCounts();
+        });
+      }
     }
 
     // Reads where a repository's remote is: its GitHub repository, or null when it is not on GitHub.
@@ -176,6 +216,7 @@ const SidebarData = (() => {
 
     dispose() {
       this.disposed = true;
+      this.countQueue.length = 0;
       this.forgetGithub();
       this.forgetPulls();
     }

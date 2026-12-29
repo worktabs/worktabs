@@ -56,7 +56,7 @@ function statusFiles(out) {
  * @typedef {{ commitAt: number, changeAt: number, uncommitted: number, unpushed: number | null }} WorktreeFacts
  * commitAt: the last commit's time (ms, 0 without one). changeAt: the newest time among the changed
  * files (0 without any). unpushed: the commits on no remote branch, null when the repository has
- * no remote (nothing could have been pushed).
+ * no remote or git could not read the count.
  */
 
 /**
@@ -75,6 +75,24 @@ async function readChanges(folder, { git, stat, limit = STAT_LIMIT }) {
   return { count, changeAt: Math.max(0, ...times), files, deleted, staged };
 }
 
+/** @param {string} folder @param {(folder: string, args: string[]) => Promise<string>} git */
+async function unpushedCommits(folder, git) {
+  const remotes = await git(folder, ['remote']).catch(() => '');
+  if (!remotes.trim()) return null;
+  const count = await git(folder, ['rev-list', '--count', 'HEAD', '--not', '--remotes']).catch(() => null);
+  return count === null ? null : Number(count.trim());
+}
+
+// Projects needs no file times. Avoid locking the index while reading in the background.
+/** @param {string} folder @param {(folder: string, args: string[]) => Promise<string>} git */
+async function readWorktreeCounts(folder, git) {
+  const [status, unpushed] = await Promise.all([
+    git(folder, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--untracked-files=all']),
+    unpushedCommits(folder, git),
+  ]);
+  return { uncommitted: statusFiles(status).count, unpushed };
+}
+
 /**
  * Reads a worktree's facts: three or four quick git commands and the times of a few changed files.
  * @param {string} folder
@@ -82,14 +100,11 @@ async function readChanges(folder, { git, stat, limit = STAT_LIMIT }) {
  * @returns {Promise<WorktreeFacts>}
  */
 async function readWorktreeFacts(folder, { git, stat }) {
-  const [{ count, changeAt }, log, remotes] = await Promise.all([
+  const [{ count, changeAt }, log, unpushed] = await Promise.all([
     readChanges(folder, { git, stat }),
     git(folder, ['log', '-1', '--format=%ct']).catch(() => ''),
-    git(folder, ['remote']).catch(() => ''),
+    unpushedCommits(folder, git),
   ]);
-  const unpushed = remotes.trim()
-    ? Number((await git(folder, ['rev-list', '--count', 'HEAD', '--not', '--remotes']).catch(() => '0')).trim()) || 0
-    : null;
   return { commitAt: (Number(log.trim()) || 0) * 1000, changeAt, uncommitted: count, unpushed };
 }
 
@@ -305,6 +320,6 @@ function createStalledFeed(deps) {
 }
 
 module.exports = {
-  DAY, DEFAULT_STALLED_DAYS, MAX_STALLED_DAYS, FACTS_TTL, stalledDays, statusFiles, readChanges, readWorktreeFacts, lastTouch, holdsOf,
+  DAY, DEFAULT_STALLED_DAYS, MAX_STALLED_DAYS, FACTS_TTL, stalledDays, statusFiles, readChanges, readWorktreeCounts, readWorktreeFacts, lastTouch, holdsOf,
   selectStalled, createPullMemo, createStalledFeed,
 };

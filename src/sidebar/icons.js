@@ -20,6 +20,7 @@ const LOGOS = {
 // 16px line icons in the text color; parts with class "fill" are solid.
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
+  home: [['path', { d: 'M1.5 7 8 1.5 14.5 7M3 6v8h3V9.5h4V14h3V6' }]],
   add: [['path', { d: 'M8 3.5v9M3.5 8h9' }]],
   // A section's fold mark, as in index.html.
   chevron: [['path', { d: 'M4.5 6.25 8 9.75l3.5-3.5' }]],

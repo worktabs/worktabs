@@ -163,6 +163,7 @@ function appIpcRoutes(app) {
           if (worktreeReads.get(key) === read) worktreeReads.delete(key);
         }
       },
+      'worktrees:counts': (folder) => typeof folder === 'string' ? app.worktreeCounts(folder).catch(() => null) : null,
       // A worktree row names its repository too: removableWorktree checks it against git's list.
       'worktrees:menu': (folder, repo) => app.showWorktreeMenu(folder, stringOrNull(repo)),
       // The trash button of a worktree row: the same as "Remove worktree…" in its menu.

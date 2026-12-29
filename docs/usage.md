@@ -208,16 +208,18 @@ Without ghq, the first clone at a place (Windows, macOS, or a WSL distro) asks f
 
 ### Worktrees
 
-A row shows the folder name and, next to it, the branch name.
+A house icon marks the main worktree, the repository folder itself. Its row shows the current branch or `HEAD` when detached. You can still search for `primary`.
 
-- The main worktree (the repository folder itself) shows as `primary`. Its folder name is the same as the repository name, and `main` would be confused with the branch.
+Other worktrees show the folder name followed by the branch name.
+
 - A folder named `<repository name>-<name>` next to the repository shows only `<name>` (`feat-x` for `worktabs-feat-x`).
 - When the folder name is the same as the branch name (including with `/` changed to `-`), the branch name is not shown, because worktrees added from the sidebar are named after the branch (`feat-x` for `feat/x`). Hover over the row to see the branch name.
 - Click to open it as a tab (code-server starts in about 1 second). If it is already open, the app switches to that tab.
 - During first-start downloads or extension installation, tabs show "Preparing code-server and extensions…" and wait for preparation to finish. While code-server downloads and extracts, the page without tabs shows a bar that fills as each goes. You can switch or close them while waiting. Saved tabs remain available if you open a new one during preparation. If preparation fails, the tab shows the error; correct the problem and restart Worktabs.
 - An open worktree has a badge. Close it with × or a middle click. Right-click for the tab menu (see "Tabs" below). Right-click a worktree that is not open for: open, open in Explorer (open in Finder on macOS), the PR for this branch, copy path, and delete.
 - Hover over the row of a worktree that is not open to see a trash button at the right end (where × is for an open one). Press it for the same confirmation as "Remove worktree…" in the right-click menu ([worktrees.md](worktrees.md#removing)). It does not appear for primary, locked worktrees, or open worktrees. For a worktree whose PR is merged and whose branch head is the same as the last commit of the PR, it shows without hovering.
-- Branch names are reloaded when the Worktabs window comes to the front and when Claude finishes its work.
+- **● 3** means three uncommitted files, including staged changes and untracked files. **↑ 2** means two commits that Git cannot find on any remote-tracking branch. Worktabs reads local Git data without fetching. It hides zero counts and omits the arrow when there is no remote.
+- Hover over the row for exact counts, including when a count shows as **99+** or space is tight. Worktabs updates counts and branch names when you expand the repository, refresh the list or bring Worktabs to the front. It also updates them when Claude finishes its work.
 - A worktree made from a GitHub issue shows the issue number, such as `#20`, next to the branch name. Hover to see the title; press to open the issue on GitHub ([worktrees.md](worktrees.md#after-creating)).
 - When the branch has a PR, the PR icon and number appear. Rows without a PR (including the row of the default branch) show the CI result of the HEAD commit (see "[PRs and CI](#prs-and-ci)" below).
 

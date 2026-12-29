@@ -65,8 +65,7 @@ async function inPanel(id, js) {
   return results.find((r) => r !== undefined && r !== null);
 }
 
-// Badge classes of the open tabs in the side bar, keyed by tab name (the folder name; a row
-// shows "primary" for a main worktree instead). Only rows in expanded repositories show.
+// Badge classes of open tabs in expanded repositories, keyed by folder name.
 async function badges() {
   return call('eval', {
     id: 'sidebar',

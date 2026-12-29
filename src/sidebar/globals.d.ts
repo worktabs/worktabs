@@ -47,6 +47,7 @@ interface SidebarHost {
   getState(): Promise<any>;
   getRepos(): Promise<any>;
   getWorktrees(repo: string): Promise<any>;
+  worktreeCounts(folder: string): Promise<{ uncommitted: number; unpushed: number | null } | null>;
   onUpdate(callback: (state: any) => void): void;
   onRepos(callback: (repos: any) => void): void;
   onReloadWorktrees(callback: (repos: any) => void): void;

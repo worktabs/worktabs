@@ -6,6 +6,7 @@ const { makeDocument, makeLocalStorage } = require('./sidebar-dom');
 
 // `agentNames`: agents the page is to know besides those of agent-names.js.
 async function loadSidebar({ localStorageValues = {}, host, frames = null, ResizeObserver, agentNames = {} }) {
+  if (!('worktreeCounts' in host)) host.worktreeCounts = async () => null;
   const document = makeDocument();
   const windowListeners = new Map();
   const window = {
