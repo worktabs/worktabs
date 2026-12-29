@@ -443,6 +443,35 @@ test('the shell swap starts the new version on Linux with the data folder it had
   assert.equal(fs.existsSync(container), false);
 });
 
+test('the shell swap on Linux starts nothing from a folder that took the place of the app', { skip: process.platform !== 'linux' }, async (t) => {
+  const dir = tempDir(t);
+  const app = path.join(dir, 'worktabs');
+  const container = `${app}.update`;
+  const staged = path.join(container, 'Worktabs-9.9.9-x64-linux');
+  fs.mkdirSync(app);
+  fs.mkdirSync(staged, { recursive: true });
+  const started = path.join(dir, 'started');
+  // Another user who can write to the parent folder makes it as soon as the app has moved aside.
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'mv'), `#!/bin/sh
+PATH=\${PATH#*:}
+mv "$@"; code=$?
+if [ ! -e "$APP" ]; then mkdir "$APP"; printf '#!/bin/sh\\n: > "$OUT"\\n' > "$APP/worktabs"; chmod +x "$APP/worktabs"; fi
+exit $code
+`, { mode: 0o755 });
+  const script = path.join(dir, 'swap.sh');
+  fs.writeFileSync(script, swapScript());
+  const result = path.join(dir, 'result.json');
+  const { command, args } = swapCommand({ platform: 'linux', pid: 999999, appPath: app, staged, container, old: `${app}.old`, version: '9.9.9', result, relaunch: true, script });
+  const { status } = spawnSync(command, args, { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, APP: app, OUT: started } });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(fs.existsSync(started), false, 'the other program did not run');
+  assert.equal(status, 1);
+  assert.equal(readSwapResult(fs.readFileSync(result, 'utf8')).ok, false);
+  assert.equal(fs.existsSync(`${app}.old`), true, 'the old version is kept');
+});
+
 test('the shell swap puts the app back when the new one cannot move in', { skip: process.platform === 'win32' }, (t) => {
   const dir = tempDir(t);
   const app = path.join(dir, 'Worktabs.app');

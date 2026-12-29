@@ -123,13 +123,18 @@ const LOADER = Buffer.from(
 // Errors are a step's name: sh has no JSON, and the app words them. `open` does not pass this
 // environment on, so a separate data folder (WORKTABS_DATA_DIR) goes with --env, and -n starts
 // this app even when another copy of Worktabs runs from elsewhere. On Linux `exe` names the program
-// in the app's folder, which starts directly and takes this environment.
+// in the app's folder, which starts directly and takes this environment. There `mv -T` fails when a
+// folder has appeared at the destination, where plain `mv` moves into it: the program started
+// would be that folder's, which another user may have made. Nothing starts if the app cannot go back.
 const SH = String.raw`
 pid=$1 app=$2 staged=$3 container=$4 old=$5 version=$6 result=$7 relaunch=$8 exe=$9
 start_app() {
   [ "$relaunch" = 1 ] || return 0
   if [ -n "$exe" ]; then "$app/$exe" > /dev/null 2>&1 < /dev/null &
   elif [ -n "$WORKTABS_DATA_DIR" ]; then open -n --env "WORKTABS_DATA_DIR=$WORKTABS_DATA_DIR" "$app"; else open -n "$app"; fi
+}
+move() {
+  if [ -n "$exe" ]; then mv -T "$1" "$2"; else mv "$1" "$2"; fi
 }
 finish() {
   printf '{"version":"%s","ok":%s,"error":"%s"}\n' "$version" "$1" "$2" > "$result"
@@ -147,9 +152,9 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.5
 done
 rm -rf "$old"
-mv "$app" "$old" || fail move
-if ! mv "$staged" "$app"; then
-  mv "$old" "$app"
+move "$app" "$old" || fail move
+if ! move "$staged" "$app"; then
+  move "$old" "$app" || relaunch=0
   fail move
 fi
 [ -n "$exe" ] || xattr -dr com.apple.quarantine "$app" 2>/dev/null
