@@ -3,7 +3,7 @@ const path = require('path');
 const { t } = require('../i18n');
 const { removalDialog } = require('../window/message-box');
 
-function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversations, messageBox,
+function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversations, worksIn, messageBox,
   openTab, closeTab, pushState, refreshGit, serversFor, clearPortStorage, forgetPort, saveTabs,
   notifyBranchDeleted, removableWorktree, worktreeChanges, unsharedCommits, ignoredOnlyHere,
   githubRepo, branchLinks, branchPulls, mergedAtHead, removeWorktree, deleteBranch, gitMessage,
@@ -16,7 +16,8 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
   // What stands in the way of removing the worktree: { target, blockers, unshared, ignored, pull,
   // held }. target is from removableWorktree (null: it cannot be removed at all). blockers say
   // what would be lost: a Claude turn in progress (in its tab, or in another tab whose
-  // conversation moved into it), unsaved edits, and changes not committed. unshared counts the
+  // conversation moved into it or works in it: `worksIn`, the store's), unsaved edits, and changes
+  // not committed. unshared counts the
   // commits only its branch holds; ignored lists the ignored files only it has (see
   // ignoredOnlyHere); pull is the branch's pull request (removalPull), and held whether it was
   // merged at the worktree's commit (mergedAtHead), so that it has those commits. ignored and pull
@@ -31,7 +32,7 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
     for (const other of tabs.values()) {
       if (other === tab) continue;
       for (const c of conversations(other.id)) {
-        if ((c.state === 'working' || c.state === 'waiting') && c.cwd && isInside(c.cwd, folder)) {
+        if ((c.state === 'working' || c.state === 'waiting') && ((c.cwd && isInside(c.cwd, folder)) || worksIn(c.id, folder))) {
           const words = { tab: other.name, title: c.title || c.prompt || t('New conversation') };
           blockers.push(
             c.state === 'working'

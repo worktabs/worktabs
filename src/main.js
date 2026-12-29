@@ -1405,6 +1405,7 @@ const { addWorktreeDialog, addingTo, addWorktreeTab, suggestWorktreeBranch } = c
 
 const { removalCheck, confirmRemoveWorktree, removeWorktreeNow } = createWorktreeRemoval({
   tabs, removing, tabIdFor, stopRisks, conversations: (id) => sessions.conversations(id),
+  worksIn: (id, folder) => sessions.worksIn(id, folder),
   messageBox, openTab, closeTab, pushState, refreshGit, serversFor: codeServers.forFolder, clearPortStorage,
   forgetPort: (id) => tabPorts.forget(id), saveTabs, notifyBranchDeleted: (branch, tip) => notifyBranchDeleted(branch, tip),
   removableWorktree, worktreeChanges, unsharedCommits, ignoredOnlyHere, githubRepo, branchLinks,
