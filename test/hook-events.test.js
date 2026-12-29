@@ -15,7 +15,7 @@ test('Linux paths from a tab in WSL are read through \\\\wsl.localhost', () => {
   assert.equal(localHookInput('/src/app', input), input);
 });
 
-function setup() {
+function setup({ exists = (target) => target !== '/gone' } = {}) {
   const hooks = new EventEmitter();
   const calls = [];
   const record = (name) => (...args) => calls.push([name, ...args]);
@@ -30,7 +30,7 @@ function setup() {
     accountUsage: new AccountUsage({ trackers: { claude: { take: () => true }, codex: { take: () => false } } }),
     usagePolling: { refresh: record('poll') }, pushState: record('push'), onToolUsed: record('tool'),
     conversationStarted: (tab) => calls.push(['started', tab.id]), helperRegistered: record('helper'), readTheme: (tab) => calls.push(['theme', tab.id]),
-    reveal: record('reveal'), exists: (target) => target !== '/gone',
+    reveal: record('reveal'), exists,
     // The agents' record is always kept (#517); these tests look at the rest.
     harness: { takeHook: () => {}, takeCodex: () => {}, takeTranscript: () => {} },
   });
@@ -75,6 +75,22 @@ test('Codex reports count only from a tab that runs', () => {
   hooks.emit('codex-usage', 'stopped', { type: 'codex-account' }, 1);
   hooks.emit('usage', {});
   assert.deepEqual(calls, [['poll', 'codex'], ['push']]);
+});
+
+test('a reveal looks up no network path but one on the share of the tab', { skip: process.platform !== 'win32' }, () => {
+  const looked = [];
+  const { hooks, tabs } = setup({ exists: (file) => { looked.push(file); return false; } });
+  tabs.set('drive', { id: 'drive', folder: 'C:\\repo' });
+  tabs.set('share', { id: 'share', folder: '\\\\nas\\work\\repo' });
+  tabs.set('wsl', { id: 'wsl', folder: '\\\\wsl.localhost\\Ubuntu\\home\\me' });
+  const outside = ['\\\\attacker.example\\share\\page.html', '//attacker.example/share/page.html', '\\\\?\\UNC\\attacker.example\\share\\page.html'];
+  for (const id of ['drive', 'share']) for (const file of outside) hooks.emit('explore', id, file);
+  hooks.emit('explore', 'wsl', outside[0]);
+  assert.deepEqual(looked, []);
+  hooks.emit('explore', 'drive', 'D:\\out\\a.txt');
+  hooks.emit('explore', 'share', '\\\\NAS\\work\\repo\\a.txt');
+  hooks.emit('explore', 'wsl', '/home/me/a.txt');
+  assert.deepEqual(looked, ['D:\\out\\a.txt', '\\\\NAS\\work\\repo\\a.txt', '\\\\wsl.localhost\\Ubuntu\\home\\me\\a.txt']);
 });
 
 test('a reveal opens only a path that is there, of a tab that is open', () => {
