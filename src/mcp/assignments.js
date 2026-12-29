@@ -7,7 +7,7 @@ const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
 const { withParent } = require('./agent-tokens');
 const { branchName } = require('./grants');
-const { parseWslPath } = require('../wsl/wsl');
+const { parseWslPath, windowsPath, wslDistro } = require('../wsl/wsl');
 const { conversationIdOf, mcpAgents, mcpOf } = require('../agents/providers');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
@@ -34,6 +34,22 @@ function local(folder) {
   if (!folder || path.resolve(folder) !== folder || /^[\\/]{2}/.test(folder)) return false;
   try { return fs.statSync(folder).isDirectory() && sameFolder(fs.realpathSync.native(folder), folder); }
   catch { return false; }
+}
+
+// Check inside the distribution. Windows' file share may stall and does not reliably expose
+// Linux symlinks. The trailing /. also rejects a regular file.
+async function wslDirectory(folder, wsl) {
+  if (windowsPath(wsl.distro, wsl.path) !== folder) return false;
+  try {
+    const resolved = await wslDistro(wsl.distro).exec('realpath', ['-e', '--', wsl.path + '/.'], { timeout: 5000 });
+    return resolved === wsl.path + '\n';
+  } catch { return false; }
+}
+
+function ownsProcess(wsl, proc) {
+  if (!wsl) return true;
+  const owner = /^wsl:([^:]+):\d+$/.exec(proc);
+  return owner?.[1].toLowerCase() === wsl.distro.toLowerCase();
 }
 
 // A parent its report can reach: a conversation in a local folder or in a WSL folder, whose
@@ -273,7 +289,9 @@ class Assignments {
 
   async open(client, scope, entry, valid, message) {
     const { folder } = scope;
-    if (!local(folder) || !valid() || !this.runtime.providers().includes(entry.provider)) return this.finish(entry, 'unavailable');
+    const wsl = parseWslPath(folder);
+    const directory = wsl ? !scope.checkout && await wslDirectory(folder, wsl) : local(folder);
+    if (!directory || !valid()) return this.finish(entry, 'unavailable');
     if (scope.checkout) {
       const root = client.workspaces.find(s => s.alias === scope.checkout.repository);
       if (!root || !local(root.folder) || !sameFolder(await mainWorktree(folder), root.folder) ||
@@ -287,8 +305,7 @@ class Assignments {
     }
     const tab = this.runtime.open(folder, entry.provider);
     if (!tab || tab.folder !== folder) return this.finish(entry, 'unavailable');
-    const active = () => this.tabs.get(tab.id) === tab && valid() && local(folder) &&
-      this.runtime.providers().includes(entry.provider);
+    const active = () => this.tabs.get(tab.id) === tab && tab.folder === folder && valid() && (!!wsl || local(folder));
     const text = message.replace(/\r\n/g, '\n').trim();
     const agent = mcpOf(entry.provider);
     const body = agent.messageText ? agent.messageText(text) : text;
@@ -296,17 +313,29 @@ class Assignments {
       ? 'Reply with one line "Worktabs ' + entry.id + ' result: your summary" (max 512 characters). Use question or failure instead of result when needed. '
       : '';
     const prompt = '[Worktabs assignment ' + entry.id + ' from ' + client.id + '] ' + instruction + body;
-    const pending = { entry, tab, client, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active, title: titleOf(text) };
+    const pending = { entry, tab, client, wsl, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active, title: titleOf(text) };
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();
     if (agent.start && await agent.start(this, pending, prompt, current)) return;
     if (entry.status !== 'opening') return;
+    if (wsl && !await this.checkWsl(pending, null)) return;
     const opened = await this.runtime.first(tab, prompt, entry.provider, current);
     if (entry.status !== 'opening') return;
     if (!opened || !current()) return this.finish(entry, 'inspect_target');
     pending.timer = setTimeout(() => this.finish(entry, 'interrupted'), 30 * 60 * 1000);
     pending.timer.unref();
     this.ledger.save(entry, { status: 'review_required' });
+  }
+
+  // The wrapper or inbox may arrive long after the tab opened. Do the slower Linux check
+  // once more before sending, outside the polling loop. A mismatch also rules out a draft.
+  async checkWsl(pending, proc) {
+    const { wsl, tab, entry } = pending;
+    const ready = (proc === null || ownsProcess(wsl, proc)) && await wslDirectory(tab.folder, wsl);
+    if (entry.status !== 'opening') return false;
+    if (ready && pending.active()) return true;
+    this.finish(entry, 'unavailable');
+    return false;
   }
 
   // For an agent's start (McpRules.start): asks `found` every tenth of a second until it answers,
@@ -390,7 +419,7 @@ class Assignments {
         this.claim(pending);
         continue;
       }
-      if (tab.id !== tabId || digest(prompt.replace(/\r\n/g, '\n').trim()) !== fingerprint) continue;
+      if (tab.id !== tabId || !ownsProcess(pending.wsl, proc) || digest(prompt.replace(/\r\n/g, '\n').trim()) !== fingerprint) continue;
       const target = [...this.discover.conversations(client, entry.action)].find(t => t.tab === tab && t.row.id === sessionId);
       if (!target || !active() || target.live.seq <= after || target.live.owner !== proc || !target.live.turnId ||
           target.provider !== entry.provider || !sameFolder(target.row.cwd, tab.folder)) return;
