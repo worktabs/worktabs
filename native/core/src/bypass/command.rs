@@ -95,6 +95,31 @@ fn until(text: &[char], from: usize, stop: impl Fn(char) -> bool) -> usize {
         .unwrap_or(text.len())
 }
 
+/// Where the quote that starts at `at` ends: the next of its kind, or the end of the text. One
+/// after a backslash, as in `"a \"b\" c"`, only ends one that starts so too.
+fn closing(text: &[char], at: usize) -> usize {
+    let escaped = |i: usize| i > 0 && text[i - 1] == '\\';
+    (at + 1..text.len())
+        .find(|&i| text[i] == text[at] && escaped(i) == escaped(at))
+        .unwrap_or(text.len())
+}
+
+/// For each place inside a quote, where that quote ends. It is worked out before anything is
+/// masked, so that no value that is stepped over can put it out of step.
+fn quotes(text: &[char]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; text.len()];
+    let mut at = 0;
+    while at < text.len() {
+        if is_quote(text[at]) {
+            let end = closing(text, at);
+            ends[at + 1..end].fill(Some(end));
+            at = end;
+        }
+        at += 1;
+    }
+    ends
+}
+
 /// The login of a URL, the values of its query, and its fragment.
 fn urls(text: &[char], secret: &mut [bool]) {
     let mut at = 0;
@@ -130,25 +155,18 @@ fn names_secret(word: &str) -> bool {
 
 /// The values of headers, options, variables and fields whose name says that they are secret.
 fn named(text: &[char], secret: &mut [bool]) {
-    let mut quote = None;
+    let ends = quotes(text);
+    let in_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
     let mut at = 0;
     while at < text.len() {
-        let c = text[at];
-        if is_quote(c) {
-            quote = match quote {
-                Some(open) if open == c => None,
-                None => Some(c),
-                open => open,
-            };
-        }
-        let in_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
-        if !in_word(c) {
+        if !in_word(text[at]) {
             at += 1;
             continue;
         }
         let end = until(text, at, |c| !in_word(c));
         let word: String = text[at..end].iter().collect();
         let option = word.starts_with('-');
+        let quoted = ends[at];
         at = end;
         // A name may be quoted itself, as in JSON.
         let after = until(text, end, |c| !(c == '\\' || is_quote(c)));
@@ -163,8 +181,15 @@ fn named(text: &[char], secret: &mut [bool]) {
         let scheme = word.eq_ignore_ascii_case("bearer");
         let applies = if login {
             // Many programs have another use for these: only `name:password` is a login.
-            let stop = until(text, value, char::is_whitespace);
+            let stop = if is_quote(text[value]) {
+                closing(text, value)
+            } else {
+                until(text, value, char::is_whitespace)
+            };
             text[value..stop].contains(&':')
+        } else if word.len() > 2 && (word.starts_with("-u") || word.starts_with("-U")) {
+            // `-uname:password`, in one piece.
+            text.get(end) == Some(&':')
         } else if scheme {
             value > end
         } else {
@@ -173,11 +198,16 @@ fn named(text: &[char], secret: &mut [bool]) {
         if !applies {
             continue;
         }
+        let header = assigned && text[sign] == ':';
+        let lower = word.to_ascii_lowercase();
         let stop = if is_quote(text[value]) {
-            until(text, value + 1, |c| c == text[value])
-        } else if let (Some(open), ':') = (quote, text[sign.min(text.len() - 1)]) {
-            // A header goes on to the end of its argument: `Cookie: a=1; b=2`.
-            until(text, value, |c| c == open)
+            closing(text, value)
+        } else if assigned && let Some(end) = quoted {
+            // It can have spaces and several parts: `"Cookie: a=1; b=2"`, `"PASSWORD=a b"`.
+            end
+        } else if header && (lower.contains("cookie") || lower.contains("authorization")) {
+            // These have several parts, and nothing says where they end.
+            text.len()
         } else {
             let stop = until(text, value, |c| {
                 c.is_whitespace() || is_quote(c) || c == '&'
@@ -263,6 +293,10 @@ mod tests {
             format!("curl -H Authorization:{s} https://example.com"),
             format!("curl -H Authorization: Basic {s} https://example.com"),
             format!("curl -u me:{s} https://example.com"),
+            format!("curl -ume:{s} https://example.com"),
+            format!("curl -u 'my name:{s}' https://example.com"),
+            format!(r#"tool "DB_PASSWORD=a {s}""#),
+            format!(r#"tool "Server=x;Password=a&b {s};Timeout=3""#),
             format!("curl https://me:{s}@example.com/a"),
             format!("curl https://example.com/a?x={s}&y={s}#{s}"),
             format!("curl https://example.com/a?{s}"),
@@ -281,6 +315,38 @@ mod tests {
             assert!(!shown.contains(s), "{shown}");
             assert!(shown.contains(MASK), "{shown}");
         }
+    }
+
+    #[test]
+    fn a_header_is_masked_whole_whatever_quotes_come_before_or_inside_it() {
+        let s = "hunter2";
+        for before in [
+            r#"--user "me:hunter2""#,
+            r#"--password "hunter2""#,
+            "--password 'hunter2'",
+            r#"--token "a \"hunter2\" hunter2""#,
+            r#"-d "{\"token\": \"hunter2\"}""#,
+            "it's",
+            r#""it's""#,
+            "",
+        ] {
+            for header in [
+                format!(r#""Cookie: a=1; sid={s}""#),
+                format!("'Cookie: a=1; sid={s}'"),
+                format!(r#""Cookie: a=\"1\"; sid={s}""#),
+                format!(r#"'Cookie: a="1"; sid={s}'"#),
+                format!(r#""Authorization: Digest username=\"me\", response=\"{s}\"""#),
+            ] {
+                let shown = shown(&format!("curl {before} -H {header} https://example.com"));
+                assert!(!shown.contains(s), "{before} {header}: {shown}");
+            }
+        }
+        assert_eq!(
+            shown(
+                r#"curl --user "user:hunter2" -H "Cookie: a=1; sid=hunter2" https://example.com"#
+            ),
+            r#"curl --user "•••" -H "Cookie: •••" https://example.com"#
+        );
     }
 
     #[test]
