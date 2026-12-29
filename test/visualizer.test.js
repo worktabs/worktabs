@@ -32,7 +32,7 @@ test('the web viewer only launches named tools for the current worktree', async 
   await open('office');
   assert.equal(viewers.length, 1);
   assert.equal(viewers[0].owner.id, 'b');
-  let intercept, before;
+  let intercept, before, received;
   graph.attach({ id: 4, session: { webRequest: { onBeforeRequest: (filter, fn) => {
     assert.ok(filter.urls.includes('ws://*/*') && filter.urls.includes('wss://*/*'));
     // The shared hooks answer through the callback, as Electron expects (request-hooks.js).
@@ -41,14 +41,20 @@ test('the web viewer only launches named tools for the current worktree', async 
       fn({ url: target, webContentsId: 4 }, (result) => { answer = result; });
       return Boolean(answer.cancel);
     };
-  }, onBeforeSendHeaders: (_, fn) => { intercept = fn; } } } });
+  }, onBeforeSendHeaders: (_, fn) => { intercept = fn; }, onHeadersReceived: (_, fn) => { received = fn; } } } });
   const url = 'http://127.0.0.1:4321/';
   const headers = (target = url, id = 4) => {
     let answer;
     intercept({ webContentsId: id, url: target, requestHeaders: {} }, (result) => { answer = result; });
     return answer;
   };
+  const response = (target = url, id = 4, responseHeaders = {}) => {
+    let answer;
+    received({ webContentsId: id, url: target, responseHeaders }, (result) => { answer = result; });
+    return answer;
+  };
   assert.ok(headers().cancel);
+  assert.ok(response().cancel);
   // The open viewer is the header's one local service for the outbound rules.
   assert.equal(graph.localService(), null);
   viewers[0].ready(url, 'secret');
@@ -59,9 +65,17 @@ test('the web viewer only launches named tools for the current worktree', async 
   assert.equal(headers(url + 'api').requestHeaders['X-Worktabs-Visualizer'], 'secret');
   assert.ok(headers('http://127.0.0.1:4322/').cancel);
   assert.ok(headers(url, 5).cancel);
+  // Every response holds the page, its frames and its workers to the viewer's own server, whatever
+  // the viewer says itself (#635).
+  assert.deepEqual(response(url + 'worker.js', 4, { 'connection-allowlist': ['("*://*:*/*"); webrtc=allow'], 'content-type': ['text/javascript'] }), {
+    responseHeaders: { 'content-type': ['text/javascript'], 'Connection-Allowlist': ['("http://127.0.0.1:4321/*"); redirects=block; webrtc=block'] },
+  });
+  assert.ok(response('http://127.0.0.1:4322/').cancel);
+  assert.ok(response(url, 5).cancel);
   await graph.command({ type: 'stop' });
   assert.ok(viewers[0].stopped);
   assert.ok(headers().cancel);
+  assert.ok(response().cancel);
   await open('office');
   viewers[0].exit(true);
   viewers[0].ready('stale');

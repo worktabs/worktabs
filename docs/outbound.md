@@ -167,6 +167,7 @@ Every session of the app is checked before its first request: the side bar and d
   - In Strict and Offline each page of the tab is loaded with a policy (`Connection-Allowlist`) under which Chromium opens no WebRTC connection, in the page or in a frame its scripts make. An allow rule does not bring it back.
   - Extensions' pages do not find the two APIs there, so a feature that needs them says that it is unavailable. In the extensions Worktabs installs, that is Codex's voice chat. If a page's script gets hold of WebRTC another way and uses it, Chromium ends that page.
   - A page keeps what it was loaded with. After you change a tab's mode, reload the tab.
+  - The visualizers in the title bar can open neither, in any mode. Their pages are loaded with a policy that names only their own local server, which also covers workers and the frames a script makes.
 - **Existing restrictions stay:** the rules run before the other request handlers of a session, and a request they allow still goes through those. The webview cookie, the visualizer's single origin and the GitHub view's limits keep working as before.
 
 Limits:

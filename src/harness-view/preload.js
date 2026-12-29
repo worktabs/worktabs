@@ -9,7 +9,8 @@ if (process.isMainFrame) {
 }
 
 // WebRTC does not use the HTTP request filter. Run before the viewer's page
-// scripts, and expose the desktop bridge only to the local header.
+// scripts, and expose the desktop bridge only to the local header. Frames and
+// workers this does not reach are held by a response header (visualizer.js).
 if (!process.isMainFrame) {
   try {
     contextBridge.executeInMainWorld({ func: () => {
