@@ -4,7 +4,8 @@
 const usageModel = (() => {
   // Bottom to top in a column: the order of the chart's colors.
   const PARTS = ['cacheRead', 'cacheWrite', 'output', 'input'];
-  // Where each part is in a row: [day, repository, model, agent, flags, input, output, cache read, cache write].
+  // The positions usageRows writes. The Time and PR views' rows have other layouts.
+  const ROW = { day: 0, repo: 1, model: 2, agent: 3, flags: 4 };
   const COLUMN = { input: 5, output: 6, cacheRead: 7, cacheWrite: 8 };
   // The chart names four models or repositories at most. The rest share one "Other".
   const SLOTS = 4;
@@ -96,25 +97,25 @@ const usageModel = (() => {
   function summarize(data, { scope = 'all', period = 'daily', breakdown = 'type' } = {}) {
     const { today } = data;
     const { monthly, keys, inPeriod } = periodRange(today, period);
-    const rows = data.rows.filter((row) => inScope(row[4], scope));
-    const recent = rows.filter((row) => inPeriod(row[0]));
-    const columnOf = (row) => (monthly ? monthOf(row[0]) : row[0]);
+    const rows = data.rows.filter((row) => inScope(row[ROW.flags], scope));
+    const recent = rows.filter((row) => inPeriod(row[ROW.day]));
+    const columnOf = (row) => (monthly ? monthOf(row[ROW.day]) : row[ROW.day]);
 
-    const todaySum = rows.filter((row) => row[0] === today).reduce(addRow, emptySum());
+    const todaySum = rows.filter((row) => row[ROW.day] === today).reduce(addRow, emptySum());
     const monthStart = monthOf(today) + '-01';
-    const monthSum = rows.filter((row) => row[0] >= monthStart && row[0] <= today).reduce(addRow, emptySum());
+    const monthSum = rows.filter((row) => row[ROW.day] >= monthStart && row[ROW.day] <= today).reduce(addRow, emptySum());
     const elapsed = Number(today.slice(8, 10));
     const recentSum = recent.reduce(addRow, emptySum());
     // The agents the rows name by index (usage-view.js).
     const providers = data.providers;
-    const byAgent = (index) => recent.filter((row) => row[3] === index).reduce(addRow, emptySum()).total;
+    const byAgent = (index) => recent.filter((row) => row[ROW.agent] === index).reduce(addRow, emptySum()).total;
     const agents = Object.fromEntries(providers.map((name, i) => [name, byAgent(i)]));
     // A model's provider: the agent that spent most of its tokens in the period.
     const spent = new Map();
     for (const row of recent) {
-      const byProvider = spent.get(row[2]) || new Map();
-      byProvider.set(row[3], (byProvider.get(row[3]) || 0) + rowTotal(row));
-      spent.set(row[2], byProvider);
+      const byProvider = spent.get(row[ROW.model]) || new Map();
+      byProvider.set(row[ROW.agent], (byProvider.get(row[ROW.agent]) || 0) + rowTotal(row));
+      spent.set(row[ROW.model], byProvider);
     }
     const providerOf = (id) => {
       const [index] = [...(spent.get(id) || [])].sort((a, b) => b[1] - a[1])[0] || [];
@@ -129,8 +130,8 @@ const usageModel = (() => {
         .filter((item) => item.total > 0)
         .sort((a, b) => b.total - a.total || String(a.id).localeCompare(String(b.id)));
     };
-    const models = rank(2).map((item) => ({ ...item, name: data.models[item.id] || '', provider: providerOf(item.id) }));
-    const repos = rank(1).map((item) => ({ ...item, name: item.id >= 0 ? data.repos[item.id] : null }));
+    const models = rank(ROW.model).map((item) => ({ ...item, name: data.models[item.id] || '', provider: providerOf(item.id) }));
+    const repos = rank(ROW.repo).map((item) => ({ ...item, name: item.id >= 0 ? data.repos[item.id] : null }));
 
     // The stacks: the token types; the largest models, grouped by provider in a shade of its color;
     // or the largest repositories, in colors of their own by rank. `color` names the class of a
@@ -142,7 +143,7 @@ const usageModel = (() => {
     } else {
       const model = breakdown === 'model';
       const ranked = model ? models : repos;
-      const column = model ? 2 : 1;
+      const column = model ? ROW.model : ROW.repo;
       /** @type {{ item: any, color: string }[]} */
       let shown;
       if (model) {
