@@ -56,19 +56,24 @@ function handle(store, tabId, input, procId) {
     if (session.owner && procId !== session.owner) store.forgetSubagents(session);
     store.claim(session, procId);
   }
+  store.observeFolder(session, input.cwd, moved);
+  // A prompt alone may be the first hook we see for a resumed conversation.
+  if (input.hook_event_name === 'SessionStart') {
+    session.startedHere = !previous && !input.agent_id && input.source === 'startup' && !!session.cwd;
+  }
   const submitted = input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId);
   if (submitted) {
-    store.submitted(session, now);
+    store.submitted(session, now, turn, input);
     session.lastPromptId = turn;
   }
   if (start && turn !== session.turnId) {
     if (session.turnId) (session.retiredTurns ??= new Set()).add(session.turnId);
     session.turnId = turn;
   }
-  if (input.transcript_path && !input.agent_id) session.transcript = input.transcript_path;
-  // Where Claude works now: it follows a move into another worktree, while the panel stays
-  // in the tab's VS Code.
-  if (typeof input.cwd === 'string') session.cwd = input.cwd;
+  if (input.transcript_path && !input.agent_id) {
+    if (session.transcript && session.transcript !== input.transcript_path) session.startedHere = false;
+    session.transcript = input.transcript_path;
+  }
   if (!session.conversation && isConversation(input)) {
     session.conversation = true;
     store.emit('observe-claude', session);
@@ -92,6 +97,7 @@ function handle(store, tabId, input, procId) {
     store.setState(id, session, state, now);
   } else if (moved && state) store.timeline.observe(session.seq, state, now);
   session.at = now;
+  if (!input.agent_id && input.hook_event_name === 'Stop') store.answered(session, turn, input.last_assistant_message, input.cwd);
   if (submitted) store.emit('submitted', tabId, id, procId, input.prompt);
   if (turn && procId && !input.agent_id && ['Stop', 'StopFailure'].includes(input.hook_event_name)) {
     store.emit('assignment-end', tabId, id, procId, turn, input.hook_event_name === 'Stop' ? 'completed' : 'failed',
@@ -102,6 +108,7 @@ function handle(store, tabId, input, procId) {
 
 // The claude that ran the conversation is gone, and its turn and background commands with it.
 function forgetProcess(session) {
+  session.startedHere = false;
   resetClaudeWork(session);
   resetBackground(session);
 }

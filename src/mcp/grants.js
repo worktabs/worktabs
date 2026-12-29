@@ -65,8 +65,11 @@ function validAccess(access, allowed = presets) {
     unique(access.exclude);
 }
 
+// This level applies to all granted conversations, including individually selected ones.
+const validRead = read => read === undefined || ['status', 'overview', 'recent'].includes(read);
+
 function validClient(client) {
-  if (!onlyKeys(client, ['id', 'name', 'tokenHash', 'workspaces', 'parent', 'access']) ||
+  if (!onlyKeys(client, ['id', 'name', 'tokenHash', 'workspaces', 'parent', 'access', 'read']) || !validRead(client.read) ||
       typeof client.id !== 'string' || !name.test(client.id) ||
       typeof client.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(client.tokenHash)) return false;
   if (client.name !== undefined && !(typeof client.name === 'string' && client.name.trim() &&
@@ -85,7 +88,7 @@ function validClients(clients) {
 function validAgents(agents) {
   return agents === undefined || (!!agents && typeof agents === 'object' && !Array.isArray(agents) &&
     onlyKeys(agents, mcpAgents()) && Object.values(agents).every(agent =>
-      !!agent && typeof agent === 'object' && onlyKeys(agent, ['enabled', 'access']) &&
+      !!agent && typeof agent === 'object' && onlyKeys(agent, ['enabled', 'access', 'read']) && validRead(agent.read) &&
       typeof agent.enabled === 'boolean' && validAccess(agent.access, agentPresets)));
 }
 

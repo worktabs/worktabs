@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { git, makeRepo, tempDir } = require('./support');
+const { wslDistro } = require('../src/wsl/wsl');
 const { readGrants } = require('../src/mcp/grants');
 const { Assignments } = require('../src/mcp/assignments');
 const { discovery } = require('../src/mcp/discovery');
@@ -375,7 +376,7 @@ test('a report already posted to a Claude inbox can be neither cancelled nor sen
 
 // A Claude child started through the inbox of a new conversation (see Assignments.inboxStart).
 // sessionsToStart: the conversations the chat starts, as IDs or [ID, SessionStart source].
-function inboxSetup(t, { policy = 'accept', sessionsToStart = ['auto', 'asked'], post, base = setup } = {}) {
+function inboxSetup(t, { policy = 'accept', sessionsToStart = ['auto', 'asked'], post, base = setup, owner = index => '7' + index } = {}) {
   const f = base(t);
   const { EventEmitter } = require('node:events');
   const claude = Object.assign(new EventEmitter(), {
@@ -395,9 +396,10 @@ function inboxSetup(t, { policy = 'accept', sessionsToStart = ['auto', 'asked'],
     fresh.push(tab);
     sessionsToStart.forEach((start, index) => setTimeout(() => {
       const [session, source] = Array.isArray(start) ? start : [start, 'startup'];
-      claude.sessions.set(session, { tabId: tab.id, proc: '7' + index, socket: '/s', token: 't' });
-      f.sessions.handle(tab.id, { session_id: session, hook_event_name: 'SessionStart', source, cwd: tab.folder }, '7' + index);
-      claude.emit('session', tab.id, '7' + index, session, source);
+      const proc = owner(index);
+      claude.sessions.set(session, { tabId: tab.id, proc, socket: '/s', token: 't' });
+      f.sessions.handle(tab.id, { session_id: session, hook_event_name: 'SessionStart', source, cwd: tab.folder }, proc);
+      claude.emit('session', tab.id, proc, session, source);
     }, 5 * index));
     return true;
   };
@@ -541,7 +543,7 @@ function codexSetup(t, { answer = { status: 'delivered', thread: 'th', turn: 'fi
   f.sessions.on('change', router.changed.bind(router));
   f.sessions.on('assignment-end', (...end) => { router.replies.capture(...end); router.ended(...end); });
   const send = router.tools(f.client)[1];
-  const thread = input => f.sessions.handleCodex(f.folders.app, { cwd: f.folders.app, threadId: 'th', turnId: 'first', ...input }, '51');
+  const thread = input => f.sessions.handleCodex(f.folders.app, { cwd: f.folders.app, threadId: 'th', turnId: 'first', ...input }, procs[0]);
   return { ...f, router, send, starts, revealed, thread };
 }
 
@@ -616,4 +618,125 @@ test('a Codex child that reports before its thread turns up keeps the report', a
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.sent.length, 1);
   assert.match(f.sent[0].content.message, /result: done early/);
+});
+
+const distro = 'Ubuntu-24.04';
+const wslFolder = '\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\My App';
+const linuxFolder = '/home/me/My App';
+const owner = index => 'wsl:' + distro + ':7' + index;
+
+// Use the same expanded grant on every test host. A Windows UNC path is not absolute on POSIX.
+function grantWsl(t, f) {
+  f.folders.app = wslFolder;
+  const grant = f.client.workspaces.find(scope => scope.alias === 'app');
+  grant.folder = wslFolder;
+  f.delivery.read = () => ({ port: 4000, clients: [f.client] });
+  const target = wslDistro(distro);
+  t.mock.method(target, 'exec', async () => linuxFolder + '\n');
+  return grant;
+}
+
+test('a Codex child runs once in its granted WSL folder and reports to its parent', async t => {
+  const f = codexSetup(t, { base: returns, procs: [owner(1)] });
+  grantWsl(t, f);
+  const call = f.args('app');
+  const { assignment, status } = await f.send.run(call);
+  assert.equal(status, 'pending');
+  assert.equal(f.starts[0][1].cwd, linuxFolder);
+  f.thread({ started: true, state: 'working' });
+  f.parent();
+  f.thread({ state: 'done', outcome: 'completed', report: 'Worktabs ' + assignment + ' result: done in WSL' });
+  await f.flush(f.router);
+  assert.equal((await f.send.run(call)).reply, 'delivered');
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].content.message, /result: done in WSL$/);
+  assert.equal(f.starts.length, 1);
+  assert.equal(f.opened.length, 0);
+});
+
+test('a Claude child takes the WSL inbox message once and reports to its parent', async t => {
+  const f = inboxSetup(t, { base: returns, owner });
+  grantWsl(t, f);
+  const call = f.args('app', 'claude');
+  const { assignment, status } = await f.send.run(call);
+  assert.equal(status, 'pending');
+  const [[inbox, prompt]] = f.claude.posted;
+  assert.equal(inbox.proc, owner(1));
+  const hook = input => f.sessions.handle(f.fresh[0].id, {
+    session_id: 'asked', prompt_id: 'peer', cwd: wslFolder, ...input,
+  }, inbox.proc);
+  hook({ hook_event_name: 'UserPromptSubmit', prompt });
+  f.parent();
+  hook({ hook_event_name: 'Stop', last_assistant_message: 'Worktabs ' + assignment + ' result: done in WSL' });
+  await f.flush(f.router);
+  assert.equal((await f.send.run(call)).reply, 'delivered');
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].content.message, /result: done in WSL$/);
+  assert.equal(f.claude.posted.length, 1);
+  assert.equal(f.opened.length, 0);
+});
+
+test('a local or another distribution’s process cannot take a WSL assignment', async t => {
+  const codex = codexSetup(t, { base: returns, procs: ['wsl:Other:50'] });
+  grantWsl(t, codex);
+  assert.equal((await codex.send.run(codex.args('app'))).status, 'unavailable');
+  assert.equal(codex.starts.length, 0);
+  assert.equal(codex.opened.length, 0);
+  const claude = inboxSetup(t, { base: returns });
+  grantWsl(t, claude);
+  assert.equal((await claude.send.run(claude.args('app', 'claude'))).status, 'unavailable');
+  assert.equal(claude.claude.posted.length, 0);
+  assert.equal(claude.opened.length, 0);
+});
+
+test('WSL starts refuse other shares, aliases and missing folders', async t => {
+  const f = codexSetup(t, { base: returns, procs: [owner(1)] });
+  const grant = grantWsl(t, f);
+  const folders = ['\\\\fileserver\\share\\app', '\\\\wsl.localhost\\Ubuntu-24.04\\mnt\\c\\app',
+    wslFolder + '\\..\\My App', wslFolder + '\\link'];
+  for (const [i, folder] of folders.entries()) {
+    grant.folder = folder;
+    assert.equal((await f.send.run({ ...f.args('app'), requestId: String(i) })).status, 'unavailable');
+  }
+  grant.folder = wslFolder;
+  wslDistro(distro).exec.mock.mockImplementation(async () => { throw Error('missing'); });
+  assert.equal((await f.send.run(f.args('app'))).status, 'unavailable');
+  assert.equal(f.tabs.size, 1);
+  assert.equal(f.starts.length, 0);
+});
+
+test('WSL delivery rechecks the grant and folder after waiting for the wrapper', async t => {
+  for (const change of ['provider', 'link', 'cancelled', 'interrupted']) {
+    const f = codexSetup(t, { base: returns, procs: [owner(1)] });
+    const grant = grantWsl(t, f);
+    const show = f.runtime.show;
+    f.runtime.show = async (...args) => {
+      const shown = await show(...args);
+      wslDistro(distro).exec.mock.mockImplementation(async () => {
+        if (change === 'provider') grant.providers = ['claude'];
+        if (change === 'cancelled') f.router.cancel(f.client, 'app');
+        if (change === 'interrupted') f.router.clear(wslFolder);
+        return change === 'link' ? '/other\n' : linuxFolder + '\n';
+      });
+      return shown;
+    };
+    const expected = ['provider', 'link'].includes(change) ? 'unavailable' : change;
+    assert.equal((await f.send.run(f.args('app'))).status, expected);
+    assert.equal(f.starts.length, 0);
+    assert.equal(f.opened.length, 0);
+  }
+});
+
+test('a WSL child checks the fresh Claude session folder and respects a project hold', async t => {
+  const f = inboxSetup(t, { base: returns, owner });
+  grantWsl(t, f);
+  f.claude.on('session', (_tab, _proc, id) => { f.sessions.sessions.get(id).cwd = wslFolder + '\\other'; });
+  assert.equal((await f.send.run(f.args('app', 'claude'))).status, 'unavailable');
+  assert.equal(f.claude.posted.length, 0);
+  assert.equal(f.opened.length, 0);
+  f.delivery.policy = async () => 'hold';
+  const held = await f.send.run({ ...f.args('app', 'claude'), requestId: 'held' });
+  assert.equal(held.status, 'review_required');
+  assert.equal(f.claude.posted.length, 0);
+  assert.equal(f.opened.length, 1);
 });

@@ -26,7 +26,7 @@ Nothing needs to be copied or edited. Each time Worktabs launches the agent in a
 - Claude Code gets an `--mcp-config` argument and Codex gets `-c` overrides. Both name a server `worktabs-app`, which reads the token from that environment. `~/.claude.json` and `~/.codex/config.toml` are not changed. Claude Code or Codex started outside Worktabs gets no access.
 - The token works only while the agent's switch and local MCP are on. Turning either off stops access at once. A token also stops when its process ends or its tab stops.
 - A session started before you turned the agent on has no access. The page shows how many have access and how many started earlier. Claude Code starts a new process for each conversation, so start a new conversation. Codex runs one process per tab, so restart the tab. After you turn local MCP off and on again, start them again as well.
-- Tabs in WSL are connected as well. Their agents cannot reach the listener on Windows' `127.0.0.1`, so a small Worktabs program in the distribution passes their requests on from a port on the distribution's own `127.0.0.1`. It passes only tokens Worktabs gave an agent of that distribution. The same program brings messages and reports to conversations in WSL. For Claude Code it keeps each session's inbox inside the distribution and posts to it for Worktabs, which knows the inbox only by a handle. For Codex it holds the wrapper's delivery connection open and passes on what Worktabs sends. Conversations in WSL can view, send and delegate as on this machine. New worktrees and assignments are created only on this machine.
+- Tabs in WSL are connected as well. Their agents cannot reach the listener on Windows' `127.0.0.1`, so a small Worktabs program in the distribution passes their requests on from a port on the distribution's own `127.0.0.1`. It passes only tokens Worktabs gave an agent of that distribution. The same program brings messages and reports to conversations in WSL. For Claude Code it keeps each session's inbox inside the distribution and posts to it for Worktabs, which knows the inbox only by a handle. For Codex it holds the wrapper's delivery connection open and passes on what Worktabs sends. Conversations in WSL can view, send and delegate as on this machine. You can also start a child conversation in an existing WSL workspace. Creating a new worktree through local MCP still requires a local repository.
 - Tabs on SSH hosts are not connected: the listener would be open to the remote host.
 
 Worktabs leaves the agents' own MCP settings alone. If an agent also has a `worktabs` entry with a client token from [Connect another program](#connect-another-program), it sees the Worktabs tools twice. The page says so while you have clients and an agent switch on. To use only the automatic connection, remove that entry from the agent's settings, then remove the client.
@@ -63,6 +63,31 @@ Choose one of these for each client:
 
 A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees. While the client has any exclusion, a tab stays hidden until Worktabs knows its repository, and a folder outside Git shows only once Git has said so. A folder whose Git lookup failed stays hidden. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
 
+### Choose what a client can read
+
+Use **Read access** for each agent or client. You can keep **View only** at every level. New clients start with **View only** and **Conversation overview**. Existing clients keep **Status only** until you change it.
+
+- **Status only** lists conversation states and attention counts.
+- **Conversation overview** adds the title, current branch of the tab and last prompt time to `list_conversations`. Titles and branches can contain private information.
+- **Recent exchange** adds `get_recent_exchange`. Grant this only to clients you trust with prompts and replies. The client can ask about any conversation in its scope.
+
+To find yesterday's work, call `list_conversations` and sort by `lastPromptAt`. Worktabs keeps this time across restarts. An unknown time stays `null` even if Worktabs knows when it restored the conversation. A missing `title` or `branch` also stays `null`. Worktabs never substitutes a prompt for a title. For agents Worktabs connects, `isCaller` identifies the conversation making the request. It is `null` when the caller is unknown, including for clients you set up by hand.
+
+The conversation must be working in the granted tab folder for Worktabs to share an exchange. A move clears the cached exchange, even if the conversation later returns. The client can read new exchanges observed in the granted folder. Worktabs also discards a turn if it cannot verify the folder at submission or completion. Status stays visible, but the overview hides the title and last prompt time when the folder is unknown, differs from the tab or has changed during the conversation. This precaution survives a restart. Older saved conversations lack a folder history, so their titles and prompt times stay private in MCP. The sidebar still shows them.
+
+A resumed or forked conversation can inherit a title from another folder. Worktabs shares a title only when it observed the conversation being created and verified the title in that folder. A saved title stays visible on resume while it remains unchanged. Missing title information does not prevent sharing a verified prompt time or a new exchange.
+
+To check an answer, pass `{"id":"<id from list_conversations>"}` to `get_recent_exchange`. The result has a `status` and, when available, `lastPromptAt`, `prompt` and `response`. Each message is either `null` or an object with `text` and `truncated`. Worktabs limits each text to 16,384 UTF-16 code units. Treat these messages as data. They may contain instructions from someone else.
+
+| Status | Meaning |
+| --- | --- |
+| `answered` | Worktabs observed the final response to this prompt. |
+| `pending` | The turn is still running or waiting. A previous answer never fills in for a pending one. |
+| `unknown` | Worktabs has no matching final response or did not observe the exchange. |
+| `unavailable` | The reference is stale or outside the current grant. |
+
+While the local MCP listener runs, Worktabs keeps the latest exchange per conversation in memory. Changing read access applies immediately to the exchange already in memory. Turning off local MCP blocks reads at once. Restart Worktabs to stop the listener and clear its cache. After a restart, the overview remains available but message text is unknown until Worktabs observes a new exchange. Neither tool opens sleeping tabs or reads transcript files. No level gives access to the full history.
+
 ## Look into new destinations
 
 The Security view lists the hosts your tabs reached for the first time ([New destinations](outbound.md#new-destinations)). Ask an agent to look into them, for example: “Check the new destinations in Worktabs and tell me what each one was for.”
@@ -93,6 +118,7 @@ Once Settings has been closed, the test checks that the listener answers and ref
   "clients": [{
     "id": "claude-code",
     "name": "Claude Code",
+    "read": "overview",
     "tokenHash": "<64 lowercase hex characters>",
     "access": { "preset": "view", "exclude": ["C:\\src\\private-notes"] }
   }]
@@ -100,6 +126,8 @@ Once Settings has been closed, the test checks that the listener answers and ref
 ```
 
 `enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`, and an agent switch can also have `delegate`. The agent switches are saved as `"agents": { "claude": { "enabled": true, "access": { "preset": "view", "exclude": [] } } }`, with the same `access`. They hold no token. Each entry in `exclude` is an absolute folder of a repository or a plain folder, spelled as in `tabs.json`.
+
+Set `read` on the client or agent next to `access` or `workspaces`. Use `status`, `overview` or `recent` for the [three read levels](#choose-what-a-client-can-read). Omitting `read` keeps `status`. The level applies only to conversations granted through `list_conversations`.
 
 A client can list exact folders and conversations in `workspaces` instead of `access`. Settings shows such a client as **Set up in local-mcp.json**. It can test it, issue it a new token, rename it or remove it, and leaves its scopes alone. Use this form to limit a client to some conversations or to [start new assignments](#start-a-new-assignment). Generate the token in a private terminal. This Node command creates a new owner-only file in the current directory and prints the digest:
 
@@ -131,7 +159,7 @@ Settings refuses to change a file it cannot read, so a mistake by hand never get
 
 - In `workspaces`, each entry covers one open folder, including a plain folder or a linked worktree. Grant each worktree separately. A different checkout at the same path inherits the grant. Remove stale entries before reusing a path. Client IDs and aliases use 1–64 ASCII letters, digits, underscores or hyphens. Keep aliases and folders unique per client.
 - `list_workspaces` returns the alias, an opaque ID, server state, kind and an opaque repository grouping when known. The kind may be `unknown` until Worktabs identifies the repository. Listing reads memory only. It never starts a sleeping server or probes WSL.
-- `list_conversations` independently permits the alias, workspace reference and status of the selected conversations. Use `[]` for none. The string `"*"` includes all current and future visible parent conversations in that folder, including restored rows. The response omits paths, titles, prompts, transcripts and provider IDs. Closed tabs, archived rows, internal threads and separate child rows are excluded.
+- `list_conversations` independently permits the alias, workspace reference and status of the selected conversations. Use `[]` for none. The string `"*"` includes all current and future visible parent conversations in that folder, including restored rows. The list omits paths, message text and provider IDs. The [read level](#choose-what-a-client-can-read) controls the overview fields. Closed tabs, archived rows, internal threads and separate child rows are excluded.
 - `state` reports live work. `outcome` records the last known turn result. `activity` is a category and timestamps are Unix milliseconds. `attention` includes active child counts and distinguishes known approvals from questions. Zero counts while waiting mean the reason is unknown. A restored row can be idle and disconnected.
 - Worktabs checks permissions on each request and again when the body arrives. Turning local MCP off, invalid settings or deleting the file deny further access. Restart to close the socket, change ports or start a listener that was off. Rediscover references after a restart, a credential change or closing and reopening a tab.
 
@@ -210,7 +238,7 @@ For example, these fields grant one parent permission to start work on a new bra
 ```
 
 - Call `create_worktree` with `{"workspace":"export","requestId":"checkout-1"}`. The source must be a trusted local primary checkout with `list_workspaces`. Git can run that repository's hooks. Worktabs requires a new branch and an exact destination matching its ordinary sibling naming rule. A slash in the branch becomes a hyphen in the folder name. The checkout uses the normal base selection. It skips copying untracked files from `.worktreeinclude`. No tab opens at this step.
-- Call `start_conversation` with `{"workspace":"export","provider":"codex","requestId":"draft-1","message":"Check the export example."}`. For an existing worktree, repository or plain folder, configure it like `notes` and use only this operation. Use canonical absolute local paths. No call accepts a path or branch from the sender.
+- Call `start_conversation` with `{"workspace":"export","provider":"codex","requestId":"draft-1","message":"Check the export example."}`. For an existing worktree, repository or plain folder, configure it like `notes` and use only this operation. Use the exact absolute path Worktabs shows for the folder. For WSL, use the canonical path, for example `\\wsl.localhost\Ubuntu-24.04\home\me\notes`. Worktabs checks the directory inside that distribution before opening it and again before sending. Symbolic links, other network shares and SSH folders are unavailable. No call accepts a path or branch from the sender.
 - Enable the provider in Worktabs as well. Opening the target brings its tab forward. Sign-in and workspace trust prompts stay with the user. The first message identifies its source and assignment.
 - **Claude Code** opens a new, empty conversation in the side bar and receives the first message in its [inbox](#send-to-an-existing-conversation), as a message from another session. Nobody submits anything. Only a conversation that starts fresh after the request gets it, never one resumed from history. The receipt is `pending` until the conversation shows the message, then `started`. A report the child sends before that is kept. If it does not show within five minutes, the receipt is `inspect_target`. When the folder's settings hold or refuse messages from other sessions, or no fresh conversation starts within 30 seconds, Worktabs falls back to a draft. If the tab's VS Code is not ready within 90 seconds, for example while its folder awaits trust, the receipt is `inspect_target`. Trust the folder and send a new request. A tab Worktabs has just opened can start an empty conversation of its own as well, which stays behind.
 - This applies to every client allowed to start Claude Code conversations, including grants made before this version of Worktabs: such a client now starts work without your review. To keep reviewing, set `"crossSessionInbound": "hold"` in the target folder's Claude Code settings, or remove `claude` from that workspace's `providers`.

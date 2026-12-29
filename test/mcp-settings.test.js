@@ -125,7 +125,7 @@ test('folders with the same name get distinct aliases that do not depend on orde
 
 test('turning on creates no client: the agents have their own switches', t => {
   const { settings, json, file } = setup(t);
-  const off = { enabled: false, preset: 'view', exclude: [], connected: 0, earlier: 0 };
+  const off = { enabled: false, read: 'overview', preset: 'view', exclude: [], connected: 0, earlier: 0 };
   assert.deepEqual({ ...settings.status(), clients: undefined }, {
     file: 'missing', enabled: false, port: defaultPort, defaultPort, state: 'off',
     endpoint: `http://127.0.0.1:${defaultPort}/mcp`, clients: undefined, agents: { claude: off, codex: off },
@@ -137,7 +137,7 @@ test('turning on creates no client: the agents have their own switches', t => {
   const { issued } = settings.addClient('Script', 'view');
   assert.match(issued.token, /^[0-9a-f]{64}$/);
   assert.ok(!fs.readFileSync(file, 'utf8').includes(issued.token));
-  assert.deepEqual(json().clients, [{ id: 'script', name: 'Script', tokenHash: hash(issued.token), access: { preset: 'view', exclude: [] } }]);
+  assert.deepEqual(json().clients, [{ id: 'script', name: 'Script', tokenHash: hash(issued.token), read: 'overview', access: { preset: 'view', exclude: [] } }]);
   // Off and on again keeps the client.
   settings.setEnabled(false);
   assert.equal(readGrants(file), null);
@@ -152,7 +152,7 @@ test('clients can be added, changed, rotated and removed', t => {
   const { issued } = settings.addClient('Claude Code', 'send');
   assert.equal(issued.id, 'claude-code-2');
   settings.updateClient(issued.id, { name: 'Reviewer', preset: 'view', exclude: [notes, notes] });
-  assert.deepEqual(json().clients[1], { id: 'claude-code-2', name: 'Reviewer', tokenHash: hash(issued.token), access: { preset: 'view', exclude: [notes] } });
+  assert.deepEqual(json().clients[1], { id: 'claude-code-2', name: 'Reviewer', tokenHash: hash(issued.token), read: 'overview', access: { preset: 'view', exclude: [notes] } });
   assert.throws(() => settings.updateClient(issued.id, { exclude: ['relative'] }), /invalid/);
   assert.throws(() => settings.updateClient(issued.id, { preset: 'delegate' }), /invalid/);
   assert.throws(() => settings.addClient('', 'view'), /invalid/);
@@ -233,11 +233,21 @@ test('the connection test checks a token the way a client would, and never sends
   });
   assert.equal((await settings.test('claude-code', 'Bearer ' + token)).result, 'ok');
   assert.equal((await settings.test('claude-code', 'ab'.repeat(32))).result, 'wrong-token');
+  settings.updateClient('claude-code', { read: 'recent' });
+  const turn = { session_id: 'review', prompt_id: 'one', cwd: repo };
+  sessions.handle('a', { ...turn, hook_event_name: 'UserPromptSubmit', prompt: 'private prompt' }, '12');
+  sessions.handle('a', { ...turn, hook_event_name: 'Stop', last_assistant_message: 'private reply' }, '12');
+  assert.deepEqual(await settings.test('claude-code', token), {
+    result: 'ok', authenticated: true, tools: 4, workspaces: 3, repositories: 1, conversations: 1, waiting: 0,
+  });
+  assert.equal(sessions.recentExchange('a', 'review', repo).response.text, 'private reply');
   // A revoked token fails at once, without a restart.
   settings.rotate('claude-code');
   assert.equal((await settings.test('claude-code', token)).result, 'wrong-token');
   settings.setEnabled(false);
   assert.equal((await settings.test('claude-code')).result, 'off');
+  await new Promise(resolve => server.close(resolve));
+  assert.deepEqual(sessions.recentExchange('a', 'review', repo), { status: 'unknown' });
 });
 
 test('a second listener on a taken port reports the port in use', async t => {
@@ -284,4 +294,23 @@ test('client setup puts the endpoint and token where each client reads them', ()
   assert.deepEqual(JSON.parse(setup('claude')), { worktabs: { type: 'http', url, headers: { Authorization: 'Bearer TOKEN' } } });
   assert.equal(setup('codex'), `[mcp_servers.worktabs]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer TOKEN" }`);
   assert.equal(mcpSetup(undefined, url, 'TOKEN'), `URL: ${url}\nAuthorization: Bearer TOKEN`);
+});
+
+test('settings preserve old read levels and change them independently of actions', t => {
+  const { file, settings, json } = setup(t);
+  const access = { preset: 'send', exclude: [repo] };
+  fs.writeFileSync(file, JSON.stringify({ port: 4000, agents: { codex: { enabled: false, access } },
+    clients: [{ id: 'old', access, tokenHash: hash('ab'.repeat(32)) }] }));
+  settings.setAgent('codex', { enabled: true });
+  settings.updateClient('old', { preset: 'view' });
+  assert.equal(settings.status().agents.codex.read, 'status');
+  assert.equal(settings.status().clients[0].read, 'status');
+  settings.updateClient('old', { read: 'recent' });
+  assert.deepEqual(json().clients[0].access, { ...access, preset: 'view' });
+  assert.equal(settings.status().clients[0].visible.tools, 4);
+  settings.setAgent('codex', { read: 'overview' });
+  assert.deepEqual(json().agents.codex.access, access);
+  assert.throws(() => settings.setAgent('codex', { read: 'all' }), /invalid/);
+  assert.throws(() => settings.updateClient('old', { read: 'history' }), /invalid/);
+  assert.equal(settings.status().clients[0].read, 'recent');
 });

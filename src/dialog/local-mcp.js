@@ -2,9 +2,9 @@
 // A token appears only in the reply to the change that issued it, and the page keeps it only
 // until the dialog closes.
 
-/** @typedef {{ id: string, name: string, managed: boolean, preset: string | null, exclude: string[],
+/** @typedef {{ id: string, name: string, managed: boolean, preset: string | null, read: string, exclude: string[],
  *   visible: { repositories: number, workspaces: number, conversations: number, waiting: number, tools: number } }} McpClient */
-/** @typedef {{ enabled: boolean, preset: string, exclude: string[], connected: number, earlier: number }} McpAgent */
+/** @typedef {{ enabled: boolean, preset: string, read: string, exclude: string[], connected: number, earlier: number }} McpAgent */
 /** @typedef {{ allow: string, off: string, earlier: string, none: string, where: string, setup: string }} McpAgentWords */
 /** @typedef {{ file: string, enabled: boolean, port: number, defaultPort: number, state: string, endpoint: string,
  *   clients: McpClient[], agents: Record<string, McpAgent>, agentWords: Record<string, McpAgentWords>,
@@ -213,20 +213,20 @@ function renderLocalMcp() {
 function mcpAgentCard(state, agent) {
   const info = state.agents[agent];
   const words = state.agentWords[agent];
-  const change = (/** @type {{ enabled?: boolean, preset?: string, exclude?: string[] }} */ changes) =>
+  const change = (/** @type {{ enabled?: boolean, preset?: string, read?: string, exclude?: string[] }} */ changes) =>
     changeLocalMcp(() => window.host.mcp.agent(agent, changes));
   const card = mcpEl('div', `mcp-agent${info.enabled ? ' on' : ''}`);
   const head = mcpEl('div', 'mcp-agent-head');
   const label = mcpEl('label', 'agent-name');
   label.append(mcpCheckbox(info.enabled, (on) => change({ enabled: on })), words.allow);
   // Only the agents can delegate: Worktabs knows which conversation makes each of their calls.
-  const preset = mcpPresetSelect(info.preset, (value) => change({ preset: value }), ['view', 'send', 'delegate']);
+  const preset = mcpSelect(info.preset, (value) => change({ preset: value }), ['view', 'send', 'delegate']);
   preset.disabled = !info.enabled;
   preset.setAttribute('aria-label', t('Access for {agent}', { agent: AGENT_NAMES[agent].label }));
   head.append(label, preset);
   card.append(head);
   const facts = mcpEl('div', 'facts');
-  card.append(facts);
+  card.append(facts, mcpReadField(info.read, (read) => change({ read }), AGENT_NAMES[agent].label));
   if (!info.enabled) {
     facts.append(mcpEl('span', 'muted', words.off));
     return card;
@@ -307,10 +307,33 @@ function mcpPortRow(state) {
   return row;
 }
 
-function mcpPresetSelect(value, onChange, presets = ['view', 'send']) {
+function mcpReadLabel(level) {
+  if (level === 'recent') return t('Recent exchange');
+  return level === 'overview' ? t('Conversation overview') : t('Status only');
+}
+
+function mcpReadHelp(level) {
+  if (level === 'recent') return t('Includes the overview and the latest prompt and reply for each conversation. These can contain private information.');
+  return level === 'overview' ? t('Includes titles, branches and last prompt times. Titles can reveal private details.')
+    : t('Hides titles, branches and messages.');
+}
+
+function mcpReadField(level, onChange, agent = '') {
+  const field = mcpEl('div', 'mcp-grid');
+  const help = mcpEl('div', 'hint mcp-flush', mcpReadHelp(level));
+  const read = mcpSelect(level, (value) => {
+    help.textContent = mcpReadHelp(value);
+    onChange(value);
+  }, ['status', 'overview', 'recent'], mcpReadLabel);
+  read.setAttribute('aria-label', agent ? t('Read access for {agent}', { agent }) : t('Read access'));
+  field.append(mcpEl('span', 'label', t('Read access')), read, mcpEl('span'), help);
+  return field;
+}
+
+function mcpSelect(value, onChange, presets = ['view', 'send'], label = mcpPresetLabel) {
   const select = mcpEl('select', 'field');
   for (const preset of presets) {
-    const item = mcpEl('option', '', mcpPresetLabel(preset));
+    const item = mcpEl('option', '', label(preset));
     item.value = preset;
     select.append(item);
   }
@@ -326,16 +349,18 @@ function mcpAddForm() {
   name.maxLength = 64;
   name.placeholder = t('Program name');
   const help = mcpEl('div', 'hint mcp-indent', mcpPresetHelp('view'));
-  const preset = mcpPresetSelect('view', (value) => { help.textContent = mcpPresetHelp(value); });
+  const preset = mcpSelect('view', (value) => { help.textContent = mcpPresetHelp(value); });
   grid.append(mcpEl('span', 'label', t('Name')), name, mcpEl('span', 'label', t('Access')), preset);
+  let read = 'overview';
+  const field = mcpReadField(read, value => { read = value; });
   const actions = mcpEl('div', 'mcp-actions');
   actions.append(
     mcpButton(t('Add and show token'), (button) => runPending(button, null, () =>
-      changeLocalMcp(() => window.host.mcp.add(name.value, preset.value)).then((reply) => {
+      changeLocalMcp(() => window.host.mcp.add(name.value, preset.value, read)).then((reply) => {
         if (!reply?.error) { localMcp.adding = false; renderLocalMcp(); }
       })), 'button primary'),
     mcpButton(t('Cancel'), () => { localMcp.adding = false; renderLocalMcp(); }));
-  card.append(grid, help, actions);
+  card.append(grid, help, field, actions);
   setTimeout(() => name.select(), 0);
   return card;
 }
@@ -350,7 +375,8 @@ function mcpCard(client) {
   const scope = client.managed ? t('The folders listed in local-mcp.json')
     : client.exclude.length ? t('Everything except {count} excluded', { count: client.exclude.length })
       : t('All repositories and folders, including ones opened later');
-  facts.append(mcpEl('dt', '', t('Scope')), mcpEl('dd', '', scope),
+  facts.append(mcpEl('dt', '', t('Read access')), mcpEl('dd', '', mcpReadLabel(client.read)),
+    mcpEl('dt', '', t('Scope')), mcpEl('dd', '', scope),
     mcpEl('dt', '', t('Visible now')), mcpEl('dd', '', mcpVisibleText(client.visible)));
   card.append(head, facts);
   const token = localMcp.tokens.get(client.id);
@@ -484,13 +510,14 @@ function mcpEditCard(client) {
   name.maxLength = 64;
   name.addEventListener('change', () => changeLocalMcp(() => window.host.mcp.update(client.id, { name: name.value })));
   const help = mcpEl('div', 'hint mcp-indent', mcpPresetHelp(client.preset));
-  const preset = mcpPresetSelect(client.preset, (value) => changeLocalMcp(() => window.host.mcp.update(client.id, { preset: value })));
+  const preset = mcpSelect(client.preset, (value) => changeLocalMcp(() => window.host.mcp.update(client.id, { preset: value })));
   grid.append(mcpEl('span', 'label', t('Name')), name, mcpEl('span', 'label', t('Access')), preset);
   const scope = mcpExcludeEditor(client.exclude, t('The client sees every repository and folder, including worktrees and clones you open later, except the ones you check.'),
     (exclude) => changeLocalMcp(() => window.host.mcp.update(client.id, { exclude })));
   const actions = mcpEl('div', 'mcp-actions');
   actions.append(mcpButton(t('Done'), () => { localMcp.editing = null; renderLocalMcp(); }, 'button primary'));
-  card.append(grid, help, scope, actions);
+  const field = mcpReadField(client.read, (read) => changeLocalMcp(() => window.host.mcp.update(client.id, { read })));
+  card.append(grid, help, field, scope, actions);
   return card;
 }
 

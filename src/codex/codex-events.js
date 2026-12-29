@@ -175,6 +175,8 @@ class CodexObserver {
     if (message?.id !== undefined && ['thread/start', 'thread/resume', 'thread/fork'].includes(message.method)) {
       const { threadId, threadSource, ephemeral, excludeTurns } = message.params || {};
       this.requests.set(message.id, { method: message.method, threadId, threadSource, ephemeral, excludeTurns: excludeTurns === true });
+      // Notifications may precede the resume response.
+      if (message.method === 'thread/resume' && this.threads.has(threadId)) this.threads.get(threadId).startedHere = false;
     }
     // Only the first page from the newest end starts with the thread's newest turn.
     const list = message?.params;
@@ -281,6 +283,7 @@ class CodexObserver {
         this.clearTurnWaits(thread);
       }
       thread.report = undefined;
+      thread.response = undefined;
       thread.turnId = p.turn.id;
       thread.started = true;
       thread.terminal = false;
@@ -295,8 +298,10 @@ class CodexObserver {
       thread.turnId ||= turnId;
       thread.conversation = true;
       const report = turnId && thread.report;
+      const response = turnId && p.turn.status === 'completed' && thread.response;
       thread.report = undefined;
-      return this.emit(thread, { outcome: p.turn.status, ...(report ? { report } : {}) });
+      thread.response = undefined;
+      return this.emit(thread, { outcome: p.turn.status, ...(report ? { report } : {}), ...(response ? { response } : {}) });
     } else if (WAITING_REQUESTS.has(method)) {
       if (message.id === undefined || thread.terminal) return;
       thread.pending.set(message.id, { itemId: p.itemId, kind: method.endsWith('/requestApproval') ? 'approval' : 'question' });
@@ -320,7 +325,10 @@ class CodexObserver {
       }
       if (thread.state === 'working' || thread.state === 'waiting') thread.conversation = true;
     } else if (method === 'thread/name/updated') {
-      if (typeof p.threadName === 'string') thread.title = p.threadName;
+      if (typeof p.threadName === 'string') {
+        thread.title = p.threadName;
+        if (thread.startedHere && thread.cwd) return this.emit(thread, { verifiedTitle: true });
+      }
     } else if (method === 'error') {
       // A transient network failure can retry within the same turn.
       if (p.willRetry) return;
@@ -334,6 +342,9 @@ class CodexObserver {
       if (this.reports && thread.started && !thread.terminal && method === 'item/completed' &&
           p.item?.type === 'agentMessage' && p.turnId === thread.turnId) {
         const text = p.item.text;
+        // The wrapper sends at most one character beyond the store's limit so it can flag truncation.
+        thread.response = !thread.subagent && !thread.ephemeral && p.item.phase !== 'commentary' &&
+          typeof text === 'string' ? text.slice(0, 16385) : undefined;
         thread.report = p.item.phase !== 'commentary' && typeof text === 'string' &&
           /^Worktabs [a-f0-9-]{36} (result|question|failure): .{1,512}$/.test(text) ? text : undefined;
       }
@@ -348,6 +359,7 @@ class CodexObserver {
         if (!thread.terminal && !thread.subagent && (itemId ? !items.has(itemId) : method === 'item/started')) {
           if (itemId) items.add(itemId);
           submitted = true;
+          thread.response = undefined;
         }
         thread.prompt = promptOf(p.item.content);
         thread.promptSource = 'user';
@@ -544,6 +556,10 @@ class CodexObserver {
       return;
     }
     const thread = this.threads.get(value.id) || this.create(value.id);
+    // Only a start response proves creation. A thread/started notification
+    // can also precede a resume or a fork that inherits an old title.
+    const created = request.method === 'thread/start';
+    if (created || resumed) thread.startedHere = created;
     const subagent = subagentOf(value);
     if (subagent) Object.assign(thread, subagent);
     this.ignored.delete(value.id);
@@ -588,7 +604,8 @@ class CodexObserver {
       }
     }
     // A thread started or opened in the chat: the app reads which one the chat shows.
-    this.emit(thread, { loaded: true });
+    this.emit(thread, { loaded: true,
+      ...(created && value.cwd && typeof value.name === 'string' && { verifiedTitle: true }) });
   }
 
   // The newest turn of a thread, from a list the extension asked for. A thread that is not

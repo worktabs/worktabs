@@ -187,7 +187,7 @@ function withAgents(config, tokens) {
   if (!config || !tokens || !config.agents) return config;
   const extra = mcpAgents().filter(agent => config.agents[agent]?.enabled).map(agent => ({
     id: clientId(agent), name: AGENTS[agent].label, agent, tokenHash: tokens.hashes[agent],
-    access: config.agents[agent].access,
+    access: config.agents[agent].access, read: config.agents[agent].read ?? 'status',
   }));
   return extra.length ? { ...config, clients: [...config.clients, ...extra] } : config;
 }

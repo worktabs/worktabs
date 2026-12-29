@@ -71,6 +71,14 @@ async function start(router, pending, prompt, current) {
     inboxes.off('session', listen);
   }
   if (!chosen || !current() || entry.status !== 'opening') return false;
+  if (pending.wsl) {
+    if (!await router.checkWsl(pending, chosen.proc)) return true;
+    const session = router.sessions.sessions.get(chosen.session);
+    if (!current() || session?.cwd !== tab.folder || session.owner !== chosen.proc || session.tabId !== tab.id) {
+      router.finish(entry, 'unavailable');
+      return true;
+    }
+  }
   const inbox = inboxes.get(chosen.session, tab.id, chosen.proc);
   if (!inbox || router.sessions.sessions.get(chosen.session)?.turnId) return false;
   Object.assign(pending, { session: chosen.session, proc: chosen.proc, marker: crypto.randomUUID() });

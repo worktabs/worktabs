@@ -155,8 +155,8 @@ test('each agent gets its own variable names, client and arguments', () => {
   const access = { preset: 'view', exclude: [] };
   const config = { port: 4000, clients: [], agents: { codex: { enabled: true, access }, claude: { enabled: true, access } } };
   assert.deepEqual(withAgents(config, tokens).clients, [
-    { id: 'claude-code@worktabs', name: 'Claude Code', agent: 'claude', tokenHash: tokens.hashes.claude, access },
-    { id: 'codex@worktabs', name: 'Codex', agent: 'codex', tokenHash: tokens.hashes.codex, access },
+    { id: 'claude-code@worktabs', name: 'Claude Code', agent: 'claude', tokenHash: tokens.hashes.claude, access, read: 'status' },
+    { id: 'codex@worktabs', name: 'Codex', agent: 'codex', tokenHash: tokens.hashes.codex, access, read: 'status' },
   ]);
   const secrets = [...Object.values(tokens.keys), ...Object.values(tokens.hashes)];
   assert.equal(new Set(secrets).size, 4);
@@ -230,11 +230,11 @@ test('a name no agent has makes a grant invalid wherever it stands, and Settings
 test('Settings reads both agents, Claude Code first, whether or not the file names them', t => {
   const file = path.join(tempDir(t), 'local-mcp.json');
   const settings = new LocalMcpSettings({ file, tabs: new Map(), discover: discovery(new Map(), new ConversationStore()), listener: () => null });
-  const off = { enabled: false, preset: 'view', exclude: [], connected: 0, earlier: 0 };
+  const off = { enabled: false, read: 'overview', preset: 'view', exclude: [], connected: 0, earlier: 0 };
   assert.deepEqual(Object.entries(settings.status().agents), [['claude', off], ['codex', off]]);
   settings.setAgent('codex', { enabled: true, preset: 'delegate', exclude: [notes, notes] });
   assert.deepEqual(Object.entries(settings.status().agents), [['claude', off],
-    ['codex', { enabled: true, preset: 'delegate', exclude: [notes], connected: 0, earlier: 0 }]]);
+    ['codex', { enabled: true, read: 'overview', preset: 'delegate', exclude: [notes], connected: 0, earlier: 0 }]]);
 });
 
 test('only the report of a process that holds a Codex token is taken as a tool call\'s', () => {

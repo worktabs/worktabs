@@ -7,7 +7,7 @@ const { nestConversations } = require('../sidebar/model');
 const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { ActivityHistory } = require('./activity-history');
-const { PRIORITY } = require('./conversation-values');
+const { PRIORITY, sameFolder } = require('./conversation-values');
 
 // The rules of the agent whose conversation `session` is (agents/providers.js).
 const rulesOf = (session) => providerOf(session.provider).conversations;
@@ -64,10 +64,21 @@ function titleOf(session) {
   return session.customTitle || session.aiTitle || null;
 }
 
+// A transcript or thread snapshot can replace a previously verified title on resume.
+function hasVerifiedTitle(session) {
+  return !!session.verifiedTitle && session.verifiedTitle === titleOf(session);
+}
+
 function nextConversation(list, lastId) {
   if (!list.length) return null;
   const at = list.findIndex((conversation) => conversation.id === lastId);
   return list[(at + 1) % list.length];
+}
+
+// Keep only the start of each text in memory. Never add this to a row, snapshot or saved history.
+function excerpt(text) {
+  if (typeof text !== 'string' || !text) return null;
+  return { text: text.slice(0, 16384), truncated: text.length > 16384 };
 }
 
 class ConversationStore extends EventEmitter {
@@ -81,6 +92,7 @@ class ConversationStore extends EventEmitter {
     this.codexProcs = new Map(); // app-server procId -> all the threads it holds
     this.seq = 0;
     this.lastPromptAt = 0;
+    this.exchanges = null;
     this.timeline = new ActivityHistory();
     // Subagents' intervals, by their record's `seq`. Apart from the rows', so a burst of children
     // cannot push a conversation's own intervals out.
@@ -100,11 +112,56 @@ class ConversationStore extends EventEmitter {
     return session;
   }
 
+  // Only the local MCP listener needs these texts. They live at most as long as the session.
+  trackExchanges() {
+    this.exchanges = new WeakMap();
+    return () => { this.exchanges = null; };
+  }
+
+  // A panel can follow work into a different folder without changing tabs.
+  // Never reattach a cached turn on the way back. Saved titles and times may
+  // span both folders, so remember the ambiguity across restarts.
+  observeFolder(session, cwd, movedTab = false) {
+    if (movedTab || (typeof cwd === 'string' && !sameFolder(session.cwd, cwd))) {
+      this.exchanges?.delete(session);
+      if (session.cwd || titleOf(session) || session.lastPromptAt) session.mixedFolders = true;
+    }
+    if (typeof cwd === 'string') session.cwd = cwd;
+  }
+
   // Two provider hooks can arrive in the same millisecond. Keep their order
   // across tabs and restarts without persisting the prompt itself.
-  submitted(session, now) {
+  submitted(session, now, turnId, { prompt, cwd }) {
     this.lastPromptAt = Math.max(this.lastPromptAt + 1, now);
     session.lastPromptAt = this.lastPromptAt;
+    if (!sameFolder(cwd, session.cwd)) {
+      if (session.cwd) session.mixedFolders = true;
+      this.exchanges?.delete(session);
+      return;
+    }
+    this.exchanges?.set(session, { turnId, cwd, tabId: session.tabId, owner: session.owner,
+      prompt: excerpt(prompt), response: null });
+  }
+
+  // A completion may belong to a turn before the latest submission, or another process.
+  answered(session, turnId, text, cwd) {
+    const exchange = this.exchanges?.get(session);
+    if (exchange && !sameFolder(cwd, exchange.cwd)) this.exchanges.delete(session);
+    else if (turnId && exchange?.turnId === turnId && exchange.owner === session.owner && exchange.tabId === session.tabId) {
+      exchange.response = excerpt(text);
+    }
+  }
+
+  recentExchange(tabId, id, folder) {
+    const session = this.sessions.get(id);
+    const exchange = this.exchanges?.get(session);
+    const pending = session?.state === 'working' || session?.state === 'waiting';
+    const status = pending ? 'pending' : 'unknown';
+    if (!exchange || exchange.tabId !== tabId || session.turnId !== exchange.turnId ||
+        !sameFolder(exchange.cwd, folder)) return { status };
+    const { prompt, response } = exchange;
+    return { status: response ? 'answered' : status,
+      lastPromptAt: session.lastPromptAt, prompt, response };
   }
 
   // What an agent reports of its conversations, applied by that agent's rules: Claude's reports
@@ -280,6 +337,7 @@ class ConversationStore extends EventEmitter {
   // The observer supplies the records; the agent knows which of them name the conversation.
   updateTranscript(session, records) {
     rulesOf(session).transcript?.update(session, records);
+    if (session.startedHere) session.verifiedTitle = titleOf(session);
   }
 
   // The tab's processes are gone. `keepRows`: the tab stays open (suspended, stopped for an
@@ -435,7 +493,12 @@ class ConversationStore extends EventEmitter {
     return [...this.sessions]
       .filter(([, s]) => s.tabId === tabId && this.resumable(s))
       .sort(([, a], [, b]) => a.seq - b.seq)
-      .flatMap(([id, s]) => rulesOf(s).save?.(id, s) ?? []);
+      .flatMap(([id, s]) => {
+        const saved = rulesOf(s).save?.(id, s);
+        if (!saved) return [];
+        if (!s.cwd || s.mixedFolders) return saved;
+        return { ...saved, singleFolder: true, ...(hasVerifiedTitle(s) && { verifiedTitle: true }) };
+      });
   }
 
   // Brings back what history() saved, as idle rows that run nothing until one is clicked.
@@ -447,7 +510,11 @@ class ConversationStore extends EventEmitter {
       const lastPromptAt = Number.isSafeInteger(item.lastPromptAt) && item.lastPromptAt > 0
         ? Math.min(item.lastPromptAt, this.now()) : 0;
       this.lastPromptAt = Math.max(this.lastPromptAt, lastPromptAt);
-      const row = { tabId, lastPromptAt, restored: true, lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
+      // Older rows only recorded the last cwd. A matching folder cannot
+      // prove that the title and prompt time came from that folder.
+      const mixedFolders = item.singleFolder !== true || !text('cwd') || item.mixedFolders === true;
+      const row = { tabId, lastPromptAt, mixedFolders, restored: true,
+        lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
         state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false, unobserved: true };
       // A saved row that names no agent is Claude's. This is the one place that reads one so.
       // eslint-disable-next-line no-restricted-syntax -- saved data is the one place to fill it in
@@ -455,7 +522,8 @@ class ConversationStore extends EventEmitter {
       // A row of an unknown agent, or one whose ID its agent cannot read, is left out.
       const saved = providerOf(agent)?.conversations.restore?.(tabId, item, text);
       if (!saved || this.sessions.has(saved.id)) continue;
-      this.add(saved.id, { ...row, provider: agent, ...saved.fields });
+      const session = this.add(saved.id, { ...row, provider: agent, ...saved.fields });
+      if (!mixedFolders && item.verifiedTitle === true) session.verifiedTitle = titleOf(session);
     }
     this.emit('change', tabId);
   }
@@ -527,7 +595,8 @@ class ConversationStore extends EventEmitter {
   identity(tabId, id) {
     const session = this.sessions.get(id);
     if (!session || session.tabId !== tabId || session.archived || !session.conversation) return null;
-    return { seq: session.seq, ...activitySnapshot(session) };
+    return { seq: session.seq, ...(session.mixedFolders && { mixedFolders: true }),
+      ...(hasVerifiedTitle(session) && { verifiedTitle: true }), ...activitySnapshot(session) };
   }
 
   snapshot() {

@@ -95,6 +95,7 @@ function eventQueue(send) {
     // Each tool call names its own thread: never folded.
     if (event.threadId && event.type !== 'codex-tool-call' && last?.type !== 'codex-tool-call'
       && last?.threadId === event.threadId && last.state === event.state && last.ended === event.ended
+      && last.cwd === event.cwd && last.verifiedTitle === event.verifiedTitle
       && !last.submitted && !event.submitted
       && !last.activityEvent && !event.activityEvent && last.type !== 'codex-progress' && event.type !== 'codex-progress'
       && last.turnId === event.turnId && !last.outcome && !event.outcome && !last.started && !event.started

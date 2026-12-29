@@ -1,4 +1,5 @@
 // Claude Code's chat panel, as the shared chat modules ask about it (providers.js).
+const { CLAUDE_SUGGESTIONS } = require('./suggestions');
 const { reactChatStarted } = require('../../conversations/webview-react');
 const { t } = require('../../i18n');
 const { AGENTS } = require('../agents');
@@ -29,4 +30,7 @@ module.exports = {
   probe: { id: shownClaudeSession },
   // Its input takes the focus a moment after its window does (CHAT_FOCUS_GUARD in chat-frames.js).
   focusGuard: true,
+  loaded(frame) {
+    frame.executeJavaScript(CLAUDE_SUGGESTIONS).catch(() => {});
+  },
 };

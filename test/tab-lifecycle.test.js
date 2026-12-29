@@ -835,7 +835,8 @@ function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}
   const file = path.join(dir, 'tabs.json');
   const tabs = Array.from({ length: count }, (_, i) => ({
     folder: folder(String(i)), provider: 'codex', port: 4100 + i,
-    conversations: [{ agent: 'codex', threadId: `thread-${i}`, title: 'Saved' }],
+    conversations: [{ agent: 'codex', threadId: `thread-${i}`, title: 'Saved', cwd: folder(String(i)),
+      ...(i === 0 ? { singleFolder: true } : {}) }],
   }));
   const repo = folder('primary').toLowerCase();
   const saved = { tabs, active: tabs.at(-1)?.folder || null, ports: { [folder('closed')]: 4900 },
@@ -868,6 +869,8 @@ test('restoring 60 tabs publishes one complete session before normal saves resum
   assert.deepEqual(snapshot.tabs.map(({ folder, port, provider, conversations }) =>
     [folder, port, provider, conversations[0].threadId]), saved.tabs.map((tab) =>
     [tab.folder, tab.port, tab.provider, tab.conversations[0].threadId]));
+  assert.equal(snapshot.tabs[0].conversations[0].singleFolder, true);
+  assert.equal(snapshot.tabs[1].conversations[0].singleFolder, undefined);
   assert.equal(snapshot.active, saved.active);
   assert.deepEqual(snapshot.ports, saved.ports);
   assert.deepEqual(snapshot.panelWidths, saved.panelWidths);

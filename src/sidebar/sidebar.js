@@ -18,8 +18,6 @@ const WAITING_SHORT = t('Waiting');
 const SOURCE_LABELS = { ghq: 'ghq', config: t('Added by hand'), open: t('Open tab') };
 // A folder in WSL: \\wsl.localhost\<distribution>\... (or \\wsl$\...).
 const WSL_PATH = /^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]+([^\\/]+)/i;
-// The main worktree's row name. Its folder is the repository itself, so the folder name would
-// only repeat the repository's, and "main" would read as the branch.
 const PRIMARY = 'primary';
 // The group of open folders outside any git repository.
 const OTHER_KEY = '<other>';

@@ -61,6 +61,10 @@ test('the queue preserves request changes and interrupted outcomes across identi
   const base = { threadId: 't', turnId: 'a', state: 'waiting' };
   const events = [
     { ...base, started: true },
+    { ...base, cwd: 'a', title: 'local', verifiedTitle: true },
+    { ...base, cwd: 'a', title: 'imported' },
+    { ...base, cwd: 'b' },
+    { ...base, cwd: 'a' },
     { ...base, pending: [{ id: 0, kind: 'approval' }] },
     { ...base, pending: [{ id: 1, kind: 'question' }] },
     { ...base, state: 'idle', outcome: 'interrupted' },

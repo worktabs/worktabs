@@ -51,6 +51,36 @@ function setup({ select = {}, state = {} } = {}) {
   return { rows, calls, activityClocks };
 }
 
+test('Projects marks the main worktree with a house and shows the current branch once', () => {
+  const { rows } = setup({ select: { branchOf: model.branchOf } });
+  const folder = { path: '/repo', name: 'primary', main: true, branch: 'main' };
+  const row = rows.renderFolder({ ...folder, tab: { server: 'running', branch: 'feature/editor' } });
+  assert.equal(row.querySelector('.worktree-home').getAttribute('aria-label'), 'Main worktree');
+  assert.equal(row.querySelector('.name').textContent, 'feature/editor');
+  assert.equal(row.querySelector('.branch'), null);
+  assert.match(row.title, /Main worktree\nBranch: feature\/editor/);
+  assert.equal(rows.renderFolder({ ...folder, branch: null }).querySelector('.name').textContent, 'HEAD');
+  const linked = rows.renderFolder({ ...folder, main: false, name: 'editor' });
+  assert.equal(linked.querySelector('.worktree-home'), null);
+  assert.equal(linked.querySelector('.name').textContent, 'editor');
+  assert.equal(linked.querySelector('.branch').textContent, 'main');
+});
+
+test('Projects shows just the positive Git counts, with exact totals on hover and for screen readers', () => {
+  const { rows } = setup();
+  const folder = { path: '/repo', name: 'primary', main: true, branch: 'main' };
+  const render = (uncommitted, unpushed) => rows.renderFolder({ ...folder, counts: { uncommitted, unpushed } });
+  assert.equal(render(0, 0).querySelector('.git-counts'), null);
+  assert.equal(render(1, null).querySelector('.unpushed'), null);
+  assert.equal(render(0, 2).querySelector('.uncommitted'), null);
+  const row = render(104, 1);
+  assert.equal(row.querySelector('.uncommitted').textContent, '99+');
+  assert.equal(row.querySelector('.uncommitted').getAttribute('aria-label'), '104 uncommitted files');
+  assert.equal(row.querySelector('.unpushed').textContent, '1');
+  assert.equal(row.querySelector('.unpushed').title, '1 unpushed commit');
+  assert.match(row.title, /104 uncommitted files\n1 unpushed commit/);
+});
+
 test('Projects updates the inline time and keeps progress in the tooltip and accessible label', () => {
   const { rows, activityClocks } = setup({ select: { movedTo: () => 'feature' } });
   const row = rows.renderConversation({ id: 'tab' }, {

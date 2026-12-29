@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('host', {
   getState: () => ipcRenderer.invoke('tabs:get'),
   getRepos: () => ipcRenderer.invoke('repos:get'),
   getWorktrees: (repo) => ipcRenderer.invoke('repos:worktrees', repo),
+  worktreeCounts: (folder) => ipcRenderer.invoke('worktrees:counts', folder),
   onUpdate: (callback) => ipcRenderer.on('tabs:update', (_event, state) => callback(state)),
   onRepos: (callback) => ipcRenderer.on('repos:update', (_event, repos) => callback(repos)),
   onReloadWorktrees: (callback) => ipcRenderer.on('worktrees:reload', (_event, repos) => callback(repos)),

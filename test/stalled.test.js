@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { git, makeRepo, tempDir } = require('./support');
 const {
-  DAY, FACTS_TTL, createPullMemo, createStalledFeed, lastTouch, readChanges, readWorktreeFacts, selectStalled, stalledDays, statusFiles,
+  DAY, FACTS_TTL, createPullMemo, createStalledFeed, lastTouch, readChanges, readWorktreeCounts, readWorktreeFacts, selectStalled, stalledDays, statusFiles,
 } = require('../src/repos/stalled');
 const stalledModel = require('../src/harness-view/stalled-model');
 const { createVisualizer } = require('../src/window/visualizer');
@@ -83,6 +83,7 @@ test('a worktree\'s facts come from git and the times of its changed files', asy
   assert.ok(Math.abs(facts.commitAt - Date.now()) < 60 * 60 * 1000);
   // Without a remote nothing could have been pushed.
   assert.equal(facts.unpushed, null);
+  assert.deepEqual(await readWorktreeCounts(folder, runGit), { uncommitted: 3, unpushed: null });
 
   const remote = path.join(dir, 'remote.git');
   git(dir, 'init', '-q', '--bare', remote);
@@ -90,6 +91,13 @@ test('a worktree\'s facts come from git and the times of its changed files', asy
   git(repo, 'push', '-q', 'origin', 'main');
   const pushed = await readWorktreeFacts(folder, { git: runGit, stat });
   assert.equal(pushed.unpushed, 1);
+  // Projects counts staged and unstaged edits to one file once, even on a branch with no upstream.
+  git(folder, 'add', 'README.md');
+  fs.appendFileSync(changed, 'more');
+  assert.deepEqual(await readWorktreeCounts(folder, runGit), { uncommitted: 3, unpushed: 1 });
+  assert.deepEqual(await readWorktreeCounts(repo, runGit), { uncommitted: 0, unpushed: 0 });
+  git(folder, 'push', '-q', 'origin', 'HEAD:other');
+  assert.deepEqual(await readWorktreeCounts(folder, runGit), { uncommitted: 3, unpushed: 0 });
   // A clean worktree has no change time.
   const clean = await readWorktreeFacts(repo, { git: runGit, stat });
   assert.deepEqual([clean.uncommitted, clean.changeAt, clean.unpushed], [0, 0, 0]);

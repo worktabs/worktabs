@@ -59,7 +59,12 @@ async function start(router, pending, prompt, current) {
   });
   if (!found || !current() || entry.status !== 'opening') return false;
   const [proc, link] = found;
-  const result = await link.send({ type: 'start', cwd: tab.folder, text: prompt, title: pending.title });
+  if (pending.wsl) {
+    if (!await router.checkWsl(pending, proc)) return true;
+    const links = router.delivery.links.runs.get(tab.id)?.links;
+    if (!current() || links?.size !== 1 || links.get(proc) !== link) return false;
+  }
+  const result = await link.send({ type: 'start', cwd: pending.wsl?.path ?? tab.folder, text: prompt, title: pending.title });
   if (entry.status !== 'opening') {
     // Its prompt can turn up before the receipt and start the assignment first: show it all the same.
     if (entry.status === 'started' && result.status === 'delivered' && result.thread) router.runtime.reveal?.(tab, result.thread, entry.provider);

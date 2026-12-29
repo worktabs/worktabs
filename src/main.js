@@ -103,7 +103,7 @@ const { HarnessRecord } = require('./harness/harness-record');
 const { prepareWeb, startWeb } = require('./harness/visualizer-tools');
 const { teamSources, startTeam } = require('./harness/team-sources');
 const { createVisualizer } = require('./window/visualizer');
-const { createPullMemo, createStalledFeed, readChanges, readWorktreeFacts } = require('./repos/stalled');
+const { createPullMemo, createStalledFeed, readChanges, readWorktreeCounts, readWorktreeFacts } = require('./repos/stalled');
 const { usageSources } = require('./usage/usage-sources');
 const { createUsageFeed } = require('./usage/usage-view');
 const { worktreeLister } = require('./usage/worktree-paths');
@@ -1813,6 +1813,7 @@ registerIpc(ipcMain, appIpcRoutes({
     await Promise.all([refreshRepos({ again: true }), lifecycle.refreshWslRepos()]);
     return repoMessage();
   },
+  worktreeCounts: (folder) => readWorktreeCounts(folder, runGit),
   listWorktrees, rememberWorktrees, gitMessage, confirmRemoveWorktree, addWorktreeDialog,
   addingTo, describeTask, planWorktree, addWorktreeTab,
   suggestBranch: suggestWorktreeBranch,
@@ -1828,7 +1829,7 @@ registerIpc(ipcMain, appIpcRoutes({
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
     agent: localMcpAction((agent, changes) => localMcp.setAgent(agent, changes)),
     port: localMcpAction((port) => localMcp.setPort(port)),
-    add: localMcpAction((name, preset) => localMcp.addClient(name, preset)),
+    add: localMcpAction((name, preset, read) => localMcp.addClient(name, preset, read)),
     update: localMcpAction((id, changes) => localMcp.updateClient(id, changes)),
     rotate: localMcpAction((id) => localMcp.rotate(id)),
     remove: localMcpAction((id) => localMcp.removeClient(id)),
@@ -1986,8 +1987,9 @@ app.whenReady().then(async () => {
       hooks, changed: pushState, ask: messageBox, providers: () => config.agents, tabId: tabIdFor,
       destinations: { hosts: outboundHosts, recording: () => config.outboundRecording },
       policy: async (tab, agent) => {
-        // A child assignment can arrive before its new tab has a launch profile.
-        if (accounts) {
+        // A new tab may still be applying the launch profile or starting the WSL agent
+        // that locates Claude's settings in the distribution.
+        if (accounts || parseWslPath(tab.folder)) {
           await lifecycle.starts.get(tab.id);
           if (tab.server !== 'running') return 'unknown';
         }
