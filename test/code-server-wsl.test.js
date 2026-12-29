@@ -477,3 +477,29 @@ test('a Codex wrapper\'s delivery stream in WSL writes through the agent and end
   late.onClose(() => ends.push(11));
   assert.deepEqual(ends, [7, 8, 9, 10, 11]);
 });
+
+test('only an idle, opted-in SSH installation advertises the helper terminal profile', async t => {
+  const { manager, files } = distro(t, { extensions: [] });
+  manager.host = 'lab';
+  let active = false;
+  manager.wsl.request = async () => ({ active, terminalProfile: true });
+  const id = 'worktabs.worktabs-helper';
+  const pkg = require('../helper-extension/package.json');
+  assert.equal(pkg.contributes.terminal, undefined);
+  const relativeLocation = id + '-' + pkg.version;
+  const file = manager.extensionsDir + '/' + relativeLocation + '/package.json';
+  const index = [{ identifier: { id }, relativeLocation, version: pkg.version }];
+  files.set(file, JSON.stringify(pkg));
+  manager.wsl.readFile = async name => name.endsWith('/extensions.json') ? JSON.stringify(index) : files.get(name) ?? null;
+  const profile = () => JSON.parse(files.get(file)).contributes.terminal?.profiles[0];
+  manager.persistent = true;
+  active = true;
+  await manager.syncExtensions();
+  assert.equal(profile(), undefined);
+  active = false;
+  await manager.syncExtensions();
+  assert.deepEqual(profile(), { id: 'worktabs.ssh', title: 'Worktabs SSH' });
+  manager.persistent = false;
+  await manager.syncExtensions();
+  assert.equal(profile(), undefined);
+});

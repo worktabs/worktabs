@@ -1434,6 +1434,7 @@ async function chooseFolder() {
 
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
   accountMenu: repo => accounts?.menu(repo) || [],
+  persistent: tab => !!codeServers.forFolder(tab.folder)?.persistent,
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
   tabs, order: () => lifecycle.order, remotes: () => repositories.remotes, owned: () => repositories.owned,
   chooseFolder, addRepository, openTab,

@@ -189,7 +189,9 @@ class WslDistro extends EventEmitter {
     proc.stderr.on('data', (text) => {
       agent.stderr = (agent.stderr + text).slice(-4000);
     });
-    readline.createInterface({ input: proc.stdout }).on('line', (line) => { if (this.agent === agent) this.onLine(line); });
+    const lines = readline.createInterface({ input: proc.stdout });
+    lines.on('line', (line) => { if (this.agent === agent) this.onLine(line); });
+    lines.on('error', () => proc.kill());
     const gone = (reason) => {
       if (this.agent !== agent) return;
       this.agent = null;

@@ -1,3 +1,5 @@
 {
+  "Reconnect the SSH tab before opening a terminal.": "SSH タブに再接続してからターミナルを開いてください。",
+  "Could not start the SSH terminal.": "SSH ターミナルを起動できませんでした。",
   "Could not open the file with the default app.": "既定のアプリでファイルを開けませんでした。"
 }

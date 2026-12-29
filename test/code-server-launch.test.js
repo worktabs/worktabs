@@ -494,3 +494,18 @@ test('sanitizedError keeps paths, credentials and secret-looking values out of o
   assert.ok(long.endsWith('…'));
   assert.equal(sanitizedError(undefined), '');
 });
+
+test('an opted-in SSH profile takes over + and restores the old default when disabled', async t => {
+  const userDataDir = tempDir(t);
+  const file = path.join(userDataDir, 'User', 'settings.json');
+  const key = 'terminal.integrated.defaultProfile.linux';
+  const start = sshTerminal => prepareLaunch({ files: localFiles, extensionsDir: path.join(userDataDir, 'extensions'),
+    userDataDir, sshTerminal, prepare: async () => null });
+  const profile = async () => JSON.parse(await localFiles.read(file))[key];
+  await localFiles.write(file, JSON.stringify({ [key]: 'zsh' }));
+  await start(true);
+  assert.equal(await profile(), 'Worktabs SSH');
+  await start(true);
+  await start(false);
+  assert.equal(await profile(), 'zsh');
+});

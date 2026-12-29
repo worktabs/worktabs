@@ -44,8 +44,11 @@ async function supervise(t, home, file, closeClients) {
     assert.equal(log, '');
   });
   const socket = () => fs.readdirSync(home).find(name => name.endsWith('.sock'));
-  await until(socket);
-  assert.equal(fs.statSync(path.join(home, socket())).mode & 0o777, 0o600);
+  // The directory entry appears before the listening callback sets its mode.
+  await until(() => {
+    const name = socket();
+    return name && (fs.statSync(path.join(home, name)).mode & 0o777) === 0o600;
+  });
 }
 
 test('SSH quit and connection loss detach a running job, explicit close stops it', linux, async (t) => {
@@ -184,3 +187,29 @@ for (const explicit of [true, false]) {
     await stopped;
   });
 }
+
+test('explicit stop includes late editor group members that its wrapper leaves behind', linux, async t => {
+  const home = tempDir(t);
+  const wsl = new WslDistro('ssh:lab');
+  wsl.program = 'env';
+  wsl.wslArgs = (command, args) => ['XDG_RUNTIME_DIR=' + home, 'PATH=' + home, command, ...args];
+  await supervise(t, home, agent, () => wsl.stopAgent());
+  await wsl.startAgent(process.execPath, agent, 'original', 'a'.repeat(64));
+  const dir = path.join(home, 'profile');
+  const name = 'tab:1';
+  const editor = { tabId: 'tab', folder: home };
+  await wsl.request({ op: 'reserveEditor', name, dir });
+  const ready = once(wsl, 'output');
+  const wrapper = `
+    process.on('SIGTERM', () => {
+      require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'ignore' }).unref();
+      process.exit();
+    });
+    console.log('ready');
+    setInterval(() => {}, 1000);
+  `;
+  await wsl.request({ op: 'start', name, editor, editorDir: dir, command: process.execPath, args: ['-e', wrapper] });
+  await ready;
+  await wsl.request({ op: 'stopEditor', ...editor }, 10000);
+  assert.equal((await wsl.request({ op: 'reserveEditor', name: 'tab:2', dir })).reserved, true);
+});

@@ -26,7 +26,7 @@ function githubPages() {
 
 function createMenus({ popup, platform = process.platform, tabs, order, remotes, owned,
   chooseFolder, addRepository, openTab, accountMenu = (_repo) => [],
-  restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
+  persistent = (_tab) => false, restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
   openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner, cloneByUrl = () => {} }) {
   // The "+" at the top of the side bar: only ways to add something to it. "Clone repository…"
@@ -72,9 +72,14 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
     const tab = tabs.get(id);
     if (!tab) return;
     const running = tab.server === 'running';
+    const supervised = persistent(tab);
+    const reconnect = supervised && !running && tab.server !== 'starting';
     const [removable, branchItems] = await Promise.all([removableWorktree(tab.folder), branchPageItems(tab.folder)]);
     popup([
-      { label: t('Restart'), click: () => restartServer(tab) },
+      { label: reconnect ? t('Reconnect') : t('Restart'), click: () => {
+        if (reconnect && (tab.server === 'running' || tab.server === 'starting')) return;
+        restartServer(tab);
+      } },
       { label: t('Suspend'), enabled: running, click: () => suspendTab(tab) },
       { label: t('Reload'), enabled: running, click: () => reloadTab(tab) },
       { type: 'separator' },
@@ -83,7 +88,7 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
       ...copyPathItems(tab.folder),
       { label: t('Developer tools'), click: () => tab.view.webContents.openDevTools({ mode: 'detach' }) },
       { type: 'separator' },
-      { label: t('Close'), click: () => closeTab(id) },
+      { label: supervised ? t('Stop and close') : t('Close'), click: () => closeTab(id) },
       ...(removable ? [{ label: t('Remove worktree…'), click: () => confirmRemoveWorktree(tab.folder) }] : []),
     ]);
   }

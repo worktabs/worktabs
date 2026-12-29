@@ -80,3 +80,13 @@ test('persistent SSH tabs avoid idle suspension and warn when detached jobs may 
   assert.deepEqual(suspended, [['local', { force: true }]]);
   assert.match((await risks.stopRisks(tabOf('ssh', { server: 'stopped' })))[0], /still be running/);
 });
+
+test('closing live persistent terminals needs explicit confirmation, while quitting detaches', async () => {
+  const tab = tabOf('ssh');
+  const { risks, asked } = setup([tab], { answer: 1, persistent: () => true });
+  assert.equal(await risks.confirmStop(tab, 'close'), false);
+  assert.match(asked[0].detail, /SSH terminals/);
+  assert.deepEqual(await risks.riskLines(['ssh']), []);
+  assert.equal(await risks.confirmCloseTogether([tab], 'group'), false);
+  assert.equal(await risks.confirmStop(tab, 'restart'), true);
+});

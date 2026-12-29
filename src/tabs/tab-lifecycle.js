@@ -222,6 +222,7 @@ class TabLifecycle {
       if (account?.accountLabel) tab.accountLabel = account.accountLabel;
       if (account?.accountEnv?.CLAUDE_CONFIG_DIR) tab.claudeDir = account.accountEnv.CLAUDE_CONFIG_DIR;
       tab.server = 'running';
+      result.connected?.();
       this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
       const navigation = this.deps.navigate(tab, manager.folderUrl(result.port, tab.folder));
@@ -291,7 +292,10 @@ class TabLifecycle {
     run.cancel();
     this.cleanup(run.tab, true, 'exited');
     run.tab.server = 'stopped';
-    run.tab.error = this.deps.exitError(code);
+    if (run.manager.persistent) {
+      run.tab.error = t('SSH disconnected. Select the tab to reconnect. Jobs may still be running on the host.');
+      this.deps.placeholder(run.tab, 'disconnected', run.tab.error);
+    } else run.tab.error = this.deps.exitError(code);
     this.notify();
   }
 

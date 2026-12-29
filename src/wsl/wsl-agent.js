@@ -339,6 +339,9 @@ async function finishEditor(pid, fd) {
 // same tab, exact Linux folder and account-specific profile before receiving
 // the original socket and session key.
 const editors = new Map();
+// A shell can outlive its editor. Keep its folder and profile binding until
+// the last terminal exits or the user explicitly stops the tab.
+const terminals = new Map();
 
 // The wrapper can disappear from instances before the serving process
 // releases its profile. Wait through killTree's grace period and the group
@@ -350,6 +353,7 @@ async function waitForEditorRelease(tabId, editor) {
 }
 
 async function findEditor({ tabId, folder, dir }) {
+  terminals.get(tabId)?.check(folder, dir);
   const editor = editors.get(tabId);
   if (!editor) return {};
   const child = instances.get(editor.name);
@@ -360,9 +364,18 @@ async function findEditor({ tabId, folder, dir }) {
 
 async function stopEditor({ tabId, folder }) {
   const editor = editors.get(tabId);
+  const group = terminals.get(tabId);
+  if ((editor && editor.folder !== folder) || (group && group.folder !== folder)) {
+    throw new Error('This SSH tab is running with another folder');
+  }
+  if (group) {
+    await group.stop();
+    if (terminals.get(tabId) === group) terminals.delete(tabId);
+  }
   if (!editor) return {};
-  if (editor.folder !== folder) throw new Error('This SSH tab is running with another folder');
   await stop({ name: editor.name });
+  // The wrapper may already have exited when Close arrived.
+  finishStoppedGroup(editor.pid);
   return waitForEditorRelease(tabId, editor);
 }
 
@@ -380,6 +393,16 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
   const reservation = editorReservations.get(name);
   if ((reservation || editorDir !== undefined) && (!reservation?.ready || reservation.dir !== editorDir)) {
     throw new Error('Missing editor reservation');
+  }
+  let group;
+  if (editor?.terminals) {
+    const { SshTerminals } = require('./ssh-terminals');
+    group = terminals.get(editor.tabId) || new SshTerminals(editor.folder, editorDir, killTree, undefined, () => {
+      if (terminals.get(editor.tabId) === group) terminals.delete(editor.tabId);
+    });
+    group.check(editor.folder, editorDir);
+    terminals.set(editor.tabId, group);
+    Object.assign(env, group.start(editor.socket, command, userShellEnv()));
   }
   const child = spawn(command, args, {
     env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true,
@@ -403,6 +426,8 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
     if (ended) return;
     ended = true;
     if (instances.get(name) === child) instances.delete(name);
+    group?.detach();
+    if (group && !group.jobs.size) terminals.delete(editor.tabId);
     if (reservation) void finishEditor(child.pid, reservation.fd).then(() => {
       if (editor && editors.get(editor.tabId)?.name === name) editors.delete(editor.tabId);
     });
@@ -416,11 +441,19 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
   return { pid: child.pid };
 }
 
+// A serving process can fork a replacement while its wrapper is shutting
+// down. Orphans still belong to the editor's group, but no longer appear
+// under the original PID. Separate supervisor-owned shells are unaffected.
+function finishStoppedGroup(pid) {
+  if (editorGroups.has(pid) && editorGroupMembers(pid).length) signal([-pid], 'SIGKILL');
+}
+
 async function stop({ name }) {
   const child = instances.get(name);
   if (child?.pid) {
     child.stopping ||= killTree(child.pid);
     await child.stopping;
+    finishStoppedGroup(child.pid);
   }
   return {};
 }
@@ -822,8 +855,12 @@ const OPS = {
   unwatch,
   reserveEditor,
   releaseEditor,
-  hasEditors: () => ({ active: editors.size > 0 }),
-  findEditor,
+  hasEditors: () => ({ active: editors.size > 0, terminalProfile: true }),
+  announceHelper({ tabId, name }) {
+    if (editors.get(tabId)?.name === name) terminals.get(tabId)?.send({ announce: true });
+    return {};
+  },
+  findEditor: async params => ({ terminalProfile: true, ...await findEditor(params) }),
   stopEditor,
   start,
   // Only the Team reader has a writable input pipe. The viewer can
@@ -844,6 +881,7 @@ async function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
   server?.close();
+  await Promise.all([...terminals.values()].map(group => group.stop()));
   await Promise.all([...instances.values()].map((child) => killTree(child.pid)));
   while (editorGroups.size) await sleep(50);
   if (socketDir) {
@@ -948,6 +986,7 @@ function supervise() {
     socket.on('error', () => socket.destroy());
     socket.setTimeout(10000, () => socket.destroy());
     const lines = readline.createInterface({ input: socket });
+    lines.on('error', () => socket.destroy());
     lines.once('line', async (line) => {
       let init;
       try { init = JSON.parse(line); } catch { socket.destroy(); return; }
@@ -980,7 +1019,7 @@ function supervise() {
   listener.listen(file, () => fs.chmodSync(file, 0o600));
   // A service with no client or jobs need not keep running after logout.
   setInterval(() => {
-    if (!attachment && !instances.size && !editorGroups.size) shutdown();
+    if (!attachment && !instances.size && !editorGroups.size && !terminals.size) shutdown();
   }, 30000).unref();
 }
 
