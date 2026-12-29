@@ -6,6 +6,12 @@ const pullModel = (() => {
   const { axis, inScope, periodRange } = typeof module === 'object' ? require('./usage-model') : usageModel;
   const { median } = typeof module === 'object' ? require('./time-model') : timeModel;
 
+  // Where each field of a row is, as pullRows sends it. The Usage and Time views' rows have other
+  // layouts.
+  const ROW = { day: 0, repo: 1, flags: 2, pull: 3, tokens: 4, rounds: 5 };
+  // The pull request of a row whose tokens are in no merged one; else its index in `list`.
+  const NO_PULL = -1;
+
   // When a pull request's rework stands out: fix rounds, CI failures and pushes after it opened at
   // or above these.
   const ALERTS = { rounds: 3, ci: 1, pushes: 5 };
@@ -42,17 +48,17 @@ const pullModel = (() => {
    */
   function summarize(pulls, today, { scope = 'all', period = 'daily' } = {}) {
     const { monthly, keys, inPeriod } = periodRange(today, period, { dailyColumns: false });
-    // A row: [day, repository, flags, pull request (-1 for none), tokens, fix rounds].
-    const rows = pulls.rows.filter((row) => inScope(row[2], scope));
+    const rows = pulls.rows.filter((row) => inScope(row[ROW.flags], scope));
 
     // Each pull request's tokens in the scope, from all its days: work on it can start before
     // the period.
     const tokens = new Map();
     const rounds = new Map();
     for (const row of rows) {
-      if (row[3] < 0) continue;
-      tokens.set(row[3], (tokens.get(row[3]) || 0) + row[4]);
-      rounds.set(row[3], (rounds.get(row[3]) || 0) + (Number(row[5]) || 0));
+      const pull = row[ROW.pull];
+      if (pull === NO_PULL) continue;
+      tokens.set(pull, (tokens.get(pull) || 0) + row[ROW.tokens]);
+      rounds.set(pull, (rounds.get(pull) || 0) + (Number(row[ROW.rounds]) || 0));
     }
     // Rework that is not known stays null: a PR from before fix rounds were counted, or one
     // GitHub has not told about.
@@ -69,10 +75,10 @@ const pullModel = (() => {
     let outside = 0;
     const periodRepos = new Set();
     for (const row of rows) {
-      if (!inPeriod(row[0])) continue;
-      total += row[4];
-      if (row[3] < 0) outside += row[4];
-      periodRepos.add(row[1]);
+      if (!inPeriod(row[ROW.day])) continue;
+      total += row[ROW.tokens];
+      if (row[ROW.pull] === NO_PULL) outside += row[ROW.tokens];
+      periodRepos.add(row[ROW.repo]);
     }
     const amounts = merged.map((pull) => pull.tokens);
 

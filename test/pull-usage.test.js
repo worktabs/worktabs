@@ -8,6 +8,7 @@ const { activityArgs, mergedPullsQuery, readMergedPulls, readPushes, readRework,
 const { PullUsage, ghStatus, pullOf, FILE, SETTLE, TTL } = require('../src/usage/pull-usage');
 const { pullRows, usageData, keyOf } = require('../src/usage/usage-view');
 const { TokenUsage, dayOf } = require('../src/usage/token-usage');
+const pullModel = require('../src/harness-view/pull-model');
 
 const root = path.resolve('/work');
 const repo = path.join(root, 'app');
@@ -258,6 +259,38 @@ test('PRs are numbered by their first day, and each branch is asked about with a
     [keyOf(lib), { folder: lib, branches: new Map([['feat/a', '2026-12-07']]), days: new Map([['feat/a', new Set(['2026-12-07'])]]) }],
   ]);
   assert.deepEqual(data.status.map((item) => item.repo), [1, 2]);
+});
+
+test('the page reads each field of the rows where pullRows puts it', async (t) => {
+  const { usage } = pullUsage(tempDir(t), { answers: { 'feat/a': [pull(10, '2026-12-05')] } });
+  const tokens = (/** @type {number} */ n) => ({ claude: { m: [n, 0, 0, 0, 1] } });
+  const days = {
+    // Before the period: PR 10's all the same.
+    '2026-11-01': { [removed]: { 'feat/a': tokens(42) } },
+    '2026-12-05': { [repo]: { 'feat/a': tokens(1) } },
+    '2026-12-10': { [repo]: { 'feat/a': tokens(4) }, [other]: { main: tokens(8) } },
+  };
+  const rounds = { '2026-11-01': { [removed]: { 'feat/a': { claude: 2 } } }, '2026-12-05': { [repo]: { 'feat/a': { claude: 1 } } } };
+  const places = new Map([[removed, { repo, worktree: removed }], [repo, { repo, worktree: repo }]]);
+  const read = () => JSON.parse(JSON.stringify(pullRows(days, places, { repo, folder: repo }, usage, { rounds })));
+  read();
+  await usage.refresh();
+  const sent = read();
+  // PR index 0 and none (-1), in and out of the repository and the worktree.
+  assert.deepEqual(sent.rows, [
+    ['2026-11-01', 0, 1, 0, 42, 2], ['2026-12-05', 0, 3, 0, 1, 1], ['2026-12-10', 0, 3, -1, 4, 0], ['2026-12-10', -1, 0, -1, 8, 0],
+  ]);
+  const summary = (/** @type {any} */ pulls, /** @type {string} */ scope) => {
+    const { merged, tiles, repos } = pullModel.summarize(pulls, '2026-12-20', { scope });
+    return { merged: merged.map((item) => [item.number, item.tokens, item.rounds]), inside: tiles.inside, outside: tiles.outside, repos: repos.map((item) => [item.name, item.count]) };
+  };
+  // PR 10 has all its 43 tokens; the period has the 1 on its merge day, and those in no PR.
+  assert.deepEqual(summary(sent, 'all'), { merged: [[10, 43, 3]], inside: 1, outside: 12, repos: [['app', 1], [null, 0]] });
+  assert.deepEqual(summary(sent, 'repo'), { merged: [[10, 43, 3]], inside: 1, outside: 4, repos: [['app', 1]] });
+  assert.deepEqual(summary(sent, 'worktree'), { merged: [[10, 1, 1]], inside: 1, outside: 4, repos: [['app', 1]] });
+  // Rows without a count of fix rounds add none.
+  const uncounted = { ...sent, rows: sent.rows.map((/** @type {any[]} */ row) => row.slice(0, 5)) };
+  assert.deepEqual(summary(uncounted, 'all').merged, [[10, 43, 0]]);
 });
 
 test('usageData sends the PR rows with the usage', async (t) => {
