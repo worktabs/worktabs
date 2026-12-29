@@ -7,7 +7,7 @@ const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0 } = {}) => ({
   view: { webContents: { executeJavaScript: async () => unsaved } },
 });
 
-function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10, persistent } = {}) {
+function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10, persistent, hosted } = {}) {
   const asked = [];
   const suspended = [];
   const risks = createTabRisks({
@@ -18,7 +18,7 @@ function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idl
     },
     messageBox: async (options) => { asked.push(options); return { response: answer }; },
     activeId: () => active,
-    idleMinutes: idle, persistent,
+    idleMinutes: idle, persistent, hosted,
     suspend: (tab, options) => suspended.push([tab.id, options]),
     now: () => 60 * 60 * 1000,
   });
@@ -89,4 +89,25 @@ test('closing live persistent terminals needs explicit confirmation, while quitt
   assert.deepEqual(await risks.riskLines(['ssh']), []);
   assert.equal(await risks.confirmCloseTogether([tab], 'group'), false);
   assert.equal(await risks.confirmStop(tab, 'restart'), true);
+});
+
+test('stopping a hosted SSH editor warns without querying the viewer for unsaved edits', async () => {
+  const tab = tabOf('hosted');
+  tab.view.webContents.executeJavaScript = assert.fail;
+  const { risks, asked } = setup([tab], { answer: 1, persistent: () => true, hosted: () => true });
+  assert.match((await risks.stopRisks(tab))[0], /Unsaved changes/);
+  for (const action of ['suspend', 'restart', 'close']) {
+    assert.equal(await risks.confirmStop(tab, action), false);
+    assert.match(asked.at(-1).detail, /Unsaved changes/);
+  }
+  assert.equal(await risks.confirmCloseTogether([tab], 'group'), false);
+  assert.match(asked.at(-1).detail, /Unsaved changes/);
+  assert.match(asked.at(-1).detail, /SSH terminals/);
+  assert.deepEqual(await risks.riskLines([tab.id]), []);
+  assert.equal(await risks.confirmStop(tab, 'reload'), true);
+  tab.server = 'stopped';
+  assert.equal(await risks.confirmStop(tab, 'restart'), true);
+  assert.equal(asked.length, 4);
+  assert.equal(await risks.confirmStop(tab, 'close'), false);
+  assert.match(asked.at(-1).detail, /Unsaved changes/);
 });

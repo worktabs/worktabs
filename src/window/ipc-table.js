@@ -76,6 +76,7 @@ function appIpcRoutes(app) {
     },
     handle: {
       // ---- Tabs and the side bar
+      'hosted:request': withEvent((event, message) => app.hostedRequest(event, message)),
       'tabs:get': () => app.viewState(),
       'tabs:activate': (id) => app.activateTab(id),
       'tabs:close': (id) => app.closeTab(id),

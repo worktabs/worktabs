@@ -81,13 +81,14 @@ class WslCodeServerManager extends InstanceManager {
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
    *   windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
-   *   persistent?: boolean, runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
+   *   persistent?: boolean, hosted?: boolean, runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
    */
   constructor(options) {
     super();
     this.distro = options.distro;
     this.host = sshHost(this.distro);
     this.persistent = !!this.host && options.persistent === true;
+    this.hosted = this.persistent && options.hosted === true;
     this.dataDir = options.dataDir;
     this.version = options.version;
     this.download = options.download;
@@ -385,7 +386,7 @@ class WslCodeServerManager extends InstanceManager {
     const agentFile = `${this.base}/bin/wsl-agent.js`;
     await this.wsl.writeDirect(agentFile, await fs.promises.readFile(AGENT_SOURCE));
     if (this.persistent) {
-      for (const file of ['ssh-terminals.js', 'ssh-codex.js']) {
+      for (const file of ['ssh-terminals.js', 'ssh-codex.js', 'ssh-hosted.js']) {
         const source = path.join(__dirname, '..', 'wsl', file);
         await this.wsl.writeDirect(`${this.base}/bin/${file}`, await fs.promises.readFile(source));
       }
@@ -648,6 +649,12 @@ class WslCodeServerManager extends InstanceManager {
     }, 15000) : null;
     // A service from an earlier release may still have live editors.
     const existing = remote?.editor;
+    if (this.hosted && !remote?.hostedSupported) {
+      throw new Error(t('Stop the running SSH editors and restart Worktabs to update the SSH service.'));
+    }
+    if (existing && (existing.hosted === true) !== this.hosted) {
+      throw new Error(t('Stop and close this SSH tab before changing its hosted editor setting.'));
+    }
     const terminals = remote?.terminalProfile === true;
     const key = existing?.name ?? `${tabId}:${this.persistent ? crypto.randomUUID() : ++this.seq}`;
     // A disconnected agent may still have an editor writing to this profile.
@@ -698,7 +705,7 @@ class WslCodeServerManager extends InstanceManager {
       }
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       if (!existing) await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
-        editor: this.persistent ? { tabId, folder: linuxFolder, socket, terminals } : undefined,
+        editor: this.persistent ? { tabId, folder: linuxFolder, socket, terminals, hosted: this.hosted } : undefined,
         editorDir: this.host ? storage.userDataDir : undefined,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
           '--user-data-dir', storage.userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
@@ -720,6 +727,19 @@ class WslCodeServerManager extends InstanceManager {
       } : this.runtime;
       await waitReady({ port, runtime, current: () => this.isCurrent(tabId, instance),
         error: () => (instance.exit === undefined ? null : new Error(t('code-server ended ({reason})', { reason: instance.exit }))) });
+      if (this.hosted) {
+        try {
+          await this.wsl.request({ op: 'hosted', tabId, name: key }, 45000);
+        } catch (error) {
+          // An unsuccessful first browser launch leaves no usable editor.
+          // Never terminate another session because its viewer failed to reconnect.
+          if (!existing && this.isCurrent(tabId, instance) && !this.shuttingDown) {
+            await this.wsl.request({ op: 'stop', name: key }, 10000).catch(() => {});
+          }
+          throw error;
+        }
+        if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('SSH connection ended'));
+      }
       instance.started = true;
       if (!existing || !terminals) return { port, cookie };
       // The app accepts a helper registration only after the tab is running.
@@ -775,6 +795,14 @@ class WslCodeServerManager extends InstanceManager {
   stopAll() {
     super.stopAll();
     this.wsl.stopAgent();
+  }
+
+  async hostedRequest(tabId, message) {
+    const instance = this.instances.get(tabId);
+    if (!this.hosted || !instance?.started || instance.stopping || !message) throw new Error(t('Hosted editor unavailable'));
+    const result = await this.wsl.request({ op: 'hosted', tabId, name: instance.key, message }, 30000);
+    if (!this.isCurrent(tabId, instance)) throw new Error(t('SSH connection ended'));
+    return result.data;
   }
 
   folderUrl(port, folder) {

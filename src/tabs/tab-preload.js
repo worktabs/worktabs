@@ -85,4 +85,11 @@ if (scope.document && process.isMainFrame === false) {
   if (ipcRenderer.sendSync('outbound:cuts-webrtc') !== false) contextBridge.executeInMainWorld({ func: withoutPeers });
 }
 
+// The main process also checks the exact packaged URL and live tab instance.
+if (process.isMainFrame && scope.location?.protocol === 'file:' && scope.location.pathname.endsWith('/tabs/hosted.html')) {
+  const bridge = require('electron');
+  bridge.contextBridge.exposeInMainWorld('i18n', bridge.ipcRenderer.sendSync('i18n:get'));
+  bridge.contextBridge.exposeInMainWorld('hosted', { request: (message) => bridge.ipcRenderer.invoke('hosted:request', message) });
+}
+
 if (typeof module !== 'undefined') module.exports = { WEBVIEW_HOST, WEBVIEW_PATH, crossSiteSettings, watchConfiguration, withoutPeers };

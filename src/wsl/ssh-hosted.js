@@ -1,0 +1,205 @@
+// Runs beside code-server in the SSH supervisor. Chromium's debugging pipe stays
+// between parent and child. The bridge accepts only viewer input and JPEG requests.
+const { spawn } = require('node:child_process');
+const { createHash, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function browserPath(search) {
+  for (const dir of search.split(path.delimiter).filter(path.isAbsolute)) {
+    for (const name of ['chromium', 'chromium-browser', 'google-chrome']) {
+      const file = path.join(dir, name);
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+        if (fs.statSync(file).isFile()) return file;
+      } catch { /* Try the next installation. */ }
+    }
+  }
+  throw new Error('Install Chromium on the SSH host to keep the editor open');
+}
+
+function number(value, max, min = 0) {
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error('Invalid viewer input');
+  return value;
+}
+
+function string(value, length) {
+  if (typeof value !== 'string' || value.length > length) throw new Error('Invalid viewer text');
+  return value;
+}
+
+// Build a new parameter object for every command. No arbitrary DevTools
+// methods, target ids or extra parameters may come from a viewer.
+function inputCommand(msg) {
+  const modifiers = number(msg.modifiers ?? 0, 15);
+  if (msg.type === 'text') return { method: 'Input.insertText', params: { text: string(msg.text, 16384) } };
+  if (msg.type === 'key' && ['keyDown', 'keyUp'].includes(msg.event)) {
+    const key = string(msg.key, 64);
+    const text = msg.event === 'keyDown' && !(modifiers & 7)
+      ? (key === 'Enter' ? '\r' : [...key].length === 1 ? key : '') : '';
+    return { method: 'Input.dispatchKeyEvent', params: { type: msg.event, key, code: string(msg.code, 64),
+      windowsVirtualKeyCode: number(msg.keyCode, 255), modifiers, text, autoRepeat: msg.repeat === true } };
+  }
+  if (msg.type === 'mouse' && ['mousePressed', 'mouseReleased', 'mouseMoved', 'mouseWheel'].includes(msg.event) &&
+      ['none', 'left', 'middle', 'right'].includes(msg.button)) {
+    const wheel = msg.event === 'mouseWheel';
+    return { method: 'Input.dispatchMouseEvent', params: { type: msg.event, x: number(msg.x, 2559), y: number(msg.y, 1599),
+      modifiers, button: msg.button, buttons: number(msg.buttons ?? 0, 7), clickCount: number(msg.clickCount ?? 0, 3),
+      ...(wheel && { deltaX: number(msg.deltaX, 10000, -10000), deltaY: number(msg.deltaY, 10000, -10000) }) } };
+  }
+  throw new Error('Invalid viewer input');
+}
+
+class HostedEditor {
+  constructor({ bindPort, killTree }) {
+    this.bindPort = bindPort;
+    this.killTree = killTree;
+    this.ready = null;
+    this.stopped = null;
+    this.pending = new Map();
+    this.seq = 0;
+  }
+
+  async start(editor) {
+    if (this.stopped) throw new Error('Restart the SSH editor to reopen its browser');
+    this.ready ??= this.launch(editor).catch(async error => {
+      await this.stop();
+      throw error;
+    });
+    return this.ready;
+  }
+
+  async launch({ socket, folder, tabId, sessionKey }) {
+    const binary = browserPath(process.env.PATH || '');
+    const listener = this.listener = this.bindPort(0, socket);
+    await listener.bound;
+    if (this.stopped) throw new Error('Editor stopped');
+    // Cookies are scoped by hostname, so give each editor its own loopback hostname.
+    const origin = this.origin = 'http://' + randomUUID() + '.localhost:' + listener.server.address().port;
+    const profile = this.profile = fs.mkdtempSync(path.join(path.dirname(socket), 'browser-'));
+    const child = this.child = spawn(binary, ['--headless', '--remote-debugging-pipe', '--no-first-run',
+      '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-extensions',
+      '--disable-dev-shm-usage', '--user-data-dir=' + profile, 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: true });
+    const closed = () => this.stop();
+    child.once('error', closed);
+    child.once('exit', closed);
+    this.pipe = /** @type {import('node:stream').Writable} */ (child.stdio[3]);
+    this.pipe.on('error', closed);
+    const reader = /** @type {import('node:stream').Readable} */ (child.stdio[4]);
+    reader.on('error', closed);
+    reader.on('end', closed);
+    let buffer = '';
+    reader.setEncoding('utf8');
+    reader.on('data', chunk => {
+      const messages = (buffer + chunk).split('\0');
+      buffer = messages.pop();
+      if (buffer.length > 8 * 1024 * 1024) return closed();
+      for (const message of messages) {
+        try { this.receive(JSON.parse(message)); } catch { closed(); }
+      }
+    });
+    const { targetId } = await this.call('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await this.call('Target.attachToTarget', { targetId, flatten: true });
+    this.sessionId = sessionId;
+    const { success } = await this.call('Network.setCookie', {
+      url: origin + '/', name: 'code-server-session-' + tabId, value: sessionKey, httpOnly: true, sameSite: 'Lax',
+    });
+    if (!success) throw new Error('Could not authenticate the hosted editor');
+    await this.call('Page.enable');
+    await this.call('Fetch.enable', { patterns: [{ resourceType: 'Document' }] });
+    const { errorText } = await this.call('Page.navigate', { url: origin + '/?folder=' + encodeURIComponent(folder) });
+    if (errorText) throw new Error('Could not open the hosted editor');
+    await this.call('Page.bringToFront');
+  }
+
+  receive({ id, result, error, method, params, sessionId }) {
+    if (id) {
+      const job = this.pending.get(id);
+      if (!job) return;
+      this.pending.delete(id);
+      clearTimeout(job.timer);
+      if (error) job.reject(new Error('Hosted browser command failed'));
+      else job.resolve(result);
+    } else if (sessionId === this.sessionId && method === 'Fetch.requestPaused') {
+      const { requestId, request } = params;
+      const allowed = new URL(request.url).origin === this.origin;
+      this.call(allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest',
+        allowed ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(() => this.stop());
+    } else if (sessionId === this.sessionId && method === 'Page.frameNavigated' && !params.frame.parentId &&
+        new URL(params.frame.url).origin !== this.origin) {
+      // Also cover top-level navigations that never made a network request.
+      void this.stop();
+    }
+  }
+
+  /** @returns {Promise<any>} */
+  call(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      if (this.stopped || this.pending.size >= 128) return reject(new Error('Hosted browser unavailable'));
+      const id = ++this.seq;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('Hosted browser timed out'));
+      }, 12000);
+      this.pending.set(id, { resolve, reject, timer });
+      this.pipe.write(JSON.stringify({ id, method, params, sessionId: this.sessionId }) + '\0');
+    });
+  }
+
+  async request(message) {
+    if (this.stopped || !this.sessionId) throw new Error('Restart the SSH editor to reopen its browser');
+    if (message.type !== 'frame') {
+      const { method, params } = inputCommand(message);
+      await this.call(method, params);
+      return;
+    }
+    // A new viewer can arrive while a capture for its predecessor is still
+    // pending. Make it poll again instead of failing or sharing that response.
+    if (this.capturing) return null;
+    const view = message.view && string(message.view, 64);
+    const width = number(message.width, 2560, 320);
+    const height = number(message.height, 1600, 200);
+    this.capturing = true;
+    try {
+      if (width !== this.width || height !== this.height) {
+        await this.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        this.width = width;
+        this.height = height;
+      }
+      const { data } = await this.call('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
+      string(data, 8 * 1024 * 1024);
+      // A fresh viewer always needs an image. An idle one only needs a
+      // small acknowledgement over SSH while the same image is on screen.
+      if (view) {
+        const hash = createHash('sha256').update(data).digest('hex');
+        if (this.lastFrame?.view === view && this.lastFrame.hash === hash) return '';
+        this.lastFrame = { view, hash };
+      }
+      return data;
+    } finally {
+      this.capturing = false;
+    }
+  }
+
+  stop() {
+    return this.stopped ??= this.close();
+  }
+
+  async close() {
+    for (const { timer, reject } of this.pending.values()) {
+      clearTimeout(timer);
+      reject(new Error('Hosted Chromium stopped. Check the installation and sandbox on the SSH host.'));
+    }
+    this.pending.clear();
+    const child = this.child;
+    if (child?.pid && child.exitCode == null && child.signalCode == null) await this.killTree(child.pid);
+    this.listener?.server.close();
+    for (const client of this.listener?.clients || []) client.destroy();
+    if (this.profile) {
+      try { fs.rmSync(this.profile, { recursive: true, force: true }); } catch { /* Private supervisor directory cleaned at exit. */ }
+    }
+  }
+}
+
+module.exports = { HostedEditor, inputCommand, browserPath };

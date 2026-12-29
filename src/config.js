@@ -21,6 +21,7 @@ const DEFAULTS = {
   repoSources: ['ghq', 'wsl'],
   // Opt in per alias. This setting never authorizes SSH connections.
   persistentSshHosts: [],
+  hostedSshHosts: [],
   // WSL distributions answered "Don't scan" in the side bar ("wsl:<distribution>"): not read,
   // and not asked about again.
   ignoredRepoSources: [],
@@ -135,6 +136,9 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.persistentSshHosts = Array.isArray(user.persistentSshHosts)
     ? user.persistentSshHosts.filter(host => typeof host === 'string' && /^[a-z0-9][a-z0-9._-]*$/i.test(host)).map(host => host.toLowerCase())
     : [];
+  const hosted = Array.isArray(user.hostedSshHosts) ? user.hostedSshHosts : [];
+  config.hostedSshHosts = config.persistentSshHosts.filter(alias =>
+    hosted.some(host => typeof host === 'string' && host.toLowerCase() === alias));
   config.ignoredRepoSources = Array.isArray(config.ignoredRepoSources) ? config.ignoredRepoSources.filter((source) => typeof source === 'string') : [];
   // Read the user's choices before filling in Claude for older profiles. A saved
   // session predating the agent settings must still restore without a prompt. A branchAgent left

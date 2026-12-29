@@ -13,7 +13,8 @@ function stopWords(action, name) {
 }
 
 // `activeId`, `idleMinutes` and `suspend` are for suspendIdleTabs.
-function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, persistent = (_tab) => false, now = Date.now }) {
+function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, persistent = (_tab) => false,
+  hosted = (_tab) => false, now = Date.now }) {
   // Number of editors with unsaved changes in the tab's VS Code (0 when it is not running).
   async function unsavedEditors(tab) {
     if (tab.server !== 'running') return 0;
@@ -28,6 +29,12 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
     const risks = detaching ? [] : sessionRisks(sessions.conversations(tab.id));
     if (!detaching && persistent(tab) && tab.server !== 'running') risks.push(t('An SSH editor and its jobs may still be running on the host.'));
     if (closing && persistent(tab)) risks.push(t('Closing the tab stops all its SSH terminals and their jobs.'));
+    // The viewer only shows pixels. It cannot count dirty editors in the
+    // browser that stays on Linux when the client detaches.
+    if (hosted(tab)) {
+      if (!detaching) risks.push(t('Unsaved changes in the hosted SSH editor may be lost.'));
+      return risks;
+    }
     const unsaved = await unsavedEditors(tab);
     if (unsaved === 1) risks.push(t('1 file is not saved. Its changes may be lost.'));
     else if (unsaved) risks.push(t('{count} files are not saved. Their changes may be lost.', { count: unsaved }));
@@ -63,6 +70,7 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
   // Asks before an action ('close', 'suspend', 'restart' or 'reload') that stops or reloads the
   // tab's VS Code. Resolves true to go ahead.
   async function confirmStop(tab, action) {
+    if (action === 'reload' && hosted(tab)) return true;
     if (action === 'restart' && persistent(tab) && tab.server !== 'running') return true;
     const risks = await stopRisks(tab, false, action === 'close');
     if (!risks.length) return true;

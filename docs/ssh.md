@@ -173,6 +173,25 @@ ls code-server
 ./code-server/<build>/lib/node bin/wsl-agent.js stop-supervisor
 ```
 
+### Keep the whole editor open on Linux (experimental)
+
+For a Claude Code or Codex conversation that must keep its original approval controls, run the tab’s browser on Linux from the start. The host can be command-line only. It needs a working sandboxed Chromium installation including its shared libraries, fonts for your languages, and enough memory for a browser per open tab. The user service must find `chromium`, `chromium-browser` or `google-chrome` on its PATH. Worktabs does not install a browser or disable its sandbox.
+
+Save your work and use **Stop and close** for the alias’s running tabs before changing modes. Add the alias to both settings, keep your repository entries and restart Worktabs.
+
+```json
+{
+  "persistentSshHosts": ["build-linux"],
+  "hostedSshHosts": ["build-linux"]
+}
+```
+
+Open the extension’s chat as usual. After quitting or losing SSH, reconnect to the same tab to see the live conversation, including unanswered questions. Only the viewer disconnects. Worktabs never clicks a choice or replays an input. If the connection drops as you submit something, check the conversation before acting again.
+
+- The viewer sends mouse, keyboard, committed IME text and plain-text paste over SSH and receives JPEG frames up to 2560 × 1600. A visible tab requests at most about 15 frames per second, less over slower links. Unchanged frames skip the image transfer. Scrolling and video can use substantial CPU and bandwidth. Reverse clipboard sync, file transfers, separate browser windows and features that inspect local chat frames are unavailable in this mode.
+- Use a trusted Linux host. Network requests made by the remote browser originate on that host, outside Worktabs’ local Electron network rules and reporting. The browser uses a private temporary profile and connects through a loopback port. Browser control stays on a private pipe.
+- **Stop and close**, suspension or editor restart ends the browser and deletes its temporary profile. Worktabs warns before stopping the hosted editor because the viewer cannot tell which files are unsaved. Browser or extension failure, service termination and a host restart can interrupt work. To return to the usual viewer, stop and close the tabs, remove the alias from `hostedSshHosts` and restart Worktabs.
+
 ## Current limits
 
 - Add SSH hosts and existing repositories in the settings file. To clone a new repository on the host, use Git there and add its path or refresh ghq.

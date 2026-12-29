@@ -321,9 +321,9 @@ function editorGroupMembers(pid) {
   return members;
 }
 
-async function finishEditor(pid, fd, codex) {
+async function finishEditor(pid, fd, codex, browser) {
   // Keep the profile locked until its Codex server has released the account.
-  await codex?.stop();
+  await Promise.all([codex?.stop(), browser?.stop()]);
   while (pid) {
     const members = editorGroupMembers(pid);
     if (!members.length) break;
@@ -341,6 +341,27 @@ async function finishEditor(pid, fd, codex) {
 // same tab, exact Linux folder and account-specific profile before receiving
 // the original socket and session key.
 const editors = new Map();
+// Keep live processes out of the serializable editor descriptor.
+const browsers = new Map();
+
+async function hosted({ tabId, name, message }) {
+  const editor = editors.get(tabId);
+  const child = instances.get(name);
+  if (!editor?.hosted || editor.name !== name || !child || child.stopping) throw new Error('Hosted editor unavailable');
+  let browser = browsers.get(name);
+  if (!message) {
+    if (!browser) {
+      const { HostedEditor } = require('./ssh-hosted');
+      browser = new HostedEditor({ bindPort, killTree });
+      browsers.set(name, browser);
+    }
+    await browser.start({ ...editor, tabId });
+    return {};
+  }
+  if (!browser) throw new Error('Hosted editor not started');
+  return { data: await browser.request(message) };
+}
+
 // A shell can outlive its editor. Keep its folder and profile binding until
 // the last terminal exits or the user explicitly stops the tab.
 const terminals = new Map();
@@ -430,7 +451,7 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
     if (child.pid) editorGroups.add(child.pid);
   }
   if (editor && child.pid) editors.set(editor.tabId, { name, dir: editorDir, folder: editor.folder,
-    socket: editor.socket, sessionKey: env['HASHED_PASSWORD'], pid: child.pid });
+    socket: editor.socket, sessionKey: env['HASHED_PASSWORD'], pid: child.pid, hosted: editor.hosted === true });
   instances.set(name, child);
   child.stdin?.on('error', () => {});
   for (const stream of [child.stdout, child.stderr]) {
@@ -445,7 +466,8 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
     if (instances.get(name) === child) instances.delete(name);
     group?.detach();
     if (group && !group.jobs.size) terminals.delete(editor.tabId);
-    if (reservation) void finishEditor(child.pid, reservation.fd, codex).then(() => {
+    if (reservation) void finishEditor(child.pid, reservation.fd, codex, browsers.get(name)).then(() => {
+      browsers.delete(name);
       if (editor && editors.get(editor.tabId)?.name === name) editors.delete(editor.tabId);
     });
     send({ event: 'exit', name, code });
@@ -877,7 +899,8 @@ const OPS = {
     if (editors.get(tabId)?.name === name) terminals.get(tabId)?.send({ announce: true });
     return {};
   },
-  findEditor: async params => ({ terminalProfile: true, ...await findEditor(params) }),
+  findEditor: async params => ({ terminalProfile: true, hostedSupported: true, ...await findEditor(params) }),
+  hosted,
   stopEditor,
   start,
   // Only the Team reader has a writable input pipe. The viewer can
