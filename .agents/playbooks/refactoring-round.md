@@ -5,7 +5,7 @@ when: Apply when asked to work through several Worktabs refactoring issues in or
 
 # Run a refactoring round
 
-Take the listed issues one at a time, with one goal and normally one PR per issue. For each issue, run the bundled playbook for its [type of work](#types-of-work), then Opening a PR and Shipping with the [Codex review playbook](codex-reviews.md). This file adds the order, records, outcomes and reports around them. For a full cycle, run the [discovery playbook](refactoring-discovery.md) first, then take the issues it creates.
+Take the listed issues one at a time, with one goal and one PR per issue. If an issue cannot be done in one PR, only its last PR uses `Closes`. For each issue, run the bundled playbook for its [type of work](#types-of-work), then Opening a PR and Shipping with the [Codex review playbook](codex-reviews.md). This file adds the order, records, outcomes and reports around them. For a full cycle, run the [discovery playbook](refactoring-discovery.md) first, then take the issues it creates.
 
 ## Permissions
 
@@ -28,7 +28,7 @@ Choose the type from what has to change, even if the issue title says otherwise.
 | --- | --- | --- | --- |
 | `refactor` | Refactoring | Pin the behavior with tests that pass on the old code | Old and new match in results, stored formats, public APIs, and the order and number of side effects |
 | `fix` | Bug fix | Reproduce the problem. Find the source of the expected behavior. Write a test that fails for that reason | The root cause is fixed, the test passes, and old and new differ only for the affected inputs |
-| `perf` | Perf issue | Pin the behavior. Measure a baseline | Behavior matches, and the measured work or time drops without moving the cost to another step |
+| `perf` | Perf issue | Pin the behavior. Measure a baseline | Behavior matches except for the redundant work that you listed before comparing, the measured work or time drops without moving the cost to another step, and the benefit is worth the change |
 | `test` | None. Use Opening a PR | Name the mistake that the tests miss now, and show that a planted copy of it passes | The new test catches the planted mistake, and production code is unchanged |
 | Behavior unclear | Investigation. Continue here afterwards instead of handing back | Search the docs, tests, issues and history for the intended behavior | The evidence settles it and the issue gets one of the types above, or it waits for a [decision](#decisions) |
 
@@ -36,14 +36,14 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 
 ## Before the first issue
 
-1. Read the parent, every listed issue and the current rules in [AGENTS.md](../../AGENTS.md). Check open PRs and worktrees for the same work.
+1. Read the parent, every listed issue and the current rules in [AGENTS.md](../../AGENTS.md). Follow this file as it is on the latest main, even if an issue links to an older copy. Check open PRs and worktrees for the same work.
 2. Write down the [permissions](#permissions), the order, the dependencies and the first guess at each type.
 3. In the main worktree, keep a checklist at `.audit/issue<parent>.todo.md` and a decision log at `.audit/issue<parent>.tsv`, using the **show-me-your-work** skill. If there is no parent, use the first issue's number. Add `.audit/` to the file that `git rev-parse --git-path info/exclude` prints. Both files must outlive the task worktrees.
 
 ## For each issue
 
 1. Confirm that the previous PR is merged. Its worktree must be gone, or you must have reported why the safeguards kept it. Only then create a worktree from the latest `origin/main`.
-2. Check that the issue still holds on that commit. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
+2. Check that the issue still holds on that commit. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Look for the same smell in other features too, and record anything outside the issue's goal as a candidate. Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
 3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before opening the PR and give each its own row.
 4. Choose the [verification methods](../../docs/agents/refactoring-verification.md) before editing. Log the choice, the reason and what stays unchecked.
 5. Settle the design with **architect** where the bundled playbook calls for it. Use the [techniques](../../docs/agents/refactoring-techniques.md) as vocabulary and choose from the code. Keep the change within the issue's goal.
@@ -55,7 +55,7 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 
 ## Outcomes
 
-Leaving the code alone is a valid result. Do not open a PR to have something to show. Each issue ends in one of these. Post the evidence and the reason as a comment on the issue for every outcome except the first.
+Leaving the code alone is a valid result. Do not open a PR to have something to show. Each issue ends in one of these. Post the evidence and the reason as a comment on the issue for every outcome except the first. Every comment in a round leaves out what a [readiness report](#readiness-report) leaves out.
 
 | Outcome | When | The issue |
 | --- | --- | --- |

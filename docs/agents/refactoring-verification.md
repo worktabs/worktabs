@@ -6,14 +6,16 @@ Reference for the [round](../../.agents/playbooks/refactoring-round.md) and [dis
 
 Except for a change to tests only, first compare the old and new code on the same inputs and count the differences. Load both versions from Git. Cover boundaries, missing and empty values, and random input. For async code, vary the order, cancellation and retries, and compare the order and number of side effects. Compare public APIs, saved data and messages too. For a fix, list the inputs that should differ before you run the comparison.
 
+Then prove that the comparison can fail. Run it against a copy with a planted mistake, as in [V2](#v2-prove-that-the-tests-can-fail). Print the settings that the comparison depends on, such as the time zone, and confirm that they took effect. This applies to every comparison. The V2 entries in the table below ask for the same proof of the tests that stay in the repository.
+
 | Change | Add |
 | --- | --- |
-| A rule or helper now shared by several callers | [V3](#v3-check-each-caller), and [V2](#v2-prove-that-the-tests-can-fail) at the boundaries |
+| A rule or helper now shared by several callers | [V3](#v3-check-each-caller), and V2 at the boundaries |
 | Dates, periods, limits or defaults | [V1](#v1-take-the-expected-value-from-the-specification) and V2 |
 | State, event order, or an operation on several targets | [V4](#v4-fail-at-each-position) |
 | Rows, indexes or stored formats | Feed the producer's real output to the consumer. V2 with two columns swapped |
 | A fix | A failing test whose expected value comes from V1. V3 for the callers that must not change |
-| Less copying or scanning | [V5](#v5-measure-the-whole-operation) |
+| Any `perf` change | [V5](#v5-measure-the-whole-operation) |
 | Tests only | V2 |
 | Page scripts, load order or the main process | A run in the real Electron page |
 

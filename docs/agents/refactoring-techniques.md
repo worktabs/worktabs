@@ -32,7 +32,7 @@ Size alone is not evidence. A long factory of small named functions, many option
 - The current code has a sound reason, such as a process boundary or an event that can arrive late.
 - Sharing would mix rules that are meant to differ.
 - The abstraction would be harder to follow than what it replaces.
-- No gain can be measured, and the code would not get easier to read.
+- The real benefit of a speedup cannot be confirmed. If the change also makes the code easier to read, judge it as a refactoring instead.
 - A supported release or stored file still needs the old behavior.
 - Another change already solved it.
 - The check shows that the problem does not exist.
