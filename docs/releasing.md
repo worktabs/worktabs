@@ -52,13 +52,13 @@ main takes changes only through pull requests, so the release commit goes throug
 
 ## Preview releases
 
-Use a preview to test changes on a branch such as `outbound`. First ship the channel setting in a stable release so users can opt in. Make sure the feature branch includes the same updater and release workflow. Pick a target version above the latest stable version. Use a new number for each preview, for example `v0.27.0-preview.1` followed by `v0.27.0-preview.2`.
+Use a preview to try what is on main before a stable release. Only users who [enabled previews](usage.md#preview-releases) are offered it. Pick a target version above the latest stable version. Use a new number for each preview, for example `v0.27.0-preview.1` followed by `v0.27.0-preview.2`.
 
-Cut each preview from a fresh, clean release branch at the feature branch tip. This keeps the version bump and generated changelog out of the feature branch.
+Cut each preview from a fresh, clean release branch at the tip of main. This keeps the version bump and generated changelog out of main. Push only the tag, not the branch.
 
 ```sh
 git fetch origin --tags
-git switch --no-track -c chore/preview-0-27-0-1 origin/outbound
+git switch --no-track -c chore/preview-0-27-0-1 origin/main
 npm ci
 npm version 0.27.0-preview.1
 node scripts/release-notes.js v0.27.0-preview.1
@@ -69,7 +69,7 @@ npm run typecheck
 npm test
 ```
 
-Read the notes and check the version before publishing. The notes cover the branch's changes since the last stable tag in its history. git-cliff ignores existing preview tags when grouping commits. The explicit version passed by `npm version` gives this preview its own heading on the release branch.
+Read the notes and check the version before publishing. The notes cover the changes since the last stable tag in main's history. git-cliff ignores existing preview tags when grouping commits. The explicit version passed by `npm version` gives this preview its own heading on the release branch.
 
 ```sh
 git add package.json package-lock.json CHANGELOG.md
@@ -80,7 +80,7 @@ git push origin v0.27.0-preview.1
 
 The tag publishes a GitHub prerelease with the same installer, zips and checksums as stable. On two copies of the same earlier stable build, [enable previews](usage.md#preview-releases) on one and check for updates on both. Only the opted-in copy should offer the preview. Check the version after installing it and try returning to stable.
 
-Continue work on `outbound`. When ready, open a PR from `outbound` to `main` and squash-merge the reviewed changes. Leave the preview release commits on their tags. Follow the normal stable release steps on main, using a version at least as high as the preview's target. For example, `0.27.0` supersedes every `0.27.0-preview.N`. Its changelog includes the merged work once.
+Fix what the preview shows on main and cut the next preview from there. Leave the preview release commits on their tags. For the stable release, follow the normal steps on main, using a version at least as high as the preview's target. For example, `0.27.0` supersedes every `0.27.0-preview.N`. Its changelog includes the merged work once.
 
 ## What the Release workflow does
 
