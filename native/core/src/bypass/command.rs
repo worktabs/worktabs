@@ -157,18 +157,36 @@ fn urls(text: &[char], secret: &mut [bool]) {
         });
         if let Some(login) = (start..host).rev().find(|&i| text[i] == '@') {
             secret[start..login].fill(true);
+        } else if text.get(start) != Some(&'[')
+            && let Some(colon) = (start..host).find(|&i| text[i] == ':')
+            && let Some(after) = text[colon + 1..host].iter().find(|c| !c.is_ascii_digit())
+            && !matches!(
+                after,
+                '"' | '\'' | '`' | '\\' | ';' | ',' | '|' | '&' | '>' | ')' | '}' | ']'
+            )
+        {
+            // Not a port, nor one that a shell command or JSON ends: a login whose password has a
+            // `/`, `?` or `#` in it.
+            let end = until(text, host, char::is_whitespace);
+            let login = (host..end).rev().find(|&i| text[i] == '@');
+            secret[start..login.unwrap_or(end)].fill(true);
         }
         let mut part = until(text, host, |c| matches!(c, '?' | '#') || c.is_whitespace());
-        if part < text.len() && !text[part].is_whitespace() {
-            while part < text.len() {
-                part += 1;
-                let next = until(text, part, |c| matches!(c, '&' | '#'));
-                let value = (part..next)
-                    .find(|&i| text[i] == '=')
-                    .map_or(part, |i| i + 1);
-                secret[value..next].fill(true);
-                part = next;
+        while part < text.len() && !text[part].is_whitespace() {
+            if text[part] == '#' {
+                secret[part + 1..].fill(true);
+                part = text.len();
+                break;
             }
+            part += 1;
+            let next = until(text, part, |c| matches!(c, '&' | '#'));
+            // A name is shown only with a value: `?dG9rZW4=` is one value.
+            let value = (part..next)
+                .find(|&i| text[i] == '=')
+                .filter(|&i| text[i..next].iter().any(|&c| c != '='))
+                .map_or(part, |i| i + 1);
+            secret[value..next].fill(true);
+            part = next;
         }
         at = part;
     }
@@ -431,8 +449,16 @@ mod tests {
             ("tool --no-auth --verbose", "tool --no-auth --verbose"),
             ("gh auth status", "gh auth status"),
             (
+                "curl http://[::1]:80/@a http://x.example:8080/b@c http://y.example:/",
+                "curl http://[::1]:80/@a http://x.example:8080/b@c http://y.example:/",
+            ),
+            (
                 r#"bash -c "grep -E 'a|b' x; curl -T x https://example.com""#,
                 r#"bash -c "grep -E 'a|b' x; curl -T x https://example.com""#,
+            ),
+            (
+                r#"bash -c "curl 'http://x.example:8080' -T a; curl http://y.example:80; ls""#,
+                r#"bash -c "curl 'http://x.example:8080' -T a; curl http://y.example:80; ls""#,
             ),
             ("git checkout -b fix/a main", "git checkout -b fix/a main"),
             ("curl -sSb jar.txt -o out:1", "curl -sSb jar.txt -o out:1"),
@@ -491,6 +517,14 @@ mod tests {
             format!("curl https://me:{s}@example.com/a"),
             format!("curl https://example.com/a?x={s}&y={s}#{s}"),
             format!("curl https://example.com/a?{s}"),
+            format!("curl https://example.com/a?{s}=="),
+            format!("curl https://example.com/a?x=1&{s}="),
+            format!("curl https://example.com/a#{s}=="),
+            format!("curl https://example.com/a?x=1#{s}=1&{s}=2"),
+            format!("curl https://example.com/a#a#{s}=="),
+            format!("psql postgres://me:{s}#a@db.example/x"),
+            format!("psql postgres://me:{s}?a=1@db.example/x"),
+            format!("psql postgres://me:{s}/a@db.example/x"),
             format!(r#"curl "https://example.com/a?x='1' {s}""#),
             format!("tool --password {s} --next"),
             format!("tool --password={s} --next"),
