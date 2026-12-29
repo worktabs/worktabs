@@ -65,11 +65,11 @@ A client sees every open repository, worktree and folder, including ones you ope
 
 ### Choose what a client can read
 
-Use **Read access** for each agent or client. You can keep **View only** at every level. New clients start with **View only** and **Conversation overview**. Existing clients keep **Status only** until you change it.
+Use **Read access** for each agent or client. Each level adds to the one before it. You can keep **View only** at every level. New clients start with **View only** and **Status and title**. Existing clients keep **Status** until you change it.
 
-- **Status only** lists conversation states and attention counts.
-- **Conversation overview** adds the title, current branch of the tab and last prompt time to `list_conversations`. Titles and branches can contain private information. With send access, the client can also [message Claude conversations out of view](#reach-a-conversation-out-of-view).
-- **Recent exchange** adds `get_recent_exchange`. Grant this only to clients you trust with prompts and replies. The client can ask about any conversation in its scope.
+- **Status** lists conversation states and attention counts.
+- **Status and title** adds the title, current branch of the tab and last prompt time to `list_conversations`. Titles and branches can contain private information. With send access, the client can also [message Claude conversations out of view](#reach-a-conversation-out-of-view).
+- **Status, title and latest exchange** adds `get_recent_exchange`, which returns the last prompt and its reply. Grant this only to clients you trust with prompts and replies. The client can ask about any conversation in its scope.
 
 To find yesterday's work, call `list_conversations` and sort by `lastPromptAt`. Worktabs keeps this time across restarts. An unknown time stays `null` even if Worktabs knows when it restored the conversation. A missing `title` or `branch` also stays `null`. Worktabs never substitutes a prompt for a title. For agents Worktabs connects, `isCaller` identifies the conversation making the request. It is `null` when the caller is unknown, including for clients you set up by hand.
 
@@ -99,7 +99,7 @@ The Security view lists the hosts your tabs reached for the first time ([New des
 - Marking is the same as **Checked** in the Security view. It is not an approval and changes no rule.
 - The tool tells the agent to report first and to mark only what you agreed to. Worktabs cannot check that it did. Keep your agent's own question before this tool on, so that a page or file that misleads an agent cannot take its own host off the list. The connections stay in the Report either way.
 - Destinations of excluded repositories and folders are not listed and cannot be marked. While anything is excluded, this also applies to destinations with no known tab, and `connections`, `bytesSent` and `sameAddressAs` are `null`: the first two add up all tabs that reached the host, excluded ones too, and the third can be a host that only an excluded tab used.
-- [Read access](#choose-what-a-client-can-read) is about conversations and does not apply here: a client with **Status only** gets the commands too. A command can hold text that a program was given, such as a prompt. Exclude a repository or folder to keep its commands from a client.
+- [Read access](#choose-what-a-client-can-read) is about conversations and does not apply here: a client with **Status** gets the commands too. A command can hold text that a program was given, such as a prompt. Exclude a repository or folder to keep its commands from a client.
 - Both tools come only with access set in Settings, not with [grants made by hand](#grants-made-by-hand).
 
 ## Test a connection
@@ -212,7 +212,7 @@ The Codex client check above also verifies a tool output receipt and a normal fo
 
 A row with a `destination` also has `shownInTab`. It is `true` when Worktabs finds the conversation in view in its tab, even if that tab is behind another one. A Claude Code conversation behind another editor tab, or replaced by another one in the side bar, has `false`. It has a destination only if all of these are true:
 
-- The client has **View and send** with **Conversation overview** or **Recent exchange**.
+- The client has **View and send** with **Status and title** or **Status, title and latest exchange**.
 - The row has a `title`, and Projects shows no other conversation in the tab under the same one. A fork can keep the title of its original.
 - The settings of the conversation accept messages from other sessions. Otherwise you review the message, which needs the panel.
 
