@@ -186,7 +186,7 @@ test('listeners hear a Codex thread’s changes in order', () => {
   assert.deepEqual(store.timelines(), []);
 });
 
-test('tabs.json rows are written field by field as before', () => {
+test('tabs.json records a single folder only when known', () => {
   const { store, claude, codex, advance } = fixture();
   claude('UserPromptSubmit', { cwd: 'repo' });
   store.updateTranscript(store.sessions.get('chat'), [
@@ -198,9 +198,9 @@ test('tabs.json rows are written field by field as before', () => {
   codex({ threadId: 'child', state: 'working', conversation: true, subagent: true, parentThreadId: 'thread',
     agentNickname: 'Nick', agentRole: 'explorer', agentPath: '/root/nick' });
   assert.equal(JSON.stringify(store.history('tab')), '['
-    + '{"agent":"claude","sessionId":"chat","title":"Named","aiTitle":"Generated","lastPromptAt":1000,"cwd":"repo","archived":false},'
+    + '{"agent":"claude","sessionId":"chat","title":"Named","aiTitle":"Generated","lastPromptAt":1000,"cwd":"repo","archived":false,"singleFolder":true},'
     + '{"agent":"claude","sessionId":"resumed","title":null,"aiTitle":null,"cwd":null,"archived":false},'
-    + '{"agent":"codex","threadId":"thread","turnId":"turn","lastPromptAt":1001,"title":"Thread","cwd":"repo","archived":false},'
+    + '{"agent":"codex","threadId":"thread","turnId":"turn","lastPromptAt":1001,"title":"Thread","cwd":"repo","archived":false,"singleFolder":true},'
     + '{"agent":"codex","threadId":"child","turnId":null,"title":null,"cwd":null,"archived":false,'
     + '"subagent":true,"parentThreadId":"thread","agentNickname":"Nick","agentRole":"explorer","agentPath":"/root/nick"}'
     + ']');

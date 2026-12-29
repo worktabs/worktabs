@@ -202,7 +202,7 @@ test('overview uses saved titles and prompt times, without prompt fallbacks or w
   tabs.set('tab', { id: 'tab', folder, branch: 'feat/overview', server: 'sleeping',
     get view() { throw Error('unexpected wake'); } });
   sessions.restoreHistory('tab', [
-    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12, cwd: folder },
+    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12, cwd: folder, singleFolder: true },
     { agent: 'codex', threadId: 'second', prompt: 'private prompt' },
   ]);
   for (const row of await list()) {
@@ -367,6 +367,44 @@ test('a restored title and prompt time stay private after moving back to the gra
   const history = sessions.history('tab');
   assert.deepEqual(history.map(s => s.title), ['secret', 'secret']);
   sessions.clearTab('tab');
-  sessions.restoreHistory('tab', history);
+  sessions.restoreHistory('tab', JSON.parse(JSON.stringify(history)));
   assert.deepEqual(await overview(), [[null, null], [null, null]]);
+});
+
+test('only conversations observed in one folder share saved titles and prompt times after upgrade', async t => {
+  const { sessions, save, list, request } = await fixture(t);
+  save([{ ...client, read: 'recent' }]);
+  // Legacy rows kept only the final folder, even after working elsewhere.
+  sessions.restoreHistory('tab', [
+    { agent: 'claude', sessionId: 'old', title: 'private Claude', cwd: folder, lastPromptAt: 10 },
+    { agent: 'codex', threadId: 'old', title: 'private Codex', cwd: folder, lastPromptAt: 11 },
+  ]);
+  const overview = async () => (await list()).map(r => [r.title, r.lastPromptAt]);
+  assert.deepEqual(await overview(), [[null, null], [null, null]]);
+  assert.deepEqual(sessions.displayRows('tab').map(r => [r.title, r.lastPromptAt]),
+    [['private Claude', 10], ['private Codex', 11]]);
+
+  const submit = id => {
+    sessions.handle('tab', { session_id: id, prompt_id: 'turn', hook_event_name: 'UserPromptSubmit',
+      cwd: folder, prompt: 'Claude prompt' }, '11');
+    sessions.handleCodex('tab', { threadId: id, turnId: 'turn', cwd: folder, state: 'working',
+      started: true, submitted: true, prompt: 'Codex prompt', ...(id === 'new' ? { title: 'Codex' } : {}) }, '12');
+  };
+  submit('new');
+  sessions.updateTranscript(sessions.sessions.get('new'), [{ type: 'custom-title', customTitle: 'Claude' }]);
+  for (let i = 0; i < 2; i++) {
+    const history = JSON.parse(JSON.stringify(sessions.history('tab')));
+    sessions.clearTab('tab');
+    sessions.restoreHistory('tab', history);
+    assert.deepEqual(await overview(), [[null, null], [null, null], ['Claude', 42], ['Codex', 42]]);
+  }
+
+  submit('old');
+  const prompts = [];
+  for (const { id } of (await list()).slice(0, 2)) {
+    const { body } = await request({ ...call, params: { name: 'get_recent_exchange', arguments: { id } } });
+    prompts.push(JSON.parse(body.result.content[0].text).prompt.text);
+  }
+  assert.deepEqual(prompts, ['Claude prompt', 'Codex prompt']);
+  assert.deepEqual((await overview()).slice(0, 2), [[null, null], [null, null]]);
 });

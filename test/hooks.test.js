@@ -349,7 +349,7 @@ test('Claude rows are saved without runtime state, come back idle and archived a
   tracker.handle('tab1', hook('SessionStart', { session_id: 'blank', source: 'startup' }), '103');
   const saved = JSON.parse(JSON.stringify(tracker.history('tab1')));
   assert.deepEqual(saved, [
-    { agent: 'claude', sessionId: 'named', title: 'Mine', aiTitle: 'AI title', cwd: '/repo', lastPromptAt: 1000, archived: false },
+    { agent: 'claude', sessionId: 'named', title: 'Mine', aiTitle: 'AI title', cwd: '/repo', lastPromptAt: 1000, archived: false, singleFolder: true },
     { agent: 'claude', sessionId: 'hidden', title: null, aiTitle: null, cwd: null, lastPromptAt: 1010, archived: true },
   ]);
 

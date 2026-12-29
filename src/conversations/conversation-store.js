@@ -490,7 +490,7 @@ class ConversationStore extends EventEmitter {
       .flatMap(([id, s]) => {
         const saved = rulesOf(s).save?.(id, s);
         if (!saved) return [];
-        return s.mixedFolders ? { ...saved, mixedFolders: true } : saved;
+        return s.cwd && !s.mixedFolders ? { ...saved, singleFolder: true } : saved;
       });
   }
 
@@ -503,7 +503,10 @@ class ConversationStore extends EventEmitter {
       const lastPromptAt = Number.isSafeInteger(item.lastPromptAt) && item.lastPromptAt > 0
         ? Math.min(item.lastPromptAt, this.now()) : 0;
       this.lastPromptAt = Math.max(this.lastPromptAt, lastPromptAt);
-      const row = { tabId, lastPromptAt, mixedFolders: item.mixedFolders === true, restored: true,
+      // Older rows only recorded the last cwd. A matching folder cannot
+      // prove that the title and prompt time came from that folder.
+      const mixedFolders = item.singleFolder !== true || !text('cwd') || item.mixedFolders === true;
+      const row = { tabId, lastPromptAt, mixedFolders, restored: true,
         lastPrompt: text('prompt'), cwd: text('cwd'), archived: item.archived === true,
         state: 'idle', since: this.now(), procs: new Set(), transcript: null, conversation: true, unread: false, unobserved: true };
       // A saved row that names no agent is Claude's. This is the one place that reads one so.
