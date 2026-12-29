@@ -136,6 +136,7 @@ const { createTabRisks } = require('./tabs/tab-risks');
 const { SettingsSync } = require('./code-server/settings-sync');
 const { applyShellEnv, readShellEnv } = require('./shell-env');
 const { TabLifecycle } = require('./tabs/tab-lifecycle');
+const { hostedViews } = require('./tabs/hosted-views');
 const { applyLaunchButtons } = require('./tabs/agent-launch-buttons');
 const { closeTabPage, createTabViews } = require('./tabs/tab-view');
 const { createChatStartupWatch } = require('./conversations/chat-startup');
@@ -756,6 +757,12 @@ function messageBox(options) {
 
 // ---- Tabs ----------------------------------------------------------------------------------
 
+const hosted = hostedViews({
+  tabFor: (id) => pageTabs.get(id),
+  current: (tab) => lifecycle.current(tab),
+  managerFor: (tab) => codeServers.forFolder(tab.folder),
+});
+
 const createTabView = createTabViews({
   applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings), vsCodeLoaded: (tab) => panelWidths.follow(tab),
   guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
@@ -844,15 +851,15 @@ function tabDependencies() {
     canStart: (tab) => updateCoordinator.canStart(tab),
     accountOptions: tab => accounts?.tabOptions(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),
-    connect: (tab, { port, cookie }) => connectInstance(port, cookie, tab.folder),
-    navigate: (tab, url) => tab.view.webContents.loadURL(url),
+    connect: (tab, { port, cookie }) => hosted.uses(tab) ? undefined : connectInstance(port, cookie, tab.folder),
+    navigate: (tab, url) => tab.view.webContents.loadURL(hosted.uses(tab) ? hosted.page(tab) : url),
     placeholder: showTabPlaceholder,
     log: (line) => fs.appendFileSync(path.join(dataDir, 'logs', 'tabs.log'), `${new Date().toISOString()} ${line}\n`),
     exitError: (code) => t('code-server ended (code {code}). Select the tab to restart it.', { code }),
     cleanup: clearTabRuntime,
     cancelReveal: (tab, reason) => conversationOpening.cancelPending(tab, reason),
     startupChanged: () => harness.sync(),
-    holdCover: (tab) => immersiveChat.hold(tab),
+    holdCover: (tab) => hosted.uses(tab) ? null : immersiveChat.hold(tab),
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
@@ -903,6 +910,7 @@ function createWslServers(distro) {
   const manager = new WslCodeServerManager({
     distro,
     persistent: !!host && config.persistentSshHosts.includes(host),
+    hosted: !!host && config.hostedSshHosts.includes(host),
     dataDir,
     version: () => config.codeServerVersion,
     download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
@@ -1755,6 +1763,7 @@ function controlHandlers() {
 // ---- App -----------------------------------------------------------------------------------
 
 registerIpc(ipcMain, appIpcRoutes({
+  hostedRequest: hosted.request,
   uiLanguage: () => ({ language: language(), messages: messages() }),
   respondToReveal: conversationOpening.respond,
   chooseFolder, newChat: conversationOpening.newChat,

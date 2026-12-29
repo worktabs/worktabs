@@ -1,0 +1,111 @@
+// The only page on this side is a viewer. It never receives browser credentials
+// and it cannot choose a tab, a destination or a debugging command.
+function hostedPage(win) {
+  const doc = win.document;
+  const screen = doc.querySelector('img');
+  const input = doc.querySelector('textarea');
+  const error = doc.querySelector('output');
+  const keys = new Map();
+  const view = win.crypto.randomUUID();
+  let width, height, failed = false, pending = 0, move = null, pressed = null;
+
+  function fail(reason) {
+    failed = true;
+    if (reason) error.textContent = reason.message;
+    error.hidden = false;
+  }
+
+  // One JPEG in flight. Only use a frame for input once it has decoded.
+  async function refresh() {
+    if (failed) return;
+    if (doc.hidden || !win.innerWidth || !win.innerHeight) return win.setTimeout(refresh, 500);
+    const w = Math.max(320, Math.min(2560, win.innerWidth));
+    const h = Math.max(200, Math.min(1600, win.innerHeight));
+    try {
+      const data = await win.hosted.request({ type: 'frame', width: w, height: h, view });
+      if (data === null) return win.setTimeout(refresh, 400);
+      if (!data) return win.setTimeout(refresh, 100);
+      screen.src = 'data:image/jpeg;base64,' + data;
+      await screen.decode();
+      width = w;
+      height = h;
+      win.setTimeout(refresh, 65);
+    } catch (reason) { fail(reason); }
+  }
+
+  function send(message) {
+    // A stalled connection must not build an unbounded queue of keystrokes.
+    if (failed || !width) return;
+    if (pending >= 64) return fail(null);
+    pending++;
+    win.hosted.request(message).catch(fail).finally(() => pending--);
+  }
+
+  const modifiers = e => Number(e.altKey) | (e.ctrlKey << 1) | (e.metaKey << 2) | (e.shiftKey << 3);
+  function mouse(e, event) {
+    if (!width || !win.innerWidth || !win.innerHeight) return;
+    const moving = event === 'mouseMoved';
+    const msg = { type: 'mouse', event, modifiers: modifiers(e), buttons: e.buttons & 7,
+      button: moving || event === 'mouseWheel' ? 'none' : ['left', 'middle', 'right'][e.button],
+      x: Math.max(0, Math.min(width - 1, Math.floor(e.clientX * width / win.innerWidth))),
+      y: Math.max(0, Math.min(height - 1, Math.floor(e.clientY * height / win.innerHeight))),
+      clickCount: Math.min(e.detail, 3) };
+    if (!msg.button) return;
+    if (moving) {
+      if (!move) win.requestAnimationFrame(() => { if (move) send(move); move = null; });
+      move = msg;
+      return;
+    }
+    move = null;
+    if (event === 'mousePressed') {
+      input.focus();
+      pressed = msg;
+    } else if (event === 'mouseReleased') pressed = null;
+    if (event === 'mouseWheel') {
+      const delta = value => Math.max(-10000, Math.min(10000, Math.round(value)));
+      send({ ...msg, deltaX: delta(e.deltaX), deltaY: delta(e.deltaY) });
+    } else send(msg);
+  }
+
+  win.addEventListener('mousedown', e => { e.preventDefault(); mouse(e, 'mousePressed'); });
+  win.addEventListener('mouseup', e => mouse(e, 'mouseReleased'));
+  win.addEventListener('mousemove', e => mouse(e, 'mouseMoved'));
+  win.addEventListener('wheel', e => mouse(e, 'mouseWheel'));
+  win.addEventListener('contextmenu', e => e.preventDefault());
+
+  win.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229 || e.key === 'Dead') return;
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') return;
+    e.preventDefault();
+    const msg = { type: 'key', event: 'keyDown', key: e.key, code: e.code, keyCode: e.keyCode,
+      modifiers: modifiers(e), repeat: e.repeat };
+    keys.set(e.code, msg);
+    send(msg);
+  });
+  win.addEventListener('keyup', e => {
+    const msg = keys.get(e.code);
+    if (msg) send({ ...msg, event: 'keyUp', modifiers: modifiers(e), repeat: false });
+    keys.delete(e.code);
+  });
+  win.addEventListener('blur', () => {
+    for (const msg of keys.values()) send({ ...msg, event: 'keyUp', modifiers: 0, repeat: false });
+    keys.clear();
+    if (pressed) send({ ...pressed, event: 'mouseReleased', buttons: 0, modifiers: 0 });
+    pressed = move = null;
+  });
+
+  // The local IME owns composition. Send only its committed text, once.
+  input.addEventListener('compositionend', e => {
+    if (e.data) send({ type: 'text', text: e.data });
+  });
+  input.addEventListener('input', e => { if (!e.isComposing) input.value = ''; });
+  input.addEventListener('paste', e => {
+    e.preventDefault();
+    const text = e.clipboardData.getData('text/plain');
+    if (text) send({ type: 'text', text });
+  });
+  refresh();
+}
+
+if (typeof module !== 'undefined') module.exports = { hostedPage };
+else hostedPage(globalThis);

@@ -259,3 +259,40 @@ test('SSH worktree creation and removal keep all filesystem operations on the ho
     await removeWorktree(uri, added.folder);
     assert.equal((await gitWorktrees(uri)).length, 1);
   });
+
+test('a hosted editor requires supervisor support and the same running viewer mode', async (t) => {
+  const wsl = new EventEmitter();
+  const calls = [];
+  const remote = {};
+  wsl.request = async msg => {
+    calls.push(msg);
+    if (msg.op === 'findEditor') return remote;
+    if (msg.op === 'hosted') {
+      if (!msg.message) throw new Error('Install Chromium');
+      return { data: 'image' };
+    }
+    return { socket };
+  };
+  const manager = new WslCodeServerManager({ distro: 'ssh:dev', wsl, hooks: { token: 'test' },
+    dataDir: tempDir(t), hosted: true, persistent: true, runtime: {
+      pickPort: () => 5123, prepare: () => null, health: () => 200,
+      forward: () => ({ started: Promise.resolve(), stop() {} }),
+    } });
+  manager.home = '/home/me';
+  manager.codeServerDir = '/opt/code-server';
+  const launch = () => manager.launch('t0', '/home/me/project', 0, null, new Set(), 'owner');
+  await assert.rejects(launch(), /update the SSH service/);
+  remote.hostedSupported = true;
+  remote.editor = { name: 'old', sessionKey: 'secret', socket };
+  await assert.rejects(launch(), /changing its hosted editor setting/);
+  assert.deepEqual(calls.map(c => c.op), ['findEditor', 'findEditor']);
+  remote.editor.hosted = true;
+  await assert.rejects(launch(), /Install Chromium/);
+  assert.equal(calls.at(-1).op, 'hosted');
+  delete remote.editor;
+  await assert.rejects(launch(), /Install Chromium/);
+  const start = calls.find(msg => msg.op === 'start');
+  assert.equal(start.editor.hosted, true);
+  assert.deepEqual(calls.at(-1), { op: 'stop', name: start.name });
+  await assert.rejects(manager.hostedRequest('t0', { type: 'frame' }), /unavailable/);
+});

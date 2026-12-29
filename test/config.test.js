@@ -425,3 +425,11 @@ test('persistent SSH hosts default to none and accept only explicit aliases', (t
   saveConfig(config);
   assert.deepEqual(JSON.parse(fs.readFileSync(config.file, 'utf8')).persistentSshHosts, ['Lab', '*', null, 'ssh:host']);
 });
+
+test('hosted browser aliases must also opt in to persistent SSH', t => {
+  assert.deepEqual(configFrom(t, { hostedSshHosts: ['lab'] }).hostedSshHosts, []);
+  assert.deepEqual(configFrom(t, { hostedSshHosts: 'lab', persistentSshHosts: ['lab'] }).hostedSshHosts, []);
+  assert.deepEqual(configFrom(t, {
+    hostedSshHosts: ['Lab', 'other', null, '*'], persistentSshHosts: ['lab', 'dev'],
+  }).hostedSshHosts, ['lab']);
+});
