@@ -117,6 +117,13 @@ function handle(store, tabId, input, procId) {
   store.emit('change', tabId);
 }
 
+// Codex names the folder its last command ran in. It counts while a turn runs or ends: a thread
+// only loaded or idle has not worked anywhere just now.
+function workFolders(input) {
+  const live = !input.loaded && (['working', 'waiting'].includes(input.state) || Boolean(input.outcome));
+  return live && typeof input.cwd === 'string' && input.cwd ? [input.cwd] : [];
+}
+
 // Only the process that holds a thread vouches for the rollout file it named.
 function forgetProcess(session) {
   session.rollout = null;
@@ -158,4 +165,4 @@ function restore(tabId, item, text) {
     customTitle: text('title') } };
 }
 
-module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore, rowId };
+module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore, rowId, workFolders };

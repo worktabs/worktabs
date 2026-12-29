@@ -4,6 +4,7 @@
 // distribution's agent while it runs (wsl-files.js).
 const path = require('path');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
+const { providerOf } = require('../agents/providers');
 const { RECORD_ONLY_EVENTS } = require('./hooks');
 const { AccountUsage } = require('../agents/usage-accounts');
 
@@ -40,9 +41,19 @@ const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
 
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
 // chat in view may show another one (SeenConversations reads it again). `harness`: the
-// HarnessRecord that counts what the sessions use (always kept, #517).
+// HarnessRecord that counts what the sessions use (always kept, #517). `workPlaces`
+// (work-places.js): told the folders a tool call worked in.
 function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), usagePolling, pushState, onToolUsed,
-  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness }) {
+  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness,
+  workPlaces }) {
+  // `input` as the agent sent it: its paths are read by the rules of the system it runs on.
+  const worked = (tab, agent, id, input) => {
+    const win = process.platform === 'win32' && !parseLinuxPath(tab.folder);
+    const folders = providerOf(agent).conversations.workFolders?.(input, { win }) || [];
+    // git on a path of another host would connect to it (see withoutNewHost).
+    const local = folders.map((folder) => localPath(tab.folder, folder)).filter((folder) => folder && withoutNewHost(folder, tab.folder));
+    if (local.length) void workPlaces.worked(tab, id, local);
+  };
   // The tab of each session the record counts for, kept past the tab's closing: a closing tab
   // leaves the list before its sessions' last transcript lines are read (release-claude).
   const tabOfSession = new WeakMap();
@@ -61,6 +72,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
       harness.takeHook(tab, { ...input, agent_transcript_path: local.agent_transcript_path });
       const session = sessions.sessions?.get(input.session_id);
       if (session) tabOfSession.set(session, tab);
+      worked(tab, 'claude', input.session_id, input);
     }
     if (tab && STARTING_HOOKS.has(input.hook_event_name)) conversationStarted(tab);
   });
@@ -76,6 +88,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
     const tab = tabs.get(tabId);
     if (!live(tab)) return;
     sessions.handleCodex(tabId, { ...input, cwd: localPath(tab.folder, input.cwd) }, procId);
+    worked(tab, 'codex', providerOf('codex').conversations.rowId?.(tabId, input.threadId), input);
     if (input.loaded) conversationStarted(tab);
   });
   hooks.on('agent-start', (tabId, agent, procId) => {

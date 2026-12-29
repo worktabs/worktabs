@@ -7,7 +7,8 @@
  *
  * What the conversation store, and what reads its rows, asks of the agent whose conversation it is.
  * `handle` applies what the agent reports (store.report); `session` is the store's live row, and
- * `row` one of its conversations().
+ * `row` one of its conversations(). `workFolders` names the folders a report says the agent worked
+ * in, in order, by the rules of the system it runs on (`win`: Windows).
  * @typedef {{
  *   handle: (store: ConversationStore, tabId: string, input: any, procId: string | null) => void,
  *   forgetProcess?: (session: any) => void,
@@ -25,8 +26,10 @@
  *     dismiss: (store: ConversationStore, session: any, seq: number) => boolean,
  *   },
  *   conversationId?: (row: any) => string | undefined,
+ *   rowId?: (tabId: string, threadId: string) => string,
  *   rolloutOf?: (session: any) => string | null | undefined,
  *   rowFields?: (session: any) => object,
+ *   workFolders?: (input: any, system: { win: boolean }) => string[],
  *   save?: (id: string, session: any) => object,
  *   restore?: (tabId: string, item: any, text: (key: string) => string | null) => { id: string, fields: object } | null,
  * }} ConversationRules

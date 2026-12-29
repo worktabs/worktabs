@@ -71,6 +71,7 @@ const { extraExtensions } = require('./window/general-settings');
 const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
 const { localHookInput, wireHooks } = require('./conversations/hook-events');
+const { createWorkPlaces } = require('./conversations/work-places');
 const { createTabStore } = require('./tabs/tab-store');
 const { createWindowLayout, overlayColors } = require('./window/window-layout');
 const { viewPreferences } = require('./window/web-preferences');
@@ -2077,6 +2078,8 @@ app.whenReady().then(async () => {
     hooks, tabs, sessions, accountUsage, usagePolling, pushState, onToolUsed,
     conversationStarted: (tab) => seenConversations.soon(tab), helperRegistered: conversationOpening.helperRegistered, readTheme,
     reveal: (target) => openInExplorer(target, { select: true }), exists: fs.existsSync, harness: harnessRecord,
+    // The side bar reads the worktrees again, as the agent may have just made the one it works in.
+    workPlaces: createWorkPlaces({ repoRoot, store: sessions, added: (tab) => { if (tab.repo) refreshGit([], [tab.repo]); } }),
   });
   // Chat in the header waits for the helper extension.
   hooks.on('helper', () => harness.sync());

@@ -1,0 +1,63 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const test = require('node:test');
+const { commandFolders, workFolders } = require('../src/agents/claude/work-folders');
+
+const { posix, win32 } = path;
+const from = (command, cwd = '/src/app') => commandFolders(command, cwd, posix);
+
+test('a command works in the folders it changes to, each from the one before', () => {
+  assert.deepEqual(from('cd ../app-fix && npm test'), ['/src/app-fix']);
+  assert.deepEqual(from('cd ../app-fix\ncd src; pushd ../test | cat'), ['/src/app-fix', '/src/app-fix/src', '/src/app-fix/test']);
+  assert.deepEqual(from('(cd "/tmp/my repo" && make) || { Set-Location -LiteralPath \'/srv/x\'; }'), ['/tmp/my repo', '/srv/x']);
+  assert.deepEqual(from('sl -Path /a; chdir -- b'), ['/a', '/a/b']);
+  assert.deepEqual(from('cd /src/app/.claude/worktrees/task'), ['/src/app/.claude/worktrees/task']);
+  assert.deepEqual(from('cd my\\ repo'), ['/src/app/my repo']);
+});
+
+test('git -C names a folder, and reading a path does not', () => {
+  assert.deepEqual(from('git -C ../app-fix status'), ['/src/app-fix']);
+  assert.deepEqual(from('git -c core.quotepath=false --no-pager -C "/a b" log'), ['/a b']);
+  assert.deepEqual(from('cd /w && git -C sub diff'), ['/w', '/w/sub']);
+  assert.deepEqual(from('cat /src/other/file; ls /src/other; git log -C /src/other'), []);
+});
+
+test('quoted text, comments and here-documents change no folder', () => {
+  assert.deepEqual(from('echo "a; cd /quoted" \'(cd /single)\' # ; cd /comment'), []);
+  assert.deepEqual(from('git commit -m "$(cat <<\'EOF\'\nfix: it\'s "done\n\ncd /body\nEOF\n)"\ncd /after'), ['/after']);
+  assert.deepEqual(from('# don\'t\ncd /real'), ['/real']);
+});
+
+test('a folder the shell would expand is skipped, with what is relative to it', () => {
+  assert.deepEqual(from('cd $ROOT && cd src'), []);
+  assert.deepEqual(from('cd ~/x; cd -; cd `pwd`; cd ${HOME}/y; cd'), []);
+  assert.deepEqual(from('cd $ROOT; cd sub; cd /known; cd sub'), ['/known', '/known/sub']);
+});
+
+test('Windows commands take Windows and Git Bash paths', () => {
+  const windows = (command) => commandFolders(command, 'C:\\src\\app', win32);
+  assert.deepEqual(windows('cd ../app-fix && git status'), ['C:\\src\\app-fix']);
+  assert.deepEqual(windows('cd /c/src/app-two; cd /d D:\\work'), ['C:\\src\\app-two', 'D:\\work']);
+  assert.deepEqual(windows('git -C "C:/src/app three" log'), ['C:\\src\\app three']);
+  assert.deepEqual(windows('cd C:\\Users\\RUNNER~1\\x'), ['C:\\Users\\RUNNER~1\\x']);
+});
+
+test('only a finished tool call that edits or runs a command counts', () => {
+  const call = (tool_name, tool_input, hook_event_name = 'PostToolUse') =>
+    workFolders({ hook_event_name, tool_name, tool_input, cwd: '/src/app' }, { win: false });
+  assert.deepEqual(call('Edit', { file_path: '/src/app-fix/lib/a.js' }), ['/src/app-fix/lib']);
+  assert.deepEqual(call('Write', { file_path: 'docs/a.md' }, 'PostToolUseFailure'), ['/src/app/docs']);
+  assert.deepEqual(call('NotebookEdit', { notebook_path: '/src/nb/a.ipynb' }), ['/src/nb']);
+  assert.deepEqual(call('Bash', { command: 'npm test' }), ['/src/app']);
+  assert.deepEqual(call('PowerShell', { command: 'cd /w' }), ['/w']);
+  for (const tool of ['Read', 'Grep', 'Glob']) assert.deepEqual(call(tool, { file_path: '/src/other/a', path: '/src/other' }), []);
+  assert.deepEqual(call('Bash', { command: 'cd /w' }, 'PreToolUse'), []);
+  assert.deepEqual(call('Bash', null), []);
+});
+
+test('a very long command is parsed in one pass', () => {
+  const start = performance.now();
+  from(`${'<<x '.repeat(5000)}\nx\n${'"'.repeat(100001)}${' cd'.repeat(100000)}`);
+  from('cd '.repeat(100000) + 'git -C '.repeat(100000));
+  assert.ok(performance.now() - start < 3000);
+});

@@ -1,0 +1,120 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const test = require('node:test');
+const { ConversationStore } = require('../src/conversations/conversation-store');
+const { createWorkPlaces } = require('../src/conversations/work-places');
+const { wireHooks } = require('../src/conversations/hook-events');
+const { EventEmitter } = require('node:events');
+const { repoRoot } = require('../src/repos/worktrees');
+const { git, makeRepo, tempDir } = require('./support');
+
+const main = path.resolve('test-repos', 'repo');
+
+function fixture({ cacheSize } = {}) {
+  const store = new ConversationStore();
+  const prompt = (tabId) => store.handle(tabId, { hook_event_name: 'UserPromptSubmit', session_id: 'chat', cwd: main, prompt: 'go' });
+  prompt('tab');
+  const asked = [];
+  const answers = new Map();
+  const added = [];
+  const places = createWorkPlaces({
+    store, cacheSize, added: (tab) => added.push(tab.id),
+    repoRoot: (folder) => new Promise((resolve, reject) => {
+      asked.push(folder);
+      answers.set(folder, { resolve, reject });
+    }),
+  });
+  const answer = async (folder, root) => {
+    await new Promise(setImmediate);
+    answers.get(folder).resolve(root);
+  };
+  const worked = (...folders) => places.worked({ id: 'tab' }, 'chat', folders);
+  const shown = () => store.displayRows('tab')[0]?.workFolders;
+  return { store, prompt, asked, answers, answer, added, worked, shown };
+}
+
+test('lookups apply in the order of the tool calls, whatever order they answer in', async () => {
+  const { answer, worked, shown, added, store } = fixture();
+  const first = worked('/a/src');
+  const second = worked('/b');
+  await answer('/b', '/b');
+  await new Promise(setImmediate);
+  assert.equal(shown(), undefined);
+  await answer('/a/src', '/a');
+  await Promise.all([first, second]);
+  assert.deepEqual(shown(), ['/b', '/a']);
+  assert.deepEqual(added, ['tab', 'tab']);
+  assert.equal(store.worksIn('chat', '/a'), true);
+});
+
+test('a root is asked for once, and a folder without one is asked again', async () => {
+  const { answer, worked, asked, added } = fixture({ cacheSize: 1 });
+  const both = [worked('/a'), worked('/a')];
+  await answer('/a', '/a');
+  await Promise.all(both);
+  await worked('/a');
+  assert.deepEqual(asked, ['/a']);
+  assert.deepEqual(added, ['tab']);
+  for (let i = 0; i < 2; i++) {
+    const miss = worked('/not-yet');
+    await answer('/not-yet', null);
+    await miss;
+  }
+  assert.deepEqual(asked, ['/a', '/not-yet', '/not-yet']);
+  // The cache is bounded: the oldest root gives way.
+  const next = worked('/b');
+  await answer('/b', '/b');
+  await next;
+  const again = worked('/a');
+  await answer('/a', '/a');
+  await again;
+  assert.deepEqual(asked.slice(3), ['/b', '/a']);
+});
+
+test('a result is dropped when the conversation is gone or has moved to another tab, and a failure harms nothing', async () => {
+  for (const gone of [(f) => f.store.clearTab('tab'), (f) => f.prompt('other')]) {
+    const f = fixture();
+    const pending = f.worked('/a');
+    gone(f);
+    await f.answer('/a', '/a');
+    await pending;
+    assert.equal(f.store.sessions.get('chat')?.worktrees, undefined);
+  }
+  const f = fixture();
+  const failed = f.worked('/a');
+  await new Promise(setImmediate);
+  f.answers.get('/a').reject(new Error('no git'));
+  await failed;
+  const next = f.worked('/b');
+  await f.answer('/b', '/b');
+  await next;
+  assert.deepEqual(f.shown(), ['/b']);
+});
+
+test('a tool call that changes into a new worktree, nested or not, puts it on the conversation', async (t) => {
+  const repo = makeRepo(tempDir(t));
+  const nested = path.join(repo, '.claude', 'worktrees', 'task');
+  const sibling = path.join(path.dirname(repo), 'repo-task');
+  git(repo, 'worktree', 'add', '-q', '-b', 'nested', nested);
+  git(repo, 'worktree', 'add', '-q', '-b', 'sibling', sibling);
+  const store = new ConversationStore();
+  const places = createWorkPlaces({ repoRoot, store, added: () => {} });
+  const pending = [];
+  const hooks = new EventEmitter();
+  wireHooks({
+    hooks, tabs: new Map([['tab', { id: 'tab', folder: repo, server: 'running' }]]), sessions: store,
+    accountUsage: undefined, usagePolling: undefined, pushState: () => {}, onToolUsed: () => {}, helperRegistered: () => {},
+    readTheme: () => {}, reveal: () => {}, exists: () => true,
+    harness: { takeHook: () => {}, takeCodex: () => {}, takeTranscript: () => {} },
+    workPlaces: { worked: (...args) => pending.push(places.worked(...args)) },
+  });
+  const hook = (hook_event_name, extra) => hooks.emit('hook', 'tab', { hook_event_name, session_id: 'chat', cwd: repo, ...extra });
+  hook('UserPromptSubmit', { prompt: 'go' });
+  hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'cd ../repo-task && git status' } });
+  await Promise.all(pending);
+  hook('PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(nested, 'README.md') } });
+  await Promise.all(pending);
+  const [row] = store.displayRows('tab');
+  assert.deepEqual(row.workFolders.map((folder) => path.relative(path.dirname(repo), folder)),
+    [path.join('repo', '.claude', 'worktrees', 'task'), 'repo-task']);
+});
