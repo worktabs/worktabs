@@ -76,7 +76,7 @@ The main process's modules are grouped by what they deal with, one folder each u
 - `cliff.toml`, `scripts/changelog.js`, `scripts/release-notes.js`: Building `CHANGELOG.md` from the commit prefixes with git-cliff (from `npm version`), and taking the release notes out of it (from `release.yml`)
 - `scripts/translations.js`: Lists the Japanese documents that are behind their English originals, and the UI strings with no Japanese (`npm run translations`)
 - `docs/translations.md`: The shared workflow for bringing the Japanese documents and UI strings up to date
-- [pstack](pstack.md) runs engineering workflows in both clients. The [review playbook](../../.agents/playbooks/codex-reviews.md) adds the two Codex reviews. See [worktree cleanup](worktrees.md) for branch safeguards.
+- [pstack](pstack.md) runs engineering workflows in both clients. The [review playbook](../../.agents/playbooks/codex-reviews.md) adds the two Codex reviews. The [refactoring round playbook](../../.agents/playbooks/refactoring-round.md) covers several refactoring issues taken in order. See [worktree cleanup](worktrees.md) for branch safeguards.
 - `.agents/skills/` and `.claude/skills/` provide shortcuts for [translations](../translations.md), [help](worktabs-help.md) and [feedback](worktabs-feedback.md).
 - `scripts/check-pr.js` checks commit subjects and the helper version in CI. `scripts/check-plugins.js` verifies plugin sources and [reports upstream changes](pstack.md#review-plugin-changes).
 - `test/`: Unit tests (node:test)
