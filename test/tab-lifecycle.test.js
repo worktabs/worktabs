@@ -706,6 +706,61 @@ for (const action of ['close', 'restart', 'reload', 'suspend']) {
   });
 }
 
+for (const action of ['close', 'restart', 'reload', 'suspend']) {
+  test(`a pending ${action} confirmation cannot act on a run that replaced the one asked about`, async () => {
+    const approval = deferred();
+    const { lifecycle, events, open } = setup({ confirm: () => approval.promise });
+    const tab = open('a');
+    await lifecycle.start(tab);
+    const pending = action === 'close' ? lifecycle.close(tab.id) : lifecycle[action](tab);
+    await lifecycle.restartNow(tab);
+    const run = lifecycle.runs.get(tab.id);
+    const before = events.length;
+    approval.resolve(true);
+    await pending;
+    assert.equal(events.length, before);
+    assert.equal(lifecycle.tabs.get(tab.id), tab);
+    assert.equal(lifecycle.runs.get(tab.id), run);
+    assert.equal(tab.server, 'running');
+  });
+}
+
+test('a close asked for a tab without a run closes it only while it has none', async () => {
+  const closeAsked = async (meanwhile) => {
+    const approval = deferred();
+    const f = setup({ confirm: () => approval.promise });
+    const tab = f.open('a');
+    const pending = f.lifecycle.close(tab.id);
+    await meanwhile(f.lifecycle, tab);
+    approval.resolve(true);
+    await pending;
+    return { ...f, tab };
+  };
+  const idle = await closeAsked(async () => {});
+  assert.equal(idle.lifecycle.tabs.size, 0);
+  const started = await closeAsked((lifecycle, tab) => lifecycle.start(tab));
+  assert.equal(started.lifecycle.tabs.get(started.tab.id), started.tab);
+  assert.equal(started.tab.server, 'running');
+  assert.ok(!started.events.some(([name]) => name === 'stop'));
+});
+
+test('a server that ends during a confirmation cancels what was asked', async () => {
+  for (const action of ['close', 'restart', 'reload', 'suspend']) {
+    const approval = deferred();
+    const { lifecycle, events, open } = setup({ confirm: () => approval.promise });
+    const tab = open('a');
+    await lifecycle.start(tab);
+    const pending = action === 'close' ? lifecycle.close(tab.id) : lifecycle[action](tab);
+    lifecycle.exited(tab.id, 1, lifecycle.runs.get(tab.id));
+    const before = events.length;
+    approval.resolve(true);
+    await pending;
+    assert.equal(events.length, before, action);
+    assert.equal(lifecycle.tabs.get(tab.id), tab, action);
+    assert.equal(tab.server, 'stopped', action);
+  }
+});
+
 test('canceling a risk confirmation leaves the running server and tab intact', async () => {
   const { lifecycle, events, open } = setup({ confirm: async () => false });
   const tab = open('a');
@@ -775,6 +830,23 @@ test('group confirmation captures tab identities and suppresses a duplicate requ
   assert.equal(await pending, true);
   assert.deepEqual([...lifecycle.tabs.values()], [replacement]);
   assert.equal(lifecycle.closingTogether, false);
+});
+
+test('a group close leaves the tabs whose run changed during the confirmation', async () => {
+  const approval = deferred();
+  const { lifecycle, events, open } = setup({ confirmTogether: () => approval.promise });
+  const [same, restarted, started, idle] = ['a', 'b', 'c', 'd'].map((name) => open(name));
+  await lifecycle.start(same);
+  await lifecycle.start(restarted);
+  const pending = lifecycle.closeTogether([same, restarted, started, idle].map((tab) => tab.id), 'repo');
+  await lifecycle.restartNow(restarted);
+  await lifecycle.start(started);
+  const before = events.length;
+  approval.resolve(true);
+  assert.equal(await pending, true);
+  assert.deepEqual([...lifecycle.tabs.values()], [restarted, started]);
+  assert.deepEqual([restarted.server, started.server], ['running', 'running']);
+  assert.deepEqual(events.slice(before).filter(([name]) => name === 'stop'), [['stop', same.id]]);
 });
 
 test('a canceled group close can be requested again', async () => {
@@ -1118,6 +1190,115 @@ test('closing a disconnected SSH tab waits for a successful stop before forgetti
   done.resolve();
   await closing;
   assert.equal(lifecycle.tabs.has(tab.id), false);
+});
+
+// A running SSH tab whose stop waits for `stopping`; `ended` is the exit its host reports.
+async function setupStopping(overrides) {
+  const f = setup(overrides);
+  const stopping = deferred();
+  const stopped = [];
+  Object.assign(f.manager, { persistent: true, stopPersistentTab: (id) => { stopped.push(id); return stopping.promise; } });
+  const tab = f.open('remote');
+  await f.lifecycle.start(tab);
+  const run = f.lifecycle.runs.get(tab.id);
+  return { ...f, tab, stopping, stopped, ended: () => f.lifecycle.exited(tab.id, 0, run) };
+}
+
+for (const force of [false, true]) {
+  test(`a persistent stop closes the tab when its own run ends, not one that replaced it${force ? ', also when forced' : ''}`, async () => {
+    const errors = [];
+    const closing = async (meanwhile) => {
+      const f = await setupStopping({ stopFailed: (error) => errors.push(error.message) });
+      const pending = f.lifecycle.close(f.tab.id, { force });
+      await flush();
+      assert.deepEqual(f.stopped, [f.tab.id]);
+      await meanwhile(f);
+      const before = f.events.length;
+      f.stopping.resolve();
+      await pending;
+      return { ...f, after: f.events.slice(before).map(([name]) => name) };
+    };
+    const kept = await closing(async () => {});
+    assert.equal(kept.lifecycle.tabs.size, 0);
+    assert.ok(kept.after.includes('stop'));
+    const ended = await closing(async (f) => f.ended());
+    assert.equal(ended.lifecycle.tabs.size, 0);
+    assert.ok(!ended.after.includes('stop'));
+    const reconnected = await closing(async (f) => { f.ended(); await f.lifecycle.start(f.tab); });
+    assert.equal(reconnected.lifecycle.tabs.get(reconnected.tab.id), reconnected.tab);
+    assert.equal(reconnected.tab.server, 'running');
+    assert.deepEqual(reconnected.after, []);
+    let reopened;
+    const replaced = await closing(async (f) => {
+      f.lifecycle.closeNow([f.tab]);
+      reopened = f.open('remote');
+      await flush();
+    });
+    assert.deepEqual([...replaced.lifecycle.tabs.values()], [reopened]);
+    assert.deepEqual(replaced.after, []);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test('a tab replaced while its last start ends is not stopped on the host', async () => {
+  const { lifecycle, manager, open } = setup();
+  const answer = deferred();
+  const stopped = [];
+  manager.start = () => answer.promise;
+  Object.assign(manager, { persistent: true, stopPersistentTab: async (id) => { stopped.push(id); } });
+  const tab = open('remote');
+  lifecycle.start(tab);
+  await flush();
+  const pending = lifecycle.close(tab.id);
+  await flush();
+  lifecycle.closeNow([tab]);
+  const replacement = open('remote');
+  answer.resolve({ port: 4001, cookie: {} });
+  await pending;
+  assert.deepEqual(stopped, []);
+  assert.deepEqual([...lifecycle.tabs.values()], [replacement]);
+});
+
+test('a group close takes a tab whose run its persistent stop ended, and leaves a local one restarted meanwhile', async () => {
+  const f = await setupStopping();
+  const local = { ...f.manager, persistent: false };
+  f.deps.managerFor = (tab) => (tab.name === 'remote' ? f.manager : local);
+  const quiet = f.open('quiet'), restarted = f.open('restarted');
+  await f.lifecycle.start(quiet);
+  await f.lifecycle.start(restarted);
+  const pending = f.lifecycle.closeTogether([f.tab.id, quiet.id, restarted.id], 'repo');
+  await flush();
+  assert.deepEqual(f.stopped, [f.tab.id]);
+  f.ended();
+  await f.lifecycle.restartNow(restarted);
+  f.stopping.resolve();
+  assert.equal(await pending, true);
+  assert.deepEqual([...f.lifecycle.tabs.values()], [restarted]);
+});
+
+test('a group close stops nothing else when a persistent stop fails or its tab reconnects, and can be asked again', async () => {
+  for (const outcome of ['failed', 'reconnected']) {
+    const errors = [];
+    const f = await setupStopping({ stopFailed: (error) => errors.push(error.message) });
+    const second = f.open('second');
+    const ids = [f.tab.id, second.id];
+    const pending = f.lifecycle.closeTogether(ids, 'repo');
+    await flush();
+    if (outcome === 'failed') f.stopping.reject(new Error('offline'));
+    else {
+      f.ended();
+      await f.lifecycle.start(f.tab);
+      f.stopping.resolve();
+    }
+    assert.equal(await pending, false, outcome);
+    assert.deepEqual(errors, outcome === 'failed' ? ['offline'] : []);
+    assert.deepEqual(f.stopped, [f.tab.id]);
+    assert.deepEqual([...f.lifecycle.tabs.values()], [f.tab, second], outcome);
+    assert.equal(f.tab.server, 'running');
+    f.manager.stopPersistentTab = async () => {};
+    assert.equal(await f.lifecycle.closeTogether(ids, 'repo'), true);
+    assert.equal(f.lifecycle.tabs.size, 0);
+  }
 });
 
 test('a lost persistent SSH connection replaces the stale view and selecting the tab reconnects', async () => {
