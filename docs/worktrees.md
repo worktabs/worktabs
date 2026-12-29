@@ -94,7 +94,7 @@ Remove a worktree with "Remove worktree…" in its right-click menu, or with the
   - It does not appear for locked worktrees or for worktrees being removed.
   - For a worktree whose PR is merged and whose branch head matches the PR's last commit (see below), the trash button shows even without hovering. This makes finished worktrees easy to find. The PR is the same one shown on the row, so gh is not called any more often.
 - The app does not remove the worktree in these cases. Clean up first.
-  - Claude is working or waiting for approval in that worktree (including a conversation that moved there from another tab)
+  - A conversation is working or waiting for approval in that worktree. This includes a conversation of another tab whose working folder is there, or that [works there](usage.md#the-worktree-a-conversation-works-in): it is the worktree it worked in last, or it worked there within the last 10 minutes. This applies to any repository.
   - There are unsaved files
   - There are uncommitted changes (including new files)
   - The worktree is locked with `git worktree lock`

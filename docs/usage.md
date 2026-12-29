@@ -22,7 +22,7 @@ The picker has its own filter. Press Escape to cancel without changing the curre
 
 Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
-**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. When you start a new Codex chat, **Sessions** uses the start time to show it under **Today** until Codex reports the first prompt. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. Subagents stay with their parent.
+**Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. When you start a new Codex chat, **Sessions** uses the start time to show it under **Today** until Codex reports the first prompt. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. For a conversation that Projects lists under [the worktree it works in](#the-worktree-a-conversation-works-in), the branch is that worktree's. Subagents stay with their parent.
 
 **Needs attention** provides shortcuts to pending questions and approvals. Each conversation keeps its place in the list and counts once. Click a shortcut or card to open it.
 
@@ -225,7 +225,7 @@ Other worktrees show the folder name followed by the branch name.
 
 ### Conversations
 
-Projects lists each top-level Claude Code or Codex conversation under its worktree. Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Dashboard use the same marks.
+Projects lists each top-level Claude Code or Codex conversation under its worktree. A conversation opened on the main worktree can move under [the worktree it works in](#the-worktree-a-conversation-works-in). Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Dashboard use the same marks.
 
 The **Home** button sits above the right edge of the sidebar. **Chat**, **Code** and **GitHub** start at the divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
 
@@ -269,8 +269,18 @@ Worktabs also waits up to five seconds for the requested thread to appear in the
   - Working and waiting-for-approval conversations cannot be archived. An archived conversation comes back to the list when it starts working or waits for approval again (such as when you open it from the chat panel's history and send a prompt). There is no undo button, so use this to bring one back.
   - Archiving a done conversation you have not seen marks it as seen.
   - The archive is a mark only inside Worktabs. It survives a restart. It does not call Codex's `thread/archive` or move its stored thread log. When the running Codex extension reports that a thread was actually archived or deleted, Worktabs removes its saved row too. Closing a loaded thread alone does not remove its saved row.
-- A worktree row's badge is the most urgent state among the conversations of that worktree. Archived conversations do not count.
-- When a conversation moves to another worktree, the row shows an arrow and the destination as space allows. Hover for the full path. Clicking the row opens the chat in its original tab.
+- A worktree row's badge is the most urgent state of its tab and of the conversations listed under it. Archived conversations do not count.
+- When a conversation's working folder moves to a worktree it is not listed under, the row shows an arrow and the destination as space allows. Hover for the full path. Clicking the row opens the chat in its original tab.
+
+#### The worktree a conversation works in
+
+An agent started on the main worktree often makes another worktree and works there. Worktabs lists such a conversation under that worktree.
+
+- It applies to conversations of a tab open on the repository's main worktree. A conversation opened in another worktree stays there.
+- Working in a folder means editing a file there, running a command after `cd` into it, or `git -C` with it. Reading a file elsewhere does not count. For Codex it is the folder a command ran in.
+- The row goes under the newest worktree of the same repository that the conversation has worked in and that still exists. Going back to an earlier worktree does not move it. When none is left, it returns under the main worktree. Work in another repository does not move it.
+- The row still belongs to the main worktree's tab. A home icon marks it. Clicking it, archiving it and its menu go to that tab, and that tab's counts and stop warnings include it.
+- The worktree that lists it shows its state. The main worktree does not.
 
 ### Filter
 
