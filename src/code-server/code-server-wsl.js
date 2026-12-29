@@ -17,7 +17,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const semver = require('semver');
-const { pipeline } = require('stream');
+const { pipeline, Readable } = require('stream');
+const { browserRelease } = require('../wsl/ssh-browser');
 const {
   firstErrorLine, sanitizedError, SYSTEM_CA_ENV, INSTALL_TIMEOUT,
   serverFolderFromUrl,
@@ -81,6 +82,7 @@ class WslCodeServerManager extends InstanceManager {
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
    *   windowsExtensionsDir?: string, hooks: { token: string },
    *   locale?: string, managedSettings?: Record<string, any>, log?: (line: string) => void,
+   *   browserFetch?: (url: string, options: { signal: AbortSignal }) => Promise<Response>,
    *   persistent?: boolean, hosted?: boolean, runtime?: object, wsl?: any, agentEnv?: Record<string, string>, deliveryKey?: (tabId: string) => string | undefined }} options
    */
   constructor(options) {
@@ -89,6 +91,7 @@ class WslCodeServerManager extends InstanceManager {
     this.host = sshHost(this.distro);
     this.persistent = !!this.host && options.persistent === true;
     this.hosted = this.persistent && options.hosted === true;
+    this.browserFetch = options.browserFetch;
     this.dataDir = options.dataDir;
     this.version = options.version;
     this.download = options.download;
@@ -366,6 +369,39 @@ class WslCodeServerManager extends InstanceManager {
     await fs.promises.rm(archive, { force: true });
   }
 
+  // Check inside the shared operation. A second tab can still be preparing
+  // its profile when the first tab finishes installing the browser.
+  async ensureBrowser(onProgress) {
+    const pin = browserRelease(this.arch);
+    const browser = await this.wsl.request({ op: 'hostedBrowser' }, 15000);
+    if (browser.sha256 !== pin.sha256) throw new Error(t('Stop the running SSH editors and restart Worktabs to update the SSH service.'));
+    if (browser.installed) return;
+    const { version, platform } = pin;
+    const url = `https://storage.googleapis.com/chrome-for-testing-public/${version}/${platform}/chrome-headless-shell-${platform}.zip`;
+    const timeout = 10 * 60 * 1000;
+    onProgress(t('Downloading headless Chromium {version} for SSH…', { version }), 0);
+    try {
+      const fetch = this.browserFetch || ((url, options) => require('electron').net.fetch(url, options));
+      const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error('HTTP ' + response.status);
+      }
+      const progress = progressReporter((_size, fraction) => {
+        onProgress(t('Transferring Chromium to {host}…', { host: this.host }), fraction);
+      }, { finished: () => onProgress(t('Verifying and extracting Chromium on {host}…', { host: this.host })) });
+      const input = pipeline(Readable.fromWeb(response.body), countingStream(pin.size, progress), () => {});
+      try {
+        await this.wsl.execDirect('flock', ['-x', `${this.base}/browser-install.lock`,
+          this.nodeExe, `${this.base}/bin/ssh-browser.js`], { input, timeout });
+      } finally {
+        input.destroy();
+      }
+    } catch (error) {
+      throw new Error(t('Could not install headless Chromium on {host}: {error}', { host: this.host, error: firstError(error) }), { cause: error });
+    }
+  }
+
   // This capability is private to one app data directory and one SSH alias.
   // Never send an installation-wide key or put the capability in ssh argv.
   sshOwner() {
@@ -386,7 +422,7 @@ class WslCodeServerManager extends InstanceManager {
     const agentFile = `${this.base}/bin/wsl-agent.js`;
     await this.wsl.writeDirect(agentFile, await fs.promises.readFile(AGENT_SOURCE));
     if (this.persistent) {
-      for (const file of ['ssh-terminals.js', 'ssh-codex.js', 'ssh-hosted.js']) {
+      for (const file of ['ssh-terminals.js', 'ssh-codex.js', 'ssh-browser.js', 'ssh-hosted.js']) {
         const source = path.join(__dirname, '..', 'wsl', file);
         await this.wsl.writeDirect(`${this.base}/bin/${file}`, await fs.promises.readFile(source));
       }
@@ -629,17 +665,18 @@ class WslCodeServerManager extends InstanceManager {
       await this.syncExtensions({ onStage });
       onStage({ phase: 'server' });
       try {
-        return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner, accounts);
+        return await this.launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner, accounts, onProgress);
       } catch (error) {
         if (!preferredPort || !error.portTaken) throw error;
-        return await this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner, accounts);
+        return await this.launch(tabId, linuxFolder, 0, shareSettings, new Set([...avoid, preferredPort]), owner, accounts, onProgress);
       }
     } finally {
       this.starting--;
     }
   }
 
-  async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner, accounts) {
+  /** @param {(text: string, progress?: number | null) => void} [onProgress] */
+  async launch(tabId, linuxFolder, preferredPort, shareSettings, avoid, owner, accounts, onProgress = () => {}) {
     // On Windows, a port the agent keeps bound looks taken: by this tab.
     const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
       : await this.runtime.pickPort(preferredPort, avoid);
@@ -649,7 +686,7 @@ class WslCodeServerManager extends InstanceManager {
     }, 15000) : null;
     // A service from an earlier release may still have live editors.
     const existing = remote?.editor;
-    if (this.hosted && !remote?.hostedSupported) {
+    if (this.hosted && (!remote?.hostedSupported || (!existing && !remote.browserInstaller))) {
       throw new Error(t('Stop the running SSH editors and restart Worktabs to update the SSH service.'));
     }
     if (existing && (existing.hosted === true) !== this.hosted) {
@@ -689,6 +726,11 @@ class WslCodeServerManager extends InstanceManager {
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
       if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+      if (this.hosted && !existing) {
+        this.browserInstall ??= this.ensureBrowser(onProgress).finally(() => { this.browserInstall = null; });
+        await this.browserInstall;
+        if (this.shuttingDown || !this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
+      }
       const { socket } = existing || await this.wsl.request({ op: 'editorSocket' }, 15000);
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       if (this.host) {

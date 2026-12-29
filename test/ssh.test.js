@@ -267,6 +267,7 @@ test('a hosted editor requires supervisor support and the same running viewer mo
   wsl.request = async msg => {
     calls.push(msg);
     if (msg.op === 'findEditor') return remote;
+    if (msg.op === 'hostedBrowser') return remote.browser;
     if (msg.op === 'hosted') {
       if (!msg.message) throw new Error('Install Chromium');
       return { data: 'image' };
@@ -280,6 +281,7 @@ test('a hosted editor requires supervisor support and the same running viewer mo
     } });
   manager.home = '/home/me';
   manager.codeServerDir = '/opt/code-server';
+  manager.arch = 'amd64';
   const launch = () => manager.launch('t0', '/home/me/project', 0, null, new Set(), 'owner');
   await assert.rejects(launch(), /update the SSH service/);
   remote.hostedSupported = true;
@@ -290,6 +292,9 @@ test('a hosted editor requires supervisor support and the same running viewer mo
   await assert.rejects(launch(), /Install Chromium/);
   assert.equal(calls.at(-1).op, 'hosted');
   delete remote.editor;
+  await assert.rejects(launch(), /update the SSH service/);
+  remote.browserInstaller = true;
+  remote.browser = { installed: true, sha256: require('../src/wsl/ssh-browser').browserRelease('amd64').sha256 };
   await assert.rejects(launch(), /Install Chromium/);
   const start = calls.find(msg => msg.op === 'start');
   assert.equal(start.editor.hosted, true);

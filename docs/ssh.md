@@ -175,7 +175,13 @@ ls code-server
 
 ### Keep the whole editor open on Linux (experimental)
 
-For a Claude Code or Codex conversation that must keep its original approval controls, run the tab’s browser on Linux from the start. The host can be command-line only. It needs a working sandboxed Chromium installation including its shared libraries, fonts for your languages, and enough memory for a browser per open tab. The user service must find `chromium`, `chromium-browser` or `google-chrome` on its PATH. Worktabs does not install a browser or disable its sandbox.
+For a Claude Code or Codex conversation that must keep its original approval controls, run the tab’s browser on Linux from the start. The Linux host needs no desktop. Allow enough memory for a browser per open tab, install fonts for your languages, and keep the Chromium sandbox available.
+
+Worktabs uses `chromium`, `chromium-browser` or `google-chrome` on the user service’s PATH first. If none is present, opening a new hosted tab downloads the pinned [Chrome Headless Shell](https://googlechromelabs.github.io/chrome-for-testing/) for Linux x64 or arm64 on the client (about 125 MB). Allow `storage.googleapis.com` through the client’s network policy. Worktabs streams the archive over SSH, checks its size and SHA-256 on the host and extracts it with code-server’s Node under `~/.worktabs/ssh/<alias>/browsers/`. Allow about 450 MB of free space for installation. No sudo or system package changes are involved.
+
+The same build is reused on later starts. A Worktabs update can pin a newer build, installed alongside previous versions. Reconnecting to a running editor keeps its original browser. If Worktabs reports an older service, save work, stop and close the alias’s tabs, quit Worktabs and give the idle service 30 seconds to exit before reopening. To reclaim space, remove unused build directories only after all hosted tabs for the alias are stopped.
+
+If the download fails, retry opening the tab. On minimal hosts, the browser may need additional shared libraries or permission to use its sandbox. Ask the administrator to supply these dependencies or install the distribution’s Chromium package. Worktabs never disables the sandbox.
 
 Save your work and use **Stop and close** for the alias’s running tabs before changing modes. Add the alias to both settings, keep your repository entries and restart Worktabs.
 
