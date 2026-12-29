@@ -56,7 +56,7 @@ function send(message) {
 
 // ---- Processes ------------------------------------------------------------------------------
 
-// Every process: pid -> { ppid, state }.
+// Every process: pid -> { ppid, group, state }.
 function processTable() {
   const table = new Map();
   for (const entry of fs.readdirSync('/proc')) {
@@ -64,8 +64,8 @@ function processTable() {
     try {
       const stat = fs.readFileSync(`/proc/${entry}/stat`, 'utf8');
       // "pid (name) state ppid ...": the name may hold spaces and parentheses.
-      const [state, ppid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-      table.set(Number(entry), { ppid: Number(ppid), state });
+      const [state, ppid, group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      table.set(Number(entry), { ppid: Number(ppid), group: Number(group), state });
     } catch {
       // Gone meanwhile.
     }
@@ -263,6 +263,77 @@ function unwatch({ name }) {
 
 const instances = new Map(); // name -> child process
 
+// A replacement SSH agent cannot see the first agent's instances. Lock the profile itself
+// before preparing files, then pass the same open file description to the editor. Linux
+// releases the lock when the last descriptor closes, even if the agent dies first.
+const editorReservations = new Map();
+
+async function reserveEditor({ name, dir }) {
+  if (instances.has(name) || editorReservations.has(name)) throw new Error(`${name} is running`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+  const reservation = { dir, fd, ready: false };
+  editorReservations.set(name, reservation);
+  try {
+    // A restart can overtake killTree's three-second grace period. Wait off the event
+    // loop so that the old editor can finish stopping and other tabs stay responsive.
+    const status = await new Promise((resolve, reject) => {
+      const lock = spawn('flock', ['-w', '3.5', '-E', '75', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
+      lock.once('error', reject);
+      lock.once('exit', resolve);
+    });
+    if (status === 75) throw Object.assign(new Error('SSH editor profile is in use'), { code: 'EBUSY' });
+    if (status !== 0) throw new Error(`flock exited with status ${status}`);
+    if (editorReservations.get(name) !== reservation) throw new Error('Editor reservation cancelled');
+    reservation.ready = true;
+    return { reserved: true };
+  } catch (error) {
+    if (editorReservations.get(name) === reservation) releaseEditor({ name });
+    throw error;
+  }
+}
+
+function releaseEditor({ name }) {
+  const reservation = editorReservations.get(name);
+  if (reservation) {
+    editorReservations.delete(name);
+    fs.closeSync(reservation.fd);
+  }
+  return {};
+}
+
+// code-server's wrapper forks a server with IPC on fd 3. If the wrapper dies, that
+// server can keep serving until it detects the loss. Keep our copy of the lock until
+// its process group is empty. A normal exit needs no /proc scan.
+const editorGroups = new Set();
+
+function editorGroupMembers(pid) {
+  try {
+    process.kill(-pid, 0);
+  } catch (error) {
+    if (error.code === 'ESRCH') return [];
+  }
+  const members = [];
+  for (const [id, proc] of processTable()) {
+    if (proc.group === pid && proc.state !== 'Z') members.push(id);
+  }
+  return members;
+}
+
+async function finishEditor(pid, fd) {
+  while (pid) {
+    const members = editorGroupMembers(pid);
+    if (!members.length) break;
+    // Check just the survivors, then look for any children they started before exiting.
+    while (members.some(alive)) {
+      if (stopping) signal([-pid], 'SIGKILL');
+      await sleep(250);
+    }
+  }
+  editorGroups.delete(pid);
+  fs.closeSync(fd);
+}
+
 function baseEnv() {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) if (!DROP_ENV.has(key)) env[key] = value;
@@ -271,9 +342,20 @@ function baseEnv() {
 
 // Starts a process (a code-server) in a process group of its own, with its output passed on
 // as 'output' events and its end as an 'exit' event.
-function start({ name, command, args = [], env = {}, reader = false }) {
+function start({ name, command, args = [], env = {}, reader = false, editorDir }) {
   if (instances.has(name)) throw new Error(`${name} is running`);
-  const child = spawn(command, args, { env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true, stdio: [reader ? 'pipe' : 'ignore', 'pipe', reader ? 'ignore' : 'pipe'] });
+  const reservation = editorReservations.get(name);
+  if ((reservation || editorDir !== undefined) && (!reservation?.ready || reservation.dir !== editorDir)) {
+    throw new Error('Missing editor reservation');
+  }
+  const child = spawn(command, args, {
+    env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true,
+    stdio: reservation ? ['ignore', 'pipe', 'pipe', reservation.fd] : [reader ? 'pipe' : 'ignore', 'pipe', reader ? 'ignore' : 'pipe'],
+  });
+  if (reservation) {
+    editorReservations.delete(name);
+    if (child.pid) editorGroups.add(child.pid);
+  }
   instances.set(name, child);
   child.stdin?.on('error', () => {});
   for (const stream of [child.stdout, child.stderr]) {
@@ -286,6 +368,7 @@ function start({ name, command, args = [], env = {}, reader = false }) {
     if (ended) return;
     ended = true;
     if (instances.get(name) === child) instances.delete(name);
+    if (reservation) void finishEditor(child.pid, reservation.fd);
     send({ event: 'exit', name, code });
   };
   child.on('error', (error) => {
@@ -697,6 +780,8 @@ const OPS = {
   stat: statFile,
   watch,
   unwatch,
+  reserveEditor,
+  releaseEditor,
   start,
   // Only the Team reader has a writable input pipe. The viewer can
   // request a transcript by provider key, never a file path.
@@ -717,6 +802,7 @@ async function shutdown(code = 0) {
   stopping = true;
   server?.close();
   await Promise.all([...instances.values()].map((child) => killTree(child.pid)));
+  while (editorGroups.size) await sleep(50);
   if (socketDir) {
     try { fs.rmSync(socketDir, { recursive: true, force: true }); } catch { /* best effort on exit */ }
   }
