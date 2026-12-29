@@ -55,6 +55,17 @@ function patternRegExp(pattern) {
   return new RegExp(`^${schemes}://${hosts}${paths}$`, 'i');
 }
 
+/**
+ * Response headers with `Connection-Allowlist` set to `value`, in place of the page's own:
+ * Chromium reads only the first, and ignores a broken one.
+ * @param {Record<string, string[]> | undefined} headers
+ * @param {string} value
+ */
+function withAllowlist(headers, value) {
+  const kept = Object.entries(headers || {}).filter(([key]) => key.toLowerCase() !== 'connection-allowlist');
+  return { ...Object.fromEntries(kept), 'Connection-Allowlist': [value] };
+}
+
 /** @type {WeakMap<object, ReturnType<typeof createHooks>>} */
 const bySession = new WeakMap();
 
@@ -151,4 +162,4 @@ function requestHooks(session) {
   return hooks;
 }
 
-module.exports = { NETWORK_FILTER, patternRegExp, requestHooks };
+module.exports = { NETWORK_FILTER, patternRegExp, requestHooks, withAllowlist };

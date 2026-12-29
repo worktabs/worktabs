@@ -9,7 +9,7 @@ const os = require('node:os');
 const { coverageReport } = require('./coverage');
 const { destinationFromUrl } = require('./destinations');
 const { decision, isLocalService, modeFor, modeOf, monitorDecision, scopeChain } = require('./policy');
-const { NETWORK_FILTER, requestHooks } = require('./request-hooks');
+const { NETWORK_FILTER, requestHooks, withAllowlist } = require('./request-hooks');
 
 /** @typedef {import('./policy').Source} Source */
 /** @typedef {import('./policy').LocalService} LocalService */
@@ -268,9 +268,7 @@ function createElectronOutbound({ rules, activity, ask, sourceOf, localServices,
       if (details.resourceType !== 'mainFrame' && details.resourceType !== 'subFrame') return undefined;
       const name = nameOf();
       if (!cutsWebRtc(sourceOf(name, { webContentsId: details.webContentsId }))) return undefined;
-      // In place of the page's own header: Chromium reads only the first, and ignores a broken one.
-      const kept = Object.entries(details.responseHeaders || {}).filter(([key]) => key.toLowerCase() !== 'connection-allowlist');
-      return { responseHeaders: { ...Object.fromEntries(kept), 'Connection-Allowlist': [NO_WEBRTC] } };
+      return { responseHeaders: withAllowlist(details.responseHeaders, NO_WEBRTC) };
     }, { order: ORDER });
   }
 

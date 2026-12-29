@@ -1,7 +1,7 @@
 const { providerOf } = require('../agents/providers');
 const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
-const { requestHooks } = require('../network/request-hooks');
+const { requestHooks, withAllowlist } = require('../network/request-hooks');
 const { repoKey } = require('./session-overview');
 
 /** @typedef {'all' | 'repo' | 'worktree'} DashboardMode */
@@ -227,6 +227,14 @@ function createVisualizer({ revealSession, dismissSubagent, prepareWeb, startWeb
       const access = run?.access;
       if (!allowed(details, access)) return { cancel: true };
       return { requestHeaders: { ...details.requestHeaders, 'X-Worktabs-Visualizer': access.token } };
+    });
+    // WebRTC and WebTransport pass neither handler above. The preload removes both, but it does
+    // not run in a frame that a script leaves empty, nor in a worker. Chromium holds those to this
+    // header as well. Every response has it, since a worker takes it from its own script.
+    hooks.add('headersReceived', filter, (details) => {
+      const access = run?.access;
+      if (!allowed(details, access)) return { cancel: true };
+      return { responseHeaders: withAllowlist(details.responseHeaders, `("${access.origin}/*"); redirects=block; webrtc=block`) };
     });
   }
 
