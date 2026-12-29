@@ -13,7 +13,7 @@ function stopWords(action, name) {
 }
 
 // `activeId`, `idleMinutes` and `suspend` are for suspendIdleTabs.
-function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, now = Date.now }) {
+function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, persistent = (_tab) => false, now = Date.now }) {
   // Number of editors with unsaved changes in the tab's VS Code (0 when it is not running).
   async function unsavedEditors(tab) {
     if (tab.server !== 'running') return 0;
@@ -22,8 +22,12 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
       .catch(() => 0);
   }
 
-  async function stopRisks(tab) {
-    const risks = sessionRisks(sessions.conversations(tab.id));
+  async function stopRisks(tab, quitting = false, closing = false) {
+    // The renderer still closes on quit, even when the editor stays on the host.
+    const detaching = quitting && persistent(tab);
+    const risks = detaching ? [] : sessionRisks(sessions.conversations(tab.id));
+    if (!detaching && persistent(tab) && tab.server !== 'running') risks.push(t('An SSH editor and its jobs may still be running on the host.'));
+    if (closing && persistent(tab)) risks.push(t('Closing the tab stops all its SSH terminals and their jobs.'));
     const unsaved = await unsavedEditors(tab);
     if (unsaved === 1) risks.push(t('1 file is not saved. Its changes may be lost.'));
     else if (unsaved) risks.push(t('{count} files are not saved. Their changes may be lost.', { count: unsaved }));
@@ -32,16 +36,16 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
 
   // A line for each of the tabs that stopping would lose something in, for a dialog that asks
   // once for all of them.
-  async function tabRiskLines(tabList) {
+  async function tabRiskLines(tabList, quitting = false) {
     const lines = await Promise.all(tabList.map(async (tab) => {
-      const risks = await stopRisks(tab);
+      const risks = await stopRisks(tab, quitting, !quitting);
       return risks.length ? `${tab.name}: ${risks.join(' ')}` : null;
     }));
     return lines.filter(Boolean);
   }
 
   function riskLines(ids) {
-    return tabRiskLines(ids.map((id) => tabs.get(id)).filter(Boolean));
+    return tabRiskLines(ids.map((id) => tabs.get(id)).filter(Boolean), true);
   }
 
   async function confirmed(message, button, detail) {
@@ -59,7 +63,8 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
   // Asks before an action ('close', 'suspend', 'restart' or 'reload') that stops or reloads the
   // tab's VS Code. Resolves true to go ahead.
   async function confirmStop(tab, action) {
-    const risks = await stopRisks(tab);
+    if (action === 'restart' && persistent(tab) && tab.server !== 'running') return true;
+    const risks = await stopRisks(tab, false, action === 'close');
     if (!risks.length) return true;
     const words = stopWords(action, tab.name);
     return confirmed(words.message, words.button, risks);
@@ -80,7 +85,7 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
     if (!(minutes > 0)) return;
     const limit = minutes * 60 * 1000;
     for (const tab of tabs.values()) {
-      if (tab.id === activeId() || tab.server !== 'running' || sessions.hasUnread(tab.id)) continue;
+      if (tab.id === activeId() || tab.server !== 'running' || persistent(tab) || sessions.hasUnread(tab.id)) continue;
       if (now() - (tab.lastUsed || 0) <= limit) continue;
       // Busy conversations and unsaved edits keep the tab running.
       if ((await stopRisks(tab)).length) continue;

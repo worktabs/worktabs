@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const http = require('http');
 const path = require('path');
 const vscode = require('vscode');
+const { installSshTerminals } = require('./ssh-terminals');
 const { setChatLayout } = require('./chat-layout');
 const { allDiffsInView, setReviewLayout } = require('./review-layout');
 const { applySettings } = require('./settings');
@@ -164,7 +165,11 @@ function startBridge(context) {
       res.end(answer === undefined ? undefined : JSON.stringify(answer));
     });
   });
-  server.listen(0, '127.0.0.1', () => postToApp('/helper', { port: server.address().port, token }));
+  const announce = () => {
+    if (server.listening) postToApp('/helper', { port: server.address().port, token });
+  };
+  server.listen(0, '127.0.0.1', announce);
+  installSshTerminals(vscode, context, announce);
   context.subscriptions.push({ dispose: () => server.close() });
 }
 

@@ -163,13 +163,14 @@ class SettingsSync {
   //   accountKey: the launch's account pair hash, empty for the default accounts;
   //   userDir(tabId): the User folder of a tab of the repository;
   //   managed: the settings the app sets at every start (undefined removes one), not shared;
+  //   resume: reconnect watchers to an existing editor without rewriting its files;
   //   unshared: settings kept by each tab, without forcing a value in primary;
   //   worktreeTabs(): the tabs of the repository's worktrees, open or not. The first time, their
   //     settings make the repository's;
   //   apply(changes): has the tab's VS Code set settings (key -> value, undefined removes one):
   //     code-server does not see a change to the settings.json that it did not make itself.
   //     Resolves whether VS Code took them (false: it is not up yet).
-  async attach({ tabId, repo, files, userDir, accountKey = '', managed = {}, unshared = [], worktreeTabs = async () => [], apply = async () => false }) {
+  async attach({ tabId, repo, files, userDir, accountKey = '', resume = false, managed = {}, unshared = [], worktreeTabs = async () => [], apply = async () => false }) {
     const state = this.repoState(repo, accountKey);
     const tab = {
       tabId,
@@ -182,6 +183,10 @@ class SettingsSync {
       // As they were when the tab was last in step: its settings (undefined when they could not
       // be read), and the text of each of its other shared files (null: none).
       settings: undefined,
+      // A live SSH editor may have diverged while disconnected. Only send
+      // repository changes made after reattaching, even during later rounds.
+      resume,
+      sharedSnapshot: null,
       texts: new Map(),
       // Whether its VS Code may be up: not while it joins, before it starts.
       running: false,
@@ -192,7 +197,7 @@ class SettingsSync {
     };
     try {
       await this.enqueue(state, () => this.round(state, (store) => this.join(state, store, tab, worktreeTabs)));
-      await mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed);
+      if (!resume) await mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed);
       const folders = [tab.dir, ...Object.keys(SHARED_FOLDERS).map((folder) => files.join(tab.dir, folder))];
       tab.unwatch = await files.watch(folders, (folder, name) => this.changed(state, tab, folder, name));
       tab.running = true;
@@ -202,7 +207,7 @@ class SettingsSync {
       tab.unwatch?.();
       if (state.tabs.get(tabId) === tab) state.tabs.delete(tabId);
       // It starts with settings of its own, as a folder outside git does.
-      await mergeSettings(files, files.join(tab.dir, 'settings.json'), this.defaults, managed).catch(() => {});
+      if (!resume) await mergeSettings(files, files.join(tab.dir, 'settings.json'), this.defaults, managed).catch(() => {});
       return { stop() {} };
     }
     return { stop: () => this.detach(state, tab) };
@@ -360,25 +365,39 @@ class SettingsSync {
     // A stopped tab gets them when it starts again (its folder may be going with its worktree).
     if (tab.stopped) return;
     const shared = settingsObject(store.settings);
+    const previous = tab.sharedSnapshot;
+    if (tab.resume && !previous) {
+      tab.sharedSnapshot = { settings: shared, files: new Map(store.files) };
+      return;
+    }
     const wanted = shared && tab.settings ? changedSettings(tab.settings, shared, ignored(tab)) : {};
+    if (previous?.settings) {
+      for (const key of Object.keys(wanted)) if (sameValue(wanted[key], valueOf(previous.settings, key))) delete wanted[key];
+    }
     if (!isEmpty(wanted)) await this.giveSettings(tab, store, wanted);
     // The other files only go to its folder: a running VS Code takes them when it starts again.
     for (const rel of new Set([...store.files.keys(), ...tab.texts.keys()])) {
       const want = store.files.get(rel) ?? null;
       const had = tab.texts.get(rel) ?? null;
-      if (want === had) continue;
+      if (want === had || (previous && want === (previous.files.get(rel) ?? null))) continue;
       const file = this.fileIn(tab, rel);
       if ((await tab.files.read(file)) !== had) continue;
       if (want === null) await tab.files.remove(file);
       else await tab.files.write(file, want);
       tab.texts.set(rel, want);
     }
+    if (tab.resume) tab.sharedSnapshot = { settings: shared, files: new Map(store.files) };
   }
 
   async giveSettings(tab, store, wanted) {
     const file = tab.files.join(tab.dir, 'settings.json');
     const text = await tab.files.read(file);
     if ((text === null || !text.trim()) && isEmpty(tab.settings)) {
+      if (tab.resume) {
+        await tab.files.write(file, editJsonc(text, wanted));
+        tab.settings = applyChanges(tab.settings, wanted);
+        return;
+      }
       // A new tab starts from the repository's file as it is, comments included.
       await tab.files.write(file, editJsonc(store.settings, Object.fromEntries([...ignored(tab)].map((key) => [key, undefined]))));
       tab.settings = applyChanges(tab.settings, wanted);

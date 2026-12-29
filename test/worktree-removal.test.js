@@ -162,3 +162,11 @@ test('quiet removal keeps failure results and activity updates without dialogs o
   assert.match(await failing.controller.removeWorktreeNow(repo, folder, { quiet: true }), /busy/);
   assert.deepEqual(failing.dialogs, []);
 });
+
+test('a detached SSH editor must stop before removing its worktree and profile, even without an open tab', async () => {
+  const { controller, calls } = setup({
+    serversFor: () => ({ persistent: true, stopPersistentTab: async () => { throw new Error('offline'); } }),
+  });
+  assert.match(await controller.removeWorktreeNow(repo, folder), /offline/);
+  assert.deepEqual(calls.map(([kind]) => kind), ['open', 'push', 'push', 'refresh']);
+});

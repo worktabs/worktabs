@@ -7,7 +7,7 @@ const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0 } = {}) => ({
   view: { webContents: { executeJavaScript: async () => unsaved } },
 });
 
-function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10 } = {}) {
+function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10, persistent } = {}) {
   const asked = [];
   const suspended = [];
   const risks = createTabRisks({
@@ -18,7 +18,7 @@ function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idl
     },
     messageBox: async (options) => { asked.push(options); return { response: answer }; },
     activeId: () => active,
-    idleMinutes: idle,
+    idleMinutes: idle, persistent,
     suspend: (tab, options) => suspended.push([tab.id, options]),
     now: () => 60 * 60 * 1000,
   });
@@ -71,4 +71,22 @@ test('idle suspension follows the minutes as they are now, and 0 suspends nothin
   minutes = 30;
   await risks.suspendIdleTabs();
   assert.deepEqual(suspended, [['idle', { force: true }]]);
+});
+
+test('persistent SSH tabs avoid idle suspension and warn when detached jobs may still be running', async () => {
+  const { risks, suspended } = setup([tabOf('ssh', { unsaved: 1 }), tabOf('ssh-idle'), tabOf('local')], { persistent: tab => tab.id.startsWith('ssh') });
+  assert.deepEqual(await risks.riskLines(['ssh']), ['ssh: 1 file is not saved. Its changes may be lost.']);
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended, [['local', { force: true }]]);
+  assert.match((await risks.stopRisks(tabOf('ssh', { server: 'stopped' })))[0], /still be running/);
+});
+
+test('closing live persistent terminals needs explicit confirmation, while quitting detaches', async () => {
+  const tab = tabOf('ssh');
+  const { risks, asked } = setup([tab], { answer: 1, persistent: () => true });
+  assert.equal(await risks.confirmStop(tab, 'close'), false);
+  assert.match(asked[0].detail, /SSH terminals/);
+  assert.deepEqual(await risks.riskLines(['ssh']), []);
+  assert.equal(await risks.confirmCloseTogether([tab], 'group'), false);
+  assert.equal(await risks.confirmStop(tab, 'restart'), true);
 });

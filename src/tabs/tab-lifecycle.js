@@ -222,6 +222,7 @@ class TabLifecycle {
       if (account?.accountLabel) tab.accountLabel = account.accountLabel;
       if (account?.accountEnv?.CLAUDE_CONFIG_DIR) tab.claudeDir = account.accountEnv.CLAUDE_CONFIG_DIR;
       tab.server = 'running';
+      result.connected?.();
       this.deps.revealProgress?.(tab, 'running');
       this.deps.save();
       const navigation = this.deps.navigate(tab, manager.folderUrl(result.port, tab.folder));
@@ -291,7 +292,10 @@ class TabLifecycle {
     run.cancel();
     this.cleanup(run.tab, true, 'exited');
     run.tab.server = 'stopped';
-    run.tab.error = this.deps.exitError(code);
+    if (run.manager.persistent) {
+      run.tab.error = t('SSH disconnected. Select the tab to reconnect. Jobs may still be running on the host.');
+      this.deps.placeholder(run.tab, 'disconnected', run.tab.error);
+    } else run.tab.error = this.deps.exitError(code);
     this.notify();
   }
 
@@ -338,7 +342,26 @@ class TabLifecycle {
   async close(id, { force = false } = {}) {
     const tab = this.tabs.get(id);
     // Worktree removal has already authorized a forced close, even if that tab restarted.
-    if (await this.approved(tab, 'close', force)) this.closeNow([tab]);
+    if (!await this.approved(tab, 'close', force)) return;
+    if (this.deps.managerFor(tab)?.persistent && !await this.stopPersistent(tab, force)) return;
+    this.closeNow([tab]);
+  }
+
+  // A disconnected tab can still own a live editor. Wait for any launch to
+  // finish and require an acknowledgement before discarding its local state.
+  async stopPersistent(tab, force) {
+    const run = this.runs.get(tab.id);
+    const unchanged = () => this.current(tab) && (!this.runs.has(tab.id) || this.runs.get(tab.id) === run);
+    try {
+      await this.starts.get(tab.id);
+      if (!unchanged()) return false;
+      await this.deps.managerFor(tab).stopPersistentTab(tab.id, tab.folder);
+      return unchanged();
+    } catch (error) {
+      if (force) throw error;
+      this.deps.stopFailed(error);
+      return false;
+    }
   }
 
   closeNow(tabList) {
@@ -369,6 +392,12 @@ class TabLifecycle {
     try {
       if (!(await this.deps.confirmTogether(selected.map(({ tab }) => tab), name))) return false;
       if (!this.deps.canClose()) return false;
+      for (const item of selected) {
+        if (!unchanged(item) || !this.deps.managerFor(item.tab)?.persistent) continue;
+        if (!await this.stopPersistent(item.tab, false)) return false;
+        // The confirmed exit may have removed its run.
+        item.run = this.runs.get(item.tab.id);
+      }
       this.closeNow(selected.filter(unchanged).map(({ tab }) => tab));
       return true;
     } finally {

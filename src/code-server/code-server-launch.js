@@ -7,7 +7,7 @@ const net = require('net');
 const path = require('path');
 const semver = require('semver');
 const { t } = require('../i18n');
-const { mergeSettings } = require('./settings-sync');
+const { mergeSettings, settingsObject } = require('./settings-sync');
 const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
 const { prepareCodex } = require('../codex/codex-launch');
 const { AGENTS } = require('../agents/agents');
@@ -351,8 +351,7 @@ async function refreshExtensionScan(files, userDataDir, fingerprint) {
 }
 
 // Cookie suffixes keep instances apart because browser cookies are not separated by port.
-function launchAuthentication(tabId) {
-  const sessionKey = crypto.randomBytes(32).toString('hex');
+function launchAuthentication(tabId, sessionKey = crypto.randomBytes(32).toString('hex')) {
   return { sessionKey, cookie: { name: `code-server-session-${tabId}`, value: sessionKey } };
 }
 function launchArgs({ baseArgs, port = 0, socket = '', tabId, locale, folder }) {
@@ -382,7 +381,26 @@ async function gallerySettings(files, extensionsDir, specs) {
     return [id, version ? [version] : false];
   })) };
 }
-async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, accountKey = '', managed = {},
+// Keep the chosen Linux profile local to this tab. Switching persistence
+// off restores its prior default even after several supervised restarts.
+async function terminalSettings(files, dir, enabled) {
+  if (enabled === undefined) return {};
+  const key = 'terminal.integrated.defaultProfile.linux';
+  const profile = 'Worktabs SSH';
+  const file = files.join(dir, 'User', 'settings.json');
+  const backup = files.join(dir, 'worktabs-terminal-profile.json');
+  const current = settingsObject(await files.read(file));
+  if (!current) return {};
+  if (enabled) {
+    if (current[key] !== profile) await files.write(backup, JSON.stringify({ previous: current[key] }));
+    return { [key]: profile };
+  }
+  if (current[key] !== profile) return {};
+  const saved = parseJson(await files.read(backup));
+  return { [key]: saved?.previous };
+}
+
+async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, accountKey = '', managed = {}, sshTerminal = undefined,
   shareSettings, wrapperOptions, gallerySpecs, prepare = prepareCodex }) {
   // The Codex proxy goes in wherever the extension is installed (prepare finds none without it),
   // even when the agents leave Codex out: the proxy is how the app sees whether Codex works in a
@@ -399,7 +417,7 @@ async function prepareLaunch({ files, extensionsDir, userDataDir, userDir, accou
   await refreshExtensionScan(files, userDataDir, packs.value);
   const wrapper = launcher.status === 'fulfilled' ? launcher.value : null;
   return writeSettings({ files, userDataDir, userDir, accountKey, shareSettings,
-    managed: { ...managed, 'chatgpt.cliExecutable': wrapper || undefined,
+    managed: { ...managed, ...await terminalSettings(files, userDataDir, sshTerminal), 'chatgpt.cliExecutable': wrapper || undefined,
       'extensions.allowed': gallerySpecs ? await gallerySettings(files, extensionsDir, gallerySpecs()) : undefined } });
 }
 /** @param {{ spawn?: typeof import('child_process').spawn, kill?: (pid: number) => void, [key: string]: any }} [overrides] */

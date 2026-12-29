@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.14.1",
+  "version": "0.15.2",
   "l10n": "./l10n",
   "license": "MIT",
   "repository": {
@@ -28,6 +28,7 @@
       "description": "%restrictedMode%"
     }
   },
+  "worktabsSshProfile": { "id": "worktabs.ssh", "title": "Worktabs SSH" },
   "contributes": {
     "configuration": {
       "title": "Worktabs",

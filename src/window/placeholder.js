@@ -35,7 +35,7 @@ function placeholderUrl(title, detail = '', theme = null, lang = 'en', progress 
 }
 
 // The title, detail, and progress of a tab's page in the lifecycle's `state` ('initial',
-// 'starting', 'suspended', 'error'). `preparing`: code-server and the extensions are still being
+// 'starting', 'suspended', 'disconnected', 'error'). `preparing`: code-server and the extensions are still being
 // made ready (startup-gate.js), which a tab starting waits for. `agent`: the short name of the tab's
 // agent. `progress`: the part done of what a starting tab's detail says (downloading or extracting
 // code-server for WSL), when known.
