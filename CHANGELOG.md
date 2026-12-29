@@ -2,6 +2,41 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.41.0] - 2026-12-29
+
+### Features
+- install headless Chromium for hosted SSH editors ([#714](https://github.com/worktabs/worktabs/pull/714))
+- keep SSH chat tabs open in headless Chromium on Linux ([#708](https://github.com/worktabs/worktabs/pull/708))
+- keep Codex chat running across SSH extension host restarts ([#703](https://github.com/worktabs/worktabs/pull/703))
+- restore SSH terminals across editor restarts ([#695](https://github.com/worktabs/worktabs/pull/695))
+- keep opted-in SSH editors running after disconnect ([#693](https://github.com/worktabs/worktabs/pull/693))
+- name the read access levels by what each one adds ([#692](https://github.com/worktabs/worktabs/pull/692))
+
+### Bug fixes
+- count usage of branches and models named like object properties ([#711](https://github.com/worktabs/worktabs/pull/711))
+- open HTML pages linked in a chat in the browser ([#694](https://github.com/worktabs/worktabs/pull/694))
+- prevent overlapping SSH editors after connection loss ([#690](https://github.com/worktabs/worktabs/pull/690))
+- show the whole update result in Settings ([#691](https://github.com/worktabs/worktabs/pull/691))
+
+### Performance
+- group Dashboard rows once per chart ([#724](https://github.com/worktabs/worktabs/pull/724))
+- add new records to the loaded Report history without copying it ([#712](https://github.com/worktabs/worktabs/pull/712))
+- avoid copying Report history on every Live redraw ([#701](https://github.com/worktabs/worktabs/pull/701))
+
+### Refactoring
+- name the Dashboard's Usage and Time row fields ([#726](https://github.com/worktabs/worktabs/pull/726))
+- share local days and month starts in the main process ([#725](https://github.com/worktabs/worktabs/pull/725))
+- name the checks for a tab or run that changed meanwhile ([#723](https://github.com/worktabs/worktabs/pull/723))
+- update clone state in one place ([#721](https://github.com/worktabs/worktabs/pull/721))
+- name the fields of Dashboard PR usage rows ([#707](https://github.com/worktabs/worktabs/pull/707))
+- keep Dashboard ranking headers and cells together ([#706](https://github.com/worktabs/worktabs/pull/706))
+- separate PR matching from usage aggregation in pullRows ([#705](https://github.com/worktabs/worktabs/pull/705))
+- separate pruning missing extensions from listing failed installs ([#702](https://github.com/worktabs/worktabs/pull/702))
+
+### Documentation
+- add a playbook for refactoring rounds ([#727](https://github.com/worktabs/worktabs/pull/727))
+- clean up helper worktrees after their PR merges ([#722](https://github.com/worktabs/worktabs/pull/722))
+
 ## [0.40.0] - 2026-12-29
 
 ### Features
