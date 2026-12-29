@@ -52,13 +52,14 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
   const callStart = (input) => {
     const id = input.tool_use_id;
     if (typeof id !== 'string') return undefined;
-    const start = startedIn.get(id);
-    startedIn.delete(id);
     if (input.hook_event_name === 'PreToolUse') {
       // A denied call never ends, so the oldest give way.
       if (startedIn.size >= CALLS_KEPT) startedIn.delete(startedIn.keys().next().value);
       startedIn.set(id, input.cwd);
     }
+    const start = startedIn.get(id);
+    // Other hooks, such as a permission request, come while the call runs.
+    if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) startedIn.delete(id);
     return start;
   };
   // `input` as the agent sent it: its paths follow the agent's system, not the app's.

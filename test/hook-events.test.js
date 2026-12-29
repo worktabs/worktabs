@@ -127,6 +127,7 @@ test('a tool call\'s folders are read from where it began, which only its first 
     { hook_event_name, session_id: 's', tool_name: 'Bash', tool_use_id, tool_input: { command }, cwd }, 1);
   call('PreToolUse', 'a', 'cd task && ls', '/home/me/app');
   call('PreToolUse', 'b', 'cd ../.. && ls', '/home/me/app/x/y');
+  call('PermissionRequest', 'a', 'cd task && ls', '/home/me/app');
   call('PostToolUse', 'a', 'cd task && ls', '/home/me/app/task');
   call('PostToolUse', 'b', 'cd ../.. && ls', '/home/me/app');
   const root = '\\\\wsl.localhost\\Ubuntu\\home\\me\\app';
