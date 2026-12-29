@@ -1,7 +1,8 @@
 // Outbound decisions as they happen, kept in memory, bounded, for the activity view (#372) to
 // read and persist. An event names where a connection went and what was decided, never what
-// was sent: no URL path or query, headers, cookies, bodies or command arguments. record() builds
-// the event from the fields it keeps, so no caller can slip one of those in.
+// was sent: no URL path or query, headers, cookies or bodies. Only a connection around the core has
+// a command line, which the core masked (direct.js). record() builds the event from the fields it
+// keeps, so no caller can slip one of those in.
 // Testable without Electron.
 
 const { createListeners } = require('./listeners');

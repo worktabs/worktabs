@@ -46,6 +46,16 @@ const PREFIXES: [&str; 11] = [
     "npm_",
 ];
 
+/// Options of curl whose value is always a secret, so it is one also when it starts with `-`.
+/// After an unknown option that is taken for the next option: hiding what follows `--no-auth`
+/// would hide what the program was asked to do.
+const SECRET_VALUE: [&str; 5] = [
+    "--oauth2-bearer",
+    "--pass",
+    "--proxy-pass",
+    "--tlspassword",
+    "--proxy-tlspassword",
+];
 /// Short options of curl that take no value, so that `-sSu` is read as `-u`.
 const SWITCHES: &str = "012346aBfgGiIjJklLMnNOpqRsSvVZ#";
 
@@ -55,6 +65,8 @@ enum Next {
     Plain,
     /// The value of an option: `--token`, unless it is an option itself.
     Value,
+    /// The value of one that always takes a secret.
+    Secret,
     /// A secret if it has this character, as in `name:password`: many programs use `-u` for
     /// something else.
     Pair(char),
@@ -80,7 +92,7 @@ pub fn shown(arguments: impl IntoIterator<Item = String>) -> String {
             Next::Plain => false,
             Next::Value => text.first() != Some(&'-'),
             Next::Pair(sign) => text.contains(&sign),
-            Next::Rest => true,
+            Next::Secret | Next::Rest => true,
         };
         let shown = if whole {
             MASK.to_string()
@@ -339,7 +351,12 @@ fn named(text: &[char]) -> (usize, Next) {
                 return (sign + 1, if empty { Next::Rest } else { Next::Plain });
             }
             if word.starts_with('-') {
-                return (end, if ends { Next::Value } else { Next::Plain });
+                let next = match ends {
+                    true if SECRET_VALUE.contains(&word.as_str()) => Next::Secret,
+                    true => Next::Value,
+                    false => Next::Plain,
+                };
+                return (end, next);
             }
             // `config set _authToken …`: the name is an argument of its own.
             if ends && has_secret(&word) && !text[..at].iter().any(|c| c.is_whitespace()) {
@@ -481,6 +498,10 @@ mod tests {
                 "curl https://example.com/a/b.zip -o b.zip",
             ),
             ("tool --no-auth --verbose", "tool --no-auth --verbose"),
+            (
+                "tool --use-token --upload notes.zip",
+                "tool --use-token --upload notes.zip",
+            ),
             ("gh auth status", "gh auth status"),
             (
                 "curl http://[::1]:80/@a http://x.example:8080/b@c http://y.example:/",
@@ -541,6 +562,10 @@ mod tests {
             format!(r#"bash -c "curl -sSu me:{s} https://example.com""#),
             format!("curl --oauth2-bearer {s} https://example.com"),
             format!("curl --oauth2-bearer={s} https://example.com"),
+            format!("curl --oauth2-bearer -{s} https://example.com"),
+            format!(r#"bash -c "curl --oauth2-bearer -{s} https://example.com""#),
+            format!("curl --pass -{s} --proxy-pass --{s} https://example.com"),
+            format!("curl --tlspassword -{s} --proxy-tlspassword -{s} https://example.com"),
             format!(r#"bash -c "curl --oauth2-bearer {s} https://example.com""#),
             format!("curl -b sid={s} https://example.com"),
             format!("curl -sbsid={s} https://example.com"),
