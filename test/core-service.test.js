@@ -440,7 +440,9 @@ test('a program that goes around the core is listed while it is connected, and r
   const push = (/** @type {any} */ child, /** @type {object} */ event) => child.stdout.write(`${JSON.stringify(event)}\n`);
   const watches = (/** @type {any} */ child) => child.requests.filter((/** @type {any} */ r) => r.op === 'watch').map((/** @type {any} */ r) => [r.scope, r.pid]);
   assert.deepEqual(watches(first), [['a:1', 4242]]);
-  const direct = { scope: 'a:1', process: 'sync tool.exe', protocol: 'tcp', host: '203.0.113.24', port: 443 };
+  const direct = { scope: 'a:1', process: 'sync tool.exe', protocol: 'tcp', host: '203.0.113.24', port: 443,
+    parents: ['bash.exe', 'C:\\x\\y.exe'], command: 'sync tool.exe now', sameAs: 'Example.com', extra: 'x' };
+  const known = { parents: ['bash.exe'], command: 'sync tool.exe now', sameAs: 'example.com' };
   push(first, { event: 'bypassOpened', conn: 1, ...direct });
   push(first, { event: 'bypassOpened', conn: 2, ...direct, protocol: 'udp', host: null, port: null });
   push(first, { event: 'bypassOpened', conn: 3, ...direct, scope: 'nobody:1' });
@@ -449,13 +451,14 @@ test('a program that goes around the core is listed while it is connected, and r
   await tick();
   assert.deepEqual(h.connections.list().map((item) => [item.path, item.protocol, item.host, item.port, item.source.process]),
     [['core-bypass', 'https', '203.0.113.24', 443, 'sync tool.exe'], ['core-bypass', 'udp', null, null, 'sync tool.exe']]);
+  assert.deepEqual(h.connections.list()[0].source.direct, known);
   push(first, { event: 'bypassEnded', conn: 1, ...direct, ms: 4000 });
   push(first, { event: 'bypassEnded', conn: 2, ...direct, protocol: 'udp', host: null, port: null, ms: 900 });
   await tick();
   assert.deepEqual(h.connections.list(), []);
   const [tcp, udp] = h.activity.recent();
   assert.deepEqual([tcp.path, tcp.host, tcp.port, tcp.action, tcp.reason, tcp.matched, tcp.source], ['core-bypass', '203.0.113.24', 443, 'allow', 'bypass', null,
-    { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a', process: 'sync tool.exe' }]);
+    { kind: 'workload', repository: 'C:/repo', worktree: 'C:/repo-a', process: 'sync tool.exe', direct: known }]);
   // Its bytes were not measured, which is not 0.
   assert.deepEqual([tcp.outcome?.up, tcp.outcome?.down, tcp.outcome?.ms], [null, null, 4000]);
   assert.deepEqual([udp.protocol, udp.host, udp.port], ['udp', null, null]);

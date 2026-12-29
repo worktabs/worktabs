@@ -13,7 +13,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::auth::{Token, valid_token};
-use crate::bypass::{self, Tracker};
+use crate::bypass::{self, Names, Tracker};
 use crate::gate::{Guard, Rules, Waiting};
 use crate::net::{Resolve, System};
 use crate::policy::approvals::Approvals;
@@ -79,6 +79,7 @@ pub struct Core {
     pub(crate) resolver: Arc<dyn Resolve>,
     pub(crate) approval_wait: Mutex<Duration>,
     pub(crate) bypasses: Mutex<Tracker>,
+    pub(crate) names: Mutex<Names>,
 }
 
 /// Why a request was refused: a stable code for the app and a message for its log.
@@ -116,6 +117,7 @@ impl Core {
             resolver,
             approval_wait: Mutex::new(crate::gate::APPROVAL_WAIT),
             bypasses: Mutex::new(Tracker::default()),
+            names: Mutex::new(Names::default()),
         });
         tokio::spawn(stats_loop(Arc::downgrade(&core)));
         tokio::spawn(bypass::watch_loop(Arc::downgrade(&core)));

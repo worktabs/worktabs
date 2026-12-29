@@ -1354,7 +1354,15 @@ async fn a_connection_around_the_core_is_reported_with_its_scope_and_process() {
         !process.is_empty() && program.starts_with(process),
         "{process}"
     );
+    // Its command line, without the folder, and the "code-server" above it is not named.
+    let command = first["command"].as_str().unwrap();
+    assert!(
+        command.starts_with(process) && command.ends_with("--exact"),
+        "{first}"
+    );
+    assert_eq!(first["parents"], serde_json::json!([]));
     let ended = bypass_event(&mut events, "bypassEnded").await;
+    assert_eq!(ended["command"].as_str(), Some(command));
     assert!(ended["ms"].as_u64().unwrap() >= 1000, "{ended}");
     let _ = tokio::join!(server.wait(), other.wait());
 }

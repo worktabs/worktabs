@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::core::Core;
 
+mod command;
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "unsupported.rs")]
@@ -68,7 +69,23 @@ pub struct Bypass {
     pub process: String,
     pub protocol: Protocol,
     pub remote: Option<SocketAddr>,
+    /// What started the process, the outermost first, up to the tab's code-server.
+    pub parents: Vec<String>,
+    pub detail: Detail,
 }
+
+/// What is looked up for a connection once, when it is first seen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detail {
+    /// The command line, masked (command.rs). None where it could not be read in time.
+    pub command: Option<String>,
+    /// A name the core itself resolved to the same address. Many sites can share one, so this
+    /// does not say that the program meant that name.
+    pub same_as: Option<String>,
+}
+
+/// How many of the programs above a process are named.
+const PARENTS: usize = 3;
 
 /// Two processes can share a socket, so its owner is not part of what identifies it.
 type Key = (Protocol, SocketAddr, Option<SocketAddr>);
@@ -239,13 +256,36 @@ impl Tracker {
         self.members.insert(p.pid, Member { scope, started });
     }
 
+    /// The programs above a process, the outermost first, without the tab's code-server.
+    fn parents(&self, pid: u32, scope: &str) -> Vec<String> {
+        let root = self.roots.get(scope).map(|root| root.pid);
+        let mut names = Vec::new();
+        let mut at = self.processes.get(&pid).and_then(|p| p.parent);
+        while let Some(pid) = at.filter(|pid| Some(*pid) != root && names.len() < PARENTS) {
+            // One above an orphan that was told by its environment is not the tab's.
+            let Some(seen) = self
+                .processes
+                .get(&pid)
+                .filter(|_| self.members.contains_key(&pid))
+            else {
+                break;
+            };
+            names.push(seen.name.clone());
+            at = seen.parent;
+        }
+        names.reverse();
+        names
+    }
+
     /// Compares the sockets with the last ones: the connections around the core that are new, and
-    /// those that ended. `environment` reads the environment a process started with.
+    /// those that ended. `environment` reads the environment a process started with, and `detail`
+    /// what else there is to say about a new one.
     pub fn compare(
         &mut self,
         sockets: &[Socket],
         mut number: impl FnMut() -> u64,
         environment: impl Fn(u32) -> Option<String>,
+        detail: impl Fn(&Socket) -> Detail,
     ) -> (Vec<Bypass>, Vec<(Bypass, Instant)>) {
         let listening: HashSet<u16> = sockets
             .iter()
@@ -271,6 +311,8 @@ impl Tracker {
             }
             let bypass = Bypass {
                 conn: number(),
+                parents: self.parents(socket.pid, &scope),
+                detail: detail(socket),
                 scope,
                 process: self
                     .processes
@@ -342,6 +384,37 @@ impl Tracker {
     }
 }
 
+/// The names the core resolved, by address: the last one for each.
+#[derive(Default)]
+pub struct Names {
+    names: HashMap<IpAddr, (u64, String)>,
+    count: u64,
+}
+
+impl Names {
+    const MOST: usize = 4096;
+
+    pub fn add(&mut self, name: &str, addresses: &[IpAddr]) {
+        if name.parse::<IpAddr>().is_ok() {
+            return;
+        }
+        for address in addresses {
+            self.count += 1;
+            self.names
+                .insert(address.to_canonical(), (self.count, name.to_owned()));
+        }
+        if self.names.len() > Self::MOST {
+            // The older half at once, so that this stays rare.
+            let before = self.count - Self::MOST as u64 / 2;
+            self.names.retain(|_, (at, _)| *at > before);
+        }
+    }
+
+    pub fn of(&self, address: IpAddr) -> Option<String> {
+        self.names.get(&address).map(|(_, name)| name.clone())
+    }
+}
+
 /// Whether the socket reaches another machine, as far as the OS says. A connection to one of this
 /// machine's own addresses has that address at both ends.
 fn leaves_machine(socket: &Socket) -> bool {
@@ -370,6 +443,7 @@ fn event(name: &str, bypass: &Bypass) -> Value {
         "protocol": match bypass.protocol { Protocol::Tcp => "tcp", Protocol::Udp => "udp" },
         "host": remote.map(|r: SocketAddr| IpAddr::to_string(&r.ip())),
         "port": remote.map(|r| r.port()),
+        "parents": bypass.parents, "command": bypass.detail.command, "sameAs": bypass.detail.same_as,
     })
 }
 
@@ -425,7 +499,15 @@ fn look(core: &Core) -> std::io::Result<()> {
     }
     // Reported under the lock, so a scope that closes now cannot end a connection before it opens.
     let mut tracker = core.bypasses.lock().unwrap();
-    let (new, gone) = tracker.compare(&sockets, || core.number(), machine::environment);
+    let detail = |socket: &Socket| Detail {
+        command: machine::command(socket.pid)
+            .map(command::shown)
+            .filter(|line| !line.is_empty()),
+        same_as: socket
+            .remote
+            .and_then(|to| core.names.lock().unwrap().of(plain(to).ip())),
+    };
+    let (new, gone) = tracker.compare(&sockets, || core.number(), machine::environment, detail);
     new.iter().for_each(|bypass| core.emit(opened(bypass)));
     gone.iter().for_each(|item| core.emit(ended(item)));
     Ok(())
@@ -457,10 +539,14 @@ mod tests {
         }
     }
 
+    fn none(_: &Socket) -> Detail {
+        Detail::default()
+    }
+
     /// Follows a list and compares the sockets, with no environment to read.
     fn scopes(tracker: &mut Tracker, processes: &[Process], sockets: &[Socket]) -> Vec<String> {
         tracker.follow(processes);
-        let (opened, _) = tracker.compare(sockets, || 1, |_| None);
+        let (opened, _) = tracker.compare(sockets, || 1, |_| None, none);
         opened.into_iter().map(|b| b.scope).collect()
     }
 
@@ -485,7 +571,7 @@ mod tests {
             tcp(21, "10.0.0.2:5002", "203.0.113.5:443"),
             tcp(30, "10.0.0.2:5003", "203.0.113.5:443"),
         ];
-        let (opened, ended) = tracker.compare(&sockets, || 1, |_| None);
+        let (opened, ended) = tracker.compare(&sockets, || 1, |_| None, none);
         let found: Vec<_> = opened
             .iter()
             .map(|b| (b.scope.as_str(), b.process.as_str()))
@@ -493,7 +579,7 @@ mod tests {
         assert_eq!(found, [("a", "p12"), ("b", "p21")]);
         assert!(ended.is_empty());
         // Still open: not reported again. Gone: ended once.
-        let (opened, ended) = tracker.compare(&sockets[1..], || 1, |_| None);
+        let (opened, ended) = tracker.compare(&sockets[1..], || 1, |_| None, none);
         assert!(opened.is_empty());
         assert_eq!(ended.len(), 1);
         assert_eq!(ended[0].0.scope, "a");
@@ -595,7 +681,7 @@ mod tests {
         };
         for look in 0..2 {
             tracker.follow(&machine);
-            let (opened, _) = tracker.compare(&sockets, || 1, environment);
+            let (opened, _) = tracker.compare(&sockets, || 1, environment, none);
             assert_eq!(opened.len(), 1 - look);
         }
         // Read once each, and never one that cannot be the tab's.
@@ -622,7 +708,7 @@ mod tests {
             tcp(16, "10.0.0.2:5001", "203.0.113.5:443"),
             tcp(17, "10.0.0.2:5002", "203.0.113.5:443"),
         ];
-        let (opened, _) = tracker.compare(&sockets, || 1, environment);
+        let (opened, _) = tracker.compare(&sockets, || 1, environment, none);
         assert_eq!(opened.len(), 1);
         assert_eq!(
             (opened[0].scope.as_str(), opened[0].process.as_str()),
@@ -677,6 +763,57 @@ mod tests {
         assert!(!tracker.needs_list(&own));
     }
 
+    #[test]
+    fn a_connection_names_the_programs_above_it_inside_the_tab() {
+        let mut tracker = Tracker::default();
+        tracker.watch("a".into(), 10, TOKEN.into());
+        // 1 and the code-server, 10, are not named, and only the nearest three are.
+        let machine: Vec<_> = [1, 10, 11, 12, 13, 14, 15]
+            .windows(2)
+            .map(|w| process(w[1], w[0], w[1].into()))
+            // An orphan known by its token, below something that is not the tab's.
+            .chain([process(1, 0, 1), process(20, 90, 20), process(21, 20, 21)])
+            .collect();
+        tracker.follow(&machine);
+        let sockets = [
+            tcp(10, "10.0.0.2:5001", "203.0.113.5:443"),
+            tcp(12, "10.0.0.2:5002", "203.0.113.5:443"),
+            tcp(15, "10.0.0.2:5003", "203.0.113.5:443"),
+            tcp(21, "10.0.0.2:5004", "203.0.113.5:443"),
+        ];
+        let environment = |pid| (pid == 20).then(|| TOKEN.to_string());
+        let detail = |socket: &Socket| Detail {
+            command: Some(format!("p{} now", socket.pid)),
+            same_as: None,
+        };
+        let (opened, _) = tracker.compare(&sockets, || 1, environment, detail);
+        let found: Vec<_> = opened.iter().map(|b| b.parents.join(" ")).collect();
+        assert_eq!(found, ["", "p11", "p12 p13 p14", "p20"]);
+        assert_eq!(opened[2].detail.command.as_deref(), Some("p15 now"));
+        // The end of a connection says the same, also once its process is gone.
+        let (_, ended) = tracker.compare(&[], || 1, |_| None, none);
+        assert_eq!(ended.len(), 4);
+        assert!(ended.iter().all(|(b, _)| opened.contains(b)));
+    }
+
+    #[test]
+    fn an_address_has_the_last_name_the_core_resolved_to_it() {
+        let mut names = Names::default();
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        names.add("a.example", &[ip("203.0.113.5"), ip("2001:db8::5")]);
+        names.add("b.example", &[ip("::ffff:203.0.113.5")]);
+        names.add("203.0.113.6", &[ip("203.0.113.6")]);
+        assert_eq!(names.of(ip("203.0.113.5")).as_deref(), Some("b.example"));
+        assert_eq!(names.of(ip("2001:db8::5")).as_deref(), Some("a.example"));
+        assert_eq!(names.of(ip("203.0.113.6")), None);
+        for i in 0..10_000u32 {
+            names.add("many.example", &[IpAddr::from(i.to_be_bytes())]);
+        }
+        assert!(names.names.len() <= Names::MOST);
+        assert_eq!(names.of(ip("203.0.113.5")), None);
+        assert!(names.of(IpAddr::from(9_999u32.to_be_bytes())).is_some());
+    }
+
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn the_os_tells_both_ends_of_a_tcp_connection_and_its_owner() {
@@ -706,11 +843,17 @@ mod tests {
             process: "sync.exe".into(),
             protocol: Protocol::Tcp,
             remote: Some("[::ffff:203.0.113.5]:443".parse().unwrap()),
+            parents: vec!["bash.exe".into()],
+            detail: Detail {
+                command: Some("sync.exe now".into()),
+                same_as: Some("example.com".into()),
+            },
         };
         assert_eq!(
             opened(&bypass),
             json!({ "event": "bypassOpened", "conn": 7, "scope": "a", "process": "sync.exe",
-                "protocol": "tcp", "host": "203.0.113.5", "port": 443 })
+                "protocol": "tcp", "host": "203.0.113.5", "port": 443, "parents": ["bash.exe"],
+                "command": "sync.exe now", "sameAs": "example.com" })
         );
         bypass.protocol = Protocol::Udp;
         bypass.remote = None;

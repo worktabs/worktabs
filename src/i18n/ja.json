@@ -1526,6 +1526,8 @@
   "Went around the core: no rule applied and nothing was stopped": "コアを通っていない接続です。ルールは効かず、止められていません",
   "The system does not say where this UDP socket sends": "この UDP ソケットの送信先は OS から得られません",
   "about {duration}": "約 {duration}",
+  "same address as {host}": "{host} と同じアドレス",
+  "Worktabs looked up this name and got the same address. Other sites can share it, so the program may have meant another one.": "Worktabs がこの名前を調べたときと同じアドレスです。ほかのサイトが同じアドレスを使うこともあるため、プログラムの宛先は別の名前かもしれません。",
   "direct connections not seen": "直接の接続は見えません",
   "The list of this computer’s connections could not be read, so a program that goes around the core is not seen.": "このパソコンの接続の一覧を読めないため、コアを通らないプログラムの通信は見えません。",
   "Paused: click to resume the live feed": "一時停止中: クリックでライブフィードを再開",

@@ -13,7 +13,7 @@ use windows_sys::Wdk::System::SystemInformation::{
 };
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, STATUS_INFO_LENGTH_MISMATCH,
+    CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP_STATE_CLOSED, MIB_TCP_STATE_DELETE_TCB,
@@ -25,9 +25,11 @@ use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PEB, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+    RTL_USER_PROCESS_PARAMETERS,
 };
 use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 
+use super::command::split;
 use super::{Process, Protocol, Socket};
 
 pub const SUPPORTED: bool = true;
@@ -272,11 +274,27 @@ impl Handle {
         };
         (done != 0).then_some(value)
     }
+
+    /// The text of `size` bytes at an address of the process.
+    fn text(&self, address: usize, size: usize) -> Option<String> {
+        let mut units = vec![0u16; size / 2];
+        // SAFETY: the buffer is as long as it is said to be.
+        let done = unsafe {
+            ReadProcessMemory(
+                self.0,
+                address as *const c_void,
+                units.as_mut_ptr().cast(),
+                units.len() * 2,
+                null_mut(),
+            )
+        };
+        (done != 0).then(|| String::from_utf16_lossy(&units))
+    }
 }
 
-/// The variables a process of this user started with, as VS Code reads the command lines of a
-/// terminal's processes. Nothing for one this user may not read.
-pub fn environment(pid: u32) -> Option<String> {
+/// A process of this user and where the parameters it started with are, as VS Code reads the
+/// command lines of a terminal's processes. Nothing for one this user may not read.
+fn parameters(pid: u32) -> Option<(Handle, usize)> {
     // SAFETY: a plain call; a null handle is checked.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid) };
     let process = Handle((!handle.is_null()).then_some(handle)?);
@@ -294,23 +312,27 @@ pub fn environment(pid: u32) -> Option<String> {
     if status != 0 {
         return None;
     }
-    let parameters: usize =
+    let parameters =
         process.read(basic.PebBaseAddress as usize + offset_of!(PEB, ProcessParameters))?;
+    Some((process, parameters))
+}
+
+/// The variables a process started with.
+pub fn environment(pid: u32) -> Option<String> {
+    let (process, parameters) = parameters(pid)?;
     let address: usize = process.read(parameters + ENVIRONMENT)?;
     let size: usize = process.read(parameters + ENVIRONMENT_SIZE)?;
     if size > ENVIRONMENT_MOST {
         return None;
     }
-    let mut units = vec![0u16; size / 2];
-    // SAFETY: the buffer is as long as it is said to be.
-    let done = unsafe {
-        ReadProcessMemory(
-            process.0,
-            address as *const c_void,
-            units.as_mut_ptr().cast(),
-            units.len() * 2,
-            null_mut(),
-        )
-    };
-    (done != 0).then(|| String::from_utf16_lossy(&units))
+    process.text(address, size)
+}
+
+/// The arguments a process of this user started with, the program first.
+pub fn command(pid: u32) -> Option<Vec<String>> {
+    let (process, parameters) = parameters(pid)?;
+    let line = parameters + offset_of!(RTL_USER_PROCESS_PARAMETERS, CommandLine);
+    let size: u16 = process.read(line + offset_of!(UNICODE_STRING, Length))?;
+    let address: usize = process.read(line + offset_of!(UNICODE_STRING, Buffer))?;
+    process.text(address, size.into()).map(|line| split(&line))
 }

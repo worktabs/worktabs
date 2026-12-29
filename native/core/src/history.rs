@@ -69,6 +69,40 @@ struct Source<'a> {
     environment: String,
     agent: Option<&'a str>,
     process: Option<&'a str>,
+    #[serde(
+        default,
+        deserialize_with = "optional_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    direct: Option<Direct>,
+}
+
+/// What is known of a program that connected around the core (src/network/direct.js).
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Direct {
+    #[serde(default)]
+    parents: Vec<String>,
+    command: Option<String>,
+    same_as: Option<String>,
+}
+
+impl Direct {
+    fn sanitize(mut self) -> Option<Self> {
+        self.parents.truncate(3);
+        self.parents.retain(|s| process_name(s));
+        self.command = self.command.filter(|s| text(s, 1000));
+        self.same_as = self.same_as.filter(|s| host_name(s));
+        if let Some(host) = &mut self.same_as {
+            host.make_ascii_lowercase();
+        }
+        (!self.parents.is_empty() || self.command.is_some() || self.same_as.is_some())
+            .then_some(self)
+    }
+}
+
+fn process_name(value: &str) -> bool {
+    text(value, 100) && !value.contains(['/', '\\'])
 }
 
 fn text(value: &str, max: usize) -> bool {
@@ -168,9 +202,12 @@ impl Record<'_> {
             src.environment = "unknown".to_owned();
         }
         src.agent = src.agent.filter(|s| code(s));
-        src.process = src
-            .process
-            .filter(|s| text(s, 100) && !s.contains(['/', '\\']));
+        src.process = src.process.filter(|s| process_name(s));
+        src.direct = src
+            .direct
+            .take()
+            .filter(|_| self.path == "core-bypass")
+            .and_then(Direct::sanitize);
         self.result = self.result.filter(|s| {
             (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
         });

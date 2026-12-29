@@ -118,6 +118,23 @@ test('what the activity records reaches the history without a URL path, query or
   assert.equal(records[0].source.environment, 'windows');
 });
 
+test('what ran around the core is kept across a restart, in its form and for such a connection only', async (t) => {
+  const dir = tempDir(t);
+  const history = createHistory({ dir, now: () => 1000, ...fakeTimers() });
+  history.load();
+  const known = { parents: ['claude.exe', 'bash.exe'], command: 'curl.exe -H "Authorization: •••" https://203.0.113.20/', sameAs: 'example.com' };
+  const around = (/** @type {any} */ direct, path = 'core-bypass') => history.add(/** @type {any} */ ({ ...base, path, source: { ...base.source, process: 'curl.exe', direct } }));
+  around({ ...known, sameAs: 'Example.com', environment: 'private' });
+  around({ parents: ['a', '/private/b', 7, 'd'], command: 'two\nlines', sameAs: 'user:private@example.com' });
+  around({ parents: [], command: null, sameAs: null });
+  around(known, 'core-local');
+  history.flush();
+  assert.doesNotMatch(fs.readFileSync(history.file, 'utf8'), /private/);
+  const again = createHistory({ dir, now: () => 1000, ...fakeTimers() });
+  again.load();
+  assert.deepEqual((await list(again)).map((record) => record.source.direct), [known, { parents: ['a'], command: null, sameAs: null }, undefined, undefined]);
+});
+
 test('a host carrying credentials, a path or spaces is refused whole', () => {
   for (const host of ['user:secret@example.com', 'example.com/path', 'example.com?q=1', 'exa mple.com', 'example.com#frag', '']) {
     assert.equal(historyRecord({ ...base, id: 1, host }), null, host);

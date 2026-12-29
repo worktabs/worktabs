@@ -12,8 +12,8 @@
 //
 // A record says where a connection went, what was decided and how it ended, never what was
 // sent. It is built from a fixed list of fields (historyRecord), each checked, so nothing else a
-// caller passes reaches the file: no URL path or query, credentials, headers, bodies or command
-// arguments. Lines read back are built the same way, so a damaged or edited file cannot add
+// caller passes reaches the file: no URL path or query, credentials, headers or bodies. A program
+// that went around the core also has its command line, as the core masked it (direct.js). Lines read back are built the same way, so a damaged or edited file cannot add
 // fields either. Each activity event is final when it is recorded (the core reports a connection
 // when it ends), so a record is written once and never changed.
 // Testable without Electron.
@@ -22,6 +22,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { replaceFileSync } = require('../replace-file');
+const { directOf } = require('./direct');
+const { hostName, processName, text } = require('./fields');
 const { createListeners } = require('./listeners');
 
 /** @typedef {import('./security-feed').FeedRecord} FeedRecord */
@@ -52,17 +54,6 @@ const SCHEME = /^[a-z][a-z0-9+.-]{0,31}$/;
 const count = (value) => Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? /** @type {number} */ (value) : null;
 /** A label from a fixed vocabulary: a reason code, a mode, a path name. */
 const code = (/** @type {unknown} */ value) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value) ? value : null;
-/** A name the user chose (a rule id), a folder or a repository: no control characters. */
-const text = (/** @type {unknown} */ value, max = 4096) =>
-  typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
-/**
- * A host as the rules spell it (destinations.js): a name, an IPv4 address or an IPv6 address
- * without brackets. Anything else, such as `user:secret@host` or a path, is refused whole.
- * @param {unknown} value
- */
-const hostName = (value) => typeof value === 'string' && value.length <= 253
-  && (/^(?:[a-z0-9_](?:[a-z0-9_-]{0,62}[a-z0-9_])?\.)*[a-z0-9_](?:[a-z0-9_-]{0,62}[a-z0-9_])?\.?$/i.test(value) || /^[0-9a-f:.]+$/i.test(value))
-  ? value.toLowerCase() : null;
 /** Where the source's programs run (security-feed.js environmentOf). */
 const environment = (/** @type {unknown} */ value) => typeof value === 'string'
   && (/^(?:windows|macos|linux)$/.test(value) || /^(?:wsl|ssh):[^\u0000-\u001f\u007f]{1,200}$/.test(value)) ? value : null;
@@ -88,6 +79,7 @@ function historyRecord(input) {
     // A reason code from the core as well as from Worktabs: checked for its form, not its name.
     ? { action: input.matched.action, reason: /** @type {any} */ (code(input.matched.reason)), rule: text(input.matched.rule, 128) } : null;
   const workload = source.kind === 'workload';
+  const direct = input.path === 'core-bypass' ? directOf(source.direct) : null;
   return {
     id, time, path: code(input.path) || 'unknown', outcome: input.outcome, action: input.action,
     reason: code(input.reason) || 'unknown', rule: text(input.rule, 128), mode: code(input.mode), matched,
@@ -103,8 +95,8 @@ function historyRecord(input) {
       worktree: workload ? text(source.worktree) : null,
       environment: environment(source.environment) || 'unknown',
       agent: code(source.agent),
-      // A process name only (node.exe), never a path or its arguments.
-      process: typeof source.process === 'string' && !/[\\/]/.test(source.process) ? text(source.process, 100) : null,
+      process: processName(source.process),
+      ...(direct ? { direct } : {}),
     },
     // The core's reason code for how the connection ended (token_missing, upstream_reset).
     result: typeof input.result === 'string' && /^[a-z_]{1,40}$/.test(input.result) ? input.result : null,

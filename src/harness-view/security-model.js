@@ -23,7 +23,7 @@ const securityModel = (() => {
    * @typedef {{ repository: string, worktree: string, agent: string, environment: string,
    *   origin: string, destination: string, outcomes: string[], search: string }} Filters
    * @typedef {{ kind: string, repository: string | null, worktree: string | null, environment: string,
-   *   agent: string | null, process: string | null }} Source
+   *   agent: string | null, process: string | null, direct?: { parents: string[], command: string | null, sameAs: string | null } }} Source
    * @typedef {{ id: number, time: number, outcome: string, reason: string, rule: string | null, result: string | null,
    *   protocol: string, host: string | null, port: number | null, kind: string | null, source: Source,
    *   bytesUp: number | null, bytesDown: number | null, matched?: { action: string, reason: string, rule: string | null } | null }} Row
@@ -93,9 +93,16 @@ const securityModel = (() => {
   const GROUP_GAP = 60_000;
 
   /**
+   * The programs that led to a connection around the core, the outermost first, up to its own.
+   * @param {any} row
+   * @returns {string[]}
+   */
+  const programs = (row) => [...(row.source.direct?.parents || []), row.source.process].filter(Boolean);
+
+  /**
    * The rows as the feed draws them: routine ones that repeat within a minute together, at the
-   * place of their newest. A row with something to explain, or the first to its host, always
-   * stands alone.
+   * place of their newest, and so those one command made around the core. A row with something
+   * else to explain, or the first to its host, always stands alone.
    * @param {any[]} rows newest first
    * @returns {any[][]} each group newest first
    */
@@ -105,7 +112,7 @@ const securityModel = (() => {
     /** @type {Map<string, any[]>} */
     const latest = new Map();
     for (const row of rows) {
-      const alone = row.first || !routine(row);
+      const alone = row.first || !(routine(row) || isDirect(row));
       const key = alone ? '' : JSON.stringify([row.path, row.source, row.protocol, row.host, row.port]);
       const group = alone ? null : latest.get(key);
       if (group && group[group.length - 1].time - row.time <= GROUP_GAP) {
@@ -150,7 +157,8 @@ const securityModel = (() => {
   // What the text search looks at: the destination, the source, the reason, the rule and the
   // core's result code.
   /** @param {any} row */
-  const searchText = (row) => [destinationText(row), row.source.repository, row.source.worktree, row.source.process, row.source.agent,
+  const searchText = (row) => [destinationText(row), row.source.repository, row.source.worktree, row.source.agent, ...programs(row),
+    row.source.direct?.command, row.source.direct?.sameAs,
     row.reason, row.rule, row.result, row.matched && row.matched.rule, row.kind,
   ].filter((value) => value !== null && value !== undefined).join(' ').toLowerCase();
 
@@ -428,7 +436,7 @@ const securityModel = (() => {
   }
 
   return {
-    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, isDirect, badgeOf, originOf, originCounts, routine, groupRows, groupRow, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
+    OUTCOMES, FEED_OUTCOMES, SOURCE_KEYS, ORIGINS, isDirect, badgeOf, originOf, originCounts, routine, programs, groupRows, groupRow, NONE, DAY, PERIODS, defaultFilters, destinationText, valueOf, inScope, passes, filterRows, filterOpen, filterOptions, totals,
     sharer, reportTotals, periodStart, charts, topDestinations, breakdowns, tablePage, axis, formatBytes, formatDuration,
   };
 })();

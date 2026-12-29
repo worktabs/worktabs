@@ -20,3 +20,7 @@ pub fn sockets(_pids: &HashSet<u32>) -> io::Result<Vec<Socket>> {
 pub fn environment(_pid: u32) -> Option<String> {
     None
 }
+
+pub fn command(_pid: u32) -> Option<Vec<String>> {
+    None
+}

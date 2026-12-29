@@ -290,6 +290,41 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     return mark;
   }
 
+  // In place of a secret (native/core/src/bypass/command.rs).
+  const MASK = '•••';
+
+  /**
+   * What ran, for a connection around the core: the programs that led to it, and its command.
+   * @param {any} row
+   */
+  function commandLine(row) {
+    const { direct } = row.source;
+    if (!direct || !(direct.parents.length || direct.command)) return null;
+    const line = el('div', 'sec-command');
+    const names = model.programs(row);
+    const chain = el('span', 'sec-programs');
+    if (names.length > 1) chain.append(`${names.slice(0, -1).join(' › ')} › `);
+    chain.append(el('b', null, names.at(-1) || ''));
+    line.append(chain);
+    if (direct.command) {
+      const command = el('code');
+      // What the core masked stands out from what the program was given.
+      direct.command.split(MASK).forEach((/** @type {string} */ part, /** @type {number} */ index) => command.append(...(index ? [el('i', null, MASK)] : []), part));
+      command.title = direct.command;
+      line.append(command);
+    }
+    return line;
+  }
+
+  /** @param {any} row */
+  function sameAddress(row) {
+    const name = row.source.direct?.sameAs;
+    if (!name) return null;
+    const node = el('span', 'sec-same', t('same address as {host}', { host: name }));
+    node.title = t('Worktabs looked up this name and got the same address. Other sites can share it, so the program may have meant another one.');
+    return node;
+  }
+
   /** @param {number} value @param {string} className @param {string} [suffix] */
   function bytesNode(value, className, suffix = '') {
     const bytes = /** @type {{ value: string, unit: string }} */ (model.formatBytes(value));
@@ -1036,7 +1071,13 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     destination.title = model.destinationText(item);
     if (model.isDirect(item)) destination.append(directMark(), ' ');
     destination.append(model.destinationText(item));
-    if (item.source.process) destination.append(el('span', 'sec-process', item.source.process));
+    const same = sameAddress(item);
+    if (same) destination.append(same);
+    if (item.source.process) {
+      const process = el('span', 'sec-process', model.programs(item).slice(-2).join(' › '));
+      process.title = [model.programs(item).join(' › '), item.source.direct?.command].filter(Boolean).join('\n');
+      destination.append(process);
+    }
     const amount = el('span', 'sec-new-amount');
     amount.append(item.count ? t('{count} connections', { count: whole.format(item.count) }) : t('Still open'));
     if (item.up !== null) amount.append(' · ↑', bytesNode(item.up, 'up'));
@@ -1081,7 +1122,10 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       const meta = el('span', 'sec-meta');
       meta.append(sourceNode(item), ` · ${originLabel(model.originOf(item))} · ${environmentLabel(item.source.environment)}`);
       if (item.pending) meta.append(` · ${t('Held until it is answered')}`);
-      if (item.source.process) meta.append(` · ${item.source.process}`);
+      if (item.source.process) {
+        meta.append(` · ${model.programs(item).join(' › ')}`);
+        meta.title = item.source.direct?.command || '';
+      }
       const transfer = el('span', 'sec-transfer');
       if (model.isDirect(item)) transfer.append(el('span', 'sec-na', t('Not measured')));
       else transfer.append('↑', bytesNode(item.up, 'up'), ' ↓', bytesNode(item.down, 'dl'));
@@ -1149,6 +1193,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     destination.append(model.destinationText(record));
     if (grouped) destination.append(el('span', 'sec-times', `×${whole.format(grouped.group.length)}`));
     // Port 443 already says https, so a narrow feed can leave the word out.
+    const same = sameAddress(record);
+    if (same) destination.append(same);
     if (record.host !== null) destination.append(el('span', `sec-proto${record.protocol === 'https' && record.port === 443 ? ' sec-usual' : ''}`, record.protocol));
     const outcome = el('td');
     outcome.append(badge(model.badgeOf(record)));
@@ -1170,6 +1216,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     const meta = el('tr', `sec-meta-row${direct}${tone}`);
     const cell = /** @type {HTMLTableCellElement} */ (el('td'));
     cell.colSpan = 6;
+    const command = commandLine(record);
+    if (command) cell.append(command);
     detailParts(record).forEach((part, index) => cell.append(index ? ' · ' : '', part));
     // A link handed to another app keeps only its scheme, which no rule can name.
     if (record.host !== null && record.port !== null && !direct) cell.append(ruleButton(record, { live: record.id }, t('Make a rule…')));
@@ -1296,8 +1344,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
       agent.append(row.source.agent ? el('span', `sec-agent ${row.source.agent}`, agentLabel(row.source.agent)) : el('span', 'sec-na', t('Not known')));
       const outcome = el('td');
       outcome.append(badge(model.badgeOf(row)));
-      line.append(el('td', 'sec-time', dayAndTime.format(row.time)), source, agent, el('td', null, environmentLabel(row.source.environment)),
-        row.source.process ? el('td', 'sec-process-col', row.source.process) : el('td', 'sec-na sec-process-col', t('Not known')),
+      const process = row.source.process ? el('td', 'sec-process-col', row.source.process) : el('td', 'sec-na sec-process-col', t('Not known'));
+      if (row.source.direct) process.title = [model.programs(row).join(' › '), row.source.direct.command].filter(Boolean).join('\n');
+      line.append(el('td', 'sec-time', dayAndTime.format(row.time)), source, agent, el('td', null, environmentLabel(row.source.environment)), process,
         detailDestination(row), outcome, reasonCell(row), bytesCell(row, row.bytesUp), bytesCell(row, row.bytesDown));
       const act = el('td', 'sec-act');
       if (row.host !== null && row.port !== null && !model.isDirect(row)) act.append(ruleButton(row, { report: row.id }, t('Rule…')));

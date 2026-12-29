@@ -92,13 +92,14 @@ While the local MCP listener runs, Worktabs keeps the latest exchange per conver
 
 The Security view lists the hosts your tabs reached for the first time ([New destinations](outbound.md#new-destinations)). Ask an agent to look into them, for example: “Check the new destinations in Worktabs and tell me what each one was for.”
 
-1. The agent calls `list_new_destinations`. For each host it gets the port, the time of the first connection, the workspace, whether a tool or a page of the tab connected, whether it went [around the core](outbound.md#connections-around-the-core) (`direct`) and with which program (`process`), how many connections followed and how many bytes were sent. It gets at most the 200 newest, with the total. `recording` says whether [outbound recording](outbound.md#the-core) is on.
+1. The agent calls `list_new_destinations`. For each host it gets the port, the time of the first connection, the workspace, whether a tool or a page of the tab connected, whether it went [around the core](outbound.md#connections-around-the-core) (`direct`) and with which program (`process`), for such a program also what started it (`startedBy`), its command line with [secrets masked as far as they are recognized](outbound.md#connections-around-the-core) (`command`) and another name with the same address (`sameAddressAs`), how many connections followed and how many bytes were sent. It gets at most the 200 newest, with the total. `recording` says whether [outbound recording](outbound.md#the-core) is on.
 2. It compares them with what ran in those workspaces and reports what it found. Worktabs records no command and no URL, so this is the agent's judgment.
 3. Tell it which ones to mark. It calls `mark_destinations_checked` with up to 50 hosts, as in `{"hosts":["pypi.org"]}`. The reply says which were `checked` and which were `notListed`.
 
 - Marking is the same as **Checked** in the Security view. It is not an approval and changes no rule.
 - The tool tells the agent to report first and to mark only what you agreed to. Worktabs cannot check that it did. Keep your agent's own question before this tool on, so that a page or file that misleads an agent cannot take its own host off the list. The connections stay in the Report either way.
-- Destinations of excluded repositories and folders are not listed and cannot be marked. While anything is excluded, this also applies to destinations with no known tab, and `connections` and `bytesSent` are `null`: they add up all tabs that reached the host, excluded ones too.
+- Destinations of excluded repositories and folders are not listed and cannot be marked. While anything is excluded, this also applies to destinations with no known tab, and `connections`, `bytesSent` and `sameAddressAs` are `null`: the first two add up all tabs that reached the host, excluded ones too, and the third can be a host that only an excluded tab used.
+- [Read access](#choose-what-a-client-can-read) is about conversations and does not apply here: a client with **Status only** gets the commands too. A command can hold text that a program was given, such as a prompt. Exclude a repository or folder to keep its commands from a client.
 - Both tools come only with access set in Settings, not with [grants made by hand](#grants-made-by-hand).
 
 ## Test a connection
