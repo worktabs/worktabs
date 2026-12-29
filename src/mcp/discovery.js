@@ -53,7 +53,7 @@ function discovery(tabs, sessions) {
         id, workspace: workspace.id, alias: workspace.alias, provider,
         // A sidebar label may be the prompt. Only a real title belongs in the list.
         ...(overview ? {
-          title: scoped && typeof row.title === 'string' && row.title ? row.title : null,
+          title: scoped && live.verifiedTitle && typeof row.title === 'string' && row.title ? row.title : null,
           branch: typeof tab.branch === 'string' && tab.branch ? tab.branch : null,
           lastPromptAt: scoped && row.lastPromptAt ? row.lastPromptAt : null,
           isCaller: client.agent && client.parent ? client.parent.folder === tab.folder &&

@@ -82,7 +82,10 @@ function handle(store, tabId, input, procId) {
   codexActivity(session, input, now, input.started && turn !== session.turnId);
   session.requests = codexRequests(input);
   store.observeFolder(session, input.cwd);
-  if (typeof input.title === 'string') session.customTitle = input.title;
+  if (typeof input.title === 'string') {
+    session.customTitle = input.title;
+    if (input.verifiedTitle === true && input.cwd) session.verifiedTitle = input.title;
+  }
   if (typeof input.prompt === 'string' && (input.promptSource !== 'preview' || !session.lastPrompt)) session.lastPrompt = input.prompt;
   if (typeof input.turnId === 'string') session.turnId = input.turnId;
   if (typeof input.ephemeral === 'boolean') session.ephemeral = input.ephemeral;

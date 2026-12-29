@@ -57,6 +57,10 @@ function handle(store, tabId, input, procId) {
     store.claim(session, procId);
   }
   store.observeFolder(session, input.cwd, moved);
+  // A prompt alone may be the first hook we see for a resumed conversation.
+  if (input.hook_event_name === 'SessionStart') {
+    session.startedHere = !previous && !input.agent_id && input.source === 'startup' && !!session.cwd;
+  }
   const submitted = input.hook_event_name === 'UserPromptSubmit' && !input.agent_id && (!turn || turn !== session.lastPromptId);
   if (submitted) {
     store.submitted(session, now, turn, input);
@@ -66,7 +70,10 @@ function handle(store, tabId, input, procId) {
     if (session.turnId) (session.retiredTurns ??= new Set()).add(session.turnId);
     session.turnId = turn;
   }
-  if (input.transcript_path && !input.agent_id) session.transcript = input.transcript_path;
+  if (input.transcript_path && !input.agent_id) {
+    if (session.transcript && session.transcript !== input.transcript_path) session.startedHere = false;
+    session.transcript = input.transcript_path;
+  }
   if (!session.conversation && isConversation(input)) {
     session.conversation = true;
     store.emit('observe-claude', session);
@@ -101,6 +108,7 @@ function handle(store, tabId, input, procId) {
 
 // The claude that ran the conversation is gone, and its turn and background commands with it.
 function forgetProcess(session) {
+  session.startedHere = false;
   resetClaudeWork(session);
   resetBackground(session);
 }

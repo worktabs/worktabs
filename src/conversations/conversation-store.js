@@ -64,6 +64,11 @@ function titleOf(session) {
   return session.customTitle || session.aiTitle || null;
 }
 
+// A transcript or thread snapshot can replace a previously verified title on resume.
+function hasVerifiedTitle(session) {
+  return !!session.verifiedTitle && session.verifiedTitle === titleOf(session);
+}
+
 function nextConversation(list, lastId) {
   if (!list.length) return null;
   const at = list.findIndex((conversation) => conversation.id === lastId);
@@ -332,6 +337,7 @@ class ConversationStore extends EventEmitter {
   // The observer supplies the records; the agent knows which of them name the conversation.
   updateTranscript(session, records) {
     rulesOf(session).transcript?.update(session, records);
+    if (session.startedHere) session.verifiedTitle = titleOf(session);
   }
 
   // The tab's processes are gone. `keepRows`: the tab stays open (suspended, stopped for an
@@ -490,7 +496,8 @@ class ConversationStore extends EventEmitter {
       .flatMap(([id, s]) => {
         const saved = rulesOf(s).save?.(id, s);
         if (!saved) return [];
-        return s.cwd && !s.mixedFolders ? { ...saved, singleFolder: true } : saved;
+        if (!s.cwd || s.mixedFolders) return saved;
+        return { ...saved, singleFolder: true, ...(hasVerifiedTitle(s) && { verifiedTitle: true }) };
       });
   }
 
@@ -515,7 +522,8 @@ class ConversationStore extends EventEmitter {
       // A row of an unknown agent, or one whose ID its agent cannot read, is left out.
       const saved = providerOf(agent)?.conversations.restore?.(tabId, item, text);
       if (!saved || this.sessions.has(saved.id)) continue;
-      this.add(saved.id, { ...row, provider: agent, ...saved.fields });
+      const session = this.add(saved.id, { ...row, provider: agent, ...saved.fields });
+      if (!mixedFolders && item.verifiedTitle === true) session.verifiedTitle = titleOf(session);
     }
     this.emit('change', tabId);
   }
@@ -587,7 +595,8 @@ class ConversationStore extends EventEmitter {
   identity(tabId, id) {
     const session = this.sessions.get(id);
     if (!session || session.tabId !== tabId || session.archived || !session.conversation) return null;
-    return { seq: session.seq, ...(session.mixedFolders ? { mixedFolders: true } : {}), ...activitySnapshot(session) };
+    return { seq: session.seq, ...(session.mixedFolders && { mixedFolders: true }),
+      ...(hasVerifiedTitle(session) && { verifiedTitle: true }), ...activitySnapshot(session) };
   }
 
   snapshot() {

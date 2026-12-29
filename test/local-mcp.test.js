@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
 const test = require('node:test');
+const { ClaudeObserver } = require('../src/conversations/claude-observer');
 const { CodexObserver } = require('../src/codex/codex-events');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const crypto = require('node:crypto');
@@ -202,7 +203,7 @@ test('overview uses saved titles and prompt times, without prompt fallbacks or w
   tabs.set('tab', { id: 'tab', folder, branch: 'feat/overview', server: 'sleeping',
     get view() { throw Error('unexpected wake'); } });
   sessions.restoreHistory('tab', [
-    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12, cwd: folder, singleFolder: true },
+    { agent: 'claude', sessionId: 'first', aiTitle: 'Check retry', lastPromptAt: 12, cwd: folder, singleFolder: true, verifiedTitle: true },
     { agent: 'codex', threadId: 'second', prompt: 'private prompt' },
   ]);
   for (const row of await list()) {
@@ -388,8 +389,12 @@ test('only conversations observed in one folder share saved titles and prompt ti
     sessions.handle('tab', { session_id: id, prompt_id: 'turn', hook_event_name: 'UserPromptSubmit',
       cwd: folder, prompt: 'Claude prompt' }, '11');
     sessions.handleCodex('tab', { threadId: id, turnId: 'turn', cwd: folder, state: 'working',
-      started: true, submitted: true, prompt: 'Codex prompt', ...(id === 'new' ? { title: 'Codex' } : {}) }, '12');
+      started: true, submitted: true, prompt: 'Codex prompt' }, '12');
   };
+  sessions.handle('tab', { session_id: 'new', hook_event_name: 'SessionStart', source: 'startup', cwd: folder }, '11');
+  const observer = new CodexObserver(event => sessions.handleCodex('tab', event, '12'));
+  observer.client({ id: 1, method: 'thread/start' });
+  observer.server({ id: 1, result: { thread: { id: 'new', cwd: folder, name: 'Codex' } } });
   submit('new');
   sessions.updateTranscript(sessions.sessions.get('new'), [{ type: 'custom-title', customTitle: 'Claude' }]);
   for (let i = 0; i < 2; i++) {
@@ -407,4 +412,64 @@ test('only conversations observed in one folder share saved titles and prompt ti
   }
   assert.deepEqual(prompts, ['Claude prompt', 'Codex prompt']);
   assert.deepEqual((await overview()).slice(0, 2), [[null, null], [null, null]]);
+});
+
+test('Claude transcript titles need an observed startup or the same verified saved title', async t => {
+  const { sessions, save, list } = await fixture(t);
+  save([{ ...client, read: 'overview' }]);
+  const send = (id, event) => sessions.handle('tab', { session_id: id, cwd: folder, ...event }, id);
+  const transcript = async (id, title) => {
+    const data = Buffer.from(JSON.stringify({ type: 'custom-title', customTitle: title }) + '\n');
+    const reader = new ClaudeObserver(sessions, { size: () => data.length, range: () => data });
+    await reader.readTranscript(sessions.sessions.get(id));
+  };
+  const start = (id, source) => send(id, { hook_event_name: 'SessionStart', source, transcript_path: id });
+  send('resumed', { hook_event_name: 'Notification' });
+  start('resumed', 'resume');
+  await transcript('resumed', 'imported');
+  send('partial', { hook_event_name: 'UserPromptSubmit', transcript_path: 'partial' });
+  await transcript('partial', 'unknown origin');
+  start('new', 'startup');
+  send('new', { hook_event_name: 'UserPromptSubmit' });
+  await transcript('new', 'local');
+  const overview = async () => (await list()).map(r => [r.title, r.lastPromptAt]);
+  assert.deepEqual(sessions.displayRows('tab').map(r => r.title), ['imported', 'unknown origin', 'local']);
+  assert.deepEqual(await overview(), [[null, null], [null, 42], ['local', 43]]);
+  const saved = JSON.parse(JSON.stringify(sessions.history('tab')));
+  sessions.clearTab('tab');
+  sessions.restoreHistory('tab', saved);
+  start('new', 'resume');
+  await transcript('new', 'local');
+  assert.deepEqual(await overview(), [[null, null], [null, 42], ['local', 42]]);
+  await transcript('new', 'changed elsewhere');
+  assert.deepEqual(await overview(), [[null, null], [null, 42], [null, 42]]);
+});
+
+test('Codex snapshots and early notifications cannot import titles through a resume or fork', async t => {
+  const { sessions, save, list } = await fixture(t);
+  save([{ ...client, read: 'overview' }]);
+  const observer = new CodexObserver(event => sessions.handleCodex('tab', event, '12'));
+  const load = (id, method, name) => {
+    const thread = { id, cwd: folder, name, preview: 'private' };
+    observer.client({ id, method, params: { threadId: id } });
+    observer.server({ method: 'thread/started', params: { thread } });
+    observer.server({ id, result: { thread } });
+  };
+  const titles = async () => (await list()).map(r => r.title);
+  observer.server({ method: 'thread/status/changed', params: { threadId: 'old', status: { type: 'idle' } } });
+  load('old', 'thread/resume', 'resumed');
+  load('fork', 'thread/fork', 'forked');
+  observer.server({ method: 'thread/started', params: { thread: { id: 'partial', cwd: folder, name: 'unknown', preview: 'p' } } });
+  load('new', 'thread/start', 'local');
+  assert.deepEqual(sessions.displayRows('tab').map(r => r.title), ['resumed', 'forked', 'unknown', 'local']);
+  assert.deepEqual(await titles(), [null, null, null, 'local']);
+  observer.server({ method: 'thread/name/updated', params: { threadId: 'new', threadName: 'new title' } });
+  assert.deepEqual(await titles(), [null, null, null, 'new title']);
+  const saved = JSON.parse(JSON.stringify(sessions.history('tab')));
+  sessions.clearTab('tab');
+  sessions.restoreHistory('tab', saved);
+  load('new', 'thread/resume', 'new title');
+  assert.deepEqual(await titles(), [null, null, null, 'new title']);
+  load('new', 'thread/resume', 'changed elsewhere');
+  assert.deepEqual(await titles(), [null, null, null, null]);
 });
