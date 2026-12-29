@@ -4,6 +4,7 @@ const test = require('node:test');
 const { closeTabPage, createTabViews } = require('../src/tabs/tab-view');
 const { CHAT_FOCUS_GUARD, WEBVIEW_FRAME, pageFocusScript } = require('../src/conversations/chat-frames');
 const { CHAT_FILE_LINKS } = require('../src/conversations/chat-file-links');
+const { CLAUDE_SUGGESTIONS } = require('../src/agents/claude/suggestions');
 const { CHAT_LEFT_SCRIPT } = require('../src/conversations/chat-left');
 const { CHAT_IME_RESYNC } = require('../src/conversations/chat-ime');
 const { codexApprovalScript } = require('../src/codex/codex-approval');
@@ -128,7 +129,7 @@ test('a Claude chat frame gets the focus guard and its page gets the chat layout
   assert.deepEqual(contents.pageScripts, [CHAT_LEFT_SCRIPT]);
   // The chat that loaded is read for the conversation it shows.
   assert.deepEqual(calls, [['frame', 1, 2], ['input', 't1']]);
-  assert.deepEqual(scripts, [pageFocusScript(false), CHAT_FOCUS_GUARD, CHAT_IME_RESYNC, CHAT_FILE_LINKS]);
+  assert.deepEqual(scripts, [pageFocusScript(false), CHAT_FOCUS_GUARD, CLAUDE_SUGGESTIONS, CHAT_IME_RESYNC, CHAT_FILE_LINKS]);
 });
 
 test('the Claude chats are told when the page gets and loses the focus, which they cannot read from their own site', () => {
