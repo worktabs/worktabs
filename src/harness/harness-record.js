@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 const { harnessAgents } = require('../agents/providers');
 const { repoIdFor } = require('../code-server/settings-sync');
+const { dayOf } = require('../local-date');
 const { parseLinuxPath } = require('../wsl/wsl');
 const { readRange } = require('../wsl/wsl-files');
 
@@ -29,13 +30,6 @@ const COUNTERS = ['sessions', 'turns', 'tools', 'hooks', 'instructions', 'loads'
 const SUBAGENT_HEAD = 4 * 1024 * 1024;
 // The tool a subagent hands its result back through: one per Agent call, not the agent's work.
 const HANDBACK = 'SubagentHandback';
-
-// The local date of a time, as YYYY-MM-DD: a day is what the user lived, not a UTC day.
-function dayOf(time) {
-  const date = new Date(time);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 
 function bump(map, key, by = 1) {
   if (typeof key !== 'string' || !key) return;

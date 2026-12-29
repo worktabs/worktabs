@@ -12,7 +12,7 @@ const harnessModel = (() => {
   const HANDBACK = 'SubagentHandback';
 
   const pad = (n) => String(n).padStart(2, '0');
-  // The local date of a time, as YYYY-MM-DD (dayOf in harness-record.js).
+  // The local date of a time, as YYYY-MM-DD (dayOf in src/local-date.js).
   const dayOf = (time) => {
     const date = new Date(time);
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
