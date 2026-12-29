@@ -157,7 +157,11 @@ Worktabs starts one transient user service per alias, with a private control soc
 
 In a trusted workspace, the terminal panel’s **+** opens a **Worktabs SSH** terminal. The shell starts in the tab’s folder using the Linux account’s default shell. Reopening the tab restores each running shell and replays up to 256 KiB of recent text per terminal, even if the local port changed or the editor restarted. The service keeps up to 32 terminals per tab in memory. For complete logs, write output to a file on the host.
 
-Worktabs temporarily sets the tab’s default Linux terminal profile. Terminals started with another profile, tasks and terminals created by other extensions follow their own lifecycle. Full-screen applications may need a redraw after reconnecting. Chat history and approvals depend on the extension. Approvals still need your input.
+Worktabs temporarily sets the tab’s default Linux terminal profile. Terminals started with another profile, tasks and terminals created by other extensions follow their own lifecycle. Full-screen applications may need a redraw after reconnecting.
+
+In the Codex extension, start a conversation as usual. If the bundled Codex app-server supports Unix sockets, the editor keeps it running when you quit Worktabs, lose the SSH connection or restart the extension host. Reconnect to the same tab and open the original conversation to see progress and respond to pending approvals. Worktabs never resends your prompt or approves a request for you.
+
+Suspending, restarting or stopping the editor ends its Codex server. Older Codex versions without Unix socket support and other chat extensions follow their own lifecycle.
 
 **Kill Terminal** ends just the selected shell. **Stop and close** ends the editor and all its shells, including after a disconnect. If Worktabs cannot confirm the stop, it keeps the tab so you can reconnect and retry. Suspending or restarting a connected editor stops its own processes but leaves Worktabs SSH shells on the host. Host shutdown, reboot or termination of the service ends the jobs. Idle suspension skips these tabs. Extension replacements wait until there are no editors running on that alias. To disable persistence, close the tabs first, remove the alias from `persistentSshHosts` and restart Worktabs.
 

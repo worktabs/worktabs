@@ -321,7 +321,9 @@ function editorGroupMembers(pid) {
   return members;
 }
 
-async function finishEditor(pid, fd) {
+async function finishEditor(pid, fd, codex) {
+  // Keep the profile locked until its Codex server has released the account.
+  await codex?.stop();
   while (pid) {
     const members = editorGroupMembers(pid);
     if (!members.length) break;
@@ -385,6 +387,19 @@ function baseEnv() {
   return env;
 }
 
+// The editor profile pins the selected extension binary. The wrapper
+// cannot supply an alternate executable or another tab's account.
+function codexForEditor(editor, dir, env) {
+  const launch = path.join(dir, 'codex', 'codex-launch.json');
+  if (!fs.existsSync(launch)) return;
+  const { binary } = JSON.parse(fs.readFileSync(launch, 'utf8'));
+  if (!binary || !path.isAbsolute(binary)) return;
+  const { SshCodex } = require('./ssh-codex');
+  const account = env.CODEX_HOME ? { CODEX_HOME: env.CODEX_HOME } : {};
+  return new SshCodex({ binary, folder: editor.folder, socket: editor.socket, killTree,
+    env: userShellEnv().then(login => ({ ...login, ...account })) });
+}
+
 // Starts a process (a code-server) in a process group of its own, with its output passed on
 // as 'output' events and its end as an 'exit' event.
 function start({ name, command, args = [], env = {}, reader = false, editorDir, editor }) {
@@ -394,6 +409,7 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
   if ((reservation || editorDir !== undefined) && (!reservation?.ready || reservation.dir !== editorDir)) {
     throw new Error('Missing editor reservation');
   }
+  const codex = editor && codexForEditor(editor, editorDir, env);
   let group;
   if (editor?.terminals) {
     const { SshTerminals } = require('./ssh-terminals');
@@ -404,6 +420,7 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
     terminals.set(editor.tabId, group);
     Object.assign(env, group.start(editor.socket, command, userShellEnv()));
   }
+  if (codex) Object.assign(env, codex.start());
   const child = spawn(command, args, {
     env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true,
     stdio: reservation ? ['ignore', 'pipe', 'pipe', reservation.fd] : [reader ? 'pipe' : 'ignore', 'pipe', reader ? 'ignore' : 'pipe'],
@@ -428,7 +445,7 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
     if (instances.get(name) === child) instances.delete(name);
     group?.detach();
     if (group && !group.jobs.size) terminals.delete(editor.tabId);
-    if (reservation) void finishEditor(child.pid, reservation.fd).then(() => {
+    if (reservation) void finishEditor(child.pid, reservation.fd, codex).then(() => {
       if (editor && editors.get(editor.tabId)?.name === name) editors.delete(editor.tabId);
     });
     send({ event: 'exit', name, code });

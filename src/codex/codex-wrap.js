@@ -114,11 +114,94 @@ function eventQueue(send) {
   return { push, flush: () => draining || Promise.resolve() };
 }
 
+// The supervisor chooses the binary, account and private socket. A 204
+// explicitly indicates a CLI without Unix transport. Errors are not a cue
+// to run another copy, which could leave two owners for an active turn.
+function serverSocket(ssh, binary, args) {
+  return new Promise((resolve, reject) => {
+    const request = http.request({
+      socketPath: ssh.WORKTABS_CODEX_SOCKET, method: 'POST', timeout: 25000,
+      headers: { 'X-Wrapper-Token': ssh.WORKTABS_CODEX_TOKEN },
+    }, response => {
+      let file = '';
+      response.on('data', chunk => { file += chunk; });
+      response.on('error', reject);
+      response.on('end', () => {
+        if (response.statusCode === 204) resolve(null);
+        else if (response.statusCode === 200 && path.isAbsolute(file)) resolve(file);
+        else reject(new Error('Codex service unavailable'));
+      });
+    });
+    request.on('timeout', () => request.destroy(new Error('Codex startup timed out')));
+    request.on('error', reject);
+    request.end(JSON.stringify({ binary, args }));
+  });
+}
+
+// Translate one JSON line per WebSocket message. Codex owns thread/resume
+// and pending requests. The bridge never saves or repeats client input.
+function bridge(WebSocket, file, input, output, observer) {
+  const ws = new WebSocket('ws+unix://' + file + ':/');
+  const client = jsonScanner(message => observer.client(message));
+  const server = jsonScanner(message => observer.server(message));
+  return new Promise(resolve => {
+    let lines;
+    let code = 1;
+    const stop = () => {
+      code = 0;
+      ws.close();
+    };
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
+    ws.on('open', () => {
+      lines = require('node:readline').createInterface({ input });
+      lines.on('line', line => {
+        if (!line) return;
+        client(Buffer.from(line + '\n'));
+        ws.send(line, error => { if (error) ws.terminate(); });
+      });
+      lines.on('error', () => ws.terminate());
+      lines.once('close', stop);
+    });
+    ws.on('message', data => {
+      const line = Buffer.from(data.toString() + '\n');
+      server(line);
+      if (!output.write(line)) {
+        ws.pause();
+        output.once('drain', () => ws.resume());
+      }
+    });
+    ws.on('error', () => ws.terminate());
+    ws.once('close', () => {
+      process.removeListener('SIGTERM', stop);
+      process.removeListener('SIGINT', stop);
+      lines?.removeListener('close', stop);
+      lines?.close();
+      resolve(code);
+    });
+  });
+}
+
 async function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, deliveryKey = undefined,
-  procId = String(process.pid), token = agentToken }) {
+  procId = String(process.pid), token = agentToken, ssh = process.env, WebSocket = undefined }) {
   const events = eventQueue((event) => send(event, procId));
   const observer = new CodexObserver(events.push, events.push, !!deliveryKey);
   const watching = args.includes('app-server');
+  if (watching && !deliveryKey && ssh.WORKTABS_CODEX_SOCKET && ssh.WORKTABS_CODEX_TOKEN &&
+      args.slice(args.indexOf('app-server') + 1).every(arg => arg === '--analytics-default-enabled')) {
+    try {
+      const file = await serverSocket(ssh, binary, args);
+      if (file) {
+        const Socket = WebSocket || require(path.join(path.dirname(process.execPath), '..', 'node_modules', 'ws'));
+        const code = await bridge(Socket, file, input, output, observer);
+        await events.flush();
+        return code;
+      }
+    } catch {
+      error.write('Could not connect to the supervised Codex app-server.\n');
+      return 1;
+    }
+  }
   // Only the app-server runs the conversations; other subcommands get no access.
   const mcp = watching ? await token(procId) : null;
   // -c goes before the subcommand, as an option of codex's own.
@@ -127,6 +210,8 @@ async function run({ binary, args, input = process.stdin, output = process.stdou
   const env = { ...process.env };
   // Only the token the app gave this launch; never one inherited from another session.
   delete env[TOKEN_ENV];
+  delete env.WORKTABS_CODEX_SOCKET;
+  delete env.WORKTABS_CODEX_TOKEN;
   for (const name of KEY_ENVS) delete env[name];
   if (mcp) env[TOKEN_ENV] = mcp.token;
   const child = spawn(binary, launch, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });

@@ -385,8 +385,10 @@ class WslCodeServerManager extends InstanceManager {
     const agentFile = `${this.base}/bin/wsl-agent.js`;
     await this.wsl.writeDirect(agentFile, await fs.promises.readFile(AGENT_SOURCE));
     if (this.persistent) {
-      const source = path.join(__dirname, '..', 'wsl', 'ssh-terminals.js');
-      await this.wsl.writeDirect(`${this.base}/bin/ssh-terminals.js`, await fs.promises.readFile(source));
+      for (const file of ['ssh-terminals.js', 'ssh-codex.js']) {
+        const source = path.join(__dirname, '..', 'wsl', file);
+        await this.wsl.writeDirect(`${this.base}/bin/${file}`, await fs.promises.readFile(source));
+      }
     }
     const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token, this.persistent ? this.sshOwner() : undefined);
     if (this.persistent) this.hooks.token = this.wsl.agent.hookToken;
