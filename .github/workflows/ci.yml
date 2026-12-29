@@ -121,7 +121,12 @@ jobs:
             ${{ runner.temp }}/worktabs-smoke/app.log
             ${{ runner.temp }}/worktabs-smoke/data/logs/
           if-no-files-found: ignore
-      # The app ships for Windows and macOS. Windows builds claude-wrap.exe, the core and the
+      # The unpacked Linux app, with the core it brings, as `npm run pack:linux` builds it.
+      - if: runner.os == 'Linux'
+        run: npm run pack:linux
+      - if: runner.os == 'Linux'
+        run: node scripts/check-core.js dist/linux-unpacked/resources/native/worktabs-core
+      # Windows builds claude-wrap.exe, the core and the
       # helper VSIX with the tools it has, then the unpacked app, as `npm run pack` does on a
       # developer's machine, and checks the core the app brings. macOS builds in mac.yml.
       - if: runner.os == 'Windows'

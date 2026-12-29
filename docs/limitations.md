@@ -4,7 +4,7 @@
 
 ## What has been tested
 
-- Tested on Windows 11 and macOS 26.5 (Apple Silicon). Intel Macs and Linux are not tested.
+- Tested on Windows 11 and macOS 26.5 (Apple Silicon). Intel Macs are not tested. For Linux, see [below](#linux).
 - WSL has been tested on Ubuntu 24.04 with both NAT and mirrored networking.
 - Not tested: approval in the VS Code diff editor. In Auto mode, edits go through as they are, so it rarely appears.
 
@@ -72,6 +72,16 @@ Each running tab uses about 0.56 GB (code-server) and about 0.24 GB (one claude 
 - "Open in Finder" in the sidebar's context menu and "Reveal in Finder" in the VS Code Explorer's context menu do not group windows into tabs as on Windows.
 - There are no WSL tabs.
 - The app menu has only the app, Edit, and Window menus. To pass Cmd+W (close the VS Code tab) and Cmd+N to VS Code, it does not show the File menu or a close-window item.
+
+## Linux
+
+- Checked on Arch-based x64 Linux with GNOME's compositor on Wayland, headless: the first start, the Claude Code extension's install and the smoke check. Not tested: a signed-in conversation, Codex, notifications, input methods, updating from a release, and other desktops and distributions.
+- Releases have a build for x64 only.
+- Outbound recording does not cover tabs on Linux yet ([outbound.md](outbound.md#turning-it-on)).
+- Project accounts are not available, as on macOS.
+- Clicking a notification opens the conversation only while the app is running, as on macOS.
+- "Worktabs: Reveal in File Manager" selects the item only if the desktop's file manager supports it. Otherwise it shows the folder.
+- Paths are compared without regard to case, as on Windows and macOS. Do not open two worktrees whose paths differ only in case.
 
 ## Windows
 

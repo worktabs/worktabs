@@ -47,7 +47,7 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
 
   // The menu item that opens a folder in the file manager that openInExplorer opens.
   function openInFileManagerItem(folder) {
-    const label = platform === 'darwin' ? t('Open in Finder') : t('Open in File Explorer');
+    const label = platform === 'darwin' ? t('Open in Finder') : platform === 'win32' ? t('Open in File Explorer') : t('Open in File Manager');
     if (parseLinuxPath(folder)?.distro.startsWith('ssh:')) return { label, enabled: false };
     return { label, click: () => openInExplorer(folder) };
   }

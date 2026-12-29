@@ -239,6 +239,15 @@ test('extensions picked from VSIX files or a folder become candidates', async ()
   assert.deepEqual(await canceled.actions.openDesktopCode(), { canceled: true });
 });
 
+test('on Linux VS Code opens with its code command, and a missing one is explained', async () => {
+  const commands = [];
+  const found = setup({ platform: 'linux', run: (command, args, done) => { commands.push([command, args]); done(null); } });
+  assert.deepEqual(await found.actions.openDesktopCode(), { ok: true });
+  assert.deepEqual(commands, [['code', []]]);
+  const missing = setup({ platform: 'linux', run: (_command, _args, done) => done(Object.assign(new Error('spawn'), { code: 'ENOENT' })) });
+  await assert.rejects(missing.actions.openDesktopCode(), /code command was not found/);
+});
+
 test('changing any part of the theme choice resends all of it to ready tabs and keeps the preference for later starts', async () => {
   const { effectiveEditorSettings } = require('../src/code-server/editor-defaults');
   const sent = [];

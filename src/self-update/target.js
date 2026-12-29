@@ -1,11 +1,13 @@
 // What the app would replace to update itself: the install folder on Windows (the installer's or
-// an extracted zip's), Worktabs.app on macOS. Only builds from the release workflow update
+// an extracted zip's), Worktabs.app on macOS, the extracted folder on Linux. Only builds from the release workflow update
 // themselves; it puts native/release.json in them, so a build of your own is left alone.
 const path = require('path');
 const { t } = require('../i18n');
 
 // As parts, to join with the path module of the platform asked about.
 const MARKER = ['native', 'release.json'];
+// build.linux.executableName in package.json.
+const LINUX_EXE = 'worktabs';
 
 /**
  * { appPath } when the app can replace itself, { appPath: null, checkable, reason } when it
@@ -34,7 +36,10 @@ function updateTarget({ execPath, resourcesPath, isPackaged, platform = process.
     }
     return { appPath, checkable: true };
   }
+  if (platform === 'linux' && p.basename(execPath) === LINUX_EXE && p.dirname(execPath) !== '/') {
+    return { appPath: p.dirname(execPath), checkable: true };
+  }
   return { appPath: null, checkable: true, reason: t('Updating from the app is not supported here.') };
 }
 
-module.exports = { MARKER, updateTarget };
+module.exports = { LINUX_EXE, MARKER, updateTarget };

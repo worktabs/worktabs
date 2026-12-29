@@ -77,9 +77,9 @@ In "Open repositories" and "Other repositories", the repositories are under a ro
 
 The list shows repositories from ghq (including inside the WSL distros you choose, [wsl.md](wsl.md)), repositories you added by hand, and the repositories of open tabs.
 
-Without ghq on Windows or macOS, the app finds the repositories under ghq's roots itself, so that they appear without installing ghq:
+Without ghq, the app finds the repositories under ghq's roots itself, so that they appear without installing ghq:
 
-- The roots are found the way ghq finds them: `GHQ_ROOT` (several separated by `;` on Windows and `:` on macOS, the first is primary), otherwise every `ghq.root` in git's settings (the last is primary), otherwise `~/ghq`. Folders named by `ghq.<url>.root` are read too.
+- The roots are found the way ghq finds them: `GHQ_ROOT` (several separated by `;` on Windows and `:` on macOS and Linux, the first is primary), otherwise every `ghq.root` in git's settings (the last is primary), otherwise `~/ghq`. Folders named by `ghq.<url>.root` are read too.
 - A folder counts as a repository when it has `.git`, `.svn`, `.hg`, `_darcs`, `.bzr`, `.fslckout`, or `_FOSSIL_`, as in ghq. The app does not look inside a repository, so GitLab subgroups (`<host>/<group>/<subgroup>/<name>`) are found too. It looks at most 6 folders deep under a root.
 - With ghq installed, the list still comes from `ghq list`, so nothing changes for ghq users.
 - Inside WSL and on SSH hosts, the same is done without ghq by a script the app passes to `sh` each time ([wsl.md](wsl.md), [ssh.md](ssh.md)).
@@ -349,7 +349,7 @@ On Windows, open **Settings > Agents** and turn on **Use multiple accounts (beta
 
 1. In **Settings > Accounts**, add a name for Claude Code or Codex. You can reuse it across projects. Each agent has its own list.
 2. Close the project's tabs and any open **Add worktree** dialog. Right-click the main repository in **Projects**, choose **Project accounts**, then pick an agent and a name. Other agents keep their current sign-in.
-3. Open the project and sign in through the extension. Windows and each WSL distribution need separate sign-ins. All linked worktrees use the choices for the main repository. SSH and macOS do not support project accounts.
+3. Open the project and sign in through the extension. Windows and each WSL distribution need separate sign-ins. All linked worktrees use the choices for the main repository. SSH, macOS and Linux do not support project accounts.
 4. Check the header and the account shown when creating a worktree. If a branch suggestion needs a sign-in, open an existing tab to sign in or type a branch name yourself.
 
 Each combination of accounts has its own editor layout and synchronized settings. If Worktabs cannot match a saved conversation to the current selection, it stops the tab. Close it, select the original accounts and reopen it. Use **Default** for conversations from before the beta. Switching accounts does not move conversations between accounts.
@@ -431,7 +431,7 @@ Right-click an open worktree for:
 - Restart
 - Suspend
 - Reload
-- Open in File Explorer ("Open in Finder" on macOS)
+- Open in File Explorer ("Open in Finder" on macOS, "Open in File Manager" on Linux)
 - This branch's PR (when the remote is GitHub and the branch is not the default branch)
 - Copy path
 - Developer tools
@@ -440,11 +440,11 @@ Right-click an open worktree for:
 
 Right-click a repository row for: Add worktree… (git repositories only), GitHub (Repository, Issues, Pull requests, Actions; when the remote is GitHub), Open in File Explorer, Copy path, and Close all tabs (when tabs are open). The "Other folders" row shows only Close all tabs.
 
-In a trusted workspace, right-click a file in VS Code's Explorer. On Windows, including WSL tabs, select **Worktabs: Open with Windows Default App**. On macOS, select **Worktabs: Open with macOS Default App**. SSH tabs do not offer these commands. For example, a `.pptx` file opens in PowerPoint if PowerPoint is your default app for presentations.
+In a trusted workspace, right-click a file in VS Code's Explorer. On Windows, including WSL tabs, select **Worktabs: Open with Windows Default App**. On macOS, select **Worktabs: Open with macOS Default App**. On Linux, select **Worktabs: Open with Default App**, which uses `xdg-open`. SSH tabs do not offer these commands. For example, a `.pptx` file opens in PowerPoint if PowerPoint is your default app for presentations.
 
 "Open in File Explorer" and "Worktabs: Reveal in File Explorer" in the right-click menu of VS Code's explorer open a new tab in the frontmost File Explorer window if one is open (windows on another virtual desktop are not used). If none is open, they open a new window.
 
-On macOS, these are "Open in Finder" and "Worktabs: Reveal in Finder", and they open in Finder. They are not grouped into tabs ([limitations.md](limitations.md#macos)).
+On macOS, these are "Open in Finder" and "Worktabs: Reveal in Finder", and they open in Finder. They are not grouped into tabs ([limitations.md](limitations.md#macos)). On Linux they are "Open in File Manager" and "Worktabs: Reveal in File Manager".
 
 ### Suspend and restore
 

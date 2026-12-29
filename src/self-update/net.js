@@ -1,6 +1,6 @@
 // Downloads through Electron's net, so the system proxy settings apply, and unpacking with the
-// system's tar, which reads zips too (bsdtar on macOS and Windows 10 and later). Cannot be loaded
-// without Electron.
+// system's tar, which reads zips too (bsdtar on macOS and Windows 10 and later). Linux's GNU tar
+// does not, so its release is a tar.gz. Cannot be loaded without Electron.
 const { execFile } = require('child_process');
 const fs = require('fs');
 const { Readable, Transform } = require('stream');

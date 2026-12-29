@@ -50,7 +50,7 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 - Each tab is code-server, not your desktop VS Code. Settings and extensions are kept apart. Claude and Codex come from Open VSX by default; compatible, licensed extensions can also be imported from desktop VS Code or VSIX ([extension management](docs/extensions.md)).
 - Worktrees made by other means (`git worktree`, Orca, and so on) open as they are.
 - Each tab uses about 0.8 GB of memory, in exchange for full VS Code.
-- Worktabs runs on Windows and macOS. WSL tabs are available on Windows.
+- Worktabs runs on Windows, macOS and Linux. WSL tabs are available on Windows.
 
 ## Features
 
@@ -71,9 +71,9 @@ A map of the window, with what you can do in each part, is in [docs/features.md]
 
 ## Requirements
 
-- Windows 11, or macOS (tested on macOS 26.5, Apple Silicon)
+- Windows 11, macOS (tested on macOS 26.5, Apple Silicon), or x64 Linux with a desktop ([details](docs/install.md#linux-targz))
 - git
-- (Optional) [ghq](https://github.com/x-motemen/ghq). The repository list in the sidebar comes from `ghq list`. Without ghq on Windows or macOS, the app lists the repositories under ghq's roots (`~/ghq` by default) itself
+- (Optional) [ghq](https://github.com/x-motemen/ghq). The repository list in the sidebar comes from `ghq list`. Without ghq, the app lists the repositories under ghq's roots (`~/ghq` by default) itself
 - (Optional) WSL2, to open repositories inside WSL
 - (Only to build from source) Node.js and npm
 
@@ -86,6 +86,7 @@ Download the file for your OS from [Releases](https://github.com/worktabs/workta
 - `Worktabs-<version>-setup.exe`: Windows installer. It installs per user, so no administrator rights are needed.
 - `Worktabs-<version>-win.zip`: Windows, no installation. Extract it anywhere and run `Worktabs.exe`.
 - `Worktabs-<version>-arm64-mac.zip`: macOS (Apple Silicon). Move the extracted `Worktabs.app` to Applications and start it.
+- `Worktabs-<version>-x64-linux.tar.gz`: Linux (x64). Extract it to a folder of your own and run `worktabs`.
 
 **Before you run Worktabs**
 
@@ -96,9 +97,9 @@ I maintain Worktabs on my own as an open source project. I can't currently cover
 **How to check a release**
 
 - Our [review process](.agents/playbooks/codex-reviews.md) calls for checking both the Codex code review and security review on each pull request, including [stable release PRs](https://github.com/worktabs/worktabs/pull/479#issuecomment-7887626629). These reviews cover the changes in that PR.
-- [GitHub Actions](https://github.com/worktabs/worktabs/actions) runs tests on Windows and Ubuntu for each PR and on Windows and macOS for releases. It builds the downloads from the tagged commit. The [install guide](docs/install.md#downloading) shows how to check the SHA-256 checksums and verify the build with GitHub artifact attestations.
+- [GitHub Actions](https://github.com/worktabs/worktabs/actions) runs tests on Windows and Ubuntu for each PR and on Windows, macOS and Ubuntu for releases. It builds the downloads from the tagged commit. The [install guide](docs/install.md#downloading) shows how to check the SHA-256 checksums and verify the build with GitHub artifact attestations.
 
-See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or [macOS](docs/install.md#macos-zip), or [build from source](docs/install.md#building-from-source). On first launch, Worktabs downloads code-server and the extensions you choose.
+See the instructions for [Windows](docs/install.md#installer-and-zip-windows) or [macOS](docs/install.md#macos-zip) or [Linux](docs/install.md#linux-targz), or [build from source](docs/install.md#building-from-source). On first launch, Worktabs downloads code-server and the extensions you choose.
 
 ## Usage
 
@@ -119,7 +120,7 @@ Replace the version and environment with yours. The default branch may be ahead 
 
 ## Configuration
 
-The settings file is `%APPDATA%\Worktabs\config.json` on Windows and `~/Library/Application Support/Worktabs/config.json` on macOS. Open it from **⋮ > Worktabs settings… > Open settings file**. Keys you leave out use the defaults. See [config.example.json](config.example.json) for an example.
+The settings file is `%APPDATA%\Worktabs\config.json` on Windows, `~/Library/Application Support/Worktabs/config.json` on macOS and `~/.config/Worktabs/config.json` on Linux. Open it from **⋮ > Worktabs settings… > Open settings file**. Keys you leave out use the defaults. See [config.example.json](config.example.json) for an example.
 
 | Key | Meaning |
 |---|---|

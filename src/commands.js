@@ -16,7 +16,10 @@ function createCommandRunner({ execFile = childProcess.execFile, distro = wslDis
    * @returns {Promise<string>}
    */
   function run(command, args, timeout = 15000, { input = null, cwd, env = null } = {}) {
-    const options = { cwd, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) };
+    // git translates its messages, and gitMessage reads the English ones. LANGUAGE changes only
+    // the messages: LC_ALL would also change the encoding that the repository's hooks run with.
+    const set = command === 'git' ? { LANGUAGE: 'en', ...env } : env;
+    const options = { cwd, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024, ...(set ? { env: { ...process.env, ...set } } : {}) };
     return new Promise((resolve, reject) => {
       const child = execFile(command, args, options, (error, stdout, stderr) => {
         if (!error) return resolve(stdout);

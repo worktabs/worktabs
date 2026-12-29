@@ -302,10 +302,11 @@ if (!primaryInstance) app.quit();
 // it to the login shell, editor, or extensions. Grants now use digests.
 delete process.env.WORKTABS_MCP_TOKEN;
 
-// On macOS, an app started from Finder or the Dock has no PATH from the shell's start-up files:
+// On macOS and Linux, an app started from Finder, the Dock or the desktop's menu may have no PATH
+// from the shell's start-up files:
 // ghq, gh and claude would not be found (see shell-env.js). Read while Electron starts, and taken
 // before the first command runs.
-const shellEnvReady = process.platform === 'darwin'
+const shellEnvReady = process.platform !== 'win32'
   ? readShellEnv().then((env) => applyShellEnv(process.env, env))
   : Promise.resolve();
 
@@ -412,7 +413,7 @@ function outboundLocalServices(name, source, destination, { initiatorOrigin }) {
 }
 const extensionImports = new ExtensionImports(path.join(dataDir, 'extension-imports'));
 // The wrapper the Claude Code extension runs for every claude (claudeCode.claudeProcessWrapper).
-// Windows brings its claude-wrap.exe along; on macOS the app writes the wrapper into its own
+// Windows brings its claude-wrap.exe along; elsewhere the app writes the wrapper into its own
 // data folder at start, since the wrapper names the binary that runs it.
 const WRAP_EXE = process.platform === 'win32'
   ? path.join(NATIVE_DIR, 'claude-wrap.exe')
@@ -1350,8 +1351,8 @@ function openSettingsDialog(section = 'general', focus = '') {
 
 // Shows a folder in the file manager, or with `select` an item selected in its folder. On
 // Windows that is a new tab of the front Explorer window, or a new window (claude-wrap.exe
-// --explore); started by the app, it may bring the window to the front. Elsewhere (Finder) the
-// shell opens it, which is what Windows falls back to without the wrapper.
+// --explore); started by the app, it may bring the window to the front. Elsewhere the shell opens
+// it (in Finder, or the Linux desktop's file manager), as Windows does without the wrapper.
 function openInExplorer(target, { select = false } = {}) {
   if (process.platform !== 'win32' || !fs.existsSync(WRAP_EXE)) {
     if (select) shell.showItemInFolder(target);

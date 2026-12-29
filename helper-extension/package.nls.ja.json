@@ -10,5 +10,7 @@
   "revealInExplorer": "Worktabs: エクスプローラーで表示する",
   "revealInFinder": "Worktabs: Finder で表示する",
   "openWithDefaultApp": "Worktabs: Windows の既定のアプリで開く",
-  "openWithMacDefaultApp": "Worktabs: macOS の既定のアプリで開く"
+  "openWithMacDefaultApp": "Worktabs: macOS の既定のアプリで開く",
+  "revealInFileManager": "Worktabs: ファイルマネージャーで表示する",
+  "openWithLinuxDefaultApp": "Worktabs: 既定のアプリで開く"
 }

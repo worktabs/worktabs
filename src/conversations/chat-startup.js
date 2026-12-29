@@ -43,13 +43,25 @@ async function notAnswering(frames, answerTimeout) {
 // chat's page into its frame may never be answered, though the page goes on. The frames are looked up for each check: Electron gives a frame another
 // object as VS Code writes the chat's page into it, and VS Code replaces the frame when the
 // extension sets the page again (Codex does after 30 seconds without its chat), so the minute
-// runs on across them.
-async function chatStartup(framesNow, { current, started = reactChatStarted, timeout = 60000, answerTimeout = 10000, pageWait = 5000,
+// runs on across them. `leaveStandIn`: the agent's own way past a page it shows before its chat
+// (ChatRules), used once.
+async function chatStartup(framesNow, { current, started = reactChatStarted, leaveStandIn = null, timeout = 60000, answerTimeout = 10000, pageWait = 5000,
   interval = 1000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
   const deadline = now() + timeout;
+  let left = !leaveStandIn;
   for (;;) {
     const frames = current() ? framesNow() : [];
     if (!frames.length) return 'gone';
+    if (!left) {
+      const clicked = await Promise.all(frames.map((frame) =>
+        within(frame.executeJavaScript(`(${leaveStandIn})(document)`).catch(() => false), answerTimeout, false)));
+      left = clicked.includes(true);
+      // The chat's page replaces this one, and a check sent meanwhile may never be answered.
+      if (left) {
+        await sleep(interval);
+        continue;
+      }
+    }
     const wait = Math.max(0, Math.min(pageWait, deadline - now()));
     // A frame disposed meanwhile is looked up again on the next check.
     const answers = await Promise.all(frames.map((frame) =>
@@ -75,13 +87,13 @@ function createChatStartupWatch({ current, chatFrames, versions, ask, rollback, 
   // there already (its frame loads fake.html first, then the chat's page). An agent that cannot
   // tell whether its chat has started is not watched.
   async function watch(tab, agent) {
-    const started = providerOf(agent)?.chat.started;
+    const { started, leaveStandIn } = providerOf(agent)?.chat || {};
     const key = `${tab.id}/${agent}`;
     if (!started || watching.has(key)) return;
     watching.add(key);
     let outcome;
     try {
-      outcome = await chatStartup(() => chatFrames(tab, agent), { current: () => current(tab), started, ...timing });
+      outcome = await chatStartup(() => chatFrames(tab, agent), { current: () => current(tab), started, leaveStandIn, ...timing });
     } finally {
       watching.delete(key);
     }

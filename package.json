@@ -14,6 +14,7 @@
   "bugs": {
     "url": "https://github.com/worktabs/worktabs/issues"
   },
+  "desktopName": "io.github.worktabs.worktabs.desktop",
   "main": "src/main.js",
   "engines": {
     "node": ">=22"
@@ -35,6 +36,8 @@
     "dist:packed": "electron-builder --win --x64 --prepackaged dist/win-unpacked --publish never",
     "pack:mac": "npm run build:native && electron-builder --mac --dir --publish never",
     "dist:mac": "npm run build:native && electron-builder --mac --publish never",
+    "pack:linux": "npm run build:native && electron-builder --linux --dir --publish never",
+    "dist:linux": "npm run build:native && electron-builder --linux --publish never",
     "changelog": "git-cliff --unreleased",
     "translations": "node scripts/translations.js",
     "version": "node scripts/changelog.js"
@@ -118,6 +121,47 @@
         "extraResources": [
           "LICENSE",
           "THIRD_PARTY_NOTICES.md",
+          {
+            "from": "native/worktabs-core",
+            "to": "native/worktabs-core"
+          },
+          {
+            "from": "native",
+            "to": "native",
+            "filter": [
+              "*.vsix",
+              "release.json",
+              "worktabs-core-licenses.txt"
+            ]
+          }
+        ]
+      }
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Development",
+      "executableName": "worktabs",
+      "artifactName": "${productName}-${version}-x64-linux.${ext}",
+      "target": [
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "fileOptions": {
+        "extraResources": [
+          "LICENSE",
+          "THIRD_PARTY_NOTICES.md",
+          {
+            "from": "build/icon.svg",
+            "to": "icon.svg"
+          },
+          {
+            "from": "build/linux/add-to-menu.sh",
+            "to": "add-to-menu.sh"
+          },
           {
             "from": "native/worktabs-core",
             "to": "native/worktabs-core"

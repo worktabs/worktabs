@@ -32,7 +32,10 @@ const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-cha
 // scaling). The position is dropped when no display shows enough of the window any more (a
 // monitor was unplugged, say): it then opens centered. The size is kept within the display.
 // With them, the width the side bar was dragged to. `screen`: Electron's.
-function restoredWindowState(saved, screen) {
+// GNOME on Wayland maximizes a new window that covers over 80% of the work area by itself, and
+// Electron 45 then stops drawing the views for good. On Linux such a window opens maximized by the
+// app instead, which draws.
+function restoredWindowState(saved, screen, platform = process.platform) {
   const valid = saved && ['x', 'y', 'width', 'height'].every((key) => Number.isInteger(saved[key])) && saved.width > 0 && saved.height > 0;
   const wanted = valid ? saved : DEFAULT_WINDOW_SIZE;
   // The display the window overlaps most, when it shows enough of the window to grab.
@@ -48,7 +51,8 @@ function restoredWindowState(saved, screen) {
   const size = { width: Math.min(wanted.width, area.width), height: Math.min(wanted.height, area.height) };
   return {
     bounds: shown ? { x: saved.x, y: saved.y, ...size } : size,
-    maximized: Boolean(valid && saved.maximized),
+    maximized: Boolean(valid && saved.maximized)
+      || (platform === 'linux' && size.width * size.height >= 0.8 * area.width * area.height),
     sidebarWidth: savedSidebarWidth(saved?.sidebarWidth),
   };
 }

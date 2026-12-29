@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
 
 contextBridge.exposeInMainWorld('host', {
+  platform: process.platform,
   getState: () => ipcRenderer.invoke('tabs:get'),
   getRepos: () => ipcRenderer.invoke('repos:get'),
   getWorktrees: (repo) => ipcRenderer.invoke('repos:worktrees', repo),

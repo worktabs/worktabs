@@ -72,6 +72,17 @@ test('Claude waits for its helper and its own chat, then checks the editor again
   await assert.rejects(waitForAgentChat(stuck, 'claude', options), /stopped responding/);
 });
 
+test('the probe gets past the page Claude shows before its first chat', async () => {
+  const { leaveStandIn } = require('../src/agents/providers').providerOf('claude').chat;
+  let left = 0;
+  const frame = async (script) => {
+    if (script === `(${leaveStandIn})(document)`) return ++left > 0;
+    return left > 0;
+  };
+  await waitForAgentChat(chatPage([frame], { id: 'anthropic.claude-code' }), 'claude', { ...clock(), answerTimeout: 5, openChat: async () => true });
+  assert.equal(left, 1);
+});
+
 test('the probe opens the Codex chat and waits for it only when Codex is expected', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-probe-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));

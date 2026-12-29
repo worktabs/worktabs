@@ -266,6 +266,10 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
   // Opens VS Code on the desktop, to install there what the pane cannot import yet.
   async function openDesktopCode() {
     if (platform === 'darwin') return new Promise((resolve, reject) => run('open', ['-a', 'Visual Studio Code'], (error) => error ? reject(error) : resolve({ ok: true })));
+    if (platform === 'linux') return new Promise((resolve, reject) => run('code', [], (error) => {
+      if (!error) resolve({ ok: true });
+      else reject(error.code === 'ENOENT' ? new Error(t('The code command was not found. Open VS Code yourself.')) : error);
+    }));
     const candidates = [
       env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe'),
       env.ProgramFiles && path.join(env.ProgramFiles, 'Microsoft VS Code', 'Code.exe'),

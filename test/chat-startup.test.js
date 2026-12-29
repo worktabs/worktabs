@@ -44,6 +44,29 @@ test('the check waits in the page until React has put its element in #root', asy
   assert.equal(await started, true);
 });
 
+test("Claude's page before its chat is left with its one button, once", async () => {
+  const { leaveStandIn } = require('../src/agents/providers').providerOf('claude').chat;
+  let clicks = 0;
+  const body = {};
+  const button = { parentElement: body, click: () => clicks++ };
+  const page = (root, buttons) => ({ body, getElementById: () => root, querySelectorAll: () => buttons });
+  assert.equal(leaveStandIn(page(null, [button])), true);
+  assert.equal(clicks, 1);
+  // The chat itself, a page without the button, and an unknown page with several stay alone.
+  assert.equal(leaveStandIn(page({}, [button])), false);
+  assert.equal(leaveStandIn(page(null, [])), false);
+  assert.equal(leaveStandIn(page(null, [button, button])), false);
+  assert.equal(clicks, 1);
+
+  const scripts = [];
+  const frame = { executeJavaScript: async (script) => {
+    scripts.push(script);
+    return script !== 'true';
+  } };
+  assert.equal(await chatStartup(() => [frame], { current: () => true, leaveStandIn, ...clock() }), 'started');
+  assert.deepEqual(scripts, [`(${leaveStandIn})(document)`, chatStartedScript(0)]);
+});
+
 test('a chat starts, starts late, gets stuck, or goes away', async () => {
   const outcome = (frames, options = {}) => chatStartup(() => frames, { current: () => true, ...clock(), ...options });
   assert.equal(await outcome([chatFrame({ startsAfter: 5 })]), 'started');

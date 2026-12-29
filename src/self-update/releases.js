@@ -7,11 +7,12 @@ const PAGE_SIZE = 50;
 const RELEASES = `repos/${REPO}/releases?per_page=${PAGE_SIZE}`;
 const CHECKSUMS = 'SHA256SUMS.txt';
 
-// The zip the release workflow publishes for this machine, or null when it publishes none. The
+// The zip (on Linux, the tar.gz) the release workflow publishes for this machine, or null when it publishes none. The
 // app updates itself from the zip, not the installer, on Windows too (docs/install.md).
 function assetName(version, { platform = process.platform, arch = process.arch } = {}) {
   if (platform === 'win32' && arch === 'x64') return `Worktabs-${version}-win.zip`;
   if (platform === 'darwin' && arch === 'arm64') return `Worktabs-${version}-arm64-mac.zip`;
+  if (platform === 'linux' && arch === 'x64') return `Worktabs-${version}-x64-linux.tar.gz`;
   return null;
 }
 

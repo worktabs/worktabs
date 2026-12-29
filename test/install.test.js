@@ -16,7 +16,9 @@ test('releaseName names the release for the platform and the architecture', () =
   // Nothing to download: the app then asks for a code-server in the settings. There is no
   // Windows release for arm64, and the app does not run on Linux itself (WSL is below).
   assert.equal(releaseName('4.139.1', null, { platform: 'win32', arch: 'arm64' }), null);
-  assert.equal(releaseName('4.139.1', null, { platform: 'linux', arch: 'x64' }), null);
+  assert.equal(releaseName('4.139.1', null, { platform: 'linux', arch: 'x64' }), 'code-server-4.139.1-linux-amd64');
+  assert.equal(releaseName('4.139.1', null, { platform: 'linux', arch: 'arm64' }), 'code-server-4.139.1-linux-arm64');
+  assert.equal(releaseName('4.139.1', null, { platform: 'linux', arch: 'arm' }), null);
   assert.equal(releaseName('4.139.1', null, { platform: 'darwin', arch: 'ia32' }), null);
   // A tab in WSL takes the Linux release, whatever this machine is.
   assert.equal(releaseName('4.139.1', 'amd64', { platform: 'darwin', arch: 'arm64' }), 'code-server-4.139.1-linux-amd64');

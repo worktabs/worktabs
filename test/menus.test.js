@@ -49,6 +49,14 @@ test("a tab's menu has its actions, its branch's pull request, and removing the 
   assert.equal(shown.length, 1);
 });
 
+test('the item that opens a folder names the file manager of the OS', async () => {
+  for (const [platform, label] of [['darwin', 'Open in Finder'], ['linux', 'Open in File Manager']]) {
+    const { menus, shown } = setup({ platform });
+    await menus.showTabMenu('t1');
+    assert.equal(labels(shown[0])[4], label);
+  }
+});
+
 test("a repository's menu closes only its tabs that are open", () => {
   const { menus, shown, calls } = setup();
   const repo = path.resolve('repo');

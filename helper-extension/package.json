@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "l10n": "./l10n",
   "license": "MIT",
   "repository": {
@@ -139,19 +139,27 @@
         "title": "%revealInFinder%"
       },
       {
+        "command": "worktabs.revealInFileManager",
+        "title": "%revealInFileManager%"
+      },
+      {
         "command": "worktabs.openWithDefaultApp",
         "title": "%openWithDefaultApp%"
       },
       {
         "command": "worktabs.openWithMacDefaultApp",
         "title": "%openWithMacDefaultApp%"
+      },
+      {
+        "command": "worktabs.openWithLinuxDefaultApp",
+        "title": "%openWithLinuxDefaultApp%"
       }
     ],
     "menus": {
       "explorer/context": [
         {
           "command": "worktabs.revealInExplorer",
-          "when": "isWorkspaceTrusted && !isMac",
+          "when": "isWorkspaceTrusted && !isMac && !isLinux",
           "group": "0_worktabs@1"
         },
         {
@@ -167,6 +175,16 @@
         {
           "command": "worktabs.openWithMacDefaultApp",
           "when": "isWorkspaceTrusted && isMac && worktabs.canOpenWithDefaultApp && !explorerResourceIsFolder",
+          "group": "0_worktabs@2"
+        },
+        {
+          "command": "worktabs.revealInFileManager",
+          "when": "isWorkspaceTrusted && isLinux",
+          "group": "0_worktabs@1"
+        },
+        {
+          "command": "worktabs.openWithLinuxDefaultApp",
+          "when": "isWorkspaceTrusted && isLinux && worktabs.canOpenWithDefaultApp && !explorerResourceIsFolder",
           "group": "0_worktabs@2"
         }
       ],
@@ -185,6 +203,14 @@
         },
         {
           "command": "worktabs.openWithMacDefaultApp",
+          "when": "false"
+        },
+        {
+          "command": "worktabs.revealInFileManager",
+          "when": "false"
+        },
+        {
+          "command": "worktabs.openWithLinuxDefaultApp",
           "when": "false"
         }
       ]

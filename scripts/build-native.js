@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const AdmZip = require('adm-zip');
 const { tarCommand } = require('../src/code-server/install');
 
 const appDir = path.join(__dirname, '..');
@@ -54,6 +55,14 @@ function buildHelperExtension() {
     if (file.startsWith(prefix) && file.endsWith('.vsix')) fs.rmSync(path.join(nativeDir, file));
   }
   const output = path.join(nativeDir, `${prefix}${version}.vsix`);
+  // GNU tar, Linux's usual one, does not write zips.
+  if (process.platform === 'linux') {
+    const zip = new AdmZip();
+    zip.addLocalFolder(source, 'extension');
+    zip.writeZip(output);
+    console.log(`built ${output}`);
+    return;
+  }
   // Windows' bsdtar cannot rename entries (-s), so the folder is staged as extension/.
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-vsix-'));
   try {

@@ -53,6 +53,7 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
   function targetName(target) {
     if (target.startsWith('win32-')) return t('Windows');
     if (target.startsWith('darwin-')) return 'macOS';
+    if (host.platform === 'linux') return 'Linux';
     return target.startsWith('linux-') ? `WSL ${target.slice(6)}` : target;
   }
 
@@ -61,7 +62,7 @@ function createUpdateCard({ element, host, dom, t, listText, settings = false, c
     const name = item.target ? `${targetName(item.target)} · ${item.name}` : item.name;
     let version = item.from ? `${item.from} → ${item.to}` : item.to;
     if (done) {
-      version = !item.target ? item.to : item.target.startsWith('linux-')
+      version = !item.target ? item.to : item.target.startsWith('linux-') && host.platform !== 'linux'
         ? t('Prepared: {version}', { version: item.to }) : t('Updated to {version}', { version: item.to });
     }
     row.append(el('span', 'name', name), el('span', done ? 'detail completed' : 'detail', version));

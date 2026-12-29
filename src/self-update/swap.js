@@ -7,6 +7,8 @@
 // The script writes { version, ok, error } to `result` for the next start to show. On Windows it
 // adds { step, log, processes } for updates.log (readSwapResult).
 
+const { LINUX_EXE } = require('./target');
+
 const POWERSHELL = String.raw`
 $ErrorActionPreference = 'Stop'
 # The values (swapCommand), which the app it starts does not get.
@@ -117,15 +119,22 @@ const LOADER = Buffer.from(
   '$s = $env:WORKTABS_SWAP_SCRIPT; Remove-Item -LiteralPath Env:WORKTABS_SWAP_SCRIPT; Invoke-Expression $s', 'utf16le',
 ).toString('base64');
 
-// On macOS a running program does not hold its folder, so only the app's own exit is waited for.
+// On macOS and Linux a running program does not hold its folder, so only the app's own exit is waited for.
 // Errors are a step's name: sh has no JSON, and the app words them. `open` does not pass this
 // environment on, so a separate data folder (WORKTABS_DATA_DIR) goes with --env, and -n starts
-// this app even when another copy of Worktabs runs from elsewhere.
+// this app even when another copy of Worktabs runs from elsewhere. On Linux `exe` names the program
+// in the app's folder, which starts directly and takes this environment. There `mv -T` fails when a
+// folder has appeared at the destination, where plain `mv` moves into it: the program started
+// would be that folder's, which another user may have made. Nothing starts if the app cannot go back.
 const SH = String.raw`
-pid=$1 app=$2 staged=$3 container=$4 old=$5 version=$6 result=$7 relaunch=$8
+pid=$1 app=$2 staged=$3 container=$4 old=$5 version=$6 result=$7 relaunch=$8 exe=$9
 start_app() {
   [ "$relaunch" = 1 ] || return 0
-  if [ -n "$WORKTABS_DATA_DIR" ]; then open -n --env "WORKTABS_DATA_DIR=$WORKTABS_DATA_DIR" "$app"; else open -n "$app"; fi
+  if [ -n "$exe" ]; then "$app/$exe" > /dev/null 2>&1 < /dev/null &
+  elif [ -n "$WORKTABS_DATA_DIR" ]; then open -n --env "WORKTABS_DATA_DIR=$WORKTABS_DATA_DIR" "$app"; else open -n "$app"; fi
+}
+move() {
+  if [ -n "$exe" ]; then mv -T "$1" "$2"; else mv "$1" "$2"; fi
 }
 finish() {
   printf '{"version":"%s","ok":%s,"error":"%s"}\n' "$version" "$1" "$2" > "$result"
@@ -143,12 +152,12 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.5
 done
 rm -rf "$old"
-mv "$app" "$old" || fail move
-if ! mv "$staged" "$app"; then
-  mv "$old" "$app"
+move "$app" "$old" || fail move
+if ! move "$staged" "$app"; then
+  move "$old" "$app" || relaunch=0
   fail move
 fi
-xattr -dr com.apple.quarantine "$app" 2>/dev/null
+[ -n "$exe" ] || xattr -dr com.apple.quarantine "$app" 2>/dev/null
 finish true ""
 start_app
 rm -rf "$old" "$container"
@@ -159,7 +168,7 @@ rm -rf "$old" "$container"
  * its environment, and `verbatim` is spawn's windowsVerbatimArguments.
  * @param {{ platform?: string, pid: number, appPath: string, staged: string, container: string,
  *   old: string, version: string, result: string, relaunch: boolean, script?: string, tries?: number, wait?: number }} options
- *   `script`: on macOS, the file the shell script was written to (swapScript). `tries`: on
+ *   `script`: on macOS and Linux, the file the shell script was written to (swapScript). `tries`: on
  *   Windows, how many times each folder is renamed before giving up, half a second apart. `wait`: on
  *   Windows, how many seconds it waits for the app, and then for what runs from its folder.
  * @returns {{ command: string, args: string[], env: Record<string, string>, verbatim: boolean }}
@@ -183,10 +192,10 @@ function swapCommand({ platform = process.platform, pid, appPath, staged, contai
       verbatim: true,
     };
   }
-  return { command: '/bin/sh', args: [script || '', String(pid), appPath, staged, container, old, version, result, relaunch ? '1' : '0'], env: {}, verbatim: false };
+  return { command: '/bin/sh', args: [script || '', String(pid), appPath, staged, container, old, version, result, relaunch ? '1' : '0', platform === 'linux' ? LINUX_EXE : ''], env: {}, verbatim: false };
 }
 
-// The shell script for macOS, written to a file for /bin/sh.
+// The shell script for macOS and Linux, written to a file for /bin/sh.
 function swapScript() {
   return SH;
 }

@@ -37,7 +37,7 @@ The sidebar, dialog and Harness view each have a `jsconfig.json` and a `globals.
 ```sh
 npm install
 node node_modules/electron/install.js   # Electron 44 downloads its binary on first install
-npm run build:native                    # builds the Windows wrappers and helper extension VSIX (uses csc.exe and tar.exe bundled with Windows). On macOS, only the VSIX
+npm run build:native                    # builds the Windows wrappers and helper extension VSIX (uses csc.exe and tar.exe bundled with Windows). On macOS and Linux, only the core and the VSIX
 cp config.example.json config.local.json
 npm start
 ```
@@ -104,7 +104,7 @@ npm run coverage   # the unit tests with coverage; fails below the thresholds in
   - On Ubuntu it also runs `npm run typecheck`: TypeScript's checker (`tsc`) over the JavaScript and its JSDoc types, with `jsconfig.json` for the main process and one project for each page (`src/sidebar/jsconfig.json`, `src/dialog/jsconfig.json`, `src/harness-view/jsconfig.json`).
   - On Ubuntu the tests run as `npm run coverage`: Node's coverage of `src/` and `helper-extension/`, which fails the run when the lines, branches, or functions covered fall below the thresholds in `package.json`. Raise them when the coverage goes up; lower them only for a reason the PR gives.
   - On Ubuntu it also runs `npm audit --omit=dev --audit-level=high`: a high or critical advisory in the packages the app ships fails the run. The development tools' advisories do not, as they never reach a user's machine.
-  - On Ubuntu it also runs the smoke check (`npm run smoke`, below). Electron's binary and the Linux build of code-server are cached (code-server by its version), so only the first run after a change of either downloads them. When the smoke check fails, the run keeps the app's and code-server's logs as the `smoke-logs` artifact.
+  - On Ubuntu it also runs `npm run pack:linux` and the smoke check (`npm run smoke`, below). Electron's binary and the Linux build of code-server are cached (code-server by its version), so only the first run after a change of either downloads them. When the smoke check fails, the run keeps the app's and code-server's logs as the `smoke-logs` artifact.
   - A push to main does not run it for documentation-only changes (docs/, README.md, README.ja.md, AGENTS.md, CLAUDE.md, CHANGELOG.md, and CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, and the issue and PR templates in .github/), because the tests do not read them and they are not part of the app. Every pull request runs it, even one that changes only documentation: main takes only pull requests whose `Test (ubuntu-latest)` and `Test (windows-latest)` checks passed, and a check that never runs would keep the pull request waiting.
   - A new push to a PR cancels the previous run that is still going. Pushes to main run to the end for every merge commit (the sidebar shows that CI on the row of the merged PR).
 - Dependabot (`.github/dependabot.yml`) checks the npm packages and the GitHub Actions every week. The minor and patch updates of each come as one PR; each major update comes as a PR of its own. Run a major Electron update on Windows and macOS before merging it.

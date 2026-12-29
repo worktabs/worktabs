@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('i18n', ipcRenderer.sendSync('i18n:get'));
 
 contextBridge.exposeInMainWorld('host', {
+  platform: process.platform,
   openTool: (id, action) => ipcRenderer.invoke('tools:open', id, action),
   // { dialog, theme }: the dialog in front (null when none is) and the theme to draw it in.
   ready: () => ipcRenderer.invoke('dialog:ready'),

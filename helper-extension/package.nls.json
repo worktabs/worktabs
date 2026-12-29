@@ -10,5 +10,7 @@
   "revealInExplorer": "Worktabs: Reveal in File Explorer",
   "revealInFinder": "Worktabs: Reveal in Finder",
   "openWithDefaultApp": "Worktabs: Open with Windows Default App",
-  "openWithMacDefaultApp": "Worktabs: Open with macOS Default App"
+  "openWithMacDefaultApp": "Worktabs: Open with macOS Default App",
+  "revealInFileManager": "Worktabs: Reveal in File Manager",
+  "openWithLinuxDefaultApp": "Worktabs: Open with Default App"
 }

@@ -138,7 +138,9 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
         `${gitMessage(error)}\n\n${
           platform === 'darwin'
             ? t('If Finder or a terminal has the folder open, close it and remove the worktree again.')
-            : t('If File Explorer or a terminal has the folder open, close it and remove the worktree again.')
+            : platform === 'win32'
+              ? t('If File Explorer or a terminal has the folder open, close it and remove the worktree again.')
+              : t('If another program is using the folder, close it and remove the worktree again.')
         }`,
       );
     } finally {

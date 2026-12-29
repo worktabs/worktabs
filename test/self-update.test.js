@@ -26,7 +26,8 @@ test('the asset is the zip for this machine, and none elsewhere', () => {
   assert.equal(assetName('1.2.3', WIN), 'Worktabs-1.2.3-win.zip');
   assert.equal(assetName('1.2.3', MAC), 'Worktabs-1.2.3-arm64-mac.zip');
   assert.equal(assetName('1.2.3', { platform: 'darwin', arch: 'x64' }), null);
-  assert.equal(assetName('1.2.3', { platform: 'linux', arch: 'x64' }), null);
+  assert.equal(assetName('1.2.3', { platform: 'linux', arch: 'x64' }), 'Worktabs-1.2.3-x64-linux.tar.gz');
+  assert.equal(assetName('1.2.3', { platform: 'linux', arch: 'arm64' }), null);
 });
 
 test('the newest release skips drafts, prereleases, older versions, and releases without the files', () => {
@@ -46,7 +47,7 @@ test('the newest release skips drafts, prereleases, older versions, and releases
     checksumsUrl: 'https://example.test/SHA256SUMS.txt',
   });
   assert.equal(newestRelease(releases, '0.6.0', WIN), null);
-  assert.equal(newestRelease(releases, '0.5.2', { platform: 'linux', arch: 'x64' }), null);
+  assert.equal(newestRelease(releases, '0.5.2', { platform: 'linux', arch: 'arm64' }), null);
   // Not in order from GitHub: the highest version still wins.
   assert.equal(newestRelease([release('0.5.3'), release('0.6.0'), release('0.5.4')], '0.5.2', MAC).version, '0.6.0');
 });
@@ -123,6 +124,11 @@ test('only release builds look for releases, and only where the app can be repla
   const translocated = updateTarget({ execPath: `${moved}/Contents/MacOS/Worktabs`, resourcesPath: `${moved}/Contents/Resources`, platform: 'darwin', isPackaged: true, exists: marker(`${moved}/Contents/Resources`) });
   assert.equal(translocated.appPath, null);
   assert.match(translocated.reason, /temporary copy/);
+
+  const linux = { execPath: '/home/a/.local/opt/worktabs/worktabs', resourcesPath: '/home/a/.local/opt/worktabs/resources', platform: 'linux', isPackaged: true };
+  assert.deepEqual(updateTarget({ ...linux, exists: marker(linux.resourcesPath) }), { appPath: '/home/a/.local/opt/worktabs', checkable: true });
+  // Run by another program (a distribution's own electron), the folder is not the app's.
+  assert.equal(updateTarget({ ...linux, execPath: '/usr/lib/electron/electron', exists: marker(linux.resourcesPath) }).appPath, null);
 });
 
 // A fake release: the zip's bytes, and an extract that lays out what the zip would hold.
@@ -195,6 +201,12 @@ test('the staged app is found at the zip root, in its one folder, or as the .app
   assert.equal(findStagedApp(dir, 'darwin'), null);
   fs.mkdirSync(path.join(dir, 'Worktabs.app'));
   assert.equal(findStagedApp(dir, 'darwin'), path.join(dir, 'Worktabs.app'));
+  // The Linux tar.gz has one folder, named after the version.
+  const linux = tempDir(t);
+  assert.equal(findStagedApp(linux, 'linux'), null);
+  fs.mkdirSync(path.join(linux, 'Worktabs-9.9.9-x64-linux'));
+  fs.writeFileSync(path.join(linux, 'Worktabs-9.9.9-x64-linux', 'worktabs'), '');
+  assert.equal(findStagedApp(linux, 'linux'), path.join(linux, 'Worktabs-9.9.9-x64-linux'));
 });
 
 test('leftovers of an update are removed at the next start', (t) => {
@@ -411,6 +423,53 @@ test('the shell swap waits for the app to exit, then puts the new app in place',
   assert.equal(fs.readFileSync(path.join(app, 'version'), 'utf8'), 'new');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['Worktabs.app', 'result.json', 'swap.sh']);
   assert.deepEqual(readSwapResult(fs.readFileSync(result, 'utf8')), { version: '9.9.9', ok: true, error: '', details: [] });
+});
+
+test('the shell swap starts the new version on Linux with the data folder it had', { skip: process.platform !== 'linux' }, async (t) => {
+  const dir = tempDir(t);
+  const app = path.join(dir, "Work'tabs $HOME");
+  const container = `${app}.update`;
+  const staged = path.join(container, 'Worktabs-9.9.9-x64-linux');
+  fs.mkdirSync(app);
+  fs.mkdirSync(staged, { recursive: true });
+  const started = path.join(dir, 'started');
+  fs.writeFileSync(path.join(staged, 'worktabs'), '#!/bin/sh\nprintf %s "$0|$WORKTABS_DATA_DIR" > "$OUT.part" && mv "$OUT.part" "$OUT"\n', { mode: 0o755 });
+  const script = path.join(dir, 'swap.sh');
+  fs.writeFileSync(script, swapScript());
+  const { command, args } = swapCommand({ platform: 'linux', pid: 999999, appPath: app, staged, container, old: `${app}.old`, version: '9.9.9', result: path.join(dir, 'result.json'), relaunch: true, script });
+  assert.equal(spawnSync(command, args, { env: { ...process.env, WORKTABS_DATA_DIR: '/data', OUT: started } }).status, 0);
+  for (let i = 0; i < 100 && !fs.existsSync(started); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(fs.readFileSync(started, 'utf8'), `${path.join(app, 'worktabs')}|/data`);
+  assert.equal(fs.existsSync(container), false);
+});
+
+test('the shell swap on Linux starts nothing from a folder that took the place of the app', { skip: process.platform !== 'linux' }, async (t) => {
+  const dir = tempDir(t);
+  const app = path.join(dir, 'worktabs');
+  const container = `${app}.update`;
+  const staged = path.join(container, 'Worktabs-9.9.9-x64-linux');
+  fs.mkdirSync(app);
+  fs.mkdirSync(staged, { recursive: true });
+  const started = path.join(dir, 'started');
+  // Another user who can write to the parent folder makes it as soon as the app has moved aside.
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'mv'), `#!/bin/sh
+PATH=\${PATH#*:}
+mv "$@"; code=$?
+if [ ! -e "$APP" ]; then mkdir "$APP"; printf '#!/bin/sh\\n: > "$OUT"\\n' > "$APP/worktabs"; chmod +x "$APP/worktabs"; fi
+exit $code
+`, { mode: 0o755 });
+  const script = path.join(dir, 'swap.sh');
+  fs.writeFileSync(script, swapScript());
+  const result = path.join(dir, 'result.json');
+  const { command, args } = swapCommand({ platform: 'linux', pid: 999999, appPath: app, staged, container, old: `${app}.old`, version: '9.9.9', result, relaunch: true, script });
+  const { status } = spawnSync(command, args, { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, APP: app, OUT: started } });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(fs.existsSync(started), false, 'the other program did not run');
+  assert.equal(status, 1);
+  assert.equal(readSwapResult(fs.readFileSync(result, 'utf8')).ok, false);
+  assert.equal(fs.existsSync(`${app}.old`), true, 'the old version is kept');
 });
 
 test('the shell swap puts the app back when the new one cannot move in', { skip: process.platform === 'win32' }, (t) => {
