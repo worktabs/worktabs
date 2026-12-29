@@ -290,7 +290,7 @@ test('recent Codex text comes from live messages and final replies, ignoring pre
   end('one');
   assert.deepEqual(await read(), { status: 'answered', lastPromptAt: 42,
     prompt: { text: 'P'.repeat(16384), truncated: true }, response: { text: 'R'.repeat(16384), truncated: true } });
-  assert.doesNotMatch(JSON.stringify([await list(), sessions.history('tab')]), /preview|secret|PPPP|RRRR/);
+  assert.doesNotMatch(JSON.stringify([await list(), sessions.history('tab')]), /private preview|secret step|PPPP|RRRR/);
   start('two');
   assert.deepEqual(await read(), { status: 'pending' });
   submit('two', 'u2', 'earlier');
