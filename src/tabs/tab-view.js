@@ -22,8 +22,8 @@ function switchingKey(input) {
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `pageGone(tab)`:
 // its page was replaced (`{ replaced: true }`) or its process ended. `vsCodeLoaded(tab)`: the page
 // of its running VS Code has loaded. `input(tab)`: a click or a key that may switch the
-// conversation in view (SeenConversations reads it again). `openFile(file)`: shell.openPath, for an
-// HTML page clicked in a chat.
+// conversation in view (SeenConversations reads it again). `openFile(file, tab)`: opens an HTML
+// page clicked in a chat in its default app, and resolves whether it did.
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
   openFile, applyButtons = (_tab) => {}, vsCodeLoaded = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
   return function createTabView(tab) {
@@ -94,7 +94,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
       // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
       frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
       frame.executeJavaScript(CHAT_FILE_LINKS)
-        .then(() => followPageLinks(frame, { contents, tabFolder: tab.folder, openFile })).catch(() => {});
+        .then(() => followPageLinks(frame, { contents, tabFolder: tab.folder, openFile: (file) => openFile(file, tab) })).catch(() => {});
       chatLoaded(tab, agent);
       input(tab);
     });

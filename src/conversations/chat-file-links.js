@@ -101,14 +101,14 @@ function filePath(value, folder, reference) {
 
 const folderOf = (contents) => new URL(contents.getURL()).searchParams.get('folder');
 
-// Opens the page a chat link names with `openFile` (shell.openPath: resolves an error text, or
-// ''). False when the app cannot read the file, as in an SSH tab, or nothing opened it.
+// Opens the page a chat link names with `openFile`, which resolves whether it did. False when the
+// app cannot read the file, as in an SSH tab, the outbound rules deny it, or nothing opened it.
 async function openPage(link, { folder, tabFolder, openFile, stat }) {
   try {
     const target = linkedPath(link.target, folder, link.reference);
     const file = target && localPath(tabFolder, target.replace(/^\/(?=[a-z]:\/)/i, ''));
     if (!file || !path.isAbsolute(file) || !(await stat(file)).isFile()) return false;
-    return !(await openFile(path.normalize(file)));
+    return await openFile(path.normalize(file));
   } catch {
     return false;
   }

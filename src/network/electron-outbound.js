@@ -317,7 +317,20 @@ function createElectronOutbound({ rules, activity, ask, sourceOf, localServices,
     };
   }
 
-  return { attach, cutsWebRtc, decide, opener };
+  /**
+   * An opener for files, decided and recorded as a `file:` link is: Strict and Offline deny it. The
+   * path is not made a URL first, as the one of a file in WSL names a host.
+   * @param {(file: string) => Promise<string>} open shell.openPath: resolves an error text, or ''
+   * @returns {(file: string, source?: Source) => Promise<boolean>} whether the file was opened
+   */
+  function fileOpener(open) {
+    return async (file, source = APP) => {
+      const result = await handOff(source, 'file');
+      return result.action === 'allow' && !(await open(file));
+    };
+  }
+
+  return { attach, cutsWebRtc, decide, fileOpener, opener };
 }
 
 module.exports = { APP, createElectronOutbound, electronCoverage, electronPaths, hostAddressReader, workbenchServices };

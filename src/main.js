@@ -375,6 +375,8 @@ const openLink = outbound.opener((url) => shell.openExternal(url), {
     detail: t('Your outbound rules have to be checked before a link opens, and Worktabs’ core, which checks them, could not start. Restart Worktabs and try again. The Security view lists what was stopped.'),
   }),
 });
+// A page clicked in a chat. A denied one opens in the editor instead, so nothing is said.
+const openFile = outbound.fileOpener((file) => shell.openPath(file));
 
 // Who sent a request: a tab's workbench is that tab's worktree, Worktabs' own pages and the main
 // process are the app. Anything else is unknown, and never borrows the scope of the tab in front.
@@ -765,7 +767,7 @@ const createTabView = createTabViews({
     const managers = current?.host ? [current] : codeServers.all().filter((manager) => !manager.host);
     return managers.map((manager) => manager.folderFromUrl(url)).find(Boolean);
   },
-  openFile: (file) => shell.openPath(file),
+  openFile: (file, tab) => openFile(file, tabSource(tab)),
   openTab, openExternal: (url, tab) => openLink(url, tabSource(tab)), hostKeys: handleHostKeys,
   current: (tab) => lifecycle.current(tab), approvalMode: () => config.codexApprovalMode, changed: pushState,
   chatLoaded: (tab, agent) => chatStartupWatch.watch(tab, agent), input: (tab) => seenConversations.soon(tab),

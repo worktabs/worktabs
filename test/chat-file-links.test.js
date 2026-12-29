@@ -10,7 +10,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 // A chat's page with the script in it, followed by the app. `agent` lists the links whose click
 // reached the agent, which opens them in the editor; `opened` the files the app opened.
-function chat({ tabFolder, folder, stat, openFile = async () => '' }) {
+function chat({ tabFolder, folder, stat, openFile = async () => true }) {
   const listeners = {};
   const agent = [];
   const opened = [];
@@ -92,7 +92,7 @@ test('other files, lines of a page, tool rows and modified clicks stay with the 
 });
 
 test('a page the browser cannot open goes to the agent, and the next one still opens', async (t) => {
-  const page = local(t, { openFile: async (file) => (file.endsWith('.HTM') ? 'No application' : '') });
+  const page = local(t, { openFile: async (file) => !file.endsWith('.HTM') });
   for (const target of ['missing.html', 'folder.html', '//server/share/page.html', 'My Page.HTM']) await page.click(page.link(target));
   assert.deepEqual(page.agent, ['missing.html', 'folder.html', '//server/share/page.html', 'My Page.HTM']);
   await page.click(page.link('page.html'));
@@ -106,10 +106,10 @@ test('links clicked while a page is still opening each go where they should', as
   await page.click(page.link('My Page.HTM'));
   await page.click(page.link('notes.md'));
   assert.deepEqual(page.agent, ['notes.md']);
-  opening[0]('No application');
+  opening[0](false);
   await settle();
   assert.deepEqual(page.agent, ['notes.md', 'page.html']);
-  opening[1]('');
+  opening[1](true);
   await settle();
   assert.deepEqual(page.opened, [page.at('page.html'), page.at('My Page.HTM')]);
   assert.deepEqual(page.agent, ['notes.md', 'page.html']);

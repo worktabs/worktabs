@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
 const test = require('node:test');
 const { closeTabPage, createTabViews } = require('../src/tabs/tab-view');
 const { CHAT_FOCUS_GUARD, WEBVIEW_FRAME, pageFocusScript } = require('../src/conversations/chat-frames');
@@ -31,6 +32,7 @@ function setup({ open = true, guidance = { seen: () => false, remember() {} }, f
     folderFromUrl: (url) => (url.includes('folder=') ? '/src/other' : null),
     openTab: (folder) => calls.push(['open', folder]),
     openExternal: (url) => calls.push(['external', url]),
+    openFile: async (file, tab) => { calls.push(['file', file, tab.id]); return true; },
     hostKeys: (_event, input, target) => calls.push(['keys', input.key, target === contents]),
     current: () => open,
     applyButtons: (tab) => calls.push(['buttons', tab.id]),
@@ -130,6 +132,19 @@ test('a Claude chat frame gets the focus guard and its page gets the chat layout
   // The chat that loaded is read for the conversation it shows.
   assert.deepEqual(calls, [['frame', 1, 2], ['input', 't1']]);
   assert.deepEqual(scripts, [pageFocusScript(false), CHAT_FOCUS_GUARD, CLAUDE_SUGGESTIONS, CHAT_IME_RESYNC, CHAT_FILE_LINKS]);
+});
+
+test('an HTML page clicked in a chat opens for the tab it was clicked in', async (t) => {
+  const file = path.join(tempDir(t), 'page.html');
+  fs.writeFileSync(file, '');
+  const frame = chatFrame('openai.chatgpt', []);
+  const links = [{ target: file, reference: true }];
+  frame.executeJavaScript = async (script) => (script.includes('worktabsNextPageLink?.') ? links.shift() : undefined);
+  const { createTabView, contents, calls } = setup({ frame });
+  createTabView({ id: 't1', folder: path.dirname(file) });
+  contents.emit('did-frame-finish-load', {}, false, 1, 2);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(calls.filter(([name]) => name === 'file'), [['file', file, 't1']]);
 });
 
 test('the Claude chats are told when the page gets and loses the focus, which they cannot read from their own site', () => {
