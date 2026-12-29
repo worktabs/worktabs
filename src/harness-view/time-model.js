@@ -4,8 +4,9 @@
 const timeModel = (() => {
   // The page has usageModel from the script before this one; the tests load it.
   const { axis, dateOf, inScope, periodRange } = typeof module === 'object' ? require('./usage-model') : usageModel;
-  // Where each field of a row is, as timeRows sends it. The Usage and PR views' rows have other
-  // layouts. The three times (ms) are in COLUMN; approvalTimes and promptTimes are lists (s).
+  // The positions timeRows writes. The page does not read 7, the number of prompt waits. The Usage
+  // and PR views' rows have other layouts. Times are in milliseconds, but approvalTimes and
+  // promptTimes list seconds.
   const ROW = { day: 0, repo: 1, flags: 2, approvals: 6, approvalTimes: 8, promptTimes: 9 };
   // The chart stacks the three times in this order.
   const PARTS = ['work', 'approval', 'prompt'];

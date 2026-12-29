@@ -4,8 +4,7 @@
 const usageModel = (() => {
   // Bottom to top in a column: the order of the chart's colors.
   const PARTS = ['cacheRead', 'cacheWrite', 'output', 'input'];
-  // Where each field of a row is, as usageRows sends it: these, then the tokens of each part. The
-  // Time and PR views' rows have other layouts.
+  // The positions usageRows writes. The Time and PR views' rows have other layouts.
   const ROW = { day: 0, repo: 1, model: 2, agent: 3, flags: 4 };
   const COLUMN = { input: 5, output: 6, cacheRead: 7, cacheWrite: 8 };
   // The chart names four models or repositories at most. The rest share one "Other".
