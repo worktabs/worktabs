@@ -161,7 +161,8 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
     }
     assert.ok(!grant);
     assert.equal(servers, 1);
-    assert.deepEqual(commands, manifest.contributes.commands.map(entry => entry.command));
+    // revealFileInOS is for other extensions, so no menu or palette lists it.
+    assert.deepEqual(commands, [...manifest.contributes.commands.map(entry => entry.command), 'revealFileInOS']);
   }
 });
 

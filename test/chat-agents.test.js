@@ -162,10 +162,11 @@ test('a first task that cannot go in is offered to copy, unless a local MCP assi
 // `unavailable`: commands that fail. `location`: what inspect says of claudeCode.preferredLocation.
 function helper({ unavailable = [], location = { defaultValue: 'panel' } } = {}) {
   const log = [];
+  const commands = {};
   let handle;
   const vscode = {
     commands: {
-      registerCommand() {},
+      registerCommand(name, run) { commands[name] = run; },
       executeCommand: async (...args) => {
         log.push(args);
         if (unavailable.includes(args[0])) throw new Error('Unavailable command');
@@ -193,7 +194,7 @@ function helper({ unavailable = [], location = { defaultValue: 'panel' } } = {})
   context.module.exports.activate({ subscriptions: [] });
   log.length = 0;
   // Resolves what the request ran, its status and its body.
-  return (url, body) => new Promise((resolve) => {
+  const post = (url, body) => new Promise((resolve) => {
     const listeners = {};
     const req = { method: 'POST', url, headers: { 'x-helper-token': Buffer.from('token').toString('hex') },
       setEncoding() {}, on(event, listener) { listeners[event] = listener; } };
@@ -203,6 +204,7 @@ function helper({ unavailable = [], location = { defaultValue: 'panel' } } = {})
     listeners.data(JSON.stringify(body));
     listeners.end();
   });
+  return Object.assign(post, { commands });
 }
 
 const open = (session, prompt) => ['claude-vscode.editor.open', session, prompt, null, null, null, { programmatic: 'honor-preferred-location' }];
@@ -241,4 +243,10 @@ test('the helper drives the Codex chat with that extension\'s commands', async (
   assert.deepEqual(await ask('/show-chat'), { ran: [['chatgpt.openSidebar', { preserveFocus: true }]], status: 200, body: undefined });
   const older = helper({ unavailable: ['chatgpt.openSidebar'] });
   assert.deepEqual((await older('/show-chat', { agent: 'codex' })).ran, [['chatgpt.openSidebar', { preserveFocus: true }], ['chatgpt.newChat']]);
+});
+
+test('Codex can show a file in the file manager with the command only desktop VS Code has', () => {
+  const { commands } = helper();
+  assert.equal(typeof commands.revealFileInOS, 'function');
+  assert.equal(commands.revealFileInOS, commands['worktabs.revealInExplorer']);
 });

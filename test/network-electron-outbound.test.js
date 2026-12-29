@@ -436,3 +436,20 @@ test("a tab's local services are its own running code-server, and a pageless req
   ports.delete('');
   assert.deepEqual(services({ kind: 'app' }, at('127.0.0.1'), true), []);
 });
+
+test('a file is handed to its default app only where a file: link would be, and its path is not recorded', async () => {
+  for (const [mode, allowed] of /** @type {const} */ ([['monitor', true], ['standard', true], ['strict', false], ['offline', false]])) {
+    const { outbound, activity } = setup({ policy: policyOf({ mode: 'monitor', scopes: [{ worktree: TAB.worktree, mode }] }) });
+    const opened = [];
+    const open = outbound.fileOpener(async (file) => { opened.push(file); return ''; });
+    // The path of a file in WSL names a host, which is not what decides.
+    const file = '\\\\wsl.localhost\\Ubuntu\\secret\\report.html';
+    assert.equal(await open(file, /** @type {any} */ (TAB)), allowed, mode);
+    assert.deepEqual(opened, allowed ? [file] : [], mode);
+    const [event] = activity.recent();
+    assert.deepEqual([event.action, event.protocol, event.host], [allowed ? 'allow' : 'deny', 'file', null], mode);
+    assert.ok(!JSON.stringify(event).includes('secret'), mode);
+  }
+  const { outbound } = setup({ policy: policyOf({ mode: 'monitor' }) });
+  assert.equal(await outbound.fileOpener(async () => 'No application')('/page.html'), false);
+});

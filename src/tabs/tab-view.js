@@ -5,7 +5,7 @@ const { t } = require('../i18n');
 const { unproxiedUrl } = require('../code-server/code-server');
 const { providerOf } = require('../agents/providers');
 const { CHAT_FOCUS_GUARD, chatAgent, pageFocusScript } = require('../conversations/chat-frames');
-const { CHAT_FILE_LINKS } = require('../conversations/chat-file-links');
+const { CHAT_FILE_LINKS, followPageLinks } = require('../conversations/chat-file-links');
 const { CHAT_IME_RESYNC } = require('../conversations/chat-ime');
 const { CHAT_LEFT_SCRIPT } = require('../conversations/chat-left');
 
@@ -22,9 +22,10 @@ function switchingKey(input) {
 // agent)`: an agent chat's frame has loaded (chat-startup.js watches it start). `pageGone(tab)`:
 // its page was replaced (`{ replaced: true }`) or its process ended. `vsCodeLoaded(tab)`: the page
 // of its running VS Code has loaded. `input(tab)`: a click or a key that may switch the
-// conversation in view (SeenConversations reads it again).
+// conversation in view (SeenConversations reads it again). `openFile(file, tab)`: opens an HTML
+// page clicked in a chat in its default app, and resolves whether it did.
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
-  applyButtons = (_tab) => {}, vsCodeLoaded = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
+  openFile, applyButtons = (_tab) => {}, vsCodeLoaded = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
     const contents = view.webContents;
@@ -92,7 +93,8 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
       contents.executeJavaScript(CHAT_LEFT_SCRIPT).catch(() => {});
       // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
       frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
-      frame.executeJavaScript(CHAT_FILE_LINKS).catch(() => {});
+      frame.executeJavaScript(CHAT_FILE_LINKS)
+        .then(() => followPageLinks(frame, { contents, tabFolder: tab.folder, openFile: (file) => openFile(file, tab) })).catch(() => {});
       chatLoaded(tab, agent);
       input(tab);
     });

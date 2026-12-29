@@ -14,6 +14,16 @@ function localPath(folder, target) {
   return wsl && typeof target === 'string' && target.startsWith('/') ? windowsPath(wsl.distro, target) : target;
 }
 
+// Whether looking a file up connects to no host but the tab's own: on Windows it is on a drive, or
+// on the share the tab's folder is on (a WSL tab's distribution is one). Any other \\host path a
+// chat names makes Windows connect to that host, and may send it the user's sign-in.
+function withoutNewHost(file, tabFolder) {
+  if (process.platform !== 'win32') return true;
+  const rootOf = (/** @type {string} */ target) => path.parse(path.normalize(target)).root.toLowerCase();
+  const root = rootOf(file);
+  return /^[a-z]:\\$/.test(root) || root === rootOf(tabFolder);
+}
+
 // The app reads the transcript, and compares the working folder with the tabs' folders, by their
 // \\wsl.localhost paths.
 function localHookInput(folder, input) {
@@ -110,8 +120,8 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
     const tab = tabs.get(tabId);
     if (!tab) return;
     const local = localPath(tab.folder, target);
-    if (path.isAbsolute(local) && exists(local)) reveal(local);
+    if (path.isAbsolute(local) && withoutNewHost(local, tab.folder) && exists(local)) reveal(local);
   });
 }
 
-module.exports = { localHookInput, localPath, wireHooks };
+module.exports = { localHookInput, localPath, wireHooks, withoutNewHost };
