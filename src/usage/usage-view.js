@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { logAgents } = require('../agents/providers');
+const { own } = require('../util');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
 const { TokenUsage, dayOf } = require('./token-usage');
 const { PullUsage, pullOf } = require('./pull-usage');
@@ -270,7 +271,7 @@ function pullMatcher(pulls, roundsFrom) {
     const known = pulls.repo(repoKey);
     if (!known) return -1;
     asked.set(repo, known);
-    const answer = known.branches[branch];
+    const answer = own(known.branches, branch);
     const found = answer ? pullOf(answer, day) : null;
     if (!found) return -1;
     const key = `${repoKey}#${found.number}`;
@@ -324,8 +325,8 @@ function pullRows(days, places, active, pulls, { rounds = {}, roundsSince = 0 } 
       const place = places.get(folder) || { repo: '', worktree: folder };
       const { repo, flags } = placed.place(place);
       for (const branch of branches) {
-        const total = totalOf(days[day]?.[folder]?.[branch] || {});
-        const fixes = roundsOf(rounds[day]?.[folder]?.[branch]);
+        const total = totalOf(own(days[day]?.[folder], branch) || {});
+        const fixes = roundsOf(own(rounds[day]?.[folder], branch));
         if (!total && !fixes) continue;
         const pull = matcher.match(place.repo, repo, branch, day);
         const id = JSON.stringify([day, repo, flags, pull]);

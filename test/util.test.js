@@ -1,13 +1,26 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
-const { coalesce, progressReporter, keepPage, mapLimit, oneLine, samePath, sleep } = require('../src/util');
+const { coalesce, progressReporter, keepPage, mapLimit, oneLine, own, samePath, setOwn, sleep } = require('../src/util');
 
 test('oneLine joins the lines of a message or an error', () => {
   assert.equal(oneLine('fatal: one\n  two\r\nthree'), 'fatal: one two three');
   assert.equal(oneLine(new Error('a\nb')), 'a b');
   assert.equal(oneLine(''), '');
   assert.equal(oneLine(null), 'null');
+});
+
+test('own and setOwn take names every object has like any other', () => {
+  /** @type {Record<string, any>} */
+  const counts = {};
+  for (const name of ['constructor', '__proto__', 'main']) {
+    assert.equal(own(counts, name), undefined);
+    assert.equal(setOwn(counts, name, name.length), name.length);
+    assert.equal(own(counts, name), name.length);
+  }
+  assert.deepEqual(Object.keys(counts), ['constructor', '__proto__', 'main']);
+  assert.equal(Object.getPrototypeOf(counts), Object.prototype);
+  assert.equal(own(undefined, 'main'), undefined);
 });
 
 test('samePath compares resolved folders ignoring case', () => {
