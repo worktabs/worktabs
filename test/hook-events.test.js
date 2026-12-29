@@ -120,6 +120,19 @@ test('the folders tool calls worked in are read as the system the agent runs on 
   ]);
 });
 
+test('a tool call\'s folders are read from where it began, which only its first hook says (#738)', () => {
+  const seen = [];
+  const { hooks } = setup({ workPlaces: { worked: (_tab, _id, folders) => seen.push(folders) } });
+  const call = (hook_event_name, tool_use_id, command, cwd) => hooks.emit('hook', 'wsl',
+    { hook_event_name, session_id: 's', tool_name: 'Bash', tool_use_id, tool_input: { command }, cwd }, 1);
+  call('PreToolUse', 'a', 'cd task && ls', '/home/me/app');
+  call('PreToolUse', 'b', 'cd ../.. && ls', '/home/me/app/x/y');
+  call('PostToolUse', 'a', 'cd task && ls', '/home/me/app/task');
+  call('PostToolUse', 'b', 'cd ../.. && ls', '/home/me/app');
+  const root = '\\\\wsl.localhost\\Ubuntu\\home\\me\\app';
+  assert.deepEqual(seen, [[`${root}\\task`], [root]]);
+});
+
 test('an SSH tab\'s folders are the host\'s, and a folder on another host is never asked of git', () => {
   const seen = [];
   const { hooks, tabs } = setup({ workPlaces: { worked: (_tab, _id, folders) => seen.push(...folders) } });

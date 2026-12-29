@@ -15,10 +15,9 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
 
   // What stands in the way of removing the worktree: { target, blockers, unshared, ignored, pull,
   // held }. target is from removableWorktree (null: it cannot be removed at all). blockers say
-  // what would be lost: a Claude turn in progress (in its tab, or in another tab whose
-  // conversation moved into it or works in it: `worksIn`, the store's), unsaved edits, and changes
-  // not committed. unshared counts the
-  // commits only its branch holds; ignored lists the ignored files only it has (see
+  // what would be lost: a turn in progress (in its tab, or of another tab's conversation that moved
+  // into it or works in it), unsaved edits, and changes not committed. unshared counts the commits
+  // only its branch holds; ignored lists the ignored files only it has (see
   // ignoredOnlyHere); pull is the branch's pull request (removalPull), and held whether it was
   // merged at the worktree's commit (mergedAtHead), so that it has those commits. ignored and pull
   // are read only when nothing blocks. `repo`: the repository its row in the side bar names, for a

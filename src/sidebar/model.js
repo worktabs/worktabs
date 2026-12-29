@@ -177,10 +177,8 @@ const sidebarModel = (() => {
     return rows;
   }
 
-  // The linked worktree of `folders` (foldersOf its group) that a conversation of a tab on the main
-  // worktree is listed under, else null: it stays under its tab. That is the newest one it has
-  // worked in (workFolders: newest first) that is still listed, so going back and forth between
-  // worktrees does not move its row. A conversation opened in a linked worktree stays there.
+  // The linked worktree of `folders` that a conversation of the main worktree's tab is listed under,
+  // else null. The newest still listed wins, so going back and forth does not move its row.
   function placedIn(folders, tab, conversation) {
     if (!tab?.repo || pathKey(tab.folder) !== pathKey(tab.repo)) return null;
     for (const worked of conversation.workFolders || []) {
@@ -190,7 +188,7 @@ const sidebarModel = (() => {
     return null;
   }
 
-  // placedIn by the worktrees the side bar has listed, for a view that does not go by repository.
+  // placedIn for a view that does not go by repository (Sessions).
   function placement(state) {
     const byKey = new Map(groups(state).filter((group) => group.git).map((group) => [group.key, group]));
     const listed = new Map();
@@ -202,12 +200,11 @@ const sidebarModel = (() => {
     };
   }
 
-  // The state a worktree's row shows: that of its tab's conversations still listed under it, and
-  // of those listed there from another tab (`visitors`). `moved`: its tab's listed elsewhere.
+  // `moved`: the tab's conversations listed elsewhere; `visitors`: other tabs' listed here.
   function folderBadge(tab, moved, visitors) {
-    if (tab && tab.server !== 'running') return tab.server;
-    const states = visitors.map(({ conversation }) => conversationBadge(conversation));
-    if (tab && !moved.size) states.push(badgeOf(tab));
+    const states = visitors.map(({ conversation }) => conversationBadge(conversation))
+      .filter((state) => state !== 'idle');
+    if (tab && (tab.server !== 'running' || !moved.size)) states.push(badgeOf(tab));
     else if (tab) {
       let parent;
       for (const { conversation, depth } of nestConversations(tab.conversations)) {
@@ -219,8 +216,7 @@ const sidebarModel = (() => {
     return !tab && badge === 'idle' ? 'closed' : badge;
   }
 
-  // What each worktree's row of a group lists: the conversations of its own tab, then those of the
-  // main worktree's tab that work there, each with the tab that shows it; and the row's state.
+  // Each folder's rows, its own tab's first, and the state its row shows.
   function placedRows(folders) {
     const lists = new Map(folders.map((folder) => [folder, { own: [], visitors: [], moved: new Set() }]));
     for (const folder of folders) {
@@ -343,7 +339,6 @@ const sidebarModel = (() => {
     return tabs.map(badgeOf).sort((a, b) => URGENCY.indexOf(a) - URGENCY.indexOf(b))[0];
   }
   const sessionStates = ['waiting', 'error', 'done', 'working', 'idle'];
-  // `placeOf`: the worktree a conversation is listed under instead of its tab's (placement).
   function sessionCards(tabs, nameOf = conversationName, placeOf = (_tab, _conversation) => null) {
     const cards = [];
     const locations = new Map();

@@ -26,11 +26,18 @@ test('quoted text, comments and here-documents change no folder', () => {
   assert.deepEqual(from('echo "a; cd /quoted" \'(cd /single)\' # ; cd /comment'), []);
   assert.deepEqual(from('git commit -m "$(cat <<\'EOF\'\nfix: it\'s "done\n\ncd /body\nEOF\n)"\ncd /after'), ['/after']);
   assert.deepEqual(from('# don\'t\ncd /real'), ['/real']);
+  assert.deepEqual(from('cat > f <<\\EOF\ncd /body\nEOF\ncat <<"END X"\ncd /body\nEND X\ncd /after'), ['/after']);
+  assert.deepEqual(from('echo $((1<<n))\ncd /after'), ['/after']);
+});
+
+test('a command counts after what may stand before its name', () => {
+  assert.deepEqual(from('GIT_EDITOR=true git -C ../x rebase --continue'), ['/src/x']);
+  assert.deepEqual(from('for t in a; do cd ../x; done; if ! cd ../y; then time git -C /z log; fi'), ['/src/x', '/src/y', '/z']);
 });
 
 test('a folder the shell would expand is skipped, with what is relative to it', () => {
-  assert.deepEqual(from('cd $ROOT && cd src'), []);
-  assert.deepEqual(from('cd ~/x; cd -; cd `pwd`; cd ${HOME}/y; cd'), []);
+  assert.equal(from('cd $ROOT && cd src'), null);
+  assert.equal(from('cd ~/x; cd -; cd `pwd`; cd ${HOME}/y; cd'), null);
   assert.deepEqual(from('cd $ROOT; cd sub; cd /known; cd sub'), ['/known', '/known/sub']);
 });
 
@@ -53,6 +60,18 @@ test('only a finished tool call that edits or runs a command counts', () => {
   for (const tool of ['Read', 'Grep', 'Glob']) assert.deepEqual(call(tool, { file_path: '/src/other/a', path: '/src/other' }), []);
   assert.deepEqual(call('Bash', { command: 'cd /w' }, 'PreToolUse'), []);
   assert.deepEqual(call('Bash', null), []);
+});
+
+// Recorded from Claude Code 2.1.358: PreToolUse has the cwd before the command, PostToolUse the one
+// after it, which goes back when the folder is outside those Claude may use.
+test('a relative folder is read from where the command began', () => {
+  const ran = (command, startedIn, cwd) =>
+    workFolders({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, cwd }, { win: false, startedIn });
+  assert.deepEqual(ran('cd .claude/worktrees/task && ls', '/app', '/app/.claude/worktrees/task'), ['/app/.claude/worktrees/task']);
+  assert.deepEqual(ran('cd ../../.. && ls', '/app/.claude/worktrees/task', '/app'), ['/app']);
+  assert.deepEqual(ran('cd ../app-fix && ls', '/app', '/app'), ['/app-fix']);
+  assert.deepEqual(ran('cd "$TASK" && ls', '/app', '/app/task'), ['/app/task']);
+  assert.deepEqual(ran('cd "$TASK" && ls', '/app', '/app'), []);
 });
 
 test('a very long command is parsed in one pass', () => {

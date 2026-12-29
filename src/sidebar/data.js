@@ -69,11 +69,12 @@ const SidebarData = (() => {
       this.disposed = false;
     }
 
-    worktrees(repo) {
+    // `changed`: the list has just changed, so a read already on its way may have missed it.
+    worktrees(repo, changed = false) {
       if (this.disposed) return Promise.resolve();
       const key = repo.path.toLowerCase();
       const current = this.state.worktrees.get(key);
-      if (current?.status === 'loading') return current.read;
+      if (current?.status === 'loading') return changed ? current.read.then(() => this.worktrees(repo)) : current.read;
       // The saved rows can arrive after the tabs. Leave the list unknown until
       // then, since an empty array means a successful read found no worktrees.
       const entry = { status: 'loading', items: current?.items ?? this.state.savedWorktrees.get(key) };

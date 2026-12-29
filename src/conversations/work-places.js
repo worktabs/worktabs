@@ -1,26 +1,24 @@
-// Which worktree each folder a conversation's tool calls worked in is in (#738), for the store.
-// git is asked, so that a worktree made a moment ago and one of another repository are found.
-// Testable without Electron and without git.
+// Finds the worktrees a conversation's tool calls worked in (#738). git is asked, so one made a
+// moment ago or of another repository is found.
+const { pathKey } = require('../sidebar/model');
 
-// How many folders' worktrees are remembered.
 const CACHE_SIZE = 500;
 
 /**
  * @param {{ repoRoot: (folder: string) => Promise<string | null>,
  *   store: InstanceType<typeof import('./conversation-store').ConversationStore>,
  *   added: (tab: any) => void, cacheSize?: number }} deps
- *   `added(tab)`: a conversation of the tab has worked in a worktree new to it.
+ *   `added(tab)`: a conversation of the tab has worked in a worktree new to it, not the tab's own.
  */
 function createWorkPlaces({ repoRoot, store, added, cacheSize = CACHE_SIZE }) {
   /** @type {Map<string, string>} folder -> worktree root */
   const roots = new Map();
   /** @type {Map<string, Promise<string | null>>} */
   const looking = new Map();
-  // What is left to apply of each conversation's tool calls.
-  const queues = new WeakMap();
+  // The end of each conversation's last tool call.
+  const lastApplied = new WeakMap();
 
-  // Starting git is slow, so a root found is kept. A folder without one is asked again: it may be
-  // a repository by then.
+  // Only found roots are kept: a folder without one may be a repository by the next call.
   function rootOf(folder) {
     const known = roots.get(folder);
     if (known) return Promise.resolve(known);
@@ -38,20 +36,23 @@ function createWorkPlaces({ repoRoot, store, added, cacheSize = CACHE_SIZE }) {
     return lookup;
   }
 
-  // Records that a tool call of the conversation `id` in `tab` worked in `folders`. Lookups may
-  // answer out of order; they are applied in the order the calls came.
-  function worked(tab, id, folders) {
+  // Lookups may answer out of order; results apply in the order of the tool calls.
+  function worked(tab, id, all) {
     const session = store.sessions.get(id);
+    // A tab outside Git would start git for every command it runs.
+    const folders = tab.repo === null ? all.filter((folder) => pathKey(folder) !== pathKey(tab.folder)) : all;
     if (session?.tabId !== tab.id || !folders.length) return Promise.resolve();
     const at = store.now();
-    const done = Promise.all([Promise.all(folders.map(rootOf)), queues.get(session)]).then(([found]) => {
+    const done = Promise.all([Promise.all(folders.map(rootOf)), lastApplied.get(session)]).then(([found]) => {
       // Gone, or run by another tab's claude meanwhile.
       if (store.sessions.get(id) !== session || session.tabId !== tab.id) return;
       let fresh = false;
-      for (const root of found) if (root && store.worked(id, root, at)) fresh = true;
+      for (const root of found) {
+        if (root && store.worked(id, root, at) && pathKey(root) !== pathKey(tab.folder)) fresh = true;
+      }
       if (fresh) added(tab);
     }).catch(() => {});
-    queues.set(session, done);
+    lastApplied.set(session, done);
     return done;
   }
 

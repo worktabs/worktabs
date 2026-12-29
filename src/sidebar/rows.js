@@ -174,8 +174,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   // A worktree (or an open folder outside git). Clicking it opens it as a tab, or switches to its
   // tab; an open one can be closed here and has the tab's menu. `loose`: in the group of folders
   // outside any repository, where no repository row says whether it is in WSL.
-  // `badge`: the state its row shows, which also covers the conversations listed under it from
-  // another tab (placedRows in model.js).
+  // `badge`: also covers other tabs' conversations listed under it.
   function renderFolder(folder, loose = false, badge = folder.tab ? badgeOf(folder.tab) : 'closed') {
     const { tab } = folder;
     const branch = branchOf(folder);
@@ -405,11 +404,11 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   }
 
   // Clicking a conversation switches to its tab and brings the conversation to the front.
-  // `under`: the worktree whose row it is listed under, when that is not its tab's.
-  function renderConversation(tab, conversation, childCount = 0, under = null) {
+  // `listedUnder`: the worktree that lists it, when that is not its tab's.
+  function renderConversation(tab, conversation, childCount = 0, listedUnder = null) {
     const badge = conversationBadge(conversation);
     const name = conversationName(conversation);
-    const moved = movedTo(tab, conversation, under);
+    const moved = movedTo(tab, conversation, listedUnder);
     const { display } = conversation;
     const row = el('div', `row conversation${conversation.shown ? ' active' : ''}${badge === 'waiting' ? ' attention' : ''}`);
     row.dataset.focusId = JSON.stringify([tab.id, conversation.id]);
@@ -421,7 +420,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       childCount ? `${t('Subagents')} (${childCount})` : '',
       conversation.title && conversation.prompt ? t('Last prompt: {prompt}', { prompt: conversation.prompt }) : '',
       moved ? t('Working in: {folder}', { folder: conversation.cwd }) : '',
-      under ? t("Opens in the main worktree's tab") : '',
+      listedUnder ? t("Opens in the main worktree's tab") : '',
     ].filter(Boolean).join('\n');
     const time = el('span', 'elapsed');
     // Restored conversations start idle. Their new state timestamp is the startup time,
@@ -473,8 +472,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     }
     if (display?.settled && display.quietChildren) row.append(quietChip(display.quietChildren));
     if (display?.background) row.append(backgroundChip(display.background));
-    if (under) {
-      // The row's label and title say it in words.
+    if (listedUnder) {
       const home = el('span', 'visiting-home');
       home.setAttribute('aria-hidden', 'true');
       home.append(icon('home'));

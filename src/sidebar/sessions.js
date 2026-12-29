@@ -20,7 +20,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
   // The states shown; none selected shows every state.
   const selected = new Set();
   let lastTabs;
-  // A card names the worktree its conversation works in, so it also changes as the lists arrive.
+  // Cards name worktrees, so new lists redraw them.
   let lastLists = [];
   const listedWorktrees = () => [...[...state.worktrees.values()].map((entry) => entry.items), ...state.savedWorktrees.values()];
 
@@ -98,8 +98,8 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
     if (panel.hidden) return;
     const day = dates.day(new Date());
     const lists = listedWorktrees();
-    const listed = lists.length === lastLists.length && lists.every((items, i) => items === lastLists[i]);
-    if (!force && state.tabs === lastTabs && listed && today === day) return;
+    const sameLists = lists.length === lastLists.length && lists.every((items, i) => items === lastLists[i]);
+    if (!force && state.tabs === lastTabs && sameLists && today === day) return;
     today = day;
     lastTabs = state.tabs;
     lastLists = lists;

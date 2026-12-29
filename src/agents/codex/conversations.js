@@ -117,8 +117,8 @@ function handle(store, tabId, input, procId) {
   store.emit('change', tabId);
 }
 
-// Codex names the folder its last command ran in. It counts while a turn runs or ends: a thread
-// only loaded or idle has not worked anywhere just now.
+// `cwd` is the folder of the last command, or the thread's before any. A thread only loaded or idle
+// has not worked there just now.
 function workFolders(input) {
   const live = !input.loaded && (['working', 'waiting'].includes(input.state) || Boolean(input.outcome));
   return live && typeof input.cwd === 'string' && input.cwd ? [input.cwd] : [];

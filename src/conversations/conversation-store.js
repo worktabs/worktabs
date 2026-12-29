@@ -3,22 +3,19 @@
 // (agents/providers.js).
 const { EventEmitter } = require('events');
 const { describeActivity, estimate, childView, settledParent } = require('./live-activity');
-const { nestConversations, pathKey } = require('../sidebar/model');
+const { nestConversations, pathKey, isInside } = require('../sidebar/model');
 const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { ActivityHistory } = require('./activity-history');
 const { PRIORITY, sameFolder } = require('./conversation-values');
 
-// The worktrees kept for a conversation, those it first worked in most recently.
 const WORKTREES_KEPT = 20;
-// A conversation that worked in a worktree this long ago still counts as working in it, wherever
-// it has been since: agents go back and forth.
+// Agents go back and forth, so work this recent still counts as working there.
 const RECENT_WORK_MS = 10 * 60 * 1000;
 
 const newestFirst = (worktrees) => worktrees.sort((a, b) => b.first - a.first).slice(0, WORKTREES_KEPT);
 
-// The worktrees of a saved row. The file is read as untrusted, and a time ahead of the clock
-// would hold a worktree against removal for good.
+// The saved file is untrusted: a time ahead of the clock would keep blocking a worktree's removal.
 function savedWorktrees(saved, now) {
   const list = new Map();
   const time = (value) => Number.isSafeInteger(value) && value > 0;
@@ -133,9 +130,8 @@ class ConversationStore extends EventEmitter {
     return session;
   }
 
-  // A tool call of the conversation that came at `at` worked in the worktree at `folder`
-  // (work-places.js). Unlike `cwd`, which stays where the conversation was opened, this follows
-  // the agent. Returns true when the worktree is new to the conversation.
+  // A tool call worked in the worktree at `folder` (work-places.js). `at`: when the call came, not
+  // when git answered. Returns true when the worktree is new to the conversation.
   worked(id, folder, at) {
     const session = this.sessions.get(id);
     if (!session) return false;
@@ -149,13 +145,14 @@ class ConversationStore extends EventEmitter {
     return true;
   }
 
-  // Whether the conversation's tool calls say it works in the worktree at `folder`: it is the one
-  // it worked in last, or it worked there just now. Having worked there once is not enough, or a
-  // long conversation would hold every worktree it has finished with.
+  // Whether the conversation worked last, or just now, in the worktree at `folder` or in a repository
+  // inside it. Having worked there once is not enough, or a long conversation would block removing
+  // every worktree it has finished with.
   worksIn(id, folder) {
     const worktrees = this.sessions.get(id)?.worktrees || [];
-    const found = worktrees.find((entry) => pathKey(entry.folder) === pathKey(folder));
-    return Boolean(found) && (found.last >= this.now() - RECENT_WORK_MS || worktrees.every((entry) => entry.last <= found.last));
+    const latest = Math.max(...worktrees.map((entry) => entry.last));
+    return worktrees.some((entry) => isInside(entry.folder, folder)
+      && (entry.last === latest || entry.last >= this.now() - RECENT_WORK_MS));
   }
 
   // Only the local MCP listener needs these texts. They live at most as long as the session.
@@ -463,7 +460,7 @@ class ConversationStore extends EventEmitter {
     });
     let parent;
     let root;
-    // The worktrees of each family, for its top row: a subagent has a session of its own.
+    // A Codex subagent has a session of its own; its worktrees count for its family's top row.
     const families = new Map();
     for (const { conversation, depth } of nestConversations(rows)) {
       if (!depth) root = conversation;

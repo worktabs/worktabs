@@ -245,8 +245,8 @@ function sections() {
 
 // Reads a repository's worktrees. The rows it had (at start, those of the last run) stay until
 // the new list arrives. Resolves once it has; a read already under way is not started again.
-function loadWorktrees(repo) {
-  return data.worktrees(repo);
+function loadWorktrees(repo, changed = false) {
+  return data.worktrees(repo, changed);
 }
 
 // The expanded repositories, or those of them among `paths`.
@@ -257,7 +257,7 @@ function expandedRepos(paths = null) {
 // Reads the worktrees of the expanded repositories again, or of those among `paths`. Resolves
 // once they are read.
 function loadExpandedWorktrees(paths = null) {
-  return Promise.all(expandedRepos(paths).map((group) => loadWorktrees(group)));
+  return Promise.all(expandedRepos(paths).map((group) => loadWorktrees(group, Boolean(paths))));
 }
 
 function toggle(group) {
@@ -352,9 +352,8 @@ function pausedAfterClose() {
 
 
 // The worktree a conversation works in when Claude has moved on from its tab's folder to
-// another one (its panel stays in the tab's VS Code): that worktree's row name, else null. Null
-// too when the row is already listed under it (`under`).
-function movedTo(tab, conversation, under = null) {
+// another one (its panel stays in the tab's VS Code): that worktree's row name, else null.
+function movedTo(tab, conversation, listedUnder = null) {
   if (!conversation.cwd) return null;
   const listed = (tab.repo && state.worktrees.get(keyOf(tab.repo))?.items) || [];
   const open = state.tabs.map((t) => ({ path: t.folder, main: Boolean(t.repo) && keyOf(t.folder) === keyOf(t.repo) }));
@@ -362,7 +361,7 @@ function movedTo(tab, conversation, under = null) {
     .filter((folder) => isInside(conversation.cwd, folder.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
   if (!here) return isInside(conversation.cwd, tab.folder) ? null : basename(conversation.cwd);
-  if (pathKey(here.path) === pathKey(tab.folder) || (under && pathKey(here.path) === pathKey(under.path))) return null;
+  if (pathKey(here.path) === pathKey(tab.folder) || (listedUnder && pathKey(here.path) === pathKey(listedUnder.path))) return null;
   // "primary" names the main worktree of the tab's own repository only.
   return here.main && tab.repo && pathKey(here.path) === pathKey(tab.repo) ? PRIMARY : shortName(here.path, tab.repo);
 }
@@ -840,9 +839,9 @@ setInterval(tickElapsed, 10 * 1000);
 // was added or removed), so their pull requests are read at once too; one for all of them follows
 // the window coming to the front (see loadPulls).
 window.host.onReloadWorktrees(async (paths) => {
-  // A repository named may have a new worktree that Sessions is to name, though it is folded.
+  // Sessions also names the worktrees of folded repositories with open tabs.
   const folded = paths ? groups().filter((g) => g.git && g.tabs.length && !state.expanded.has(g.key) && paths.some((p) => keyOf(p) === g.key)) : [];
-  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => loadWorktrees(group))]);
+  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => loadWorktrees(group, true))]);
   for (const group of expandedRepos(paths)) loadPulls(group, paths ? 'now' : 'stale');
 });
 // The event may arrive before the catalog. Remember the key even in that case.

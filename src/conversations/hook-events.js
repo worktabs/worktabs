@@ -38,19 +38,34 @@ const live = (tab) => Boolean(tab) && ['starting', 'running'].includes(tab.serve
 
 // Claude's hooks that come as its chat shows a new, resumed, or sent-to conversation.
 const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
+// The running tool calls remembered.
+const CALLS_KEPT = 500;
 
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
 // chat in view may show another one (SeenConversations reads it again). `harness`: the
-// HarnessRecord that counts what the sessions use (always kept, #517). `workPlaces`
-// (work-places.js): told the folders a tool call worked in.
+// HarnessRecord that counts what the sessions use (always kept, #517).
 function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), usagePolling, pushState, onToolUsed,
   conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness,
   workPlaces }) {
-  // `input` as the agent sent it: its paths are read by the rules of the system it runs on.
+  // The cwd each running tool call of Claude's began in, by its id.
+  const startedIn = new Map();
+  const callStart = (input) => {
+    const id = input.tool_use_id;
+    if (typeof id !== 'string') return undefined;
+    const start = startedIn.get(id);
+    startedIn.delete(id);
+    if (input.hook_event_name === 'PreToolUse') {
+      // A denied call never ends, so the oldest give way.
+      if (startedIn.size >= CALLS_KEPT) startedIn.delete(startedIn.keys().next().value);
+      startedIn.set(id, input.cwd);
+    }
+    return start;
+  };
+  // `input` as the agent sent it: its paths follow the agent's system, not the app's.
   const worked = (tab, agent, id, input) => {
     const win = process.platform === 'win32' && !parseLinuxPath(tab.folder);
-    const folders = providerOf(agent).conversations.workFolders?.(input, { win }) || [];
-    // git on a path of another host would connect to it (see withoutNewHost).
+    const folders = providerOf(agent).conversations.workFolders?.(input, { win, startedIn: callStart(input) }) || [];
+    // See withoutNewHost.
     const local = folders.map((folder) => localPath(tab.folder, folder)).filter((folder) => folder && withoutNewHost(folder, tab.folder));
     if (local.length) void workPlaces.worked(tab, id, local);
   };

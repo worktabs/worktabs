@@ -1,18 +1,20 @@
-// The folders a finished tool call of Claude's worked in (#738): where it edited a file, or
-// where its command changed to. Only reading a file elsewhere does not count. The paths are
-// those of the system the agent runs on. Pure, so it is tested without a shell.
+// The folders a finished tool call of Claude's worked in (#738): an edited file's, those a command
+// changes to or gives git -C, else the command's own. Only reading a file elsewhere does not count.
 const path = require('node:path');
 const { gitBashPath } = require('../../usage/worktree-paths');
 
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const CHANGE_FOLDER = /^(cd|pushd|chdir|set-location|sl)$/i;
 const FOLDER_FLAGS = /^(\/d|--|-path|-literalpath)$/i;
-const HEREDOC = /(?<!<)<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/g;
+// Not a shift, as in $((1<<n)).
+const HEREDOC = /(?<![<\d])<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w-]*))/g;
+// What may stand before a command's name.
+const PREFIX = /^(if|then|elif|else|while|until|do|!|time|command|env|[A-Za-z_]\w*=.*)$/s;
 // Each folder costs a git process, so a long script gives its last ones only.
 const MAX_FOLDERS = 10;
 
-// The lines of a command without the text of its here-documents, which is data: a commit message
-// or a script written to a file may mention any folder.
+// A command without the text of its here-documents, which is data: a commit message may mention any
+// folder.
 function withoutHeredocs(command) {
   const ends = [];
   return command.split('\n').filter((line) => {
@@ -20,14 +22,14 @@ function withoutHeredocs(command) {
       if (line.trim() === ends[0]) ends.shift();
       return false;
     }
-    for (const match of line.matchAll(HEREDOC)) ends.push(match[2]);
+    for (const match of line.matchAll(HEREDOC)) ends.push(match[1] ?? match[2] ?? match[3]);
     return true;
   }).join('\n');
 }
 
-// The commands of a shell line, each as its words without their quotes. Quoted text and comments
-// start no command. One pass, as commands can be long.
-function commandsOf(line) {
+// The commands of a shell script, each as its words without their quotes. One pass, as scripts can
+// be long.
+function commandsOf(script) {
   /** @type {string[][]} */
   const commands = [];
   /** @type {string[]} */
@@ -44,21 +46,21 @@ function commandsOf(line) {
     if (words.length) commands.push(words);
     words = [];
   };
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    const next = line[i + 1];
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i];
+    const next = script[i + 1];
     if (quote) {
       if (c === quote) quote = '';
-      else if (quote === '"' && c === '\\' && next === '"') word += line[++i];
+      else if (quote === '"' && c === '\\' && next === '"') word += script[++i];
       else word += c;
     } else if (c === '"' || c === "'") {
       quote = c;
       word ??= '';
     } else if (c === '\\' && (next === '"' || next === "'" || next === ' ')) {
       // Elsewhere a backslash is a Windows path's.
-      word = (word ?? '') + line[++i];
+      word = (word ?? '') + script[++i];
     } else if (c === '#' && word === null) {
-      while (i + 1 < line.length && line[i + 1] !== '\n') i++;
+      while (i + 1 < script.length && script[i + 1] !== '\n') i++;
     } else if ('\n;&|(){}'.includes(c)) endCommand();
     else if (c === ' ' || c === '\t' || c === '\r') endWord();
     else word = (word ?? '') + c;
@@ -77,7 +79,8 @@ function resolveFrom(paths, current, target) {
 }
 
 /**
- * The folders a command changes into, and those it gives git with -C, in order.
+ * The folders a command changes into, and those it gives git with -C, in order. Null when it names
+ * some but none can be told.
  * @param {string} command @param {unknown} cwd the folder it started in
  * @param {typeof import('path').posix} paths
  */
@@ -85,11 +88,18 @@ function commandFolders(command, cwd, paths) {
   let current = typeof cwd === 'string' && paths.isAbsolute(cwd) ? cwd : null;
   /** @type {string[]} */
   const folders = [];
-  for (const [name, ...args] of commandsOf(withoutHeredocs(command))) {
+  let unknown = false;
+  const add = (folder) => {
+    if (folder) folders.push(folder);
+    else unknown = true;
+  };
+  for (const words of commandsOf(withoutHeredocs(command))) {
+    const start = words.findIndex((word) => !PREFIX.test(word));
+    if (start < 0) continue;
+    const [name, ...args] = words.slice(start);
     if (CHANGE_FOLDER.test(name)) {
-      // Unknown after `cd` alone, `cd -` or `cd $X`: what follows is not relative to the last.
       current = resolveFrom(paths, current, args.find((arg) => !FOLDER_FLAGS.test(arg)));
-      if (current) folders.push(current);
+      add(current);
     } else if (/^git(\.exe)?$/i.test(name)) {
       let folder = current;
       let given = false;
@@ -100,18 +110,20 @@ function commandFolders(command, cwd, paths) {
           given = true;
         }
       }
-      if (given && folder) folders.push(folder);
+      if (given) add(folder);
     }
   }
+  if (unknown && !folders.length) return null;
   return [...new Set(folders)].slice(-MAX_FOLDERS);
 }
 
 /**
- * The folders a hook's tool call worked in, in order. `win`: whether the agent runs on Windows.
- * @param {any} input @param {{ win: boolean }} system
+ * The folders a hook's tool call worked in, in order. `startedIn`: the cwd of its PreToolUse, as
+ * PostToolUse carries the one the command left behind.
+ * @param {any} input @param {{ win: boolean, startedIn?: unknown }} system
  * @returns {string[]}
  */
-function workFolders(input, { win }) {
+function workFolders(input, { win, startedIn = input.cwd }) {
   if (!['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) return [];
   const paths = win ? path.win32 : path.posix;
   const tool = input.tool_input || {};
@@ -121,10 +133,10 @@ function workFolders(input, { win }) {
     return target ? [paths.dirname(target)] : [];
   }
   if (typeof tool.command !== 'string') return [];
-  const folders = commandFolders(tool.command, input.cwd, paths);
-  // A command that changes to none worked where the conversation is.
-  if (folders.length) return folders;
-  return typeof input.cwd === 'string' && input.cwd ? [input.cwd] : [];
+  const folders = commandFolders(tool.command, startedIn, paths);
+  // Where a command that changed folder ends is known even when its text does not say.
+  const own = typeof input.cwd === 'string' && input.cwd && (input.cwd !== startedIn || folders?.length === 0);
+  return [...new Set([...(folders || []), ...(own ? [input.cwd] : [])])];
 }
 
 module.exports = { commandFolders, workFolders };

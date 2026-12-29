@@ -49,6 +49,8 @@ test('a conversation works in the worktree it worked in last, or did so in the l
   assert.equal(store.worksIn('chat', two), false);
   assert.equal(store.worksIn('chat', main), false);
   assert.equal(store.worksIn('gone', one), false);
+  work(path.join(two, 'vendor', 'lib'));
+  assert.equal(store.worksIn('chat', two), true, 'in a repository inside it');
 });
 
 test('a Codex subagent\'s worktrees count for its parent\'s row', () => {

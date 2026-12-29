@@ -10,7 +10,7 @@ const { git, makeRepo, tempDir } = require('./support');
 
 const main = path.resolve('test-repos', 'repo');
 
-function fixture({ cacheSize } = {}) {
+function fixture({ cacheSize, repo = main } = {}) {
   const store = new ConversationStore();
   const prompt = (tabId) => store.handle(tabId, { hook_event_name: 'UserPromptSubmit', session_id: 'chat', cwd: main, prompt: 'go' });
   prompt('tab');
@@ -28,7 +28,8 @@ function fixture({ cacheSize } = {}) {
     await new Promise(setImmediate);
     answers.get(folder).resolve(root);
   };
-  const worked = (...folders) => places.worked({ id: 'tab' }, 'chat', folders);
+  const tab = { id: 'tab', folder: main, repo };
+  const worked = (...folders) => places.worked(tab, 'chat', folders);
   const shown = () => store.displayRows('tab')[0]?.workFolders;
   return { store, prompt, asked, answers, answer, added, worked, shown };
 }
@@ -48,7 +49,7 @@ test('lookups apply in the order of the tool calls, whatever order they answer i
 });
 
 test('a root is asked for once, and a folder without one is asked again', async () => {
-  const { answer, worked, asked, added } = fixture({ cacheSize: 1 });
+  const { answer, worked, asked, added } = fixture();
   const both = [worked('/a'), worked('/a')];
   await answer('/a', '/a');
   await Promise.all(both);
@@ -61,14 +62,27 @@ test('a root is asked for once, and a folder without one is asked again', async 
     await miss;
   }
   assert.deepEqual(asked, ['/a', '/not-yet', '/not-yet']);
-  // The cache is bounded: the oldest root gives way.
-  const next = worked('/b');
-  await answer('/b', '/b');
-  await next;
-  const again = worked('/a');
-  await answer('/a', '/a');
-  await again;
-  assert.deepEqual(asked.slice(3), ['/b', '/a']);
+});
+
+test('the oldest root gives way when the cache is full', async () => {
+  const { answer, worked, asked } = fixture({ cacheSize: 1 });
+  for (const folder of ['/a', '/b', '/a']) {
+    const done = worked(folder);
+    await answer(folder, folder);
+    await done;
+  }
+  assert.deepEqual(asked, ['/a', '/b', '/a']);
+});
+
+test('the tab\'s own folder reloads nothing, and costs no git outside Git', async () => {
+  const inside = fixture();
+  const done = inside.worked(main);
+  await inside.answer(main, main);
+  await done;
+  assert.deepEqual([inside.shown(), inside.added], [[main], []]);
+  const outside = fixture({ repo: null });
+  await outside.worked(main);
+  assert.deepEqual(outside.asked, []);
 });
 
 test('a result is dropped when the conversation is gone or has moved to another tab, and a failure harms nothing', async () => {

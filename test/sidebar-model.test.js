@@ -306,11 +306,12 @@ test('a conversation opened in a linked worktree stays there, and its own come b
   assert.deepEqual(rows.two, ['closed']);
 });
 
-test('a closed worktree keeps its ring while its visitors are idle, and a tab keeps its server state', () => {
+test('a closed worktree keeps its ring while its visitors are idle, and only a more urgent visitor hides a tab\'s server state', () => {
   assert.deepEqual(placing([row('a', 'idle', ['/src/repo-one'])]).rows.one, ['closed', 'a@main']);
   for (const server of ['sleeping', 'stopped', 'starting']) {
     const tab = { id: 'one', folder: '/src/repo-one', repo: '/src/repo', server, conversations: [] };
-    assert.equal(placing([row('a', 'waiting', ['/src/repo-one'])], { tabs: [tab] }).rows.one[0], server);
+    assert.equal(placing([row('a', 'idle', ['/src/repo-one'])], { tabs: [tab] }).rows.one[0], server);
+    assert.equal(placing([row('a', 'waiting', ['/src/repo-one'])], { tabs: [tab] }).rows.one[0], 'waiting');
   }
 });
 
