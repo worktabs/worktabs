@@ -6,7 +6,7 @@ Worktabs can run a tab on Linux over OpenSSH. The host can be a WSL distribution
 
 ## Set up a host
 
-Use a trusted host with an x64 or arm64 Linux environment supported by code-server, a POSIX-compatible login shell, Git and tar. Its SSH server must allow local forwarding to Unix sockets (`AllowStreamLocalForwarding local` or `yes`). OpenSSH also refuses these forwards when `AllowTcpForwarding` is `no` or `remote`, or `DisableForwarding` is `yes`. Keep non-interactive shell startup silent. Worktabs uses the OpenSSH client on your computer.
+Use a trusted host with an x64 or arm64 Linux environment supported by code-server, a POSIX-compatible login shell, Git, tar and `flock` from util-linux. The filesystem under `~/.worktabs/ssh` must support exclusive directory locks. Its SSH server must allow local forwarding to Unix sockets (`AllowStreamLocalForwarding local` or `yes`). OpenSSH also refuses these forwards when `AllowTcpForwarding` is `no` or `remote`, or `DisableForwarding` is `yes`. Keep non-interactive shell startup silent. Worktabs uses the OpenSSH client on your computer.
 
 For WSL on this PC, start with [Connect to WSL on this PC](#connect-to-wsl-on-this-pc). A server that listens on a port must be running and reachable. You can close a terminal window if the server stays running. Shutting down WSL stops the connection. For another PC, use an SSH address that already reaches the Linux shell on that PC. A connection to a Windows shell will not work.
 
@@ -136,6 +136,8 @@ Choose **Worktabs settings** → **Open settings file**. Merge the entries you n
 ## Open and reconnect
 
 Expand the repository and select a worktree. On first use Worktabs transfers the Linux code-server build, helper and selected extensions over SSH. This may take several minutes. The installation and tab settings live under `~/.worktabs/ssh/<alias>` on the host. On connection Worktabs makes this directory private and removes group and other access from existing tab settings. Each tab forwards a client loopback port to a private Unix socket on the host. Worktabs checks the signed-in editor page before opening the tab. No shared drive or public code-server endpoint is needed.
+
+Worktabs locks each editor profile before writing its settings. If a previous session still owns the profile, Worktabs waits briefly and then reports that the tab is already in use. Close the previous session or wait for it to end before choosing **Restart**. Close old SSH tabs before upgrading from a version without this lock. An editor started by that version cannot signal that it still owns the profile.
 
 If the connection drops, restore connectivity and choose **Restart** in the tab menu. A lost connection can end terminals and agent processes. Refresh the repository list to retry ghq discovery.
 

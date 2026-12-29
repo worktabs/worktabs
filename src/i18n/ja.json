@@ -713,6 +713,8 @@
   "Downloading code-server {version} for SSH… {progress}": "SSH 用の code-server {version} をダウンロードしています… {progress}",
   "Extracting code-server {version} on {host}…": "{host} に code-server {version} を展開しています…",
   "Could not extract code-server on {host}: {error}": "{host} に code-server を展開できませんでした: {error}",
+  "This SSH tab is already in use. Close the previous session or wait for it to end, then restart the tab.": "この SSH タブは使用中です。前のセッションを閉じるか、終了するまで待ってから、タブを再起動してください。",
+  "Install flock on the SSH host to open this tab.": "このタブを開くには、SSH ホストに flock をインストールしてください。",
   "SSH connection ended": "SSH の接続が切れました",
   "SSH connection ended: {reason}": "SSH の接続が切れました: {reason}",
   "Could not connect to SSH host {host}: {error}": "SSH ホスト {host} に接続できませんでした: {error}",

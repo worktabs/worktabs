@@ -594,16 +594,29 @@ class WslCodeServerManager extends InstanceManager {
     const port = preferredPort && this.boundPorts.get(tabId) === preferredPort ? preferredPort
       : await this.runtime.pickPort(preferredPort, avoid);
     const storage = launchStorage(this.files, tabId, (id) => this.userDataDir(id), accounts);
-    const shared = await this.runtime.prepare({
-      files: this.files, extensionsDir: this.extensionsDir, ...storage,
-      gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
-      managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
-      shareSettings,
-      wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
-    });
-    const instance = { key: `${tabId}:${++this.seq}`, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
-    this.instances.set(tabId, instance);
+    const key = `${tabId}:${++this.seq}`;
+    // A disconnected agent may still have an editor writing to this profile.
+    if (this.host) {
+      try {
+        await this.wsl.request({ op: 'reserveEditor', name: key, dir: storage.userDataDir });
+      } catch (error) {
+        if (error.code === 'EBUSY') throw new Error(t('This SSH tab is already in use. Close the previous session or wait for it to end, then restart the tab.'), { cause: error });
+        if (error.code === 'ENOENT') throw new Error(t('Install flock on the SSH host to open this tab.'), { cause: error });
+        throw error;
+      }
+    }
+    let instance;
+    let reserved = !!this.host;
     try {
+      const shared = await this.runtime.prepare({
+        files: this.files, extensionsDir: this.extensionsDir, ...storage,
+        gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
+        managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
+        shareSettings,
+        wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
+      });
+      instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
+      this.instances.set(tabId, instance);
       const { sessionKey, cookie } = this.runtime.authentication(tabId);
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
       await fs.promises.appendFile(this.logFile(tabId), `--- ${new Date().toISOString()} WSL ${this.distro} ${linuxFolder}\n`);
@@ -623,6 +636,7 @@ class WslCodeServerManager extends InstanceManager {
       }
       if (!this.isCurrent(tabId, instance)) throw new Error(t('code-server was stopped while starting'));
       await this.wsl.request({ op: 'start', name: instance.key, command: this.nodeExe,
+        editorDir: this.host ? storage.userDataDir : undefined,
         args: launchArgs({ baseArgs: [this.codeServerDir, '--config', `${this.base}/code-server.yaml`,
           '--user-data-dir', storage.userDataDir, '--extensions-dir', this.extensionsDir], socket, tabId, locale: this.locale, folder: linuxFolder }),
         env: {
@@ -634,6 +648,7 @@ class WslCodeServerManager extends InstanceManager {
           ...accounts,
         },
       });
+      reserved = false; // The editor now holds the lock.
       // Probe the actual editor through the tunnel with just this tab's
       // cookie before exposing the host's browser session to the listener.
       const runtime = this.host ? {
@@ -645,6 +660,8 @@ class WslCodeServerManager extends InstanceManager {
       instance.started = true;
       return { port, cookie };
     } catch (error) {
+      if (reserved) await this.wsl.request({ op: 'releaseEditor', name: key }).catch(() => {});
+      if (!instance) throw error;
       // Nothing answered: another program may have the port on Windows, so the next start picks
       // one again. A start that was stopped, or whose code-server ended, says nothing about the port.
       if (this.isCurrent(tabId, instance) && instance.exit === undefined) this.unbindPort(tabId);
