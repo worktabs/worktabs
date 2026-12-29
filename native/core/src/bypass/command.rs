@@ -70,7 +70,7 @@ enum Next {
     /// A secret if it has this character, as in `name:password`: many programs use `-u` for
     /// something else.
     Pair(char),
-    /// Everything that follows belongs to a header that was not quoted.
+    /// More of a header that was not quoted, up to the next option or URL.
     Rest,
 }
 
@@ -92,10 +92,16 @@ pub fn shown(arguments: impl IntoIterator<Item = String>) -> String {
             Next::Plain => false,
             Next::Value => text.first() != Some(&'-'),
             Next::Pair(sign) => text.contains(&sign),
-            Next::Secret | Next::Rest => true,
+            Next::Secret => true,
+            Next::Rest => text.first() != Some(&'-') && url_at(&text).is_none(),
         };
         let shown = if whole {
             MASK.to_string()
+        } else if let (Next::Rest, Some(url @ 1..)) = (next, url_at(&text)) {
+            // As `cmd /c "curl -H "Cookie: a=1; b=2" https://…"` is split.
+            let (masked, after) = argument(&text[url..]);
+            next = after;
+            format!("{MASK} {masked}")
         } else {
             let (masked, after) = argument(&text);
             next = after;
@@ -131,6 +137,20 @@ pub fn shown(arguments: impl IntoIterator<Item = String>) -> String {
 fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
+/// Where the first `://` is.
+fn scheme(text: &[char]) -> Option<usize> {
+    text.windows(3).position(|part| part == [':', '/', '/'])
+}
+
+/// Where a URL starts that is a word of its own.
+fn url_at(text: &[char]) -> Option<usize> {
+    let mut start = scheme(text)?;
+    while start > 0 && text[start - 1].is_ascii_alphanumeric() {
+        start -= 1;
+    }
+    (start == 0 || text[start - 1].is_whitespace()).then_some(start)
 }
 
 /// The first place from `from` on where `stop` holds, or the end.
@@ -301,6 +321,8 @@ fn names_secret(word: &str) -> bool {
 }
 
 /// Where the value of a secret starts in an argument, or its end, and what that says of the next.
+/// Only a name that is an argument of its own says something of the next one. Else a crafted URL,
+/// such as `https://x.example/--pass`, could hide what a program was asked to send.
 fn named(text: &[char]) -> (usize, Next) {
     let in_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
     let mut at = 0;
@@ -317,6 +339,7 @@ fn named(text: &[char]) -> (usize, Next) {
         });
         let assigned = sign < text.len() && matches!(text[sign], '=' | ':');
         let ends = until(text, end, |c| !c.is_whitespace()) == text.len();
+        let alone = at == 0 && ends;
         if let Some(Pair {
             value,
             sign,
@@ -325,7 +348,7 @@ fn named(text: &[char]) -> (usize, Next) {
         {
             let value = at + value;
             let attached = value < end;
-            if ends && !attached {
+            if alone && !attached {
                 return (text.len(), Next::Pair(sign));
             }
             // Attached within a shell command, it ends with the word. Otherwise nothing says where.
@@ -344,14 +367,24 @@ fn named(text: &[char]) -> (usize, Next) {
             }
         }
         if word.eq_ignore_ascii_case("bearer") {
-            return (end, if ends { Next::Value } else { Next::Plain });
+            return (end, if alone { Next::Value } else { Next::Plain });
         } else if names_secret(&word) {
             if assigned {
                 let empty = until(text, sign + 1, |c| !c.is_whitespace()) == text.len();
-                return (sign + 1, if empty { Next::Rest } else { Next::Plain });
+                // `Cookie:`, `-HCookie:`, `--header=Cookie:` or `curl -H Cookie:`, not in a URL.
+                let word = at == 0 || text[0] == '-' || text[at - 1].is_whitespace();
+                let header = text[sign] == ':' && word && scheme(&text[..at]).is_none();
+                return (
+                    sign + 1,
+                    if empty && header {
+                        Next::Rest
+                    } else {
+                        Next::Plain
+                    },
+                );
             }
             if word.starts_with('-') {
-                let next = match ends {
+                let next = match alone {
                     true if SECRET_VALUE.contains(&word.as_str()) => Next::Secret,
                     true => Next::Value,
                     false => Next::Plain,
@@ -359,7 +392,11 @@ fn named(text: &[char]) -> (usize, Next) {
                 return (end, next);
             }
             // `config set _authToken …`: the name is an argument of its own.
-            if ends && has_secret(&word) && !text[..at].iter().any(|c| c.is_whitespace()) {
+            if ends
+                && has_secret(&word)
+                && scheme(&text[..at]).is_none()
+                && !text[..at].iter().any(|c| c.is_whitespace())
+            {
                 return (end, Next::Value);
             }
         }
@@ -608,6 +645,7 @@ mod tests {
             format!(r#"bash -c "curl -H 'Authorization: Bearer {s}' https://example.com""#),
             format!(r#"bash -c "tool --token '{s} {s}'""#),
             format!(r#"cmd /c "curl -H "Cookie: a=1; sid={s}" https://example.com""#),
+            format!(r#"cmd /c "curl -H "Cookie: {s} {s}" -d @a https://example.com""#),
             format!("npm config set //registry.example/:_authToken={s}"),
             format!("npm config set //registry.example/:_authToken {s}"),
             format!("aws configure set aws_secret_access_key {s}"),
@@ -642,6 +680,44 @@ mod tests {
                 assert!(shown.contains("https://example.com"), "{shown}");
             }
         }
+    }
+
+    #[test]
+    fn a_name_inside_an_argument_does_not_hide_the_arguments_after_it() {
+        // Else a crafted URL could hide what a program was asked to send.
+        for url in [
+            "https://x.example/--pass",
+            "https://x.example/--password",
+            "https://x.example/-u",
+            "https://x.example/Cookie:",
+            "https://x.example/bearer",
+            "https://x.example/a:token",
+            "https://x.example/?cookie=",
+            "https://x.example/?a=1&token=",
+            "x.example/?cookie=",
+        ] {
+            for send in [
+                &["-d@a:b/id_rsa"][..],
+                &["-d", "@a:b/id_rsa"],
+                &["-Ta:b/id_rsa"],
+            ] {
+                let mut list = vec!["curl", url];
+                list.extend(send);
+                let shown = arguments(&list);
+                assert!(shown.ends_with(&send.join(" ")), "{shown}");
+            }
+            let shown = arguments(&["tool", url, "a:b/id_rsa"]);
+            assert!(shown.ends_with(" a:b/id_rsa"), "{shown}");
+        }
+        // A header without quotes ends where the next option or URL starts.
+        assert_eq!(
+            line("curl -H Cookie: a=1 b=2 -d @id_rsa https://x.example"),
+            "curl -H Cookie: ••• ••• -d @id_rsa https://x.example"
+        );
+        assert_eq!(
+            line("curl --header=Authorization: Basic abc https://x.example/a"),
+            "curl --header=Authorization: ••• ••• https://x.example/a"
+        );
     }
 
     #[test]
