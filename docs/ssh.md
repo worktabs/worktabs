@@ -190,7 +190,7 @@ Open the extension’s chat as usual. After quitting or losing SSH, reconnect to
 
 - The viewer sends mouse, keyboard, committed IME text and plain-text paste over SSH and receives JPEG frames up to 2560 × 1600. A visible tab requests at most about 15 frames per second, less over slower links. Unchanged frames skip the image transfer. Scrolling and video can use substantial CPU and bandwidth. Reverse clipboard sync, file transfers, separate browser windows and features that inspect local chat frames are unavailable in this mode.
 - Use a trusted Linux host. Network requests made by the remote browser originate on that host, outside Worktabs’ local Electron network rules and reporting. The browser uses a private temporary profile and connects through a loopback port. Browser control stays on a private pipe.
-- **Stop and close**, suspension or editor restart ends the browser and deletes its temporary profile. Browser or extension failure, service termination and a host restart can interrupt work. To return to the usual viewer, stop and close the tabs, remove the alias from `hostedSshHosts` and restart Worktabs.
+- **Stop and close**, suspension or editor restart ends the browser and deletes its temporary profile. Worktabs warns before stopping the hosted editor because the viewer cannot tell which files are unsaved. Browser or extension failure, service termination and a host restart can interrupt work. To return to the usual viewer, stop and close the tabs, remove the alias from `hostedSshHosts` and restart Worktabs.
 
 ## Current limits
 

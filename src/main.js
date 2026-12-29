@@ -597,6 +597,7 @@ const tabPorts = lifecycle.ports;
 const { stopRisks, riskLines, confirmStop, confirmCloseTogether, suspendIdleTabs } = createTabRisks({
   tabs, sessions, messageBox, activeId: () => lifecycle.activeId,
   persistent: (tab) => !!codeServers.forFolder(tab.folder)?.persistent,
+  hosted: (tab) => hosted.uses(tab),
   idleMinutes: () => config.idleSuspendMinutes, suspend: (tab, options) => lifecycle.suspend(tab, options),
 });
 // Where the helper extension in each running tab's VS Code listens: id -> { port, token }.
