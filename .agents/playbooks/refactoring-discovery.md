@@ -24,9 +24,11 @@ Rate priority by the harm if nothing changes. Rate confidence separately. A seri
 
 | Priority | Harm if nothing changes |
 | --- | --- |
-| P1 | Data is lost or stored wrong, state changes unexpectedly, or an action does the wrong thing, for example because one place was missed. A wrong label or count alone is lower |
+| P1 | Behavior differs because one place was missed, state changes unexpectedly, a state transition or stored data is wrong, or data is lost |
 | P2 | One change needs edits in several places or features, responsibilities or dependencies keep growing, or work grows with the amount of data |
 | P3 | Code is harder to read, names or data layouts are unclear, a small part is repeated, code is proven unused, or a small cost is wasted |
+
+Within a priority, put the larger effect on the user first. A lost record comes before a wrong count.
 
 | Confidence | Meaning |
 | --- | --- |
