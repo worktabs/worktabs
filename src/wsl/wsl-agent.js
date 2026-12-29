@@ -402,7 +402,7 @@ function start({ name, command, args = [], env = {}, reader = false, editorDir, 
     });
     group.check(editor.folder, editorDir);
     terminals.set(editor.tabId, group);
-    Object.assign(env, group.start(editor.socket, command));
+    Object.assign(env, group.start(editor.socket, command, userShellEnv()));
   }
   const child = spawn(command, args, {
     env: { ...baseEnv(), ...env }, cwd: os.homedir(), detached: true,

@@ -44,8 +44,11 @@ async function supervise(t, home, file, closeClients) {
     assert.equal(log, '');
   });
   const socket = () => fs.readdirSync(home).find(name => name.endsWith('.sock'));
-  await until(socket);
-  assert.equal(fs.statSync(path.join(home, socket())).mode & 0o777, 0o600);
+  // The directory entry appears before the listening callback sets its mode.
+  await until(() => {
+    const name = socket();
+    return name && (fs.statSync(path.join(home, name)).mode & 0o777) === 0o600;
+  });
 }
 
 test('SSH quit and connection loss detach a running job, explicit close stops it', linux, async (t) => {

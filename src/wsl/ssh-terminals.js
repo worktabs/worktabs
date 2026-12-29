@@ -15,20 +15,21 @@ const dimension = (n, fallback) => Number.isInteger(n) && n > 0 && n <= 4096 ? n
 class TerminalHistory {
   buffer = Buffer.alloc(HISTORY);
   end = 0;
-  size = 0;
+  total = 0;
 
   append(text) {
-    const chunk = Buffer.from(text).subarray(-HISTORY);
+    const data = Buffer.from(text);
+    this.total += data.length;
+    const chunk = data.subarray(-HISTORY);
     const first = chunk.copy(this.buffer, this.end);
     if (first < chunk.length) chunk.copy(this.buffer, 0, first);
     this.end = (this.end + chunk.length) % HISTORY;
-    this.size = Math.min(HISTORY, this.size + chunk.length);
   }
 
-  replay() {
+  replay(offset) {
     const tail = this.buffer.subarray(0, this.end);
-    const bytes = this.size < HISTORY ? tail : Buffer.concat([this.buffer.subarray(this.end), tail]);
-    return stripVTControlCharacters(bytes.toString());
+    const bytes = this.total < HISTORY ? tail : Buffer.concat([this.buffer.subarray(this.end), tail]);
+    return stripVTControlCharacters(bytes.subarray(Math.max(0, bytes.length - (this.total - offset))).toString());
   }
 }
 
@@ -54,11 +55,13 @@ class SshTerminals {
     if (this.folder !== folder || this.dir !== dir) throw new Error('SSH terminals belong to another folder or profile');
   }
 
-  start(socket, node) {
+  start(socket, node, loginEnv = process.env) {
     const file = socket + '.pty';
     const token = crypto.randomBytes(32).toString('hex');
-    const listener = net.createServer(client => {
+    const listener = net.createServer(async client => {
       client.on('error', () => client.destroy());
+      const env = await loginEnv;
+      if (client.destroyed || this.listener !== listener) return client.destroy();
       client.setTimeout(5000, () => client.destroy());
       const lines = readline.createInterface({ input: client });
       lines.on('error', () => client.destroy());
@@ -68,14 +71,28 @@ class SshTerminals {
           const message = JSON.parse(line);
           if (client !== this.client) {
             if (message.token !== token) return client.destroy();
+            // The helper chooses a lease before sending its first hello so
+            // even a lost acknowledgement can be retried without stealing
+            // the socket from a newer extension host.
+            if (message.resume && this.lease && message.resume !== this.lease) {
+              return client.end(JSON.stringify({ replaced: true }) + '\n');
+            }
+            this.lease = message.resume || message.lease || crypto.randomUUID();
             this.client?.destroy();
             this.client = client;
             client.setTimeout(0);
-            this.visible = new Set();
-            this.send({ restore: [...this.jobs.keys()] });
+            this.visible = new Map();
+            this.send({ lease: this.lease, restore: [...this.jobs.keys()] });
+            client.on('drain', () => {
+              if (client !== this.client) return;
+              for (const id of [...this.visible.keys()]) {
+                if (client.writableNeedDrain) break;
+                this.flush(id);
+              }
+            });
             return;
           }
-          this.handle(node, message);
+          this.handle(node, env, message);
         } catch {
           client.destroy();
         }
@@ -92,11 +109,25 @@ class SshTerminals {
 
   send(message) {
     if (!this.client || this.client.destroyed) return;
-    if (this.client.writableLength > 4 * 1024 * 1024) this.client.destroy();
-    else this.client.write(JSON.stringify(message) + '\n');
+    this.client.write(JSON.stringify(message) + '\n');
   }
 
-  handle(node, { op, id, columns, rows, data }) {
+  // Once the stream fills, coalesce further writes in each job's bounded
+  // history. Drain resumes from the last queued byte without stalling the shell.
+  flush(id, text) {
+    const job = this.jobs.get(id);
+    if (!job || !this.visible.has(id) || !this.client || this.client.writableNeedDrain) return;
+    const offset = this.visible.get(id);
+    const end = job.history.total;
+    if (offset === end) return;
+    const live = text && offset === end - Buffer.byteLength(text);
+    this.send({ id, offset: end, data: live ? text : job.history.replay(offset ?? 0) });
+    // Give other shells priority when the next drain fires.
+    this.visible.delete(id);
+    this.visible.set(id, end);
+  }
+
+  handle(node, loginEnv, { op, id, columns, rows, data, offset }) {
     if (typeof id !== 'string' || !id || id.length > 64) return;
     const cols = dimension(columns, 80);
     rows = dimension(rows, 24);
@@ -105,7 +136,7 @@ class SshTerminals {
       if (this.jobs.size >= 32) return this.send({ id, closed: true, failed: true });
       let shell;
       try {
-        const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+        const env = Object.fromEntries(Object.entries(loginEnv).filter(([key]) =>
           !key.startsWith('WORKTABS_') && key !== 'PASSWORD' && key !== 'HASHED_PASSWORD'));
         shell = this.spawn(node, { cwd: this.folder, cols, rows, name: 'xterm-256color', env });
       } catch {
@@ -115,7 +146,7 @@ class SshTerminals {
       this.jobs.set(id, job);
       shell.onData(text => {
         job.history.append(text);
-        if (this.jobs.get(id) === job && this.visible.has(id)) this.send({ id, data: text });
+        if (this.jobs.get(id) === job) this.flush(id, text);
       });
       shell.onExit(() => {
         if (this.jobs.get(id) !== job) return;
@@ -124,15 +155,18 @@ class SshTerminals {
     }
     if (!job || job.stopping) return this.send({ id, closed: true });
     if (op === 'attach' || op === 'create') {
-      this.visible.add(id);
+      this.visible.set(id, Number.isSafeInteger(offset) && offset >= 0 && offset <= job.history.total ? offset : null);
       // Replay plain text. Replaying a terminal query could send a second
       // response to the program currently reading from the PTY.
-      this.send({ id, data: job.history.replay() });
+      this.flush(id);
+    }
+    if (op === 'kill') {
+      void this.kill(id, job);
+      return;
     }
     if (!this.visible.has(id)) return;
     if (op === 'resize' || op === 'attach') job.shell.resize(cols, rows);
     else if (op === 'input' && typeof data === 'string') job.shell.write(data);
-    else if (op === 'kill') void this.kill(id, job);
   }
 
   async kill(id, job) {

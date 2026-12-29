@@ -24,17 +24,17 @@ async function fixture(t) {
   });
   t.after(() => terminals.stop());
   let n = 0;
-  async function start() {
+  async function start(loginEnv) {
     const file = path.join(dir, 'editor-' + ++n);
-    const env = terminals.start(file, process.execPath);
+    const env = terminals.start(file, process.execPath, loginEnv);
     const token = env.WORKTABS_TERMINAL_TOKEN;
     assert.ok(token);
-    return (key = token) => {
+    return (key = token, resume) => {
       const client = net.connect(env.WORKTABS_TERMINAL_SOCKET);
       const lines = readline.createInterface({ input: client })[Symbol.asyncIterator]();
       const send = msg => client.write(JSON.stringify(msg) + '\n');
       const read = async () => JSON.parse((await lines.next()).value);
-      send({ token: key });
+      send({ token: key, resume });
       return { client, send, read };
     };
   }
@@ -87,7 +87,7 @@ test('a stale or unauthenticated client cannot take control or stop the new atta
   const { shells, start } = await fixture(t);
   const open = await start();
   const a = open();
-  await a.read();
+  const { lease } = await a.read();
   a.send({ op: 'create', id: 'one' });
   await a.read();
   const bad = open('incorrect');
@@ -98,6 +98,9 @@ test('a stale or unauthenticated client cannot take control or stop the new atta
   const b = open();
   assert.deepEqual((await b.read()).restore, ['one']);
   await gone;
+  assert.ok(lease);
+  const stale = open(undefined, lease);
+  assert.equal((await stale.read()).replaced, true);
   b.send({ op: 'attach', id: 'one' });
   assert.equal((await b.read()).data, 'attached');
   shells[0].output('still active');
@@ -145,19 +148,97 @@ test('a trusted helper restores a running shell and distinguishes display teardo
   await open(original);
   terminals.send({ announce: true });
   await registered;
+  const cancelled = profile.provideTerminalProfile().options;
+  await open(cancelled);
+  const before = terminals.client;
+  const received = [];
+  original.pty.onDidWrite(text => received.push(text));
+  original.pty.handleInput('first');
+  const wait = require('node:timers/promises').setTimeout;
+  for (let i = 0; i < 100 && !shells[0].input; i++) await wait(10);
+  shells[0].output('before');
+  for (let i = 0; i < 100 && !received.length; i++) await wait(10);
+  before.destroy();
+  for (let i = 0; i < 20 && terminals.client; i++) await wait(5);
+  close({ creationOptions: cancelled, exitStatus: { reason: 3 } });
+  shells[0].output('during');
+  for (let i = 0; i < 120 && received.length < 2; i++) await wait(10);
+  assert.deepEqual(received, ['before', 'during']);
+  assert.equal(shells.length, 2);
+  for (let i = 0; i < 50 && !killed.length; i++) await wait(10);
+  assert.deepEqual(killed, [11]);
+  assert.equal(shells[0].input, 'first');
+  assert.notEqual(terminals.client, before);
   close({ creationOptions: original, exitStatus: { reason: 1 } });
   context.subscriptions.at(-1).dispose();
-  assert.equal(killed.length, 0);
+  assert.deepEqual(killed, [11]);
   shells[0].output('still here');
   installSshTerminals(vscode, context, announced, env);
   const returned = await restored;
   assert.equal(returned.name, original.name);
-  assert.equal(await open(returned), 'still here');
+  assert.equal(await open(returned), 'beforeduringstill here');
   returned.pty.handleInput('next');
   close({ creationOptions: returned, exitStatus: { reason: 3 } });
   const { setTimeout: sleep } = require('node:timers/promises');
-  for (let i = 0; i < 50 && !killed.length; i++) await sleep(10);
-  assert.equal(shells[0].input, 'next');
-  assert.deepEqual(killed, [10]);
+  for (let i = 0; i < 50 && killed.length < 2; i++) await sleep(10);
+  assert.equal(shells[0].input, 'firstnext');
+  assert.deepEqual(killed, [11, 10]);
   context.subscriptions.at(-1).dispose();
+});
+
+test('supervised shells use login PATH and omit Worktabs credentials', linux, async t => {
+  const { shells, start } = await fixture(t);
+  const open = await start(Promise.resolve({
+    PATH: '/login/bin:/bin', WORKTABS_HOOK_TOKEN: 'secret', PASSWORD: 'secret', HASHED_PASSWORD: 'secret',
+  }));
+  const a = open();
+  await a.read();
+  a.send({ op: 'create', id: 'one' });
+  await a.read();
+  assert.deepEqual(Object.keys(shells[0].options.env), ['PATH']);
+  assert.equal(shells[0].options.env.PATH, '/login/bin:/bin');
+});
+
+test('a slow helper can restore all 32 full histories and continue receiving output', { ...linux, timeout: 15000 }, async t => {
+  const { shells, start, terminals } = await fixture(t);
+  const open = await start();
+  const a = open();
+  await a.read();
+  const ids = Array.from({ length: 32 }, (_, i) => String(i));
+  for (const id of ids) {
+    a.send({ op: 'create', id });
+    await a.read();
+  }
+  const gone = once(a.client, 'close');
+  a.client.destroy();
+  await gone;
+  for (const [index, shell] of shells.entries()) shell.output('x'.repeat(262144) + 'end ' + index);
+  const b = open();
+  assert.deepEqual((await b.read()).restore, ids);
+  b.client.pause();
+  for (const id of ids) b.send({ op: 'attach', id });
+  const wait = require('node:timers/promises').setTimeout;
+  await wait(80);
+  assert.ok(terminals.client && !terminals.client.destroyed);
+  assert.ok(terminals.client.writableLength < 2 * 1024 * 1024);
+  b.client.resume();
+  const restored = new Set();
+  for (const _id of ids) {
+    const { id, data } = await b.read();
+    restored.add(id);
+    assert.ok(data.endsWith('end ' + id));
+  }
+  assert.equal(restored.size, 32);
+  b.client.pause();
+  for (let i = 0; i < 48; i++) shells[0].output('y'.repeat(131072));
+  shells[0].output('final');
+  assert.ok(!terminals.client.destroyed);
+  b.client.resume();
+  for (;;) {
+    const msg = await b.read();
+    if (msg.data.endsWith('final')) break;
+  }
+  b.send({ op: 'input', id: '0', data: 'continue' });
+  for (let i = 0; i < 100 && !shells[0].input; i++) await wait(10);
+  assert.equal(shells[0].input, 'continue');
 });
