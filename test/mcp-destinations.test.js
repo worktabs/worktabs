@@ -104,9 +104,14 @@ test('nothing of an excluded repository is listed or marked, nor a destination o
   hosts.seen(row('pypi.org', tab(secret), { bytesUp: 5000 }));
   assert.deepEqual(await listed(), before);
   assert.deepEqual([before[1].connections, before[1].bytesSent], [null, null]);
+  // Nor does another name with the same address, which the core may have looked up for an excluded tab.
+  hosts.seen(row('203.0.113.24', { ...tab(fix, api), process: 'sync.exe',
+    direct: { parents: ['bash.exe'], command: 'sync.exe now', sameAs: 'hidden.example' } }, { path: 'core-bypass', reason: 'bypass', bytesUp: null, bytesDown: null }));
+  const [direct] = await listed();
+  assert.deepEqual([direct.host, direct.command, direct.sameAddressAs], ['203.0.113.24', 'sync.exe now', null]);
   const asked = ['hidden.example', 'closed.example', 'probe.example'];
   assert.deepEqual(await use('mark_destinations_checked', { hosts: asked }), { checked: [], notListed: asked });
-  assert.equal(hosts.list().total, 5);
+  assert.equal(hosts.list().total, 6);
 });
 
 test('View only lists them without marking, and a grant made by hand gets neither', async (t) => {

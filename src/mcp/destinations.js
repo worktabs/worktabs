@@ -62,17 +62,18 @@ function destinations({ tabs, hosts, recording }) {
   /** @param {any} client */
   function list(client) {
     const items = visible(client);
-    // The numbers add up every tab that reached the host, an excluded one too.
-    const numbers = !client.access.exclude.length;
+    // The numbers add up every tab that reached the host, and the other name of an address is one
+    // the core looked up for any tab: both can tell what an excluded one does.
+    const everyTab = !client.access.exclude.length;
     return {
       recording: recording(), total: items.length,
       destinations: items.slice(0, LISTED).map((item) => ({
         host: item.host, port: item.port, protocol: item.protocol, firstAt: new Date(item.time).toISOString(),
         from: item.path === 'electron-tabs' ? 'page' : 'tools', direct: item.path === 'core-bypass', process: item.source.process,
-        ...(item.source.direct ? { startedBy: item.source.direct.parents, command: item.source.direct.command, sameAddressAs: item.source.direct.sameAs } : {}),
+        ...(item.source.direct ? { startedBy: item.source.direct.parents, command: item.source.direct.command, sameAddressAs: everyTab ? item.source.direct.sameAs : null } : {}),
         workspace: client.workspaces.find((/** @type {any} */ scope) => scope.folder === item.source.worktree)?.alias ?? nameOf(item.source.worktree),
         repository: nameOf(item.source.repository), environment: item.source.environment,
-        connections: numbers ? item.count : null, bytesSent: numbers ? item.up : null, decision: item.reason,
+        connections: everyTab ? item.count : null, bytesSent: everyTab ? item.up : null, decision: item.reason,
       })),
     };
   }
