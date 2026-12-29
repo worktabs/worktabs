@@ -2,7 +2,7 @@
 
 Worktabs runs code-server for each git worktree in an Electron tab on Windows and macOS. WSL tabs run on Windows. See the [source map](docs/agents/layout.md) and [architecture](docs/architecture.md).
 
-Use [pstack](docs/agents/pstack.md) for engineering work in Codex and Claude Code. For every PR submission, update, push, resume or merge, apply the [Codex review playbook](.agents/playbooks/codex-reviews.md) even on small edits or if pstack is unavailable. Require CI and **both** Codex reviews on the current head. Status requests are read-only. Merge only when asked.
+Use [pstack](docs/agents/pstack.md) for engineering work in Codex and Claude Code. For every PR submission, update, push, resume or merge, apply the [Codex review playbook](.agents/playbooks/codex-reviews.md) even on small edits or if pstack is unavailable. Require CI and **both** Codex reviews on the current head. Status requests are read-only. Merge only when asked. To find refactoring candidates or re-evaluate finished refactoring, open the [discovery playbook](.agents/playbooks/refactoring-discovery.md). To run a refactoring parent issue or a full refactoring cycle, open the [round playbook](.agents/playbooks/refactoring-round.md).
 
 ## Worktrees and contributions
 
