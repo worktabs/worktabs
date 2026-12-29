@@ -11,6 +11,7 @@
 // reach the app's endpoint on Windows.
 const { forward, prepareSshState, sshHost } = require('../wsl/ssh');
 const { InstanceManager } = require('./code-server-instances');
+const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
 const { parseExtensionIndex, pendingExtensions, vsixIdentity } = require('./extension-index');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -633,11 +634,16 @@ class WslCodeServerManager extends InstanceManager {
     let instance;
     let reserved = !!this.host && !existing;
     try {
-      const shared = existing ? null : await this.runtime.prepare({
+      const managed = { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` };
+      // The old bridge released its watchers. Resume them without preparing
+      // the live profile. Launch-only managed keys still stay out of sync.
+      const shared = existing ? await shareSettings?.({
+        files: this.files, userDir: storage.userDir, accountKey: storage.accountKey, resume: true,
+        managed: { ...APPEARANCE_DEFAULTS, ...managed, 'chatgpt.cliExecutable': undefined, 'extensions.allowed': undefined },
+      }) : await this.runtime.prepare({
         files: this.files, extensionsDir: this.extensionsDir, ...storage,
         gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
-        managed: { ...this.managedSettings, 'claudeCode.claudeProcessWrapper': `${this.base}/bin/claude-wrap` },
-        shareSettings,
+        managed, shareSettings,
         wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
       });
       instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };

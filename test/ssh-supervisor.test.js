@@ -113,8 +113,20 @@ test('SSH quit and connection loss detach a running job, explicit close stops it
   second.syncExtensions = assert.fail;
   await second.applyUpdate(assert.fail);
   delete second.syncExtensions;
-  assert.deepEqual((await second.start('tab', folder)).cookie, launch.cookie);
+  let shared;
+  let stopped = 0;
+  const shareSettings = target => {
+    shared = target;
+    return { stop: () => stopped++ };
+  };
+  assert.deepEqual((await second.start('tab', folder, 0, { shareSettings })).cookie, launch.cookie);
+  assert.equal(shared?.resume, true);
+  assert.equal(shared.userDir('tab'), path.join(second.userDataDir('tab'), 'User'));
+  assert.equal(shared.accountKey, '');
+  assert.ok(Object.hasOwn(shared.managed, 'chatgpt.cliExecutable'));
+  assert.ok(Object.hasOwn(shared.managed, 'extensions.allowed'));
   sockets.at(-1).lost();
+  assert.equal(stopped, 1);
   assert.equal(second.instances.size, 0);
   const lost = once(second.wsl, 'agent-exit');
   second.wsl.agent.proc.kill('SIGKILL');

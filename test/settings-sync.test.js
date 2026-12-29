@@ -42,8 +42,8 @@ function setup(t) {
     logs,
     watchers,
     files,
-    start: (tabId, { repo = 'C:\\repos\\app', managed = MANAGED, unshared = [], worktrees = [], using = files, apply, accountKey } = {}) =>
-      sync.attach({ tabId, repo, files: using, userDir: id => userDir(id, accountKey), accountKey,
+    start: (tabId, { repo = 'C:\\repos\\app', managed = MANAGED, unshared = [], worktrees = [], using = files, apply, accountKey, resume } = {}) =>
+      sync.attach({ tabId, repo, resume, files: using, userDir: id => userDir(id, accountKey), accountKey,
         managed, unshared, worktreeTabs: async () => worktrees, apply }),
     // A stand-in for a tab's running VS Code, which sets settings itself (and writes them to its
     // file), except those in `refuse`.
@@ -541,4 +541,31 @@ test('linked tabs, a suspended tab and another repository restore their own glob
     assert.deepEqual(env.settings(id), { ...DEFAULTS, ...saved[linked[id]], ...APPEARANCE_DEFAULTS, ...follow, 'worktabs.darkTheme': 'Midnight' });
   }
   assert.deepEqual(env.logs, []);
+});
+
+test('resuming an SSH editor preserves live files and watches subsequent changes in both directions', async (t) => {
+  const env = setup(t);
+  const first = await env.start('a');
+  await env.setSettings('a', { previous: 1 });
+  await env.change('a', 'tasks.json', 'original');
+  first.stop();
+  await env.sync.settled();
+  await env.start('b');
+  const live = '{"previous":2,"claudeCode.initialPermissionMode":"live"}';
+  env.write('a', 'settings.json', live);
+  env.write('a', 'tasks.json', 'live tasks');
+  const editor = env.vscode('a');
+  const resumed = await env.start('a', { resume: true, apply: editor.apply });
+  assert.equal(env.file('a'), live);
+  assert.equal(env.file('a', 'tasks.json'), 'live tasks');
+  await env.setSettings('a', { sent: 3 });
+  assert.equal(env.settings('b').sent, 3);
+  await env.setSettings('b', { received: 4 });
+  assert.deepEqual(editor.calls, [{ received: 4 }]);
+  assert.deepEqual(env.settings('a'), { previous: 2, 'claudeCode.initialPermissionMode': 'live', sent: 3, received: 4 });
+  assert.equal(env.file('a', 'tasks.json'), 'live tasks');
+  await env.change('b', 'tasks.json', 'updated');
+  assert.equal(env.file('a', 'tasks.json'), 'updated');
+  resumed.stop();
+  assert.equal(env.watchers.size, 1);
 });
