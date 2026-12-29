@@ -132,6 +132,19 @@ test('rows are summed by day, repository, model and agent, with the active tab\'
   assert.deepEqual(usageRows(days, places, null, now).rows.map((row) => row[4]), [0, 0, 0, 0, 0]);
 });
 
+test('the page shows days from the first of the month eleven months back', () => {
+  const days = ['2025-12-31', '2026-01-01', '2026-01-31', '2026-02-01'];
+  const places = new Map([[repo, { repo, worktree: repo }]]);
+  const shown = (/** @type {Date} */ now) => {
+    const usage = usageRows(Object.fromEntries(days.map((day) => [day, { [repo]: { '': { claude: { m: [1, 1, 1, 1, 1] } } } }])), places, null, now.getTime());
+    const time = timeRows(days.map((day) => ({ day, folder: repo, work: 1, approval: 0, prompt: 0, approvals: 0, prompts: 0, approvalTimes: [], promptTimes: [] })), places, null, now.getTime());
+    assert.deepEqual(time.rows.map((row) => row[0]), usage.rows.map((row) => row[0]));
+    return usage.rows.map((row) => row[0]);
+  };
+  assert.deepEqual(shown(new Date(2026, 11, 31, 23, 59)), ['2026-01-01', '2026-01-31', '2026-02-01']);
+  assert.deepEqual(shown(new Date(2027, 0, 1)), ['2026-02-01']);
+});
+
 test('usageData places the recorded folders and keeps what it found', async (t) => {
   const dir = tempDir(t);
   const now = new Date(2026, 11, 20, 12).getTime();
