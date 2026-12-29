@@ -13,7 +13,7 @@ const KEPT: usize = 400;
 const MASK: &str = "•••";
 
 /// Parts of a name that say its value is a secret, without `-` and `_`.
-const SECRET: [&str; 12] = [
+const SECRET: [&str; 14] = [
     "token",
     "secret",
     "passw",
@@ -23,6 +23,8 @@ const SECRET: [&str; 12] = [
     "accesskey",
     "privatekey",
     "authorization",
+    "bearer",
+    "oauth",
     "credential",
     "cookie",
     "signature",
@@ -44,14 +46,18 @@ const PREFIXES: [&str; 11] = [
     "npm_",
 ];
 
+/// Short options of curl that take no value, so that `-sSu` is read as `-u`.
+const SWITCHES: &str = "012346aBfgGiIjJklLMnNOpqRsSvVZ#";
+
 /// What the argument after one is, as far as that one says.
 #[derive(Clone, Copy, PartialEq)]
 enum Next {
     Plain,
     /// The value of an option: `--token`, unless it is an option itself.
     Value,
-    /// A login if it has the form `name:password`: many programs use `-u` for something else.
-    Login,
+    /// A secret if it has this character, as in `name:password`: many programs use `-u` for
+    /// something else.
+    Pair(char),
     /// Everything that follows belongs to a header that was not quoted.
     Rest,
 }
@@ -73,7 +79,7 @@ pub fn shown(arguments: impl IntoIterator<Item = String>) -> String {
         let whole = match next {
             Next::Plain => false,
             Next::Value => text.first() != Some(&'-'),
-            Next::Login => text.contains(&':'),
+            Next::Pair(sign) => text.contains(&sign),
             Next::Rest => true,
         };
         let shown = if whole {
@@ -125,6 +131,7 @@ fn until(text: &[char], from: usize, stop: impl Fn(char) -> bool) -> usize {
 fn argument(text: &[char]) -> (String, Next) {
     let mut secret = vec![false; text.len()];
     urls(text, &mut secret);
+    logins(text, &mut secret);
     shaped(text, &mut secret);
     let (from, next) = named(text);
     secret[from..].fill(true);
@@ -167,6 +174,57 @@ fn urls(text: &[char], secret: &mut [bool]) {
     }
 }
 
+/// A login without a scheme before it, as a proxy can be given: `name:password@host`. Not a path
+/// or an address with an `@` further on.
+fn logins(text: &[char], secret: &mut [bool]) {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '=' | '"' | '\'' | '`');
+    let mut at = 0;
+    while at < text.len() {
+        let end = until(text, at, ends);
+        let word = &text[at..end];
+        let colon = until(word, 0, |c| matches!(c, ':' | '/' | '\\'));
+        if word.get(colon) == Some(&':')
+            && !matches!(word.get(colon + 1), Some('/' | '\\'))
+            && let Some(host) = word.iter().rposition(|&c| c == '@')
+            && host > colon
+        {
+            secret[at..at + host].fill(true);
+        }
+        at = end + 1;
+    }
+}
+
+/// An option whose value is a secret only in a certain form.
+struct Pair {
+    /// Where the value starts in the word, its end if it is not attached.
+    value: usize,
+    sign: char,
+    /// Also programs other than curl use it so.
+    common: bool,
+}
+
+fn pair(word: &str) -> Option<Pair> {
+    let (value, sign, common) = match word {
+        "--user" | "--proxy-user" => (word.len(), ':', true),
+        "--cert" | "--proxy-cert" => (word.len(), ':', false),
+        _ => {
+            let flags = word.strip_prefix('-')?;
+            let at = flags.find(|c| !SWITCHES.contains(c))?;
+            match flags.as_bytes()[at] {
+                b'u' | b'U' => (at + 2, ':', true),
+                b'E' => (at + 2, ':', false),
+                b'b' => (at + 2, '=', false),
+                _ => return None,
+            }
+        }
+    };
+    Some(Pair {
+        value,
+        sign,
+        common,
+    })
+}
+
 fn has_secret(word: &str) -> bool {
     let joined: String = word.chars().filter(|c| !matches!(c, '-' | '_')).collect();
     let joined = joined.to_ascii_lowercase();
@@ -195,19 +253,33 @@ fn named(text: &[char]) -> (usize, Next) {
         });
         let assigned = sign < text.len() && matches!(text[sign], '=' | ':');
         let ends = until(text, end, |c| !c.is_whitespace()) == text.len();
-        if matches!(word.as_str(), "-u" | "-U" | "--user" | "--proxy-user") {
-            // Within one argument, as for a shell: a login if a colon follows.
-            if ends {
-                return (text.len(), Next::Login);
-            }
-            if text[end..].contains(&':') {
-                return (end + 1, Next::Plain);
-            }
-        } else if (word.starts_with("-u") || word.starts_with("-U")) && text.get(end) == Some(&':')
+        if let Some(Pair {
+            value,
+            sign,
+            common,
+        }) = pair(&word)
         {
-            // `-uname:password`, in one piece.
-            return (at + 2, Next::Plain);
-        } else if word.eq_ignore_ascii_case("bearer") {
+            let value = at + value;
+            let attached = value < end;
+            if ends && !attached {
+                return (text.len(), Next::Pair(sign));
+            }
+            // Attached within a shell command, it ends with the word. Otherwise nothing says where.
+            let stop = if attached && at > 0 {
+                until(text, end, char::is_whitespace)
+            } else {
+                text.len()
+            };
+            // Within one, `grep -E` must not hide what follows it.
+            let meant = at == 0 || common || {
+                let before: String = text[..at].iter().collect();
+                before.contains("curl")
+            };
+            if meant && text[value..stop].contains(&sign) {
+                return (value + usize::from(!attached), Next::Plain);
+            }
+        }
+        if word.eq_ignore_ascii_case("bearer") {
             return (end, if ends { Next::Value } else { Next::Plain });
         } else if names_secret(&word) {
             if assigned {
@@ -359,6 +431,20 @@ mod tests {
             ("tool --no-auth --verbose", "tool --no-auth --verbose"),
             ("gh auth status", "gh auth status"),
             (
+                r#"bash -c "grep -E 'a|b' x; curl -T x https://example.com""#,
+                r#"bash -c "grep -E 'a|b' x; curl -T x https://example.com""#,
+            ),
+            ("git checkout -b fix/a main", "git checkout -b fix/a main"),
+            ("curl -sSb jar.txt -o out:1", "curl -sSb jar.txt -o out:1"),
+            (
+                r"node C:\x\node_modules\@a\b\cli.js --at git@example.com",
+                r"node C:\x\node_modules\@a\b\cli.js --at git@example.com",
+            ),
+            (
+                "npm i https://registry.example/@a/b@1.2",
+                "npm i https://registry.example/@a/b@1.2",
+            ),
+            (
                 r#"git commit -m "fix the token count""#,
                 r#"git commit -m "fix the token count""#,
             ),
@@ -384,6 +470,24 @@ mod tests {
             format!(r#"curl -u "my name:{s}" https://example.com"#),
             format!("curl --user=me:{s} https://example.com"),
             format!(r#"bash -c "curl -u 'me:{s}' https://example.com""#),
+            format!("curl -sSu me:{s} https://example.com"),
+            format!("curl -sSume:{s} https://example.com"),
+            format!("curl -ume+x:{s} https://example.com"),
+            format!(r#"bash -c "curl -sSu me:{s} https://example.com""#),
+            format!("curl --oauth2-bearer {s} https://example.com"),
+            format!("curl --oauth2-bearer={s} https://example.com"),
+            format!(r#"bash -c "curl --oauth2-bearer {s} https://example.com""#),
+            format!("curl -b sid={s} https://example.com"),
+            format!("curl -sbsid={s} https://example.com"),
+            format!(r#"bash -c "curl -b 'a=1; sid={s}' https://example.com""#),
+            format!("curl -E me.pem:{s} https://example.com"),
+            format!("curl --cert me.pem:{s} https://example.com"),
+            format!("curl --proxy-cert me.pem:{s} https://example.com"),
+            format!(r#"bash -c "curl --cert me.pem:{s} https://example.com""#),
+            format!("curl --pass {s} https://example.com"),
+            format!("curl --proxy-pass {s} --tlspassword {s} https://example.com"),
+            format!("curl -x me:{s}@proxy.example:8080 https://example.com"),
+            format!("curl --proxy=me@corp.example:{s}@proxy.example https://example.com"),
             format!("curl https://me:{s}@example.com/a"),
             format!("curl https://example.com/a?x={s}&y={s}#{s}"),
             format!("curl https://example.com/a?{s}"),
