@@ -71,6 +71,32 @@ test('a click on an HTML page in a chat opens it in the browser, not in the edit
   assert.deepEqual(page.agent, []);
 });
 
+test('a file that only looks like a page in its query or fragment is never opened', async (t) => {
+  const page = local(t);
+  for (const file of ['run.bat', 'C#.html']) fs.writeFileSync(page.at(file), '');
+  const targets = ['run.bat#x.html', 'run.bat?x.html', 'run.bat?a#x.html', 'notes.md#preview.html'];
+  for (const target of targets) await page.click(page.link(target, { reference: false }));
+  await page.click(page.link('run.bat#x.html'));
+  assert.deepEqual(page.opened, []);
+  assert.deepEqual(page.agent, [...targets, 'run.bat#x.html']);
+  // Codex's links carry the path as it is, where # may be part of a name.
+  await page.click(page.link('C#.html'));
+  assert.deepEqual(page.opened, [page.at('C#.html')]);
+});
+
+test('the app opens only a page, whatever the chat frame says was clicked', async (t) => {
+  const tabFolder = tempDir(t);
+  fs.writeFileSync(path.join(tabFolder, 'run.bat'), '');
+  const opened = [];
+  const links = ['run.bat', 'run.bat#x.html', 'run.bat?x.html', 'run.bat:1'].map((target) => ({ target, reference: false }));
+  const slashed = tabFolder.replaceAll('\\', '/');
+  await followPageLinks(/** @type {any} */ ({ executeJavaScript: async (js) => (js.includes('NextPageLink') ? links.shift() : undefined) }), {
+    contents: { getURL: () => 'http://127.0.0.1:5001/?folder=' + encodeURIComponent(slashed.startsWith('/') ? slashed : '/' + slashed) },
+    tabFolder, openFile: async (file) => opened.push(file) > 0,
+  });
+  assert.deepEqual(opened, []);
+});
+
 test('a double click opens the page once', async (t) => {
   const page = local(t);
   await page.doubleClick(page.link('page.html'));

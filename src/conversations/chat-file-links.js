@@ -11,7 +11,9 @@ const LINK_AGE_MS = 3000;
 // followPageLinks instead, unless the link names a line: then it is about the source.
 const CHAT_FILE_LINKS = `(() => {
   if (window.worktabsTakeFileLink) return;
-  const PAGE = /\\.x?html?(?=$|[?#](?!L\\d)[^:\\\\/]*$)/i;
+  // A reference is a path, where # may be part of a name. In an address, ? and # end the path.
+  const PAGE = /\\.x?html?(?=$|#(?!L\\d)[^:\\\\/]*$)/i;
+  const PAGE_ADDRESS = /^[^?#]*\\.x?html?(?=$|[?#](?!L\\d)[^:\\\\/]*$)/i;
   let pending;
   // The clicks kept for the app, which takes them one at a time: opening is the one it has.
   const kept = [];
@@ -43,7 +45,7 @@ const CHAT_FILE_LINKS = `(() => {
     const named = !reference && address === '#!';
     const target = named ? link.textContent : address;
     if (target && !/^https?:/i.test(target) && !target.startsWith('//')) pending = { target, reference, named, at: Date.now() };
-    const page = pending && !named && PAGE.exec(target);
+    const page = pending && !named && (reference ? PAGE : PAGE_ADDRESS).exec(target);
     if (!page || !following || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     // The end of a text selection, or a link the agent has turned off.
     if (window.getSelection()?.isCollapsed === false || link.getAttribute('aria-disabled') === 'true') return;
@@ -109,6 +111,8 @@ async function openPage(link, { folder, tabFolder, openFile, stat }) {
     if (!target) return false;
     // Normalized first: a decoded link can hide a network path behind other separators.
     const file = path.normalize(localPath(tabFolder, target.replace(/^\/(?=[a-z]:\/)/i, '')));
+    // Opening any other file could run it, and what was clicked comes from the chat's page.
+    if (!/\.x?html?$/i.test(file)) return false;
     if (!path.isAbsolute(file) || !withoutNewHost(file, tabFolder) || !(await stat(file)).isFile()) return false;
     return await openFile(file);
   } catch {
