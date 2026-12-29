@@ -130,7 +130,12 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
     removing.add(folder.toLowerCase());
     pushState();
     try {
-      if (tabs.has(id)) await closeTab(id, { force: true });
+      if (tabs.has(id)) {
+        await closeTab(id, { force: true });
+        if (tabs.has(id)) throw new Error(t('The tab is still open.'));
+      } else if (serversFor(folder)?.persistent) {
+        await serversFor(folder).stopPersistentTab(id, folder);
+      }
       await removeWorktree(repo, folder);
     } catch (error) {
       return fail(

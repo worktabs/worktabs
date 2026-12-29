@@ -1095,3 +1095,27 @@ test('a tab that chose no account shows the standard sign-in of every agent with
   await f.lifecycle.start(started);
   assert.deepEqual(shown(started), ['own']);
 });
+
+test('closing a disconnected SSH tab waits for a successful stop before forgetting it', async () => {
+  const errors = [];
+  const { lifecycle, manager, open } = setup({ stopFailed: error => errors.push(error.message) });
+  const tab = open('remote');
+  manager.persistent = true;
+  manager.stopPersistentTab = async () => { throw new Error('offline'); };
+  await lifecycle.close(tab.id);
+  assert.equal(await lifecycle.closeTogether([tab.id], 'repo'), false);
+  await assert.rejects(lifecycle.close(tab.id, { force: true }), /offline/);
+  assert.deepEqual(errors, ['offline', 'offline']);
+  assert.equal(lifecycle.tabs.get(tab.id), tab);
+  const done = deferred();
+  manager.stopPersistentTab = (id, dir) => {
+    assert.deepEqual([id, dir], [tab.id, tab.folder]);
+    return done.promise;
+  };
+  const closing = lifecycle.close(tab.id);
+  await flush();
+  assert.equal(lifecycle.tabs.get(tab.id), tab);
+  done.resolve();
+  await closing;
+  assert.equal(lifecycle.tabs.has(tab.id), false);
+});
