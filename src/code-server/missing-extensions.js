@@ -49,22 +49,36 @@ function createMissingExtensions({ configuredExtensions, records, localTarget, l
     return message;
   }
 
-  function failedInstalls() {
+  // Forgets the failures of extensions taken out of `extensions` or imported as a snapshot since.
+  // Settings and Retry read the same map, so they lose them here too.
+  function pruneFailures() {
     const configured = new Set(configuredExtensions().map((each) => each.toLowerCase()));
+    for (const [target, byId] of missingByTarget) {
+      const failed = [...byId].filter(([, missing]) => missing.reason === 'failed').map(([id]) => id);
+      if (!failed.length) continue;
+      let imported;
+      try { imported = new Set(records(target).map((record) => record.id)); }
+      catch { imported = new Set(); }
+      for (const id of failed) if (!configured.has(id) || imported.has(id)) byId.delete(id);
+    }
+  }
+
+  // The failures for the side bar's card, which stays closed after × until the next one.
+  function listFailures() {
+    if (dismissed) return [];
     const items = [];
     for (const [target, byId] of missingByTarget) {
-      let imported = null;
       for (const [id, missing] of byId) {
-        if (missing.reason !== 'failed') continue;
-        if (!imported) {
-          try { imported = new Set(records(target).map((record) => record.id)); }
-          catch { imported = new Set(); }
-        }
-        if (!configured.has(id) || imported.has(id)) byId.delete(id);
-        else items.push({ id, target, local: target === localTarget(), ...(missing.distros ? { distros: missing.distros } : {}) });
+        if (missing.reason === 'failed') items.push({ id, target, local: target === localTarget(), ...(missing.distros ? { distros: missing.distros } : {}) });
       }
     }
-    return dismissed ? [] : items;
+    return items;
+  }
+
+  // What the side bar asks for on every push: this is when removed and imported extensions are forgotten.
+  function failedInstalls() {
+    pruneFailures();
+    return listFailures();
   }
 
   function dismissFailedInstalls() {
@@ -72,7 +86,7 @@ function createMissingExtensions({ configuredExtensions, records, localTarget, l
     changed();
   }
 
-  return { missingReason, rememberMissing, galleryInstalled, galleryFailed, failedInstalls, dismissFailedInstalls };
+  return { missingReason, rememberMissing, galleryInstalled, galleryFailed, pruneFailures, listFailures, failedInstalls, dismissFailedInstalls };
 }
 
 module.exports = { createMissingExtensions };

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { createExtensionManagement } = require('../src/code-server/extension-management');
+const { createMissingExtensions } = require('../src/code-server/missing-extensions');
 const { AGENTS } = require('../src/agents/agents');
 const { ExtensionImports, readFolder, readVsix } = require('../src/code-server/extension-imports');
 const { UpdateCoordinator } = require('../src/code-server/update-coordinator');
@@ -1280,6 +1281,74 @@ test('a dismissed failure stays in Settings while the sidebar forgets removed an
 
   service.galleryFailed('acme.tool', 'linux-x64', null, new Error('offline'), 'Kali');
   assert.deepEqual(updates.at(-1), [{ id: 'acme.tool', target: 'linux-x64', local: false, distros: ['Ubuntu', 'Kali'] }]);
+});
+
+test('a failure of a removed or imported extension lasts until the side bar’s list is next read, and does not come back', async () => {
+  let pushes = 0;
+  const { service, config, importer } = openVsxSetup({ changed: () => pushes++ });
+  /** @type {{ id: string }[]} */
+  let imported = [];
+  let lookups = 0;
+  importer.records = () => { lookups++; return imported; };
+  const reason = () => service.extensionState().rows.find((row) => row.id === 'acme.tool')?.missing?.reason ?? null;
+  const removed = [() => { config.resolvedExtensions = []; }, () => { config.resolvedExtensions = ['Acme.Tool']; }];
+  const snapshot = [() => { imported = [{ id: 'acme.tool' }]; }, () => { imported = []; }];
+  for (const [leave, comeBack] of [removed, snapshot]) {
+    config.resolvedExtensions = ['Acme.Tool'];
+    service.galleryFailed('acme.tool', 'win32-x64', null, new Error('offline'));
+    // Gone and back with no read between: still failed.
+    leave();
+    comeBack();
+    assert.equal(reason(), 'failed');
+    leave();
+    pushes = 0;
+    assert.deepEqual(service.failedInstalls(), []);
+    comeBack();
+    assert.equal(reason(), null);
+    assert.deepEqual(service.failedInstalls(), []);
+    await assert.rejects(service.retryExtension('acme.tool', 'win32-x64'), /The extension changed/);
+    assert.equal(pushes, 0, 'reading the list announces no change');
+  }
+
+  // One lookup of the snapshots per target with a failure; one that cannot be read keeps its failures.
+  config.resolvedExtensions = ['acme.tool', 'acme.other'];
+  for (const id of ['acme.tool', 'acme.other']) service.galleryFailed(id, 'win32-x64', null, new Error('offline'));
+  service.galleryFailed('acme.tool', 'linux-x64', null, new Error('offline'), 'Ubuntu');
+  lookups = 0;
+  assert.equal(service.failedInstalls().length, 3);
+  assert.equal(lookups, 2);
+  importer.records = (/** @type {string} */ target) => { if (target === 'win32-x64') throw new Error('state.json'); return [{ id: 'acme.tool' }]; };
+  assert.deepEqual(service.failedInstalls().map((item) => `${item.id} ${item.target}`), ['acme.tool win32-x64', 'acme.other win32-x64']);
+});
+
+test('listing the failed installs changes nothing; pruning drops the failures of removed and imported extensions alone', () => {
+  let configured = ['acme.tool', 'acme.removed', 'acme.imported', 'acme.held', 'acme.none'];
+  let lookups = 0, pushes = 0;
+  const missing = createMissingExtensions({
+    configuredExtensions: () => configured, records: () => { lookups++; return [{ id: 'acme.imported' }, { id: 'acme.held' }]; },
+    localTarget: () => 'win32-x64', log: () => {}, changed: () => pushes++,
+  });
+  const reasons = () => ['acme.tool', 'acme.removed', 'acme.imported', 'acme.held', 'acme.none'].map((id) => missing.missingReason(id, 'win32-x64')?.reason ?? null);
+  missing.rememberMissing('acme.held', 'win32-x64', { reason: 'held', days: 7, version: '1.0.0', published: '2026-12-17T00:00:00.000Z', eligibleAt: null });
+  missing.rememberMissing('acme.none', 'win32-x64', { reason: 'unavailable', vscode: '1.140.0' });
+  assert.deepEqual(missing.failedInstalls(), []);
+  assert.equal(lookups, 0, 'no failure, no lookup');
+  for (const id of ['acme.tool', 'acme.removed', 'acme.imported']) missing.galleryFailed(id, 'win32-x64', null, new Error('offline'));
+  configured = ['acme.tool'];
+  pushes = 0;
+  const listed = [{ id: 'acme.tool', target: 'win32-x64', local: true }, { id: 'acme.removed', target: 'win32-x64', local: true }, { id: 'acme.imported', target: 'win32-x64', local: true }];
+  assert.deepEqual([missing.listFailures(), missing.listFailures()], [listed, listed]);
+  assert.deepEqual(reasons(), ['failed', 'failed', 'failed', 'held', 'unavailable']);
+  assert.equal(lookups, 0);
+  // A card closed with × still has its failures pruned.
+  missing.dismissFailedInstalls();
+  assert.deepEqual(missing.listFailures(), []);
+  pushes = 0;
+  missing.pruneFailures();
+  assert.deepEqual(reasons(), ['failed', null, null, 'held', 'unavailable']);
+  assert.deepEqual([lookups, pushes], [1, 0]);
+  missing.galleryFailed('acme.tool', 'win32-x64', null, new Error('offline'));
+  assert.deepEqual(missing.listFailures(), listed.slice(0, 1));
 });
 
 test('Retry replaces a failure with an unavailable release and rejects a stale retry', async () => {
