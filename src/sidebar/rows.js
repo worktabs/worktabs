@@ -177,21 +177,30 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   function renderFolder(folder, loose = false) {
     const { tab } = folder;
     const badge = tab ? badgeOf(tab) : 'closed';
-    const name = folderName(folder);
     const branch = branchOf(folder);
+    const name = folder.main ? branch || 'HEAD' : folderName(folder);
+    const home = folder.main && t('Main worktree');
     // Keep the worktree highlighted when the chat shows a subagent with no row in Projects.
     // While the Harness view covers the tab, its repository's row is the one marked.
     const active = tab && tab.active && !state.harness?.open ? ((tab.conversations || []).some((c) => c.shown && !c.subagent) ? ' active holds-shown' : ' active') : '';
     const row = el('div', `row worktree${tab ? ' open' : ''}${active}${badge === 'waiting' ? ' attention' : ''}`);
     row.setAttribute('role', 'treeitem');
     row.dataset.folder = folder.path;
-    row.title = [folder.path, branch && t('Branch: {branch}', { branch }), `${LABELS[badge]}${tab && tab.error ? `: ${tab.error}` : ''}`].filter(Boolean).join('\n');
-    row.append(el('span', `dot ${badge}`), el('span', 'name', name));
+    row.title = [folder.path, home, branch && t('Branch: {branch}', { branch }), `${LABELS[badge]}${tab && tab.error ? `: ${tab.error}` : ''}`].filter(Boolean).join('\n');
+    row.append(el('span', `dot ${badge}`));
+    if (home) {
+      const mark = el('span', 'worktree-home');
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', home);
+      mark.append(icon('home'));
+      row.append(mark);
+    }
+    row.append(el('span', 'name', name));
     if (loose) appendWslTag(row, folder.path);
     // The branch, unless the name already says it: a worktree the side bar adds is named after its
     // branch, slashes as dashes (worktreeFolder in worktrees.js). The row keeps its width for the
     // name and the pull request.
-    if (branch && branch.replace(/\//g, '-') !== name) row.append(el('span', 'detail branch', branch));
+    if (!folder.main && branch && branch.replace(/\//g, '-') !== name) row.append(el('span', 'detail branch', branch));
     if (folder.counts) appendCounts(row, folder.counts);
     if (folder.issue) row.append(numberButton(folder, 'issue'));
     // The branch's pull request, when it has one. The one it was made from shows by its number

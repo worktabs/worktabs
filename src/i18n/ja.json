@@ -208,6 +208,7 @@
   "{branch} has {count} commits that no other branch, remote, or tag has. Deleting the branch too loses them.": "{branch} には、ほかのブランチ・リモート・タグにないコミットが {count} 個あります。ブランチも削除すると、それらを失います。",
   "1 commit is on no branch. Removing the worktree loses it.": "どのブランチにもないコミットが 1 個あります。削除すると失われます。",
   "{count} commits are on no branch. Removing the worktree loses them.": "どのブランチにもないコミットが {count} 個あります。削除すると失われます。",
+  "Main worktree": "メインの worktree",
   "Branch: {branch}": "ブランチ: {branch}",
   "The folder is gone. This removes the record of the worktree that git still keeps.": "フォルダはもうありません。git に残っている worktree の記録を消します。",
   "{branch} has 1 commit that no other branch, remote, or tag has, but it is in PR #{number}.": "{branch} には、ほかのブランチ・リモート・タグにないコミットが 1 個ありますが、どれも PR #{number} に残っています。",

@@ -208,9 +208,10 @@ Without ghq, the first clone at a place (Windows, macOS, or a WSL distro) asks f
 
 ### Worktrees
 
-A row shows the folder name and, next to it, the branch name.
+A house icon marks the main worktree, the repository folder itself. Its row shows the current branch or `HEAD` when detached. You can still search for `primary`.
 
-- The main worktree (the repository folder itself) shows as `primary`. Its folder name is the same as the repository name, and `main` would be confused with the branch.
+Other worktrees show the folder name followed by the branch name.
+
 - A folder named `<repository name>-<name>` next to the repository shows only `<name>` (`feat-x` for `worktabs-feat-x`).
 - When the folder name is the same as the branch name (including with `/` changed to `-`), the branch name is not shown, because worktrees added from the sidebar are named after the branch (`feat-x` for `feat/x`). Hover over the row to see the branch name.
 - Click to open it as a tab (code-server starts in about 1 second). If it is already open, the app switches to that tab.

@@ -51,6 +51,21 @@ function setup({ select = {}, state = {} } = {}) {
   return { rows, calls, activityClocks };
 }
 
+test('Projects marks the main worktree with a house and shows the current branch once', () => {
+  const { rows } = setup({ select: { branchOf: model.branchOf } });
+  const folder = { path: '/repo', name: 'primary', main: true, branch: 'main' };
+  const row = rows.renderFolder({ ...folder, tab: { server: 'running', branch: 'feature/editor' } });
+  assert.equal(row.querySelector('.worktree-home').getAttribute('aria-label'), 'Main worktree');
+  assert.equal(row.querySelector('.name').textContent, 'feature/editor');
+  assert.equal(row.querySelector('.branch'), null);
+  assert.match(row.title, /Main worktree\nBranch: feature\/editor/);
+  assert.equal(rows.renderFolder({ ...folder, branch: null }).querySelector('.name').textContent, 'HEAD');
+  const linked = rows.renderFolder({ ...folder, main: false, name: 'editor' });
+  assert.equal(linked.querySelector('.worktree-home'), null);
+  assert.equal(linked.querySelector('.name').textContent, 'editor');
+  assert.equal(linked.querySelector('.branch').textContent, 'main');
+});
+
 test('Projects shows just the positive Git counts, with exact totals on hover and for screen readers', () => {
   const { rows } = setup();
   const folder = { path: '/repo', name: 'primary', main: true, branch: 'main' };

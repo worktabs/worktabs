@@ -677,6 +677,9 @@ main [role='tree'] {
 }
 
 .row.worktree .name { flex-shrink: 0.4; }
+.worktree-home { display: flex; flex: none; }
+.worktree-home .icon { width: 14px; height: 14px; }
+.row.worktree .worktree-home + .name,
 .row.worktree .name:has(+ .git-counts) { flex-shrink: 1; }
 .row.worktree .branch { flex-shrink: 1.5; }
 .row.worktree .pull { margin-left: auto; }
@@ -808,6 +811,14 @@ main [role='tree'] {
   .row.worktree .pull > .icon:not(.checks) { display: none; }
   .row.worktree .pull { padding: 0; }
   .row.repo .gh.close-all + .gh { margin-left: 0; }
+}
+
+@container tree (max-width: 204px) {
+  .row.worktree:has(.worktree-home):has(.gh + .close) {
+    &:not(:hover, :focus-within, :has(.restoring-focus)) .gh { display: none; }
+    &:not(:hover, :focus-within, :has(.restoring-focus)) .close { margin-left: auto; }
+    &:is(:hover, :focus-within, :has(.restoring-focus)) .git-counts { display: none; }
+  }
 }
 
 /* What a repository has instead of rows (loading, none, or git's message for why they cannot be
