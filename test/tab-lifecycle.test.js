@@ -761,6 +761,20 @@ test('a server that ends during a confirmation cancels what was asked', async ()
   }
 });
 
+test('a suspend looks again once it is approved, as the tab can stop or restart before it goes on', async () => {
+  for (const [change, server] of [['stop', 'stopped'], ['restartNow', 'running']]) {
+    const { lifecycle, events, open } = setup();
+    const tab = open('a');
+    await lifecycle.start(tab);
+    const pending = lifecycle.suspend(tab, { force: true });
+    const changed = lifecycle[change](tab);
+    await pending;
+    await changed;
+    assert.equal(tab.server, server);
+    assert.ok(!events.some(([name, , state]) => name === 'placeholder' && state === 'suspended'), change);
+  }
+});
+
 test('canceling a risk confirmation leaves the running server and tab intact', async () => {
   const { lifecycle, events, open } = setup({ confirm: async () => false });
   const tab = open('a');
@@ -1274,6 +1288,19 @@ test('a group close takes a tab whose run its persistent stop ended, and leaves 
   f.stopping.resolve();
   assert.equal(await pending, true);
   assert.deepEqual([...f.lifecycle.tabs.values()], [restarted]);
+});
+
+test('a group close does not stop a persistent editor that restarted during the confirmation', async () => {
+  const approval = deferred();
+  const f = await setupStopping({ confirmTogether: () => approval.promise });
+  f.stopping.resolve();
+  const pending = f.lifecycle.closeTogether([f.tab.id], 'repo');
+  await f.lifecycle.restartNow(f.tab);
+  approval.resolve(true);
+  assert.equal(await pending, true);
+  assert.deepEqual(f.stopped, []);
+  assert.deepEqual([...f.lifecycle.tabs.values()], [f.tab]);
+  assert.equal(f.tab.server, 'running');
 });
 
 test('a group close stops nothing else when a persistent stop fails or its tab reconnects, and can be asked again', async () => {
