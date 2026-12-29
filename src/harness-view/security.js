@@ -75,6 +75,8 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   // Older parts of the Report's history that nothing has needed yet, newest first.
   /** @type {any[][]} */
   let unjoined = [];
+  /** @type {WeakMap<any[], { agent: boolean, process: boolean }>} */
+  const sendersOf = new WeakMap();
   let renderTimer = null;
   // How long the last drawing took, in milliseconds.
   let drawing = 0;
@@ -393,6 +395,22 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
   function setReportRecords(records) {
     state.report.records = records;
     unjoined = [];
+  }
+
+  /** @param {any[]} rows @returns {{ agent: boolean, process: boolean }} whether any row names its agent, and its process */
+  function senders(rows) {
+    return { agent: rows.some((row) => row.source.agent), process: rows.some((row) => row.source.process) };
+  }
+
+  // The same for the Report's history, by part. The Live tab needs it at every drawing, and the
+  // history can hold a million rows: an array of records is never changed in place, so each is
+  // looked through once, and the parts are not joined for this.
+  function historySenders() {
+    return [state.report.records, ...unjoined].map((records) => {
+      const known = sendersOf.get(records) ?? senders(records);
+      sendersOf.set(records, known);
+      return known;
+    });
   }
 
   // Reads the history of the period chosen, up to now. It comes in parts, newest first, and the
@@ -1370,9 +1388,9 @@ function createSecurityView({ host, schedule = (fn, ms) => setTimeout(fn, ms), n
     renderStatus();
     renderPrompts();
     // Until a path tells which agent or process sent a connection, its filter, chart and column say nothing.
-    const all = [...state.rows.values(), ...state.open, ...reportRecords()];
-    $('security-view').classList.toggle('sec-no-agents', !all.some((row) => row.source.agent));
-    $('security-view').classList.toggle('sec-no-processes', !all.some((row) => row.source.process));
+    const named = [senders([...state.rows.values()]), senders(state.open), ...historySenders()];
+    $('security-view').classList.toggle('sec-no-agents', !named.some((rows) => rows.agent));
+    $('security-view').classList.toggle('sec-no-processes', !named.some((rows) => rows.process));
     if (state.tab === 'report') renderReport();
     else renderLive();
   }

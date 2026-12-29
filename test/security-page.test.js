@@ -756,6 +756,129 @@ test('the parts of a long period are joined once when no drawing falls between t
   }
 });
 
+// The classes that hide the agent and the process controls of both tabs, as [agents, processes] shown.
+const shown = (/** @type {any} */ $) => ['sec-no-agents', 'sec-no-processes'].map((name) => !$('security-view').classList.contains(name));
+const agent = { source: { agent: 'claude' } };
+const program = { source: { process: 'sync.exe' } };
+
+test('an agent or a process known only from the Report’s history shows its controls in the Live tab, until its last row leaves', async () => {
+  const { view, flush, $, data, history, emit, clock } = setup();
+  const update = (/** @type {any} */ fields) => emit('update', { records: [], core: { state: 'active' }, ...fields });
+  const period = async (/** @type {string} */ value) => {
+    selectTab($, 'report');
+    $('sec-period').querySelectorAll('button').find((/** @type {any} */ node) => node.value === value).click();
+    await flush();
+    selectTab($, 'live');
+    await flush();
+  };
+  data.records = [];
+  data.open = [];
+  history.records = [record(1, { time: NOW - 20 * 24 * HOUR, ...agent }), record(2, { time: NOW - 23 * HOUR, ...program }), record(3)];
+  view.show(true);
+  await flush();
+  assert.deepEqual(shown($), [false, false], 'nothing is read before the Report opens');
+  await period('30d');
+  assert.deepEqual(shown($), [true, true]);
+  // Another period replaces the history.
+  await period('1d');
+  assert.deepEqual(shown($), [false, true]);
+  // A late record brings the agent, and two hours on the process is older than the period.
+  update({ history: [record(4, { time: NOW, ...agent })] });
+  await flush();
+  assert.deepEqual(shown($), [true, true]);
+  clock.now = NOW + 2 * HOUR;
+  update({ history: [record(5, { time: clock.now })] });
+  await flush();
+  assert.deepEqual(shown($), [true, false]);
+  update({ historyCleared: true });
+  await flush();
+  assert.deepEqual(shown($), [false, false]);
+  // The Live tab's own rows and its open connections count too, each for itself.
+  update({ records: [record(6, program)] });
+  await flush();
+  assert.deepEqual(shown($), [false, true]);
+  update({ open: [connection('1:1', agent)] });
+  await flush();
+  assert.deepEqual(shown($), [true, true]);
+  update({ open: [] });
+  await flush();
+  assert.deepEqual(shown($), [false, true]);
+});
+
+test('the oldest row of a full history takes its agent’s controls along when a new record pushes it out', async () => {
+  const { view, flush, $, data, history, emit } = setup();
+  data.records = [];
+  data.open = [];
+  const plain = record(0);
+  history.records = Array.from({ length: 1_000_000 }, (_, i) => ({ ...plain, id: i + 1, time: NOW - HOUR }));
+  history.records[0] = record(1, { time: NOW - HOUR, ...agent });
+  view.show(true);
+  await flush();
+  selectTab($, 'report');
+  await flush();
+  selectTab($, 'live');
+  await flush();
+  assert.deepEqual(shown($), [true, false]);
+  emit('update', { records: [], core: { state: 'active' }, history: [record(1_000_001, { time: NOW })] });
+  await flush();
+  assert.equal(view.state.report.records.length, 1_000_000);
+  assert.deepEqual(shown($), [false, false]);
+});
+
+test('parts of the history still arriving show their agent in the Live tab before the last one is read', async () => {
+  const { view, flush, $, data, history } = setup();
+  data.records = [];
+  data.open = [];
+  history.records = [record(1, program), record(2, agent), record(3)];
+  history.split = [3, 2];
+  /** @type {(() => void)[]} */
+  const gates = [];
+  const hold = () => { history.gate = new Promise((resolve) => { gates.push(() => resolve(undefined)); }); };
+  view.show(true);
+  await flush();
+  hold();
+  selectTab($, 'report');
+  selectTab($, 'live');
+  await flush();
+  for (const [part, expected] of [[false, false], [true, false], [true, true]].entries()) {
+    hold();
+    gates[part]();
+    await flush();
+    assert.deepEqual(shown($), expected, `part ${part + 1}`);
+  }
+});
+
+test('drawing the Live tab again does not read an unchanged history', async () => {
+  // [rows that name an agent, rows that name a process], by index.
+  for (const [agents, processes] of [[[], []], [[0], [0]], [[999], []], [[], [999]]]) {
+    const { view, flush, $, data, history } = setup();
+    data.records = [];
+    data.open = [];
+    history.records = Array.from({ length: 1000 }, (_, i) => record(i + 1, {
+      time: NOW - HOUR + i, source: { agent: agents.includes(i) ? 'claude' : null, process: processes.includes(i) ? 'sync.exe' : null },
+    }));
+    view.show(true);
+    await flush();
+    selectTab($, 'report');
+    await flush();
+    // Replaced whole, as a read does, with rows that count each look at their source.
+    let reads = 0;
+    view.state.report.records = view.state.report.records.map((/** @type {any} */ row) => {
+      const { source, ...rest } = row;
+      return Object.defineProperty(rest, 'source', { get: () => { reads++; return source; } });
+    });
+    selectTab($, 'live');
+    await flush();
+    const expected = [agents.length > 0, processes.length > 0];
+    assert.deepEqual(shown($), expected);
+    assert.ok(reads > 0 && reads <= 2000, `the first drawing reads the history, ${reads} looks`);
+    reads = 0;
+    for (let i = 0; i < 5; i++) view.render();
+    assert.equal(reads, 0);
+    assert.deepEqual(shown($), expected);
+  }
+});
+
 test('a period chosen while older parts are on their way drops what the first read brought', async () => {
   const { view, flush, $, history } = setup();
   history.split = [15, 8];
