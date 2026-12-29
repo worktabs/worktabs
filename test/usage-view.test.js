@@ -7,6 +7,8 @@ const { runGit } = require('../src/commands');
 const { placeFolders, gitPlace, guessRepo, usageRows, timeRows, usageData, within, keyOf, repoName } = require('../src/usage/usage-view');
 const { TokenUsage, dayOf } = require('../src/usage/token-usage');
 const { ActivityLog } = require('../src/conversations/activity-log');
+const usageModel = require('../src/harness-view/usage-model');
+const timeModel = require('../src/harness-view/time-model');
 
 const root = path.resolve('/work');
 const repo = path.join(root, 'app');
@@ -183,4 +185,69 @@ test('usageData adds the Time view\'s rows when Activity is recorded, placing th
   const data = await usageData(usage, { known: [{ folder: repo, repo }, { folder: sibling, repo }], active: { repo, folder: repo }, activity });
   assert.deepEqual(data.time, { repos: ['app'], rows: [[dayOf(now), 0, 1, 60000, 0, 0, 0, 0, [], []]] });
   assert.equal((await usageData(usage, { known: [], active: null })).time, undefined);
+});
+
+test('the page reads each field of the rows where usageRows puts it', () => {
+  const counts = (/** @type {number} */ n) => [n, n * 10, n * 100, n * 1000, 1];
+  const days = {
+    '2026-12-10': {
+      [repo]: { main: { claude: { m: counts(1), unused: counts(0) }, codex: { g: counts(2) } } },
+      [sibling]: { '': { claude: { m: counts(3) } } },
+      [path.join(root, 'plain')]: { '': { codex: { g: counts(4) } } },
+    },
+    '2026-12-20': { [repo]: { main: { claude: { m: counts(5) } } } },
+  };
+  const places = new Map([[repo, { repo, worktree: repo }], [sibling, { repo, worktree: sibling }]]);
+  const sent = JSON.parse(JSON.stringify(usageRows(days, places, { repo, folder: sibling }, new Date(2026, 11, 20, 12).getTime())));
+  const read = (/** @type {string} */ scope, /** @type {'daily' | 'monthly'} */ period = 'daily') => {
+    const { tiles, columns, models, repos } = usageModel.summarize(sent, { scope, period, breakdown: 'repo' });
+    const { input, output, cacheRead, cacheWrite, agents } = tiles.recent;
+    return {
+      parts: [input, output, cacheRead, cacheWrite], agents, today: tiles.today.total,
+      columns: columns.filter((column) => column.total).map((column) => [column.key, column.values]),
+      models: models.map((item) => [item.name, item.provider, item.total]), repos: repos.map((item) => [item.name, item.total]),
+    };
+  };
+  assert.deepEqual(read('all'), {
+    parts: [15, 150, 1500, 15000], agents: { claude: 9999, codex: 6666 }, today: 5555,
+    columns: [['2026-12-10', [6666, 4444]], ['2026-12-20', [5555, 0]]],
+    models: [['m', 'claude', 9999], ['g', 'codex', 6666]], repos: [['app', 12221], [null, 4444]],
+  });
+  assert.deepEqual(read('repo', 'monthly'), {
+    parts: [11, 110, 1100, 11000], agents: { claude: 9999, codex: 2222 }, today: 5555,
+    columns: [['2026-12', [12221]]], models: [['m', 'claude', 9999], ['g', 'codex', 2222]], repos: [['app', 12221]],
+  });
+  assert.deepEqual(read('worktree'), {
+    parts: [3, 30, 300, 3000], agents: { claude: 3333, codex: 0 }, today: 0,
+    columns: [['2026-12-10', [3333]]], models: [['m', 'claude', 3333]], repos: [['app', 3333]],
+  });
+});
+
+test('the page reads each field of the rows where timeRows puts it', () => {
+  const minute = 60 * 1000;
+  const places = new Map([[repo, { repo, worktree: repo }], [sibling, { repo, worktree: sibling }]]);
+  const sent = JSON.parse(JSON.stringify(timeRows([
+    { day: '2026-12-10', folder: repo, work: 240 * minute, approval: 10 * minute, prompt: 30 * minute, approvals: 2, prompts: 1, approvalTimes: [60, 640], promptTimes: [1800] },
+    { day: '2026-12-20', folder: sibling, work: 60 * minute, approval: 5 * minute, prompt: 0, approvals: 1, prompts: 0, approvalTimes: [300], promptTimes: [] },
+    { day: '2026-12-20', folder: path.join(root, 'plain'), work: 0, approval: 0, prompt: 20 * minute, approvals: 1, prompts: 2, approvalTimes: [900], promptTimes: [400, 800] },
+  ], places, { repo, folder: sibling }, new Date(2026, 11, 20, 12).getTime())));
+  const read = (/** @type {string} */ scope, /** @type {'daily' | 'monthly'} */ period = 'daily') => {
+    const { tiles, columns, repos } = timeModel.summarize(sent, '2026-12-20', { scope, period });
+    return {
+      work: tiles.work / minute, waiting: tiles.waiting / minute, medians: [tiles.approvalMedian, tiles.promptMedian],
+      approvals: Math.round(tiles.approvalsPerDay * (period === 'daily' ? 30 : 354)),
+      columns: columns.filter((column) => column.total).map((column) => [column.key, column.work / minute, column.approval / minute, column.prompt / minute]),
+      repos: repos.map((item) => [item.name, item.waiting / minute]),
+    };
+  };
+  assert.deepEqual(read('all'), {
+    work: 300, waiting: 65, medians: [470, 800], approvals: 4,
+    columns: [['2026-12-10', 240, 10, 30], ['2026-12-20', 60, 5, 20]], repos: [['app', 45], [null, 20]],
+  });
+  assert.deepEqual(read('repo', 'monthly'), {
+    work: 300, waiting: 45, medians: [300, 1800], approvals: 3, columns: [['2026-12', 300, 15, 30]], repos: [['app', 45]],
+  });
+  assert.deepEqual(read('worktree'), {
+    work: 60, waiting: 5, medians: [300, null], approvals: 1, columns: [['2026-12-20', 60, 5, 0]], repos: [['app', 5]],
+  });
 });
