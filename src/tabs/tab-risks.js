@@ -21,14 +21,15 @@ function stopWords(action, name) {
 function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, persistent = (_tab) => false,
   hosted = (_tab) => false, now = Date.now }) {
   // Number of editors with unsaved changes in the tab's VS Code (0 when it is not running), or null
-  // when the page does not say. A page that crashed or went away has nothing left to save.
+  // when the page does not say. A page that crashed, or whose tab was closed meanwhile, has nothing
+  // left to save.
   async function unsavedEditors(tab) {
     const contents = tab.view.webContents;
-    const gone = () => tab.server !== 'running' || contents.isDestroyed() || contents.isCrashed();
+    const gone = () => tab.server !== 'running' || contents.isCrashed();
     if (gone()) return 0;
     const answer = contents.executeJavaScript("document.querySelectorAll('.tabs-container .tab.dirty').length").catch(() => null);
     const count = await within(answer, ANSWER_LIMIT_MS, null);
-    return count === null && gone() ? 0 : count;
+    return count === null && (tabs.get(tab.id) !== tab || gone()) ? 0 : count;
   }
 
   async function stopRisks(tab, quitting = false, closing = false) {

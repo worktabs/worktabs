@@ -229,11 +229,13 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
       const codexActive = running && codexInstalled && !tab.codexObserved && !tab.codexOff
         ? ((await callHelper(tab.id, '/codex-active', {}, { result: true }))?.active ?? null)
         : false;
-      checked.push({ tab, risks, codexActive });
+      checked.push({ tab, running, risks, codexActive });
     }
-    // A tab checked first can have started a turn while the pages of the others took their time.
-    for (const { tab, risks, codexActive } of checked) {
-      const reason = idleWaitReason(tab, { risks: [...risks, ...sessionRisks(conversations(tab.id))], codexActive });
+    // A tab can have started a turn, or come up unchecked, while the pages of the others took their
+    // time.
+    for (const { tab, running, risks, codexActive } of checked) {
+      const now = [...risks, ...sessionRisks(conversations(tab.id))];
+      const reason = !running && tab.server === 'running' ? 'busy' : idleWaitReason(tab, { risks: now, codexActive });
       if (!reason) continue;
       if (agent && reason === 'busy' && tab.server === 'running' && !agentTurn(tab, agent)) {
         deferrable.push(tab);
