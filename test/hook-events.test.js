@@ -15,7 +15,7 @@ test('Linux paths from a tab in WSL are read through \\\\wsl.localhost', () => {
   assert.equal(localHookInput('/src/app', input), input);
 });
 
-function setup({ exists = (target) => target !== '/gone' } = {}) {
+function setup({ exists = (target) => target !== '/gone', workPlaces = { worked: () => {} } } = {}) {
   const hooks = new EventEmitter();
   const calls = [];
   const record = (name) => (...args) => calls.push([name, ...args]);
@@ -30,7 +30,7 @@ function setup({ exists = (target) => target !== '/gone' } = {}) {
     accountUsage: new AccountUsage({ trackers: { claude: { take: () => true }, codex: { take: () => false } } }),
     usagePolling: { refresh: record('poll') }, pushState: record('push'), onToolUsed: record('tool'),
     conversationStarted: (tab) => calls.push(['started', tab.id]), helperRegistered: record('helper'), readTheme: (tab) => calls.push(['theme', tab.id]),
-    reveal: record('reveal'), exists,
+    reveal: record('reveal'), exists, workPlaces,
     // The agents' record is always kept (#517); these tests look at the rest.
     harness: { takeHook: () => {}, takeCodex: () => {}, takeTranscript: () => {} },
   });
@@ -102,4 +102,49 @@ test('a reveal opens only a path that is there, of a tab that is open', () => {
   hooks.emit('theme', 'local');
   hooks.emit('theme', 'closed');
   assert.deepEqual(calls, [['reveal', '/src/app/a.txt'], ['theme', 'local']]);
+});
+
+test('the folders tool calls worked in are read as the system the agent runs on spells them (#738)', () => {
+  const seen = [];
+  const { hooks } = setup({ workPlaces: { worked: (tab, id, folders) => seen.push([tab.id, id, folders]) } });
+  const bash = { hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Bash', cwd: '/home/me/app', tool_input: { command: 'cd ../app-fix && make' } };
+  hooks.emit('hook', 'wsl', bash, 1);
+  // A subagent's hook carries its parent's session.
+  hooks.emit('hook', 'wsl', { ...bash, agent_id: 'child', tool_name: 'Edit', tool_input: { file_path: '/home/me/app-docs/a.md' } }, 1);
+  hooks.emit('codex', 'wsl', { threadId: 't', state: 'working', cwd: '/home/me/app-fix' }, 2);
+  hooks.emit('codex', 'wsl', { threadId: 't', state: 'done', loaded: true, cwd: '/home/me/app-fix' }, 2);
+  hooks.emit('codex', 'wsl', { threadId: 't', state: 'idle', cwd: '/home/me/app-fix' }, 2);
+  const root = '\\\\wsl.localhost\\Ubuntu\\home\\me\\';
+  assert.deepEqual(seen, [
+    ['wsl', 's', [`${root}app-fix`]], ['wsl', 's', [`${root}app-docs`]], ['wsl', 'codex:wsl:t', [`${root}app-fix`]],
+  ]);
+});
+
+test('a tool call\'s folders are read from where it began, which only its first hook says (#738)', () => {
+  const seen = [];
+  const { hooks } = setup({ workPlaces: { worked: (_tab, _id, folders) => seen.push(folders) } });
+  const call = (hook_event_name, tool_use_id, command, cwd) => hooks.emit('hook', 'wsl',
+    { hook_event_name, session_id: 's', tool_name: 'Bash', tool_use_id, tool_input: { command }, cwd }, 1);
+  call('PreToolUse', 'a', 'cd task && ls', '/home/me/app');
+  call('PreToolUse', 'b', 'cd ../.. && ls', '/home/me/app/x/y');
+  call('PermissionRequest', 'a', 'cd task && ls', '/home/me/app');
+  call('PostToolUse', 'a', 'cd task && ls', '/home/me/app/task');
+  call('PostToolUse', 'b', 'cd ../.. && ls', '/home/me/app');
+  const root = '\\\\wsl.localhost\\Ubuntu\\home\\me\\app';
+  assert.deepEqual(seen, [[`${root}\\task`], [root]]);
+});
+
+test('an SSH tab\'s folders are the host\'s, and a folder on another host is never asked of git', () => {
+  const seen = [];
+  const { hooks, tabs } = setup({ workPlaces: { worked: (_tab, _id, folders) => seen.push(...folders) } });
+  tabs.set('ssh', { id: 'ssh', folder: localPath('ssh://box/home/me/app', '/home/me/app'), server: 'running' });
+  hooks.emit('hook', 'ssh', { hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Bash', cwd: '/home/me/app',
+    tool_input: { command: 'git -C ../app-fix status' } }, 1);
+  assert.deepEqual(seen, [localPath(tabs.get('ssh').folder, '/home/me/app-fix')]);
+  if (process.platform !== 'win32') return;
+  seen.length = 0;
+  tabs.set('win', { id: 'win', folder: 'C:\\src\\app', server: 'running' });
+  hooks.emit('hook', 'win', { hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Bash', cwd: 'C:\\src\\app',
+    tool_input: { command: 'git -C //evil/share status; git -C /d/other log' } }, 1);
+  assert.deepEqual(seen, ['D:\\other']);
 });

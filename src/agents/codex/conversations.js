@@ -115,6 +115,14 @@ function handle(store, tabId, input, procId) {
     store.emit('assignment-end', tabId, id, procId, turn, input.outcome, input.report);
   }
   store.emit('change', tabId);
+  return true;
+}
+
+// `cwd` is the folder of the last command, or the thread's before any. A thread only loaded or idle
+// has not worked there just now.
+function workFolders(input) {
+  const live = !input.loaded && (['working', 'waiting'].includes(input.state) || Boolean(input.outcome));
+  return live && typeof input.cwd === 'string' && input.cwd ? [input.cwd] : [];
 }
 
 // Only the process that holds a thread vouches for the rollout file it named.
@@ -158,4 +166,4 @@ function restore(tabId, item, text) {
     customTitle: text('title') } };
 }
 
-module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore, rowId };
+module.exports = { handle, forgetProcess, conversationId, rolloutOf, rowFields, save, restore, rowId, workFolders };

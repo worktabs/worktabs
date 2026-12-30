@@ -20,6 +20,9 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
   // The states shown; none selected shows every state.
   const selected = new Set();
   let lastTabs;
+  // Cards name worktrees, so new lists redraw them.
+  let lastLists = [];
+  const listedWorktrees = () => [...[...state.worktrees.values()].map((entry) => entry.items), ...state.savedWorktrees.values()];
 
   function count(label, number) {
     const mark = el('span', 'session-count');
@@ -94,10 +97,13 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
     updatePicker();
     if (panel.hidden) return;
     const day = dates.day(new Date());
-    if (!force && state.tabs === lastTabs && today === day) return;
+    const lists = listedWorktrees();
+    const sameLists = lists.length === lastLists.length && lists.every((items, i) => items === lastLists[i]);
+    if (!force && state.tabs === lastTabs && sameLists && today === day) return;
     today = day;
     lastTabs = state.tabs;
-    const cards = sidebarModel.sessionCards(state.tabs, conversationName);
+    lastLists = lists;
+    const cards = sidebarModel.sessionCards(state.tabs, conversationName, sidebarModel.placement(state));
     const term = query.trim().toLowerCase();
     const filtering = !!(term || selected.size);
     const totals = new Map();

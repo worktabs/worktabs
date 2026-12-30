@@ -61,6 +61,17 @@ test('default timers do not pass the controller as the browser receiver', async 
   assert.ok(cancelled >= 5);
 });
 
+test('a list that has just changed is read again after a read already on its way', async () => {
+  const f = fixture();
+  const first = f.data.worktrees(group);
+  const again = [f.data.worktrees(group, true), f.data.worktrees(group, true)];
+  assert.equal(f.requests.length, 1);
+  f.requests[0].resolve([]); await first; await Promise.resolve();
+  assert.equal(f.requests.length, 2, 'once more for both');
+  f.requests[1].resolve([{ path: '/repo-new' }]); await Promise.all(again);
+  assert.deepEqual(f.state.worktrees.get('/repo').items, [{ path: '/repo-new' }]);
+});
+
 test('worktree reads deduplicate, retain cached rows through failures, and accept successful empty lists', async () => {
   const f = fixture(); f.state.savedWorktrees.set('/repo', [{ path: '/repo' }]);
   const read = f.data.worktrees(group);

@@ -5,6 +5,7 @@ const { AGENT_ID, nameText, metaPath, toolNames, nameRecord, endStatus, trimReco
 const { STALL_MS, claudeActivity, quietChildren } = require('../../conversations/live-activity');
 const { WINDOW_MS } = require('../../conversations/activity-history');
 const { isSavedId } = require('../../conversations/conversation-values');
+const { workFolders } = require('./work-folders');
 
 function isConversation(input) {
   const event = input.hook_event_name;
@@ -104,6 +105,7 @@ function handle(store, tabId, input, procId) {
       input.last_assistant_message);
   }
   store.emit('change', tabId);
+  return true;
 }
 
 // The claude that ran the conversation is gone, and its turn and background commands with it.
@@ -316,5 +318,5 @@ function restore(_tabId, item, text) {
 module.exports = {
   handle, forgetProcess, retireProcess, enterState, transcript,
   subagents: { name, rows, dismissQuiet, dismiss },
-  save, restore,
+  save, restore, workFolders,
 };

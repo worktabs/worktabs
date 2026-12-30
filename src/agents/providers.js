@@ -6,10 +6,12 @@
  * @typedef {InstanceType<typeof import('../conversations/conversation-store').ConversationStore>} ConversationStore
  *
  * What the conversation store, and what reads its rows, asks of the agent whose conversation it is.
- * `handle` applies what the agent reports (store.report); `session` is the store's live row, and
- * `row` one of its conversations().
+ * `handle` applies what the agent reports (store.report), and returns true unless it ignored the
+ * report, as one of a turn or process that is over; `session` is the store's live row, and
+ * `row` one of its conversations(). `workFolders` names the folders a report shows work in, in
+ * order (`win`: the agent runs on Windows; `startedIn`: where its tool call began).
  * @typedef {{
- *   handle: (store: ConversationStore, tabId: string, input: any, procId: string | null) => void,
+ *   handle: (store: ConversationStore, tabId: string, input: any, procId: string | null) => boolean | void,
  *   forgetProcess?: (session: any) => void,
  *   retireProcess?: (session: any, procId: string) => void,
  *   enterState?: (session: any, state: string) => string | undefined,
@@ -25,8 +27,10 @@
  *     dismiss: (store: ConversationStore, session: any, seq: number) => boolean,
  *   },
  *   conversationId?: (row: any) => string | undefined,
+ *   rowId?: (tabId: string, threadId: string) => string,
  *   rolloutOf?: (session: any) => string | null | undefined,
  *   rowFields?: (session: any) => object,
+ *   workFolders?: (input: any, system: { win: boolean, startedIn?: unknown }) => string[],
  *   save?: (id: string, session: any) => object,
  *   restore?: (tabId: string, item: any, text: (key: string) => string | null) => { id: string, fields: object } | null,
  * }} ConversationRules

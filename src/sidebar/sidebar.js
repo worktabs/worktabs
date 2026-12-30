@@ -245,8 +245,8 @@ function sections() {
 
 // Reads a repository's worktrees. The rows it had (at start, those of the last run) stay until
 // the new list arrives. Resolves once it has; a read already under way is not started again.
-function loadWorktrees(repo) {
-  return data.worktrees(repo);
+function loadWorktrees(repo, changed = false) {
+  return data.worktrees(repo, changed);
 }
 
 // The expanded repositories, or those of them among `paths`.
@@ -257,7 +257,7 @@ function expandedRepos(paths = null) {
 // Reads the worktrees of the expanded repositories again, or of those among `paths`. Resolves
 // once they are read.
 function loadExpandedWorktrees(paths = null) {
-  return Promise.all(expandedRepos(paths).map((group) => loadWorktrees(group)));
+  return Promise.all(expandedRepos(paths).map((group) => loadWorktrees(group, Boolean(paths))));
 }
 
 function toggle(group) {
@@ -353,7 +353,7 @@ function pausedAfterClose() {
 
 // The worktree a conversation works in when Claude has moved on from its tab's folder to
 // another one (its panel stays in the tab's VS Code): that worktree's row name, else null.
-function movedTo(tab, conversation) {
+function movedTo(tab, conversation, listedUnder = null) {
   if (!conversation.cwd) return null;
   const listed = (tab.repo && state.worktrees.get(keyOf(tab.repo))?.items) || [];
   const open = state.tabs.map((t) => ({ path: t.folder, main: Boolean(t.repo) && keyOf(t.folder) === keyOf(t.repo) }));
@@ -361,7 +361,7 @@ function movedTo(tab, conversation) {
     .filter((folder) => isInside(conversation.cwd, folder.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
   if (!here) return isInside(conversation.cwd, tab.folder) ? null : basename(conversation.cwd);
-  if (pathKey(here.path) === pathKey(tab.folder)) return null;
+  if (pathKey(here.path) === pathKey(tab.folder) || (listedUnder && pathKey(here.path) === pathKey(listedUnder.path))) return null;
   // "primary" names the main worktree of the tab's own repository only.
   return here.main && tab.repo && pathKey(here.path) === pathKey(tab.repo) ? PRIMARY : shortName(here.path, tab.repo);
 }
@@ -413,9 +413,11 @@ function groupRows({ group, entries, expanded }) {
     loadGithub(group);
     loadPulls(group);
   }
-  for (const { folder, conversations } of entries) {
-    rows.push(renderFolder(folder, group.other));
-    for (const { conversation, childCount } of conversations) rows.push(renderConversation(folder.tab, conversation, childCount));
+  for (const { folder, conversations, badge } of entries) {
+    rows.push(renderFolder(folder, group.other, badge));
+    for (const { tab, conversation, childCount, visiting } of conversations) {
+      rows.push(renderConversation(tab, conversation, childCount, visiting ? folder : null));
+    }
   }
   if (!group.git) return rows;
   const loaded = state.worktrees.get(group.key);
@@ -774,7 +776,8 @@ function takeRepos(repos) {
   state.reposKnown = true;
   // A tab outside Git may now belong to a different listed folder.
   followOpenTabs();
-  for (const key of [...state.worktrees.keys()]) if (!state.expanded.has(key)) state.worktrees.delete(key);
+  // Sessions names the worktrees of the repositories with open tabs, folded ones too.
+  for (const key of [...state.worktrees.keys()]) if (!state.expanded.has(key) && !state.openRepos?.has(key)) state.worktrees.delete(key);
   for (const group of groups()) {
     if (group.git && state.expanded.has(group.key) && !state.worktrees.has(group.key)) loadWorktrees(group);
   }
@@ -836,7 +839,9 @@ setInterval(tickElapsed, 10 * 1000);
 // was added or removed), so their pull requests are read at once too; one for all of them follows
 // the window coming to the front (see loadPulls).
 window.host.onReloadWorktrees(async (paths) => {
-  await loadExpandedWorktrees(paths);
+  // Sessions also names the worktrees of folded repositories with open tabs.
+  const folded = groups().filter((g) => g.git && g.tabs.length && !state.expanded.has(g.key) && (!paths || paths.some((p) => keyOf(p) === g.key)));
+  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => loadWorktrees(group, Boolean(paths)))]);
   for (const group of expandedRepos(paths)) loadPulls(group, paths ? 'now' : 'stale');
 });
 // The event may arrive before the catalog. Remember the key even in that case.

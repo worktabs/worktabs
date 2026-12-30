@@ -519,6 +519,7 @@
   "Click to open the checks on GitHub": "クリックすると GitHub でチェックを開きます",
   "{state} ({since})": "{state}（{since}）",
   "Working in: {folder}": "作業中のフォルダ: {folder}",
+  "Opens in the main worktree's tab": "メインの worktree のタブで開きます",
   "Archive (take off the list)": "アーカイブ（一覧から外す）",
   "The conversation could not be opened.": "会話を開けませんでした。",
   "Start the tab and select the conversation again.": "タブを起動して、もう一度会話を選んでください。",

@@ -3,6 +3,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { createWorktreeRemoval } = require('../src/repos/worktree-removal');
 const { mergedAtHead } = require('../src/repos/github');
+const { ConversationStore } = require('../src/conversations/conversation-store');
 
 const repo = path.resolve('test-repos', 'repo');
 const folder = path.resolve('test-repos', 'repo-task');
@@ -14,7 +15,7 @@ function setup(overrides = {}) {
   const tabs = new Map();
   const removing = new Set();
   const controller = createWorktreeRemoval({
-    tabs, removing, tabIdFor: () => 'target', stopRisks: async () => [], conversations: () => [],
+    tabs, removing, tabIdFor: () => 'target', stopRisks: async () => [], conversations: () => [], worksIn: () => false,
     messageBox: async (options) => { dialogs.push(options); return { response: 1, checkboxChecked: false }; },
     openTab: (dir) => calls.push(['open', dir]),
     closeTab: async (id, options) => { calls.push(['close', id, options]); tabs.delete(id); },
@@ -46,6 +47,33 @@ test('another tab working or waiting inside the target blocks removal without re
     assert.match(dialogs[0].detail, state === 'working' ? /is working/ : /waiting for approval/);
     assert.equal(calls.some(([kind]) => ['remove', 'ignored'].includes(kind)), false);
   }
+});
+
+test('a conversation of another tab that works in the target from its own folder blocks removal (#738)', async () => {
+  const asked = [];
+  const { controller, tabs } = setup({
+    conversations: () => [{ id: 'chat', state: 'working', cwd: repo, title: 'Task' }],
+    worksIn: (id, dir) => { asked.push([id, dir]); return true; },
+  });
+  tabs.set('main', { id: 'main', name: 'Main tab' });
+  assert.match((await controller.removalCheck(folder)).blockers.join(), /Main tab/);
+  assert.deepEqual(asked, [['chat', folder]]);
+});
+
+test('working in the target once does not block its removal for good', async () => {
+  let now = 1;
+  const store = new ConversationStore({ now: () => now });
+  store.handle('main', { hook_event_name: 'UserPromptSubmit', session_id: 'chat', cwd: repo, prompt: 'go' });
+  const { controller, tabs } = setup({
+    conversations: (id) => store.conversations(id), worksIn: (id, dir) => store.worksIn(id, dir),
+  });
+  tabs.set('main', { id: 'main', name: 'Main tab' });
+  const blockers = async () => (await controller.removalCheck(folder)).blockers.length;
+  store.worked('chat', folder, now);
+  assert.equal(await blockers(), 1);
+  store.worked('chat', path.resolve('test-repos', 'repo-next'), ++now);
+  now += 11 * 60 * 1000;
+  assert.equal(await blockers(), 0);
 });
 
 test('a neighboring folder with a similar prefix and idle conversations do not block the target', async () => {

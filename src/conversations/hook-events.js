@@ -4,6 +4,7 @@
 // distribution's agent while it runs (wsl-files.js).
 const path = require('path');
 const { parseLinuxPath, windowsPath } = require('../wsl/wsl');
+const { providerOf } = require('../agents/providers');
 const { RECORD_ONLY_EVENTS } = require('./hooks');
 const { AccountUsage } = require('../agents/usage-accounts');
 
@@ -37,12 +38,38 @@ const live = (tab) => Boolean(tab) && ['starting', 'running'].includes(tab.serve
 
 // Claude's hooks that come as its chat shows a new, resumed, or sent-to conversation.
 const STARTING_HOOKS = new Set(['SessionStart', 'UserPromptSubmit']);
+// The running tool calls remembered.
+const CALLS_KEPT = 500;
 
 // `conversationStarted(tab)`: a conversation was started, opened, or sent to in the tab, so the
 // chat in view may show another one (SeenConversations reads it again). `harness`: the
 // HarnessRecord that counts what the sessions use (always kept, #517).
 function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), usagePolling, pushState, onToolUsed,
-  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness }) {
+  conversationStarted = (_tab) => {}, helperRegistered, readTheme, reveal, exists, harness,
+  workPlaces }) {
+  // The cwd each running tool call of Claude's began in, by its id.
+  const startedIn = new Map();
+  const callStart = (input) => {
+    const id = input.tool_use_id;
+    if (typeof id !== 'string') return undefined;
+    if (input.hook_event_name === 'PreToolUse') {
+      // A denied call never ends, so the oldest give way.
+      if (startedIn.size >= CALLS_KEPT) startedIn.delete(startedIn.keys().next().value);
+      startedIn.set(id, input.cwd);
+    }
+    const start = startedIn.get(id);
+    // Other hooks, such as a permission request, come while the call runs.
+    if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) startedIn.delete(id);
+    return start;
+  };
+  // `input` as the agent sent it: its paths follow the agent's system, not the app's.
+  const worked = (tab, agent, id, input) => {
+    const win = process.platform === 'win32' && !parseLinuxPath(tab.folder);
+    const folders = providerOf(agent).conversations.workFolders?.(input, { win, startedIn: callStart(input) }) || [];
+    // See withoutNewHost.
+    const local = folders.map((folder) => localPath(tab.folder, folder)).filter((folder) => folder && withoutNewHost(folder, tab.folder));
+    if (local.length) void workPlaces.worked(tab, id, local);
+  };
   // The tab of each session the record counts for, kept past the tab's closing: a closing tab
   // leaves the list before its sessions' last transcript lines are read (release-claude).
   const tabOfSession = new WeakMap();
@@ -53,7 +80,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
       if (tab) harness.takeHook(tab, local);
       return;
     }
-    sessions.handle(tabId, local, procId);
+    const accepted = sessions.handle(tabId, local, procId);
     onToolUsed(tabId, input);
     if (tab) {
       // The paths the record keeps are compared with the session's own (Linux paths in WSL);
@@ -61,6 +88,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
       harness.takeHook(tab, { ...input, agent_transcript_path: local.agent_transcript_path });
       const session = sessions.sessions?.get(input.session_id);
       if (session) tabOfSession.set(session, tab);
+      if (accepted) worked(tab, 'claude', input.session_id, input);
     }
     if (tab && STARTING_HOOKS.has(input.hook_event_name)) conversationStarted(tab);
   });
@@ -75,7 +103,8 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
   hooks.on('codex', (tabId, input, procId) => {
     const tab = tabs.get(tabId);
     if (!live(tab)) return;
-    sessions.handleCodex(tabId, { ...input, cwd: localPath(tab.folder, input.cwd) }, procId);
+    const accepted = sessions.handleCodex(tabId, { ...input, cwd: localPath(tab.folder, input.cwd) }, procId);
+    if (accepted) worked(tab, 'codex', providerOf('codex').conversations.rowId?.(tabId, input.threadId), input);
     if (input.loaded) conversationStarted(tab);
   });
   hooks.on('agent-start', (tabId, agent, procId) => {

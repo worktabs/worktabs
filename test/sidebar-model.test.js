@@ -268,3 +268,61 @@ test('the picker lists prompted projects newest first, then only used ones, then
   // An open tab alone does not put a project above the others.
   assert.deepEqual(other.map((p) => [p.name, p.kind]), [['alpha', 'repo'], ['beta', 'repo'], ['zeta', 'repo']]);
 });
+
+// A repository with its main worktree open, and conversations there that work elsewhere.
+function placing(conversations, { tabs = [], filter = '' } = {}) {
+  const main = { id: 'main', folder: '/src/repo', repo: '/src/repo', branch: 'main', server: 'running', agent: 'waiting', conversations };
+  const view = state({
+    repos: [{ path: '/src/repo', name: 'repo', git: true }], tabs: [main, ...tabs], filter,
+    worktrees: new Map([['/src/repo', { items: [
+      { path: '/src/repo', branch: 'main', main: true }, { path: '/src/repo-one', branch: 'one' },
+      { path: '/src/repo/.claude/worktrees/two', branch: 'two' },
+    ] }]]),
+  });
+  const [{ entries }] = model.shownGroups(view, model.groups(view));
+  return { view, main, rows: Object.fromEntries(entries.map((entry) => [entry.folder.branch,
+    [entry.badge, ...entry.conversations.map(({ conversation, tab }) => `${conversation.id}@${tab.id}`)]])) };
+}
+const row = (id, state, workFolders, extra = {}) => ({ id, state, unread: true, workFolders, ...extra });
+
+test('a conversation on main is listed under the newest listed linked worktree it has worked in', () => {
+  const { rows } = placing([
+    row('nested', 'waiting', ['/src/repo/.claude/worktrees/two', '/src/repo-one']),
+    // The newest one is removed.
+    row('fallback', 'done', ['/src/repo-removed', '/SRC/repo-one', '/src/repo']),
+    // Another repository, and main itself, leave it where it was opened.
+    row('other', 'idle', ['/src/other', '/src/repo']),
+  ]);
+  assert.deepEqual(rows, {
+    main: ['idle', 'other@main'], one: ['done', 'fallback@main'], two: ['waiting', 'nested@main'],
+  });
+});
+
+test('a conversation opened in a linked worktree stays there, and its own come before visiting ones', () => {
+  const tab = { id: 'one', folder: '/src/repo-one', repo: '/src/repo', server: 'running',
+    conversations: [row('own', 'idle', ['/src/repo/.claude/worktrees/two'])] };
+  const { rows } = placing([row('visitor', 'working', ['/src/repo-one'])], { tabs: [tab] });
+  assert.deepEqual(rows.one, ['working', 'own@one', 'visitor@main']);
+  assert.deepEqual(rows.two, ['closed']);
+});
+
+test('a closed worktree keeps its ring while its visitors are idle, and only a more urgent visitor hides a tab\'s server state', () => {
+  assert.deepEqual(placing([row('a', 'idle', ['/src/repo-one'])]).rows.one, ['closed', 'a@main']);
+  for (const server of ['sleeping', 'stopped', 'starting']) {
+    const tab = { id: 'one', folder: '/src/repo-one', repo: '/src/repo', server, conversations: [] };
+    assert.equal(placing([row('a', 'idle', ['/src/repo-one'])], { tabs: [tab] }).rows.one[0], server);
+    assert.equal(placing([row('a', 'waiting', ['/src/repo-one'])], { tabs: [tab] }).rows.one[0], 'waiting');
+  }
+});
+
+test('a visiting conversation that matches the filter brings up the worktree it is listed under', () => {
+  const { rows } = placing([row('a', 'idle', ['/src/repo-one'], { title: 'Needle' }), row('b', 'working', undefined, { title: 'Hay' })], { filter: 'needle' });
+  assert.deepEqual(rows, { one: ['closed', 'a@main'] });
+});
+
+test('a Sessions card names the branch of the worktree its conversation is listed under', () => {
+  const { view, main } = placing([row('a', 'idle', ['/src/repo-one']), row('b', 'idle', ['/src/other'])]);
+  const cards = model.sessionCards(view.tabs, undefined, model.placement(view));
+  assert.deepEqual(cards.map((card) => [card.branch, card.search.includes(card.branch), card.tab]),
+    [['one', true, main], ['main', true, main]]);
+});
