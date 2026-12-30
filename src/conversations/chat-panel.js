@@ -18,7 +18,7 @@ const { AGENTS } = require('../agents/agents');
 
 // `panelWidths`: createPanelWidths(). `runs`: the tab's current server start (TabLifecycle.runs).
 function createChatPanel({ tabs, runs, tabAgent, panelWidths, callHelper,
-  messageBox, copy, pause = (tab) => frameLoaded(tab.view.webContents, 1000),
+  messageBox, copy, chatRequest = (_tab, _action) => null, pause = (tab) => frameLoaded(tab.view.webContents, 1000),
   late = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms, null)) }) {
   // Puts the agent chat in the tab's secondary side bar when VS Code shows its own chat there, as
   // it does on a new port, leaving the focus where it is. The helper extension does it; that
@@ -27,10 +27,16 @@ function createChatPanel({ tabs, runs, tabAgent, panelWidths, callHelper,
   // the first time, and its chat is sized.
   async function showAgentChat(tab) {
     // A tab closed meanwhile has no page to read.
-    const read = () => (tabs.get(tab.id) === tab ? tab.view.webContents.executeJavaScript(SECONDARY_VIEW_SCRIPT) : 'closed');
+    let hosted;
+    const read = () => {
+      if (tabs.get(tab.id) !== tab) return 'closed';
+      hosted = chatRequest(tab, 'view');
+      return hosted ?? tab.view.webContents.executeJavaScript(SECONDARY_VIEW_SCRIPT);
+    };
     if ((await secondaryView(read)) !== BUILT_IN_CHAT) return;
     await callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) });
-    await fitChat(tab);
+    // Only a local workbench has a sash we can drag from this page.
+    if (!hosted) await fitChat(tab);
   }
 
   // The first agent conversation of a worktree just added from the side bar, with the prompt of

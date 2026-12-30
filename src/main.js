@@ -1527,11 +1527,18 @@ function onSessionsChange(tabId) {
   scheduleTabSave();
 }
 
+function chatRequest(tab, action) {
+  if (!hosted.enhanced(tab)) return null;
+  return codeServers.forFolder(tab.folder).hostedRequest(tab.id, { type: 'chat', action });
+}
+
 const { showAgentChat, startFirstConversation } = createChatPanel({
+  chatRequest,
   tabs, runs: (id) => lifecycle.runs.get(id), tabAgent, panelWidths, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
 const immersiveChat = createImmersiveChat({
+  chatRequest, supportsChat: (tab) => !hosted.uses(tab) || hosted.enhanced(tab),
   tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,

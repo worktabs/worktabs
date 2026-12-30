@@ -16,7 +16,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // A tab whose page answers with `page` and `view`; `watches` holds the watcher's open promises.
 // `others`: more tabs like it, sharing the choice.
-function setup({ chatRequest, customEditor = () => false, switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
+function setup({ chatRequest, supportsChat, active = undefined, customEditor = () => false, switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
   others = [], chat: chosen = false, blocked = new Promise(() => {}), coverLimit } = {}) {
   const calls = [];
   const choice = { view: chosen ? 'chat' : 'code' };
@@ -40,7 +40,7 @@ function setup({ chatRequest, customEditor = () => false, switchWidth, view = CL
   const runs = new Map([...tabs.keys()].map((id) => [id, {}]));
   const helpers = new Map([...tabs.keys()].map((id) => [id, {}]));
   const chat = createImmersiveChat({
-    tabs, runs: (id) => runs.get(id), helpers, chatRequest, switchWidth, tabAgent: () => 'codex',
+    tabs, runs: (id) => runs.get(id), helpers, chatRequest, supportsChat, switchWidth, tabAgent: () => 'codex',
     async callHelper(_id, route, body, options) {
       if (route === '/active-custom-editor' && options?.result) return customEditor();
       // Review's side of these presses is in review.test.js.
@@ -55,7 +55,7 @@ function setup({ chatRequest, customEditor = () => false, switchWidth, view = CL
     changed: () => calls.push(['changed']),
     messageBox: (options) => calls.push(['box', options.type]),
     chosen: () => choice.view, keep: (value) => { choice.view = value; },
-    inFront: (of) => of === tab, inView: (of) => of === tab, coverLimit, count: { read: () => async () => {}, refresh() {}, unreviewed: () => 0 },
+    inFront: (of) => of === (active?.() ?? tab), inView: (of) => of === (active?.() ?? tab), coverLimit, count: { read: () => async () => {}, refresh() {}, unreviewed: () => 0 },
   });
   // The immersive chat as the person's presses do it, for this tab alone.
   // What the press publishes at once, before any tab has followed, is left out of `calls`.
@@ -621,7 +621,7 @@ test('hosted Chat measures the Linux workbench and returns to Code without inspe
     const chatRequest = async (tab, action) => {
       assert.equal(tab.id, 't1');
       actions.push(action);
-      return { view, widths: { sidebar: 242 }, state: chatOnly() }[action];
+      return { view, widths: { sidebar: 242 }, state: chatOnly(), cover: true }[action];
     };
     const { chat, tab, calls } = setup({ chatRequest });
     tab.view.webContents.executeJavaScript = assert.fail;
@@ -641,4 +641,66 @@ test('a reconnect in Code removes the previous viewer’s hosted Chat styles', a
   const { chat, tab } = setup({ chatRequest: async (_tab, action) => actions.push(action) });
   await chat.follow(tab, async () => {});
   assert.deepEqual(actions, ['uncover']);
+});
+
+test('the supervisor evaluates only the chat actions installed by the manager', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { EventEmitter } = require('node:events');
+  const { tempDir } = require('./support');
+  const { WslCodeServerManager } = require('../src/code-server/code-server-wsl');
+  const dir = tempDir(t);
+  const wsl = new EventEmitter();
+  wsl.writeDirect = (file, contents) => fs.writeFileSync(path.join(dir, path.basename(file)), contents);
+  wsl.startAgent = () => 1234;
+  wsl.agent = { hookToken: 'test' };
+  wsl.writeFile = () => {};
+  const manager = new WslCodeServerManager({ wsl, distro: 'ssh:demo', hosted: true, persistent: true, hooks: {}, dataDir: dir });
+  manager.home = '/home/me';
+  await manager.startAgent('node');
+  const { HostedEditor } = require(path.join(dir, 'ssh-hosted.js'));
+  const browser = new HostedEditor({ bindPort: assert.fail, killTree: assert.fail });
+  browser.sessionId = 'private';
+  browser.call = (method, args) => {
+    assert.equal(method, 'Runtime.evaluate');
+    assert.deepEqual(args, { expression: PAGE_STATE_SCRIPT, returnByValue: true });
+    return { result: { value: chatOnly() } };
+  };
+  assert.deepEqual(await browser.request({ type: 'chat', action: 'state', expression: 'document.cookie' }), chatOnly());
+  for (const action of ['constructor', 'document.cookie', ['state']]) {
+    await assert.rejects(browser.request({ type: 'chat', action }), /Invalid chat action/);
+  }
+});
+
+test('Chat and Code keep working across local and hosted tab switches', async () => {
+  let active;
+  const actions = [];
+  const { chat, tabs, tab, calls } = setup({
+    others: ['ssh', 'legacy'], active: () => active,
+    supportsChat: of => of.id !== 'legacy',
+    chatRequest(of, action) {
+      if (of.id !== 'ssh') return null;
+      actions.push(action);
+      return Promise.resolve({ view: CODEX, widths: { sidebar: 240 }, state: chatOnly(), cover: true }[action]);
+    },
+  });
+  const ssh = tabs.get('ssh');
+  const legacy = tabs.get('legacy');
+  ssh.view.webContents = legacy.view.webContents = { isDestroyed: () => false, getZoomFactor: () => 1, executeJavaScript: assert.fail };
+  assert.equal(chat.canEnter(legacy), false);
+  for (const [from, to] of [[tab, ssh], [ssh, tab], [tab, ssh]]) {
+    active = from;
+    chat.activated(active);
+    await chat.choose('chat');
+    assert.ok(tab.immersive && ssh.immersive);
+    active = to;
+    chat.activated(active);
+    assert.ok(active.immersive);
+    await chat.choose('code');
+    assert.equal(tab.immersive, null);
+    assert.equal(ssh.immersive, null);
+  }
+  assert.equal(actions.filter(action => action === 'cover').length, 3);
+  assert.equal(actions.filter(action => action === 'uncover').length, 3);
+  assert.equal(names(calls).filter(name => name === 'restore').length, 6);
 });

@@ -9,7 +9,7 @@ const { t } = require('../i18n');
 const { openedChatFile } = require('./chat-file-links');
 const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
 const { createReviewView } = require('./review-view');
-const { ensureAgentChat, firstAnswer } = require('./secondary-sidebar');
+const { SECONDARY_VIEW_SCRIPT, ensureAgentChat, firstAnswer } = require('./secondary-sidebar');
 
 // Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
 // each edge of the page, in CSS pixels. The Settings modal is an editor part too, but not the one
@@ -67,6 +67,27 @@ function immersiveCss(top) {
 .quick-input-widget { margin-top: ${Math.ceil(top)}px !important; }`;
 }
 
+// The viewer shows a JPEG, so these layout operations run in Chromium beside
+// code-server. Ship them with the agent. Only their names cross the viewer RPC.
+const hostedChatScripts = {
+  view: SECONDARY_VIEW_SCRIPT,
+  widths: PANEL_WIDTHS_SCRIPT,
+  state: PAGE_STATE_SCRIPT,
+  cover: `(() => {
+    const page = ${PAGE_STATE_SCRIPT};
+    if (!page?.maximized || page.banner) return false;
+    const sheet = window.worktabsChatStyle ??= new CSSStyleSheet();
+    sheet.replaceSync((${immersiveCss.toString()})(page.insets.top));
+    if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets.push(sheet);
+    return true;
+  })()`,
+  uncover: `(() => {
+    const sheet = window.worktabsChatStyle;
+    if (sheet) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+    delete window.worktabsChatStyle;
+  })()`,
+};
+
 // How long the cover of a starting tab waits for Chat once its page has loaded: the helper
 // extension registers within a few seconds, and past this the person is better off seeing the page
 // (a helper that never comes, or a dialog VS Code holds it up with). A dialog by itself does not
@@ -93,7 +114,8 @@ function blockedScript(limit) {
 // `chosen()` reads the choice (views.js) and `keep(view)` saves it; `inFront(tab)`: whether
 // it is the active tab, `inView(tab)`: whether no page of the app covers it either. `count`: createReviewCount().
 function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWidths, suggestWidths, layout, changed, messageBox,
-  chosen, keep, switchWidth = (_view) => () => {}, inFront, inView, count, coverLimit = COVER_LIMIT_MS }) {
+  chosen, keep, chatRequest = (_tab, _action) => null, supportsChat = (_tab) => true,
+  switchWidth = (_view) => () => {}, inFront, inView, count, coverLimit = COVER_LIMIT_MS }) {
   const review = createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, count });
   // Per tab, for one server start and page: the last request's number, the queue the requests run
   // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
@@ -122,7 +144,9 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
 
   const uncoverStart = (state) => { for (const done of state.covers) done(); };
 
-  const canEnter = (tab) => Boolean(tab) && tab.server === 'running' && helpers.has(tab.id);
+  // A global Chat press also waits on hidden tabs. Older supervisors cannot
+  // measure the chat and would hold the button pending through every retry.
+  const canEnter = (tab) => Boolean(tab) && tab.server === 'running' && helpers.has(tab.id) && supportsChat(tab);
 
   // `supersede`: the steps still queued or running give way to this one.
   function request(tab, step, { supersede = true } = {}) {
@@ -148,8 +172,14 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     const { left, top, right, bottom } = page.insets;
     if (state.css?.top !== top) {
       const old = state.css;
-      state.css = { key: await contents.insertCSS(immersiveCss(top)), top };
-      if (old) await contents.removeInsertedCSS(old.key);
+      const cover = chatRequest(tab, 'cover');
+      if (cover) {
+        if (!(await cover)) throw new Error('Chat layout changed');
+        state.css = { top, hosted: true };
+      } else {
+        state.css = { key: await contents.insertCSS(immersiveCss(top)), top };
+        if (old) await contents.removeInsertedCSS(old.key);
+      }
     }
     if (!current()) return false;
     const zoom = contents.getZoomFactor();
@@ -165,7 +195,8 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
   async function uncover(tab, state) {
     const { css } = state;
     state.css = null;
-    if (css) await Promise.resolve(tab.view.webContents.removeInsertedCSS(css.key)).catch(() => {});
+    if (css?.hosted) await chatRequest(tab, 'uncover')?.catch(() => {});
+    else if (css) await Promise.resolve(tab.view.webContents.removeInsertedCSS(css.key)).catch(() => {});
     if (!tab.immersive) return;
     tab.immersive = null;
     layout();
@@ -186,18 +217,18 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     await Promise.race([ready, superseded]);
     if (!current()) return;
     const contents = tab.view.webContents;
-    const run = (script) => contents.executeJavaScript(script);
+    const run = (action) => chatRequest(tab, action) ?? contents.executeJavaScript(hostedChatScripts[action]);
     let banner = false;
     try {
       const showChat = () => callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) });
-      if (!(await ensureAgentChat(run, current, showChat))) return;
+      if (!(await ensureAgentChat(() => run('view'), current, showChat))) return;
       // Already hidden by a request this one replaced: the width read then stands.
-      const sidebar = state.maximized ? state.sidebar : (await run(PANEL_WIDTHS_SCRIPT))?.sidebar ?? null;
+      const sidebar = state.maximized ? state.sidebar : (await run('widths'))?.sidebar ?? null;
       if (!current()) return;
       state.maximized = true;
       state.sidebar = sidebar;
       if (!(await callHelper(tab.id, '/chat-layout', { maximized: true, sidebar }))) throw new Error('not maximized');
-      const page = await firstAnswer(() => run(PAGE_STATE_SCRIPT), (now) => Boolean(now && (now.maximized || now.banner)), { attempts: 30, interval: 100 });
+      const page = await firstAnswer(() => run('state'), (now) => Boolean(now && (now.maximized || now.banner)), { attempts: 30, interval: 100 });
       if (!current()) return;
       // In Restricted Mode the banner carries the way to trust the folder.
       banner = Boolean(page?.banner);
@@ -228,6 +259,8 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
   async function resumeStep(tab, state) {
     // Only the extension host restarted.
     if (tab.immersive) return;
+    // A hosted page outlives its viewer, including any style left by Chat.
+    await chatRequest(tab, 'uncover');
     const { sidebar } = await callHelper(tab.id, '/chat-layout', { maximized: false, leftover: true }, { result: true }) || {};
     // The page fits the shared width by itself once the editor shows.
     if (sidebar) suggestWidths({ sidebar });
@@ -242,9 +275,24 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     const immersive = tab.immersive;
     const current = () => tab.immersive === immersive && states.get(tab) === state;
     while (current()) {
-      const page = await tab.view.webContents.executeJavaScript(watchScript(seen)).catch(() => null);
+      // A browser command has a deadline. Never keep an SSH request open
+      // until the next layout change, which could be hours away.
+      let page;
+      if (state.css?.hosted) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (!current() || !state.css) return;
+        if (!inView(tab)) continue;
+        page = await chatRequest(tab, 'state')?.catch(() => null);
+        if (JSON.stringify(page) === JSON.stringify(seen)) continue;
+      } else {
+        page = await tab.view.webContents.executeJavaScript(watchScript(seen)).catch(() => null);
+      }
       if (!current()) return;
       if (!page) {
+        if (state.css?.hosted) {
+          await leaveStep(tab, state);
+          return;
+        }
         if (forget(tab)) changed();
         return;
       }
@@ -372,4 +420,4 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
   return { canEnter, choose, follow, hold, forget, activated, watching };
 }
 
-module.exports = { COVER_LIMIT_MS, PAGE_STATE_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript };
+module.exports = { hostedChatScripts, COVER_LIMIT_MS, PAGE_STATE_SCRIPT, blockedScript, createImmersiveChat, immersiveCss, watchScript };

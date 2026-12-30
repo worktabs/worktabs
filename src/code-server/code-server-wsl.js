@@ -427,6 +427,10 @@ class WslCodeServerManager extends InstanceManager {
         await this.wsl.writeDirect(`${this.base}/bin/${file}`, await fs.promises.readFile(source));
       }
     }
+    if (this.hosted) {
+      const { hostedChatScripts } = require('../conversations/immersive-chat');
+      await this.wsl.writeDirect(`${this.base}/bin/ssh-chat.json`, JSON.stringify(hostedChatScripts));
+    }
     const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token, this.persistent ? this.sshOwner() : undefined);
     if (this.persistent) this.hooks.token = this.wsl.agent.hookToken;
     await this.wsl.writeFile(`${this.base}/bin/claude-wrap`, await fs.promises.readFile(WRAP_SOURCE), 0o755);
