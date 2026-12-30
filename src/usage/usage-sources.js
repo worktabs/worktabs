@@ -20,8 +20,7 @@ function logFolders(homes, join = path.join) {
   return logAgents().flatMap(({ id, logs }) => logs.folders.map((folder) => ({ dir: join(homes[id], folder), kind: id, isLog: logs.isLog })));
 }
 
-// An agent that is not used has no log folder, and a log can be deleted meanwhile. Anything else that
-// cannot be listed has `failed` called.
+// A folder or log below the log folder that is not there any more was deleted meanwhile.
 /**
  * @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out
  * @param {AbortSignal} [signal] @param {(file: string, error: Error) => void} [failed]
@@ -32,7 +31,7 @@ async function walk(dir, folder, out, signal, failed) {
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
   } catch (error) {
-    if (error.code !== 'ENOENT') failed?.(dir, error);
+    if (error.code !== 'ENOENT' || dir === folder.dir) failed?.(dir, error);
     return;
   }
   for (const entry of entries) {
@@ -92,8 +91,10 @@ function mountedPath(dir) {
 const windowsKey = (dir) => (dir ? path.win32.normalize(dir).replace(/\\+$/, '').toLowerCase() : '');
 
 // Lists the logs under the folders given as arguments, one "<size> <mtime> <path>" per line, and
-// "! <folder>" for one that find could not list in full.
-const LIST_SCRIPT = 'for d; do [ -d "$d" ] && { find "$d" -type f -name "*.jsonl" -printf "%s %T@ %p\\n" || echo "! $d"; }; done; true';
+// "! <folder><tab><reason>" for one that find could not list in full, or "? <folder>" for a missing one.
+const LIST_SCRIPT = 'exec 3>&1; for d; do if [ -d "$d" ]; then '
+  + 'e=$(find "$d" -type f -name "*.jsonl" -printf "%s %T@ %p\\n" 2>&1 >&3) || printf "! %s\\t%s\\n" "$d" "$e"; '
+  + 'else echo "? $d"; fi; done; true';
 
 /**
  * A WSL distribution's logs, through the agent Worktabs already runs there. A log folder under
@@ -119,7 +120,9 @@ function wslSource(manager, { runtime = viewerRuntime, local = localSource().dir
       /** @type {LogFile[]} */
       const files = [];
       for (const line of out.split('\n')) {
-        if (line.startsWith('! ')) failed?.(line.slice(2), new Error('find could not list all of it'));
+        const [dir, reason] = line.slice(2).split('\t');
+        if (line.startsWith('! ')) failed?.(dir, new Error(reason || 'find failed'));
+        if (line.startsWith('? ')) failed?.(dir, Object.assign(new Error('no such folder'), { code: 'ENOENT' }));
         const match = /^(\d+) ([\d.]+) (\/.+)$/.exec(line);
         if (!match) continue;
         const file = match[3];

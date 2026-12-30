@@ -954,7 +954,6 @@ function refusableLogs(t, { kinds = {} } = {}) {
     restart: () => {
       env.usage = new TokenUsage({ dataDir: dir, sources: () => [env.source], now: () => env.clock, pause: async () => {}, log: (line) => env.lines.push(line) });
     },
-    // Reads again, and gives the number of calls counted so far.
     calls: async () => {
       await env.usage.refresh(0);
       return Object.values(totals(env.usage)).reduce((sum, counts) => sum + counts[4], 0);
@@ -1135,16 +1134,19 @@ test('folders and logs that cannot be listed are not taken for deleted ones', as
   }
 });
 
-test('a missing log folder, or a log deleted while it is listed, is no refusal', async (t) => {
+test('a listing names the log folders that are missing, not a log deleted meanwhile', async (t) => {
   const home = tempDir(t);
   const failed = [];
-  const list = () => localSource({ env: {}, home }).list(undefined, (file, error) => { if (error.code !== 'ENOENT') failed.push(file); });
+  const list = () => localSource({ env: {}, home }).list(undefined, (file, error) => failed.push([path.relative(home, file), error.code]));
   assert.deepEqual(await list(), []);
+  const codex = [[path.join('.codex', 'sessions'), 'ENOENT'], [path.join('.codex', 'archived_sessions'), 'ENOENT']];
+  assert.deepEqual(failed, [[path.join('.claude', 'projects'), 'ENOENT'], ...codex]);
+  failed.length = 0;
   fs.mkdirSync(path.join(home, '.claude', 'projects', 'p'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'projects', 'p', 's.jsonl'), '');
   t.mock.method(fs.promises, 'stat', async (file) => { throw codedError('ENOENT', file); });
   assert.deepEqual(await list(), []);
-  assert.deepEqual(failed, []);
+  assert.deepEqual(failed, codex);
 });
 
 test('a source that cannot be listed leaves one trace, also beside a refused log', async (t) => {
@@ -1239,8 +1241,8 @@ test('the WSL listing names a folder that it may not read', { skip: process.plat
 });
 
 test('a WSL source names the folders that find could not list', async () => {
-  const out = ['find: /home/me/.claude/projects/q: Permission denied', '10 1766232000 /home/me/.claude/projects/p/s.jsonl',
-    '! /home/me/.claude/projects', '? /home/me/.codex/sessions', '! /home/me/.codex/archived_sessions'];
+  const out = ['10 1766232000 /home/me/.claude/projects/p/s.jsonl',
+    '! /home/me/.claude/projects\tfind: /home/me/.claude/projects/q: Permission denied', '? /home/me/.codex/sessions', '! /home/me/.codex/archived_sessions'];
   const manager = { wsl: { name: 'Ubuntu', exec: async () => out.join('\n') + '\n' } };
   const failed = [];
   const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: '/home/me/.claude', codex: '/home/me/.codex' }) })

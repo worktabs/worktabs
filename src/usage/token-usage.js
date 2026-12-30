@@ -13,10 +13,10 @@
 //   a copy of older calls. After a source's first read, a call older than that read (less a
 //   margin for calls still being written then) can only be such a copy.
 // - The last line of a log still being written is read when it is complete.
-// - While a log or a folder of logs cannot be read, the others are counted, and the time of the
-//   source's last read stays (`incomplete`), so that the older calls there are not taken for copies
-//   later. Since that time no longer tells all copies, the hashes of the calls counted since are kept
-//   (#775).
+// - A source counts as read when all its logs were. If one cannot be read, or the read is stopped,
+//   the others are counted, but the time of the last read stays (`incomplete`): the older calls left
+//   out would be taken for copies later. Copies of the calls counted meanwhile are not older than
+//   that time, so the hashes of these calls are kept until then (#775).
 //
 // A call goes to the worktree its conversation works in: the last known worktree a tool call
 // pointed into, in that log file (worktree-paths.js), with the branch that worktree had when it
@@ -66,7 +66,8 @@ const FILE = 'token-usage.json';
 const VERSION = 3;
 // A call is written when its reply ends, with the time it started. Allow for a long reply.
 const MARGIN = 60 * 60 * 1000;
-// How long the IDs of counted calls are kept, as one-way hashes, to catch copies.
+// How long the IDs of counted calls are kept, as one-way hashes, to catch copies. Longer for a
+// source that was not read since (prune).
 const SEEN_FOR = 2 * 24 * 60 * 60 * 1000;
 // The WSL agent reads at most 8 MB at a time (readRange in wsl-agent.js).
 const CHUNK = 8 * 1024 * 1024;
@@ -84,8 +85,9 @@ const KEEP_MONTHS = 13;
  * Where logs are read: this machine, or a connected WSL distribution (usage-sources.js).
  * `folder` turns a call's working folder, or a path in a tool call, into the folder the app uses
  * (a WSL path as \\wsl.localhost\...), '' when it cannot. `list` rejects when the logs cannot be
- * listed, and calls `failed` for each folder or file it had to leave out. `read` rejects with a
- * `code` when it is about that file, and without one when the source has gone away.
+ * listed. It calls `failed` for each folder or log it had to leave out, with the code ENOENT for a
+ * log folder that does not exist. `read` rejects with a `code` when only that log is refused, and
+ * without one when the source has gone away or does not answer.
  * @typedef {{ id: string, label: string,
  *   list: (signal?: AbortSignal, failed?: (file: string, error: Error) => void) => Promise<LogFile[]>,
  *   read: (file: string, start: number, end: number, signal?: AbortSignal) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
@@ -199,8 +201,7 @@ function addLegacy(days, legacy, fresh = {}) {
   return days;
 }
 
-// The time from which a source's calls are new, given its last whole read. After the first one, an
-// older call in new lines is a copy (see the top of this file).
+// The time from which a source's calls can be new, given its last whole read.
 /** @param {number | undefined} readAt */
 const newSince = (readAt) => (Number.isFinite(readAt) ? Number(readAt) - MARGIN : -Infinity);
 
@@ -234,16 +235,16 @@ class TokenUsage {
     /** What the page gets meanwhile. */
     this.blank = emptyState();
     // The hashes of the calls counted, with their times. All of them while reading, so that a copy
-    // read later in the same pass is caught; only recent ones are saved.
+    // read later in the same pass is caught; those still needed are saved (prune).
     /** @type {Map<string, number>} */
     this.seen = new Map();
     /** @type {Promise<boolean> | null} */
     this.scanning = null;
     this.scannedAt = 0;
     this.controller = new AbortController();
-    // The logs and folders the last read of each source failed on, by source.
+    // The refusals logged already, by source, until it is read whole or they are over.
     /** @type {Map<string, Set<string>>} */
-    this.failed = new Map();
+    this.reported = new Map();
     this.unsaved = 0;
     this.dirty = false;
     // The folders git could not place in this run (usage-view.js).
@@ -354,12 +355,14 @@ class TokenUsage {
       for (const days of [state.legacy.days, state.legacy.fresh]) for (const day of Object.keys(days)) if (day < first) delete days[day];
       if (!Object.keys(state.legacy.days).length) delete state.legacy;
     }
-    let since = this.now() - SEEN_FOR;
-    for (const { incomplete, readAt } of Object.values(state.sources)) {
-      if (incomplete) since = Math.min(since, Math.max(this.keepFrom(), newSince(readAt)));
-    }
-    state.seen = Object.fromEntries([...this.seen].filter(([, time]) => time >= since));
-    if (!this.scanning) for (const [key, time] of this.seen) if (time < since) this.seen.delete(key);
+    // Of a source read whole, only the calls of its last hour can come again as copies that its read
+    // time does not tell. It may not be read again for days (a WSL distribution that is not running).
+    const recent = this.now() - SEEN_FOR;
+    const windows = Object.values(state.sources).map(({ incomplete, readAt }) => ({
+      from: Math.max(this.keepFrom(), newSince(readAt)), to: incomplete ? Infinity : Number(readAt) + MARGIN }));
+    const needed = (time) => time >= recent || windows.some(({ from, to }) => time >= from && time <= to);
+    state.seen = Object.fromEntries([...this.seen].filter(([, time]) => needed(time)));
+    if (!this.scanning) for (const [key, time] of this.seen) if (!needed(time)) this.seen.delete(key);
   }
 
   /**
@@ -449,8 +452,9 @@ class TokenUsage {
       if (this.stopped) break;
       try {
         counted = (await this.readSource(source)) || counted;
-      } catch {
+      } catch (error) {
         // A WSL distribution that went away is read again when it is back.
+        if (!this.stopped) this.report(source, '', error);
       }
       if (this.stopped) break;
       this.settleLegacy();
@@ -496,6 +500,15 @@ class TokenUsage {
     return null;
   }
 
+  /** @param {UsageSource} source @param {string} file '' for the source itself @param {Error} error */
+  report(source, file, error) {
+    const reported = this.reported.get(source.id) || new Set();
+    this.reported.set(source.id, reported);
+    if (reported.has(file)) return;
+    reported.add(file);
+    this.log([source.label, file, error.message].filter(Boolean).join(': '));
+  }
+
   /** @param {UsageSource} source */
   async readSource(source) {
     const started = this.now();
@@ -504,9 +517,14 @@ class TokenUsage {
     /** @param {string} file @param {Error} error */
     const fail = (file, error) => {
       failed.add(file);
-      if (!this.failed.get(source.id)?.has(file)) this.log(`${source.label}: ${file}: ${error.message}`);
+      this.report(source, file, error);
     };
-    const files = await source.list(this.controller.signal, fail);
+    const read = Object.keys(this.state.sources[source.id]?.files || {});
+    const files = await source.list(this.controller.signal, (file, error) => {
+      // An agent that is not used has no log folder. One whose logs were read before may be on a
+      // drive that is away.
+      if (/** @type {any} */ (error).code !== 'ENOENT' || read.some((log) => log.startsWith(file))) fail(file, error);
+    });
     if (this.stopped) return false;
     const state = (this.state.sources[source.id] ||= { files: {} });
     state.incomplete = true;
@@ -526,15 +544,15 @@ class TokenUsage {
       try {
         counted = (await this.readFile(source, entry, file, after, keepFrom, useWorker)) || counted;
       } catch (error) {
-        if (typeof error.code !== 'string') throw error;
         if (!this.stopped) fail(entry.file, error);
         counted ||= file.offset !== offset;
+        if (typeof error.code !== 'string') return counted;
       }
       // Advancing readAt after an interrupted last file would skip its remaining older calls.
       if (this.stopped) return counted;
       this.dirty = true;
     }
-    this.failed.set(source.id, failed);
+    this.reported.set(source.id, failed);
     if (failed.size) return counted;
     // Forget files the agents deleted. A file moved elsewhere is new there, and its calls are
     // older than this read.
@@ -626,7 +644,7 @@ class TokenUsage {
    * @param {number} after @param {number} keepFrom @param {boolean} useWorker
    */
   async readFile(source, entry, known, after, keepFrom, useWorker) {
-    // A shorter file was replaced: read it again. What it repeats is older than the last read.
+    // A shorter file was replaced: read it again. What it repeats is older than the last read, or its hash is kept.
     if (entry.size < known.offset) {
       for (const key of Object.keys(known)) delete known[key];
       known.offset = 0;
