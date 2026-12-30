@@ -16,7 +16,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // A tab whose page answers with `page` and `view`; `watches` holds the watcher's open promises.
 // `others`: more tabs like it, sharing the choice.
-function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
+function setup({ chatRequest, customEditor = () => false, switchWidth, view = CLAUDE, page = chatOnly(), zoom = 1, failing = [], gate = null, leftover = null,
   others = [], chat: chosen = false, blocked = new Promise(() => {}), coverLimit } = {}) {
   const calls = [];
   const choice = { view: chosen ? 'chat' : 'code' };
@@ -40,7 +40,7 @@ function setup({ customEditor = () => false, switchWidth, view = CLAUDE, page = 
   const runs = new Map([...tabs.keys()].map((id) => [id, {}]));
   const helpers = new Map([...tabs.keys()].map((id) => [id, {}]));
   const chat = createImmersiveChat({
-    tabs, runs: (id) => runs.get(id), helpers, switchWidth, tabAgent: () => 'codex',
+    tabs, runs: (id) => runs.get(id), helpers, chatRequest, switchWidth, tabAgent: () => 'codex',
     async callHelper(_id, route, body, options) {
       if (route === '/active-custom-editor' && options?.result) return customEditor();
       // Review's side of these presses is in review.test.js.
@@ -613,4 +613,32 @@ test('the helper maximizes and focuses the chat, restores, and keeps the side ba
   seen();
   assert.deepEqual(await leftover(), { sidebar: null });
   assert.deepEqual(seen(), []);
+});
+
+test('hosted Chat measures the Linux workbench and returns to Code without inspecting the viewer', async () => {
+  for (const view of [CODEX, CLAUDE]) {
+    const actions = [];
+    const chatRequest = async (tab, action) => {
+      assert.equal(tab.id, 't1');
+      actions.push(action);
+      return { view, widths: { sidebar: 242 }, state: chatOnly() }[action];
+    };
+    const { chat, tab, calls } = setup({ chatRequest });
+    tab.view.webContents.executeJavaScript = assert.fail;
+    await chat.enter();
+    assert.deepEqual(tab.immersive?.insets, chatOnly().insets);
+    assert.deepEqual(calls[0], ['maximize', 242]);
+    assert.deepEqual(actions, ['view', 'widths', 'state', 'cover']);
+    await chat.leave();
+    assert.equal(tab.immersive, null);
+    assert.equal(actions.at(-1), 'uncover');
+    assert.deepEqual(calls.at(-1), ['restore']);
+  }
+});
+
+test('a reconnect in Code removes the previous viewer’s hosted Chat styles', async () => {
+  const actions = [];
+  const { chat, tab } = setup({ chatRequest: async (_tab, action) => actions.push(action) });
+  await chat.follow(tab, async () => {});
+  assert.deepEqual(actions, ['uncover']);
 });
