@@ -15,12 +15,13 @@
 // caller passes reaches the file: no URL path or query, credentials, headers or bodies. A program
 // that went around the core also has its command line, as the core masked it (direct.js). Lines read back are built the same way, so a damaged or edited file cannot add
 // fields either. Each activity event is final when it is recorded (the core reports a connection
-// when it ends), so a record is written once and never changed.
+// when it ends), so its fields never change.
 // Testable without Electron.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { readSavedSync } = require('../read-saved');
 const { replaceFileSync } = require('../replace-file');
 const { directOf } = require('./direct');
 const { hostName, processName, text } = require('./fields');
@@ -44,6 +45,8 @@ const MAX_AGE = 90 * DAY;
 // A rotated file is about 6 MB when read. One that unpacks to far more is not one of ours.
 const MAX_UNPACKED = 128 * 1024 * 1024;
 const FLUSH_DELAY = 1000;
+// After a failure. A try can block the app for a moment.
+const RETRY_DELAY = 10_000;
 
 const OUTCOMES = ['ok', 'closed', 'rejected', 'error', 'handoff'];
 const SOURCE_KINDS = ['app', 'workload', 'unknown'];
@@ -154,16 +157,22 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
   const folder = path.join(dir, FOLDER);
   /** @type {HistoryRecord[]} those of the file being written, oldest first */
   let records = [];
-  /** @type {HistoryRecord[]} added, not written yet */
-  let queue = [];
+  // How many of the last `records` may not be in the file yet. More than there are: all of them.
+  let added = 0;
   /** @type {Rotated[]} oldest first */
   let rotated = [];
   let flushTimer = null;
-  // How many records make the file being written full. More than rotateAt after a rotation failed.
+  // How many records make the file being written full. More than rotateAt after a rotation failed, or
+  // while the files cannot be read.
   let full = rotateAt;
   let nextId = 1;
-  // Ids continue from the files', so they are read before the first record is added.
+  // Whether a read was tried. Ids continue from the files', so that comes before the first record
+  // is added.
   let loaded = false;
+  // The file or the folder could not be read. Until both can, nothing is written (#773).
+  let unreadable = false;
+  // The file must be replaced: an append failed or was cut off, or it has lines that `records` does not.
+  let mustRewrite = false;
   /** @type {import('./listeners').Listeners<[{ type: 'add', record: HistoryRecord } | { type: 'clear' }]>} */
   const { subscribe, emit } = createListeners();
 
@@ -180,34 +189,105 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     }
   }
 
-  const listRotated = () => attempt(() => fs.readdirSync(folder), /** @type {string[]} */ ([]))
-    .map(rotatedFile).filter((item) => item !== null).sort((a, b) => a.first - b.first);
+  /** @param {string[]} names */
+  const rotatedOf = (names) => names.map(rotatedFile).filter((item) => item !== null).sort((a, b) => a.first - b.first);
 
-  /** Reads the file being written and lists the rotated ones. What is past the limits or damaged is dropped. */
+  function readFolder() {
+    try {
+      return fs.readdirSync(folder);
+    } catch (error) {
+      // ENOTDIR: a file is in its place, so there are no archives.
+      if (['ENOENT', 'ENOTDIR'].includes(error.code)) return [];
+      throw error;
+    }
+  }
+
+  /**
+   * Reads the file being written and lists the rotated ones. What is past the limits or damaged is
+   * dropped. If they cannot be read, a later try puts the records added meanwhile after theirs.
+   */
   function load() {
+    let names, content;
+    try {
+      names = readFolder();
+      content = readSavedSync(file, unreadable) ?? '';
+    } catch (error) {
+      failed(error);
+      // The numbers in use are not known. The time is above them, unless the clock was set back (below).
+      if (!unreadable) nextId = Math.max(nextId, now());
+      loaded = unreadable = true;
+      retry();
+      return;
+    }
+    const meanwhile = records;
     loaded = true;
-    rotated = listRotated();
+    unreadable = false;
+    rotated = rotatedOf(names);
     const done = rotated.at(-1)?.last ?? 0;
-    const read = parseRecords(attempt(() => fs.readFileSync(file, 'utf8'), ''));
+    const read = parseRecords(content);
     // Records also in a rotated file are there because Worktabs ended between writing it and
     // starting this one again.
     records = read.records.filter((record) => record.id > done && fresh(record));
-    nextId = records.reduce((max, record) => Math.max(max, record.id), done) + 1;
-    if (read.lines !== records.length) rewrite();
+    // An append can be cut off right before the line break. The next record would join that line.
+    mustRewrite = read.lines !== records.length || meanwhile.length > 0 || (content !== '' && !content.endsWith('\n'));
+    nextId = read.records.reduce((max, record) => Math.max(max, record.id), done) + 1;
+    // Numbers from the clock can be in use when it was set back since. These records get new ones.
+    const taken = meanwhile.length > 0 && meanwhile[0].id < nextId;
+    for (const record of meanwhile) {
+      if (taken) record.id = nextId;
+      nextId = record.id + 1;
+      records.push(record);
+    }
+    if (mustRewrite) rewrite();
     rotate();
     dropOld();
   }
 
+  function retry() {
+    if (!flushTimer) flushTimer = schedule(flush, RETRY_DELAY);
+  }
+
   // Writes the records in place of the file being written.
   function rewrite() {
-    attempt(() => {
+    mustRewrite = true;
+    try {
       if (records.length) {
         fs.mkdirSync(dir, { recursive: true });
         replaceFileSync(file, toText(records));
       } else {
         fs.rmSync(file, { force: true });
       }
-    }, undefined);
+      mustRewrite = false;
+      added = 0;
+    } catch (error) {
+      failed(error);
+      // The file may still take an append, as a held one can on Windows. On a full disk, each try
+      // would add another part of the records.
+      if (error.code !== 'ENOSPC') append();
+      retry();
+    }
+  }
+
+  // A new line first when the file may end inside one. Records it already has are read once.
+  function append() {
+    const batch = records.slice(Math.max(0, records.length - added));
+    if (!batch.length) return;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(file, (mustRewrite ? '\n' : '') + toText(batch));
+      added = 0;
+    } catch (error) {
+      failed(error);
+      mustRewrite = true;
+      retry();
+    }
+  }
+
+  // Memory stays bounded while the disk takes nothing. A full file is tried again only after a tenth
+  // more records, not for each one.
+  function dropOldest() {
+    if (records.length >= 2 * rotateAt) records = records.slice(-rotateAt);
+    full = records.length + Math.ceil(rotateAt / 10);
   }
 
   // Once the file being written is full, compresses it into the folder and starts it again.
@@ -222,9 +302,7 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     } catch (error) {
       failed(error);
       // Another program may hold the file for a moment, so try again soon, but not for each record.
-      // Memory stays bounded while the disk takes nothing.
-      if (records.length >= 2 * rotateAt) records = records.slice(-rotateAt);
-      full = records.length + Math.ceil(rotateAt / 10);
+      dropOldest();
       return;
     }
     full = rotateAt;
@@ -247,13 +325,14 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
   function flush() {
     if (flushTimer) cancel(flushTimer);
     flushTimer = null;
-    if (!queue.length) return;
-    const batch = queue;
-    queue = [];
-    attempt(() => {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.appendFileSync(file, toText(batch));
-    }, undefined);
+    if (unreadable) {
+      load();
+      if (unreadable && records.length >= full) dropOldest();
+      return;
+    }
+    if (!added && !mustRewrite) return;
+    if (mustRewrite) rewrite();
+    else append();
     // Rewrite once the oldest record is a day past the age limit, not for each one that passes it.
     if (records.length && now() - records[0].time > maxAge + DAY) {
       records = records.filter(fresh);
@@ -275,8 +354,8 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     if (!record) return null;
     nextId++;
     records.push(record);
-    queue.push(record);
-    // A flood is written as it comes, so memory never holds more than one file's records.
+    added++;
+    // A flood is written as it comes, so memory holds about one file's records while writes succeed.
     if (records.length >= full) flush();
     else if (!flushTimer) flushTimer = schedule(flush, FLUSH_DELAY);
     emit({ type: 'add', record });
@@ -348,19 +427,25 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
   /** Forgets every record and removes the files. */
   function clear() {
     loaded = true;
+    unreadable = false;
     if (flushTimer) cancel(flushTimer);
     flushTimer = null;
-    queue = [];
     records = [];
     rewrite();
     attempt(() => fs.rmSync(folder, { recursive: true, force: true }), undefined);
     // A file that could not be removed is still there to read, so it stays listed.
-    rotated = listRotated();
+    rotated = rotatedOf(attempt(readFolder, /** @type {string[]} */ ([])));
     emit({ type: 'clear' });
   }
 
-  // close: writes what waits, for a quit.
-  return { load, add, read, all, recoverHosts, get, clear, flush, close: flush, subscribe, file, folder };
+  /** Writes what waits, for a quit. */
+  function close() {
+    flush();
+    if (flushTimer) cancel(flushTimer);
+    flushTimer = null;
+  }
+
+  return { load, add, read, all, recoverHosts, get, clear, flush, close, subscribe, file, folder };
 }
 
 module.exports = { FILE, FOLDER, LIMIT, MAX_AGE, createHistory, historyRecord };

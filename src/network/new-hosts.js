@@ -11,11 +11,13 @@
 //
 // Kept apart from the history (history.js), whose records leave with age, in
 // <data folder>/outbound-hosts.json: the names of the hosts checked, and for each new one its
-// first connection. With no file to read, or a damaged one, the list is made again from the history.
+// first connection. With no file, or a damaged one, the list is made again from the history. A
+// file that cannot be read is left alone and tried again.
 // Testable without Electron.
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { readSavedSync } = require('../read-saved');
 const { replaceFileSync } = require('../replace-file');
 const { historyRecord } = require('./history');
 const { isLoopbackHost } = require('./destinations');
@@ -42,6 +44,8 @@ const CHECKED = 20_000;
 const NEW = 5_000;
 const SAVE_DELAY = 1000;
 const COUNT_DELAY = 30_000;
+// After a failure. A try can block the app for a moment.
+const RETRY_DELAY = 10_000;
 
 // How the core ends a connection that never showed its scope's token (activity.js tells such a
 // connection apart as it happens; the history has the result alone).
@@ -85,32 +89,46 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
   /** @type {Map<string, string>} the open connection a host was found by, until it ends */
   const openers = new Map();
   let last = 0;
-  /** @type {{ handle: any, delay: number } | null} */
+  /** @type {{ handle: any, delay: number, retry?: boolean } | null} */
   let timer = null;
   /** @type {import('./listeners').Listeners<[]>} */
   const { subscribe, emit } = createListeners();
 
   function changed(delay = SAVE_DELAY) {
     // A new host is written soon; counts that only grow wait longer.
-    if (!timer || delay < timer.delay) {
+    if (!timer || (!timer.retry && delay < timer.delay)) {
       if (timer) cancel(timer.handle);
       timer = { delay, handle: schedule(save, delay) };
     }
     emit();
   }
 
+  function retry() {
+    if (timer) cancel(timer.handle);
+    timer = { delay: RETRY_DELAY, handle: schedule(save, RETRY_DELAY), retry: true };
+  }
+
   function save() {
     if (!timer) return;
     cancel(timer.handle);
     timer = null;
+    if (unreadable) {
+      load();
+      if (unreadable) return;
+      emit();
+    }
     try {
       fs.mkdirSync(dir, { recursive: true });
       replaceFileSync(file, JSON.stringify({ version: 1, checked: [...checked], new: [...found.values()] }));
     } catch (error) {
       log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
+      retry();
     }
   }
 
+  // The file could not be read. Until it can, nothing is saved, and every host counts as new until it is
+  // checked again (#773).
+  let unreadable = false;
   let recovering = false;
 
   // First-connection flags must be final when recorded. If a tab arrives before the worker,
@@ -142,25 +160,55 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
   }
 
   function load() {
+    const late = unreadable;
+    let text;
+    try {
+      text = readSavedSync(file, late);
+    } catch (error) {
+      log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
+      unreadable = true;
+      retry();
+      return;
+    }
+    unreadable = false;
     let value;
     try {
-      value = JSON.parse(fs.readFileSync(file, 'utf8'));
+      value = JSON.parse(text ?? 'null');
     } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
+      log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
     }
+    const seenMeanwhile = [...found.values()];
+    found = new Map();
     if (value?.version !== 1 || !Array.isArray(value.checked) || !Array.isArray(value.new)) {
       recovering = true;
-      const pending = recover?.();
+      // The history has the connections that ended meanwhile. Not the worker: its numbers start again,
+      // and "Mark all as checked" would take hosts that the page has not shown.
+      const pending = late ? null : recover?.();
       if (pending) return pending.then(restore).catch(finishReplay);
       return finishReplay();
     }
+    const checkedMeanwhile = checked;
     checked = new Set(value.checked.filter((/** @type {unknown} */ host) => typeof host === 'string' && host.length <= 253).slice(-CHECKED));
-    for (const item of value.new.slice(0, NEW)) {
-      const entry = newHost(item, last + 1);
-      if (!entry || checked.has(entry.host) || found.has(entry.host)) continue;
-      last++;
-      found.set(entry.host, entry);
+    for (const host of checkedMeanwhile) checked.add(host);
+    for (const item of value.new.slice(0, NEW)) take(item);
+    for (const item of seenMeanwhile) {
+      const known = found.get(item.host);
+      if (!known) {
+        take(item);
+        continue;
+      }
+      known.count += item.count;
+      if (item.up !== null) known.up = (known.up ?? 0) + item.up;
+      if (known.reason === null) Object.assign(known, { reason: item.reason, matched: item.matched, unresolved: item.unresolved });
     }
+  }
+
+  // Every host taken gets a number above those the page may have been drawn with.
+  function take(/** @type {any} */ item) {
+    const entry = newHost(item, last + 1);
+    if (!entry || checked.has(entry.host) || found.has(entry.host) || found.size >= NEW) return;
+    last++;
+    found.set(entry.host, entry);
   }
 
   /**
@@ -256,7 +304,7 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
 
   /** Forgets every host, with the history: what comes next is new again. */
   function clear() {
-    recovering = false;
+    recovering = unreadable = false;
     checked = new Set();
     found = new Map();
     openers.clear();
@@ -267,6 +315,8 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
   function close() {
     recovering = false;
     save();
+    if (timer) cancel(timer.handle);
+    timer = null;
   }
 
   return { load, seen, opened, get, check, list, clear, subscribe, close, file };
