@@ -1285,12 +1285,13 @@ test('the WSL listing names a folder that it may not read', { skip: process.plat
   }
   fs.mkdirSync(path.join(home, '.codex', 'sessions'), { recursive: true });
   const closed = path.join(home, '.claude', 'projects', 'closed');
-  fs.chmodSync(closed, 0);
-  t.after(() => fs.chmodSync(closed, 0o755));
   const manager = { wsl: { name: 'Ubuntu', exec: async (command, args) => execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } };
   const failed = [];
-  const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: path.join(home, '.claude'), codex: path.join(home, '.codex') }) })
-    .list(undefined, (file, error) => failed.push([file, error.code, error.message.includes(closed)]));
+  const source = wslSource(manager, { local: [], runtime: async () => ({ claude: path.join(home, '.claude'), codex: path.join(home, '.codex') }) });
+  fs.chmodSync(closed, 0);
+  // Opened again here, as the temporary folder is removed before any hook added now would run.
+  const files = await source.list(undefined, (file, error) => failed.push([file, error.code, error.message.includes(closed)]))
+    .finally(() => fs.chmodSync(closed, 0o755));
   assert.deepEqual(files.map(({ file }) => file), [path.join(home, '.claude', 'projects', 'open', 's.jsonl')]);
   assert.deepEqual(failed, [[path.join(home, '.claude', 'projects'), undefined, true], [path.join(home, '.codex', 'archived_sessions'), 'ENOENT', false]]);
 });
