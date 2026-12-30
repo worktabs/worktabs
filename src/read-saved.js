@@ -1,8 +1,9 @@
 // A saved file that another program holds must not count as missing: its store would start empty,
 // and the next save would replace the file (#772).
 const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
 
-// Waits (ms) before each further try. Short, because they block the app.
+// Waits (ms) before each further try. Short, because readSavedSync blocks the app.
 const READ_WAITS = [1, 2, 4, 8, 16, 32];
 
 /**
@@ -30,4 +31,26 @@ function readSavedSync(file, refusedBefore = false) {
   return null;
 }
 
-module.exports = { readSavedSync };
+/**
+ * Runs a read, and again for a moment while it is refused.
+ * @template T
+ * @param {() => Promise<T>} read
+ * @param {T} missing what a file or folder that does not exist reads as
+ * @returns {Promise<T>}
+ * @throws the refusal, when no try succeeded
+ */
+async function readSaved(read, missing) {
+  let refusal;
+  for (const ms of [0, ...READ_WAITS]) {
+    if (ms) await delay(ms);
+    try {
+      return await read();
+    } catch (error) {
+      if (error.code === 'ENOENT') return missing;
+      refusal = error;
+    }
+  }
+  throw refusal;
+}
+
+module.exports = { readSaved, readSavedSync };
