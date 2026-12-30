@@ -11,7 +11,7 @@ test.after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, for
 
 const READ = { kind: 'vs-dark', colors: { 'sideBar.background': '#181818', foreground: '#cccccc' } };
 
-function setup({ saved, systemDark } = {}) {
+function setup({ saved, systemDark, remoteTheme } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worktabs-theme-'));
   dirs.push(dir);
   const file = path.join(dir, 'theme.json');
@@ -23,7 +23,7 @@ function setup({ saved, systemDark } = {}) {
   const state = { active: 't1' };
   const views = { win, dialogView };
   const theme = createThemeState({
-    file, views: () => views, tabs, systemDark, activeId: () => state.active, changed: () => calls.push(['changed']),
+    file, views: () => views, tabs, systemDark, remoteTheme, activeId: () => state.active, changed: () => calls.push(['changed']),
     sent: (colors) => calls.push(['sent', colors.scheme]),
   });
   const tab = (id, read = READ) => {
@@ -115,4 +115,11 @@ test('a tab behind keeps its colors for later, and a stopped or closed tab is no
   await theme.read(unreadable);
   assert.equal(unreadable.theme, undefined);
   assert.deepEqual(calls, []);
+});
+
+test('the sidebar reads hosted colors from the running editor instead of its viewer', async () => {
+  const { theme, tab } = setup({ remoteTheme: () => Promise.resolve(READ) });
+  const hosted = tab('t1', null);
+  await theme.read(hosted);
+  assert.deepEqual(theme.current(), sidebarTheme(READ));
 });
