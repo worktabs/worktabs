@@ -421,6 +421,20 @@ test('changing the release ages drops what the old days offered, keeps imports, 
   assert.equal(updates.coordinator.state.status, 'failed');
 });
 
+test('a tab that comes up while the check waits for another tab has not been checked yet (#767)', async () => {
+  const tabs = ['new', 'slow'].map((id) => ({ id, name: id, server: 'running', codexObserved: true }));
+  const stopRisks = async (tab) => {
+    if (tab.id === 'slow') tabs[0].server = 'running';
+    return [];
+  };
+  const { updates } = setup({ tabs, stopRisks });
+  for (const server of ['starting', 'stopped']) {
+    tabs[0].server = server;
+    assert.deepEqual((await updates.updateRisks()).busy, ['new']);
+  }
+  assert.deepEqual((await updates.updateRisks()).busy, []);
+});
+
 test('a turn that starts while the check waits for another tab holds the update up (#767)', async () => {
   const tabs = ['claude', 'codex', 'slow'].map((id) => ({ id, name: id, server: 'running', codexObserved: true }));
   const conversations = {};
