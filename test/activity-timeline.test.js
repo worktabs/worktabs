@@ -291,6 +291,109 @@ test('only a Claude subagent not confirmed to end offers to dismiss its own row 
   assert.equal(list.querySelectorAll('.child .dismiss').filter((b) => !b.hidden).length, 0);
 });
 
+function foldFixture() {
+  const start = new Date(2026, 2, 8, 12).getTime();
+  const time = { now: start };
+  const view = fixture(class extends Date {
+    constructor(...args) { super(...(args.length ? args : [time.now])); }
+    static now() { return time.now; }
+  }, { activityPeriod: '30m' });
+  // Worked from `from` to `to` minutes before the start, then ended.
+  const ended = (key, from, to, extra = {}) => ({
+    key, depth: 1, name: key, display: { state: 'done', settled: true, since: start - to * minute, subagent: true },
+    timeline: { spans: [{ state: 'working', start: start - from * minute, end: start - to * minute }], completedAt: start - to * minute }, ...extra,
+  });
+  const names = () => view.list.querySelectorAll('.child').map((line) => line.querySelector('.subject').textContent);
+  const update = (children) => view.view.update([row('p', { provider: 'claude', lastPromptAt: start, children })]);
+  view.view.watch(true);
+  return { ...view, time, ended, names, update, fold: () => view.list.querySelector('.child-fold') };
+}
+
+test('subagents that ended before the period fold into a count, and a longer period brings them back in place', () => {
+  const { list, periods, ended, names, update, fold } = foldFixture();
+  update([ended('old', 64, 58), ended('recent', 25, 17), ended('older', 300, 290), ended('last', 10, 5)]);
+  assert.deepEqual(names(), ['recent', 'last']);
+  assert.equal(list.querySelectorAll('.family').length, 1);
+  assert.equal(fold().textContent, '▸ Subagents with no activity in this period: 2');
+  assert.equal(fold().getAttribute('aria-expanded'), 'false');
+  assert.equal(fold().getAttribute('aria-label'), 'Subagents with no activity in this period: 2 · Resume chats');
+  periods.children[1].click();
+  assert.deepEqual(names(), ['old', 'recent', 'last']);
+  assert.equal(fold().textContent, '▸ Subagents with no activity in this period: 1');
+  periods.children[2].click();
+  assert.deepEqual(names(), ['old', 'recent', 'older', 'last']);
+  assert.equal(fold(), null);
+  periods.children[0].click();
+  assert.deepEqual(names(), ['recent', 'last']);
+});
+
+test('the count opens and closes the folded subagents below it and keeps the focus', () => {
+  const { document, list, ended, names, update, fold } = foldFixture();
+  const children = [ended('old', 64, 58), ended('recent', 25, 17)];
+  update(children);
+  fold().focus();
+  fold().click();
+  assert.deepEqual(names(), ['recent', 'old']);
+  assert.equal(fold().getAttribute('aria-expanded'), 'true');
+  assert.equal(document.activeElement, fold());
+  const family = list.querySelector('.family');
+  assert.ok(family.children.indexOf(fold()) < family.children.indexOf(list.querySelectorAll('.child')[1]));
+  update(children);
+  assert.deepEqual(names(), ['recent', 'old']);
+  fold().click();
+  assert.deepEqual(names(), ['recent']);
+});
+
+test('conversations and unfinished subagents stay on show with nothing in the period', () => {
+  const { view, list, ended, names, update, fold } = foldFixture();
+  const silent = (key, state) => ended(key, 64, 58, { display: { state, since: 0, subagent: true } });
+  update([silent('works', 'working'), silent('waits', 'waiting'), silent('unknown', 'quiet'), silent('failed', 'error'), silent('stopped', 'idle')]);
+  assert.deepEqual(names(), ['works', 'waits', 'unknown']);
+  assert.equal(fold().textContent, '▸ Subagents with no activity in this period: 2');
+  view.update([row('p', { state: 'idle', display: { state: 'idle' }, timeline: { spans: [] } })]);
+  assert.equal(list.querySelectorAll('.timeline-line').length, 1);
+  assert.equal(fold(), null);
+});
+
+test('a subagent stays while one of its own is on show', () => {
+  const { ended, names, update } = foldFixture();
+  update([
+    ended('parent of shown', 64, 58), ended('old nested', 64, 58, { depth: 2 }), ended('middle', 64, 58, { depth: 2 }), ended('shown', 20, 10, { depth: 3 }),
+    ended('parent of old', 64, 58), ended('old nested too', 64, 58, { depth: 2 }),
+  ]);
+  assert.deepEqual(names(), ['parent of shown', 'middle', 'shown']);
+});
+
+test('a folded nested subagent opens under its own parent, and a whole folded branch below the count', () => {
+  const { list, ended, names, update, fold } = foldFixture();
+  update([
+    ended('A', 20, 10), ended('old of A', 64, 58, { depth: 2 }),
+    ended('old', 64, 58), ended('old of old', 64, 58, { depth: 2 }), ended('B', 20, 10),
+  ]);
+  assert.deepEqual(names(), ['A', 'B']);
+  fold().click();
+  assert.deepEqual(names(), ['A', 'old of A', 'B', 'old', 'old of old']);
+  const family = list.querySelector('.family');
+  assert.equal(family.children.indexOf(fold()), 4);
+});
+
+test('a subagent folds as it leaves the period, but not under the pointer', () => {
+  const { list, clock, time, ended, names, update, fold } = foldFixture();
+  update([ended('first', 25, 20), ended('second', 25, 15)]);
+  assert.deepEqual(names(), ['first', 'second']);
+  list.dispatchEvent({ type: 'pointerenter' });
+  time.now += 12 * minute;
+  clock()();
+  assert.deepEqual(names(), ['first', 'second']);
+  assert.equal(list.querySelectorAll('.departed').length, 0);
+  list.dispatchEvent({ type: 'pointerleave' });
+  assert.deepEqual(names(), ['second']);
+  time.now += 5 * minute;
+  clock()();
+  assert.deepEqual(names(), []);
+  assert.equal(fold().textContent, '▸ Subagents with no activity in this period: 2');
+});
+
 test('a large list paints only observed lines and stops its clock and draws while hidden', () => {
   const { view, list, show, clock } = fixture();
   const rows = Array.from({ length: 300 }, (_, i) => row(String(i)));

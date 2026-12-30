@@ -12,6 +12,7 @@ const activityAxis = (() => {
     '24h': { duration: 1440 * minute, step: 240 * minute },
   };
   const defaultPeriod = '2h';
+  const UNFINISHED = ['working', 'waiting', 'quiet'];
 
   /**
    * Bars as percentages of the axis. `minWidth`, also a percentage, keeps a short interval
@@ -46,6 +47,27 @@ const activityAxis = (() => {
     const heard = history?.unknownFrom;
     const unknown = Number.isFinite(heard) && heard < now ? { left: percent(Math.max(from, heard)), heard: heard >= from } : null;
     return { bars, check, unknown };
+  }
+
+  /**
+   * The subagents Activity folds away: ended, with nothing to draw on the axis. One with a
+   * subagent of its own that stays is kept too, so no row loses the row it is indented under.
+   * @template {{ depth: number, state?: string, display?: { state: string }, timeline?: Parameters<typeof layout>[0] }} Child
+   * @param {Child[]} children in the order shown, each followed by its own subagents
+   * @param {number} now
+   * @param {number} duration
+   * @returns {Set<Child>}
+   */
+  function foldedChildren(children, now, duration) {
+    const folded = new Set();
+    let keptDepth = 0;
+    for (const child of children.toReversed()) {
+      const { bars, check, unknown } = layout(child.timeline, now, duration);
+      const drawn = bars.length > 0 || check !== null || unknown !== null;
+      if (drawn || UNFINISHED.includes(child.display?.state || child.state) || child.depth < keptDepth) keptDepth = child.depth;
+      else folded.add(child);
+    }
+    return folded;
   }
 
   /**
@@ -106,7 +128,7 @@ const activityAxis = (() => {
     return parts.map((n) => String(n).padStart(2, '0')).join(':');
   }
 
-  return { layout, ticks, fit, time, periods, defaultPeriod };
+  return { layout, foldedChildren, ticks, fit, time, periods, defaultPeriod };
 })();
 
 if (typeof module === 'object') module.exports = activityAxis;

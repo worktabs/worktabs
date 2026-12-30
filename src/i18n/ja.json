@@ -354,6 +354,7 @@
   "State / elapsed": "状態 / 経過時間",
   "Now": "現在",
   "Open parent": "親の会話を開く",
+  "Subagents with no activity in this period: {count}": "この時間枠に動きのないサブエージェント {count} 件",
   "Completed at {time}": "{time} に完了",
   "No observed intervals": "観測した区間なし",
   "{state} · {start}–{end} · {duration}": "{state} · {start}～{end} · {duration}",
