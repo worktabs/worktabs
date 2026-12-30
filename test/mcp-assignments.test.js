@@ -110,6 +110,26 @@ test('two repositories and a plain folder correlate only fresh submissions on th
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Private prompt|codex:root|tokenHash|correct/);
 });
 
+// Both tools put the client's text where a person reads it, so they refuse the same characters.
+test('the first message refuses the control characters that send_message refuses', t => {
+  const { send, args, client, discover, router } = setup(t);
+  const sender = { ...client, workspaces: client.workspaces.map(scope => ({ ...scope, actions: [...scope.actions, 'send_message'] })) };
+  const message = discover.tools(sender, router.delivery).find(tool => tool.name === 'send_message');
+  const both = text => [send.valid({ ...args('api'), message: text }),
+    message.valid({ destination: 'a'.repeat(64), requestId: 'same', message: text })];
+  for (const text of ['Plain', 'Two\nlines\tand a tab', '日本語 👩‍💻 é', 'שלום']) assert.deepEqual(both(text), [true, true], JSON.stringify(text));
+  const refused = [0x00, 0x07, 0x08, 0x0b, 0x0c, 0x0d, 0x1b, 0x1f, 0x7f, 0x202a, 0x202e, 0x2066, 0x2069];
+  for (const code of refused) assert.deepEqual(both('a' + String.fromCharCode(code) + 'b'), [false, false], code.toString(16));
+});
+
+test('a first message with Windows line breaks reaches the draft with plain ones', async t => {
+  const { send, args, opened } = setup(t);
+  const call = { ...args('api', 'claude'), message: 'First\r\nSecond' };
+  assert.equal(send.valid(call), true);
+  assert.equal((await send.run(call)).status, 'review_required');
+  assert.ok(opened[0].prompt.endsWith('First\nSecond'));
+});
+
 test('reject path overrides, other clients, unsupported providers and revoked grants', async t => {
   const { send, args, client, save, runtime, grants, opened, router } = setup(t);
   assert.equal(send.valid({ ...args('api'), folder: 'outside' }), false);

@@ -15,12 +15,17 @@ const inputSchema = {
   },
 };
 
+// Whether a person sees a client's text as it is. Control characters other than tabs and line
+// breaks can restyle a terminal, and the bidirectional ones reorder what is on screen.
+function plainText(text) {
+  return !/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(text);
+}
+
 function valid(args) {
   return args && Object.keys(args).length === 3 &&
     typeof args.destination === 'string' && /^[a-f0-9]{64}$/.test(args.destination) &&
     typeof args.requestId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(args.requestId) &&
-    typeof args.message === 'string' && args.message.length <= 4096 && !!args.message.trim() &&
-    ![...args.message].some(c => c < ' ' && !['\n', '\t'].includes(c)) && !/[\x7f\u202a-\u202e\u2066-\u2069]/.test(args.message);
+    typeof args.message === 'string' && args.message.length <= 4096 && !!args.message.trim() && plainText(args.message);
 }
 
 async function visible(contents) {
@@ -418,4 +423,4 @@ class Delivery {
   }
 }
 
-module.exports = { Delivery, sameFolder, eligible, irreversible };
+module.exports = { Delivery, sameFolder, eligible, irreversible, plainText };
