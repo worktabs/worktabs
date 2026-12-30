@@ -1,6 +1,6 @@
 // A VS Code as far as Review needs it: the side bar, the panel, the editor's tabs and the git
 // extension's repository. Commands that would show a notification with nothing to show fail.
-function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged = 0, unstaged = 0, untracked = 0, opensAfter = 0 } = {}) {
+function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged = 0, unstaged = 0, untracked = 0, opensAfter = 0, root = 'file:///repo' } = {}) {
   const workbench = { sidebar, panel, focus: 'editor', chat: true, maximized: false };
   const commands = [];
   const changes = { staged, unstaged, untracked };
@@ -11,6 +11,9 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
   // Files that are not on the disk of this VS Code.
   const missing = new Set();
   const git = { open: true };
+  const uriOf = (uri) => ({ toString: () => uri });
+  // Drive letters come in either case.
+  const inside = (uri) => uri.toString().toLowerCase().startsWith(`${root.toLowerCase()}/`);
   const list = (count) => Array.from({ length: count }, () => ({}));
   const repository = {
     rootUri: 'file:///repo',
@@ -53,14 +56,16 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
     'git.viewChanges': () => show('changes', changes.unstaged),
   };
   const vscode = {
-    workspace: { workspaceFolders: [{ uri: repository.rootUri }], fs: { async stat(uri) { if (missing.has(uri.toString())) throw new Error('no file'); } } },
+    workspace: { workspaceFolders: [{ uri: uriOf(root) }], getWorkspaceFolder: (uri) => (inside(uri) ? {} : undefined),
+      asRelativePath: (uri) => (inside(uri) ? decodeURIComponent(uri.toString().slice(root.length + 1)) : uri.toString()),
+      fs: { async stat(uri) { if (missing.has(uri.toString())) throw new Error('no file'); } } },
     extensions: {
       getExtension: () => ({ activate: async () => ({ getAPI: () => ({
         get state() { return 'initialized'; },
         getRepository: () => (asked++ < opensAfter || !git.open ? null : repository),
       }) }) }),
     },
-    Uri: { parse: (uri) => ({ toString: () => uri }) },
+    Uri: { parse: uriOf, joinPath: (base, inside) => uriOf(`${base}/${inside}`) },
     Range: class { constructor(...at) { [this.start, this.end] = [{ line: at[0], character: at[1] }, { line: at[2], character: at[3] }]; } },
     window: { get activeTextEditor() { return group.activeTab?.editor; }, tabGroups: {
       onDidChangeTabs(listener) { listeners.push(listener); return { dispose() {} }; },
@@ -80,7 +85,7 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
   // Opens a file, as a click in Explorer or, with `pinned`, a double click does.
   const openFile = (label, { pinned = false, selection = undefined } = {}) => {
     show(label, 1);
-    const uri = { toString: () => label };
+    const uri = uriOf(label);
     Object.assign(group.activeTab, { input: { uri }, editor: { document: { uri }, selection } });
     workbench.maximized = false;
     if (pinned) group.activeTab.isPreview = false;

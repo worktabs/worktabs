@@ -2,12 +2,13 @@
 // what each tab's VS Code shows as the person clicks conversations and presses the header.
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const vm = require('node:vm');
 const { setChatLayout } = require('../helper-extension/chat-layout');
 const { createLinkedFile } = require('../helper-extension/linked-file');
 const { setReviewLayout } = require('../helper-extension/review-layout');
 const { setSideChat } = require('../helper-extension/side-chat');
 const { EDITOR_FILE_SCRIPT } = require('../src/conversations/chat-file-links');
-const { createImmersiveChat, PAGE_STATE_SCRIPT } = require('../src/conversations/immersive-chat');
+const { chatStaysScript, createImmersiveChat, PAGE_STATE_SCRIPT } = require('../src/conversations/immersive-chat');
 const { PANEL_WIDTHS_SCRIPT } = require('../src/conversations/panel-widths');
 const { DIFFS_FOCUSED_SCRIPT, REVIEW_STATE_SCRIPT } = require('../src/conversations/review-view');
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
@@ -24,6 +25,8 @@ const WAITS = { open: 5, status: 5, step: 1, saved: 5 };
 const { setTimeout: later } = globalThis;
 globalThis.setTimeout = Object.assign((run, ms, ...args) => (ms >= 10000 ? later(run, ms, ...args).unref() : later(run, ms, ...args)), later);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const until = async (done) => { for (let i = 0; i < 100 && !done(); i++) await settle(); };
+const CHAT_STAYS = chatStaysScript(0).split('Date.now()')[0];
 const FILE = 'file:///c%3A/src/repo-one/a.js';
 
 // The main worktree's tab with a conversation that works in the other worktree, and one that does not.
@@ -37,7 +40,7 @@ function setup({ view = 'code', open = [REPO, WORKTREE], running = open } = {}) 
   const boxes = [];
   const failing = new Set();
   const add = (folder) => {
-    code[folder] = fakeVsCode({ unstaged: 1 });
+    code[folder] = fakeVsCode({ unstaged: 1, root: `file:///${folder.replaceAll('\\', '/').replace('C:', 'c%3A')}` });
     const { workbench, vscode, group } = code[folder];
     code[folder].linked = createLinkedFile(vscode);
     tabs.set(folder, { id: folder, folder, repo: REPO, server: 'running', view: { webContents: {
@@ -49,6 +52,7 @@ function setup({ view = 'code', open = [REPO, WORKTREE], running = open } = {}) 
         if (js === EDITOR_FILE_SCRIPT) return group.activeTab?.label ?? null;
         if (js === SECONDARY_VIEW_SCRIPT) return !workbench.chat ? 'hidden' : code[folder].ownChat ? 'workbench.panel.chat' : 'workbench.view.extension.claude-sidebar-secondary';
         if (js === PAGE_STATE_SCRIPT) return { maximized: workbench.maximized, banner: false, insets: { left: 0, top: 0, right: 0, bottom: 0 } };
+        if (js.startsWith(CHAT_STAYS)) return new Promise((resolve) => { code[folder].chatStays = resolve; });
         if (js === PANEL_WIDTHS_SCRIPT) return { sidebar: 300, chat: 300 };
         return new Promise((resolve) => { watches[folder] = resolve; });
       },
@@ -100,9 +104,9 @@ function setup({ view = 'code', open = [REPO, WORKTREE], running = open } = {}) 
     await settle();
   };
   // A link in the conversation's chat, which its agent opens in the VS Code of the chat.
-  const click = async (uri = FILE) => {
+  const click = async (uri = FILE, target = uri) => {
     const base = 'http://localhost' + WEBVIEW_FRAME;
-    const link = { target: uri, at: Date.now() };
+    const link = { target, at: Date.now() };
     tabs.get(REPO).view.webContents.mainFrame = { framesInSubtree: [{ url: base + 'fake.html',
       parent: { url: base + 'index.html?extensionId=anthropic.claude-code' }, executeJavaScript: async () => link }] };
     code[REPO].openFile(uri, { selection: { start: { line: 4, character: 0 }, end: { line: 6, character: 2 } } });
@@ -180,6 +184,37 @@ test('a worktree whose tab opens for the pair hides its chat once its VS Code ha
   assert.deepEqual([shows(WORKTREE), code[WORKTREE].ownChat], [`${EXPLORER}, chat`, false], 'the agent has the place of VS Code\'s own chat');
 });
 
+test('a chat that the agent opens by itself in a new worktree closes again, each time', async () => {
+  const { reveal, press, shows, helpers, chat, tab, code } = setup({ view: 'chat', open: [REPO] });
+  await reveal('placed');
+  await press('code');
+  helpers.set(WORKTREE, {});
+  await chat.follow(tab(WORKTREE), () => {});
+  for (let times = 0; times < 2; times++) {
+    code[WORKTREE].workbench.chat = true;
+    code[WORKTREE].chatStays(true);
+    await settle();
+    assert.equal(shows(WORKTREE), `${EXPLORER}, no chat`);
+  }
+  await reveal('own');
+  assert.equal(shows(WORKTREE), `${EXPLORER}, chat`);
+  // Shown whole, its chat is left alone.
+  code[WORKTREE].chatStays(true);
+  await settle();
+  assert.equal(shows(WORKTREE), `${EXPLORER}, chat`);
+});
+
+test('a chat that VS Code is still closing does not count as one that stays', async () => {
+  const run = (shown) => {
+    let now = 0;
+    const document = { querySelector: () => ({ checkVisibility: () => shown(now) }) };
+    return vm.runInNewContext(chatStaysScript(1000), { document, Date: { now: () => now }, setTimeout: (next, ms) => { now += ms; queueMicrotask(next); } });
+  };
+  assert.equal(await run((now) => now < 200), false);
+  assert.equal(await run((now) => now < 200 || now > 400), true);
+  assert.equal(await run(() => false), false);
+});
+
 test('a VS Code that stopped beside a chat has its own chat back when it starts alone, and not while it is still beside one', async () => {
   const { reveal, shows, chat, tab, activate } = setup();
   await reveal('placed');
@@ -241,6 +276,19 @@ test('a file that was open beside the chat before the click stays open there', a
   assert.deepEqual([code[REPO].tabs(), code[WORKTREE].tabs()], [[FILE], [FILE]]);
 });
 
+test('a relative link opens the file of the worktree, or the chat\'s own if the worktree has none', async () => {
+  const [main, own] = ['file:///c%3A/src/repo/a.js', FILE];
+  const upper = main.replace('c%3A', 'C%3A');
+  for (const [target, missing, expected, opened = main] of [['a.js', [], own], ['./a.js', [], own], ['a.js', [], own, upper], ['a.js', [own], main], [main, [], main]]) {
+    const { reveal, click, shows, code } = setup();
+    await reveal('placed');
+    for (const uri of missing) code[WORKTREE].missing.add(uri);
+    await click(opened, target);
+    await until(() => code[WORKTREE].tabs().length);
+    assert.deepEqual([shows(REPO), code[WORKTREE].tabs()], ['alone', [expected]], `${target}, ${missing.length} missing`);
+  }
+});
+
 test('a linked file waits for the worktree whose VS Code has yet to start', async () => {
   const { reveal, press, click, shows, helpers, chat, tab, code } = setup({ view: 'chat', open: [REPO] });
   await reveal('placed');
@@ -263,10 +311,11 @@ test('a linked file that cannot open in the worktree shows in the chat\'s own ta
     if (broken === 'error') tab(WORKTREE).server = 'error';
     if (broken === 'open') code[WORKTREE].missing.add(FILE);
     await click();
-    if (broken === 'open') {
-      watches[REPO]({ maximized: false, banner: false, insets: {} });
-      await settle();
-    }
+    await until(() => {
+      // The page notices an editor that shows, whenever the app starts to watch it.
+      if (shows(REPO) !== 'alone') watches[REPO]({ maximized: false, banner: false, insets: {} });
+      return !pair.shown() && shows(REPO) !== 'alone';
+    });
     assert.deepEqual([all.view, pair.shown(), shows(REPO)], ['code', null, `${EXPLORER}, chat`], `${view}, ${broken}`);
     assert.deepEqual([code[REPO].tabs(), code[WORKTREE].tabs()], [[FILE], []], `${view}, ${broken}`);
   }

@@ -131,17 +131,18 @@ async function followPageLinks(frame, { contents, tabFolder, openFile, stat = fs
   }
 }
 
-// The workbench can reveal the previous model while Monaco loads the linked file.
+// The clicked link whose file the workbench shows now, or null. `relative`: its path counts from the
+// chat's folder. The workbench can reveal the previous model while Monaco loads the linked file.
 async function openedChatFile(contents, since, activeCustomEditor) {
   const frames = contents.mainFrame.framesInSubtree.filter(chatAgent);
   const links = await Promise.all(frames.map((frame) => frame.executeJavaScript('window.worktabsTakeFileLink?.()').catch(() => null)));
   const now = Date.now();
   const link = links.filter((entry) => entry?.at >= since && entry.at <= now && now - entry.at < LINK_AGE_MS)
     .sort((a, b) => b.at - a.at)[0];
-  if (!link) return false;
+  if (!link) return null;
   const folder = folderOf(contents);
   const target = link.named ? filePath(link.target, '/', true) : filePath(link.target, folder, link.reference);
-  if (!target) return false;
+  if (!target) return null;
   const isTarget = (file) => link.named ? Boolean(file?.toLowerCase().endsWith(target.toLowerCase())) : file === target;
   // Image previews have no Monaco model. Only the extension knows their full path.
   const recent = () => Date.now() - link.at < LINK_AGE_MS;
@@ -154,7 +155,8 @@ async function openedChatFile(contents, since, activeCustomEditor) {
     }
     return recent() && isTarget(filePath(uri));
   };
-  return Boolean(await firstAnswer(matches, (match) => match || !recent(), { attempts: 10, interval: 100 }));
+  if (!(await firstAnswer(matches, (match) => match || !recent(), { attempts: 10, interval: 100 }))) return null;
+  return { relative: !link.named && target !== filePath(link.target, '/', link.reference) };
 }
 
 module.exports = { CHAT_FILE_LINKS, EDITOR_FILE_SCRIPT, followPageLinks, openedChatFile };
