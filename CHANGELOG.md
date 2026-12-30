@@ -2,6 +2,32 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.42.0] - 2026-12-30
+
+### Features
+- show the pull requests of a conversation ([#752](https://github.com/worktabs/worktabs/pull/752))
+- show a conversation under the worktree it works in ([#742](https://github.com/worktabs/worktabs/pull/742))
+
+### Bug fixes
+- bring back the Chat window width even when another tab does not answer ([#756](https://github.com/worktabs/worktabs/pull/756))
+- close the SSH tabs whose editor stopped when a group close fails ([#753](https://github.com/worktabs/worktabs/pull/753))
+- restore chat, theme and input controls in hosted SSH tabs ([#751](https://github.com/worktabs/worktabs/pull/751))
+- keep the last 30 local calendar days of Harness history ([#750](https://github.com/worktabs/worktabs/pull/750))
+
+### Performance
+- group merged PRs by repository once ([#757](https://github.com/worktabs/worktabs/pull/757))
+
+### Refactoring
+- format local dates in one place for the app and its page ([#759](https://github.com/worktabs/worktabs/pull/759))
+- share the check that a tab still has the same run ([#754](https://github.com/worktabs/worktabs/pull/754))
+
+### Documentation
+- require every refactoring comparison to prove that it can fail ([#741](https://github.com/worktabs/worktabs/pull/741))
+- let agents find refactoring candidates and choose how to verify each change ([#740](https://github.com/worktabs/worktabs/pull/740))
+
+### Tests
+- catch UTC dates in the callers of the local date helpers ([#758](https://github.com/worktabs/worktabs/pull/758))
+
 ## [0.41.0] - 2026-12-29
 
 ### Features
