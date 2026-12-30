@@ -29,7 +29,7 @@ Visibility reads run one at a time, with one follow-up when requested meanwhile.
 
 ## Replacing saved files
 
-Settings, repository lists, tab sessions and Harness records use `src/replace-file.js`. Each writer creates a private temporary file beside its destination, writes and closes it, then renames it over the previous file. A failed open never grants ownership of an existing temporary file. A failed write or rename leaves the previous file in place. Existing POSIX permissions and ownership are retained. A linked configuration file keeps its link and updates the target.
+Settings, repository lists, tab sessions and Harness records use `src/replace-file.js`. Each writer creates a private temporary file beside its destination, writes and closes it, then renames it over the previous file. A failed open never grants ownership of an existing temporary file. On Windows, a rename that is refused because another program holds the file is tried again for a fraction of a second. A failed write or rename leaves the previous file in place. Existing POSIX permissions and ownership are retained. A linked configuration file keeps its link and updates the target.
 
 Callers still control formatting and recovery. Tab saves run in order and shutdown waits for them. Settings changes read the current file again on retry. Harness records keep their delayed retry and synchronous final flush. Repository saves keep the batching described above.
 

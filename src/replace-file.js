@@ -1,9 +1,15 @@
 // Replace a complete text file in its own directory. The caller owns formatting,
-// ordering, directory creation and retries. Only the exclusive open gives us a
-// temporary file to clean up, even when rename itself reports EEXIST.
+// ordering, directory creation and saving again after a failure. Only the exclusive open
+// gives us a temporary file to clean up, even when rename itself reports EEXIST.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+// Windows refuses the rename while another program holds either file (#769). The waits are short
+// because replaceFileSync blocks the app, and Windows rounds each up to whole 15.6 ms timer ticks.
+const RENAME_WAITS = process.platform === 'win32' ? [1, 2, 4, 8, 16, 32] : [];
+const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
 function temporaryFile(file) {
   return path.join(path.dirname(file), `.worktabs-${crypto.randomUUID()}.tmp`);
@@ -13,6 +19,30 @@ function temporaryFile(file) {
 // Leave links and special files alone. Settings resolve their own link first.
 function validateTarget(file, stat) {
   if (!stat.isFile() || !(stat.mode & 0o222)) throw new Error(`Cannot replace ${file}`);
+}
+
+function renameSync(from, to) {
+  for (const ms of RENAME_WAITS) {
+    try {
+      return fs.renameSync(from, to);
+    } catch (error) {
+      if (!HELD.has(error.code)) throw error;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  }
+  fs.renameSync(from, to);
+}
+
+async function rename(from, to) {
+  for (const ms of RENAME_WAITS) {
+    try {
+      return await fs.promises.rename(from, to);
+    } catch (error) {
+      if (!HELD.has(error.code)) throw error;
+    }
+    await delay(ms);
+  }
+  await fs.promises.rename(from, to);
 }
 
 // Open privately, then restore existing POSIX permissions after the complete
@@ -36,7 +66,7 @@ function replaceFileSync(file, text) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(temp, file);
+    renameSync(temp, file);
   } catch (error) {
     try { fs.unlinkSync(temp); } catch {}
     throw error;
@@ -65,7 +95,7 @@ async function replaceFile(file, text) {
     } finally {
       await handle.close();
     }
-    await fs.promises.rename(temp, file);
+    await rename(temp, file);
   } catch (error) {
     await fs.promises.unlink(temp).catch(() => {});
     throw error;
