@@ -6,6 +6,7 @@ const runNode = require('node:util').promisify(execFile);
 const { logAgents, logHomes } = require('../agents/providers');
 const { WslDistro, windowsPath, parseWslPath } = require('../wsl/wsl');
 const { t } = require('../i18n');
+const { jsonLine } = require('../util');
 const { toolCredits } = require('../tool-credits');
 const pins = require('./visualizers.json');
 const { sha256File } = require('../self-update/stage');
@@ -102,7 +103,7 @@ function runBridge(manager, options, output, exit, launch = spawn) {
   child.stdin.on('error', () => {});
   return {
     stop: () => child.stdin.end(),
-    send: (message) => { if (child.stdin.writable) child.stdin.write(JSON.stringify(message) + '\n'); },
+    send: (message) => { if (child.stdin.writable) child.stdin.write(jsonLine(message)); },
   };
 }
 

@@ -4,6 +4,11 @@ const crypto = require('node:crypto');
 const net = require('node:net');
 const readline = require('node:readline');
 
+// As jsonLine in the app's src/util.js: readline would end a line at a raw U+2028 or U+2029.
+function jsonLine(message) {
+  return `${JSON.stringify(message).replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'))}\n`;
+}
+
 function installSshTerminals(vscode, context, announce, env = process.env) {
   const { WORKTABS_TERMINAL_SOCKET: file, WORKTABS_TERMINAL_TOKEN: token } = env;
   if (!file || !token || !vscode.workspace.isTrusted) return;
@@ -18,7 +23,7 @@ function installSshTerminals(vscode, context, announce, env = process.env) {
   // was lost. Never keep keystrokes or replay them into a recovered shell.
   const closing = new Set();
   const send = message => {
-    if (ready && !socket.destroyed) socket.write(JSON.stringify(message) + '\n');
+    if (ready && !socket.destroyed) socket.write(jsonLine(message));
   };
   function attach(id, view) {
     if (!ready || !view.opened) return;

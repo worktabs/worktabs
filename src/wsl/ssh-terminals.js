@@ -10,6 +10,11 @@ const { stripVTControlCharacters } = require('node:util');
 const HISTORY = 256 * 1024;
 const dimension = (n, fallback) => Number.isInteger(n) && n > 0 && n <= 4096 ? n : fallback;
 
+// As jsonLine in util.js: readline would end a line at a raw U+2028 or U+2029.
+function jsonLine(message) {
+  return `${JSON.stringify(message).replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'))}\n`;
+}
+
 // Retain a bounded tail of UTF-8 bytes. Copy each chunk once, even when
 // commands produce many short writes while there is no client.
 class TerminalHistory {
@@ -109,7 +114,7 @@ class SshTerminals {
 
   send(message) {
     if (!this.client || this.client.destroyed) return;
-    this.client.write(JSON.stringify(message) + '\n');
+    this.client.write(jsonLine(message));
   }
 
   // Once the stream fills, coalesce further writes in each job's bounded

@@ -9,6 +9,7 @@ const path = require('path');
 const readline = require('readline');
 const { Readable } = require('stream');
 const { t } = require('../i18n');
+const { jsonLine } = require('../util');
 
 const { parseSshPath, sshHost, sshPath, sshOptions } = require('./ssh');
 
@@ -261,14 +262,14 @@ class WslDistro extends EventEmitter {
           reject(error);
         },
       });
-      agent.proc.stdin.write(`${JSON.stringify({ id, ...message })}\n`);
+      agent.proc.stdin.write(jsonLine({ id, ...message }));
     });
   }
 
   // Answers an 'ask' event. It needs no reply, and one that comes back carries no id to match.
   /** @param {number} ask @param {{ status: number, type?: string, body?: string }} reply */
   answer(ask, { status, type, body }) {
-    this.agent?.proc.stdin.write(`${JSON.stringify({ op: 'answer', ask, status, type, body })}\n`);
+    this.agent?.proc.stdin.write(jsonLine({ op: 'answer', ask, status, type, body }));
   }
 
   onLine(line) {

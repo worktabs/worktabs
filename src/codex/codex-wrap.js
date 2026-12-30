@@ -36,6 +36,29 @@ function jsonScanner(onMessage, maxBytes = 4 * 1024 * 1024) {
   };
 }
 
+// Calls `onLine` with each line of the chunks, without its line end. readline would also end a line
+// at U+2028 and U+2029, which the Codex extension leaves as they are in its JSON.
+function lineReader(onLine) {
+  let parts = [];
+  const flush = () => {
+    const line = Buffer.concat(parts).toString('utf8').replace(/\r$/, '');
+    parts = [];
+    if (line) onLine(line);
+  };
+  return {
+    push(chunk) {
+      let start = 0;
+      for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
+        parts.push(chunk.subarray(start, end));
+        flush();
+        start = end + 1;
+      }
+      parts.push(chunk.subarray(start));
+    },
+    end: flush,
+  };
+}
+
 // The variable agent-tokens.js names in the overrides it hands out. This file is copied out with
 // only its two neighbours, so it cannot require that module; the tests check that they agree.
 const TOKEN_ENV = 'WORKTABS_AGENT_MCP_TOKEN';
@@ -145,7 +168,6 @@ function bridge(WebSocket, file, input, output, observer) {
   const client = jsonScanner(message => observer.client(message));
   const server = jsonScanner(message => observer.server(message));
   return new Promise(resolve => {
-    let lines;
     let code = 1;
     const stop = () => {
       code = 0;
@@ -153,15 +175,18 @@ function bridge(WebSocket, file, input, output, observer) {
     };
     process.once('SIGTERM', stop);
     process.once('SIGINT', stop);
+    const lines = lineReader(line => {
+      client(Buffer.from(line + '\n'));
+      ws.send(line, error => { if (error) ws.terminate(); });
+    });
+    const end = () => {
+      lines.end();
+      stop();
+    };
     ws.on('open', () => {
-      lines = require('node:readline').createInterface({ input });
-      lines.on('line', line => {
-        if (!line) return;
-        client(Buffer.from(line + '\n'));
-        ws.send(line, error => { if (error) ws.terminate(); });
-      });
-      lines.on('error', () => ws.terminate());
-      lines.once('close', stop);
+      input.on('data', lines.push);
+      input.once('end', end);
+      input.on('error', () => ws.terminate());
     });
     ws.on('message', data => {
       const line = Buffer.from(data.toString() + '\n');
@@ -175,8 +200,8 @@ function bridge(WebSocket, file, input, output, observer) {
     ws.once('close', () => {
       process.removeListener('SIGTERM', stop);
       process.removeListener('SIGINT', stop);
-      lines?.removeListener('close', stop);
-      lines?.close();
+      input.removeListener('data', lines.push);
+      input.removeListener('end', end);
       resolve(code);
     });
   });
