@@ -30,7 +30,7 @@ test('text with line separators passes between the app and its agent in WSL, bot
   distro.wslArgs = (_node, args) => args;
   const token = 'a'.repeat(32);
   const port = await distro.startAgent('node', path.join(__dirname, '..', 'src', 'wsl', 'wsl-agent.js'), token);
-  t.after(() => distro.agent?.proc.kill());
+  t.after(() => distro.agent?.proc.kill('SIGKILL'));
 
   const echo = ['-e', 'process.stdin.pipe(process.stdout)'];
   const answer = await distro.request({ op: 'exec', command: process.execPath, args: echo, input: TEXT }, 5000);
