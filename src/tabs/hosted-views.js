@@ -39,7 +39,7 @@ function hostedViews({ tabFor, current, managerFor, systemDark = () => false }) 
       if (view.instance.hostedInteractions) message = { ...message, dark: systemDark() };
     }
     // Only the main process may inspect or arrange the remote workbench.
-    if (message?.type === 'theme' || message?.type === 'chat') throw new Error(t('Hosted editor unavailable'));
+    if (message?.type === 'chat') throw new Error(t('Hosted editor unavailable'));
     return manager.hostedRequest(tab.id, message);
   }
 

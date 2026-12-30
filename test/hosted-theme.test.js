@@ -20,7 +20,7 @@ test('the viewer follows client appearance and negotiates enhanced input per ins
   dark = false;
   assert.equal((await hosted.request(event, { type: 'frame' })).dark, false);
   await assert.rejects(hosted.request(event, { type: 'chat' }));
-  await assert.rejects(hosted.request(event, { type: 'theme' }));
+  await assert.rejects(hosted.request(event, { type: 'chat', action: 'theme' }));
 });
 
 test('a hosted browser updates its color preference before capture only when needed', async () => {

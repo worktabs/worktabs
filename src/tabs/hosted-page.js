@@ -38,14 +38,17 @@ function hostedPage(win) {
   // Keep the paste ahead of subsequent typing and focus changes while a PNG
   // is being read. A late copy must never write after the viewer lost focus.
   let transfer, focus = 0;
+  function notify(selector) {
+    const notice = doc.querySelector(selector);
+    notice.hidden = false;
+    win.setTimeout(() => { notice.hidden = true; }, 4000);
+  }
+
   function clipboard(task) {
-    if (failed || !width || transfer) return;
-    const start = focus;
-    transfer = task(start).catch(() => {
-      const notice = doc.querySelector('[role="status"]');
-      notice.hidden = false;
-      win.setTimeout(() => { notice.hidden = true; }, 4000);
-    }).finally(() => { transfer = null; });
+    if (failed || !width) return;
+    // A paste event during a copy still contains the previous clipboard.
+    if (transfer) return notify('#clipboard-busy');
+    transfer = task(focus).catch(() => notify('#clipboard-error')).finally(() => { transfer = null; });
   }
 
   function send(message) {

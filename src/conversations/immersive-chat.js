@@ -275,8 +275,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
     const immersive = tab.immersive;
     const current = () => tab.immersive === immersive && states.get(tab) === state;
     while (current()) {
-      // A browser command has a deadline. Never keep an SSH request open
-      // until the next layout change, which could be hours away.
+      // Waiting for a layout event inside a remote call would hit the SSH timeout.
       let page;
       if (state.css?.hosted) {
         await new Promise(resolve => setTimeout(resolve, 500));
