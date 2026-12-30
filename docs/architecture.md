@@ -187,6 +187,18 @@ A script in the page resolves when what it reads changes (the insets, or whether
 
 When code-server goes up, run `scripts/dev-immersive-check.js`: the commands, the part class names (`.part.titlebar`, `.activitybar`, `.statusbar`, `.auxiliarybar > .title > .global-actions`, `.banner`, `.editor.modal-editor-*`) and `.quick-input-widget` are VS Code internals.
 
+## Two tabs beside each other
+
+A conversation of the main worktree's tab often works in another worktree. Its chat then shows beside that worktree's code: two tabs share the window. `src/tabs/tab-pair.js` decides which two. The conversation's tab stays the active one, so everything that asks for the active tab still means the chat's. The other tab adds its code.
+
+- **Which worktree.** The one the side bar lists the conversation under (`placement` in `src/sidebar/model.js`), so that the row and the code always agree. SSH tabs never pair. A worktree that is gone or being removed is left out.
+- **When.** Bringing a conversation to the front sets the pair or clears it. Activating a tab any other way clears it. A press of Chat, Review or Code looks again, when the chat shows exactly one listed conversation. Nothing an agent does changes it. In Chat the pair is only kept, and the worktree's tab is not opened for it. Closing either tab ends it, and it is not saved.
+- **Views.** `window-layout.js` splits the content at the shared chat width. The worktree's view is in front of the chat's, which reaches beyond its place on the right (see above). The divider is a small view of its own (`pair-divider.js`), over the border of both, as a page cannot get the mouse over another view. While it is dragged it covers the content, so that the pointer stays in it.
+- **The chat's tab** shows its chat alone in Code and Review too, with the steps of the immersive chat. If it cannot, or VS Code shows its editor, the pair ends and that tab shows whole. A narrow chat with an editor beside it would be of no use, and what VS Code shows may need an answer.
+- **The worktree's tab** hides its own chat (`/side-chat`, `helper-extension/side-chat.js`). The workspace state keeps that the chat was open, so that it comes back when the tab shows whole, also after VS Code has restarted.
+- **File links.** The agent opens a linked file in the VS Code of its chat. Once the app has matched the click to the file, the helper there gives its URI and selection and closes the editor tab, if the click opened it (`/take-file`, `helper-extension/linked-file.js`). The worktree's helper opens it (`/open-file`), after its VS Code has started if needed. If it cannot, the chat's helper opens it again.
+- **The rest of the app.** The number beside Review, the side bar's marks and the idle suspension count the worktree's tab as in front. The window title, the theme and the keys stay with the active tab.
+
 ## Review
 
 `src/conversations/review-view.js` puts a tab into Review and out of it, in the same per-tab queue as the immersive chat. `immersive-chat.js` keeps for each tab whether Review's layout is shown, is not, or may be (VS Code can come back with it), so a press that replaces another one still undoes it. Every tab leaves Chat at once; only the tab in front enters Review, another one when it comes to the front or registers there.
