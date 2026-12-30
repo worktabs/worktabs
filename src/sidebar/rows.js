@@ -182,8 +182,11 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     const name = folder.main ? branch || 'HEAD' : folderName(folder);
     const home = folder.main && t('Main worktree');
     // Keep the worktree highlighted when the chat shows a subagent with no row in Projects.
-    // While the Harness view covers the tab, its repository's row is the one marked.
-    const active = tab && tab.active && !state.harness?.open ? ((tab.conversations || []).some((c) => c.shown && !c.subagent) ? ' active holds-shown' : ' active') : '';
+    // While the Harness view covers the tab, its repository's row is the one marked. A conversation of
+    // the main worktree's tab that is listed under another worktree has that one marked.
+    const inFront = state.pair ? keyOf(state.pair) === keyOf(folder.path) : Boolean(tab?.active);
+    const holdsShown = Boolean(state.pair) || (tab?.conversations || []).some((c) => c.shown && !c.subagent);
+    const active = inFront && !state.harness?.open ? (holdsShown ? ' active holds-shown' : ' active') : '';
     const row = el('div', `row worktree${tab ? ' open' : ''}${active}${badge === 'waiting' ? ' attention' : ''}`);
     row.setAttribute('role', 'treeitem');
     row.dataset.folder = folder.path;
@@ -253,7 +256,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       });
       return row;
     }
-    row.setAttribute('aria-selected', String(tab.active));
+    row.setAttribute('aria-selected', String(inFront));
 
     const close = el('button', 'close', '×');
     close.type = 'button';

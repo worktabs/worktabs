@@ -280,7 +280,13 @@ An agent started on the main worktree often makes another worktree and works the
 - It applies to conversations of a tab open on the repository's main worktree. A conversation opened in another worktree stays there.
 - Working in a folder means editing a file there, running a command after `cd` into it, or `git -C` with it. Reading a file elsewhere does not count. For Codex it is the folder a command ran in.
 - The row goes under the newest worktree of the same repository that the conversation has worked in and that still exists. Going back to an earlier worktree does not move it. When none is left, it returns under the main worktree. Work in another repository does not move it.
-- The row still belongs to the main worktree's tab. A home icon marks it. Clicking it, archiving it and its menu go to that tab, and that tab's counts and stop warnings include it.
+- The row still belongs to the main worktree's tab. A home icon marks it. Archiving it and its menu go to that tab, and that tab's counts and stop warnings include it.
+- Clicking it shows its chat beside the code of the worktree that lists it. The chat stays in the main worktree's tab, and the code is the worktree's own tab, which opens if it was not open. A click on its card in Sessions, on a notification or on a badge does the same. In **Chat**, only the chat shows, and the worktree's tab opens when you press **Review** or **Code**.
+  - **Review** shows the changes of that worktree, and its number counts them. The side bar highlights the worktree's row.
+  - A worktree that you have not trusted yet opens in Restricted Mode. Choose **Manage** in its banner to trust it. VS Code shows its own question only in a tab that has the keyboard focus, which stays in the chat.
+  - When the agent makes another worktree while you watch, the view stays as it is. Press **Code** or **Review** to go to the new one.
+  - Click a worktree or tab row, or switch tabs with the keyboard, to see that tab whole, with its own chat.
+  - Tabs over SSH always show their own code. Worktabs does not keep the arrangement across restarts.
 - The worktree that lists it shows its state. The main worktree does not.
 
 #### The PRs of a conversation
@@ -328,6 +334,8 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. All tabs share one chat width and one side bar width ([Review](#review) keeps its own): a width you drag in one tab applies to the others and is kept across restarts. A narrow window may narrow them for a while, and a closed side bar stays closed ([architecture.md](architecture.md#width-of-the-right-chat-panel)). The terminal opens below the editor in the default layout.
 
+For a conversation that [works in another worktree](#the-worktree-a-conversation-works-in), the chat stands alone on the left and that worktree's tab, without its own chat, on the right. The divider between them sets the same shared chat width. The chat takes at least 300 pixels and the code 400, except in a window too narrow for both. When the chat's tab has to show its editor, for example for a diff that Claude asks you to approve, it takes the whole area. Click the conversation again, or press **Code** or **Review**, to go back.
+
 Worktabs moves the chat only when VS Code shows the agent in its secondary sidebar beside the editor. Other views and unsupported layouts keep VS Code's usual arrangement. Switching back to **Chat** hides the editor and restores the chat to the full area beside Sessions.
 
 - Chat, Review or Code is one choice for all tabs. Worktabs starts in Code and remembers your choice across restarts. Switching tabs, or opening a conversation or a new chat, keeps the view.
@@ -335,7 +343,7 @@ Worktabs moves the chat only when VS Code shows the agent in its secondary sideb
 - A tab that you open, resume or restart in Chat stays covered by its startup screen until the chat is ready, so the editor does not show first. The cover comes off early if the folder is not trusted yet, and after 15 seconds at the latest. Press **Code** meanwhile to start in Code.
 - **Chat** can be pressed once VS Code has started and you trust the folder. A folder you have not trusted shows the whole workbench, and follows the choice once you trust it.
 - Click a link to an HTML page (`.html`, `.htm` or `.xhtml`) in a Claude Code or Codex response to open the page in the system's default app for HTML files, usually your browser. The view stays as it is. A link that names a line opens in the editor, and so does a page in an SSH tab, one in a tab whose [outbound mode](outbound.md) is Strict or Offline, or one that cannot be opened. To open a page in the editor instead, Ctrl+click its link (Cmd+click on macOS).
-- When any other file link in a Claude Code or Codex response, or a file name in a Claude Code tool row such as **Read** or **Edit**, opens in the active tab's editor or image preview, Worktabs switches all tabs to **Code** and restores its window width. Press **Chat** to return to the previous Chat width. External links and links that fail to open a file leave the choice and width alone.
+- When any other file link in a Claude Code or Codex response, or a file name in a Claude Code tool row such as **Read** or **Edit**, opens in the active tab's editor or image preview, Worktabs switches all tabs to **Code** and restores its window width. Press **Chat** to return to the previous Chat width. External links and links that fail to open a file leave the choice and width alone. For a conversation that works in another worktree, the file opens in that worktree's tab, at the same line, and the chat stays beside it. A link with a relative path opens the worktree's own copy if there is one. A file that cannot open there opens in the chat's own tab.
 - Showing the editor another way brings the whole workbench back in that tab only. It stays there until you press **Chat** again, or the tab starts again. The other tabs, your choice and the window width do not change.
 - If the chat of a tab cannot be shown alone, its whole workbench stays. A message says so only for the tab in front when you press **Chat**.
 - If the secondary sidebar is closed or shows something else, **Chat** shows the tab's agent first.
@@ -346,6 +354,7 @@ Worktabs moves the chat only when VS Code shows the agent in its secondary sideb
 **Review**, between **Chat** and **Code**, shows what an agent changed: the chat, Source Control and the diffs of all changed files, without the panel. Staged and unstaged changes each get their own diff tab, and you can ask about them or commit them right there.
 
 - Review covers uncommitted changes. After a commit it has nothing to show.
+- For a conversation that [works in another worktree](#the-worktree-a-conversation-works-in), Review shows the changes of that worktree beside the chat.
 - The tab in front opens its diffs when you press **Review**, and another tab when you switch to it. Coming back to a tab leaves it as you left it, unless it has new changes to review. Press **Review** again to open the diffs again.
 - When a conversation in a tab finishes or fails, a number beside **Review** shows how many files have changes you have not reviewed. It clears when you open Review in that tab, or when you commit and come back to the tab. No number appears while the diff tab in front holds all the changes. Numbers are not kept across restarts.
 - **Chat** and **Code** close the diff tabs Review opened, except ones with unsaved edits. Tabs you had open before stay open, and Review pins a preview tab so that a diff does not replace it. They also put the side bar and the panel back as they were.

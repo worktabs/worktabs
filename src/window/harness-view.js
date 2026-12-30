@@ -33,13 +33,17 @@ function isHomePage(state) {
  *   view?: () => string,
  *   unreviewed?: (tab: any) => number,
  *   security?: boolean, securityPending?: () => number,
+ *   showTabs?: () => void, pair?: { shown: () => unknown, code: () => any },
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
+ * `showTabs`: shows the tabs in front, or hides them while isOpen().
+ * `pair`: whether two tabs share the window, and the tab whose code shows (tab-pair.js).
  * `changed`: the side bar is to show which repository is open.
  * `security`: the Security view (outbound connections) can open.
  * `securityPending`: the approval cards waiting (src/network/prompts.js), for the count on its button.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0, security = false, securityPending = () => 0 }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0, security = false, securityPending = () => 0, showTabs = () => {},
+  pair = { shown: () => null, code: activeTab } }) {
   /**
    * @typedef {{ mode: 'code' | 'github' | 'security', repo: null } |
    *   (({ mode: 'viewer', repo: null } | { mode: 'harness', repo: string }) &
@@ -72,6 +76,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
   };
 
   const shownView = (tab) => {
+    if (pair.shown()) return view();
     if (tab?.immersive || (tab?.startup && view() === 'chat')) return 'chat';
     return view() === 'review' ? 'review' : 'code';
   };
@@ -79,6 +84,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
   function header(url = githubRepoURL()) {
     const tab = activeTab();
     const target = page.repo || tab?.repo || null;
+    const code = pair.code();
     const status = !isOpen() && (tab?.startup || tab?.revealStatus)
       ? { startup: tab.startup || null, reveal: tab.revealStatus || null, workspace: tab.name, environment: parseLinuxPath(tab.folder)?.distro || '' }
       : { startup: null, reveal: null };
@@ -88,7 +94,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
       canGraph: Boolean(tab?.repo && !parseSshPath(tab.folder)),
       // Chat shows as pressed while a tab starting in Chat is still covered, and Code while a tab
       // is in the workbench although Chat is chosen.
-      chat: Boolean(tab), canChat: canChat(tab), view: shownView(tab), unreviewed: tab ? unreviewed(tab) : 0,
+      chat: Boolean(tab), canChat: canChat(tab), view: shownView(tab), unreviewed: code ? unreviewed(code) : 0,
       empty: !tab && !isOpen() ? empty : null, repo: target, distro: parseWslPath(tab?.folder)?.distro || '' };
   }
 
@@ -100,7 +106,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const url = githubRepoURL();
     if ((page.mode === 'viewer' && !activeTab()?.repo) || (page.mode === 'github' && !url)) {
       select({ mode: 'code', repo: null });
-      activeTab()?.view.setVisible(true);
+      showTabs();
     }
     const oldView = github?.view();
     github?.sync(url, page.mode === 'github', force);
@@ -140,8 +146,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     else if (mode === 'viewer') select({ mode, repo: null, returnTo });
     else select({ mode, repo: next, returnTo });
     if (!wasOpen) {
-      // The tab under it is hidden, so it does not count as in view (seen-conversations.js).
-      activeTab()?.view.setVisible(false);
+      // The tabs under it are hidden, so they do not count as in view (seen-conversations.js).
+      showTabs();
     }
     sync();
     if (page.repo) harnessView.webContents.send('harness:show', page.repo);
@@ -187,9 +193,9 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
       return;
     }
     tabActivated();
+    showTabs();
     const tab = activeTab();
     if (tab) {
-      tab.view.setVisible(true);
       tab.view.webContents.focus();
     } else {
       sidebar.webContents.focus();

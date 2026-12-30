@@ -10,14 +10,14 @@ function contents(name, log) {
   };
 }
 
-function setup({ tab = true, fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
+function setup({ tab = true, fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, pair, visualizer = { sync() {}, command() {} }, load = async (repo) => ({ repo, record: {} }) } = {}) {
   const log = [];
   const view = (name) => ({ webContents: contents(name, log), setVisible: (on) => log.push([`${name}:visible`, on]) });
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
-    views: () => views, activeTab: () => active,
-    fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
+    views: () => views, activeTab: () => active, showTabs: () => active?.view.setVisible(!harness.isOpen()),
+    fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, pair, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
 }
@@ -323,4 +323,15 @@ test('the header shows the chosen view, also while a tab that starts in it is co
     assert.equal(harness.header().view, chosen === 'chat' ? 'code' : chosen);
     assert.equal(harness.header().unreviewed, 3);
   }
+});
+
+test('beside another tab the header shows the chosen view, and the number of the tab with the code', () => {
+  const beside = { id: 'code' };
+  const state = { shown: {}, code: beside };
+  const { harness, active } = setup({ view: () => 'review', unreviewed: (tab) => (tab === beside ? 2 : 9), pair: { shown: () => state.shown, code: () => state.code } });
+  active.immersive = { insets: {} };
+  assert.deepEqual([harness.header().view, harness.header().unreviewed], ['review', 2]);
+  // In Chat the worktree's tab may not be open yet.
+  Object.assign(state, { shown: null, code: undefined });
+  assert.deepEqual([harness.header().view, harness.header().unreviewed], ['chat', 0]);
 });

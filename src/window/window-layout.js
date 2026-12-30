@@ -2,6 +2,7 @@
 // side by side, the side bar's width as its edge is dragged, and the window's place and size kept
 // in window.json for the next start. The window, its views and the displays are injected.
 const fs = require('fs');
+const { chatWidth } = require('../conversations/secondary-sidebar');
 const { VIEWS } = require('../views');
 const { isHomePage } = require('./harness-view');
 const { DEFAULT_WIDTH, fitSidebarWidth, savedSidebarWidth, sidebarLimits } = require('./sidebar-width');
@@ -9,6 +10,10 @@ const { DEFAULT_WIDTH, fitSidebarWidth, savedSidebarWidth, sidebarLimits } = req
 const DEFAULT_WINDOW_SIZE = { width: 1500, height: 950 };
 // The header page uses the same height for its navigation row and native controls.
 const HEADER_HEIGHT = 36;
+// The divider between two tabs lies over their border: its line is DIVIDER_LINE from its left edge
+// (divider.html).
+const DIVIDER_WIDTH = 6;
+const DIVIDER_LINE = 2;
 
 function overlayColors(theme, dark) {
   const isDark = theme ? theme.scheme === 'dark' : dark;
@@ -57,8 +62,9 @@ function restoredWindowState(saved, screen, platform = process.platform) {
   };
 }
 
-// `views()`: { win, sidebar, dialogView, harnessView }, once the window is made.
-function createWindowLayout({ file, screen, views, tabs, view = () => 'code', header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }),
+// `views()`: { win, sidebar, dialogView, harnessView, githubView, divider }, once the window is made.
+// `pair()`: the tabs that share the window (tab-pair.js), or null. `panelWidths`: createPanelWidths().
+function createWindowLayout({ file, screen, views, tabs, pair = () => null, panelWidths, view = () => 'code', header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }),
   log = (line) => console.error(line) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
@@ -67,6 +73,8 @@ function createWindowLayout({ file, screen, views, tabs, view = () => 'code', he
   let sidebarWidth = null;
   // While the side bar's edge is dragged: the width it is dragged to.
   let drag = null;
+  // The same for the divider between two tabs: the chat's width.
+  let chatDrag = null;
 
   const widths = {};
   const slot = (chosen) => `${chosen}Width`;
@@ -176,9 +184,11 @@ function createWindowLayout({ file, screen, views, tabs, view = () => 'code', he
   }
 
   let content;
+  // The chat's part of the content while two tabs share it, else null.
+  let split = null;
   let lastWidth;
   function layout(force = false) {
-    const { win, sidebar, dialogView, harnessView, githubView } = views();
+    const { win, sidebar, dialogView, harnessView, githubView, divider } = views();
     if (!win || win.isDestroyed()) return;
     const { width, height } = win.getContentBounds();
     const state = header();
@@ -205,17 +215,64 @@ function createWindowLayout({ file, screen, views, tabs, view = () => 'code', he
       lastWidth = side;
       harnessView.webContents.send('header:width', side);
     }
+    const both = pair();
+    if (!both) chatDrag = null;
+    split = both && chatWidth({ shared: content.width, wanted: chatDrag ?? sharedChatWidth(both) });
     // The hidden tabs follow once the drag ends: each is a VS Code to lay out again.
-    for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(tabBounds(tab));
+    for (const tab of tabs.values()) if (drag === null || tab.view.getVisible()) tab.view.setBounds(tabBounds(tab, both));
+    divider?.setVisible(Boolean(both) && !open);
+    // It covers the tabs while it is dragged, as the side bar does.
+    if (both) divider?.setBounds(chatDrag === null ? { ...content, x: content.x + split - DIVIDER_LINE, width: DIVIDER_WIDTH } : content);
     dialogView?.setBounds({ x: 0, y: 0, width, height });
   }
 
-  // An immersive chat (immersive-chat.js) makes its view larger than its place: the header and
-  // the side bar are in front of the tabs, and the window clips the rest.
-  function tabBounds({ immersive }) {
-    if (!immersive) return content;
-    const { left, top, right, bottom } = immersive.insets;
-    return { x: content.x - left, y: content.y - top, width: content.width + left + right, height: content.height + top + bottom };
+  // An immersive chat (immersive-chat.js) makes its view larger than its place: the header, the
+  // side bar and the tab beside it are in front, and the window clips the rest.
+  function tabBounds(tab, both) {
+    const place = placeOf(tab, both);
+    if (!tab.immersive) return place;
+    const { left, top, right, bottom } = tab.immersive.insets;
+    return { x: place.x - left, y: place.y - top, width: place.width + left + right, height: place.height + top + bottom };
+  }
+
+  function placeOf(tab, both) {
+    if (tab === both?.chat) return { ...content, width: split };
+    if (tab === both?.code) return { ...content, x: content.x + split, width: content.width - split };
+    return content;
+  }
+
+  // The panel widths are in the page's pixels, which its zoom makes larger or smaller than DIPs.
+  const zoomOf = ({ chat }) => chat.view.webContents.getZoomFactor();
+  function sharedChatWidth(both) {
+    const width = panelWidths.get('chat');
+    return width === null ? null : Math.round(width * zoomOf(both));
+  }
+
+  // The divider between two tabs drags as the side bar's edge does. Resolves null once no two tabs
+  // share the window.
+  function startSplit() {
+    layout();
+    if (split === null) return null;
+    chatDrag = split;
+    layout();
+    const limit = (wanted) => chatWidth({ shared: content.width, wanted });
+    return { width: split, min: limit(0), max: limit(Infinity) };
+  }
+
+  function resizeSplit(width) {
+    if (chatDrag === null || !Number.isFinite(width)) return;
+    chatDrag = width;
+    layout();
+  }
+
+  // `width` is null when the divider was only clicked. The width is the one all chats share.
+  function endSplit(width) {
+    const both = pair();
+    if (chatDrag !== null && both && Number.isFinite(width)) {
+      panelWidths.remember({ chat: Math.round(chatWidth({ shared: content.width, wanted: width }) / zoomOf(both)) });
+    }
+    chatDrag = null;
+    layout();
   }
 
   // The side bar's right edge drags (sidebar.js). The side bar and the tabs are separate views,
@@ -307,7 +364,8 @@ function createWindowLayout({ file, screen, views, tabs, view = () => 'code', he
     return { sidebarWidth, defaultWidth: fitSidebarWidth(DEFAULT_WIDTH, win.getContentBounds().width), dragging: drag !== null };
   }
 
-  return { restore, save, switchWidth, layout, contentBounds: () => content, follow, startResize, resize, endResize, resetWidth, snapshot };
+  return { restore, save, switchWidth, layout, contentBounds: () => content, follow, startResize, resize, endResize, resetWidth,
+    startSplit, resizeSplit, endSplit, snapshot };
 }
 
 module.exports = { HEADER_HEIGHT, titleBarOptions, overlayColors, DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState };

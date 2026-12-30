@@ -15,7 +15,7 @@ function helperBridge() {
   const vscode = {
     commands: { registerCommand() {}, executeCommand: async (command) => { commands.push(command); } },
     workspace: { isTrusted: true, getConfiguration: () => ({ inspect: () => undefined }) },
-    window: { onDidChangeActiveColorTheme() {} },
+    window: { onDidChangeActiveColorTheme() {}, tabGroups: { onDidChangeTabs() {} } },
   };
   const http = { createServer: (handler) => { handle = handler; return { listen() {} }; } };
   const crypto = { randomBytes: () => Buffer.from('token') };

@@ -177,7 +177,7 @@ function helper({ unavailable = [], location = { defaultValue: 'panel' } } = {})
       getConfiguration: (section) => ({ inspect: () => (section === 'claudeCode' ? location : undefined),
         update: async (key, value, target) => { log.push(['setting', key, value ?? 'unset', target]); } }),
     },
-    window: { onDidChangeActiveColorTheme() {} },
+    window: { onDidChangeActiveColorTheme() {}, tabGroups: { onDidChangeTabs() {} } },
     ConfigurationTarget: { Global: 'global' },
     env: { uriScheme: 'code-oss' },
     Uri: { from: (value) => value },

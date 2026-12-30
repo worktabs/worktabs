@@ -132,7 +132,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
           return { dispose() { grant = null; } };
         },
       },
-      window: { onDidChangeActiveColorTheme() {} },
+      window: { onDidChangeActiveColorTheme() {}, tabGroups: { onDidChangeTabs() {} } },
     };
     const http = {
       createServer: () => ({ listen() { servers++; } }),
@@ -146,6 +146,7 @@ test('Restricted Mode contributes themes but starts commands and the helper serv
         if (name === './theme-settings') return require('../helper-extension/theme-settings');
         if (name === './chat-layout') return require('../helper-extension/chat-layout');
         if (name === './ssh-terminals') return require('../helper-extension/ssh-terminals');
+        if (name === './linked-file') return require('../helper-extension/linked-file');
         return { vscode, http, crypto: require('node:crypto') }[name] || {};
       },
     };

@@ -19,14 +19,15 @@ function windowTitle(counts) {
 // `appUpdate()` that of Worktabs itself.
 // `removing`, `cloning`: Sets of worktrees being removed and repositories being cloned.
 // `repoUsed()`, `repoPrompted()`: tab-store.js's. `harness()`: { open }: the
-// repository the Harness view shows (null while closed). `installFailures()`: the configured extensions
+// repository the Harness view shows (null while closed). `pair()`: the worktree whose row is marked in
+// place of the active tab's, or null (tab-pair.js). `installFailures()`: the configured extensions
 // that could not be installed, for the side bar's card (failedInstalls in extension-management.js).
 // `agents()`: the agents turned on. `accountUsage`: their usage limits (AccountUsage). `shown(tab)`: the IDs of the tab's conversations a chat in view shows
 // (SeenConversations). `pulls(tab, urls)`: what its row shows of a conversation's pull requests
 // (conversation-pulls.js). `theme()`: the colors of the tab in front. `views()`: { win, sidebar, harnessView },
 // once the window is made. `schedule`: when a burst of pushes goes (coalesce in util.js).
 function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, settingsPage = () => null, update, appUpdate = () => ({ status: 'none' }), removing, cloning, repoUsed, repoPrompted, agents,
-  harness = () => ({ open: null }), installFailures = () => [], accountUsage = new AccountUsage(), shown = (_tab) => [],
+  harness = () => ({ open: null }), pair = () => null, installFailures = () => [], accountUsage = new AccountUsage(), shown = (_tab) => [],
   pulls = (_tab, _urls) => [], theme, views, schedule = setImmediate }) {
   // The dialog gets just the update state, including on first load. Changing
   // where the cards appear never asks either updater to start work.
@@ -69,6 +70,7 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
       ...accountUsage.view(lifecycle.tabs.get(lifecycle.activeId), agents()),
       theme: theme(),
       harness: harness(),
+      pair: pair(),
       installFailures: installFailures(),
       // Conversations, not tabs: each one waiting needs its own answer.
       counts: { waiting: sessions.inState('waiting', lifecycle.order).length, working: sessions.inState('working', lifecycle.order).length },

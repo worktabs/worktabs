@@ -36,7 +36,7 @@ function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idl
       hasUnread: (id) => unread.includes(id),
     },
     messageBox: async (options) => { asked.push(options); return { response: answer }; },
-    activeId: () => (typeof active === 'function' ? active() : active),
+    inFront: (tab) => tab.id === (typeof active === 'function' ? active() : active),
     idleMinutes: idle, persistent, hosted,
     suspend: (tab, options) => suspended.push([tab.id, options]),
     now: () => 60 * 60 * 1000,

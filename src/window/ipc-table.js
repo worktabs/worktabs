@@ -66,6 +66,8 @@ function appIpcRoutes(app) {
     },
     on: {
       'sidebar:resize': (width) => app.resizeSidebar(width),
+      'divider:resize': (width) => app.resizeSplit(width),
+      'divider:end': (width) => app.endSplit(width),
       'github:command': withEvent((event, action) => {
         if (event.senderFrame && event.senderFrame === event.sender.mainFrame) return app.githubCommand(event.sender, action);
       }),
@@ -119,6 +121,7 @@ function appIpcRoutes(app) {
       'sidebar:resize-start': () => app.startSidebarResize(),
       'sidebar:resize-end': (width) => app.endSidebarResize(width),
       'sidebar:reset-width': () => app.resetSidebarWidth(),
+      'divider:start': () => app.startSplit(),
       'sessions:next': (state) => {
         if (state === 'waiting' || state === 'working') app.revealNext(state);
       },

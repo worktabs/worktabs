@@ -167,7 +167,7 @@ function setupHarness(options = {}) {
   const tab = { repo: '/active', folder: '/active', view: { setVisible: (on) => calls.push(on), webContents: { focus: () => calls.push('code') } } };
   const harnessView = { webContents: { isDestroyed: () => false, send: () => {}, focus: () => {} } };
   const harness = createHarnessView({
-    views: () => ({ win: {}, harnessView }), activeTab: () => tab, github,
+    views: () => ({ win: {}, harnessView }), activeTab: () => tab, showTabs: () => tab.view.setVisible(!harness.isOpen()), github,
     visualizer: { sync() {}, command() {} },
     remote: (repo) => repo === tab.repo && remote, changed: () => {}, theme: () => null, load: assert.fail, ...options,
   });

@@ -31,7 +31,7 @@ function setup({ focused = false, active = 'other', subagent = false, supported 
     revealSession: (...args) => calls.push(['reveal', ...args]),
     refreshGit: (...args) => calls.push(['git', ...args]),
     refreshApproved: () => calls.push('approved'),
-    finished: (of) => finished.push(of.id),
+    finished: (of, id) => finished.push([of.id, id]),
     schedule: (fn, delay) => { const timer = { fn, delay, cleared: false }; timers.push(timer); return timer; },
     cancel: (timer) => { if (timer) timer.cleared = true; },
   });
@@ -124,6 +124,6 @@ test('the changes are read once a conversation ends, not one of a subagent', () 
   for (const subagent of [false, true]) {
     const { notices, finished } = setup({ subagent });
     for (const state of ['working', 'waiting', 'done', 'error']) notices.onSessionState('t1', 's1', state);
-    assert.deepEqual(finished, subagent ? [] : ['t1', 't1']);
+    assert.deepEqual(finished, subagent ? [] : [['t1', 's1'], ['t1', 's1']]);
   }
 });

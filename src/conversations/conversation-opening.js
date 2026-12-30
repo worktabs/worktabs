@@ -112,7 +112,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runCheck
     const conversation = tab && target(tabId, sessionId);
     if (!conversation) return false;
     if (tab.revealRequest && tab.revealRequest.opening === sessionId && current(tab, tab.revealRequest)) return true;
-    activateTab(tabId);
+    activateTab(tabId, sessionId);
     cancelPending(tab, 'superseded');
     const start = now();
     const id = randomUUID();

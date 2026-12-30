@@ -186,6 +186,18 @@ test('the conversation a chat in view shows is the row marked, and its worktree 
   assert.equal(behind.classList.contains('holds-shown'), false);
 });
 
+test('a chat beside the worktree it works in marks the row of the worktree, open or not, and not the one of its tab', () => {
+  const { rows } = setup({ state: { pair: 'C:\\repo-task' } });
+  const main = { path: 'C:\\repo', repo: 'C:\\repo', name: 'primary', main: true, branch: 'main' };
+  const task = { path: 'C:\\repo-task', repo: 'C:\\repo', name: 'task', branch: 'task' };
+  const row = rows.renderFolder({ ...main, tab: { id: 'main', active: true, agent: 'idle', conversations: [{ id: 'one', shown: true }] } });
+  assert.deepEqual([row.classList.contains('active'), row.getAttribute('aria-selected')], [false, 'false']);
+  for (const tab of [undefined, { id: 'task', active: false, agent: 'idle', conversations: [] }]) {
+    const marked = rows.renderFolder({ ...task, tab });
+    assert.deepEqual([marked.classList.contains('active'), marked.classList.contains('holds-shown')], [true, true]);
+  }
+});
+
 test('closed worktree actions use the represented folder and retain exact merged-head removal readiness', () => {
   const pull = { state: 'merged', number: 12, title: 'Change', head: 'same' };
   const { rows, calls } = setup({ select: { pullOf: () => pull } });
