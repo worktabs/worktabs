@@ -15,7 +15,7 @@ const THEME = 'workbench.preferredDarkColorTheme';
 // A SettingsSync on temporary folders. Its watchers are stand-ins: change() writes a file of a
 // tab as its VS Code would, tells the tab's watcher, and waits until the change has gone
 // everywhere.
-function setup(t) {
+function setup(t, options = {}) {
   const root = tempDir(t);
   const watchers = new Set();
   const files = {
@@ -27,7 +27,7 @@ function setup(t) {
     },
   };
   const logs = [];
-  const sync = new SettingsSync({ dir: path.join(root, 'repos'), defaults: DEFAULTS, delay: 0, log: (line) => logs.push(line) });
+  const sync = new SettingsSync({ dir: path.join(root, 'repos'), defaults: DEFAULTS, delay: 0, log: (line) => logs.push(line), ...options });
   const userDir = (id, accountKey = '') => path.join(root, 'instances', id, accountKey, 'User');
   const fileOf = (id, rel) => path.join(userDir(id), ...rel.split('/'));
   const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
@@ -79,9 +79,35 @@ function setup(t) {
       for (const [key, value] of Object.entries(changes)) if (value === undefined) delete next[key];
       return env.change(tabId, 'settings.json', `${JSON.stringify(next, null, 2)}\n`);
     },
-    store: (rel, repo = 'C:\\repos\\app') => read(path.join(root, 'repos', repoIdFor(repo), ...rel.split('/'))),
+    storeFile: (rel, repo = 'C:\\repos\\app') => path.join(root, 'repos', repoIdFor(repo), ...rel.split('/')),
+    store: (rel, repo) => read(env.storeFile(rel, repo)),
+    fileOf,
   };
   return env;
+}
+
+async function until(check) {
+  for (const end = Date.now() + 5000; !check();) {
+    assert.ok(Date.now() < end, 'waited too long');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+// Another program holds the files in `held` (path -> 'read', 'write' or 'both'): the sync's reads or
+// writes of them are refused. The tests' own go through.
+function holder(t) {
+  /** @type {Map<string, 'read' | 'write' | 'both'>} */
+  const held = new Map();
+  for (const [method, at, kind] of /** @type {const} */ ([
+    ['readFile', 0, 'read'], ['readdir', 0, 'read'], ['writeFile', 0, 'write'], ['rename', 1, 'write'], ['rm', 0, 'write'],
+  ])) {
+    const real = /** @type {any} */ (fs.promises[method]);
+    t.mock.method(fs.promises, method, async (...args) => {
+      if ([kind, 'both'].includes(held.get(String(args[at])) ?? '')) throw Object.assign(new Error(`EBUSY: ${method}`), { code: 'EBUSY' });
+      return real(...args);
+    });
+  }
+  return held;
 }
 
 // A tab's User folder as an earlier version of the app left it, last written at `time` (s).
@@ -568,4 +594,261 @@ test('resuming an SSH editor preserves live files and watches subsequent changes
   assert.equal(env.file('a', 'tasks.json'), 'updated');
   resumed.stop();
   assert.equal(env.watchers.size, 1);
+});
+
+test('a change survives shared settings that cannot be read or saved, and reaches the other tabs later', async (t) => {
+  for (const kind of /** @type {const} */ (['read', 'write'])) {
+    for (const rel of ['settings.json', 'keybindings.json', 'repo.json']) {
+      const env = setup(t);
+      const held = holder(t);
+      await env.start('ta');
+      await env.start('tb');
+      await env.change('ta', 'keybindings.json', '[1]');
+      await env.setSettings('ta', { 'editor.fontSize': 10, 'editor.wordWrap': 'on' });
+      const store = env.store('settings.json');
+      held.set(env.storeFile(rel), kind);
+      env.write('ta', 'settings.json', JSON.stringify({ ...env.settings('ta'), 'editor.fontSize': 11, 'editor.wordWrap': undefined }));
+      await env.change('ta', 'keybindings.json', '[2]');
+      await env.setSettings('tb', { 'editor.tabSize': 3 });
+      await env.sync.settled();
+      const name = `${rel} ${kind}`;
+      if (kind === 'read') assert.equal(env.store('settings.json'), store, name);
+      assert.equal(env.settings('ta')['editor.fontSize'], 11, name);
+      assert.equal(env.settings('tb')['editor.tabSize'], 3, name);
+      held.clear();
+      await env.sync.settled();
+      for (const settings of [env.settings('ta'), env.settings('tb'), parseJsonc(env.store('settings.json'))]) {
+        assert.equal(settings['editor.fontSize'], 11, name);
+        assert.equal(settings['editor.tabSize'], 3, name);
+        assert.equal(Object.hasOwn(settings, 'editor.wordWrap'), false, name);
+      }
+      assert.deepEqual([env.file('ta', 'keybindings.json'), env.file('tb', 'keybindings.json'), env.store('keybindings.json')], ['[2]', '[2]', '[2]'], name);
+      t.mock.restoreAll();
+    }
+  }
+});
+
+test('a refused sync is tried again without another change, and its refusal is logged once', async (t) => {
+  const env = setup(t, { retry: 20 });
+  const held = holder(t);
+  await env.start('ta');
+  await env.start('tb');
+  held.set(env.storeFile('settings.json'), 'write');
+  await env.setSettings('ta', { 'editor.fontSize': 11 });
+  const refusals = () => env.logs.filter((line) => line.includes('EBUSY')).length;
+  await until(() => refusals() > 0);
+  await env.sync.settled();
+  await env.sync.settled();
+  assert.equal(refusals(), 1);
+  held.clear();
+  await until(() => env.settings('tb')['editor.fontSize'] === 11);
+});
+
+test('a file removed in one tab is removed for the others once the shared one can be', async (t) => {
+  const env = setup(t);
+  const held = holder(t);
+  await env.start('ta');
+  await env.start('tb');
+  await env.change('ta', 'snippets/js.json', '{}');
+  held.set(env.storeFile('snippets/js.json'), 'write');
+  await env.change('ta', 'snippets/js.json', null);
+  held.clear();
+  await env.sync.settled();
+  assert.deepEqual([env.file('ta', 'snippets/js.json'), env.file('tb', 'snippets/js.json'), env.store('snippets/js.json')], [null, null, null]);
+});
+
+test('a tab that stops while the shared settings are refused still passes on its last change', async (t) => {
+  for (const restart of [false, true]) {
+    const env = setup(t);
+    const held = holder(t);
+    const a = await env.start('ta');
+    await env.start('tb');
+    await env.setSettings('ta', { 'editor.fontSize': 10 });
+    held.set(env.storeFile('settings.json'), 'write');
+    env.write('ta', 'settings.json', JSON.stringify({ ...env.settings('ta'), 'editor.fontSize': 11 }));
+    a.stop();
+    await env.sync.settled();
+    held.clear();
+    if (restart) await env.start('ta');
+    await env.sync.settled();
+    await env.start('ta');
+    assert.equal(env.settings('ta')['editor.fontSize'], 11);
+    assert.equal(env.settings('tb')['editor.fontSize'], 11);
+    t.mock.restoreAll();
+  }
+});
+
+test('a file of a tab that cannot be read is not taken for a removed one', async (t) => {
+  for (const [rel, refused] of [['keybindings.json', 'keybindings.json'], ['snippets/js.json', 'snippets/js.json'], ['snippets/js.json', 'snippets']]) {
+    const env = setup(t);
+    const held = holder(t);
+    await env.start('ta');
+    await env.start('tb');
+    await env.change('ta', rel, '[1]');
+    held.set(env.fileOf('ta', refused), 'both');
+    await env.setSettings('ta', { 'editor.fontSize': 11 });
+    assert.equal(env.settings('tb')['editor.fontSize'], 11, 'its settings go on');
+    await env.change('ta', rel, '[2]');
+    assert.notEqual(env.file('tb', rel), null);
+    assert.notEqual(env.store(rel), null);
+    held.clear();
+    await env.sync.settled();
+    assert.deepEqual([env.file('ta', rel), env.file('tb', rel), env.store(rel)], ['[2]', '[2]', '[2]']);
+    t.mock.restoreAll();
+  }
+});
+
+test('a tab whose files are refused does not keep a change from the others, and gets it later', async (t) => {
+  for (const kind of /** @type {const} */ (['read', 'write'])) {
+    const env = setup(t);
+    const held = holder(t);
+    for (const id of ['ta', 'tb', 'tc']) await env.start(id);
+    await env.change('ta', 'tasks.json', 'old');
+    for (const rel of ['settings.json', 'keybindings.json']) held.set(env.fileOf('tb', rel), kind);
+    await env.change('ta', 'keybindings.json', '[1]');
+    await env.change('ta', 'tasks.json', 'new');
+    await env.setSettings('ta', { 'editor.fontSize': 11 });
+    assert.equal(env.settings('tc')['editor.fontSize'], 11);
+    assert.equal(env.file('tc', 'keybindings.json'), '[1]');
+    assert.equal(env.file('tb', 'tasks.json'), 'new');
+    held.clear();
+    await env.sync.settled();
+    assert.equal(env.settings('tb')['editor.fontSize'], 11);
+    assert.equal(env.file('tb', 'keybindings.json'), '[1]');
+    t.mock.restoreAll();
+  }
+});
+
+test('a start waits for a shared folder that is refused for a moment, and does not take it for a new one', async (t) => {
+  for (const rel of ['repo.json', 'settings.json', 'keybindings.json', 'snippets']) {
+    const env = setup(t);
+    const held = holder(t);
+    const a = await env.start('ta');
+    await env.start('tb');
+    await env.setSettings('ta', { 'editor.fontSize': 10 });
+    await env.change('ta', 'keybindings.json', '[1]');
+    await env.change('ta', 'snippets/js.json', '[1]');
+    a.stop();
+    await env.sync.settled();
+    await env.setSettings('tb', { 'editor.fontSize': 11 });
+    await env.change('tb', 'keybindings.json', '[2]');
+    // A new folder would be made from the file that changed last: this tab's older settings.
+    const later = Date.now() / 1000 + 100;
+    fs.utimesSync(env.fileOf('ta', 'settings.json'), later, later);
+    held.set(env.storeFile(rel), 'read');
+    setTimeout(() => held.clear(), 300);
+    await env.start('ta', { worktrees: ['tb'] });
+    for (const id of ['ta', 'tb']) {
+      assert.equal(env.settings(id)['editor.fontSize'], 11, rel);
+      assert.equal(env.file(id, 'keybindings.json'), '[2]', rel);
+      assert.equal(env.file(id, 'snippets/js.json'), '[1]', rel);
+    }
+    assert.deepEqual(env.logs, [], rel);
+    t.mock.restoreAll();
+  }
+});
+
+test('a tab starts with its own settings when the shared folder stays refused, and changes nothing there', async (t) => {
+  const env = setup(t, { startWaits: [10] });
+  const held = holder(t);
+  await env.start('ta');
+  await env.setSettings('ta', { 'editor.fontSize': 10 });
+  const store = env.store('settings.json');
+  oldTab(env, 'tb', 1000, { 'editor.fontSize': 9 }, { 'keybindings.json': '[9]' });
+  held.set(env.storeFile('repo.json'), 'both');
+  await env.start('tb');
+  held.clear();
+  await env.sync.settled();
+  assert.deepEqual(env.settings('tb'), { 'editor.fontSize': 9, ...DEFAULTS, ...MANAGED });
+  assert.equal(env.file('tb', 'keybindings.json'), '[9]');
+  assert.equal(env.store('settings.json'), store);
+  assert.equal(env.settings('ta')['editor.fontSize'], 10);
+  assert.match(env.logs.join(), /EBUSY/);
+});
+
+test('an empty or missing shared settings.json removes nothing, and is made again from the tabs', async (t) => {
+  for (const text of ['', ' \n', null]) {
+    for (const when of ['running', 'start', 'start of the only one']) {
+      const env = setup(t);
+      const a = await env.start('ta');
+      const b = await env.start('tb');
+      await env.setSettings('ta', { 'editor.fontSize': 10, 'editor.wordWrap': 'on' });
+      if (when !== 'running') b.stop();
+      if (when === 'start of the only one') a.stop();
+      await env.sync.settled();
+      if (text === null) fs.rmSync(env.storeFile('settings.json'));
+      else fs.writeFileSync(env.storeFile('settings.json'), text);
+      if (when === 'running') await env.setSettings('tb', { 'editor.fontSize': 11, 'editor.wordWrap': undefined });
+      else await env.start('tb', { worktrees: ['ta', 'tb'] });
+      const want = when === 'running' ? { 'editor.fontSize': 11 } : { 'editor.fontSize': 10, 'editor.wordWrap': 'on' };
+      const name = `${JSON.stringify(text)} ${when}`;
+      assert.deepEqual(env.settings('tb'), { ...DEFAULTS, ...MANAGED, ...want }, name);
+      assert.deepEqual(parseJsonc(env.store('settings.json')), { ...DEFAULTS, ...want }, name);
+      if (when !== 'start of the only one') assert.deepEqual(env.settings('ta'), env.settings('tb'), name);
+    }
+  }
+});
+
+test('a save that fails halfway leaves the shared settings whole', async (t) => {
+  const env = setup(t);
+  await env.start('ta');
+  const real = fs.promises.writeFile;
+  t.mock.method(fs.promises, 'writeFile', async (file, text, ...rest) => {
+    if (file !== env.storeFile('settings.json')) return real(file, text, ...rest);
+    await real(file, String(text).slice(0, 10));
+    throw Object.assign(new Error('ENOSPC: full'), { code: 'ENOSPC' });
+  });
+  await env.setSettings('ta', { 'editor.fontSize': 11 });
+  assert.equal(parseJsonc(env.store('settings.json'))?.['workbench.startupEditor'], 'none');
+});
+
+test('of two changes to one key or file, the last one wins', async (t) => {
+  const env = setup(t);
+  await env.start('ta');
+  await env.start('tb');
+  // The tab that started first changes last.
+  const seen = ['tb', 'ta'].map((id) => {
+    env.write(id, 'settings.json', JSON.stringify({ ...env.settings(id), 'editor.fontSize': id }));
+    env.write(id, 'keybindings.json', `["${id}"]`);
+    return env.seen(id);
+  });
+  await Promise.all(seen);
+  await env.sync.settled();
+  for (const id of ['ta', 'tb']) {
+    assert.equal(env.settings(id)['editor.fontSize'], 'ta');
+    assert.equal(env.file(id, 'keybindings.json'), '["ta"]');
+  }
+});
+
+test('a file with a change that has not been seen yet is not written over', async (t) => {
+  const env = setup(t);
+  await env.start('ta');
+  await env.start('tb');
+  await env.change('ta', 'keybindings.json', '[1]');
+  env.write('tb', 'keybindings.json', '["mine"]');
+  await env.change('ta', 'keybindings.json', '[2]');
+  assert.equal(env.file('tb', 'keybindings.json'), '["mine"]');
+  await env.seen('tb', 'keybindings.json');
+  assert.deepEqual([env.file('ta', 'keybindings.json'), env.store('keybindings.json')], ['["mine"]', '["mine"]']);
+});
+
+test('a settings file that cannot be read is not replaced by the defaults', async (t) => {
+  const held = holder(t);
+  const file = path.join(tempDir(t), 'settings.json');
+  fs.writeFileSync(file, '{"mine": 1}');
+  held.set(file, 'read');
+  await assert.rejects(mergeSettings(localFiles, file, DEFAULTS, MANAGED), { code: 'EBUSY' });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"mine": 1}');
+  setTimeout(() => held.clear(), 30);
+  assert.equal(await mergeSettings(localFiles, file, DEFAULTS, MANAGED), true, 'a refusal for a moment is waited for');
+  assert.deepEqual(parseJsonc(fs.readFileSync(file, 'utf8')), { mine: 1, ...DEFAULTS, ...MANAGED });
+});
+
+test('only a file or folder that does not exist counts as missing', async (t) => {
+  const held = holder(t);
+  const dir = tempDir(t);
+  assert.equal(await localFiles.read(path.join(dir, 'none')), null);
+  assert.deepEqual(await localFiles.list(path.join(dir, 'none')), []);
+  held.set(dir, 'read');
+  await assert.rejects(localFiles.list(dir), { code: 'EBUSY' });
 });
