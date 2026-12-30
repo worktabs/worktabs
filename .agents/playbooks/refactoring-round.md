@@ -5,7 +5,7 @@ when: Apply when asked to work through several Worktabs refactoring issues in or
 
 # Run a refactoring round
 
-Take the listed issues one at a time, with one goal and one PR per issue. If an issue cannot be done in one PR, only its last PR uses `Closes`. For each issue, run the bundled playbook for its [type of work](#types-of-work), then Opening a PR and Shipping with the [Codex review playbook](codex-reviews.md). This file adds the order, records, outcomes and reports around them. For a full cycle, run the [discovery playbook](refactoring-discovery.md) first, then take the issues it creates.
+Take the listed issues one at a time, with one goal and one PR per issue. If an issue cannot be done in one PR, only its last PR uses `Closes`. For each issue, run the bundled playbook for its [type of work](#types-of-work), then Opening a PR and Shipping with the [Codex review playbook](codex-reviews.md). This file adds the order, records, outcomes and reports around them. Put the [limits for subagents](refactoring-discovery.md#limits-for-subagents) in the brief of every subagent, including one that investigates or makes the change. For a full cycle, run the [discovery playbook](refactoring-discovery.md) first, then take the issues it creates.
 
 ## Permissions
 
@@ -43,7 +43,7 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 ## For each issue
 
 1. Confirm that the previous PR is merged. Its worktree must be gone, or you must have reported why the safeguards kept it. Only then create a worktree from the latest `origin/main`.
-2. Check that the issue still holds on that commit. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Look for the same smell in other features too, and record anything outside the issue's goal as a candidate. Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
+2. Check that the issue still holds on that commit. Reproduce the problem again for a fix, because the search may have used stand-ins or stopped at the first cause. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Look for the same smell in other features too, and record anything outside the issue's goal as a candidate. Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
 3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before asking for the independent verdict, because they can still change the patch. Give each its own row.
 4. Choose the [verification methods](../../docs/agents/refactoring-verification.md) before editing. Log the choice, the reason and what stays unchecked.
 5. Settle the design with **architect** where the bundled playbook calls for it. Use the [techniques](../../docs/agents/refactoring-techniques.md) as vocabulary and choose from the code. Keep the change within the issue's goal.

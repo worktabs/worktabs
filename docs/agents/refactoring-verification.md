@@ -12,7 +12,7 @@ Then prove that the comparison can fail. Run it against a copy with a planted mi
 | --- | --- |
 | A rule or helper now shared by several callers | [V3](#v3-check-each-caller), and V2 at the boundaries |
 | Dates, periods, limits or defaults | [V1](#v1-take-the-expected-value-from-the-specification) and V2 |
-| State, event order, or an operation on several targets | [V4](#v4-fail-at-each-position) |
+| State, event order, an operation on several targets, or code whose reads, writes, checks or waits can fail | [V4](#v4-fail-at-each-position) |
 | Rows, indexes or stored formats | Feed the producer's real output to the consumer. V2 with two columns swapped |
 | A fix | A failing test whose expected value comes from V1. V3 for the callers that must not change |
 | Any `perf` change | [V5](#v5-measure-the-whole-operation) |
@@ -41,6 +41,8 @@ Use characterization tests. List every caller of the shared code and record what
 ## V4. Fail at each position
 
 Use fault injection. With at least three targets, compare success of all with a failure of the first, a middle and the last one. Then try cancellation, a retry, a target that is created again during the operation, and a completion that arrives late.
+
+Fail what the code relies on too, not only its targets. Let a check, a read or a write fail once and then work again, fail every time, and never answer. For a file, try missing, damaged and unreadable separately. A check that guards against a loss must not pass when it could not run ([#765](https://github.com/worktabs/worktabs/issues/765)). After the failure is over, confirm that the next operation works and that nothing good was overwritten.
 
 Record the actual state of every target, notifications, cleanup, targets that were not attempted, and what a retry repeats. The return value alone hides partial success ([#731](https://github.com/worktabs/worktabs/issues/731)). Whether partial success is acceptable is a question of behavior, so follow [decisions](../../.agents/playbooks/refactoring-round.md#decisions). Say whether you used a simulator or a real host, and never inject faults into a real service.
 
