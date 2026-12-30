@@ -95,7 +95,7 @@ async function until(check) {
 
 // Another program holds the files in `held` (path -> 'read', 'write' or 'both'): the sync's reads or
 // writes of them are refused. The tests' own go through.
-function holder(t) {
+function holder(t, code = 'EBUSY') {
   /** @type {Map<string, 'read' | 'write' | 'both'>} */
   const held = new Map();
   for (const [method, at, kind] of /** @type {const} */ ([
@@ -105,7 +105,7 @@ function holder(t) {
     t.mock.method(fs.promises, method, async (...args) => {
       const file = String(args[at]);
       // Like Node's, the message names the temporary file of a refused replacement.
-      if ([kind, 'both'].includes(held.get(file) ?? '')) throw Object.assign(new Error(`EBUSY: ${method} '${args.join(`' -> '`)}'`), { code: 'EBUSY', [at ? 'dest' : 'path']: file });
+      if ([kind, 'both'].includes(held.get(file) ?? '')) throw Object.assign(new Error(`${code}: ${method} '${args.join(`' -> '`)}'`), { code, [at ? 'dest' : 'path']: file });
       return real(...args);
     });
   }
@@ -727,9 +727,9 @@ test('a tab whose files are refused does not keep a change from the others, and 
 });
 
 test('a start waits for a shared folder that is refused for a moment, and does not take it for a new one', async (t) => {
-  for (const rel of ['repo.json', 'settings.json', 'keybindings.json', 'snippets']) {
+  for (const [rel, code] of [['repo.json', 'EPERM'], ['settings.json', 'EBUSY'], ['keybindings.json', 'EACCES'], ['snippets', 'EBUSY']]) {
     const env = setup(t);
-    const held = holder(t);
+    const held = holder(t, code);
     const a = await env.start('ta');
     await env.start('tb');
     await env.setSettings('ta', { 'editor.fontSize': 10 });
@@ -897,6 +897,75 @@ test('a file of a stopped tab that is refused for a moment is still taken', asyn
   held.clear();
   await env.sync.settled();
   assert.equal(env.file('tb', 'keybindings.json'), '[1]');
+});
+
+test('a worktree removed while its settings are refused does not remove files from the other tabs', async (t) => {
+  for (const refused of ['settings.json', 'tasks.json']) {
+    const env = setup(t);
+    const held = holder(t);
+    const a = await env.start('ta');
+    await env.start('tb');
+    for (const rel of ['keybindings.json', 'snippets/js.json']) await env.change('ta', rel, '[1]');
+    held.set(env.fileOf('ta', refused), 'both');
+    a.stop();
+    await env.sync.settled();
+    // Its folder goes, but settings.json stays until the program lets go of it.
+    for (const rel of ['keybindings.json', 'snippets/js.json']) env.write('ta', rel, null);
+    held.clear();
+    await env.setSettings('tb', { 'editor.fontSize': 11 });
+    await env.sync.settled();
+    for (const rel of ['keybindings.json', 'snippets/js.json']) {
+      assert.deepEqual([env.file('tb', rel), env.store(rel)], ['[1]', '[1]'], `${rel}, ${refused} refused`);
+    }
+    t.mock.restoreAll();
+  }
+});
+
+test('a file removed just before its tab stops is removed for the others', async (t) => {
+  const env = setup(t);
+  const a = await env.start('ta');
+  await env.start('tb');
+  await env.change('ta', 'keybindings.json', '[1]');
+  env.write('ta', 'keybindings.json', null);
+  a.stop();
+  await env.sync.settled();
+  assert.deepEqual([env.file('tb', 'keybindings.json'), env.store('keybindings.json')], [null, null]);
+});
+
+test('a start waits for the settings of its own tab when they are refused for a moment', async (t) => {
+  for (const kind of /** @type {const} */ (['read', 'write'])) {
+    const env = setup(t);
+    const held = holder(t);
+    const a = await env.start('ta');
+    await env.start('tb');
+    a.stop();
+    await env.sync.settled();
+    await env.setSettings('tb', { 'editor.fontSize': 11 });
+    held.set(env.fileOf('ta', 'settings.json'), kind);
+    setTimeout(() => held.clear(), 200);
+    // The path of the wrapper changed since, so the start has a setting to write.
+    await env.start('ta', { managed: { ...MANAGED, 'claudeCode.claudeProcessWrapper': '/new' } });
+    assert.equal(env.settings('ta')['claudeCode.claudeProcessWrapper'], '/new', kind);
+    await env.setSettings('tb', { 'editor.fontSize': 12 });
+    assert.equal(env.settings('ta')['editor.fontSize'], 12, kind);
+    await env.setSettings('ta', { 'editor.fontSize': 13 });
+    assert.equal(env.settings('tb')['editor.fontSize'], 13, kind);
+    t.mock.restoreAll();
+  }
+});
+
+test('a shared folder that takes no new file is logged once', async (t) => {
+  const env = setup(t, { retry: 20 });
+  await env.start('ta');
+  let tries = 0;
+  t.mock.method(fs.promises, 'open', async (file) => {
+    tries += 1;
+    throw Object.assign(new Error(`EPERM: open '${file}'`), { code: 'EPERM', path: file });
+  });
+  await env.setSettings('ta', { 'editor.fontSize': 11 });
+  await until(() => tries > 3);
+  await env.sync.settled();
+  assert.equal(env.logs.length, 1, env.logs.join('\n'));
 });
 
 test('a tab that starts again does not lose a change that could not be taken a moment before', async (t) => {
