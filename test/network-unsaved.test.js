@@ -202,6 +202,18 @@ test('history: numbers used while the file was refused give way to those in it w
   assert.deepEqual(stored(t, dir), upTo(5));
 });
 
+test('history: a clock that was set back does not use a number twice', (t) => {
+  const first = history(t);
+  first.add(1);
+  first.it.add(/** @type {any} */ (row(2, { time: NOW - 5000 })));
+  first.it.close();
+  const { it, dir, add } = history(t, first.dir);
+  it.load();
+  add(3);
+  it.close();
+  assert.deepEqual(stored(t, dir).sort(), [1, 2, 3]);
+});
+
 test('history: memory and tries stay bounded while the disk takes nothing', async (t) => {
   for (const refusedAtStart of [false, true]) {
     t.mock.method(Atomics, 'wait', () => 'timed-out');
@@ -299,7 +311,10 @@ test('destinations: a file that is refused at the start stays, and what was seen
   const { it, dir, timers, see, names, replays } = hosts(t, first.dir);
   it.load();
   assert.ok(timers.delays()[0] >= 5000, 'read again without a new host');
-  for (const host of ['a.example', 'b.example', 'b.example', 'c.example', 'd.example', 'e.example', 'open.example']) see(host);
+  timers.run();
+  see('a.example');
+  assert.ok(timers.delays().every((ms) => ms >= 5000), 'a new host does not hurry the next try');
+  for (const host of ['b.example', 'b.example', 'c.example', 'd.example', 'e.example', 'open.example']) see(host);
   it.check({ hosts: ['c.example', 'e.example'] });
   const { last } = it.list();
   timers.run();
@@ -337,6 +352,7 @@ test('destinations: a file that is missing or damaged once it can be read is mad
     see('a.example');
     see('b.example');
     it.check({ host: 'a.example' });
+    const { last } = it.list();
     if (damaged === null) fs.unlinkSync(it.file);
     else fs.writeFileSync(it.file, damaged);
     plan.held = false;
@@ -345,6 +361,9 @@ test('destinations: a file that is missing or damaged once it can be read is mad
     assert.deepEqual(it.list().items.map((item) => item.count), [1, 1]);
     timers.run();
     assert.deepEqual(listed(t, dir), ['b.example', 'c.example']);
+    // The page was drawn before: it has not shown what came from the history.
+    it.check({ through: last });
+    assert.deepEqual(names(), ['b.example', 'c.example']);
     t.mock.restoreAll();
   }
 });
