@@ -5,7 +5,8 @@ const os = require('os');
 const path = require('path');
 const { TOKEN_FILE, TOKEN_HEADER } = require('../src/window/control');
 
-const CONTROL = `http://127.0.0.1:${process.env.WORKTABS_CONTROL_PORT || 47821}`;
+// Read on each call, as the token is: a script that starts the app itself sets both later.
+const controlUrl = () => `http://127.0.0.1:${process.env.WORKTABS_CONTROL_PORT || 47821}`;
 
 // The app's data folder: WORKTABS_DATA_DIR as the app takes it, else Electron's userData.
 function dataDir() {
@@ -33,7 +34,7 @@ const started = Date.now();
 const log = (...args) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(5)}s]`, ...args);
 
 async function call(action, body = {}) {
-  const res = await fetch(`${CONTROL}/${action}`, { method: 'POST', headers: { [TOKEN_HEADER]: controlToken() }, body: JSON.stringify(body) });
+  const res = await fetch(`${controlUrl()}/${action}`, { method: 'POST', headers: { [TOKEN_HEADER]: controlToken() }, body: JSON.stringify(body) });
   const json = await res.json();
   if (!json.ok) throw new Error(`${action}: ${json.error}`);
   return json.result;
