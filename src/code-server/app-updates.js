@@ -237,7 +237,7 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
       const now = [...risks, ...sessionRisks(conversations(tab.id))];
       const reason = !running && tab.server === 'running' ? 'busy' : idleWaitReason(tab, { risks: now, codexActive });
       if (!reason) continue;
-      if (agent && reason === 'busy' && tab.server === 'running' && !agentTurn(tab, agent)) {
+      if (agent && running && reason === 'busy' && tab.server === 'running' && !agentTurn(tab, agent)) {
         deferrable.push(tab);
         continue;
       }
