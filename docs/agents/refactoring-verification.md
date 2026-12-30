@@ -12,7 +12,7 @@ Then prove that the comparison can fail. Run it against a copy with a planted mi
 | --- | --- |
 | A rule or helper now shared by several callers | [V3](#v3-check-each-caller), and V2 at the boundaries |
 | Dates, periods, limits or defaults | [V1](#v1-take-the-expected-value-from-the-specification) and V2 |
-| State, event order, an operation on several targets, or code that reads, writes, checks or waits | [V4](#v4-fail-at-each-position) |
+| State, event order, an operation on several targets, or code whose reads, writes, checks or waits can fail | [V4](#v4-fail-at-each-position) |
 | Rows, indexes or stored formats | Feed the producer's real output to the consumer. V2 with two columns swapped |
 | A fix | A failing test whose expected value comes from V1. V3 for the callers that must not change |
 | Any `perf` change | [V5](#v5-measure-the-whole-operation) |

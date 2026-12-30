@@ -22,9 +22,9 @@ Subagents may search separate areas. Check their findings against the code yours
 
 Put these limits in the brief of every subagent, whether it searches, changes or verifies. A subagent knows only what its brief says.
 
-- Write only in the folder that the brief names, and by absolute path. For a search that is a scratch folder outside every checkout. Do not put scripts or output in any other place, not even for a moment. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
+- Write only in the folders that the brief names, and by absolute path. For a search that is a scratch folder outside every checkout. For a change it is the task worktree and a scratch folder. Do not put scripts or output in any other place, not even for a moment. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
 - Do not open or list the user's real data. That covers the data folder of the installed app with its logs, the logs and settings of Claude Code and Codex, and personal files. Use made-up data, and a home and data folder of its own for anything that is run.
-- Leave other worktrees, WSL distributions, hosts and running apps alone. Stop only processes that it started.
+- Leave other worktrees, WSL distributions, hosts and running apps alone, unless the brief names one for a test. Stop only processes that it started.
 - Report a slip instead of hiding it.
 
 After it returns, run `git status` in each checkout it could reach.
@@ -41,13 +41,13 @@ Rate priority by the harm if nothing changes. Rate likelihood and confidence sep
 
 | Likelihood | Meaning |
 | --- | --- |
-| Often | Normal use leads to it, or a test or log shows that it happens |
+| Often | Normal use leads to it, or a user report, a CI log or a test without a planted failure shows that it happens |
 | Sometimes | It needs a documented setting, a common environment or an ordinary failure, such as a slow network |
 | Rare | It needs an unusual failure at one moment, or no real trigger is known |
 
 Give the reason for the likelihood. A failure that you planted shows what happens, not how often. Say so if nobody measured it.
 
-Within a priority, put the larger effect on the user first. A lost record comes before a wrong count. Between similar effects, the more likely one comes first. A rare P1 may come after a P2 that happens often, unless it loses work that cannot be recovered.
+Order by priority first, with one exception: a rare P1 goes after the P2s that happen often, unless it loses work that cannot be recovered. Within each of these groups, put the larger effect on the user first. A lost record comes before a wrong count. Between similar effects, the more likely one comes first.
 
 | Confidence | Meaning |
 | --- | --- |
