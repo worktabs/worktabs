@@ -934,15 +934,40 @@ test('a file removed in a running tab after a refusal is removed for the others'
   assert.deepEqual([env.file('tb', 'keybindings.json'), env.store('keybindings.json')], [null, null]);
 });
 
-test('a file removed just before its tab stops is removed for the others', async (t) => {
+test('a worktree removed while its stopped tab is read does not remove files from the other tabs', async (t) => {
   const env = setup(t);
-  const a = await env.start('ta');
+  let stopped = false;
+  // Its folder goes right after its settings were read.
+  const using = { ...env.files, read: async (file) => {
+    const text = await env.files.read(file);
+    if (stopped && file === env.fileOf('ta', 'settings.json')) fs.rmSync(path.dirname(file), { recursive: true });
+    return text;
+  } };
+  const a = await env.start('ta', { using });
   await env.start('tb');
-  await env.change('ta', 'keybindings.json', '[1]');
-  env.write('ta', 'keybindings.json', null);
+  for (const rel of ['keybindings.json', 'snippets/js.json']) await env.change('ta', rel, '[1]');
+  stopped = true;
   a.stop();
   await env.sync.settled();
-  assert.deepEqual([env.file('tb', 'keybindings.json'), env.store('keybindings.json')], [null, null]);
+  assert.equal(env.file('ta'), null);
+  for (const rel of ['keybindings.json', 'snippets/js.json']) assert.deepEqual([env.file('tb', rel), env.store(rel)], ['[1]', '[1]'], rel);
+});
+
+test('a change of another tab while a start writes the managed settings is kept', async (t) => {
+  const env = setup(t);
+  await env.start('tb');
+  let change;
+  const using = { ...env.files, write: async (file, text) => {
+    if (!change && text.includes('claudeProcessWrapper')) {
+      change = env.setSettings('tb', { 'editor.fontSize': 11 });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return env.files.write(file, text);
+  } };
+  await env.start('ta', { using });
+  await change;
+  assert.equal(env.settings('ta')['editor.fontSize'], 11);
+  assert.equal(env.settings('ta')['claudeCode.initialPermissionMode'], 'auto');
 });
 
 test('a start waits for the settings of its own tab when they are refused for a moment', async (t) => {
