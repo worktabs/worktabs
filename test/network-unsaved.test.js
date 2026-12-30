@@ -11,12 +11,14 @@ const { tempDir } = require('./support');
 const NOW = 1_800_000_000_000;
 
 // Another program holds `file` while `held`: nothing reads, writes, replaces or removes it. With
-// 'read', only reading is refused. With 'gone', the next call finds no file, as while it is replaced.
+// 'read', only reading is refused, and with 'replace' only replacing and removing. With 'gone', the
+// next call finds no file, as while it is replaced.
 function holder(t, file) {
-  /** @type {{ held: boolean | 'read' | 'gone' }} */
+  /** @type {{ held: boolean | 'read' | 'replace' | 'gone' }} */
   const plan = { held: false };
   const refuse = (name, method) => {
     if (!plan.held || name !== file || (plan.held === 'read' && !method.startsWith('read'))) return;
+    if (plan.held === 'replace' && !['renameSync', 'rmSync'].includes(method)) return;
     const code = plan.held === 'gone' ? 'ENOENT' : 'EBUSY';
     if (code === 'ENOENT') plan.held = false;
     throw Object.assign(new Error(`${code}: refused`), { code });
@@ -119,6 +121,67 @@ test('history: an append that was cut off neither doubles nor damages other reco
   timers.run();
   assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
   assert.equal(fs.readFileSync(it.file, 'utf8').trim().split('\n').length, 4);
+});
+
+test('history: records are appended while the file cannot be replaced', (t) => {
+  const first = history(t);
+  first.add(1);
+  // Past the age limit, so the next start drops it. Its number is the highest in the file.
+  first.it.add(/** @type {any} */ (row(2, { time: NOW - 100 * 24 * 60 * 60 * 1000 })));
+  first.it.close();
+  const plan = holder(t, first.it.file);
+  plan.held = 'replace';
+  const { it, dir, timers, add } = history(t, first.dir);
+  it.load();
+  add(3);
+  timers.run();
+  plan.held = true;
+  add(4);
+  timers.run();
+  plan.held = 'replace';
+  add(5);
+  it.close();
+  const ids = fs.readFileSync(it.file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).id);
+  assert.equal(new Set(ids).size, ids.length, 'no number twice');
+  plan.held = false;
+  assert.deepEqual(stored(t, dir), [1, 3, 4, 5]);
+  it.flush();
+  assert.equal(fs.readFileSync(it.file, 'utf8').split('\n').length, 5, 'the old line goes later');
+});
+
+test('history: records after an append that was cut off are appended while the file cannot be replaced', (t) => {
+  const { it, dir, timers, add } = history(t);
+  add(1);
+  it.flush();
+  const plan = holder(t, it.file);
+  plan.held = 'replace';
+  const append = fs.appendFileSync;
+  const cut = t.mock.method(fs, 'appendFileSync', (file, text) => {
+    append(file, text.slice(0, Math.floor(text.length * 0.6)));
+    throw Object.assign(new Error('EIO: failed'), { code: 'EIO' });
+  });
+  add(2, 3);
+  it.flush();
+  cut.mock.restore();
+  add(4);
+  timers.run();
+  assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
+});
+
+test('history: tries on a full disk do not fill it with parts of records', (t) => {
+  const { it, timers, add } = history(t);
+  add(1);
+  it.flush();
+  const full = () => { throw Object.assign(new Error('ENOSPC: full'), { code: 'ENOSPC' }); };
+  const append = fs.appendFileSync;
+  t.mock.method(fs, 'appendFileSync', (file, text) => { append(file, text.slice(0, 50)); full(); });
+  t.mock.method(fs, 'writeFileSync', full);
+  add(2);
+  timers.run();
+  const { size } = fs.statSync(it.file);
+  timers.run();
+  timers.run();
+  assert.equal(fs.statSync(it.file).size, size);
 });
 
 test('history: a last line without its end does not swallow the next record', (t) => {
