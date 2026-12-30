@@ -692,7 +692,7 @@ const stateView = createViewState({
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
   repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, accountUsage,
-  harness: () => ({ open: harness.current() }),
+  harness: () => ({ open: harness.current() }), pair: () => tabPair.folder(),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), pulls: (tab, urls) => conversationPulls.view(tab, urls), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
 });
@@ -1574,7 +1574,7 @@ const reviewCount = createReviewCount({
 const { openFromNotification, bringWindowToFront, onSessionState, onToolUsed, notifyBranchDeleted, notifyApproval } = createSessionNotices({
   Notification, window: () => win, tabs, sessions, activeId: () => lifecycle.activeId,
   refreshSeen: () => seenConversations.refresh(), revealSession, refreshGit, refreshApproved,
-  finished: (tab) => void reviewCount.finished(tab),
+  finished: (tab, id) => void reviewCount.finished(tabPair.worksIn(tab, id)),
 });
 
 const seenConversations = new SeenConversations({
@@ -1633,6 +1633,7 @@ const immersiveChat = createImmersiveChat({
 // Chat, Review or Code in the header.
 function showView(view) {
   harness.showCode();
+  tabPair.press();
   return immersiveChat.choose(view);
 }
 
@@ -1640,7 +1641,12 @@ function showView(view) {
 // extension in the tab's VS Code does the latter once it registers.
 const conversationOpening = createConversationOpening({
   tabs, helpers, sessions, activeId: () => lifecycle.activeId, runCheck: (tab) => lifecycle.runCheck(tab),
-  openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation,
+  openTab, tabAgent, callHelper, readTheme,
+  activateTab: (tabId, sessionId) => {
+    tabPair.expect(tabId, sessionId);
+    activateTab(tabId);
+  },
+  startFirstConversation,
   // Beside another tab's chat, a tab starts without its own.
   showAgentChat: async (tab) => { if (tabPair.roleOf(tab) !== 'code') await showAgentChat(tab); },
   follow: immersiveChat.follow,
@@ -1779,7 +1785,7 @@ const visualizer = createVisualizer({
 // opened from Home in the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  layout, showTabs, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), view: tabStore.view, unreviewed: reviewCount.unreviewed,
+  layout, showTabs, pair: tabPair, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), view: tabStore.view, unreviewed: reviewCount.unreviewed,
   security: true, securityPending: () => outboundPrompts.list().length,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
@@ -1849,7 +1855,7 @@ function controlHandlers() {
     writeFile: (file, data) => fs.writeFileSync(file, data),
     webviewFrame: WEBVIEW_FRAME,
     openHarness: (repo) => harness.open(repo), closeHarness: () => harness.close(),
-    showView: immersiveChat.choose,
+    showView,
   });
 }
 

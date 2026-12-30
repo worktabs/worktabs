@@ -64,6 +64,8 @@ const state = {
   tabsKnown: false,
   // The repository the Harness view shows (null while closed).
   harness: { open: null },
+  // The worktree beside the chat of the active tab's conversation (null without one).
+  pair: null,
   repos: [],
   // Whether the main process has sent the repository list once: until then it is empty because
   // it is being read, not because there are none.
@@ -748,7 +750,7 @@ function changedInputs(part, inputs) {
 }
 
 function takeTabState(tabState) {
-  const { tabs, removing, cloning, repoUsed, repoPrompted, harness, usage, update, appUpdate, installFailures, theme } = tabState;
+  const { tabs, removing, cloning, repoUsed, repoPrompted, harness, pair, usage, update, appUpdate, installFailures, theme } = tabState;
   if (changedInputs('layout', [theme])) {
     applyTheme(theme || null);
   }
@@ -756,7 +758,7 @@ function takeTabState(tabState) {
   if (changedInputs('appUpdate', appUpdate)) state.appUpdate = appUpdate || null;
   if (changedInputs('installFailures', installFailures || [])) state.installFailures = installFailures || [];
   if (changedInputs('usage', usage || [])) state.usage = usage || [];
-  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, repoPrompted, harness])) {
+  if (changedInputs('tree', [tabs, removing, cloning, repoUsed, repoPrompted, harness, pair])) {
     state.tabsKnown = true;
     Object.assign(state, sidebarModel.tabSnapshot(tabs));
     state.removing = new Set(removing);
@@ -764,6 +766,7 @@ function takeTabState(tabState) {
     state.repoUsed = repoUsed;
     state.repoPrompted = repoPrompted || {};
     state.harness = harness || { open: null };
+    state.pair = pair || null;
     followOpenTabs();
   }
   // Time alone can expire CI marks or make a failed remote lookup eligible for a retry.
