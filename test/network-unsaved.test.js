@@ -11,15 +11,15 @@ const { tempDir } = require('./support');
 const NOW = 1_800_000_000_000;
 
 // Another program holds `file` while `held`: nothing reads, writes, replaces or removes it. With
-// 'read', only reading is refused, and with 'replace' only replacing and removing. With 'gone', the
-// next call finds no file, as while it is replaced.
+// 'read', only reading is refused, and with 'replace' only replacing and removing, with `replaceCode`.
+// With 'gone', the next call finds no file, as while it is replaced.
 function holder(t, file) {
-  /** @type {{ held: boolean | 'read' | 'replace' | 'gone' }} */
-  const plan = { held: false };
+  /** @type {{ held: boolean | 'read' | 'replace' | 'gone', replaceCode: string | undefined }} */
+  const plan = { held: false, replaceCode: 'EPERM' };
   const refuse = (name, method) => {
     if (!plan.held || name !== file || (plan.held === 'read' && !method.startsWith('read'))) return;
     if (plan.held === 'replace' && !['renameSync', 'rmSync'].includes(method)) return;
-    const code = plan.held === 'gone' ? 'ENOENT' : 'EBUSY';
+    const code = plan.held === 'gone' ? 'ENOENT' : plan.held === 'replace' ? plan.replaceCode : 'EBUSY';
     if (code === 'ENOENT') plan.held = false;
     throw Object.assign(new Error(`${code}: refused`), { code });
   };
@@ -152,22 +152,27 @@ test('history: records are appended while the file cannot be replaced', (t) => {
 });
 
 test('history: records after an append that was cut off are appended while the file cannot be replaced', (t) => {
-  const { it, dir, timers, add } = history(t);
-  add(1);
-  it.flush();
-  const plan = holder(t, it.file);
-  plan.held = 'replace';
-  const append = fs.appendFileSync;
-  const cut = t.mock.method(fs, 'appendFileSync', (file, text) => {
-    append(file, text.slice(0, 50));
-    throw Object.assign(new Error('EIO: failed'), { code: 'EIO' });
-  });
-  add(2, 3);
-  it.flush();
-  cut.mock.restore();
-  add(4);
-  timers.run();
-  assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
+  // Windows refuses to replace a held file with EPERM. A link is not replaced either, without a code.
+  for (const code of ['EPERM', undefined]) {
+    const { it, dir, timers, add } = history(t);
+    add(1);
+    it.flush();
+    const plan = holder(t, it.file);
+    plan.held = 'replace';
+    plan.replaceCode = code;
+    const append = fs.appendFileSync;
+    const cut = t.mock.method(fs, 'appendFileSync', (file, text) => {
+      append(file, text.slice(0, 50));
+      throw Object.assign(new Error('EIO: failed'), { code: 'EIO' });
+    });
+    add(2, 3);
+    it.flush();
+    cut.mock.restore();
+    add(4);
+    timers.run();
+    assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
+    t.mock.restoreAll();
+  }
 });
 
 test('history: after the oldest records were dropped, all others are appended while the file cannot be replaced', (t) => {
