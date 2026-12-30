@@ -3,6 +3,11 @@
 // injected.
 const { t } = require('../i18n');
 const { sessionRisks } = require('../conversations/session-risks');
+const { within } = require('../util');
+
+// How long a page may take to say how many of its files are not saved. A stuck page, or one whose
+// load does not end, never says it.
+const ANSWER_LIMIT_MS = 3000;
 
 // What confirmStop says for each action: the button and the message.
 function stopWords(action, name) {
@@ -15,12 +20,14 @@ function stopWords(action, name) {
 // `activeId`, `idleMinutes` and `suspend` are for suspendIdleTabs.
 function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, persistent = (_tab) => false,
   hosted = (_tab) => false, now = Date.now }) {
-  // Number of editors with unsaved changes in the tab's VS Code (0 when it is not running).
+  // Number of editors with unsaved changes in the tab's VS Code (0 when it is not running), or null
+  // when the page does not say. A crashed page has nothing left to save.
   async function unsavedEditors(tab) {
     if (tab.server !== 'running') return 0;
-    return tab.view.webContents
-      .executeJavaScript("document.querySelectorAll('.tabs-container .tab.dirty').length")
-      .catch(() => 0);
+    const contents = tab.view.webContents;
+    if (contents.isCrashed()) return 0;
+    const count = contents.executeJavaScript("document.querySelectorAll('.tabs-container .tab.dirty').length").catch(() => null);
+    return within(count, ANSWER_LIMIT_MS, null);
   }
 
   async function stopRisks(tab, quitting = false, closing = false) {
@@ -36,7 +43,8 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
       return risks;
     }
     const unsaved = await unsavedEditors(tab);
-    if (unsaved === 1) risks.push(t('1 file is not saved. Its changes may be lost.'));
+    if (unsaved === null) risks.push(t('Could not check for files that are not saved, because the tab did not answer. Their changes may be lost.'));
+    else if (unsaved === 1) risks.push(t('1 file is not saved. Its changes may be lost.'));
     else if (unsaved) risks.push(t('{count} files are not saved. Their changes may be lost.', { count: unsaved }));
     return risks;
   }
@@ -67,9 +75,20 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
     return response === 0;
   }
 
+  // The actions being checked or asked about, each with its tab.
+  const asking = new Set();
+
   // Asks before an action ('close', 'suspend', 'restart' or 'reload') that stops or reloads the
-  // tab's VS Code. Resolves true to go ahead.
+  // tab's VS Code. Resolves true to go ahead. Until it is answered, the same request again does
+  // nothing.
   async function confirmStop(tab, action) {
+    const key = `${action} ${tab.id}`;
+    if (asking.has(key)) return false;
+    asking.add(key);
+    return askToStop(tab, action).finally(() => asking.delete(key));
+  }
+
+  async function askToStop(tab, action) {
     if (action === 'reload' && hosted(tab)) return true;
     if (action === 'restart' && persistent(tab) && tab.server !== 'running') return true;
     const risks = await stopRisks(tab, false, action === 'close');
@@ -95,7 +114,7 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
     for (const tab of tabs.values()) {
       if (tab.id === activeId() || tab.server !== 'running' || persistent(tab) || sessions.hasUnread(tab.id)) continue;
       if (now() - (tab.lastUsed || 0) <= limit) continue;
-      // Busy conversations and unsaved edits keep the tab running.
+      // Busy conversations, and edits that are or may be unsaved, keep the tab running.
       if ((await stopRisks(tab)).length) continue;
       suspend(tab, { force: true });
     }

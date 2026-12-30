@@ -6,12 +6,10 @@ const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0, crashed = fa
   id, name: id, server, lastUsed,
   view: { webContents: { isCrashed: () => crashed, executeJavaScript: count } },
 });
-// A page whose main thread is stuck, or whose load never ends.
 const stuckTab = (id) => tabOf(id, { count: () => new Promise(() => {}) });
 const UNKNOWN = 'Could not check for files that are not saved, because the tab did not answer. Their changes may be lost.';
 
-// What `promise` resolves and how long that took on the mocked clock; fails when it is still
-// waiting after 10 seconds.
+// What `start()` resolves, and how long that took on the mocked clock in steps of 500 ms.
 async function timed(t, start) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let done = false;
@@ -167,15 +165,14 @@ test('closing a stuck tab, alone or with others, asks and goes ahead (#767)', as
   assert.equal(asked[1].detail, `stuck: ${UNKNOWN}`);
 });
 
-test('closing a stuck tab again before it could be checked asks once (#767)', async (t) => {
+test('closing a stuck tab again before it could be checked asks once and closes once (#767)', async (t) => {
   const tab = stuckTab('stuck');
   const { risks, asked } = setup([tab]);
   const both = await timed(t, () => Promise.all([risks.confirmStop(tab, 'close'), risks.confirmStop(tab, 'close')]));
-  assert.deepEqual(both.value, [true, true]);
+  assert.deepEqual(both.value, [true, false]);
   assert.equal(asked.length, 1);
-  // The answer holds for that question only.
   await timed(t, () => risks.confirmStop(tab, 'close'));
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 2, 'a later close asks again');
 });
 
 test('a live page that cannot say what is unsaved is not taken for one with nothing unsaved, a crashed one is (#767)', async () => {

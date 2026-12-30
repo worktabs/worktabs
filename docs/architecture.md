@@ -803,6 +803,8 @@ The app relies on internal behavior of code-server and the extensions (the `?fol
 
 VS Code Web defaults to `files.autoSave: afterDelay` (auto save after about 1 second), so edits are rarely lost. In case auto save is turned off, the app checks for unsaved editors before close, suspend, restart, reload, and exit. If there are any, it asks for confirmation, and the tab is also excluded from automatic suspend when idle.
 
+A page gets 3 seconds to answer. A tab whose page is stuck, still loading, or cannot run the check counts as one that may have unsaved files: the confirmation says that it could not be checked, and idle suspend leaves it alone. A crashed page has nothing left to save.
+
 ## Isolation of the views and the packaged app
 
 The first pending prompt opens a sandboxed dialog view above the other views. Its preload asks for the current prompt and theme. Queued prompts share that view until the last answer or cancellation, when Worktabs closes the page and restores focus. A failed load or renderer crash cancels the queue. A later request creates a fresh page.
