@@ -229,7 +229,8 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     // Records also in a rotated file are there because Worktabs ended between writing it and
     // starting this one again.
     records = read.records.filter((record) => record.id > done && fresh(record));
-    behind = read.lines !== records.length || added.length > 0;
+    // The last line's end is missing when an append was cut off right before it.
+    behind = read.lines !== records.length || added.length > 0 || (content !== '' && !content.endsWith('\n'));
     const last = records.reduce((max, record) => Math.max(max, record.id), done);
     // The clock was set back since numbers came from it.
     const taken = added.length > 0 && added[0].id <= last;
