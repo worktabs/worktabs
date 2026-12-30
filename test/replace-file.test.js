@@ -61,6 +61,57 @@ for (const sync of [true, false]) {
     assert.equal(fs.readFileSync(file, 'utf8'), 'recovered');
   });
 
+  const refusing = (t, code, times = Infinity) => {
+    const target = sync ? fs : fs.promises;
+    const name = sync ? 'renameSync' : 'rename';
+    const real = target[name];
+    let left = times;
+    return t.mock.method(target, name, (...args) => {
+      if (left-- <= 0) return real(...args);
+      const error = Object.assign(new Error('refused'), { code });
+      if (!sync) return Promise.reject(error);
+      throw error;
+    });
+  };
+
+  test(`${kind} replacement gets past a file another program holds for a moment`, { skip: process.platform !== 'win32' }, async (t) => {
+    const dir = tempDir(t);
+    const file = path.join(dir, 'state.json');
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      fs.writeFileSync(file, 'previous');
+      const rename = refusing(t, code, 3);
+      await write(file, code);
+      rename.mock.restore();
+      assert.equal(fs.readFileSync(file, 'utf8'), code);
+      assert.deepEqual(fs.readdirSync(dir), ['state.json']);
+    }
+  });
+
+  test(`${kind} replacement gives up soon when the file stays held`, async (t) => {
+    const dir = tempDir(t);
+    const file = path.join(dir, 'state.json');
+    fs.writeFileSync(file, 'previous');
+    refusing(t, 'EPERM');
+    const start = performance.now();
+    await assert.rejects(write(file, 'next'), { message: 'refused', code: 'EPERM' });
+    assert.ok(performance.now() - start < 2000);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'previous');
+    assert.deepEqual(fs.readdirSync(dir), ['state.json']);
+  });
+
+  test(`${kind} replacement does not try again after an error that stays`, async (t) => {
+    const dir = tempDir(t);
+    const file = path.join(dir, 'state.json');
+    // Only Windows refuses a rename because another program holds the file.
+    for (const code of ['ENOSPC', 'ENOENT', 'EXDEV', ...(process.platform === 'win32' ? [] : ['EPERM', 'EACCES', 'EBUSY'])]) {
+      const rename = refusing(t, code);
+      await assert.rejects(write(file, 'next'), { code });
+      assert.equal(rename.mock.callCount(), 1);
+      rename.mock.restore();
+      assert.deepEqual(fs.readdirSync(dir), []);
+    }
+  });
+
   test(`${kind} replacement respects read-only destinations`, async (t) => {
     const file = path.join(tempDir(t), 'state.json');
     fs.writeFileSync(file, 'original');
