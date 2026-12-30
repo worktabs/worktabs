@@ -5,21 +5,25 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const { createHistory } = require('../src/network/history');
-const { createNewHosts } = require('../src/network/new-hosts');
+const { createNewHosts, NEW } = require('../src/network/new-hosts');
 const { tempDir } = require('./support');
 
 const NOW = 1_800_000_000_000;
 
-// Another program holds `file` while `held`: nothing reads, writes, replaces or removes it.
+// Another program holds `file` while `held`: nothing reads, writes, replaces or removes it. With
+// 'read', only reading is refused. With 'gone', the next read finds no file, as while it is replaced.
 function holder(t, file) {
+  /** @type {{ held: boolean | 'read' | 'gone' }} */
   const plan = { held: false };
-  const refuse = (name) => {
-    if (!plan.held || name !== file) return;
-    throw Object.assign(new Error('EBUSY: refused'), { code: 'EBUSY' });
+  const refuse = (name, method) => {
+    if (!plan.held || name !== file || (plan.held === 'read' && !method.startsWith('read'))) return;
+    const code = plan.held === 'gone' ? 'ENOENT' : 'EBUSY';
+    if (code === 'ENOENT') plan.held = false;
+    throw Object.assign(new Error(`${code}: refused`), { code });
   };
   for (const [method, at] of /** @type {const} */ ([['readFileSync', 0], ['appendFileSync', 0], ['readdirSync', 0], ['rmSync', 0], ['renameSync', 1]])) {
     const real = /** @type {any} */ (fs[method]);
-    t.mock.method(fs, method, (...args) => { refuse(args[at]); return real(...args); });
+    t.mock.method(fs, method, (...args) => { refuse(args[at], method); return real(...args); });
   }
   return plan;
 }
@@ -66,6 +70,7 @@ test('history: records that could not be written are written later, once and in 
   plan.held = true;
   add(2, 3);
   timers.run();
+  assert.ok(timers.delays()[0] >= 5000, 'tried again without a new record');
   add(4);
   timers.run();
   assert.deepEqual(ports(it.all()), [1, 2, 3, 4]);
@@ -145,6 +150,7 @@ test('history: a file that is refused at the start stays, and its records come b
   it.close();
   plan.held = false;
   assert.equal(fs.readFileSync(it.file, 'utf8'), old);
+  plan.held = 'gone';
   it.flush();
   assert.deepEqual(ports(it.all()), upTo(8));
   assert.deepEqual(stored(t, dir), upTo(8));
@@ -152,8 +158,18 @@ test('history: a file that is refused at the start stays, and its records come b
   add(9);
   it.flush();
   assert.deepEqual(stored(t, dir), upTo(9));
+  assert.equal(fs.readFileSync(it.file, 'utf8').split('\n').length, 10, 'each record once');
   assert.equal(fs.existsSync(it.folder), false, 'not archived early');
   assert.deepEqual(timers.delays(), []);
+});
+
+test('history: a file that is in order is not written at the start', (t) => {
+  const first = history(t);
+  first.add(1, 2);
+  first.it.close();
+  const replaced = t.mock.method(fs, 'renameSync');
+  history(t, first.dir).it.load();
+  assert.equal(replaced.mock.callCount(), 0);
 });
 
 test('history: archives that cannot be listed at the start keep their numbers', (t) => {
@@ -234,10 +250,10 @@ test('history: clearing is done later when a file could not be removed', (t) => 
 });
 
 const HOSTS = ['a.example', 'b.example', 'c.example'];
-function hosts(t, dir = tempDir(t), rows = HOSTS) {
+function hosts(t, dir = tempDir(t), rows = HOSTS, options = {}) {
   const timers = manualTimers();
   let replays = 0;
-  const it = createNewHosts({ dir, ...timers, replay: () => { replays += 1; return rows.map((host, id) => /** @type {any} */ (row(443, { id, host }))); } });
+  const it = createNewHosts({ dir, ...timers, replay: () => { replays += 1; return rows.map((host, id) => /** @type {any} */ (row(443, { id, host }))); }, ...options });
   const see = (host) => it.seen(/** @type {any} */ (row(443, { id: 0, host })));
   const names = () => it.list().items.map((item) => item.host).reverse();
   return { it, dir, timers, see, names, replays: () => replays };
@@ -263,6 +279,10 @@ test('destinations: a failed save is tried again, and at a quit', (t) => {
     else timers.run();
     assert.deepEqual(listed(t, dir), ['c.example']);
     assert.deepEqual(timers.delays(), []);
+    plan.held = true;
+    it.check({ host: 'c.example' });
+    it.close();
+    assert.deepEqual(timers.delays(), [], 'no try after the quit');
     t.mock.restoreAll();
   }
 });
@@ -278,15 +298,21 @@ test('destinations: a file that is refused at the start stays, and what was seen
   plan.held = true;
   const { it, dir, timers, see, names, replays } = hosts(t, first.dir);
   it.load();
+  assert.ok(timers.delays()[0] >= 5000, 'read again without a new host');
   for (const host of ['a.example', 'b.example', 'b.example', 'c.example', 'd.example', 'e.example', 'open.example']) see(host);
   it.check({ hosts: ['c.example', 'e.example'] });
   const { last } = it.list();
   timers.run();
+  plan.held = 'read';
   it.close();
   plan.held = false;
   assert.equal(fs.readFileSync(it.file, 'utf8'), old);
   it.check({});
+  let told = 0;
+  it.subscribe(() => { told += 1; });
+  plan.held = 'gone';
   timers.run();
+  assert.equal(told, 1);
   assert.deepEqual(names(), ['b.example', 'open.example', 'd.example']);
   assert.deepEqual(it.list().items.map((item) => [item.host, item.count, item.up]), [['d.example', 1, 100], ['open.example', 1, 100], ['b.example', 3, 300]]);
   assert.equal(replays(), 0);
@@ -301,7 +327,8 @@ test('destinations: a file that is refused at the start stays, and what was seen
 
 test('destinations: a file that is missing or damaged once it can be read is made from the history, without what was checked', (t) => {
   for (const damaged of [null, '{"version":1,']) {
-    const { it, dir, timers, see, names } = hosts(t);
+    // The worker would start the numbers again.
+    const { it, dir, timers, see, names } = hosts(t, undefined, undefined, { recover: async () => ({ hosts: { total: 0, last: 0, items: [] }, tail: [] }) });
     fs.writeFileSync(it.file, '{}');
     const plan = holder(t, it.file);
     plan.held = true;
@@ -320,6 +347,20 @@ test('destinations: a file that is missing or damaged once it can be read is mad
     assert.deepEqual(listed(t, dir), ['b.example', 'c.example']);
     t.mock.restoreAll();
   }
+});
+
+test('destinations: a full list takes no more after a late read', (t) => {
+  const first = hosts(t, undefined, Array.from({ length: NEW }, (_, i) => `h${i}.example`));
+  first.it.load();
+  first.it.close();
+  const plan = holder(t, first.it.file);
+  plan.held = true;
+  const { it, timers, see } = hosts(t, first.dir);
+  it.load();
+  see('late.example');
+  plan.held = false;
+  timers.run();
+  assert.equal(it.list().total, NEW);
 });
 
 test('destinations: clearing forgets a file that could not be read', (t) => {

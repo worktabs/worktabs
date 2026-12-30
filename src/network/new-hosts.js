@@ -110,8 +110,11 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
     if (!timer) return;
     cancel(timer.handle);
     timer = null;
-    if (unreadable) load();
-    if (unreadable) return;
+    if (unreadable) {
+      load();
+      if (unreadable) return;
+      emit();
+    }
     try {
       fs.mkdirSync(dir, { recursive: true });
       replaceFileSync(file, JSON.stringify({ version: 1, checked: [...checked], new: [...found.values()] }));
@@ -178,9 +181,7 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
       // The history has what was seen meanwhile. The worker would start the numbers again.
       const pending = late ? null : recover?.();
       if (pending) return pending.then(restore).catch(finishReplay);
-      finishReplay();
-      if (late) emit();
-      return;
+      return finishReplay();
     }
     const checkedLate = checked;
     checked = new Set(value.checked.filter((/** @type {unknown} */ host) => typeof host === 'string' && host.length <= 253).slice(-CHECKED));
@@ -196,7 +197,6 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
       if (item.up !== null) known.up = (known.up ?? 0) + item.up;
       if (known.reason === null) Object.assign(known, { reason: item.reason, matched: item.matched, unresolved: item.unresolved });
     }
-    if (late) emit();
   }
 
   // Every host taken gets a number above those the page may have been drawn with.

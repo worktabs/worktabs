@@ -222,7 +222,6 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
     loaded = true;
     unreadable = false;
     queue = [];
-    full = rotateAt;
     rotated = rotatedOf(names);
     const done = rotated.at(-1)?.last ?? 0;
     const read = parseRecords(content);
