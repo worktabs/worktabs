@@ -140,6 +140,36 @@ test('more columns do not read the rows more often', () => {
   assert.equal(time('daily'), time('monthly'));
 });
 
+test('grouping PRs by repository does not copy the earlier ones for each new one', (t) => {
+  const day = '2026-12-20';
+  const { [Symbol.iterator]: iterate, concat } = Array.prototype;
+  t.after(() => Object.assign(Array.prototype, { [Symbol.iterator]: iterate, concat }));
+  let read = 0;
+  Object.assign(Array.prototype, {
+    [Symbol.iterator]() {
+      read += this.length;
+      return iterate.call(this);
+    },
+    concat(...items) {
+      read += this.length;
+      return concat.apply(this, items);
+    },
+  });
+  const reads = (count) => {
+    const list = Array.from({ length: count }, (_, i) => ({ key: `app#${i}`, repo: 0, number: i, title: '', merged: day }));
+    const rows = list.map((_, i) => [day, 0, 0, i, i + 1, 0]);
+    read = 0;
+    const { repos } = pullModel.summarize({ repos: ['app'], list, rows, status: [] }, day);
+    const total = read;
+    assert.deepEqual(repos.map((repo) => [repo.name, repo.count, repo.median]), [['app', count, (count + 1) / 2]]);
+    return total;
+  };
+  // Grouping once reads about twice as much for twice the PRs. Copying the list for each PR reads
+  // nearly four times as much.
+  const ratio = reads(400) / reads(200);
+  assert.ok(ratio < 2.5, `twice the PRs took ${ratio} times the reads`);
+});
+
 test('tiles, columns and lists follow the period and the scope', () => {
   const daily = summarize(data);
   assert.deepEqual(daily.keys.slice(0, 1).concat(daily.keys.slice(-1)), ['2026-11-21', '2026-12-20']);
