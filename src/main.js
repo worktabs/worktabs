@@ -73,7 +73,9 @@ const { appIpcRoutes } = require('./window/ipc-table');
 const { localHookInput, wireHooks } = require('./conversations/hook-events');
 const { createConversationPulls } = require('./repos/conversation-pulls');
 const { createWorkPlaces } = require('./conversations/work-places');
+const { createTabPair } = require('./tabs/tab-pair');
 const { createTabStore } = require('./tabs/tab-store');
+const { createPairDivider } = require('./window/pair-divider');
 const { createWindowLayout, overlayColors } = require('./window/window-layout');
 const { viewPreferences } = require('./window/web-preferences');
 const {
@@ -599,10 +601,27 @@ const lifecycle = new TabLifecycle(tabDependencies());
 const tabs = lifecycle.tabs;
 const tabPorts = lifecycle.ports;
 const { stopRisks, riskLines, confirmStop, confirmCloseTogether, suspendIdleTabs } = createTabRisks({
-  tabs, sessions, messageBox, activeId: () => lifecycle.activeId,
+  tabs, sessions, messageBox, inFront: (tab) => tabPair.inFront(tab),
   persistent: (tab) => !!codeServers.forFolder(tab.folder)?.persistent,
   hosted: (tab) => hosted.uses(tab),
   idleMinutes: () => config.idleSuspendMinutes, suspend: (tab, options) => lifecycle.suspend(tab, options),
+});
+// The chat of one tab beside the code of another (tab-pair.js).
+const tabPair = createTabPair({
+  tabs, activeId: () => lifecycle.activeId, view: () => tabStore.view(), idOf: tabIdFor,
+  worktrees: () => repositories.worktrees, present: (folder) => !removing.has(folder.toLowerCase()) && folderPresent(folder),
+  rows: (tab) => sessions.displayRows(tab.id), shownIds: (tab) => seenConversations.shownIds(tab),
+  open: (folder) => { openTab(folder, { activate: false }); }, start: startServer,
+  changed: () => {
+    const both = tabPair.shown();
+    if (both) {
+      divider.show();
+      // The view of a chat alone is wider than its place, so the code goes in front of it.
+      raiseView(both.code.view);
+    }
+    layout();
+    showTabs();
+  },
 });
 // Where the helper extension in each running tab's VS Code listens: id -> { port, token }.
 const helpers = new Map();
@@ -693,10 +712,14 @@ let tabsRestored = false;
 const panelWidths = createPanelWidths({ tabs, inFront: (tab) => tab.id === lifecycle.activeId, save: saveTabs, view: () => tabStore.view() });
 const tabStore = createTabStore({
   file: path.join(dataDir, 'tabs.json'), lifecycle, panelWidths,
-  // Looking into a WSL folder would start its distribution, holding up the start here; a folder
-  // that is gone shows when its tab starts.
-  present: (folder) => configuredFolder(folder) && (Boolean(parseLinuxPath(folder)) || fs.existsSync(folder)),
+  present: folderPresent,
 });
+
+// Looking into a WSL folder would start its distribution, holding up the caller; a folder that is
+// gone shows when its tab starts.
+function folderPresent(folder) {
+  return configuredFolder(folder) && (Boolean(parseLinuxPath(folder)) || fs.existsSync(folder));
+}
 
 function saveTabs() {
   return tabStore.save();
@@ -724,14 +747,35 @@ function clearPortStorage(ports) {
 
 const windowLayout = createWindowLayout({
   header: () => ({ open: harness.isOpen(), ...harness.header() }),
-  file: path.join(dataDir, 'window.json'), screen, tabs, view: tabStore.view,
-  views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view() }),
+  file: path.join(dataDir, 'window.json'), screen, tabs, view: tabStore.view, pair: () => tabPair.shown(), panelWidths,
+  views: () => ({ win, sidebar, dialogView: appDialogs.view(), harnessView, githubView: github.view(), divider: divider.view() }),
 });
 const layout = (force = false) => windowLayout.layout(force);
 
 function addView(view) {
   view.setBackgroundColor(theme.background());
-  win.contentView.addChildView(view, win.contentView.children.indexOf(harnessView));
+  raiseView(view);
+}
+
+// Above the other tabs, and behind the divider and the header.
+function raiseView(view) {
+  const others = win.contentView.children.filter((child) => child !== view);
+  win.contentView.addChildView(view, others.indexOf(others.includes(divider.view()) ? divider.view() : harnessView));
+}
+
+const divider = createPairDivider({
+  makeView: (preload) => {
+    const view = new WebContentsView({ webPreferences: viewPreferences({ preload }) });
+    addView(view);
+    view.setBackgroundColor('#00000000');
+    return view;
+  },
+  active: () => tabs.get(lifecycle.activeId), inFront: (tab) => lifecycle.current(tab) && tabPair.inFront(tab), ended: () => windowLayout.endSplit(null),
+});
+
+// The tabs in front show together, and are hidden together behind a page of the app.
+function showTabs() {
+  for (const tab of tabs.values()) tab.view.setVisible(inView(tab));
 }
 
 // ---- Dialogs -------------------------------------------------------------------------------
@@ -831,12 +875,14 @@ function tabDependencies() {
       const pageId = tab.view.webContents.id;
       pageTabs.set(pageId, tab);
       tab.view.webContents.once('destroyed', () => pageTabs.delete(pageId));
+      tab.view.webContents.on('focus', () => divider.focusedOn(tab));
       tab.view.setVisible(false);
       addView(tab.view);
       layout();
     },
     unmount: (tab) => {
       win.contentView.removeChildView(tab.view);
+      tabPair.closed(tab);
       closeTabPage(tab.view.webContents);
     },
     restoredWslRepo: (folder, saved) => repositories.restoredWslRepo(folder, saved),
@@ -872,8 +918,9 @@ function tabDependencies() {
     revealProgress: (tab, event) => conversationOpening.progress(tab, event),
     activate: (tab) => {
       harness.tabActivated();
+      tabPair.activated(tab);
       immersiveChat.activated(tab);
-      for (const other of tabs.values()) other.view.setVisible(other === tab);
+      showTabs();
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
       // with a dialog up, once it has gone (dialog-view.js).
@@ -1514,7 +1561,7 @@ function handleHostKeys(event, input, contents) {
 }
 
 // Whether the person sees the tab: GitHub, Home, Security and the report cover it.
-const inView = (tab) => tab.id === lifecycle.activeId && !harness.isOpen();
+const inView = (tab) => tabPair.inFront(tab) && !harness.isOpen();
 
 const reviewCount = createReviewCount({
   tabs, changed: pushState,
@@ -1725,7 +1772,7 @@ const visualizer = createVisualizer({
 // opened from Home in the title bar (src/harness-view/).
 const harness = createHarnessView({
   github, remote: (repo) => repositories.remoteForTab(repo),
-  layout, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), view: tabStore.view, unreviewed: reviewCount.unreviewed,
+  layout, showTabs, callHelper, visualizer, canChat: (tab) => immersiveChat.canEnter(tab), view: tabStore.view, unreviewed: reviewCount.unreviewed,
   security: true, securityPending: () => outboundPrompts.list().length,
   // Match the sidebar's tie order for undated conversations after tabs move.
   overview: (active) => sessionOverview(active, lifecycle.order.map((id) => tabs.get(id)),
@@ -1843,6 +1890,7 @@ registerIpc(ipcMain, appIpcRoutes({
   startSidebarResize: () => windowLayout.startResize(),
   endSidebarResize: (width) => windowLayout.endResize(width),
   resetSidebarWidth: () => windowLayout.resetWidth(),
+  startSplit: windowLayout.startSplit, resizeSplit: windowLayout.resizeSplit, endSplit: windowLayout.endSplit,
   reposWithWorktrees: () => {
     // Do not block the side bar's startup on ghq or WSL. It needs this reply before it wires up
     // its refresh button; the live list arrives through repos:update when the read finishes.

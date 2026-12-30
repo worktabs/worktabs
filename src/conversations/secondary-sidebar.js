@@ -112,12 +112,12 @@ function resizeScript(width, part = 'auxiliarybar') {
   return `(${RESIZE_PANEL})(${JSON.stringify(width)}, ${JSON.stringify(part)})`;
 }
 
-// The width a chat takes while none is known: a third of `shared` (CHAT_WIDTH_SCRIPT), within the
-// bounds. A window too narrow for both bounds is shared as without them.
-function chatWidth({ shared }) {
+// The width a chat takes of `shared` (CHAT_WIDTH_SCRIPT): `wanted`, or a third while none is known,
+// within the bounds. A window too narrow for both bounds is shared as without them.
+function chatWidth({ shared, wanted = null }) {
   const third = Math.round(shared * CHAT_SHARE);
   const max = shared - MIN_EDITOR_WIDTH;
-  return max < MIN_CHAT_WIDTH ? third : Math.min(Math.max(third, MIN_CHAT_WIDTH), max);
+  return max < MIN_CHAT_WIDTH ? third : Math.min(Math.max(wanted ?? third, MIN_CHAT_WIDTH), max);
 }
 
 // The agent chat in the secondary side bar, which `show` asks the helper extension for when it is

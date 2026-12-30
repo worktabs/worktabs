@@ -33,13 +33,15 @@ function isHomePage(state) {
  *   view?: () => string,
  *   unreviewed?: (tab: any) => number,
  *   security?: boolean, securityPending?: () => number,
+ *   showTabs?: () => void,
  *   changed: () => void }} options
  * `load`: the data for a repository (harness-view-data.js).
+ * `showTabs`: shows the tabs in front, or hides them while isOpen().
  * `changed`: the side bar is to show which repository is open.
  * `security`: the Security view (outbound connections) can open.
  * `securityPending`: the approval cards waiting (src/network/prompts.js), for the count on its button.
  */
-function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0, security = false, securityPending = () => 0 }) {
+function createHarnessView({ views, activeTab, load, theme, changed, fallbackRepo = () => null, layout = () => {}, callHelper, visualizer, overview, github, remote, canChat = (_tab) => false, view = () => 'code', unreviewed = (_tab) => 0, security = false, securityPending = () => 0, showTabs = () => {} }) {
   /**
    * @typedef {{ mode: 'code' | 'github' | 'security', repo: null } |
    *   (({ mode: 'viewer', repo: null } | { mode: 'harness', repo: string }) &
@@ -100,7 +102,7 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     const url = githubRepoURL();
     if ((page.mode === 'viewer' && !activeTab()?.repo) || (page.mode === 'github' && !url)) {
       select({ mode: 'code', repo: null });
-      activeTab()?.view.setVisible(true);
+      showTabs();
     }
     const oldView = github?.view();
     github?.sync(url, page.mode === 'github', force);
@@ -140,8 +142,8 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
     else if (mode === 'viewer') select({ mode, repo: null, returnTo });
     else select({ mode, repo: next, returnTo });
     if (!wasOpen) {
-      // The tab under it is hidden, so it does not count as in view (seen-conversations.js).
-      activeTab()?.view.setVisible(false);
+      // The tabs under it are hidden, so they do not count as in view (seen-conversations.js).
+      showTabs();
     }
     sync();
     if (page.repo) harnessView.webContents.send('harness:show', page.repo);
@@ -187,9 +189,9 @@ function createHarnessView({ views, activeTab, load, theme, changed, fallbackRep
       return;
     }
     tabActivated();
+    showTabs();
     const tab = activeTab();
     if (tab) {
-      tab.view.setVisible(true);
       tab.view.webContents.focus();
     } else {
       sidebar.webContents.focus();

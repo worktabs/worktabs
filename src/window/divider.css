@@ -1,0 +1,40 @@
+/* The divider between the chat and the code of two tabs. Its page is as wide as the border it lies
+   over, and covers both tabs while it is dragged (window-layout.js), transparent beyond the line. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  cursor: col-resize;
+}
+
+#line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* DIVIDER_LINE in window-layout.js. */
+  left: 2px;
+  width: 1px;
+  background: rgb(128 128 128 / 0.35);
+  transition: background-color 0.1s ease-out;
+}
+
+/* As VS Code shows its sashes: after a moment under the mouse, and at once while dragged. */
+html:hover #line {
+  background: #0078d4;
+  box-shadow: 0 0 0 1px #0078d4;
+  transition-delay: 0.3s;
+}
+
+html.dragging #line {
+  background: #0078d4;
+  box-shadow: 0 0 0 1px #0078d4;
+  transition: none;
+}
+
+/* The page grows before it knows where the border is, and shrinks after the drag has ended. */
+@media (min-width: 40px) {
+  html:not(.dragging) #line {
+    visibility: hidden;
+  }
+}

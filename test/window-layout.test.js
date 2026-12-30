@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { createPanelWidths } = require('../src/conversations/panel-widths');
 const { titleBarOptions, overlayColors, DEFAULT_WINDOW_SIZE, DISPLAY_SETTLE_DELAYS, createWindowLayout, restoredWindowState } = require('../src/window/window-layout');
 
 const display = (x, y, width, height) => ({ workArea: { x, y, width, height } });
@@ -431,4 +432,84 @@ test('an immersive chat grows only its own view past its place, by its insets', 
   delete tabs.get('shown').immersive;
   layout.layout();
   assert.deepEqual(bounds.shown, bounds.hidden);
+});
+
+// Two tabs that share the window beside a third, hidden one. `zoom`: of the chat's page.
+function sharing(t, { width = 1660, chat = 400, zoom = 1 } = {}) {
+  const { bounds, tabs, sidebar } = setup(t);
+  const state = { both: null, open: false, view: 'code', width, dividerShown: null };
+  const contents = { getZoomFactor: () => zoom };
+  for (const tab of tabs.values()) tab.view.webContents = contents;
+  const code = { view: { ...sidebar, webContents: contents, getVisible: () => true, setBounds: (b) => { bounds.code = b; } } };
+  tabs.set('code', code);
+  const divider = { setVisible: (on) => { state.dividerShown = on; }, setBounds: (b) => { bounds.divider = b; } };
+  const panelWidths = createPanelWidths({ tabs: new Map(), inFront: () => false, save() {}, view: () => state.view });
+  if (chat) panelWidths.remember({ chat });
+  const win = { isDestroyed: () => false, getContentBounds: () => ({ width: state.width, height: 800 }) };
+  const layout = createWindowLayout({ file: '', screen: {}, tabs, panelWidths, pair: () => state.both, header: () => ({ open: state.open }),
+    views: () => ({ win, sidebar, divider }) });
+  const show = () => {
+    state.both = { chat: tabs.get('shown'), code };
+    layout.layout();
+  };
+  return { layout, bounds, state, tabs, panelWidths, show };
+}
+
+test('two tabs share the window at the shared chat width, and a hidden tab keeps the whole place', (t) => {
+  const { bounds, show, state, layout } = sharing(t);
+  show();
+  assert.deepEqual(bounds.shown, { x: 260, y: 36, width: 400, height: 764 });
+  assert.deepEqual(bounds.code, { x: 660, y: 36, width: 1000, height: 764 });
+  assert.deepEqual(bounds.hidden, { x: 260, y: 36, width: 1400, height: 764 });
+  assert.deepEqual([bounds.divider, state.dividerShown], [{ x: 658, y: 36, width: 6, height: 764 }, true]);
+  state.open = true;
+  layout.layout();
+  assert.equal(state.dividerShown, false, 'a page of the app covers both');
+  state.both = null;
+  layout.layout();
+  assert.deepEqual(bounds.shown, bounds.hidden);
+});
+
+test('a chat alone reaches out of its place beside the code too', (t) => {
+  const { bounds, show, tabs } = sharing(t);
+  tabs.get('shown').immersive = { insets: { left: 52, top: 35, right: 4, bottom: 32 } };
+  show();
+  assert.deepEqual(bounds.shown, { x: 208, y: 1, width: 456, height: 831 });
+});
+
+test('the chat takes a third while no width is known, and both keep their room when the window allows', (t) => {
+  for (const [options, chat] of [
+    [{ chat: null }, 467], [{ chat: 100 }, 300], [{ chat: 1200 }, 1000], [{ chat: 400, zoom: 1.5 }, 600], [{ chat: 400, width: 860 }, 200],
+  ]) {
+    const { bounds, show } = sharing(t, options);
+    show();
+    assert.equal(bounds.shown.width, chat, JSON.stringify(options));
+  }
+});
+
+test('the divider covers both tabs while it is dragged, and leaves the width to all chats', (t) => {
+  const { layout, bounds, show, state, panelWidths } = sharing(t, { zoom: 1.25 });
+  assert.equal(layout.startSplit(), null, 'nothing to drag');
+  show();
+  assert.deepEqual(layout.startSplit(), { width: 500, min: 300, max: 1000 });
+  assert.deepEqual(bounds.divider, { x: 260, y: 36, width: 1400, height: 764 });
+  layout.resizeSplit(700);
+  assert.deepEqual([bounds.shown.width, bounds.code.x], [700, 960]);
+  assert.equal(panelWidths.get('chat'), 400);
+  layout.endSplit(700);
+  assert.equal(panelWidths.get('chat'), 560);
+  assert.deepEqual([bounds.shown.width, bounds.divider.width], [700, 6]);
+  // Review keeps its own.
+  state.view = 'review';
+  layout.startSplit();
+  layout.endSplit(1000);
+  assert.deepEqual(panelWidths.toJSON(), { code: { chat: 560, sidebar: null }, review: { chat: 800, sidebar: null } });
+  // A click, and a drag whose tabs no longer share the window.
+  layout.startSplit();
+  layout.endSplit(null);
+  layout.startSplit();
+  state.both = null;
+  layout.layout();
+  layout.endSplit(400);
+  assert.equal(panelWidths.get('chat'), 800);
 });

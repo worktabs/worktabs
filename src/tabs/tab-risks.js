@@ -17,8 +17,8 @@ function stopWords(action, name) {
   return { button: t('Reload'), message: t('Reloading {name} will have these effects.', { name }) };
 }
 
-// `activeId`, `idleMinutes` and `suspend` are for suspendIdleTabs.
-function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, suspend, persistent = (_tab) => false,
+// `inFront(tab)`, `idleMinutes` and `suspend` are for suspendIdleTabs.
+function createTabRisks({ tabs, sessions, messageBox, inFront, idleMinutes, suspend, persistent = (_tab) => false,
   hosted = (_tab) => false, now = Date.now }) {
   // Number of editors with unsaved changes in the tab's VS Code (0 when it is not running), or null
   // when the page does not say. A page that crashed, or whose tab was closed meanwhile, has nothing
@@ -111,7 +111,7 @@ function createTabRisks({ tabs, sessions, messageBox, activeId, idleMinutes, sus
   async function suspendIdleTabs() {
     const minutes = idleMinutes();
     if (!(minutes > 0)) return;
-    const idle = (tab) => tab.id !== activeId() && tab.server === 'running' && !persistent(tab) && !sessions.hasUnread(tab.id)
+    const idle = (tab) => !inFront(tab) && tab.server === 'running' && !persistent(tab) && !sessions.hasUnread(tab.id)
       && now() - (tab.lastUsed || 0) > minutes * 60 * 1000;
     for (const tab of tabs.values()) {
       // Busy conversations, and edits that are or may be unsaved, keep the tab running. The user can

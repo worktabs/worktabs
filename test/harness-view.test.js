@@ -16,7 +16,7 @@ function setup({ tab = true, fallbackRepo, callHelper, canChat, view: chosenView
   const views = { win: {}, sidebar: view('sidebar'), harnessView: view('harness') };
   const active = tab ? { id: 't1', view: view('tab') } : null;
   const harness = createHarnessView({
-    views: () => views, activeTab: () => active,
+    views: () => views, activeTab: () => active, showTabs: () => active?.view.setVisible(!harness.isOpen()),
     fallbackRepo, callHelper, canChat, view: chosenView, unreviewed, security, securityPending, layout, visualizer, load, theme: () => ({ scheme: 'dark' }), changed: () => log.push(['changed']),
   });
   return { harness, log, views, active };
