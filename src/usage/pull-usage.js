@@ -21,6 +21,7 @@
 // rework as unknown. Runs no Electron code, so the tests can load it.
 const fs = require('node:fs');
 const path = require('node:path');
+const { readSavedSync } = require('../read-saved');
 const { replaceFileSync } = require('../replace-file');
 const { dayOf } = require('../local-date');
 const { own, setOwn } = require('../util');
@@ -129,6 +130,8 @@ class PullUsage {
     this.ttl = ttl;
     /** @type {PullState | null} */
     this.loaded = null;
+    // Whether the file could not be read. Until it can, nothing is saved (#772).
+    this.unreadable = false;
     /** @type {Map<string, Wanted>} */
     this.wanted = new Map();
     /** @type {Promise<boolean> | null} */
@@ -145,14 +148,27 @@ class PullUsage {
 
   /** @returns {PullState} */
   get state() {
-    if (!this.loaded) {
-      try {
-        const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-        if (saved?.version === VERSION && isObject(saved.repos)) this.loaded = saved;
-      } catch {}
+    if (!this.loaded) this.load();
+    return /** @type {PullState} */ (this.loaded);
+  }
+
+  // The file's answers replace the ones asked for while it could not be read: GitHub can be asked
+  // for those again, but not for a repository whose folder is gone and whose address only the file has.
+  load() {
+    let text;
+    try {
+      text = readSavedSync(this.file, this.unreadable);
+    } catch {
+      this.unreadable = true;
       this.loaded ||= { version: VERSION, repos: {} };
+      return;
     }
-    return this.loaded;
+    this.unreadable = false;
+    this.loaded = { version: VERSION, repos: {} };
+    try {
+      const saved = JSON.parse(text ?? 'null');
+      if (saved?.version === VERSION && isObject(saved.repos)) this.loaded = saved;
+    } catch {}
   }
 
   /** @param {string} key a repository's key (keyOf in usage-view.js) @returns {RepoPulls | undefined} */
@@ -162,6 +178,7 @@ class PullUsage {
 
   save() {
     const state = this.state;
+    if (this.unreadable) return;
     const since = this.now() - KEEP;
     for (const repo of Object.values(state.repos)) {
       for (const [branch, known] of Object.entries(repo.branches)) if (known.checkedAt < since) delete repo.branches[branch];
@@ -201,7 +218,10 @@ class PullUsage {
 
   /** @param {boolean} force */
   async ask(force) {
-    let changed = false;
+    // Saved answers read only now are new to the page.
+    let changed = this.unreadable;
+    if (changed) this.load();
+    changed &&= !this.unreadable;
     for (const [key, wanted] of this.wanted) {
       if (this.stopped) return false;
       try {

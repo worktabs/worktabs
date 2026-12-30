@@ -50,6 +50,7 @@ const { crc32 } = require('node:zlib');
 const fs = require('node:fs');
 const path = require('node:path');
 const { providerOf } = require('../agents/providers');
+const { readSavedSync } = require('../read-saved');
 const { replaceFileSync } = require('../replace-file');
 const { dayOf, monthStart } = require('../local-date');
 const { own, setOwn } = require('../util');
@@ -213,6 +214,12 @@ class TokenUsage {
     this.pause = pause;
     /** @type {UsageState | null} */
     this.loaded = null;
+    // Until the file can be read, nothing is saved (#772). No log is read either, because the counts
+    // and the read positions belong together.
+    /** @type {Error | null} */
+    this.readError = null;
+    /** What the page gets meanwhile. */
+    this.blank = emptyState();
     // The hashes of the calls counted, with their times. All of them while reading, so that a copy
     // read later in the same pass is caught; only recent ones are saved.
     /** @type {Map<string, number>} */
@@ -233,17 +240,25 @@ class TokenUsage {
 
   /** @returns {UsageState} */
   get state() {
-    if (!this.loaded) {
-      this.loaded = this.load();
-      this.seen = new Map(Object.entries(this.loaded.seen).filter(([, time]) => Number.isFinite(time)));
-    }
-    return this.loaded;
+    if (!this.loaded && !this.readError) this.load();
+    return this.loaded || this.blank;
   }
 
-  /** @returns {UsageState} */
   load() {
     try {
-      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      this.loaded = this.parse(readSavedSync(this.file, Boolean(this.readError)));
+    } catch (error) {
+      this.readError = error;
+      return;
+    }
+    this.readError = null;
+    this.seen = new Map(Object.entries(this.loaded.seen).filter(([, time]) => Number.isFinite(time)));
+  }
+
+  /** @param {string | null} text @returns {UsageState} */
+  parse(text) {
+    try {
+      const saved = JSON.parse(text ?? 'null');
       const valid = ['sources', 'seen', 'folders', 'days'].every((key) => isObject(saved?.[key]));
       // Every release that wrote version 3 kept fix rounds, and `offsets` with `legacy`.
       if (valid && saved.version === VERSION && isObject(saved.rounds) && Number.isFinite(saved.roundsSince)
@@ -380,11 +395,11 @@ class TokenUsage {
     this.dirty = true;
   }
 
-  // Reads what the logs gained since the last read. Resolves whether anything was counted.
+  // Reads what the logs gained since the last read. Resolves whether the counts changed.
   scan() {
     this.scanning ||= this.readSources().finally(() => {
       this.scanning = null;
-      this.scannedAt = this.now();
+      if (!this.readError) this.scannedAt = this.now();
     });
     return this.scanning;
   }
@@ -405,7 +420,10 @@ class TokenUsage {
   }
 
   async readSources() {
-    let counted = false;
+    // Saved counts read only now are new to the page.
+    let counted = Boolean(this.readError);
+    if (!this.loaded) this.load();
+    if (this.readError) return false;
     this.findWorktree = await this.worktreeFinder();
     if (this.stopped) return false;
     for (const source of this.sources()) {

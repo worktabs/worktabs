@@ -16,6 +16,7 @@ const path = require('path');
 const { harnessAgents } = require('../agents/providers');
 const { repoIdFor } = require('../code-server/settings-sync');
 const { dayOf } = require('../local-date');
+const { readSavedSync } = require('../read-saved');
 const { parseLinuxPath } = require('../wsl/wsl');
 const { readRange } = require('../wsl/wsl-files');
 
@@ -102,6 +103,15 @@ function saveRecord(file, record) {
   replaceFileSync(file, contents);
 }
 
+// Every number in a day's record is a sum. The only other value is an instruction file's type.
+function addCounts(into, counts) {
+  for (const [key, value] of Object.entries(counts)) {
+    if (typeof value === 'number') into[key] = (into[key] || 0) + value;
+    else if (value && typeof value === 'object') addCounts((into[key] ||= {}), value);
+    else into[key] = value || into[key];
+  }
+}
+
 class HarnessRecord {
   /**
    * @param {{ dataDir: string, now?: () => number, home?: string, delay?: number,
@@ -129,7 +139,8 @@ class HarnessRecord {
     this.since = now();
     // By repository ID (repoIdFor), not by path: the side bar and the tabs may spell a folder
     // differently (case, slashes), and two entries for one file would write over each other.
-    /** @type {Map<string, { file: string, record: any, dirty: boolean, retry: boolean }>} */
+    // Until an `unreadable` file can be read, nothing is written (#772).
+    /** @type {Map<string, { file: string, record: any, dirty: boolean, retry: boolean, unreadable: boolean }>} */
     this.repos = new Map();
     this.timer = null;
   }
@@ -139,7 +150,8 @@ class HarnessRecord {
     let entry = this.repos.get(id);
     if (!entry) {
       const file = path.join(this.dataDir, 'repos', id, FILE);
-      entry = { file, record: this.load(file, repo), dirty: false, retry: false };
+      entry = { file, record: this.parse(null, repo), dirty: false, retry: false, unreadable: false };
+      this.load(entry);
       this.repos.set(id, entry);
     }
     return entry;
@@ -207,10 +219,29 @@ class HarnessRecord {
     if (key) bump(((day.skillFiles ||= {})[name] ||= {}), key);
   }
 
-  load(file, repo) {
+  // Takes the saved counts and adds what was counted while they could not be read.
+  load(entry) {
+    let text;
+    try {
+      text = readSavedSync(entry.file, entry.unreadable);
+    } catch {
+      entry.unreadable = true;
+      this.scheduleFlush();
+      return;
+    }
+    const counted = entry.record;
+    const record = this.parse(text, counted.repo);
+    for (const { daysKey } of harnessAgents()) if (counted[daysKey]) addCounts((record[daysKey] ||= {}), counted[daysKey]);
+    for (const name of COUNTERS) if (counted.counting[name] < record.counting[name]) record.counting[name] = counted.counting[name];
+    entry.record = record;
+    entry.unreadable = false;
+  }
+
+  /** @param {string | null} text @param {string} repo */
+  parse(text, repo) {
     let record = emptyRecord(repo);
     try {
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const saved = JSON.parse(text ?? 'null');
       if (saved?.version === VERSION && saved.days && typeof saved.days === 'object') record = { ...saved, repo };
     } catch {}
     // A count this version adds starts now; one an older version kept started no later.
@@ -429,7 +460,8 @@ class HarnessRecord {
     const now = new Date(this.now());
     const oldest = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (KEEP_DAYS - 1)).getTime());
     for (const entry of this.repos.values()) {
-      if (!entry.dirty) continue;
+      if (entry.unreadable) this.load(entry);
+      if (entry.unreadable || !entry.dirty) continue;
       for (const { daysKey } of harnessAgents()) {
         const days = entry.record[daysKey] || {};
         for (const day of Object.keys(days)) if (day < oldest) delete days[day];
