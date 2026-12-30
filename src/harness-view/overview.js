@@ -180,7 +180,6 @@ function createSessionList(reveal, dismiss) {
   function tick() {
     if (!watching || panel.hidden) return;
     const now = Date.now();
-    if (today !== dates.day(new Date(now))) return draw();
     origin = now;
     placeTicks(now);
     for (const line of visibleLines) refresh(line, now);
@@ -203,7 +202,7 @@ function createSessionList(reveal, dismiss) {
       } catch {
         // Not remembered; the view still follows the choice.
       }
-      tick();
+      draw(true);
     });
   }
 
@@ -310,14 +309,43 @@ function createSessionList(reveal, dismiss) {
     family.lines.delete(key);
   }
 
+  // Put `next` in `parent`, keeping the focus on an element that stays.
+  function arrange(parent, next) {
+    if (parent.children.length === next.length && next.every((node, i) => parent.children[i] === node)) return;
+    const focused = /** @type {HTMLElement} */ (document.activeElement);
+    const restore = parent.contains(focused);
+    parent.replaceChildren(...next);
+    if (restore && parent.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  function foldButton(family, row, count) {
+    if (!family.fold) {
+      family.fold = document.createElement('button');
+      family.fold.className = 'child-fold';
+      family.fold.type = 'button';
+      family.fold.addEventListener('click', () => {
+        family.open = !family.open;
+        draw(true);
+      });
+    }
+    const text = t('Subagents with no activity in this period: {count}', { count });
+    family.fold.textContent = (family.open ? '▾ ' : '▸ ') + text;
+    family.fold.setAttribute('aria-expanded', String(family.open));
+    family.fold.setAttribute('aria-label', [text, row.title || t('New conversation')].join(' · '));
+    return family.fold;
+  }
+
   function draw(force = false) {
     if (!watching || panel.hidden) return;
     const mode = /** @type {HTMLButtonElement | null} */ (scopes.querySelector('[aria-pressed=true]'))?.value;
     const scoped = rows.filter((row) => mode === 'repo' ? row.sameRepo : mode === 'worktree' ? row.current : true);
     const working = scoped.filter((row) => row.state === 'working').length;
     const waiting = scoped.filter((row) => row.state === 'waiting').length;
-    summary.textContent = t('{working} working · {waiting} waiting for input', { working, waiting });
-    const day = dates.day(new Date());
+    const counts = t('{working} working · {waiting} waiting for input', { working, waiting });
+    // A live region: the same text again could be read out on every tick.
+    if (summary.textContent !== counts) summary.textContent = counts;
+    const now = Date.now();
+    const day = dates.day(new Date(now));
     const hold = !force && hovering && today === day && list.children.length > 0 && scoped.length > 0;
     empty.hidden = scoped.length > 0;
     axis.hidden = !scoped.length;
@@ -342,22 +370,29 @@ function createSessionList(reveal, dismiss) {
       let family = families.get(row.key);
       if (!family) {
         if (hold) continue;
-        family = { key: row.key, node: field(list, 'family', 'div'), lines: new Map() };
+        family = { key: row.key, node: field(list, 'family', 'div'), lines: new Map(), fold: null, open: false };
         families.set(row.key, family);
       }
       family.node.classList.remove('departed');
       updateLine(family, row);
       const children = row.children || [];
-      const keep = new Set([row.key, ...children.map((c) => c.key)]);
+      const folded = activityAxis.foldedChildren(children, now, activityAxis.periods[period].duration);
+      const shown = children.filter((child) => hold ? family.lines.has(child.key) : family.open || !folded.has(child));
+      const keep = new Set([row.key, ...shown.map((child) => child.key)]);
       for (const [key, line] of family.lines) {
         if (keep.has(key)) continue;
         if (hold) line.node.classList.add('departed');
         else removeLine(family, key, line);
       }
-      for (const child of children) {
-        if (hold && !family.lines.has(child.key)) continue;
-        updateLine(family, row, child);
-      }
+      for (const child of shown) updateLine(family, row, child);
+      if (hold) continue;
+      const nodeOf = ({ key }) => family.lines.get(key).node;
+      arrange(family.node, [
+        nodeOf(row),
+        ...shown.filter((child) => !folded.has(child)).map(nodeOf),
+        ...(folded.size ? [foldButton(family, row, folded.size)] : []),
+        ...shown.filter((child) => folded.has(child)).map(nodeOf),
+      ]);
     }
     // Avoid moving a different open action under the pointer during a live update.
     const next = [];
@@ -388,12 +423,7 @@ function createSessionList(reveal, dismiss) {
         for (const row of group.rows) next.push(families.get(row.key).node);
       }
     }
-    if (!hold && (list.children.length !== next.length || next.some((node, i) => list.children[i] !== node))) {
-      const focused = /** @type {HTMLElement} */ (document.activeElement);
-      const restore = list.contains(focused);
-      list.replaceChildren(...next);
-      if (restore && list.contains(focused)) focused.focus({ preventScroll: true });
-    }
+    if (!hold) arrange(list, next);
     tick();
   }
 
@@ -418,7 +448,8 @@ function createSessionList(reveal, dismiss) {
       clearInterval(clock);
       if (on) {
         draw(true);
-        clock = setInterval(tick, 10000);
+        // Draws, not only ticks: subagents leave the period and the day changes as time passes.
+        clock = setInterval(() => draw(), 10000);
       }
     },
   };

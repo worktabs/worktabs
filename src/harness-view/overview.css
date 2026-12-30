@@ -213,6 +213,19 @@
 }
 
 #overview-list button.session-group:hover { background-color: var(--row-hover); }
+#overview-list button.child-fold {
+  display: block;
+  width: 100%;
+  padding: 5px 8px 9px 22px;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+#overview-list button.child-fold:hover { color: var(--text); }
 .timeline-line .subject-line { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .timeline-line .prompt-date { margin-left: auto; }
 /* A Claude subagent's type beside its task's description (#486). */
